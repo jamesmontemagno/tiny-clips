@@ -26,6 +26,7 @@ class StartRecordingPanel: NSPanel {
     convenience init(
         captureType: CaptureType,
         forStudio: Bool = false,
+        cameraOnly: Bool = false,
         windowAreaSummary: String? = nil,
         onStart: @escaping (Bool, MicrophoneSelection, WebcamSelection, Bool, Int) -> Void,
         onCancel: @escaping () -> Void
@@ -72,7 +73,7 @@ class StartRecordingPanel: NSPanel {
         let allowsMouseClickToggle: Bool
         let defaultMouseClicksEnabled: Bool
         
-        allowsMouseClickToggle = true
+        allowsMouseClickToggle = !cameraOnly
         defaultMouseClicksEnabled = settings.shouldShowMouseClickVisuals(for: captureType)
         let hostingView = NSHostingView(rootView: StartRecordingView(
             captureType: captureType,
@@ -90,6 +91,7 @@ class StartRecordingPanel: NSPanel {
             allowsMouseClickToggle: allowsMouseClickToggle,
             windowAreaSummary: windowAreaSummary,
             isStudioRecording: captureType == .video && forStudio,
+            cameraOnly: cameraOnly,
             onStart: { [weak self] systemAudio, microphone, webcam, mouseClicksEnabled, videoTimeLimitMinutes in
                 guard let panel = self, let onStart = panel.onStart else { return }
                 panel.onStart = nil
@@ -144,6 +146,7 @@ private struct StartRecordingView: View {
     /// The recording was started with Studio Recording and opens in Tiny Clips Studio. Chosen
     /// in the menu, not here: the panel only says so.
     let isStudioRecording: Bool
+    let cameraOnly: Bool
     let onStart: (Bool, StartRecordingPanel.MicrophoneSelection, StartRecordingPanel.WebcamSelection, Bool, Int) -> Void
     let onCancel: () -> Void
 
@@ -243,34 +246,36 @@ private struct StartRecordingView: View {
             }
 
             if captureType == .video {
-                if webcamEnabled {
+                if webcamEnabled || cameraOnly {
                     WebcamSetupPreview(deviceID: selectedWebcamID)
                         .frame(width: 80, height: 45)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                         .accessibilityLabel("Webcam preview")
                 }
 
-                Button {
-                    if webcamEnabled {
-                        webcamEnabled = false
-                    } else {
-                        enableWebcamRequestingPermission()
+                if !cameraOnly {
+                    Button {
+                        if webcamEnabled {
+                            webcamEnabled = false
+                        } else {
+                            enableWebcamRequestingPermission()
+                        }
+                    } label: {
+                        Image(systemName: webcamEnabled ? "video.fill.badge.checkmark" : "video.slash.fill")
+                            .font(.system(size: 13))
+                            .foregroundStyle(webcamEnabled ? .white : .primary.opacity(0.5))
+                            .frame(width: 28, height: 28)
+                            .background(webcamEnabled ? .blue : .primary.opacity(0.12))
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
                     }
-                } label: {
-                    Image(systemName: webcamEnabled ? "video.fill.badge.checkmark" : "video.slash.fill")
-                        .font(.system(size: 13))
-                        .foregroundStyle(webcamEnabled ? .white : .primary.opacity(0.5))
-                        .frame(width: 28, height: 28)
-                        .background(webcamEnabled ? .blue : .primary.opacity(0.12))
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .buttonStyle(.plain)
+                    .help(webcamEnabled ? "Webcam overlay: ON" : "Webcam overlay: OFF")
+                    .accessibilityLabel("Webcam overlay")
+                    .accessibilityValue(webcamEnabled ? "On" : "Off")
+                    .accessibilityHint("Toggles webcam overlay for this recording.")
                 }
-                .buttonStyle(.plain)
-                .help(webcamEnabled ? "Webcam overlay: ON" : "Webcam overlay: OFF")
-                .accessibilityLabel("Webcam overlay")
-                .accessibilityValue(webcamEnabled ? "On" : "Off")
-                .accessibilityHint("Toggles webcam overlay for this recording.")
 
-                if webcamEnabled {
+                if webcamEnabled || cameraOnly {
                     Menu {
                         Picker("Webcam device", selection: $selectedWebcamID) {
                             Text("System Default").tag("")
@@ -281,23 +286,25 @@ private struct StartRecordingView: View {
 
                         Divider()
 
-                        Picker("Shape", selection: $webcamShape) {
-                            Text("Circle").tag("circle")
-                            Text("Rounded rectangle").tag("rounded")
-                            Text("Rectangle").tag("rectangle")
-                        }
+                        if !cameraOnly {
+                            Picker("Shape", selection: $webcamShape) {
+                                Text("Circle").tag("circle")
+                                Text("Rounded rectangle").tag("rounded")
+                                Text("Rectangle").tag("rectangle")
+                            }
 
-                        Picker("Corner", selection: $webcamCorner) {
-                            Text("Top left").tag("topLeft")
-                            Text("Top right").tag("topRight")
-                            Text("Bottom left").tag("bottomLeft")
-                            Text("Bottom right").tag("bottomRight")
-                        }
+                            Picker("Corner", selection: $webcamCorner) {
+                                Text("Top left").tag("topLeft")
+                                Text("Top right").tag("topRight")
+                                Text("Bottom left").tag("bottomLeft")
+                                Text("Bottom right").tag("bottomRight")
+                            }
 
-                        Picker("Size", selection: $webcamSize) {
-                            Text("Small").tag("small")
-                            Text("Medium").tag("medium")
-                            Text("Large").tag("large")
+                            Picker("Size", selection: $webcamSize) {
+                                Text("Small").tag("small")
+                                Text("Medium").tag("medium")
+                                Text("Large").tag("large")
+                            }
                         }
                     } label: {
                         Image(systemName: "gearshape.fill")
@@ -309,10 +316,14 @@ private struct StartRecordingView: View {
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize()
-                    .help("Choose webcam overlay settings.")
-                    .accessibilityLabel("Webcam settings")
-                    .accessibilityValue("\(webcamShapeLabel), \(webcamCornerLabel), \(webcamSizeLabel)")
-                    .accessibilityHint("Opens webcam device, shape, corner, and size settings.")
+                    .help(cameraOnly ? "Choose camera source device." : "Choose webcam overlay settings.")
+                    .accessibilityLabel(cameraOnly ? "Camera source settings" : "Webcam settings")
+                    .accessibilityValue(cameraOnly
+                        ? (availableWebcams.first(where: { $0.id == selectedWebcamID })?.name ?? "System Default")
+                        : "\(webcamShapeLabel), \(webcamCornerLabel), \(webcamSizeLabel)")
+                    .accessibilityHint(cameraOnly
+                        ? "Opens the camera source device picker."
+                        : "Opens webcam device, shape, corner, and size settings.")
                 }
             }
 
@@ -367,7 +378,7 @@ private struct StartRecordingView: View {
                     systemAudio,
                     .init(enabled: microphone, deviceID: selectedMicrophoneID),
                     .init(
-                        enabled: webcamEnabled,
+                        enabled: cameraOnly || webcamEnabled,
                         deviceID: selectedWebcamID,
                         shape: webcamShape,
                         corner: webcamCorner,
@@ -392,6 +403,7 @@ private struct StartRecordingView: View {
             }
             .buttonStyle(.plain)
             .keyboardShortcut(.defaultAction)
+            .disabled(cameraOnly && !webcamEnabled)
             .accessibilityHint(
                 isStudioRecording
                     ? "Starts a Studio recording with the selected audio options. Tiny Clips Studio opens when it ends."
@@ -424,7 +436,7 @@ private struct StartRecordingView: View {
             if microphone {
                 prewarmMicrophonePermission()
             }
-            if webcamEnabled {
+            if webcamEnabled || cameraOnly {
                 prewarmCameraPermission()
             }
         }
@@ -499,7 +511,9 @@ private struct StartRecordingView: View {
            AVCaptureDevice.authorizationStatus(for: .video) == .authorized {
             pendingWebcamEnable = false
             webcamEnabled = true
-            enableMicrophoneRequestingPermission(openSettingsIfDenied: false)
+            if !cameraOnly {
+                enableMicrophoneRequestingPermission(openSettingsIfDenied: false)
+            }
         }
 
         if pendingMicrophoneEnable,
@@ -521,13 +535,24 @@ private struct StartRecordingView: View {
 
     /// Requests camera permission ahead of time when the webcam toggle is already on.
     private func prewarmCameraPermission() {
+        if AVCaptureDevice.authorizationStatus(for: .video) == .authorized {
+            webcamEnabled = true
+            return
+        }
         if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
             Task { @MainActor in
                 webcamEnabled = await PermissionManager.shared.requestCameraPermission()
                 if webcamEnabled {
-                    prewarmMicrophonePermission()
+                    if !cameraOnly {
+                        prewarmMicrophonePermission()
+                    }
                 }
             }
+        } else if cameraOnly,
+                  AVCaptureDevice.authorizationStatus(for: .video) == .denied
+                    || AVCaptureDevice.authorizationStatus(for: .video) == .restricted {
+            pendingWebcamEnable = true
+            PermissionManager.shared.openCameraSettings()
         }
     }
 

@@ -59,6 +59,7 @@ public sealed partial class RecordingSetupWindow : Window
     private bool _suppressEvents;
     private bool _showMouseClicks;
     private readonly bool _isStudioRecording;
+    private readonly bool _isCameraSource;
     private bool _microphonePermissionPending;
     private bool _webcamPermissionPending;
 
@@ -71,7 +72,8 @@ public sealed partial class RecordingSetupWindow : Window
         IWebcamDeviceEnumerator webcamDevices,
         IMediaDevicePermissionService mediaPermissions,
         bool isStudioRecording,
-        string? windowAreaSummary)
+        string? windowAreaSummary,
+        bool isCameraSource)
     {
         InitializeComponent();
         WindowCaptureVisibility.Register(this);
@@ -82,6 +84,7 @@ public sealed partial class RecordingSetupWindow : Window
         _mediaPermissions = mediaPermissions;
         _showMouseClicks = settings.ShouldShowMouseClickVisuals(captureType);
         _isStudioRecording = captureType == CaptureType.Video && isStudioRecording;
+        _isCameraSource = captureType == CaptureType.Video && isCameraSource;
 
         AudioDevices.MicrophoneToggleRequested += OnMicrophoneToggleRequested;
         WebcamOptions.WebcamToggleRequested += OnWebcamToggleRequested;
@@ -92,7 +95,7 @@ public sealed partial class RecordingSetupWindow : Window
         AudioDevices.Initialize(settings.RecordAudio, settings.RecordMicrophone, settings.SelectedMicrophoneId);
         WebcamOptions.Initialize(
             captureType,
-            settings.WebcamEnabled,
+            _isCameraSource || settings.WebcamEnabled,
             settings.SelectedWebcamId,
             settings.WebcamShape,
             settings.WebcamSizePreset,
@@ -126,7 +129,8 @@ public sealed partial class RecordingSetupWindow : Window
         MonitorInfo? monitor,
         PixelRect? regionInVirtualDesktop,
         bool isStudioRecording = false,
-        string? windowAreaSummary = null)
+        string? windowAreaSummary = null,
+        bool isCameraSource = false)
     {
         var window = new RecordingSetupWindow(
             captureType,
@@ -135,13 +139,18 @@ public sealed partial class RecordingSetupWindow : Window
             webcamDevices,
             mediaPermissions,
             isStudioRecording,
-            windowAreaSummary);
+            windowAreaSummary,
+            isCameraSource);
         window.ShowNear(monitor, regionInVirtualDesktop);
         CaptureFlowTrace.Mark("setup: panel shown");
         if (captureType == CaptureType.Video)
         {
             _ = window.LoadMicrophonesAsync();
             _ = window.LoadWebcamsAsync();
+            if (isCameraSource)
+            {
+                _ = window.RequestCameraSourceAccessAsync();
+            }
         }
 
         return window._result.Task;
@@ -152,6 +161,8 @@ public sealed partial class RecordingSetupWindow : Window
         var isVideo = _captureType != CaptureType.Gif;
         AudioDevices.SetVisibleForVideo(isVideo);
         WebcamOptions.SetVisibleForVideo(isVideo);
+        WebcamOptions.SetCameraSourceMode(_isCameraSource);
+        MouseClicksToggle.Visibility = _isCameraSource ? Visibility.Collapsed : Visibility.Visible;
         if (_isStudioRecording)
         {
             // An ordinary recording shows nothing of this.
@@ -456,7 +467,8 @@ public sealed partial class RecordingSetupWindow : Window
     /// </summary>
     private bool IsReadyToStart =>
         _captureType == CaptureType.Gif
-        || (!_microphonePermissionPending
+        || ((!_isCameraSource || WebcamOptions.WebcamEnabled)
+            && !_microphonePermissionPending
             && !_webcamPermissionPending
             && AudioDevices.IsMicrophoneSelectionReady
             && WebcamOptions.IsWebcamSelectionReady);
@@ -496,7 +508,7 @@ public sealed partial class RecordingSetupWindow : Window
             _captureType == CaptureType.Video && AudioDevices.RecordSystemAudio,
             _captureType == CaptureType.Video && AudioDevices.RecordMicrophone,
             AudioDevices.SelectedMicrophoneId,
-            _captureType == CaptureType.Video && WebcamOptions.WebcamEnabled,
+            _captureType == CaptureType.Video && (_isCameraSource || WebcamOptions.WebcamEnabled),
             WebcamOptions.SelectedWebcamId,
             WebcamOptions.WebcamShape,
             WebcamOptions.WebcamSizePreset,
@@ -532,6 +544,28 @@ public sealed partial class RecordingSetupWindow : Window
         _completed = true;
         _pendingResult = result;
         ClosePanel();
+    }
+
+    private async Task RequestCameraSourceAccessAsync()
+    {
+        _webcamPermissionPending = true;
+        UpdateStartButtonEnabled();
+        try
+        {
+            var allowed = await _mediaPermissions.RequestCameraAccessAsync();
+            if (!_closed)
+            {
+                WebcamOptions.SetWebcamAllowed(allowed);
+            }
+        }
+        finally
+        {
+            _webcamPermissionPending = false;
+            if (!_closed)
+            {
+                UpdateStartButtonEnabled();
+            }
+        }
     }
 
     private void ClosePanel()

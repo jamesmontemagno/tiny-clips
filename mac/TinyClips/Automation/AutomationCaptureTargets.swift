@@ -3,6 +3,7 @@ import ScreenCaptureKit
 
 /// What an unattended `capture.screenshot` / `capture.ocr` request should capture.
 enum AutomationCaptureTarget: Equatable {
+    case camera(displayID: CGDirectDisplayID?)
     /// A whole display; `nil` means the main display.
     case screen(displayID: CGDirectDisplayID?)
     /// A display-local rectangle in physical pixels with a top-left origin.
@@ -12,6 +13,7 @@ enum AutomationCaptureTarget: Equatable {
 
     var modeName: String {
         switch self {
+        case .camera: return "camera"
         case .screen: return "screen"
         case .region: return "region"
         case .window: return "window"
@@ -55,11 +57,17 @@ enum AutomationCaptureTargets {
 
     /// Parses `mode`, `displayId`, `windowId`, and `region`. Missing targets are errors; a picker
     /// is never shown for agent requests.
-    static func parse(_ params: [String: Any], allowWindowArea: Bool = false) throws -> AutomationCaptureTarget {
+    static func parse(
+        _ params: [String: Any],
+        allowWindowArea: Bool = false,
+        allowCamera: Bool = false
+    ) throws -> AutomationCaptureTarget {
         if let unknown = params.keys.first(where: { !allowedParams.contains($0) }) {
             throw AutomationError(.invalidParams, "Unknown parameter \(unknown).")
         }
-        let acceptedModes = allowWindowArea ? "screen, region, window, or windowArea" : "screen, region, or window"
+        let acceptedModes = allowCamera
+            ? (allowWindowArea ? "screen, camera, region, window, or windowArea" : "screen, camera, region, or window")
+            : (allowWindowArea ? "screen, region, window, or windowArea" : "screen, region, or window")
         let mode: String
         switch params["mode"] {
         case nil, is NSNull: mode = "screen"
@@ -90,6 +98,13 @@ enum AutomationCaptureTargets {
         case "screen":
             try reject(["windowId", "region"])
             return .screen(displayID: try optionalString("displayId").map(display))
+        case "camera":
+            guard allowCamera else {
+                throw AutomationError(.invalidParams,
+                    "mode camera is supported for video recording, not screenshots, OCR, GIFs, or scrolling capture.")
+            }
+            try reject(["windowId", "region"])
+            return .camera(displayID: try optionalString("displayId").map(display))
         case "region":
             try reject(["windowId"])
             guard let displayValue = try optionalString("displayId") else {
@@ -295,6 +310,8 @@ enum AutomationCaptureEnvironment {
     static func captureImage(_ target: AutomationCaptureTarget) async throws
         -> (image: CGImage, scaleFactor: CGFloat, windowArea: [String: Any]?) {
         switch target {
+        case .camera:
+            throw AutomationError(.invalidParams, "Camera is a recording source, not an image capture target.")
         case .screen(let displayID):
             let display = try display(displayID)
             let region = CaptureRegion(

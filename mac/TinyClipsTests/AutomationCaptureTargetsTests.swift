@@ -84,12 +84,16 @@ final class AutomationCaptureTargetsTests: XCTestCase {
         for name in ["recording.startVideo", "recording.startGif", "capture.scrolling.start"] {
             XCTAssertNotNil(contract.command(named: name)?.params["mode"])
         }
-        for name in ["capture.screenshot", "recording.startVideo", "recording.startGif"] {
+        for name in ["capture.screenshot", "recording.startGif"] {
             XCTAssertEqual(
                 contract.command(named: name)?.params["mode"]?.enum,
                 ["screen", "region", "window", "windowArea"]
             )
         }
+        XCTAssertEqual(
+            contract.command(named: "recording.startVideo")?.params["mode"]?.enum,
+            ["screen", "camera", "region", "window", "windowArea"]
+        )
         for name in ["capture.ocr", "capture.scrolling.start"] {
             XCTAssertFalse(contract.command(named: name)?.params["mode"]?.enum?.contains("windowArea") ?? true)
         }
@@ -276,6 +280,27 @@ final class AutomationCaptureTargetsTests: XCTestCase {
     func testParseDefaultsToMainScreen() throws {
         XCTAssertEqual(try AutomationCaptureTargets.parse([:]), .screen(displayID: nil))
         XCTAssertEqual(try AutomationCaptureTargets.parse(["mode": "screen", "displayId": "display:3"]), .screen(displayID: 3))
+    }
+
+    func testCameraModeIsOptInForVideoRecordingOnly() throws {
+        XCTAssertEqual(
+            try AutomationCaptureTargets.parse(["mode": "camera"], allowCamera: true),
+            .camera(displayID: nil)
+        )
+        XCTAssertEqual(
+            try AutomationCaptureTargets.parse(
+                ["mode": "camera", "displayId": "display:7"],
+                allowCamera: true
+            ),
+            .camera(displayID: 7)
+        )
+        assertInvalid { _ = try AutomationCaptureTargets.parse(["mode": "camera"]) }
+        assertInvalid {
+            _ = try AutomationCaptureTargets.parse(
+                ["mode": "camera", "windowId": "window:42"],
+                allowCamera: true
+            )
+        }
     }
 
     func testParseRegionAndWindow() throws {

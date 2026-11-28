@@ -161,6 +161,7 @@ public class ContractTests
         }
         Assert.Null(Contract.Validate(command, new JsonObject()));
         Assert.Equal("allow", FakeApp.Decide(Contract.Current, true, ["record"], command.Name));
+        Assert.Contains("camera", command.Params["mode"].Enum!);
     }
 
     [Fact]

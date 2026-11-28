@@ -28,7 +28,8 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   overlap are skipped rather than stitched through fixed UI. Memory use is bounded (the capture
   stops automatically when a limit is reached). Enter/Esc
   apply while the panel has focus; use its buttons after clicking into the page.
-- **Video recording** → hardware-accelerated **H.264 MP4** (configurable frame rate, audio sources,
+- **Video recording** → hardware-accelerated **H.264 MP4** from a screen target or the selected
+  camera as the primary source (configurable frame rate, audio sources,
   microphone device, mouse-click visuals, and time limit before each recording).
 - **GIF recording** → animated GIF (frame rate, max-width downscale, infinite loop).
 - **Recording indicator** — a floating always-on-top panel shows the elapsed time and a Stop button

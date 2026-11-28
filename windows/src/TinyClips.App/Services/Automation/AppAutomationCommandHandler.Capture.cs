@@ -184,6 +184,15 @@ internal sealed partial class AppAutomationCommandHandler
                 return (CaptureTarget.Monitor(monitor.HMonitor), region, null, monitor);
             }
 
+            case AutomationCaptureMode.Camera:
+            {
+                var monitor = request.DisplayId is { } displayId
+                    ? ResolveDisplay(displayId)
+                    : _app.GetPreferredAutomationMonitor()
+                        ?? throw new AutomationException(AutomationErrorCodes.Internal, "No display was found for recording setup.");
+                return (CaptureTarget.Monitor(monitor.HMonitor), null, null, monitor);
+            }
+
             default:
             {
                 var monitor = request.DisplayId is { } displayId
@@ -212,6 +221,7 @@ internal sealed partial class AppAutomationCommandHandler
         AutomationCaptureMode.Region => "region",
         AutomationCaptureMode.Window => "window",
         AutomationCaptureMode.WindowArea => "windowArea",
+        AutomationCaptureMode.Camera => "camera",
         _ => "screen",
     };
 

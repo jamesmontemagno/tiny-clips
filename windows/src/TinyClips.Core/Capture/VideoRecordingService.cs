@@ -27,6 +27,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
     private readonly IWebcamCaptureService _webcamCapture;
     private readonly IStudioProjectStore _studioProjects;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly object _frameWriterGate = new();
 
     // MF_MT_MPEG2_PROFILE attribute + eAVEncH264VProfile values.
     // Baseline (66) disables B-frames for max compatibility; High (100) is the default.
@@ -75,6 +76,12 @@ public sealed class VideoRecordingService : IVideoRecordingService
     private BrandingOverlayCompositor? _branding;
     private WebcamOverlayCompositor? _webcamOverlay;
     private bool _webcamCaptureSubscribed;
+    private bool _cameraSourceSubscribed;
+    private TimeSpan? _cameraFirstTimelineTime;
+    private TimeSpan _cameraLastPts;
+    private TimeSpan _cameraMinFrameSpacing;
+    private int _cameraFrameWidth;
+    private int _cameraFrameHeight;
     private long _webcamCompositedFrames;
     private long _webcamOverlayNullFrames;
     private long _webcamNoFrameFrames;
@@ -132,6 +139,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
     public bool IsMicrophoneMuted => _audio?.IsMicrophoneMuted == true;
 
     private bool WebcamEnabled => _activeOptions.WebcamEnabled ?? _settings.WebcamEnabled;
+    private bool CameraSource => _activeOptions.Source == VideoRecordingSource.Camera;
 
     public event EventHandler<string?>? RecordingCompleted;
 
@@ -306,6 +314,30 @@ public sealed class VideoRecordingService : IVideoRecordingService
 
         int width;
         int height;
+        if (CameraSource)
+        {
+            (width, height) = await StartCameraSourceAsync(cancellationToken).ConfigureAwait(false);
+            _perf.Width = width;
+            _perf.Height = height;
+            CaptureFlowTrace.Mark("video: camera source initialized");
+            _outputPath = _storage.GenerateFilePath(CaptureType.Video);
+            var cameraDirectory = Path.GetDirectoryName(_outputPath);
+            if (!string.IsNullOrEmpty(cameraDirectory))
+            {
+                Directory.CreateDirectory(cameraDirectory);
+            }
+
+            StartAudioCapture();
+            CaptureFlowTrace.Mark("video: audio capture started");
+            if (!TryCreateCameraSinkWriter(width, height, fps, _settings.VideoCodec, _hasAudio))
+            {
+                throw new InvalidOperationException("The camera video encoder could not be started.");
+            }
+
+            _prepared = new PreparedPipeline(captureTarget, region, _activeOptions, null);
+            _perf.Prepared();
+            return;
+        }
         if (_settings.UseGpuRecordingPipeline && TryStartGpuCapture(captureTarget, region, fps, out width, out height))
         {
             CaptureFlowTrace.Mark("video: GPU capture session initialized");
@@ -579,6 +611,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
     {
         var prepared = _prepared ?? throw new InvalidOperationException("Pipeline has not been prepared.");
         _prepared = null;
+        UnsubscribeCameraSource();
 
         // The encoder is ready to consume frames. Wait briefly for the first webcam frame, then
         // give screen, webcam, loopback, and microphone one shared QPC origin. Audio packets retain
@@ -601,6 +634,10 @@ public sealed class VideoRecordingService : IVideoRecordingService
         }
 
         _perf?.Start();
+        if (CameraSource)
+        {
+            SubscribeCameraSource();
+        }
         _capture?.BeginEmitting(_recordingTimeline);
         _gpuCapture?.BeginEmitting(_recordingTimeline);
 
@@ -1380,6 +1417,178 @@ public sealed class VideoRecordingService : IVideoRecordingService
         }
     }
 
+    private async Task<(int Width, int Height)> StartCameraSourceAsync(CancellationToken cancellationToken)
+        {
+            _activeOptions.ValidateDeviceAccess?.Invoke(_activeOptions);
+            _webcamCapture.SetPreferredDirect3DDevice(null);
+            _webcamCapture.SetPreserveSourceAspect(true);
+            if (_webcamCapture.IsRunning)
+            {
+                await _webcamCapture.StopAsync().ConfigureAwait(false);
+            }
+
+            _webcamCapture.CaptureFailed += OnCameraSourceFailed;
+            _webcamCaptureSubscribed = true;
+            await _webcamCapture.StartAsync(
+                _settings.SelectedWebcamId,
+                new BitmapSize { Width = 1920, Height = 1080 },
+                cancellationToken).ConfigureAwait(false);
+
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(4);
+            while (DateTime.UtcNow < deadline)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (_webcamCapture.TryGetLatestFrame(out var frame)
+                    && frame is { IsGpuFrame: false } first
+                    && first.Width >= 2
+                    && first.Height >= 2)
+                {
+                    var width = first.Width - first.Width % 2;
+                    var height = first.Height - first.Height % 2;
+                    _cameraFrameWidth = width;
+                    _cameraFrameHeight = height;
+                    _cameraMinFrameSpacing = TimeSpan.FromTicks(
+                        TimeSpan.FromSeconds(1.0 / _frameRate).Ticks * 3 / 4);
+                    WebcamDiagnostics.Log($"Camera source ready at {width}x{height}; target FPS={_frameRate}.");
+                    return (width, height);
+                }
+
+                await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+            }
+
+            throw new InvalidOperationException("The selected camera did not provide a video frame.");
+        }
+
+    private bool TryCreateCameraSinkWriter(int width, int height, int fps, VideoCodec codec, bool includeAudio)
+        {
+            try
+            {
+                var bitrate = (uint)Math.Clamp((long)width * height * fps / 10, 4_000_000, 28_000_000);
+                try
+                {
+                    _sinkWriter = CreateCameraEncoder(width, height, fps, bitrate, codec, includeAudio, enableHardwareTransforms: true);
+                }
+                catch (Exception ex)
+                {
+                    WebcamDiagnostics.Log($"Camera hardware encoder unavailable: 0x{(uint)ex.HResult:X8} {ex.GetType().Name}: {ex.Message}; retrying with software encoding.");
+                    DeleteOutputFileIfPresent(_outputPath);
+                    _sinkWriter = CreateCameraEncoder(width, height, fps, bitrate, codec, includeAudio, enableHardwareTransforms: false);
+                }
+                _encoderPath = _sinkWriter.Description;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                WebcamDiagnostics.Log($"Camera encoder unavailable: 0x{(uint)ex.HResult:X8} {ex.GetType().Name}: {ex.Message}");
+                _sinkWriter?.Dispose();
+                _sinkWriter = null;
+                return false;
+            }
+        }
+
+        private MfSinkWriterEncoder CreateCameraEncoder(
+            int width,
+            int height,
+            int fps,
+            uint bitrate,
+            VideoCodec codec,
+            bool includeAudio,
+            bool enableHardwareTransforms) =>
+            MfSinkWriterEncoder.Create(
+                _outputPath!,
+                WgcInterop.GetSharedDevice().D3D,
+                width,
+                height,
+                fps,
+                bitrate,
+                codec,
+                includeAudio,
+                AudioCaptureService.SampleRate,
+                AudioCaptureService.Channels,
+                AudioCaptureService.BitsPerSample,
+                256_000,
+                enableHardwareTransforms,
+                topDownMemoryFrames: true,
+                keepFrameTimes: true);
+
+    private void SubscribeCameraSource()
+        {
+            _cameraFirstTimelineTime = null;
+            _cameraLastPts = TimeSpan.Zero;
+            if (!_webcamCapture.IsRunning || _cameraSourceSubscribed)
+            {
+                return;
+            }
+
+            _webcamCapture.FrameArrived += OnCameraSourceFrameArrived;
+            _cameraSourceSubscribed = true;
+        }
+
+    private void UnsubscribeCameraSource()
+        {
+            if (!_cameraSourceSubscribed)
+            {
+                return;
+            }
+
+            _webcamCapture.FrameArrived -= OnCameraSourceFrameArrived;
+            _cameraSourceSubscribed = false;
+        }
+
+    private void OnCameraSourceFrameArrived(object? sender, WebcamFrameArrivedEventArgs args)
+        {
+            var timeline = _recordingTimeline;
+            var sink = _sinkWriter;
+            var frame = args.Frame;
+            if (timeline is null
+                || sink is null
+                || IsPaused
+                || frame.IsGpuFrame
+                || frame.Width < 2
+                || frame.Height < 2
+                || frame.Width - frame.Width % 2 != _cameraFrameWidth
+                || frame.Height - frame.Height % 2 != _cameraFrameHeight)
+            {
+                return;
+            }
+
+            var timestamp = frame.Timestamp == TimeSpan.Zero
+                ? RecordingTimeline.SystemRelativeNow()
+                : frame.Timestamp;
+            if (!timeline.TryNormalizeActive(timestamp, out var timelineTime))
+            {
+                return;
+            }
+
+            lock (_frameWriterGate)
+            {
+                if (!IsRecording || !_cameraSourceSubscribed)
+                {
+                    return;
+                }
+
+                var pts = timelineTime - (_cameraFirstTimelineTime ?? timelineTime);
+                if (_cameraFirstTimelineTime is not null && pts - _cameraLastPts < _cameraMinFrameSpacing)
+                {
+                    return;
+                }
+
+                try
+                {
+                    _perf?.SubmissionAttempt();
+                    sink.WriteVideoTopDown(frame.BgraPixels.Span, frame.Width * 4, pts, _frameDuration);
+                    _perf?.FrameEncoded();
+                    _cameraFirstTimelineTime ??= timelineTime;
+                    _cameraLastPts = pts;
+                }
+                catch (Exception ex)
+                {
+                    _perf?.SubmissionFailed();
+                    LogEncoderWriteFailure(ex);
+                }
+            }
+        }
+
     private async Task WaitForFirstWebcamFrameAsync(CancellationToken cancellationToken)
     {
         // Only relevant when the camera is drawn or recorded and capture actually started. A Studio
@@ -1412,6 +1621,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
         if (_webcamCaptureSubscribed)
         {
             _webcamCapture.CaptureFailed -= OnWebcamCaptureFailed;
+            _webcamCapture.CaptureFailed -= OnCameraSourceFailed;
             _webcamCaptureSubscribed = false;
         }
 
@@ -1455,6 +1665,13 @@ public sealed class VideoRecordingService : IVideoRecordingService
         WebcamCaptureFailed?.Invoke(this, detail is null
             ? "The webcam stopped during recording. The screen recording continued without it."
             : $"The webcam stopped during recording ({detail}). The screen recording continued without it.");
+    }
+
+    private void OnCameraSourceFailed(object? sender, WebcamCaptureFailedEventArgs args)
+    {
+        var detail = string.IsNullOrWhiteSpace(args.Message) ? string.Empty : $" ({args.Message})";
+        WebcamDiagnostics.Log($"Camera source failed: code={args.Code} message='{args.Message}'.");
+        WebcamCaptureFailed?.Invoke(this, $"The camera stopped during recording{detail}. Stop and save the recording, or restart it.");
     }
 
     private static string DescribeWebcamFailure(Exception ex)
@@ -2075,7 +2292,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
 
             _clickMonitor?.Dispose();
             _clickMonitor = null;
-            if (WebcamEnabled)
+            if (WebcamEnabled && !CameraSource)
             {
                 WebcamDiagnostics.Log($"Recording stopping — webcam composite summary: composited={Interlocked.Read(ref _webcamCompositedFrames)} noFrameYet={Interlocked.Read(ref _webcamNoFrameFrames)} overlayDisabled={Interlocked.Read(ref _webcamOverlayNullFrames)}");
             }
@@ -2085,9 +2302,10 @@ public sealed class VideoRecordingService : IVideoRecordingService
             // it does in an ordinary recording, would be missing from the last moments of every
             // Studio recording, for as long as the camera and its file took to stop.
             var studioCamera = _studioCameraRecorder;
-            CaptureFlowTrace.Mark($"video stop: begin ({(_activeOptions.RecordForStudio ? "studio" : "regular")}, {(_sinkWriter is not null ? "sink writer" : "transcoder")}, {(_gpuCapture is not null ? "gpu" : "cpu")} pipeline, camera {(studioCamera is not null ? "recorded" : _webcamCapture.IsRunning ? "overlay" : "off")})");
+            CaptureFlowTrace.Mark($"video stop: begin ({(_activeOptions.RecordForStudio ? "studio" : "regular")}, {(_sinkWriter is not null ? "sink writer" : "transcoder")}, {(_gpuCapture is not null ? "gpu" : "cpu")} pipeline, camera {(CameraSource ? "source" : studioCamera is not null ? "recorded" : _webcamCapture.IsRunning ? "overlay" : "off")})");
             if (studioCamera is null)
             {
+                UnsubscribeCameraSource();
                 await StopWebcamOverlayAsync().ConfigureAwait(false);
                 CaptureFlowTrace.Mark("video stop: webcam overlay stopped");
             }
@@ -2245,6 +2463,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
 
     private void DisposeRecordingPipeline()
     {
+        UnsubscribeCameraSource();
         StopAudioMux();
         _capture?.Dispose();
         _capture = null;
@@ -2261,6 +2480,8 @@ public sealed class VideoRecordingService : IVideoRecordingService
         _webcamPlacements = null;
         _lastTimelineWebcamFrame = null;
         DetachMediaStreamSource();
+        _cameraFrameWidth = 0;
+        _cameraFrameHeight = 0;
         IsRecording = false;
     }
 

@@ -100,6 +100,18 @@ public sealed partial class WebcamOptionsControl : UserControl
         set => WebcamToggle.IsEnabled = value;
     }
 
+    public void SetCameraSourceMode(bool cameraSource)
+    {
+        WebcamToggle.Visibility = cameraSource ? Visibility.Collapsed : Visibility.Visible;
+        WebcamSettingsButton.IsEnabled = cameraSource || _webcamEnabled;
+        if (cameraSource)
+        {
+            _webcamEnabled = true;
+            UpdateWebcamSettingsSummary();
+            ReadinessChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
     public void SetVisibleForVideo(bool isVideo)
     {
         var visibility = isVideo ? Visibility.Visible : Visibility.Collapsed;

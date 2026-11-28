@@ -107,6 +107,16 @@ public sealed class AutomationRecordingOptionsTests
         Assert.Equal(AutomationErrorCodes.InvalidParams, error.Code);
     }
 
+    [Fact]
+    public void CameraSourceRequiresSavedOptInWhenCameraIsOmitted()
+    {
+        var (settings, _) = Create(false, false);
+        var error = Assert.Throws<AutomationException>(() =>
+            AutomationRecordingOptions.Resolve(
+                JsonNode.Parse("""{"mode":"camera"}""")!.AsObject(), settings, false, false));
+        Assert.Equal(AutomationErrorCodes.PermissionRequired, error.Code);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -136,8 +146,24 @@ public sealed class AutomationRecordingOptionsTests
         Assert.False(prepared.MatchesCaptureOptions(prepared with { RecordMicrophone = false }));
         Assert.False(prepared.MatchesCaptureOptions(prepared with { WebcamEnabled = false }));
         Assert.False(prepared.MatchesCaptureOptions(prepared with { RecordForStudio = true }));
+        Assert.False(prepared.MatchesCaptureOptions(prepared with { Source = VideoRecordingSource.Camera }));
         Assert.False(prepared.MatchesCaptureOptions(prepared with { ValidateDeviceAccess = _ => { } }));
         Assert.True(screenOnly.MatchesCaptureOptions(screenOnly.ResolveDevices(settings)));
+    }
+
+    [Fact]
+    public void CameraSourceRequiresEnabledCamera()
+    {
+        var (settings, _) = Create(false, true);
+        var options = AutomationRecordingOptions.Resolve(
+            JsonNode.Parse("""{"mode":"camera","camera":true}""")!.AsObject(), settings, false, true);
+        Assert.Equal(VideoRecordingSource.Camera, options.Source);
+        Assert.True(options.WebcamEnabled);
+
+        var error = Assert.Throws<AutomationException>(() =>
+            AutomationRecordingOptions.Resolve(
+                JsonNode.Parse("""{"mode":"camera","camera":false}""")!.AsObject(), settings, false, true));
+        Assert.Equal(AutomationErrorCodes.InvalidParams, error.Code);
     }
 
     [Fact]

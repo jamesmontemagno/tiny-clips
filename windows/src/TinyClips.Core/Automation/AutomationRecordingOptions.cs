@@ -12,11 +12,26 @@ public static class AutomationRecordingOptions
         bool hasMicrophoneAccess,
         bool hasCameraAccess)
     {
+        var requestedCamera = OptionalBoolean(parameters, "camera");
         var options = new VideoRecordingOptions
         {
             RecordMicrophone = OptionalBoolean(parameters, "microphone") ?? settings.RecordMicrophone,
-            WebcamEnabled = OptionalBoolean(parameters, "camera") ?? settings.WebcamEnabled,
+            WebcamEnabled = requestedCamera ?? settings.WebcamEnabled,
+            Source = parameters["mode"]?.GetValueKind() == System.Text.Json.JsonValueKind.String
+                && string.Equals(parameters["mode"]!.GetValue<string>(), "camera", StringComparison.Ordinal)
+                    ? VideoRecordingSource.Camera
+                    : VideoRecordingSource.Screen,
         };
+        if (options.Source == VideoRecordingSource.Camera && requestedCamera == false)
+        {
+            throw new AutomationException(AutomationErrorCodes.InvalidParams,
+                "mode camera cannot be used with camera=false.");
+        }
+        if (options.Source == VideoRecordingSource.Camera && options.WebcamEnabled != true)
+        {
+            throw new AutomationException(AutomationErrorCodes.PermissionRequired,
+                "Enable camera recording in Tiny Clips before using mode camera.");
+        }
         EnsureAuthorized(options, settings, hasMicrophoneAccess, hasCameraAccess);
         return options;
     }

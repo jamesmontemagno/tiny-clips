@@ -69,6 +69,19 @@
                     </StackPanel>
                 </Button>
 
+                <Button
+                    x:Name="CameraButton"
+                    AutomationProperties.AutomationId="CaptureCameraButton"
+                    AutomationProperties.Name="Record camera"
+                    Click="OnCamera"
+                    ToolTipService.ToolTip="Record the selected camera (C)"
+                    Visibility="Collapsed">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon FontFamily="Segoe Fluent Icons" FontSize="14" Glyph="&#xE714;" />
+                        <TextBlock Text="Camera" />
+                    </StackPanel>
+                </Button>
+
                 <SplitButton
                     x:Name="WindowButton"
                     AutomationProperties.AutomationId="CaptureWindowButton"

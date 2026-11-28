@@ -7,6 +7,7 @@ namespace TinyClips.Core.Automation;
 public enum AutomationCaptureMode
 {
     Screen,
+    Camera,
     Region,
     Window,
     WindowArea,
@@ -24,7 +25,7 @@ public sealed record AutomationCaptureRequest(
 {
     private static readonly string[] RegionKeys = ["x", "y", "width", "height"];
 
-    public static AutomationCaptureRequest Parse(JsonObject parameters)
+    public static AutomationCaptureRequest Parse(JsonObject parameters, bool allowCamera = false)
     {
         ArgumentNullException.ThrowIfNull(parameters);
         var mode = OptionalString(parameters, "mode") switch
@@ -33,6 +34,7 @@ public sealed record AutomationCaptureRequest(
             "region" => AutomationCaptureMode.Region,
             "window" => AutomationCaptureMode.Window,
             "windowArea" => AutomationCaptureMode.WindowArea,
+            "camera" when allowCamera => AutomationCaptureMode.Camera,
             var other => throw Invalid($"mode must be screen, region, window, or windowArea, not {other}."),
         };
         var displayId = OptionalString(parameters, "displayId");
@@ -45,6 +47,14 @@ public sealed record AutomationCaptureRequest(
                 if (windowId is not null || regionNode is not null)
                 {
                     throw Invalid("Screen captures take only an optional displayId. Use mode region or window for a region or window.");
+                }
+
+                return new AutomationCaptureRequest(mode, displayId, null, null);
+
+            case AutomationCaptureMode.Camera:
+                if (windowId is not null || regionNode is not null)
+                {
+                    throw Invalid("Camera recordings take only an optional displayId for system-audio capture.");
                 }
 
                 return new AutomationCaptureRequest(mode, displayId, null, null);

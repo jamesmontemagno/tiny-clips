@@ -9,6 +9,8 @@ public sealed record VideoRecordingOptions
 
     public bool RecordForStudio { get; init; }
 
+    public VideoRecordingSource Source { get; init; }
+
     /// <summary>Recording-local device choices; null uses the saved preference.</summary>
     public bool? RecordMicrophone { get; init; }
 
@@ -30,6 +32,7 @@ public sealed record VideoRecordingOptions
 
     public bool MatchesCaptureOptions(VideoRecordingOptions other) =>
         RecordForStudio == other.RecordForStudio &&
+        Source == other.Source &&
         RecordMicrophone == other.RecordMicrophone &&
         WebcamEnabled == other.WebcamEnabled &&
         (ValidateDeviceAccess is null) == (other.ValidateDeviceAccess is null);

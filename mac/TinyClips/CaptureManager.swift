@@ -588,9 +588,15 @@ struct VideoRecordingArtifacts {
     let webcamRecordingURL: URL?
 }
 
+enum VideoRecordingSource: String, Equatable {
+    case screen
+    case camera
+}
+
 private enum ActiveRecordingRequest {
     case video(
         target: CaptureTarget,
+        source: VideoRecordingSource,
         systemAudio: Bool,
         microphone: Bool,
         selectedMicrophoneID: String,
@@ -749,6 +755,7 @@ class CaptureManager: ObservableObject {
     @Published private var recordingPickerPanel: CapturePickerPanel?
     private var recordingPickerPosition: NSPoint?
     private var shouldReturnToPickerAfterRecording = false
+    private var pendingVideoRecordingSource: VideoRecordingSource = .screen
     @Published private var startPanel: StartRecordingPanel?
     private var stopPanel: StopRecordingPanel?
     private var teleprompterPanel: TeleprompterPanel?
@@ -800,6 +807,7 @@ class CaptureManager: ObservableObject {
     @Published private var studioSegmentReceiver: StudioSegmentReceiver?
     private var studioSegmentInputError: Error?
     private var activeWebcamOverlaySelection: StartRecordingPanel.WebcamSelection?
+    private var activeVideoRecordingSource: VideoRecordingSource = .screen
     private var webcamPositionEvents: [BrandingOverlayProcessor.WebcamPositionEvent] = []
     private let hotKeyManager = HotKeyManager()
     private var hotKeySettingsCancellable: AnyCancellable?
@@ -1202,6 +1210,8 @@ class CaptureManager: ObservableObject {
             } catch {
                 debugPrint("Scrolling capture could not start: \(error)")
             }
+        case .camera:
+            break
         }
     }
 
@@ -2209,10 +2219,6 @@ class CaptureManager: ObservableObject {
                 finishStudioSegment(.failure(StudioEditorInputError("Finish the current capture and try again.")))
                 return
             }
-            guard await PermissionManager.shared.checkPermission() else {
-                finishStudioSegment(.failure(StudioEditorInputError("Allow Screen Recording in System Settings, then try again.")))
-                return
-            }
             guard !isOCRInFlight else {
                 finishStudioSegment(.failure(StudioEditorInputError("Finish the current text capture and try again.")))
                 return
@@ -2221,6 +2227,10 @@ class CaptureManager: ObservableObject {
             if settings.shouldShowCapturePicker(for: .video) {
                 showRecordingPicker(for: .video, cursorScreen: cursorScreen, forSegment: studioSegmentReceiver != nil)
             } else {
+                guard await PermissionManager.shared.checkPermission() else {
+                    finishStudioSegment(.failure(StudioEditorInputError("Allow Screen Recording in System Settings, then try again.")))
+                    return
+                }
                 await performRecordingSetup(
                     type: .video,
                     mode: .region,
@@ -2237,6 +2247,7 @@ class CaptureManager: ObservableObject {
     func startAutomationVideoRecording(
         forStudio: Bool,
         target: CaptureTarget,
+        source: VideoRecordingSource = .screen,
         devices: AutomationRecordingDevices,
         validateStart: @escaping @MainActor () throws -> Void = {},
         onStudioSegment: (@MainActor (String) async throws -> Void)? = nil
@@ -2253,7 +2264,10 @@ class CaptureManager: ObservableObject {
             throw AutomationError(.busy, "Tiny Clips is already capturing or recording.")
         }
         try validateStart()
-        guard PermissionManager.shared.hasScreenRecordingPermission() else {
+        let cameraNeedsAudioCompanion = source == .camera
+            && (CaptureSettings.shared.recordAudio || devices.microphone)
+        guard (source == .camera && !cameraNeedsAudioCompanion)
+            || PermissionManager.shared.hasScreenRecordingPermission() else {
             throw AutomationError(.permissionRequired, "Screen Recording permission is not granted.")
         }
         try devices.requireCurrentAuthorization()
@@ -2282,6 +2296,7 @@ class CaptureManager: ObservableObject {
         studioSegmentReceiver = onStudioSegment.map { .automation(validate: validateStart, attach: $0) }
         beginVideoRecording(
             target: target,
+            source: source,
             systemAudio: settings.recordAudio,
             microphone: devices.microphone,
             selectedMicrophoneID: microphoneID,
@@ -2332,6 +2347,16 @@ class CaptureManager: ObservableObject {
 
     func resolveAutomationCaptureTarget(_ target: AutomationCaptureTarget) async throws -> CaptureTarget {
         switch target {
+        case .camera(let displayID):
+            let display = try AutomationCaptureEnvironment.display(displayID)
+            return CaptureTarget(
+                region: CaptureRegion(
+                    sourceRect: CGRect(origin: .zero, size: display.pointSize),
+                    displayID: display.displayID,
+                    scaleFactor: display.scaleFactor
+                ),
+                studioCaptureKind: .display
+            )
         case .screen(let displayID):
             let display = try AutomationCaptureEnvironment.display(displayID)
             return CaptureTarget(
@@ -2374,6 +2399,7 @@ class CaptureManager: ObservableObject {
 
     private func beginVideoRecording(
         target: CaptureTarget,
+        source: VideoRecordingSource = .screen,
         systemAudio: Bool,
         microphone: Bool,
         selectedMicrophoneID: String,
@@ -2401,6 +2427,7 @@ class CaptureManager: ObservableObject {
                 }
                 let webcamEnabled = webcamSelection.enabled
                 let isStudioRecording = studioModeEnabled
+                let cameraNeedsAudioCompanion = source != .camera || systemAudio || microphone
                 let studioCoordinator: StudioRecordingCoordinator?
                 do {
                     try self.studioSegmentReceiver?.validateStart()
@@ -2442,10 +2469,14 @@ class CaptureManager: ObservableObject {
                     url = TinyClipsTemporaryFiles.makeURL(fileExtension: CaptureType.video.fileExtension)
                 }
                 let webcamOutputURL = webcamEnabled
-                    ? (studioCoordinator?.cameraURL ?? self.webcamCompanionURL(for: url))
+                    ? (studioCoordinator?.cameraURL ?? (source == .camera && !cameraNeedsAudioCompanion
+                        ? url
+                        : self.webcamCompanionURL(for: url)))
                     : nil
-                self.activeWebcamOverlaySelection = webcamEnabled ? webcamSelection : nil
-                self.webcamPositionEvents = webcamEnabled
+                let isCameraSource = source == .camera
+                self.activeVideoRecordingSource = source
+                self.activeWebcamOverlaySelection = webcamEnabled && !isCameraSource ? webcamSelection : nil
+                self.webcamPositionEvents = webcamEnabled && !isCameraSource
                     ? [.init(time: .zero, corner: webcamSelection.corner)]
                     : []
 
@@ -2518,7 +2549,7 @@ class CaptureManager: ObservableObject {
                         }
                     }
 
-                    self.videoRecorder = recorder
+                    self.videoRecorder = cameraNeedsAudioCompanion ? recorder : nil
                     self.webcamRecorder = nil
                     self.studioRecordingCoordinator = studioCoordinator
                     self.isRecording = true
@@ -2526,6 +2557,7 @@ class CaptureManager: ObservableObject {
                     self.isRecordingPaused = false
                     self.activeRecordingRequest = .video(
                         target: target,
+                        source: source,
                         systemAudio: systemAudio,
                         microphone: microphone,
                         selectedMicrophoneID: selectedMicrophoneID,
@@ -2535,8 +2567,10 @@ class CaptureManager: ObservableObject {
                         studioModeEnabled: isStudioRecording,
                         automationDevices: automationDevices
                     )
-                    self.activeMouseClickCaptureEnabledOverride = isStudioRecording || mouseClicksEnabled
-                    self.startMouseClickMonitoringIfNeeded(for: .video, region: target.region)
+                    self.activeMouseClickCaptureEnabledOverride = source == .screen && (isStudioRecording || mouseClicksEnabled)
+                    if source == .screen {
+                        self.startMouseClickMonitoringIfNeeded(for: .video, region: target.region)
+                    }
                     studioCoordinator?.startCursorSampling(
                         timeProvider: { recorder.currentTimelineTimeIfStarted() },
                         isPaused: { [weak self = self] in self?.isRecordingPaused ?? true }
@@ -2551,38 +2585,40 @@ class CaptureManager: ObservableObject {
                     self.activeWebcamName = nil
                     self.lastVideoRecordingArtifacts = nil
 
-                    let teleprompterWindow = await self.prepareTeleprompterIfNeeded(
-                        region: target.region,
-                        sessionID: sessionID
-                    )
-                    guard self.isRecording,
-                          self.activeRecordingSessionID == sessionID,
-                          self.videoRecorder === recorder else {
-                        return
-                    }
-                    try self.studioSegmentReceiver?.validateStart()
-                    try automationDevices?.requireCurrentAuthorization()
-                    try await recorder.start(
-                        target: target,
-                        alwaysExcludedWindows: teleprompterWindow.map { [$0] } ?? [],
-                        outputURL: url,
-                        recordSystemAudio: systemAudio,
-                        recordMicrophone: microphone,
-                        selectedMicrophoneID: selectedMicrophoneID,
-                        requestMicrophonePermission: automationDevices == nil
-                    )
-                    guard self.isRecording,
-                          self.activeRecordingSessionID == sessionID,
-                          self.videoRecorder === recorder else {
-                        return
+                    if cameraNeedsAudioCompanion {
+                        let teleprompterWindow = await self.prepareTeleprompterIfNeeded(
+                            region: target.region,
+                            sessionID: sessionID
+                        )
+                        guard self.isRecording,
+                              self.activeRecordingSessionID == sessionID,
+                              self.videoRecorder === recorder else {
+                            return
+                        }
+                        try self.studioSegmentReceiver?.validateStart()
+                        try automationDevices?.requireCurrentAuthorization()
+                        try await recorder.start(
+                            target: target,
+                            alwaysExcludedWindows: teleprompterWindow.map { [$0] } ?? [],
+                            outputURL: url,
+                            recordSystemAudio: systemAudio,
+                            recordMicrophone: microphone,
+                            selectedMicrophoneID: selectedMicrophoneID,
+                            requestMicrophonePermission: automationDevices == nil
+                        )
+                        guard self.isRecording,
+                              self.activeRecordingSessionID == sessionID,
+                              self.videoRecorder === recorder else {
+                            return
+                        }
                     }
                     self.adoptResolvedRecordingRegion(recorder.resolvedRegion)
                     if CaptureSettings.shared.preventDisplaySleepWhileRecording {
                         try self.idleSleepAssertion.begin()
                     }
                     self.debugRecordingLifecycle("Video session \(sessionID) started")
-                    self.recordingSystemAudioEnabled = recorder.isSystemAudioCaptureActive
-                    self.recordingMicrophoneEnabled = recorder.isMicrophoneCaptureActive
+                    self.recordingSystemAudioEnabled = cameraNeedsAudioCompanion && recorder.isSystemAudioCaptureActive
+                    self.recordingMicrophoneEnabled = cameraNeedsAudioCompanion && recorder.isMicrophoneCaptureActive
                     self.teleprompterPanel?.reveal()
                     if self.isRecordingPaused {
                         self.teleprompterPanel?.pause()
@@ -2592,7 +2628,9 @@ class CaptureManager: ObservableObject {
 
                     if webcamEnabled, let webcamOutputURL {
                         do {
-                            let companionVideoCodec = recorder.videoCodecForCompanionWriters
+                            let companionVideoCodec = cameraNeedsAudioCompanion
+                                ? recorder.videoCodecForCompanionWriters
+                                : settings.videoCodec
                             try await webcamRecorder.start(
                                 outputURL: webcamOutputURL,
                                 selectedWebcamID: webcamSelection.deviceID,
@@ -2605,11 +2643,13 @@ class CaptureManager: ObservableObject {
                                 return
                             }
                             self.webcamRecorder = webcamRecorder
-                            self.showWebcamPreview(
-                                session: webcamRecorder.previewSession,
-                                selection: webcamSelection,
-                                region: target.region
-                            )
+                            if source == .screen {
+                                self.showWebcamPreview(
+                                    session: webcamRecorder.previewSession,
+                                    selection: webcamSelection,
+                                    region: target.region
+                                )
+                            }
                             self.debugRecordingLifecycle("Webcam session started at \(webcamOutputURL.path)")
                         } catch {
                             guard self.activeRecordingSessionID == sessionID else {
@@ -2625,6 +2665,11 @@ class CaptureManager: ObservableObject {
                             }
                             if self.studioSegmentReceiver != nil {
                                 self.studioSegmentInputError = error
+                            }
+                            if isCameraSource {
+                                SaveService.shared.showError("Camera recording was not started: \(error.localizedDescription)")
+                                await recorder.cancel()
+                                throw error
                             }
                             SaveService.shared.showError("Webcam recording was not started: \(error.localizedDescription). Screen recording will continue without webcam.")
                         }
@@ -2809,7 +2854,7 @@ class CaptureManager: ObservableObject {
         dismissTeleprompter()
         resetRecordingAudioStatus()
         if studioSegmentReceiver != nil, studioSegmentInputError == nil,
-           case .video(_, _, _, _, let webcam, _, _, _, _) = activeRecordingRequest,
+           case .video(_, _, _, _, _, let webcam, _, _, _, _) = activeRecordingRequest,
            webcam.enabled && webcamRecorder == nil {
             studioSegmentInputError = StudioEditorInputError("Recording stopped before the camera was ready.")
         }
@@ -2847,7 +2892,7 @@ class CaptureManager: ObservableObject {
     }
 
     private func authorizedContinuationDevices(forAutomation: Bool) throws -> AutomationRecordingDevices? {
-        guard case let .video(_, _, mic, _, webcam, _, _, _, original) = activeRecordingRequest else { return nil }
+        guard case let .video(_, _, _, mic, _, webcam, _, _, _, original) = activeRecordingRequest else { return nil }
         do {
             return try AutomationRecordingDevices.forContinuation(
                 original: original, initiatedByAgent: forAutomation,
@@ -2903,10 +2948,11 @@ class CaptureManager: ObservableObject {
             activeRecordingWasStartedByAutomation = true
         }
         switch request {
-        case let .video(target, systemAudio, microphone, selectedMicrophoneID, webcamSelection, mouseClicksEnabled, timeLimitMinutes, studioModeEnabled, _):
+        case let .video(target, source, systemAudio, microphone, selectedMicrophoneID, webcamSelection, mouseClicksEnabled, timeLimitMinutes, studioModeEnabled, _):
             automationRecordingError = nil
             beginVideoRecording(
                 target: target,
+                source: source,
                 systemAudio: systemAudio,
                 microphone: microphone,
                 selectedMicrophoneID: selectedMicrophoneID,
@@ -3044,6 +3090,7 @@ class CaptureManager: ObservableObject {
         // selection and downstream trimmer/save decisions stay consistent even if
         // the user changes preferences while export is in progress.
         let isStudioSegment = studioSegmentReceiver != nil
+        let isCameraSource = activeVideoRecordingSource == .camera
         let videoShowTrimmer = !isStudioSegment && streamFailureMessage == nil
             && !activeRecordingWasStartedByAutomation
             && CaptureSettings.shared.showTrimmer
@@ -3097,6 +3144,34 @@ class CaptureManager: ObservableObject {
                         ? recorder.stop()
                         : recorder.finishAfterStreamFailure()
                 )
+                if isCameraSource {
+                    let rawScreenURL = savedVideoURL
+                    if let cameraURL = savedWebcamURL {
+                        let composedOutputURL = videoShouldSaveImmediately
+                            ? SaveService.shared.generateURL(for: .video)
+                            : TinyClipsTemporaryFiles.makeURL(fileExtension: "mp4")
+                        do {
+                            savedVideoURL = try await Self.composeCameraVideoOffMain(
+                                cameraURL: cameraURL,
+                                audioURL: rawScreenURL,
+                                outputURL: composedOutputURL
+                            )
+                            updateProcessingProgress(0.7, status: "Combining camera and audio...")
+                        } catch {
+                            try? FileManager.default.removeItem(at: composedOutputURL)
+                            SaveService.shared.showError("Camera recording could not be combined with audio: \(error.localizedDescription)")
+                            savedVideoURL = nil
+                        }
+                        try? FileManager.default.removeItem(at: cameraURL)
+                    } else {
+                        savedVideoURL = nil
+                        SaveService.shared.showError("The camera recording could not be saved. The screen-only companion file was discarded.")
+                    }
+                    if let rawScreenURL {
+                        try? FileManager.default.removeItem(at: rawScreenURL.path)
+                    }
+                    savedWebcamURL = nil
+                }
                 updateProcessingProgress(
                     0.55,
                     status: studioCoordinatorAtStop == nil ? "Applying overlays..." : "Saving Studio project..."
@@ -3149,7 +3224,7 @@ class CaptureManager: ObservableObject {
                 }
             }
 
-            if studioCoordinatorAtStop == nil, let currentURL = savedVideoURL {
+            if studioCoordinatorAtStop == nil, !isCameraSource, let currentURL = savedVideoURL {
                 let webcamOverlayOptions: BrandingOverlayProcessor.WebcamOverlayOptions? = {
                     guard let savedWebcamURL, FileManager.default.fileExists(atPath: savedWebcamURL.path) else {
                         return nil
@@ -3213,13 +3288,13 @@ class CaptureManager: ObservableObject {
                     }
                 }
 
-                // The passes above mix the sounds as they export. A recording that went through
-                // neither is still the recorder's own file, with a track for each sound.
-                if let recordedURL = savedVideoURL {
-                    updateProcessingProgress(0.97, status: "Finalizing...")
-                    if await Self.mixDownAudioOffMain(at: recordedURL) == .failed {
-                        SaveService.shared.showError("The system audio and microphone could not be combined into one audio track. The recording was kept with two audio tracks, so some players may play it without the microphone.")
-                    }
+            }
+            // The passes above mix the sounds as they export. A recording that went through
+            // neither is still the recorder's own file, with a track for each sound.
+            if studioCoordinatorAtStop == nil, let recordedURL = savedVideoURL {
+                updateProcessingProgress(0.97, status: "Finalizing...")
+                if await Self.mixDownAudioOffMain(at: recordedURL) == .failed {
+                    SaveService.shared.showError("The system audio and microphone could not be combined into one audio track. The recording was kept with two audio tracks, so some players may play it without the microphone.")
                 }
             }
 
@@ -3231,6 +3306,12 @@ class CaptureManager: ObservableObject {
             } else {
                 debugRecordingLifecycle("Skipped clearing stale video recorder reference")
             }
+        }
+
+        if isCameraSource, videoRecorderAtStop == nil, let cameraURL = savedWebcamURL {
+            savedVideoURL = cameraURL
+            savedWebcamURL = nil
+            updateProcessingProgress(0.95, status: "Finalizing...")
         }
 
         if stopsCameraAfterScreen, let recorder = webcamRecorderAtStop {
@@ -3357,6 +3438,7 @@ class CaptureManager: ObservableObject {
         }
 
         activeWebcamOverlaySelection = nil
+        activeVideoRecordingSource = .screen
         self.webcamPositionEvents = []
 
         var savedGifURL: URL?
@@ -3596,6 +3678,7 @@ class CaptureManager: ObservableObject {
 
         pendingRecordingTarget = nil
         pendingRecordingType = nil
+        pendingVideoRecordingSource = .screen
         shouldReturnToPickerAfterRecording = false
         lastVideoRecordingArtifacts = nil
         activeWebcamOverlaySelection = nil
@@ -3851,6 +3934,7 @@ class CaptureManager: ObservableObject {
         let panel = StartRecordingPanel(
             captureType: pendingRecordingType ?? .video,
             forStudio: pendingVideoIsForStudio,
+            cameraOnly: pendingVideoRecordingSource == .camera,
             windowAreaSummary: pendingRecordingTarget?.windowAreaSelection.map {
                 $0.wasClipped ? "Window area · fixed · clipped to display" : "Window area · fixed"
             },
@@ -3864,6 +3948,8 @@ class CaptureManager: ObservableObject {
                 let countdownEnabled = self.pendingRecordingCountdownEnabled
                 let countdownDuration = self.pendingRecordingCountdownDuration
                 let videoTimeLimitMinutes = self.pendingVideoTimeLimitMinutes
+                let source = self.pendingVideoRecordingSource
+                let studioModeEnabled = self.pendingVideoIsForStudio
 
                 self.pendingRecordingTarget = nil
                 self.pendingRecordingType = nil
@@ -3871,18 +3957,32 @@ class CaptureManager: ObservableObject {
 
                 switch type {
                 case .video:
-                    self.beginVideoRecording(
-                        target: target,
-                        systemAudio: systemAudio,
-                        microphone: microphoneSelection.enabled,
-                        selectedMicrophoneID: microphoneSelection.deviceID,
-                        webcamSelection: webcamSelection,
-                        mouseClicksEnabled: mouseClicksEnabled,
-                        timeLimitMinutes: videoTimeLimitMinutes,
-                        countdownEnabled: countdownEnabled,
-                        countdownDuration: countdownDuration,
-                        studioModeEnabled: self.pendingVideoIsForStudio
-                    )
+                    let start = {
+                        self.beginVideoRecording(
+                            target: target,
+                            source: source,
+                            systemAudio: systemAudio,
+                            microphone: microphoneSelection.enabled,
+                            selectedMicrophoneID: microphoneSelection.deviceID,
+                            webcamSelection: webcamSelection,
+                            mouseClicksEnabled: mouseClicksEnabled,
+                            timeLimitMinutes: videoTimeLimitMinutes,
+                            countdownEnabled: countdownEnabled,
+                            countdownDuration: countdownDuration,
+                            studioModeEnabled: studioModeEnabled
+                        )
+                    }
+                    if source == .camera && (systemAudio || microphoneSelection.enabled) {
+                        Task { @MainActor in
+                            guard await PermissionManager.shared.checkPermission() else {
+                                SaveService.shared.showError("Allow Screen Recording to capture system or microphone audio with a camera recording.")
+                                return
+                            }
+                            start()
+                        }
+                    } else {
+                        start()
+                    }
                 case .gif:
                     self.beginGifRecording(
                         target: target,
@@ -3897,6 +3997,7 @@ class CaptureManager: ObservableObject {
             onCancel: { [weak self] in
                 self?.pendingRecordingTarget = nil
                 self?.pendingRecordingType = nil
+                self?.pendingVideoRecordingSource = .screen
                 self?.pendingVideoTimeLimitMinutes = CaptureSettings.shared.videoRecordingTimeLimitMinutes
                 self?.dismissStartPanel()
                 self?.dismissRegionIndicator()
@@ -4109,7 +4210,9 @@ class CaptureManager: ObservableObject {
             guard let self else { return }
             try? await Task.sleep(nanoseconds: durationInNanoseconds)
             guard !Task.isCancelled else { return }
-            guard self.isRecording, self.videoRecorder != nil, self.activeRecordingSessionID == sessionID else { return }
+            guard self.isRecording,
+                  self.videoRecorder != nil || self.webcamRecorder != nil,
+                  self.activeRecordingSessionID == sessionID else { return }
             self.stopRecording()
         }
     }
@@ -4314,6 +4417,15 @@ class CaptureManager: ObservableObject {
             }
         }
 
+        pendingVideoRecordingSource = mode == .camera ? .camera : .screen
+        if mode != .camera && !(await PermissionManager.shared.checkPermission()) {
+            SaveService.shared.showError("Allow Screen Recording in System Settings, then try again.")
+            if shouldReturnToPicker {
+                showRecordingPicker(for: type, cursorScreen: cursorScreen)
+            }
+            return
+        }
+
         guard let target = await chooseCaptureTarget(for: mode, cursorScreen: cursorScreen) else {
             if studioSegmentReceiver != nil {
                 finishStudioSegment(.success(nil))
@@ -4332,7 +4444,7 @@ class CaptureManager: ObservableObject {
 
         dismissRegionIndicator()
 
-        if mode != .screen, CaptureSettings.shared.showRegionIndicator {
+        if mode != .screen, mode != .camera, CaptureSettings.shared.showRegionIndicator {
             let panel = RegionIndicatorPanel(region: target.region)
             panel.show()
             regionIndicatorPanel = panel
@@ -4350,6 +4462,12 @@ class CaptureManager: ObservableObject {
             let screen = await chooseScreenForCapture(cursorScreen: cursorScreen)
             guard let screen else { return nil }
             guard let region = CaptureRegion.fullScreen(for: screen) else { return nil }
+            return CaptureTarget(region: region, studioCaptureKind: .display)
+        case .camera:
+            guard let screen = cursorScreen ?? NSScreen.main,
+                  let region = CaptureRegion.fullScreen(for: screen) else {
+                return nil
+            }
             return CaptureTarget(region: region, studioCaptureKind: .display)
         case .window:
             guard let window = await WindowSelector.selectWindow(),
@@ -4577,6 +4695,68 @@ class CaptureManager: ObservableObject {
     nonisolated private static func mixDownAudioOffMain(at url: URL) async -> RecordingAudioMixdown.Outcome {
         await Task.detached(priority: .userInitiated) {
             await RecordingAudioMixdown.mixDownIfNeeded(at: url)
+        }.value
+    }
+
+    nonisolated private static func composeCameraVideoOffMain(
+        cameraURL: URL,
+        audioURL: URL?,
+        outputURL: URL
+    ) async throws -> URL {
+        try await Task.detached(priority: .userInitiated) {
+            let cameraAsset = AVURLAsset(url: cameraURL)
+            guard let cameraTrack = try await cameraAsset.loadTracks(withMediaType: .video).first else {
+                throw CaptureError.noFrames
+            }
+            let cameraDuration = try await cameraAsset.load(.duration)
+            let composition = AVMutableComposition()
+            guard let videoTrack = composition.addMutableTrack(
+                withMediaType: .video,
+                preferredTrackID: kCMPersistentTrackID_Invalid
+            ) else {
+                throw CaptureError.saveFailed
+            }
+            let videoRange = CMTimeRange(start: .zero, duration: cameraDuration)
+            try videoTrack.insertTimeRange(videoRange, of: cameraTrack, at: .zero)
+            videoTrack.preferredTransform = try await cameraTrack.load(.preferredTransform)
+
+            if let audioURL {
+                let audioAsset = AVURLAsset(url: audioURL)
+                let audioDuration = try await audioAsset.load(.duration)
+                for sourceTrack in try await audioAsset.loadTracks(withMediaType: .audio) {
+                    let range = CMTimeRange(
+                        start: .zero,
+                        duration: CMTimeMinimum(cameraDuration, audioDuration)
+                    )
+                    guard let audioTrack = composition.addMutableTrack(
+                        withMediaType: .audio,
+                        preferredTrackID: kCMPersistentTrackID_Invalid
+                    ) else {
+                        throw CaptureError.saveFailed
+                    }
+                    try audioTrack.insertTimeRange(range, of: sourceTrack, at: .zero)
+                }
+            }
+
+            let formatDescriptions = try await cameraTrack.load(.formatDescriptions)
+            let codec: VideoCodec = formatDescriptions.first.map {
+                CMFormatDescriptionGetMediaSubType($0) == kCMVideoCodecType_HEVC ? .hevc : .h264
+            } ?? .h264
+            guard let session = AVAssetExportSession(
+                asset: composition,
+                presetName: RecordingVideoCodecResolver.exportPreset(for: codec)
+            ) else {
+                throw CaptureError.saveFailed
+            }
+            session.audioMix = RecordingAudioMixdown.audioMix(for: composition)
+            try? FileManager.default.removeItem(at: outputURL)
+            do {
+                try await session.export(to: outputURL, as: .mp4)
+                return outputURL
+            } catch {
+                try? FileManager.default.removeItem(at: outputURL)
+                throw error
+            }
         }.value
     }
 

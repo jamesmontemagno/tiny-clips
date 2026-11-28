@@ -323,7 +323,9 @@ final class AutomationCommandRouter {
             result["displays"] = AutomationCaptureEnvironment.displays().map(AutomationCaptureTargets.displayJSON)
         }
         if kind != "displays" {
-            try requireScreenRecordingPermission()
+            if source == .screen || settings.recordAudio || devices.microphone {
+                try requireScreenRecordingPermission()
+            }
             result["windows"] = try await AutomationCaptureEnvironment.windows().map(AutomationCaptureEnvironment.windowJSON)
         }
         return result
@@ -518,7 +520,6 @@ final class AutomationCommandRouter {
         }
         let manager = try captureManager()
         try requireIdle(manager)
-        try requireScreenRecordingPermission()
         let settings = CaptureSettings.shared
         let devices = try AutomationRecordingDevices.resolve(
             params,
@@ -529,11 +530,23 @@ final class AutomationCommandRouter {
         )
         let targetRequest = try AutomationCaptureTargets.parse(
             AutomationRecordingDevices.targetParameters(from: params),
-            allowWindowArea: true
+            allowWindowArea: true,
+            allowCamera: true
         )
+        let source: VideoRecordingSource = targetRequest.modeName == "camera" ? .camera : .screen
+        if source == .camera && studio {
+            throw AutomationError(.invalidParams, "mode camera records a standalone camera video and cannot be combined with studio=true.")
+        }
+        if source == .camera && !devices.camera {
+            if AutomationValue.bool(params["camera"]) == false {
+                throw AutomationError(.invalidParams, "mode camera cannot be used with camera=false.")
+            }
+            throw AutomationError(.permissionRequired, "Enable the camera in Tiny Clips before using mode camera.")
+        }
+        try requireScreenRecordingPermission()
         let target = try await manager.resolveAutomationCaptureTarget(targetRequest)
         try validateStart()
-        try await manager.startAutomationVideoRecording(forStudio: studio, target: target, devices: devices,
+        try await manager.startAutomationVideoRecording(forStudio: studio, target: target, source: source, devices: devices,
                                                         validateStart: validateStart, onStudioSegment: onStudioSegment)
         var result: [String: Any] = ["started": true, "studio": studio]
         if let selection = target.windowAreaSelection {

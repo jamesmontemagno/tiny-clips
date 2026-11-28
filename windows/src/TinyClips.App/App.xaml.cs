@@ -1493,11 +1493,15 @@ public partial class App : Application
 
             var isTextRecognition = pick.Mode == CapturePickerMode.RecognizeText;
             var isScrolling = type == CaptureType.Screenshot && pick.Mode == CapturePickerMode.Scrolling;
+            var isCameraSource = type == CaptureType.Video
+                && (pick.Mode == CapturePickerMode.Camera || automationOptions?.Source == VideoRecordingSource.Camera);
             var resolved = automationSelection is { } selected
                 ? selected
-                : await ResolveTargetAsync(
-                    isTextRecognition || isScrolling ? CapturePickerMode.Region : pick.Mode,
-                    captureFlowCts.Token);
+                : isCameraSource
+                    ? ResolveCameraSourceTarget()
+                    : await ResolveTargetAsync(
+                        isTextRecognition || isScrolling ? CapturePickerMode.Region : pick.Mode,
+                        captureFlowCts.Token);
             CaptureFlowTrace.Mark($"target: {(resolved is null ? "cancelled" : "resolved")}");
             if (resolved is not { } selection)
             {
@@ -1512,7 +1516,7 @@ public partial class App : Application
                 {
                     // Asked here, when the recording is set up, and again before it starts.
                     var isStudioRecording = type == CaptureType.Video && StudioRecording.IsForStudio;
-                    recordingSetup = await ShowRecordingSetupAsync(type, selection, settings, isStudioRecording);
+                    recordingSetup = await ShowRecordingSetupAsync(type, selection, settings, isStudioRecording, isCameraSource);
                     CaptureFlowTrace.Mark($"setup: {(recordingSetup is null ? "cancelled" : "confirmed")}");
                     if (recordingSetup is null)
                     {
@@ -1525,13 +1529,14 @@ public partial class App : Application
 
                 // The pre-warm below and the start after the countdown get this same value: the
                 // recorder only reuses a prepared pipeline for a start with matching options.
-                videoOptions = BuildVideoRecordingOptions(type);
+                videoOptions = BuildVideoRecordingOptions(type, isCameraSource);
                 if (automationOptions is not null)
                 {
                     videoOptions = videoOptions with
                     {
                         RecordMicrophone = automationOptions.RecordMicrophone,
                         WebcamEnabled = automationOptions.WebcamEnabled,
+                        Source = automationOptions.Source,
                         ValidateDeviceAccess = EnsureAutomationDevicePermissions,
                     };
                     EnsureAutomationDevicePermissions(videoOptions);
@@ -1827,9 +1832,12 @@ public partial class App : Application
     /// The per-recording options for a video. Anything other than a recording made for Studio gets
     /// <see cref="VideoRecordingOptions.Default"/>, which is the ordinary recording path.
     /// </summary>
-    private VideoRecordingOptions BuildVideoRecordingOptions(CaptureType type) =>
+    private VideoRecordingOptions BuildVideoRecordingOptions(CaptureType type, bool isCameraSource = false) =>
         type == CaptureType.Video
-            ? StudioRecording.CreateOptions(AppVersionInfo.GetCurrentVersionText())
+            ? StudioRecording.CreateOptions(AppVersionInfo.GetCurrentVersionText()) with
+            {
+                Source = isCameraSource ? VideoRecordingSource.Camera : VideoRecordingSource.Screen,
+            }
             : VideoRecordingOptions.Default;
 
     /// <summary>
@@ -2512,7 +2520,8 @@ public partial class App : Application
         CaptureType type,
         TargetSelection selection,
         ICaptureSettings settings,
-        bool isStudioRecording)
+        bool isStudioRecording,
+        bool isCameraSource)
     {
         PixelRect? region = null;
         if (selection.Region is { } selectedRegion)
@@ -2542,7 +2551,8 @@ public partial class App : Application
                     monitor,
                     region,
                     isStudioRecording,
-                    windowAreaSummary);
+                    windowAreaSummary,
+                    isCameraSource);
             }
             finally
             {
@@ -2566,7 +2576,8 @@ public partial class App : Application
             setupMonitor,
             region,
             isStudioRecording,
-            targetSummary);
+            targetSummary,
+            isCameraSource);
     }
 
     private static void ApplyRecordingSetup(CaptureType type, RecordingSetupResult setup, ICaptureSettings settings)
@@ -2598,6 +2609,8 @@ public partial class App : Application
 
         switch (mode)
         {
+            case CapturePickerMode.Camera:
+                return ResolveCameraSourceTarget();
             case CapturePickerMode.Region:
             case CapturePickerMode.RecognizeText:
             {
@@ -2669,6 +2682,15 @@ public partial class App : Application
             default:
                 return null;
         }
+    }
+
+    private static TargetSelection? ResolveCameraSourceTarget()
+    {
+        var monitors = Services.GetRequiredService<IMonitorService>();
+        var monitor = ResolvePreferredMonitor(monitors, Services.GetRequiredService<ICaptureSettings>().MultiMonitorCaptureMode)
+            ?? monitors.GetMonitorUnderCursor()
+            ?? monitors.GetPrimaryMonitor();
+        return monitor is null ? null : new TargetSelection(CaptureTarget.Monitor(monitor.HMonitor), null, monitor);
     }
 
     private static (bool Enabled, int Duration) GetCountdown(ICaptureSettings settings, CaptureType type) => type switch
@@ -3757,7 +3779,8 @@ public partial class App : Application
     {
         HideWebcamPreview();
         if (_activeRecordingType != CaptureType.Video ||
-            _activeRecordingSelection is not { } selection)
+            _activeRecordingSelection is not { } selection ||
+            _activeVideoRecordingOptions.Source == VideoRecordingSource.Camera)
         {
             return;
         }

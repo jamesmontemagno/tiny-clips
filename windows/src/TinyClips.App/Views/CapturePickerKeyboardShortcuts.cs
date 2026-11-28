@@ -7,6 +7,7 @@ public enum CapturePickerMode
 {
     Region,
     Screen,
+    Camera,
     Window,
     WindowArea,
     RecognizeText,
@@ -20,6 +21,7 @@ internal static class CapturePickerKeyboardShortcuts
     {
         VirtualKey.R => CapturePickerMode.Region,
         VirtualKey.S => CapturePickerMode.Screen,
+        VirtualKey.C => CapturePickerMode.Camera,
         VirtualKey.W => CapturePickerMode.Window,
         VirtualKey.P when isScrollingAvailable => CapturePickerMode.Scrolling,
         _ => null,

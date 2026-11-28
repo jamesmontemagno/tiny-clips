@@ -6,6 +6,7 @@ import SwiftUI
 enum CapturePickerMode {
     case region
     case screen
+    case camera
     case window
     case windowArea
     case scrolling
@@ -158,6 +159,17 @@ class CapturePickerPanel: NSPanel {
                 videoTimeLimitMinutes: state.videoTimeLimitMinutes
             )
             return true
+        case "c":
+            if intent.captureType == .video, intent != .studio {
+                finishCapture(
+                    mode: .camera,
+                    countdownEnabled: state.countdownEnabled,
+                    countdownDuration: state.countdownDuration,
+                    videoTimeLimitMinutes: state.videoTimeLimitMinutes
+                )
+                return true
+            }
+            return false
         case "w":
             finishCapture(
                 mode: intent.captureType == .screenshot ? .window : .windowArea,
@@ -302,6 +314,26 @@ private struct CapturePickerView: View {
             .help("Full screen (S)")
             .keyboardShortcut("s", modifiers: [])
             .accessibilityHint("Starts full screen capture.")
+
+            if intent == .video {
+                Button { onCapture(.camera, state.countdownEnabled, state.countdownDuration, state.videoTimeLimitMinutes) } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "video.fill")
+                            .font(.system(size: 12))
+                        Text("Camera")
+                            .font(.system(size: 13, weight: .medium))
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(.primary.opacity(0.1))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+                .help("Record the camera (C)")
+                .keyboardShortcut("c", modifiers: [])
+                .accessibilityHint("Records the selected camera as the main video source.")
+            }
 
             if intent.captureType == .screenshot {
                 HStack(spacing: 2) {

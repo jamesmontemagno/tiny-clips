@@ -76,6 +76,21 @@ public class CliTests
     }
 
     [Fact]
+    public async Task CameraSourceModeReachesTheApp()
+    {
+        await using var app = new FakeApp();
+        app.Clients["t"] = ["record"];
+        var (output, error) = (new StringWriter(), new StringWriter());
+        Assert.Equal(0, await Cli.RunAsync(
+            ["recording.startVideo", "mode=camera", "microphone=true", "camera=true"],
+            app.Environment(output, error, token: "t"), TestContext.Current.CancellationToken));
+        var parameters = app.Received[^1]["params"]!;
+        Assert.Equal("camera", parameters["mode"]!.GetValue<string>());
+        Assert.True(parameters["microphone"]!.GetValue<bool>());
+        Assert.True(parameters["camera"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public async Task PairingSavesATokenAndLaterCommandsUseIt()
     {
         await using var app = new FakeApp();

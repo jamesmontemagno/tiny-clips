@@ -17,9 +17,9 @@ video (MP4), and animated GIFs of a selected screen region — on **macOS** and 
 ## Features
 
 - **Screenshot** — Select a region, screen, or window and capture a PNG screenshot
-- **Video Recording** — Record to MP4 with hardware-accelerated H.264 encoding
+- **Video Recording** — Record a screen target or the selected camera to MP4 with hardware-accelerated H.264 encoding
 - **GIF Recording** — Record a screen region as an animated GIF
-- **Capture Picker** — Choose **Region**, **Screen**, or **Window** before any capture
+- **Capture Picker** — Choose screen-region targets or **Camera** before video recording
 - **Editor & Trimmers** — Post-capture screenshot editor plus video and GIF trimmers
 - **Menu Bar / Tray App** — Lives in the macOS menu bar or Windows system tray with no Dock/taskbar icon
 - **Region Selection** — Drag to select any portion of any screen
@@ -98,7 +98,7 @@ TinyClips requires **Screen Recording** permission. On first launch, macOS will 
 | Screenshot Window (no picker) | Not set by default; configure in Settings → Shortcuts |
 | Screenshot Screen (no picker) | Not set by default; configure in Settings → Shortcuts |
 | Copy Text from Region | Not set by default; configure in Settings → Shortcuts |
-| Picker: Region / Screen / Window | R / S / W |
+| Picker: Region / Screen / Camera / Window | R / S / C / W |
 | Picker: Cancel | Esc |
 | Screenshot editor: Close | Esc / ⌘W |
 | Stop Recording | Not set by default; optional, active only during recording |
@@ -157,7 +157,7 @@ See the [Windows README](windows/README.md) for full build, layout, and CI detai
 | Record Video | Not set by default; configure in Settings → Keyboard shortcuts |
 | Record GIF | Not set by default; configure in Settings → Keyboard shortcuts |
 | Recognize Text | Not set by default; configure in Settings → Keyboard shortcuts |
-| Picker: Region / Screen / Window | R / S / W |
+| Picker: Region / Screen / Camera / Window | R / S / C / W |
 | Picker: Cancel | Esc |
 | Stop Recording | Not set by default; optional, active only during recording |
 
@@ -170,8 +170,8 @@ Onboarding offers only Screenshot, Record Video, and Record GIF.
 
 1. Click the Tiny Clips icon in the menu bar (macOS) or system tray (Windows)
 2. Choose **Screenshot**, **Record Video**, or **Record GIF**
-3. Choose **Region**, **Screen**, or **Window** in the capture picker (with an optional countdown)
-4. For region recordings, confirm audio/mic options in the floating **Record** panel
+3. Choose **Region**, **Screen**, **Camera**, or **Window** for video in the capture picker (with an optional countdown)
+4. Confirm camera, system-audio, and microphone choices in the floating **Record** panel
 5. Click the floating **Stop** button when done (or use a stop shortcut you have configured)
 
 To edit an existing MP4 or MOV in Studio, right-click it in Finder or File Explorer and choose **Open With → Tiny Clips**. On Windows, choose **Just once** if prompted. Tiny Clips opens the video in Studio without changing your default player.

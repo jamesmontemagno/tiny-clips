@@ -85,6 +85,14 @@ Direct repository installs are deprecated and will stop being supported in a fut
 
 The plugin adds the `tinyclips` MCP server (launched with `dotnet dnx`) and all Skills below, so you can skip the manual MCP and Skills setup. You still need the .NET 10 SDK, Agent Control turned on, and a one-time pairing (`tinyclips pair` if installed, or `dnx TinyClips --yes -- pair`) before the tools work. See the [plugin installation guide](agent-plugin.md) for its prerequisites and install details.
 
+### Record the camera as the video source
+
+`recording.startVideo` accepts `mode=camera` on macOS and Windows. The selected camera becomes the main video, rather than an overlay on a screen recording. Camera recording uses the saved camera and microphone devices, while the pre-recording panel's system-audio and microphone choices remain independent. Agent commands never prompt for permission: camera capture requires the user's existing Tiny Clips camera opt-in and OS authorization (`camera=true`, or the saved camera choice), and Studio recording is not supported in this mode.
+
+```sh
+dnx TinyClips --yes -- recording.startVideo mode=camera microphone=true camera=true
+```
+
 ### Add workflow Skills
 
 The [`skills/`](../skills) folder contains `tinyclips-setup`, `tinyclips-capture`, `tinyclips-record-demo`, `tinyclips-library`, and `tinyclips-studio`. Copy the relevant Skill folders (including their `SKILL.md`) into the directory supported by your agent, such as a repository's `.github/skills/` or `~/.claude/skills/` for Claude Code. Follow your client's Skill discovery rules. Skills supply workflow guidance; they do not install the CLI, configure MCP, or approve access.
@@ -256,12 +264,13 @@ The `screenshotEditorDefaultTool` setting picks the tool selected when the inter
 
 ### Targeted recording and scrolling capture
 
-`recording.startVideo` and `recording.startGif` accept the same target parameters as `capture.screenshot`, including explicit `mode=windowArea`. They start against the chosen screen, display region, window-only target, or fixed window area without opening a picker or recording setup window, and use saved recording settings, including any configured countdown. On macOS, `mode=window` recordings use the window's display region, so they can include overlays; Windows window recordings stay window-only. Window-area start results include the resolved display-local physical-pixel rectangle and whether it was clipped. On Windows, if the window area's display changes before the recording starts, the start fails with `conflict`; refresh `capture.targets` and start again. `recording.status` reports progress; `recording.stop` saves the result without opening a trimmer. `studio: true` on `recording.startVideo` creates a Studio recording.
+`recording.startVideo` and `recording.startGif` accept the same screen target parameters as `capture.screenshot`, including explicit `mode=windowArea`. They start against the chosen screen, display region, window-only target, or fixed window area without opening a picker or recording setup window, and use saved recording settings, including any configured countdown. Video additionally accepts `mode=camera` to make the selected camera the primary source; it requires effective camera opt-in and OS permission and cannot be combined with Studio. On macOS, `mode=window` recordings use the window's display region, so they can include overlays; Windows window recordings stay window-only. Window-area start results include the resolved display-local physical-pixel rectangle and whether it was clipped. On Windows, if the window area's display changes before the recording starts, the start fails with `conflict`; refresh `capture.targets` and start again. `recording.status` reports progress; `recording.stop` saves the result without opening a trimmer. `studio: true` on `recording.startVideo` creates a Studio recording.
 
 On **macOS and Windows**, `recording.startVideo` also accepts optional `microphone` and `camera` booleans, including with `studio: true`. Omit either to use its saved preference, or set it to `false` to prevent that device from being captured in this take (not just mute the export). Only `record` scope is needed; saved preferences are never changed. `true` is allowed only when the user has already enabled that device in Tiny Clips **and** the OS has already granted device access; otherwise the command returns `permission_required`, without requesting permission. This also applies when omitted options resolve to an enabled saved preference; macOS permissions that have not yet been determined must be granted by the user first. Access and opt-in are checked again after the countdown and on restart. `recording.status` includes effective `microphone` and `camera` capture booleans, so a failed device start is not reported as enabled. Windows includes these booleans in its start response too. macOS preserves its asynchronous startup/countdown: `started: true` accepts the start request, not a guarantee that device startup has finished. Poll status for effective capture and check its optional `error: {code, message}` for permission or device failures after acceptance; the error clears at the next recording setup or restart. macOS device booleans reflect running sessions, so are false during countdown, startup, or pause until a session runs again. System audio is unchanged; disabling the microphone alone does not guarantee a silent video. GIFs capture neither device and do not accept these options.
 
 ```sh
 tinyclips recording.startVideo mode=window windowId=<returned-window-id> microphone=false camera=false
+tinyclips recording.startVideo mode=camera camera=true
 tinyclips recording.startVideo studio=true microphone=false camera=false
 ```
 

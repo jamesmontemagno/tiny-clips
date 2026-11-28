@@ -8,6 +8,7 @@ public sealed class CapturePickerKeyboardShortcutsTests
     [Theory]
     [InlineData(VirtualKey.R, CapturePickerMode.Region)]
     [InlineData(VirtualKey.S, CapturePickerMode.Screen)]
+    [InlineData(VirtualKey.C, CapturePickerMode.Camera)]
     [InlineData(VirtualKey.W, CapturePickerMode.Window)]
     public void ModeForKey_MapsCaptureKeys(VirtualKey key, CapturePickerMode expected)
     {

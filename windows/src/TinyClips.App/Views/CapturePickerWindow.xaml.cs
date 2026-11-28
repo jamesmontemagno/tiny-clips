@@ -89,6 +89,7 @@ public sealed partial class CapturePickerWindow : Window
         LimitButton.Visibility = captureType == CaptureType.Video ? Visibility.Visible : Visibility.Collapsed;
         var isScreenshot = captureType == CaptureType.Screenshot;
         ScrollButton.Visibility = isScreenshot ? Visibility.Visible : Visibility.Collapsed;
+        CameraButton.Visibility = intent == CapturePickerIntent.Video ? Visibility.Visible : Visibility.Collapsed;
         UpdateLimitLabel();
     }
 
@@ -224,6 +225,8 @@ public sealed partial class CapturePickerWindow : Window
 
     private void OnScreen(object sender, RoutedEventArgs e) => Complete(CapturePickerMode.Screen);
 
+    private void OnCamera(object sender, RoutedEventArgs e) => Complete(CapturePickerMode.Camera);
+
     private void OnWindow(SplitButton sender, SplitButtonClickEventArgs e) => Complete(CapturePickerMode.Window);
 
     private void OnWindowOnly(object sender, RoutedEventArgs e) => Complete(CapturePickerMode.Window);
@@ -253,7 +256,8 @@ public sealed partial class CapturePickerWindow : Window
             return;
         }
 
-        if (CapturePickerKeyboardShortcuts.ModeForKey(e.Key, IsScrollingAvailable) is { } mode)
+        if (CapturePickerKeyboardShortcuts.ModeForKey(e.Key, IsScrollingAvailable) is { } mode
+            && (mode != CapturePickerMode.Camera || CameraButton.Visibility == Visibility.Visible))
         {
             Complete(mode);
         }

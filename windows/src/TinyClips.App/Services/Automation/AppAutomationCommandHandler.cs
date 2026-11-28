@@ -215,12 +215,18 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
         var timeline = context.Command.Name == "studio.timeline.record";
         var studio = timeline || context.GetBoolean("studio");
         var settings = App.Services.GetRequiredService<ICaptureSettings>();
+        var request = AutomationCaptureRequest.Parse(context.Params, allowCamera: true);
         var (target, region, windowArea, monitor) = ResolveCaptureTarget(
-            AutomationCaptureRequest.Parse(context.Params),
+            request,
             allowWindowArea: true);
         var mediaPermissions = App.Services.GetRequiredService<IMediaDevicePermissionService>();
         var options = AutomationRecordingOptions.Resolve(context.Params, settings,
             mediaPermissions.HasMicrophoneAccess, mediaPermissions.HasCameraAccess);
+        if (studio && request.Mode == AutomationCaptureMode.Camera)
+        {
+            throw new AutomationException(AutomationErrorCodes.InvalidParams,
+                "mode camera records a standalone camera video and cannot be combined with Studio recording.");
+        }
 
         EnsureIdle();
         (Action ValidateStart, Func<string, Task> Complete)? take =

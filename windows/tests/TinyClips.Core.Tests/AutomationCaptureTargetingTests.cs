@@ -95,6 +95,20 @@ public sealed class AutomationCaptureTargetingTests
         Assert.Equal("window-b", windowArea.WindowId);
     }
 
+    [Fact]
+    public void Request_CameraModeIsVideoRecordingOnly()
+    {
+        var camera = AutomationCaptureRequest.Parse(
+            Params("""{"mode":"camera","displayId":"display-a"}"""),
+            allowCamera: true);
+        Assert.Equal(AutomationCaptureMode.Camera, camera.Mode);
+        Assert.Equal("display-a", camera.DisplayId);
+
+        AssertInvalid(() => AutomationCaptureRequest.Parse(Params("""{"mode":"camera"}""")));
+        AssertInvalid(() => AutomationCaptureRequest.Parse(
+            Params("""{"mode":"camera","windowId":"window-a"}"""), allowCamera: true));
+    }
+
     [Theory]
     [InlineData("""{"mode":"window"}""")]
     [InlineData("""{"mode":"window","windowId":"w","region":{"x":0,"y":0,"width":1,"height":1}}""")]

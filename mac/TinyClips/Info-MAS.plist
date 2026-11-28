@@ -23,9 +23,9 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>TinyClips needs microphone access to record your voice alongside screen recordings.</string>
+	<string>TinyClips needs microphone access to record your voice in camera or screen recordings.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>TinyClips needs camera access to record your camera alongside screen recordings.</string>
+	<string>TinyClips needs camera access to record the camera as a video source or alongside screen recordings.</string>
 	<key>NSCameraUseContinuityCameraDeviceType</key>
 	<true/>
 	<key>ITSAppUsesNonExemptEncryption</key>
