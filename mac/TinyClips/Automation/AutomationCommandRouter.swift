@@ -323,9 +323,7 @@ final class AutomationCommandRouter {
             result["displays"] = AutomationCaptureEnvironment.displays().map(AutomationCaptureTargets.displayJSON)
         }
         if kind != "displays" {
-            if source == .screen || settings.recordAudio || devices.microphone {
-                try requireScreenRecordingPermission()
-            }
+try requireScreenRecordingPermission()
             result["windows"] = try await AutomationCaptureEnvironment.windows().map(AutomationCaptureEnvironment.windowJSON)
         }
         return result
