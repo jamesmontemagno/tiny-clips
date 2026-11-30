@@ -1,0 +1,32 @@
+{
+  "description": "Expected results of reading each template file. Errors name the field at fault; warnings list the field paths that were changed.",
+  "cases": [
+    {
+      "file": "valid.tinyclips-plan.json",
+      "result": "valid",
+      "name": "Weekly update",
+      "segments": [
+        { "title": "Highlights", "captureMode": "screen", "layout": "bubble" },
+        { "title": "Demo", "captureMode": "window", "layout": "sideBySide" },
+        { "title": "Close-up", "captureMode": "region", "layout": "camera" }
+      ],
+      "warnings": []
+    },
+    {
+      "file": "warnings.tinyclips-plan.json",
+      "result": "valid",
+      "name": "Lenient",
+      "segments": [
+        { "title": "Unknown capture", "captureMode": "ask", "layout": null },
+        { "title": "Unknown layout", "captureMode": "ask", "layout": null },
+        { "title": "Region outside", "captureMode": "region", "layout": null }
+      ],
+      "warnings": ["segments[0].capture.mode", "segments[1].layout", "segments[2].capture.region"]
+    },
+    { "file": "newer-version.tinyclips-plan.json", "result": "newerVersion", "errorField": "version" },
+    { "file": "wrong-format.tinyclips-plan.json", "result": "invalid", "errorField": "format" },
+    { "file": "missing-title.tinyclips-plan.json", "result": "invalid", "errorField": "segments[1].title" },
+    { "file": "too-many-segments.tinyclips-plan.json", "result": "invalid", "errorField": "segments" },
+    { "file": "no-segments.tinyclips-plan.json", "result": "invalid", "errorField": "segments" }
+  ]
+}

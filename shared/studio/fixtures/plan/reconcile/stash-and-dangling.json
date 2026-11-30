@@ -1,0 +1,108 @@
+{
+  "description": "Stashes lose clips they can no longer play, a take on the timeline loses its stash, and a dangling active take is cleared without changing a skipped status.",
+  "project": {
+    "schemaVersion": 2,
+    "id": "a1000000-0000-4000-8000-000000000004",
+    "name": "Stash and dangling",
+    "modifiedAt": "2026-11-22T08:00:00Z",
+    "sources": { "screen": { "file": "k.mp4", "width": 1920, "height": 1080, "duration": 6 } },
+    "mediaSources": [
+      { "id": "k-source", "kind": "flatVideo", "sources": { "screen": { "file": "k.mp4", "width": 1920, "height": 1080, "duration": 6 } } },
+      { "id": "d1-source", "kind": "flatVideo", "sources": { "screen": { "file": "d1.mp4", "width": 1920, "height": 1080, "duration": 7 } } },
+      { "id": "d2-source", "kind": "flatVideo", "sources": { "screen": { "file": "d2.mp4", "width": 1920, "height": 1080, "duration": 3 } } }
+    ],
+    "timeline": {
+      "clips": [
+        { "id": "k-clip", "sourceId": "k-source", "name": "Kept", "segmentId": "r1", "takeId": "tr1", "sourceStart": 0, "sourceEnd": 6 }
+      ]
+    },
+    "plan": {
+      "segments": [
+        {
+          "id": "d1",
+          "title": "Skipped with a stash",
+          "status": "skipped",
+          "activeTakeId": "nope",
+          "takes": [
+            {
+              "id": "td1",
+              "name": "Take 1",
+              "createdAt": "2026-11-22T07:00:00Z",
+              "origin": "imported",
+              "sourceIds": ["d1-source"],
+              "clips": [
+                { "id": "ok-stash", "sourceId": "d1-source", "name": "Good", "segmentId": "d1", "takeId": "td1", "sourceStart": 0, "sourceEnd": 7 },
+                { "id": "gone-stash", "sourceId": "gone-source", "name": "Missing source", "segmentId": "d1", "takeId": "td1", "sourceStart": 0, "sourceEnd": 2 }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "d2",
+          "title": "Excluded, nothing playable",
+          "status": "excluded",
+          "activeTakeId": "td2",
+          "takes": [
+            {
+              "id": "td2",
+              "name": "Take 1",
+              "createdAt": "2026-11-22T07:10:00Z",
+              "origin": "imported",
+              "sourceIds": ["d2-source"],
+              "clips": [
+                { "id": "empty-stash", "sourceId": "d2-source", "name": "Empty", "segmentId": "d2", "takeId": "td2", "sourceStart": 2, "sourceEnd": 2 },
+                { "id": "long-stash", "sourceId": "d2-source", "name": "Too long", "segmentId": "d2", "takeId": "td2", "sourceStart": 0, "sourceEnd": 9 }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "r1",
+          "title": "Recorded",
+          "status": "recorded",
+          "activeTakeId": "tr1",
+          "takes": [
+            {
+              "id": "tr1",
+              "name": "Take 1",
+              "createdAt": "2026-11-22T07:20:00Z",
+              "origin": "imported",
+              "sourceIds": ["k-source"],
+              "clips": [
+                { "id": "old-stash", "sourceId": "k-source", "name": "Stale", "segmentId": "r1", "takeId": "tr1", "sourceStart": 0, "sourceEnd": 3 }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "expected": {
+    "segments": [
+      {
+        "id": "d1",
+        "title": "Skipped with a stash",
+        "status": "skipped",
+        "activeTakeId": null,
+        "takes": [{ "id": "td1", "name": "Take 1", "origin": "imported", "sourceIds": ["d1-source"], "stashedClipIds": ["ok-stash"] }]
+      },
+      {
+        "id": "d2",
+        "title": "Excluded, nothing playable",
+        "status": "excluded",
+        "activeTakeId": "td2",
+        "takes": [{ "id": "td2", "name": "Take 1", "origin": "imported", "sourceIds": ["d2-source"], "stashedClipIds": null }]
+      },
+      {
+        "id": "r1",
+        "title": "Recorded",
+        "status": "recorded",
+        "activeTakeId": "tr1",
+        "takes": [{ "id": "tr1", "name": "Take 1", "origin": "imported", "sourceIds": ["k-source"], "stashedClipIds": null }]
+      }
+    ],
+    "clips": [
+      { "id": "k-clip", "segmentId": "r1", "takeId": "tr1" }
+    ]
+  }
+}

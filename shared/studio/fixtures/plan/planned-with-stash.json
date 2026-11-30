@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 2,
+  "id": "6b1d3c55-2f8e-4c07-9a51-0d6f6f2f9c11",
+  "name": "Planned demo",
+  "createdAt": "2026-11-20T10:00:00Z",
+  "modifiedAt": "2026-11-20T10:30:00Z",
+  "sources": {
+    "screen": { "file": "intro-1-screen.mp4", "width": 1920, "height": 1080, "duration": 5 },
+    "events": "intro-1-events.json"
+  },
+  "mediaSources": [
+    {
+      "id": "intro-1-source",
+      "kind": "nativeRecording",
+      "sources": {
+        "screen": { "file": "intro-1-screen.mp4", "width": 1920, "height": 1080, "duration": 5 },
+        "events": "intro-1-events.json"
+      }
+    },
+    {
+      "id": "intro-2-source",
+      "kind": "nativeRecording",
+      "sources": {
+        "screen": { "file": "intro-2-screen.mp4", "width": 1920, "height": 1080, "duration": 6 },
+        "camera": { "file": "intro-2-camera.mp4", "width": 640, "height": 480, "duration": 6 },
+        "events": "intro-2-events.json"
+      }
+    },
+    {
+      "id": "demo-source",
+      "kind": "flatVideo",
+      "sources": {
+        "screen": { "file": "demo.mp4", "width": 1280, "height": 720, "duration": 8 }
+      }
+    }
+  ],
+  "timeline": {
+    "clips": [
+      {
+        "id": "intro-2-clip",
+        "sourceId": "intro-2-source",
+        "name": "Intro",
+        "segmentId": "intro",
+        "takeId": "take-intro-2",
+        "sourceStart": 0,
+        "sourceEnd": 6,
+        "edits": { "trimStart": 0, "trimEnd": 6, "cuts": [], "speed": [] },
+        "scenes": [{ "start": 0, "layout": "bubble" }]
+      }
+    ]
+  },
+  "plan": {
+    "segments": [
+      {
+        "id": "intro",
+        "title": "Intro",
+        "notes": "Keep it under 20 seconds.",
+        "script": "Hi, I'm Sam. Let's look at what's new.",
+        "status": "recorded",
+        "capture": { "mode": "screen", "display": { "name": "Built-in Display", "index": 0 } },
+        "recording": { "microphone": true, "camera": true },
+        "layout": "bubble",
+        "takes": [
+          {
+            "id": "take-intro-1",
+            "name": "Take 1",
+            "createdAt": "2026-11-20T10:05:00Z",
+            "origin": "recorded",
+            "sourceIds": ["intro-1-source"],
+            "clips": [
+              {
+                "id": "intro-1-clip",
+                "sourceId": "intro-1-source",
+                "name": "Intro",
+                "segmentId": "intro",
+                "takeId": "take-intro-1",
+                "sourceStart": 0,
+                "sourceEnd": 5,
+                "edits": { "trimStart": 0.5, "trimEnd": 4.5, "cuts": [], "speed": [] }
+              }
+            ]
+          },
+          {
+            "id": "take-intro-2",
+            "name": "Take 2",
+            "createdAt": "2026-11-20T10:10:00Z",
+            "origin": "recorded",
+            "sourceIds": ["intro-2-source"]
+          }
+        ],
+        "activeTakeId": "take-intro-2"
+      },
+      {
+        "id": "demo",
+        "title": "Demo",
+        "status": "excluded",
+        "capture": { "mode": "window", "window": { "appName": "Notes", "titleContains": "Release" } },
+        "layout": "screen",
+        "takes": [
+          {
+            "id": "take-demo-1",
+            "name": "Take 1",
+            "createdAt": "2026-11-20T10:20:00Z",
+            "origin": "imported",
+            "sourceIds": ["demo-source"],
+            "clips": [
+              {
+                "id": "demo-clip",
+                "sourceId": "demo-source",
+                "name": "demo.mp4",
+                "segmentId": "demo",
+                "takeId": "take-demo-1",
+                "sourceStart": 0,
+                "sourceEnd": 8,
+                "edits": { "trimStart": 0, "trimEnd": 8, "cuts": [{ "start": 2, "end": 3 }], "speed": [] }
+              }
+            ]
+          }
+        ],
+        "activeTakeId": "take-demo-1"
+      },
+      {
+        "id": "wrap",
+        "title": "Wrap-up",
+        "status": "notRecorded",
+        "capture": { "mode": "region", "region": { "x": 0.25, "y": 0.25, "width": 0.5, "height": 0.5 } },
+        "recording": { "microphoneDevice": "USB Microphone", "systemAudio": false },
+        "takes": []
+      }
+    ]
+  }
+}

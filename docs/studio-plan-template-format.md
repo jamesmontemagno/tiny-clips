@@ -1,0 +1,65 @@
+# Tiny Clips Studio plan templates
+
+A plan template is a reusable list of Studio segments, without any media. Applying a template to a new or empty project creates its plan (section 17 of [studio-project-format.md](studio-project-format.md)); saving a plan as a template keeps only the fields below. Both apps read and write the same files, so a template exported on one platform imports on the other.
+
+## Files
+
+A template is one UTF-8 JSON file named `<name>.tinyclips-plan.json`, at most 1 MB.
+
+```json
+{
+  "format": "tinyclips-plan-template",
+  "version": 1,
+  "name": "Bug report",
+  "description": "Show a problem so someone else can reproduce it.",
+  "segments": [
+    {
+      "title": "Steps to reproduce",
+      "notes": "Start from a clean state.",
+      "script": "Here's how to make it happen.",
+      "capture": { "mode": "screen" },
+      "recording": { "microphone": true },
+      "layout": "screen"
+    }
+  ]
+}
+```
+
+| Property | Type | Rules |
+|---|---|---|
+| `format` | string | Required. Must be `tinyclips-plan-template`. |
+| `version` | integer | Required. Must be `1`. A larger value is rejected as "made by a newer version of Tiny Clips". |
+| `name` | string | Required, 1 to 100 characters after trimming. |
+| `description` | string | Optional, at most 500 characters. |
+| `segments` | array | Required, 1 to 50 segments. |
+| `segments[].title` | string | Required, 1 to 120 characters after trimming. |
+| `segments[].notes` | string | Optional, at most 4,000 characters. |
+| `segments[].script` | string | Optional, at most 20,000 characters. |
+| `segments[].capture` | object | Optional. Same shape as a project segment's `capture`. |
+| `segments[].recording` | object | Optional. Same shape as a project segment's `recording`. Device hints are at most 200 characters. |
+| `segments[].layout` | string | Optional. `screen`, `bubble`, `sideBySide` or `camera`. |
+
+Readers are tolerant of what they can safely ignore and strict about what would change the meaning:
+
+- Unknown properties, and project-only properties such as `id`, `status`, `takes` and `activeTakeId`, are ignored.
+- An unknown `capture.mode` reads as `ask`, an unknown `layout` as no layout, and a region outside 0…1 or with no area is dropped. Each of these is reported as a warning, and the template still imports.
+- Anything else that breaks the rules above rejects the whole file, with a message naming the field.
+
+Writers write only the properties in the table, omitting empty optional values, with two-space indentation.
+
+Applying a template gives each segment a new ID and the status `notRecorded`. A platform that cannot honour a segment's capture or recording intent (for example a recording override the platform does not support) shows it as unavailable on that segment; it does not change the template.
+
+## Built-in and local templates
+
+Built-in templates ship with both apps from [`shared/studio/templates/`](../shared/studio/templates/): Product demo, Tutorial, Bug report, Pull request walkthrough and Feature announcement. Their IDs are `builtin:<file stem>`, for example `builtin:bug-report`. They are read-only; duplicating one makes a local copy.
+
+Local templates live in one folder per user:
+
+| Platform | Folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\TinyClips\StudioTemplates\` |
+| macOS | `~/Library/Application Support/TinyClips/StudioTemplates/` (inside the container for the App Store build) |
+
+A local template's ID is its file stem. Saving a template whose name matches an existing local template's file name replaces it only when the user (or an approved agent request) says so. File names are the template name with characters that are not letters, digits, spaces, `-` or `_` removed, trimmed, and at most 80 characters; an empty result becomes `Template`.
+
+Fixtures in [`shared/studio/fixtures/plan/templates/`](../shared/studio/fixtures/plan/templates/) are read by both apps' tests.

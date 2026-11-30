@@ -1353,4 +1353,94 @@ When converting a flat v1 destination, preserve the root `sources.screen` displa
 
 `shared/studio/fixtures/timeline/` contains cross-platform v2 examples. v1 fixtures and behavior remain unchanged; events files continue to use their existing event schema version independently of the project version.
 
-Agents discover a lane through [`studio.timeline.get`](agent-integration.md#assemble-a-studio-timeline), not by patching `mediaSources` or `timeline` JSON. Discovery may present stable clip/source IDs for a v1 project without writing a v2 manifest. Mutations require the current revision; inserting an imported or recorded clip inside another clip splits and inserts as one edit. A lane removal keeps the source registry and never removes the final clip.
+Agents discover a lane through [`studio.timeline.get`](agent-integration.md#assemble-a-studio-timeline), not by patching `mediaSources` or `timeline` JSON. Discovery may present stable clip/source IDs for a v1 project without writing a v2 manifest. Mutations require the current revision; inserting an imported or recorded clip inside another clip splits and inserts as one edit. A lane removal keeps the source registry and never removes the final clip. In a planned project (section 17), a lane removal may remove the final clip; the timeline is then empty.
+
+## 17. Plans
+
+A v2 project may carry a **plan**: an ordered list of segments that are written before they are recorded, then recorded or imported one at a time, possibly several times. Without a root `plan` a project behaves exactly as section 16 describes. Agents read and change a plan through [`studio.plan.*`](agent-integration.md#plan-a-studio-video), not by patching JSON. Reusable plans are templates, in [studio-plan-template-format.md](studio-plan-template-format.md).
+
+### 17.1 Shape
+
+| Property | Type | Notes |
+|---|---|---|
+| `plan` | `Plan` | Optional root object. Only in schema 2. |
+| `plan.segments` | `Segment[]` | Ordered as they play. May be empty. |
+| `timeline.clips[].segmentId` | string | Optional. The segment the clip belongs to. |
+| `timeline.clips[].takeId` | string | Optional. The take of that segment the clip came from. |
+
+A **Segment** is:
+
+| Property | Type | Notes |
+|---|---|---|
+| `id` | string | Required, non-empty, unique among all segments of the project. |
+| `title` | string | Required, may be empty. Readers show "Untitled segment" for an empty title. |
+| `notes` | string | Optional. Private guidance; never rendered. |
+| `script` | string | Optional. Shown in the teleprompter while this segment is recorded instead of the global transcript. |
+| `status` | string | `notRecorded`, `recorded`, `skipped`, or `excluded`. Missing, null or unknown reads as `notRecorded`. |
+| `capture` | `CaptureIntent` | Optional. What to record. Missing means "ask". |
+| `recording` | `RecordingIntent` | Optional. Session-only device overrides. |
+| `layout` | string | Optional. `screen`, `bubble`, `sideBySide` or `camera`. Applied to a take's clips when it lands; later edits to the clips win. |
+| `takes` | `Take[]` | Every take recorded or imported for this segment, oldest first. |
+| `activeTakeId` | string | Optional. The take that plays (or would play) for this segment. |
+
+A **CaptureIntent** is `{ "mode", "display"?, "window"?, "region"? }`. `mode` is `screen`, `window`, `region` or `ask` (missing or unknown reads as `ask`). `display` is `{ "name"?, "index"? }`, a display matched first by name, then by zero-based index. `window` is `{ "appName"?, "titleContains"? }`. `region` is `{ "x", "y", "width", "height" }`, normalized to the chosen display (0…1, width and height above 0). An intent never stores window handles, display IDs or any other value that is only valid while one app session runs. When an intent does not match exactly one target, the app says which part is unavailable and asks the user to choose; it never silently substitutes another target.
+
+A **RecordingIntent** is `{ "microphone"?, "microphoneDevice"?, "systemAudio"?, "camera"?, "cameraDevice"? }`. The booleans turn a source on or off for this segment's recordings; null or missing keeps the current setting. The device values are display-name hints, matched case-insensitively and exactly, then by unique substring. Overrides apply only to that recording session; they are never written to the app's settings. A platform that cannot honour an override says so before recording instead of ignoring it.
+
+A **Take** is:
+
+| Property | Type | Notes |
+|---|---|---|
+| `id` | string | Required, non-empty, unique among all takes of the project. |
+| `name` | string | Shown to the user, such as "Take 2". |
+| `createdAt` | timestamp | When it was recorded or imported. |
+| `origin` | string | `recorded` or `imported`. Unknown reads as `imported`. |
+| `sourceIds` | string[] | The `mediaSources` the take's media came from, in recorded order. |
+| `clips` | `TimelineClip[]` | The **stash**: the take's own clips, with their edits, while the take is not on the timeline. Absent while it is. |
+
+A media source referenced only by a stash, or by nothing, is still part of the project and is never pruned. Recorded takes keep the `mediaSources[].takeProjectId` behaviour of section 16.
+
+### 17.2 Invariants
+
+- `recorded`: `activeTakeId` names one of the segment's takes, at least one timeline clip carries this `segmentId` and that `takeId`, and that take has no stash.
+- `notRecorded`: no `activeTakeId`, no timeline clips.
+- `skipped`, `excluded`: no timeline clips. `activeTakeId` may name a take whose clips are stashed. Including the segment again restores the stash; a take without a stash gets one new clip covering the whole of its first source.
+- In a planned project every timeline clip carries a `segmentId` and `takeId`. Each segment's clips form one contiguous run, and runs appear in plan order.
+- Export and preview play the timeline only. A segment that is not recorded adds nothing: no filler, title card or gap.
+
+Duplicate segment IDs, duplicate take IDs, a take ID equal to a segment ID, or a stashed clip with the same ID as a timeline clip make the project invalid; reconciliation does not repair them.
+
+### 17.3 Relaxed v2 rules
+
+When `plan` is present, `mediaSources` and `timeline.clips` may be empty or omitted, and root `sources` may be omitted or have zero size while the timeline has no clips. Writers write `mediaSources: []` and `timeline: { "clips": [] }`. Such a project has no preview and cannot be exported; it is listed as **Planned**. When the first take lands in a project that had no media, the root `sources` become that take's first source's `sources`, which fixes the canvas size and frame rate as for any v2 project.
+
+A project can have media but no timeline clips, for example when every recorded segment is excluded. Editors treat "the timeline is empty" as a state of its own, not only as "nothing recorded yet", so that undo can cross it.
+
+### 17.4 Reconciliation on open
+
+Readers reconcile a planned project after reading it and after every timeline edit. The result depends only on the input, so both platforms produce the same project. In order:
+
+1. Group the timeline clips into consecutive **runs** by `segmentId` (an untagged clip has the empty segment ID).
+2. An untagged run becomes a new segment with ID `segment-{firstClipId}`, title from the first clip's `name`, status `recorded`.
+3. A run whose `segmentId` is unknown recreates that segment with that ID and the first clip's name as its title.
+4. A run of a segment that already had an earlier run becomes a new segment with ID `segment-{firstClipId}` and the same title, notes, script, capture, recording and layout. Its only take is `take-{firstClipId}`, with the origin of the take the run's first clip was tagged with (`imported` when there is none), the name "Take 1", and the run's distinct source IDs.
+5. Within any other run, the first clip `takeId` that names a take of that segment wins. Otherwise the first non-empty `takeId` not used anywhere in the project is recreated with that ID; otherwise a take `take-{firstClipId}` is created. A created take has origin `imported`, the name "Take N" (one more than the highest N of the segment's takes named "Take N", or 1), and the run's distinct source IDs. Created takes are appended to the segment's takes and get the project's `modifiedAt` as `createdAt`. Every clip of the run is retagged with the winning take. A generated segment or take ID that is already used gets `-2`, `-3`, … appended.
+6. A take that is now on the timeline loses its stash. Stashed clips that reference an unknown media source, or whose source range is empty or outside the source, are dropped; a stash left empty is removed.
+7. A segment with a run becomes `recorded`, with `activeTakeId` set to its run's take.
+8. A `recorded` segment without a run becomes `notRecorded`; `activeTakeId` is cleared and its takes are kept.
+9. An `activeTakeId` that names no take of its segment is cleared; a `skipped` or `excluded` segment keeps its status.
+10. Order: let R be the segments with runs, in timeline order. Every other segment is anchored to the nearest segment before it in the original plan order that has a run. The new order is the unanchored segments in their original order, then each segment of R followed by the segments anchored to it, in their original order.
+
+### 17.5 Editing rules
+
+- Split and duplicate keep `segmentId` and `takeId`. A duplicated clip ID is new; it stays in the same run.
+- Moving a clip is limited to its own segment's run. Segments are reordered as a whole in the plan.
+- Inserting, importing or recording a clip at a time inside another segment's run snaps to the end of that run and creates a new segment there; no segment is split.
+- Removing a segment's last clip makes it `notRecorded` and keeps its takes.
+- Skipping or excluding a recorded segment stashes the active take's clips; including it again restores them.
+- Selecting another take stashes the active take's clips and restores the selected take's stash, or creates one full-length clip.
+- A finished recording becomes a new take that is the segment's active take, and the previous active take is stashed. A cancelled or failed recording writes no take and changes nothing.
+- Removing a segment keeps every media source. Deleting a take's media is a separate action that asks for confirmation; it removes the take, and its media sources when nothing else references them.
+- Each of these is one undo step.
+
+`shared/studio/fixtures/plan/` holds cross-platform examples: a planned project with stashed takes, a plan-only project, reconciliation cases (each a `project` and the `expected` segments and clip tags), invalid projects, and template files.

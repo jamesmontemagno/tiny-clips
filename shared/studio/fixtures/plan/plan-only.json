@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 2,
+  "id": "0c0f3a3e-7d4b-4a37-b1f3-5a1c9c2e8d20",
+  "name": "Bug report plan",
+  "createdAt": "2026-11-21T09:00:00Z",
+  "modifiedAt": "2026-11-21T09:00:00Z",
+  "mediaSources": [],
+  "timeline": { "clips": [] },
+  "plan": {
+    "segments": [
+      {
+        "id": "context",
+        "title": "Context",
+        "notes": "Say which version you're on.",
+        "status": "notRecorded",
+        "capture": { "mode": "ask" },
+        "takes": []
+      },
+      {
+        "id": "steps",
+        "title": "Steps to reproduce",
+        "script": "Here's how to make it happen.",
+        "status": "notRecorded",
+        "capture": { "mode": "screen" },
+        "layout": "screen",
+        "takes": []
+      },
+      {
+        "id": "expected",
+        "title": "Expected vs. actual",
+        "takes": []
+      }
+    ]
+  }
+}

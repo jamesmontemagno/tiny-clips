@@ -1,0 +1,76 @@
+{
+  "description": "Segments follow the timeline; a segment's second run splits into a new segment; segments without clips stay after the segment they followed in the plan.",
+  "project": {
+    "schemaVersion": 2,
+    "id": "a1000000-0000-4000-8000-000000000003",
+    "name": "Reorder and split",
+    "modifiedAt": "2026-11-22T08:00:00Z",
+    "sources": { "screen": { "file": "m.mp4", "width": 1920, "height": 1080, "duration": 12 } },
+    "mediaSources": [
+      { "id": "m-source", "kind": "flatVideo", "sources": { "screen": { "file": "m.mp4", "width": 1920, "height": 1080, "duration": 12 } } },
+      { "id": "n-source", "kind": "nativeRecording", "sources": { "screen": { "file": "n.mp4", "width": 1920, "height": 1080, "duration": 9 } } }
+    ],
+    "timeline": {
+      "clips": [
+        { "id": "b-clip", "sourceId": "n-source", "name": "Demo part 1", "segmentId": "s2", "takeId": "tb", "sourceStart": 0, "sourceEnd": 4 },
+        { "id": "a-clip", "sourceId": "m-source", "name": "Intro", "segmentId": "s1", "takeId": "ta", "sourceStart": 0, "sourceEnd": 12 },
+        { "id": "c-clip", "sourceId": "n-source", "name": "Demo part 2", "segmentId": "s2", "takeId": "tb", "sourceStart": 4, "sourceEnd": 9 }
+      ]
+    },
+    "plan": {
+      "segments": [
+        { "id": "n0", "title": "Cold open", "status": "notRecorded", "takes": [] },
+        {
+          "id": "s1",
+          "title": "Intro",
+          "status": "recorded",
+          "takes": [{ "id": "ta", "name": "Take 1", "createdAt": "2026-11-22T07:00:00Z", "origin": "imported", "sourceIds": ["m-source"] }],
+          "activeTakeId": "ta"
+        },
+        { "id": "n1", "title": "Aside", "status": "skipped", "takes": [] },
+        {
+          "id": "s2",
+          "title": "Demo",
+          "notes": "Show the main flow.",
+          "script": "Here's how it works.",
+          "layout": "screen",
+          "status": "recorded",
+          "takes": [{ "id": "tb", "name": "Take 1", "createdAt": "2026-11-22T07:30:00Z", "origin": "recorded", "sourceIds": ["n-source"] }],
+          "activeTakeId": "tb"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "segments": [
+      { "id": "n0", "title": "Cold open", "status": "notRecorded", "activeTakeId": null, "takes": [] },
+      {
+        "id": "s2",
+        "title": "Demo",
+        "status": "recorded",
+        "activeTakeId": "tb",
+        "takes": [{ "id": "tb", "name": "Take 1", "origin": "recorded", "sourceIds": ["n-source"], "stashedClipIds": null }]
+      },
+      {
+        "id": "s1",
+        "title": "Intro",
+        "status": "recorded",
+        "activeTakeId": "ta",
+        "takes": [{ "id": "ta", "name": "Take 1", "origin": "imported", "sourceIds": ["m-source"], "stashedClipIds": null }]
+      },
+      { "id": "n1", "title": "Aside", "status": "skipped", "activeTakeId": null, "takes": [] },
+      {
+        "id": "segment-c-clip",
+        "title": "Demo",
+        "status": "recorded",
+        "activeTakeId": "take-c-clip",
+        "takes": [{ "id": "take-c-clip", "name": "Take 1", "origin": "recorded", "sourceIds": ["n-source"], "stashedClipIds": null }]
+      }
+    ],
+    "clips": [
+      { "id": "b-clip", "segmentId": "s2", "takeId": "tb" },
+      { "id": "a-clip", "segmentId": "s1", "takeId": "ta" },
+      { "id": "c-clip", "segmentId": "segment-c-clip", "takeId": "take-c-clip" }
+    ]
+  }
+}

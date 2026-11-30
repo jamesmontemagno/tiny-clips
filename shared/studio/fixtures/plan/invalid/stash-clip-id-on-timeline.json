@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 2,
+  "id": "a1000000-0000-4000-8000-000000000012",
+  "name": "Stash clip ID on the timeline",
+  "sources": { "screen": { "file": "a.mp4", "width": 1920, "height": 1080, "duration": 4 } },
+  "mediaSources": [
+    { "id": "a-source", "kind": "flatVideo", "sources": { "screen": { "file": "a.mp4", "width": 1920, "height": 1080, "duration": 4 } } }
+  ],
+  "timeline": {
+    "clips": [
+      { "id": "a-clip", "sourceId": "a-source", "name": "A", "segmentId": "one", "takeId": "take-a", "sourceStart": 0, "sourceEnd": 4 }
+    ]
+  },
+  "plan": {
+    "segments": [
+      { "id": "one", "title": "One", "status": "recorded", "activeTakeId": "take-a", "takes": [{ "id": "take-a", "name": "Take 1", "origin": "imported", "sourceIds": ["a-source"] }] },
+      { "id": "two", "title": "Two", "status": "excluded", "activeTakeId": "take-b", "takes": [{ "id": "take-b", "name": "Take 1", "origin": "imported", "sourceIds": ["a-source"], "clips": [{ "id": "a-clip", "sourceId": "a-source", "name": "A", "sourceStart": 0, "sourceEnd": 2 }] }] }
+    ]
+  }
+}
