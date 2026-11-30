@@ -1726,6 +1726,7 @@ extension AutomationCommandRouter {
         case .notFound: return AutomationError(.notFound, "No plan template with that ID.")
         case .exists: return AutomationError(.conflict, "A template with that name already exists. Pass replace true to replace it.")
         case .builtInReadOnly: return AutomationError(.invalidParams, "Built-in templates can't be deleted.")
+        case .notBuiltIn: return AutomationError(.invalidParams, "Only built-in templates can be hidden.")
         }
     }
 
