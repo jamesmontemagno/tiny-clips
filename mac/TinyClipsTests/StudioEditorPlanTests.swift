@@ -170,8 +170,8 @@ final class StudioEditorPlanTests: XCTestCase {
         XCTAssertTrue(summary.sourceExists)
         XCTAssertEqual(summary.libraryKind, "Planned")
         XCTAssertFalse(summary.isRemovableByCleanup)
-        XCTAssertTrue(StudioProjectStore.menuDrafts(from: summaries).isEmpty)
-        XCTAssertEqual(StudioProjectStore.continuablePlans(from: summaries).map(\.id), [project.id])
+        XCTAssertTrue(StudioProjectSummary.menuDrafts(from: summaries).isEmpty)
+        XCTAssertEqual(StudioProjectSummary.continuablePlans(from: summaries).map(\.id), [project.id])
     }
 
     func testCreatedPlanFromTemplateUsesItsSegmentsAndName() throws {
@@ -191,7 +191,7 @@ final class StudioEditorPlanTests: XCTestCase {
                                  keepSources: false, sizeOnDisk: 0, sourceExists: true, isPlanned: planned,
                                  openSegmentCount: open)
         }
-        let listed = StudioProjectStore.continuablePlans(from: [
+        let listed = StudioProjectSummary.continuablePlans(from: [
             summary("old", open: 2, opened: 10), summary("done", open: 0, opened: 30),
             summary("plain", open: 0, planned: false, opened: 40), summary("new", open: 1, opened: 20),
         ])
