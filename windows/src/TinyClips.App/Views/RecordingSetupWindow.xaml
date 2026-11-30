@@ -134,6 +134,17 @@
                     </Button.Flyout>
                 </Button>
 
+                <!-- Why a camera take can't start, or what it will lack. -->
+                <TextBlock
+                    x:Name="CameraOnlyNotice"
+                    MaxWidth="260"
+                    VerticalAlignment="Center"
+                    AutomationProperties.AutomationId="SetupCameraOnlyNotice"
+                    AutomationProperties.LiveSetting="Polite"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+
                 <Rectangle
                     Width="1"
                     Height="24"

@@ -104,6 +104,23 @@ public sealed class AutomationStudioPlanTests
     }
 
     [Fact]
+    public void ApplyOps_CameraCaptureKeepsNoTarget()
+    {
+        var edited = AutomationStudioPlan.ApplyOps(PlanOnly(), Ops("""
+            [
+              { "op": "add", "title": "Talking head",
+                "capture": { "mode": "camera", "display": { "name": "Studio Display" }, "region": { "x": 0, "y": 0, "width": 0.5, "height": 1 } } }
+            ]
+            """), NoTemplate, out var added);
+
+        var capture = edited.Plan!.Segments.Single(segment => segment.Id == added[0]).Capture!;
+        Assert.Equal(StudioCaptureMode.Camera, capture.Mode);
+        Assert.Null(capture.Display);
+        Assert.Null(capture.Window);
+        Assert.Null(capture.Region);
+    }
+
+    [Fact]
     public void ApplyOps_UpdateCanClearAField_ButNotSetAndClearTheSameOne()
     {
         var withScript = AutomationStudioPlan.ApplyOps(PlanOnly(),

@@ -42,7 +42,7 @@ A template is one UTF-8 JSON file named `<name>.tinyclips-plan.json`, at most 1 
 Readers are tolerant of what they can safely ignore and strict about what would change the meaning:
 
 - Unknown properties, and project-only properties such as `id`, `status`, `takes` and `activeTakeId`, are ignored.
-- An unknown `capture.mode` reads as `ask`, an unknown `layout` as no layout, and a region outside 0…1 or with no area is dropped. Each of these is reported as a warning, and the template still imports.
+- An unknown `capture.mode` reads as `ask`, an unknown `layout` as no layout, and a region outside 0…1 or with no area is dropped. Each of these is reported as a warning, and the template still imports. `capture.mode` is `ask`, `screen`, `window`, `region` or `camera`; an app from before `camera` was added reads it as an unknown mode and so as `ask`.
 - Anything else that breaks the rules above rejects the whole file, with a message naming the field.
 
 Writers write only the properties in the table, omitting empty optional values, with two-space indentation and `\n` line endings.

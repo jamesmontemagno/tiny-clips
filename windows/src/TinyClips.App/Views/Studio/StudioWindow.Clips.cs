@@ -75,6 +75,7 @@ public sealed partial class StudioWindow
         }
 
         var origin = source == StudioClipAddSource.Recording ? StudioTakeOrigin.Recorded : StudioTakeOrigin.Imported;
+        List<string> cameraTakeFiles = [];
         try
         {
             StudioProject? take = null;
@@ -83,11 +84,24 @@ public sealed partial class StudioWindow
                 {
                     var imports = await AcquireClipsAsync(source, paths, segment, token);
                     take = imports.FirstOrDefault(import => import.IsRecordedTake)?.Recording;
+                    cameraTakeFiles.AddRange(imports
+                        .Select(import => import.VideoPath)
+                        .Where(StudioCameraTakeFiles.IsTakeFile));
                     return imports;
                 },
                 segmentId,
                 origin,
                 _clipsLifetime.Token);
+
+            if (outcome.Succeeded)
+            {
+                // The project holds its own copy now. A take that did not land stays for a while, so
+                // it can be found if it mattered.
+                foreach (var file in cameraTakeFiles)
+                {
+                    StudioCameraTakeFiles.Delete(file);
+                }
+            }
 
             if (outcome.Succeeded && take is not null)
             {

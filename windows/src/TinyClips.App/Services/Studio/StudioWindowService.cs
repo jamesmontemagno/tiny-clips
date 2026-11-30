@@ -252,6 +252,14 @@ public sealed class StudioWindowService : IStudioProjectHost
     public Func<StudioSegmentRecordingRequest?, CancellationToken, Task<string?>> RecordStudioSegment { get; set; } =
         static (_, _) => throw new InvalidOperationException("Recording another segment is not available.");
 
+    /// <summary>
+    /// Records a camera-only take for a plan segment and returns the path of the video it made, or
+    /// null when it was cancelled or discarded. Throws with a sentence for the user when the take
+    /// cannot be made.
+    /// </summary>
+    public Func<StudioSegmentRecordingRequest, CancellationToken, Task<string?>> RecordStudioCameraTake { get; set; } =
+        static (_, _) => throw new InvalidOperationException("Recording a camera take is not available.");
+
     // The editor that is put away while its take is recorded. Its project is open all the while.
     private StudioWindow? _editorHiddenForRecording;
 
@@ -351,6 +359,25 @@ public sealed class StudioWindowService : IStudioProjectHost
         window.AppWindow.Hide();
         try
         {
+            if (segment is { Segment.Capture.Mode: StudioCaptureMode.Camera })
+            {
+                var takePath = await RecordStudioCameraTake(segment, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!_windows.TryGetValue(destination.ProjectId, out var cameraWindow) || !ReferenceEquals(cameraWindow, window))
+                {
+                    throw new OperationCanceledException();
+                }
+
+                if (takePath is null)
+                {
+                    return null;
+                }
+
+                // A plain video, as one that was imported: it has no screen, so there is no draft to open.
+                var identity = await Task.Run(() => StudioMediaFileIdentity.Capture(takePath), cancellationToken);
+                return new StudioTimelineImport(takePath, null, identity);
+            }
+
             var draftId = await RecordStudioSegment(segment, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (!_windows.TryGetValue(destination.ProjectId, out var current) || !ReferenceEquals(current, window))

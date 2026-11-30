@@ -11,6 +11,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using TinyClips.App.Models.Studio;
 using TinyClips.App.ViewModels.Studio;
+using TinyClips.Core.Services;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 using Windows.System;
@@ -29,9 +30,6 @@ internal sealed record StudioPlanTakeRequest(string SegmentId, StudioClipAddSour
 /// </summary>
 public sealed partial class StudioPlanPane : UserControl
 {
-    /// <summary>How wide the pane is. The window grows by this much when a planned project opens.</summary>
-    public const double PaneWidth = 280;
-
     // The chosen segment's details take at most this share of the pane's height; the list keeps the rest.
     private const double SegmentSectionShare = 0.6;
     private const double SegmentSectionMinHeight = 160;
@@ -62,6 +60,7 @@ public sealed partial class StudioPlanPane : UserControl
     private readonly ComboBoxItem _screenItem;
     private readonly ComboBoxItem _windowItem;
     private readonly ComboBoxItem _regionItem;
+    private readonly ComboBoxItem _cameraItem;
 
     // The segment the boxes show, which typed text goes into: it can differ from the chosen one
     // for a moment, when the selection moves before the box that was typed in loses focus.
@@ -82,7 +81,8 @@ public sealed partial class StudioPlanPane : UserControl
     {
         ViewModel = viewModel;
         InitializeComponent();
-        Width = PaneWidth;
+        // The window sets the width the user chose, as soon as it has the pane.
+        Width = CaptureSettings.DefaultStudioPlanPaneWidth;
         SegmentList.ItemsSource = _items;
 
         TitleBox.MaxLength = StudioPlanTemplate.MaxTitleLength;
@@ -96,9 +96,11 @@ public sealed partial class StudioPlanPane : UserControl
         _screenItem = CaptureItem("Screen", StudioCaptureMode.Screen);
         _windowItem = CaptureItem("Window", StudioCaptureMode.Window);
         _regionItem = CaptureItem("Region", StudioCaptureMode.Region);
+        _cameraItem = CaptureItem("Camera only", StudioCaptureMode.Camera);
         CaptureChoice.Items.Add(_askItem);
         CaptureChoice.Items.Add(_screenItem);
         CaptureChoice.Items.Add(_windowItem);
+        CaptureChoice.Items.Add(_cameraItem);
 
         LayoutChoice.Items.Add(new ComboBoxItem { Content = "Project default", Tag = null });
         foreach (var layout in Enum.GetValues<StudioLayout>())
@@ -488,6 +490,7 @@ public sealed partial class StudioPlanPane : UserControl
             StudioCaptureMode.Screen => _screenItem,
             StudioCaptureMode.Window => _windowItem,
             StudioCaptureMode.Region => _regionItem,
+            StudioCaptureMode.Camera => _cameraItem,
             _ => _askItem,
         };
 

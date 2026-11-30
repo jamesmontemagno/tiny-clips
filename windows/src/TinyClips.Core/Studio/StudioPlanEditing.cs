@@ -777,9 +777,12 @@ public static class StudioPlanEditing
             }
             : null;
         if (window is { AppName: null, TitleContains: null, ExtensionData.Count: 0 }) window = null;
-        if (capture.Region is { IsValid: false })
+        if (capture.Region is { IsValid: false } && capture.Mode != StudioCaptureMode.Camera)
             throw new StudioProjectInvalidException("Choose a region inside the display.");
-        var normalized = capture with { Display = display, Window = window };
+        // A camera-only segment records no display, window or region, so none is kept for it.
+        var normalized = capture.Mode == StudioCaptureMode.Camera
+            ? capture with { Display = null, Window = null, Region = null }
+            : capture with { Display = display, Window = window };
         return normalized is { Mode: StudioCaptureMode.Ask, Display: null, Window: null, Region: null, ExtensionData.Count: 0 }
             ? null
             : normalized;

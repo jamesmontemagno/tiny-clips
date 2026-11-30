@@ -2293,7 +2293,7 @@ extension AutomationCommandRouter {
     private static func planCapture(_ raw: Any) throws -> StudioPlanCapture {
         let object = try planObject(raw, "capture", keys: ["mode", "display", "window", "region"])
         guard let name = object["mode"] as? String, let mode = StudioCaptureMode(rawValue: name) else {
-            throw AutomationError(.invalidParams, "capture.mode must be ask, screen, window, or region.")
+            throw AutomationError(.invalidParams, "capture.mode must be ask, screen, window, region, or camera.")
         }
         var capture = StudioPlanCapture(mode: mode)
         if let raw = object["display"] {

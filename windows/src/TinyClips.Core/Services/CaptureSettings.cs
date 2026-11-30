@@ -414,6 +414,21 @@ public sealed class CaptureSettings : ICaptureSettings
         set => _settings.Set("studioAskHowToStart", value);
     }
 
+    public const double MinStudioPlanPaneWidth = 280;
+    public const double MaxStudioPlanPaneWidth = 560;
+    public const double DefaultStudioPlanPaneWidth = 360;
+
+    public double StudioPlanPaneWidth
+    {
+        get => ClampStudioPlanPaneWidth(_settings.Get("studioPlanPaneWidth", DefaultStudioPlanPaneWidth));
+        set => _settings.Set("studioPlanPaneWidth", ClampStudioPlanPaneWidth(value));
+    }
+
+    private static double ClampStudioPlanPaneWidth(double width) =>
+        double.IsFinite(width)
+            ? Math.Clamp(width, MinStudioPlanPaneWidth, MaxStudioPlanPaneWidth)
+            : DefaultStudioPlanPaneWidth;
+
     public bool RecordAudio
     {
         get => _settings.Get("recordAudio", false);
@@ -1020,6 +1035,7 @@ public sealed class CaptureSettings : ICaptureSettings
         StudioProjectFolder = string.Empty;
         StudioRevealAfterFirstSave = false;
         StudioAskHowToStart = true;
+        StudioPlanPaneWidth = DefaultStudioPlanPaneWidth;
         RecordAudio = false;
         RecordMicrophone = false;
         SelectedMicrophoneId = string.Empty;

@@ -225,6 +225,10 @@ public static class StudioSegmentIntentResolver
                 };
             }
 
+            // A display, window or region the plan names is ignored: the camera is the only source.
+            case StudioCaptureMode.Camera:
+                return new StudioSegmentResolution { Mode = StudioCaptureMode.Camera };
+
             default:
                 return new StudioSegmentResolution { Mode = StudioCaptureMode.Ask };
         }

@@ -98,6 +98,21 @@ final class StudioPlanTests: XCTestCase {
         XCTAssertTrue(project.isPlanOnly)
     }
 
+    func testCameraCaptureModeRoundTripsAndAnUnknownModeReadsAsAsk() throws {
+        let json = """
+        {"schemaVersion":2,"id":"p","plan":{"segments":[
+          {"id":"a","title":"A","capture":{"mode":"camera"}},
+          {"id":"b","title":"B","capture":{"mode":"hologram"}}]}}
+        """
+
+        let project = try StudioPlanFixtures.read(json)
+
+        XCTAssertEqual(project.plan?.segments[0].capture?.mode, .camera)
+        XCTAssertEqual(project.plan?.segments[1].capture?.mode, .ask)
+        let written = try StudioPlanFixtures.write(project)
+        XCTAssertEqual(try StudioPlanFixtures.read(written).plan?.segments[0].capture?.mode, .camera)
+    }
+
     func testMalformedPlansAreRejected() {
         let cases = [
             #"{"schemaVersion":1,"id":"p","sources":{"screen":{"file":"s.mp4","width":2,"height":2,"duration":1}},"plan":{"segments":[]}}"#,

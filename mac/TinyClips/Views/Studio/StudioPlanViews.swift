@@ -298,15 +298,94 @@ final class StudioPlanTemplatesModel: ObservableObject {
     }
 }
 
+/// How wide the plan pane is. The width is remembered across launches and shared by every
+/// Studio window, and always lies between `minimum` and `maximum`.
+enum StudioPlanPaneWidth {
+    static let storageKey = "studioPlanPaneWidth"
+    static let defaultWidth: Double = 360
+    static let minimum: Double = 280
+    static let maximum: Double = 560
+    /// How far one arrow key press, or one VoiceOver adjustment, moves the edge.
+    static let keyboardStep: Double = 16
+    /// The least the preview keeps while the plan is shown.
+    static let minimumPreviewWidth: Double = 280
+
+    static func clamped(_ width: Double) -> Double {
+        guard width.isFinite else { return defaultWidth }
+        return min(max(width, minimum), maximum)
+    }
+
+    /// The width to lay the pane out at: the chosen one, cut down only as far as the room the
+    /// window leaves it, and never below `minimum`.
+    static func fitted(_ chosen: Double, available: Double) -> Double {
+        let room = available.isFinite ? available : maximum
+        return max(minimum, min(clamped(chosen), room))
+    }
+}
+
+/// The strip along the plan pane's edge that is dragged to change its width. The arrow keys
+/// move the edge in steps while it has keyboard focus, and so does VoiceOver's adjust gesture.
+struct StudioPlanPaneHandle: View {
+    @Binding var width: Double
+    /// The width the pane is laid out at, which a narrow window may have cut down from `width`.
+    let shownWidth: Double
+    @State private var dragStartWidth: Double?
+
+    var body: some View {
+        Color.clear
+            .frame(width: 8)
+            .contentShape(Rectangle())
+            .pointerStyle(.columnResize)
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { value in
+                        let start = dragStartWidth ?? shownWidth
+                        dragStartWidth = start
+                        width = StudioPlanPaneWidth.clamped(start + Double(value.translation.width))
+                    }
+                    .onEnded { _ in dragStartWidth = nil }
+            )
+            .help("Drag to change the width of the plan")
+            .accessibilityElement()
+            .accessibilityLabel("Resize plan pane")
+            .accessibilityValue("\(Int(shownWidth)) points")
+            .focusable()
+            .onMoveCommand { direction in
+                switch direction {
+                case .left:
+                    move(by: -StudioPlanPaneWidth.keyboardStep)
+                case .right:
+                    move(by: StudioPlanPaneWidth.keyboardStep)
+                default:
+                    break
+                }
+            }
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment:
+                    move(by: StudioPlanPaneWidth.keyboardStep)
+                case .decrement:
+                    move(by: -StudioPlanPaneWidth.keyboardStep)
+                @unknown default:
+                    break
+                }
+            }
+    }
+
+    private func move(by step: Double) {
+        width = StudioPlanPaneWidth.clamped(shownWidth + step)
+    }
+}
+
 // MARK: - Sidebar
 
 /// The plan beside the editor: its segments in order, and the chosen one's details.
 struct StudioPlanSidebar: View {
     @ObservedObject var viewModel: StudioViewModel
+    /// Set by the editor, which holds the remembered width and fits it to the window.
+    let width: CGFloat
     @StateObject private var templates = StudioPlanTemplatesModel()
     @State private var isSavingTemplate = false
-
-    static let width: CGFloat = 260
 
     var body: some View {
         let segments = viewModel.planSegments
@@ -342,7 +421,7 @@ struct StudioPlanSidebar: View {
                 }
             }
         }
-        .frame(width: Self.width)
+        .frame(width: width)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Color(nsColor: .windowBackgroundColor))
         .accessibilityElement(children: .contain)
@@ -780,17 +859,25 @@ private struct StudioPlanSegmentDetail: View {
                     } else if new != .ask {
                         details.capture = StudioPlanCapture(mode: new)
                     }
+                    if new == .camera {
+                        // A camera segment has no screen target to keep.
+                        details.capture?.display = nil
+                        details.capture?.window = nil
+                        details.capture?.region = nil
+                    }
                 }
             }
         )) {
             Text("Ask When Recording").tag(StudioCaptureMode.ask)
             Text("Screen").tag(StudioCaptureMode.screen)
             Text("Window").tag(StudioCaptureMode.window)
+            Text("Camera only").tag(StudioCaptureMode.camera)
             if mode == .region {
                 Text("Region").tag(StudioCaptureMode.region)
             }
         }
         .pickerStyle(.menu)
+        .help("What a recording for this segment captures")
         if mode == .screen || mode == .region {
             labeled("Display") {
                 StudioPlanTextBox(

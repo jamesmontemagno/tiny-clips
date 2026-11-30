@@ -717,8 +717,14 @@ enum StudioPlanEditing {
             window.titleContains = try hint(window.titleContains, label: "A window title")
             normalized.window = window.appName == nil && window.titleContains == nil && window.extra.isEmpty ? nil : window
         }
-        if let region = normalized.region, !region.isValid {
+        if let region = normalized.region, !region.isValid, normalized.mode != .camera {
             throw invalid("Choose a region inside the display.")
+        }
+        // A camera-only segment records no display, window or region, so none is kept for it.
+        if normalized.mode == .camera {
+            normalized.display = nil
+            normalized.window = nil
+            normalized.region = nil
         }
         let isEmpty = normalized.mode == .ask && normalized.display == nil && normalized.window == nil
             && normalized.region == nil && normalized.extra.isEmpty

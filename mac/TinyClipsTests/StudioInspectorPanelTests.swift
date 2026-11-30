@@ -21,6 +21,45 @@ final class StudioInspectorPanelTests: XCTestCase {
         XCTAssertFalse(viewModel.canUndo)
     }
 
+    @MainActor
+    func testTheTimelineStartsShownAndTogglesWithoutTouchingTheProject() {
+        let viewModel = StudioViewModel(projectID: UUID().uuidString)
+        defer { viewModel.tearDown() }
+        XCTAssertTrue(viewModel.isTimelineExpanded)
+        XCTAssertEqual(viewModel.timelineToggleLabel, "Collapse timeline")
+        XCTAssertEqual(viewModel.timelineMenuTitle, "Hide Timeline")
+
+        viewModel.toggleTimeline()
+        XCTAssertFalse(viewModel.isTimelineExpanded)
+        XCTAssertEqual(viewModel.timelineToggleLabel, "Expand timeline")
+        XCTAssertEqual(viewModel.timelineMenuTitle, "Show Timeline")
+        XCTAssertTrue(viewModel.isInspectorExpanded)
+        XCTAssertFalse(viewModel.canUndo)
+
+        viewModel.toggleTimeline()
+        XCTAssertTrue(viewModel.isTimelineExpanded)
+    }
+
+    func testThePlanPaneWidthStaysBetweenItsLeastAndMost() {
+        XCTAssertEqual(StudioPlanPaneWidth.defaultWidth, 360)
+        XCTAssertEqual(StudioPlanPaneWidth.clamped(100), 280)
+        XCTAssertEqual(StudioPlanPaneWidth.clamped(280), 280)
+        XCTAssertEqual(StudioPlanPaneWidth.clamped(400), 400)
+        XCTAssertEqual(StudioPlanPaneWidth.clamped(560), 560)
+        XCTAssertEqual(StudioPlanPaneWidth.clamped(900), 560)
+        XCTAssertEqual(StudioPlanPaneWidth.clamped(.nan), StudioPlanPaneWidth.defaultWidth)
+        XCTAssertEqual(StudioPlanPaneWidth.clamped(.infinity), StudioPlanPaneWidth.defaultWidth)
+    }
+
+    func testANarrowWindowCutsThePlanPaneDownButNeverBelowItsLeast() {
+        XCTAssertEqual(StudioPlanPaneWidth.fitted(400, available: 900), 400)
+        XCTAssertEqual(StudioPlanPaneWidth.fitted(400, available: 320), 320)
+        XCTAssertEqual(StudioPlanPaneWidth.fitted(400, available: 100), 280)
+        XCTAssertEqual(StudioPlanPaneWidth.fitted(900, available: 2000), 560)
+        XCTAssertEqual(StudioPlanPaneWidth.fitted(10, available: 2000), 280)
+        XCTAssertEqual(StudioPlanPaneWidth.fitted(400, available: .nan), 400)
+    }
+
     func testARecordingWithACameraHasEveryPanelInRailOrder() {
         XCTAssertEqual(
             StudioInspectorPanel.available(hasCamera: true),

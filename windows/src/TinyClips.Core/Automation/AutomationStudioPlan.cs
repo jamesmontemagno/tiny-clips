@@ -446,7 +446,7 @@ public static class AutomationStudioPlan
     {
         var capture = Object(node, "capture", i, ["mode", "display", "window", "region"]);
         var mode = String(capture, "mode", i) is { } text
-            ? StudioCaptureModeJsonConverter.Parse(text) ?? throw Invalid(Op(i, "capture.mode must be ask, screen, window, or region."))
+            ? StudioCaptureModeJsonConverter.Parse(text) ?? throw Invalid(Op(i, "capture.mode must be ask, screen, window, region, or camera."))
             : throw Invalid(Op(i, "capture needs a mode."));
 
         StudioPlanDisplay? display = null;

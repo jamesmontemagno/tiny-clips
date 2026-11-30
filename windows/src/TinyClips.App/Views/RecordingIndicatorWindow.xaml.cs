@@ -92,6 +92,12 @@ public sealed partial class RecordingIndicatorWindow : Window
         AutomationProperties.SetName(SegmentCueText, _hasSegmentCue ? $"Recording {cue}" : string.Empty);
     }
 
+    /// <summary>Hides Restart for a recording that cannot start over in place. Set before it is shown.</summary>
+    public void SetRestartVisible(bool visible)
+    {
+        RestartButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     public void SetPaused(bool paused)
     {
         _paused = paused;

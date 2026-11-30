@@ -13,6 +13,16 @@
       "warnings": []
     },
     {
+      "file": "camera.tinyclips-plan.json",
+      "result": "valid",
+      "name": "Talking head",
+      "segments": [
+        { "title": "Intro", "captureMode": "camera", "layout": "camera" },
+        { "title": "Demo", "captureMode": "screen", "layout": null }
+      ],
+      "warnings": []
+    },
+    {
       "file": "warnings.tinyclips-plan.json",
       "result": "valid",
       "name": "Lenient",

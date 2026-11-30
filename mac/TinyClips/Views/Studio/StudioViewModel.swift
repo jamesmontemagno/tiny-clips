@@ -70,6 +70,17 @@ final class StudioViewModel: ObservableObject {
         isInspectorExpanded.toggle()
     }
 
+    /// Whether the timeline is shown under the preview. Kept per editor, never saved with the project.
+    @Published private(set) var isTimelineExpanded = true
+
+    var timelineToggleLabel: String { isTimelineExpanded ? "Collapse timeline" : "Expand timeline" }
+    var timelineMenuTitle: String { isTimelineExpanded ? "Hide Timeline" : "Show Timeline" }
+
+    func toggleTimeline() {
+        commitCaptionText()
+        isTimelineExpanded.toggle()
+    }
+
     /// The cue whose text the Captions panel shows, as its place in `project.captions.cues`. Apart
     /// from the timeline's selection: captions have no lane.
     @Published private(set) var selectedCaptionIndex: Int?
@@ -373,9 +384,12 @@ final class StudioViewModel: ObservableObject {
 
     enum ClipInput {
         case file, library, recording
+        /// A camera-only recording of a plan segment, landed as a plain video.
+        case cameraTake
         case dropped([URL])
 
         var isRecording: Bool { if case .recording = self { true } else { false } }
+        var isCameraTake: Bool { if case .cameraTake = self { true } else { false } }
     }
 
     var canAssemble: Bool { isEditable && !isInGesture && !isGeneratingCaptions }
@@ -468,6 +482,9 @@ final class StudioViewModel: ObservableObject {
             }
             let urls: [URL]
             let recording: StudioProject?
+            // The camera take's file is only a hand-off: the import copies it into the project.
+            var cameraTakeFile: URL?
+            defer { if let cameraTakeFile { try? FileManager.default.removeItem(at: cameraTakeFile) } }
             switch input {
             case .file:
                 let panel = NSOpenPanel()
@@ -497,6 +514,17 @@ final class StudioViewModel: ObservableObject {
                 }
                 (urls, recording) = ([try store.paths(for: take).screenURL], take)
                 recordedTake = take
+            case .cameraTake:
+                guard let segmentID, let segments = destination.plan?.segments,
+                      let index = segments.firstIndex(where: { $0.id == segmentID }) else { return nil }
+                let request = StudioSegmentRecordingRequest(segment: segments[index], number: index + 1, count: segments.count)
+                guard let file = try await StudioWindowRegistry.shared.recordCameraSegment(
+                    forProjectID: projectID, segment: request) else {
+                    announce("Recording cancelled. \(request.cue) is unchanged.")
+                    return nil
+                }
+                cameraTakeFile = file
+                (urls, recording) = ([file], nil)
             }
             var updated = destination
             var staged: [StudioPreparedTimelineBase] = []
@@ -534,8 +562,11 @@ final class StudioViewModel: ObservableObject {
             guard var selection = firstID else { return nil }
             if updated.plan != nil {
                 if let segmentID {
-                    updated = try StudioPlanEditing.landTake(updated, segmentID: segmentID, clips: planned,
-                                                             origin: StudioPlanEditing.originOf(firstSource), createdAt: Date()).project
+                    updated = try StudioPlanEditing.landTake(
+                        updated, segmentID: segmentID, clips: planned,
+                        // A camera take is a plain video file, but it was recorded for this segment.
+                        origin: input.isCameraTake ? .recorded : StudioPlanEditing.originOf(firstSource),
+                        createdAt: Date()).project
                     selection = StudioPlanEditing.firstRunClipID(updated, segmentID: segmentID) ?? selection
                 } else {
                     let index = try time.map { try StudioPlanEditing.insertionIndex(atProjectTime: $0, in: updated) }
@@ -875,9 +906,11 @@ final class StudioViewModel: ObservableObject {
     }
 
     /// Records a new take of a segment. Recording starts only when asked, and never moves on by itself.
+    /// A camera-only segment is recorded from the camera, not the screen.
     func recordSegment(_ segmentID: String) {
         rememberFocus(segmentID)
-        addClip(.recording, at: nil, segmentID: segmentID)
+        let isCameraOnly = editor?.segment(id: segmentID)?.capture?.mode == .camera
+        addClip(isCameraOnly ? .cameraTake : .recording, at: nil, segmentID: segmentID)
     }
 
     /// Completes a segment with a video file or a recording from the Library.

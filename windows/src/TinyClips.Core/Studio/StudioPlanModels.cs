@@ -38,6 +38,9 @@ public enum StudioCaptureMode
     Screen,
     Window,
     Region,
+
+    /// <summary>The camera and microphone only: no display, window or region.</summary>
+    Camera,
 }
 
 [JsonConverter(typeof(StudioTakeOriginJsonConverter))]
@@ -202,6 +205,7 @@ internal sealed class StudioCaptureModeJsonConverter : StudioEnumJsonConverter<S
         "screen" => StudioCaptureMode.Screen,
         "window" => StudioCaptureMode.Window,
         "region" => StudioCaptureMode.Region,
+        "camera" => StudioCaptureMode.Camera,
         _ => null,
     };
 
@@ -210,6 +214,7 @@ internal sealed class StudioCaptureModeJsonConverter : StudioEnumJsonConverter<S
         StudioCaptureMode.Screen => "screen",
         StudioCaptureMode.Window => "window",
         StudioCaptureMode.Region => "region",
+        StudioCaptureMode.Camera => "camera",
         _ => "ask",
     };
 }

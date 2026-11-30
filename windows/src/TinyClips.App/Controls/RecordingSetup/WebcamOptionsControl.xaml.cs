@@ -30,6 +30,8 @@ public sealed partial class WebcamOptionsControl : UserControl
     private static readonly double[] CornerRadiusOptions = { -1d, 8d, 12d, 16d, 24d, 32d, 48d };
     private const double SetupPreviewHeight = 54;
     private const double SetupPreviewWideWidth = 96;
+    private const double CameraOnlyPreviewHeight = 90;
+    private const double CameraOnlyPreviewWidth = 160;
 
     private readonly List<WebcamDeviceInfo> _webcams = new();
     private readonly List<ToggleMenuFlyoutItem> _cameraItems = new();
@@ -47,6 +49,8 @@ public sealed partial class WebcamOptionsControl : UserControl
     private bool _webcamsLoading;
     private bool _webcamsEnumerated;
     private bool _webcamEnabled;
+    private bool _cameraOnly;
+    private TextBlock? _cameraOnlyLabel;
     private string _selectedWebcamId = string.Empty;
     private WebcamShape _webcamShape;
     private WebcamSizePreset _webcamSizePreset;
@@ -105,6 +109,39 @@ public sealed partial class WebcamOptionsControl : UserControl
         var visibility = isVideo ? Visibility.Visible : Visibility.Collapsed;
         WebcamToggle.Visibility = visibility;
         WebcamSettingsButton.Visibility = visibility;
+    }
+
+    /// <summary>
+    /// Shows the camera as the thing being recorded rather than a layer over a screen: a larger
+    /// preview, and one button that picks the camera. The on/off toggle, shape, corner and size
+    /// have no meaning without a screen to put the camera on. Call once, before the window is shown.
+    /// </summary>
+    public void ConfigureCameraOnly()
+    {
+        _cameraOnly = true;
+        WebcamToggle.Visibility = Visibility.Collapsed;
+
+        _cameraOnlyLabel = new TextBlock
+        {
+            MaxWidth = 170,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap,
+        };
+        AutomationProperties.SetAccessibilityView(_cameraOnlyLabel, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        content.Children.Add(new FontIcon { FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Segoe Fluent Icons"), FontSize = 16, Glyph = "\uE722" });
+        content.Children.Add(_cameraOnlyLabel);
+        WebcamSettingsButton.Content = content;
+        WebcamSettingsButton.Width = double.NaN;
+        WebcamSettingsButton.Padding = new Thickness(10, 0, 10, 0);
+        AutomationProperties.SetAutomationId(WebcamSettingsButton, "SetupCameraButton");
+
+        // The camera choices are the whole menu, not a submenu of it.
+        WebcamSettingsFlyout.Items.Clear();
+        RenderCameraMenu();
+        UpdateSetupPreviewShape();
+        UpdateWebcamSettingsSummary();
     }
 
     /// <summary>Seeds the initial state from persisted settings. Must be called once, before the
@@ -376,6 +413,14 @@ public sealed partial class WebcamOptionsControl : UserControl
     /// the 16:9 thumbnail footprint.</summary>
     private void UpdateSetupPreviewShape()
     {
+        if (_cameraOnly)
+        {
+            SetupPreview.Width = CameraOnlyPreviewWidth;
+            SetupPreview.Height = CameraOnlyPreviewHeight;
+            SetupPreview.ConfigureShape(WebcamShape.Rectangle, null);
+            return;
+        }
+
         SetupPreview.Width = _webcamShape == WebcamShape.Circle ? SetupPreviewHeight : SetupPreviewWideWidth;
         SetupPreview.Height = SetupPreviewHeight;
         SetupPreview.ConfigureShape(_webcamShape, WebcamCornerRadiusOrNull);
@@ -411,17 +456,18 @@ public sealed partial class WebcamOptionsControl : UserControl
 
     private void RenderCameraMenu()
     {
-        _cameraMenu.Items.Clear();
+        var items = _cameraOnly ? WebcamSettingsFlyout.Items : _cameraMenu.Items;
+        items.Clear();
         if (_webcamsLoading)
         {
             _loadingCameraItem ??= new MenuFlyoutItem { Text = "Loading webcams…", IsEnabled = false };
-            _cameraMenu.Items.Add(_loadingCameraItem);
+            items.Add(_loadingCameraItem);
             return;
         }
 
         foreach (var item in _cameraItems)
         {
-            _cameraMenu.Items.Add(item);
+            items.Add(item);
         }
 
         UpdateCameraSelectionVisuals();
@@ -489,6 +535,19 @@ public sealed partial class WebcamOptionsControl : UserControl
     {
         var selected = _webcams.FirstOrDefault(w => w.Id == _selectedWebcamId);
         var deviceName = selected?.Name ?? (_webcamsLoading ? "Loading webcams…" : "System default");
+        if (_cameraOnly)
+        {
+            if (_cameraOnlyLabel is not null)
+            {
+                _cameraOnlyLabel.Text = deviceName;
+            }
+
+            var cameraSummary = $"Camera: {deviceName}. Choose another camera.";
+            ToolTipService.SetToolTip(WebcamSettingsButton, cameraSummary);
+            AutomationProperties.SetName(WebcamSettingsButton, cameraSummary);
+            return;
+        }
+
         var state = _webcamEnabled ? "On" : "Off";
         var summary = $"Webcam settings: {state}, {deviceName}, {_webcamShape}, {_webcamSizePreset}, {FormatCorner(_webcamCornerPosition)}";
         ToolTipService.SetToolTip(WebcamSettingsButton, summary);

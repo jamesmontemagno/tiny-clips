@@ -178,6 +178,37 @@ public sealed class StudioSegmentIntentResolverTests
     }
 
     [Fact]
+    public void CameraCaptureNeverResolvesATarget_ButStillResolvesTheDevices()
+    {
+        var segment = new StudioPlanSegment
+        {
+            Id = "s1",
+            Capture = new StudioPlanCapture
+            {
+                Mode = StudioCaptureMode.Camera,
+                Display = new StudioPlanDisplay { Name = "Studio Display" },
+            },
+            Recording = new StudioPlanRecording { Microphone = true, MicrophoneDevice = "Shure", Camera = true, CameraDevice = "Logitech" },
+        };
+        var environment = new StudioSegmentEnvironment(
+            [Laptop],
+            [],
+            [new("mic-1", "Shure MV7")],
+            [new("cam-1", "Integrated Camera"), new("cam-2", "Logitech Camera")]);
+
+        var resolution = StudioSegmentIntentResolver.Resolve(segment, environment);
+
+        Assert.Equal(StudioCaptureMode.Camera, resolution.Mode);
+        Assert.False(resolution.IsTargetResolved);
+        Assert.False(resolution.TargetUnavailable);
+        Assert.Null(resolution.DisplayIndex);
+        Assert.Null(resolution.TargetNotice);
+        Assert.Equal("mic-1", resolution.MicrophoneDeviceId);
+        Assert.Equal("cam-2", resolution.WebcamDeviceId);
+        Assert.Empty(resolution.Notices);
+    }
+
+    [Fact]
     public void CueNamesTheSegmentAndItsPlace()
     {
         var named = new StudioSegmentRecordingRequest(new StudioPlanSegment { Id = "s2", Title = " Demo ", Script = "Hello" }, 2, 5);

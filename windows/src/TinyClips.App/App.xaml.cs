@@ -3425,6 +3425,7 @@ public partial class App : Application
             _studioWindows.ChooseLibraryVideo = ChooseStudioLibraryVideoAsync;
             _studioWindows.CanRecordStudioSegment = CanRecordStudioSegment;
             _studioWindows.RecordStudioSegment = RecordStudioSegmentAsync;
+            _studioWindows.RecordStudioCameraTake = RecordStudioCameraTakeAsync;
             _studioWindows.PlanTemplates = Services.GetRequiredService<StudioPlanTemplateStore>();
 #if TINYCLIPS_STORE_BUILD
             _studioWindows.EditorClosed += OnStudioEditorClosed;
@@ -3522,6 +3523,13 @@ public partial class App : Application
 
     private async Task StopActiveRecordingAsync(bool throwOnFailure = false)
     {
+        // A camera take cleans up after itself where it is recorded.
+        if (_cameraTake is not null)
+        {
+            await FinishCameraTakeAsync(discard: false);
+            return;
+        }
+
         CaptureType? stoppedType = null;
 
         try
@@ -3595,6 +3603,12 @@ public partial class App : Application
 
     private async Task PauseActiveRecordingAsync()
     {
+        if (_cameraTake is not null)
+        {
+            await PauseCameraTakeAsync();
+            return;
+        }
+
         var video = Services.GetRequiredService<IVideoRecordingService>();
         var gif = Services.GetRequiredService<IGifRecordingService>();
 
@@ -3630,6 +3644,12 @@ public partial class App : Application
 
     private async Task ResumeActiveRecordingAsync()
     {
+        if (_cameraTake is not null)
+        {
+            await ResumeCameraTakeAsync();
+            return;
+        }
+
         var video = Services.GetRequiredService<IVideoRecordingService>();
         var gif = Services.GetRequiredService<IGifRecordingService>();
 
@@ -3747,6 +3767,12 @@ public partial class App : Application
 
     private async Task DiscardActiveRecordingAsync(bool clearActiveSelection)
     {
+        if (_cameraTake is not null)
+        {
+            await FinishCameraTakeAsync(discard: true);
+            return;
+        }
+
         try
         {
             var video = Services.GetRequiredService<IVideoRecordingService>();
@@ -3979,7 +4005,7 @@ public partial class App : Application
         var video = Services.GetRequiredService<IVideoRecordingService>();
         var gif = Services.GetRequiredService<IGifRecordingService>();
 
-        if (!video.IsRecording && !gif.IsRecording)
+        if (!video.IsRecording && !gif.IsRecording && !s_cameraTakeActive)
         {
             HideRecordingIndicator();
         }
@@ -4256,7 +4282,7 @@ public partial class App : Application
         var video = Services.GetRequiredService<IVideoRecordingService>();
         var gif = Services.GetRequiredService<IGifRecordingService>();
         var hotKeys = Services.GetRequiredService<IHotKeyService>();
-        var isRecording = video.IsRecording || gif.IsRecording;
+        var isRecording = video.IsRecording || gif.IsRecording || s_cameraTakeActive;
         if (_hotKeysRegisteredForRecording != isRecording)
         {
             var result = RegisterGlobalHotKeys();
@@ -4276,7 +4302,8 @@ public partial class App : Application
         if (_taskbarIcon is { } icon)
         {
             icon.ToolTipText = TrayToolTipWithAgentState(video.IsRecording ? "Tiny Clips — Recording video"
-                : gif.IsRecording ? "Tiny Clips — Recording GIF" : "Tiny Clips");
+                : gif.IsRecording ? "Tiny Clips — Recording GIF"
+                : s_cameraTakeActive ? "Tiny Clips — Recording camera take" : "Tiny Clips");
         }
 
         if (_videoTile is not null)
@@ -4289,7 +4316,7 @@ public partial class App : Application
             var label = recording ? "Stop recording" : "Record video";
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_videoTile.Button, label);
             ToolTipService.SetToolTip(_videoTile.Button, string.IsNullOrEmpty(accel) ? label : $"{label} ({accel})");
-            _videoTile.Button.IsEnabled = !gif.IsRecording;
+            _videoTile.Button.IsEnabled = !gif.IsRecording && !s_cameraTakeActive;
         }
 
         if (_gifTile is not null)
@@ -4302,14 +4329,14 @@ public partial class App : Application
             var label = recording ? "Stop recording" : "Record GIF";
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_gifTile.Button, label);
             ToolTipService.SetToolTip(_gifTile.Button, string.IsNullOrEmpty(accel) ? label : $"{label} ({accel})");
-            _gifTile.Button.IsEnabled = !video.IsRecording;
+            _gifTile.Button.IsEnabled = !video.IsRecording && !s_cameraTakeActive;
         }
 
         // The Studio tile only starts a recording. While one runs, of either kind, it is
         // greyed: a Studio recording is a video recording, and the Video tile says Stop for it.
         if (_studioTile is not null)
         {
-            _studioTile.Button.IsEnabled = !video.IsRecording && !gif.IsRecording;
+            _studioTile.Button.IsEnabled = !video.IsRecording && !gif.IsRecording && !s_cameraTakeActive;
             var binding = hotKeys.GetBinding(HotKeyAction.StudioRecording);
             ToolTipService.SetToolTip(_studioTile.Button, binding.IsUnbound
                 ? "Record a video that opens in Tiny Clips Studio"
@@ -5319,6 +5346,8 @@ public partial class App : Application
             {
                 await gif.StopAsync();
             }
+
+            await FinishCameraTakeAsync(discard: true);
         }
         catch (Exception ex)
         {
@@ -5398,8 +5427,8 @@ public partial class App : Application
     private static bool IsAnyRecordingActive()
     {
         var video = Services.GetRequiredService<IVideoRecordingService>();
-         var gif = Services.GetRequiredService<IGifRecordingService>();
-        return video.IsRecording || gif.IsRecording;
+        var gif = Services.GetRequiredService<IGifRecordingService>();
+        return video.IsRecording || gif.IsRecording || s_cameraTakeActive;
     }
 
     private void ActivateWindowToForeground(Window window)

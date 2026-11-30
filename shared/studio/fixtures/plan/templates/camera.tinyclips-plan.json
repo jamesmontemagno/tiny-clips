@@ -1,0 +1,17 @@
+{
+  "format": "tinyclips-plan-template",
+  "version": 1,
+  "name": "Talking head",
+  "segments": [
+    {
+      "title": "Intro",
+      "capture": { "mode": "camera", "display": { "name": "ignored" } },
+      "recording": { "microphone": true, "cameraDevice": "FaceTime HD Camera" },
+      "layout": "camera"
+    },
+    {
+      "title": "Demo",
+      "capture": { "mode": "screen" }
+    }
+  ]
+}

@@ -40,6 +40,8 @@ enum StudioCaptureMode: String, StudioStringEnum, CaseIterable {
     case screen
     case window
     case region
+    /// The camera and microphone only: no display, window or region.
+    case camera
 
     static let defaultValue: StudioCaptureMode = .ask
 }

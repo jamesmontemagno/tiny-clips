@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using TinyClips.App.Controls.Studio;
 using TinyClips.App.ViewModels.Studio;
+using TinyClips.Core.Services;
 
 namespace TinyClips.App.Views.Studio;
 
@@ -25,9 +26,22 @@ public sealed partial class StudioWindow
     private bool _wasPlanned;
     private bool _hasWidenedForPlan;
 
+    // What the preview keeps at least, however wide the plan is dragged: the plan's width is
+    // limited by the window so that the preview and the inspector are not squeezed out.
+    private const double MinCanvasWidthDip = 320;
+
+    // The width the user chose, which the pane has when the window has the room for it.
+    private double _planPaneWidth = CaptureSettings.DefaultStudioPlanPaneWidth;
+
     private void ConnectPlanPane()
     {
-        PlanHost.Child = _planPane;
+        PlanPaneHost.Child = _planPane;
+        _planPaneWidth = _settings.StudioPlanPaneWidth;
+        PlanSplitter.ValueRequested += OnPlanSplitterValueRequested;
+        PlanSplitter.Committed += OnPlanSplitterCommitted;
+        EditorGrid.SizeChanged += OnPlanLayoutSizeChanged;
+        InspectorHost.SizeChanged += OnPlanLayoutSizeChanged;
+        ApplyPlanPaneWidth();
         _planPane.TakeRequested += OnPlanTakeRequested;
         _planPane.ChooseTemplateFile = ChooseTemplateFileAsync;
         _planPane.ChooseTemplateExportFile = ChooseTemplateExportFileAsync;
@@ -38,6 +52,10 @@ public sealed partial class StudioWindow
 
     private void DisconnectPlanPane()
     {
+        PlanSplitter.ValueRequested -= OnPlanSplitterValueRequested;
+        PlanSplitter.Committed -= OnPlanSplitterCommitted;
+        EditorGrid.SizeChanged -= OnPlanLayoutSizeChanged;
+        InspectorHost.SizeChanged -= OnPlanLayoutSizeChanged;
         _planPane.TakeRequested -= OnPlanTakeRequested;
         _planPane.Detach();
         _planPane.ChooseTemplateFile = null;
@@ -48,6 +66,42 @@ public sealed partial class StudioWindow
     }
 
     private bool CanRecordSegment() => !_isClosed && ViewModel.CanAddClips && _projects.CanRecordSegment;
+
+    // Plan width
+
+    private void OnPlanSplitterValueRequested(object? sender, double width)
+    {
+        _planPaneWidth = width;
+        ApplyPlanPaneWidth();
+    }
+
+    private void OnPlanSplitterCommitted(object? sender, EventArgs e) => _settings.StudioPlanPaneWidth = _planPaneWidth;
+
+    private void OnPlanLayoutSizeChanged(object sender, SizeChangedEventArgs e) => ApplyPlanPaneWidth();
+
+    /// <summary>
+    /// Gives the pane the width the user chose, or the most the window can spare when that is more:
+    /// what the inspector and a preview of a usable size leave. The chosen width is kept, so the
+    /// pane is as wide as asked again when the window is.
+    /// </summary>
+    private void ApplyPlanPaneWidth()
+    {
+        var min = CaptureSettings.MinStudioPlanPaneWidth;
+        var max = CaptureSettings.MaxStudioPlanPaneWidth;
+        if (EditorGrid.ActualWidth > 0)
+        {
+            var room = EditorGrid.ActualWidth - InspectorHost.ActualWidth - MinCanvasWidthDip - PlanSplitter.Width;
+            max = Math.Clamp(room, min, max);
+        }
+
+        var width = Math.Clamp(_planPaneWidth, min, max);
+        if (_planPane.Width != width)
+        {
+            _planPane.Width = width;
+        }
+
+        PlanSplitter.Update(min, max, width);
+    }
 
     private bool TryBeginPlanPrompt()
     {
@@ -133,7 +187,8 @@ public sealed partial class StudioWindow
             return;
         }
 
-        var width = Math.Min(workArea.Width, current.Width + AppWindowPlacement.DipToPixels(StudioPlanPane.PaneWidth, scale));
+        var planWidth = Math.Clamp(_planPaneWidth, CaptureSettings.MinStudioPlanPaneWidth, CaptureSettings.MaxStudioPlanPaneWidth) + PlanSplitter.Width;
+        var width = Math.Min(workArea.Width, current.Width + AppWindowPlacement.DipToPixels(planWidth, scale));
         if (width <= current.Width)
         {
             return;

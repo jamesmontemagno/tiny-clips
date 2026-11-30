@@ -411,20 +411,36 @@
                     the four layout choices and the rail, 88 wide. At a large text size the rail
                     takes what its labels need more from the panel.
                 -->
-                <Grid Grid.Row="2">
+                <Grid x:Name="EditorGrid" Grid.Row="2">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
+                    <!--  The plan's pane, with the handle on its right edge that sets how wide it is.  -->
                     <Border
                         x:Name="PlanHost"
                         Grid.Column="0"
                         Background="{ThemeResource LayerFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
                         BorderThickness="0,0,1,0"
-                        Visibility="Collapsed" />
+                        Visibility="Collapsed">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="PlanPaneHost" Grid.Column="0" />
+                            <studio:StudioPaneSplitter
+                                x:Name="PlanSplitter"
+                                Grid.Column="1"
+                                Width="8"
+                                AutomationProperties.AutomationId="StudioPlanSplitter"
+                                AutomationProperties.HelpText="Drag, or use the arrow keys, to make the plan wider or narrower."
+                                AutomationProperties.Name="Plan width" />
+                        </Grid>
+                    </Border>
 
                     <Border
                         x:Name="CanvasBorder"
@@ -537,7 +553,57 @@
                     x:Name="TimelineHost"
                     Grid.Row="3"
                     BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
-                    BorderThickness="0,1,0,0" />
+                    BorderThickness="0,1,0,0"
+                    Visibility="{x:Bind ViewModel.IsTimelineExpanded, Mode=OneWay}" />
+
+                <!--
+                    What shows in the timeline's place while it is put away: play and pause, where
+                    the playhead is, and the button that brings the timeline back.
+                -->
+                <Grid
+                    x:Name="TimelineCollapsedBar"
+                    Grid.Row="3"
+                    Padding="16,8"
+                    BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                    BorderThickness="0,1,0,0"
+                    ColumnSpacing="8"
+                    Visibility="{x:Bind ViewModel.IsTimelineCollapsed, Mode=OneWay}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Button
+                        x:Name="CollapsedPlayPauseButton"
+                        Grid.Column="0"
+                        AutomationProperties.AutomationId="StudioCollapsedPlayPauseButton"
+                        AutomationProperties.Name="{x:Bind ViewModel.PlayPauseLabel, Mode=OneWay}"
+                        Click="{x:Bind ViewModel.TogglePlayback}"
+                        ToolTipService.ToolTip="Play or pause (Space)">
+                        <FontIcon FontSize="14" Glyph="{x:Bind ViewModel.PlayPauseGlyph, Mode=OneWay}" />
+                    </Button>
+                    <TextBlock
+                        Grid.Column="1"
+                        Margin="4,0,0,0"
+                        VerticalAlignment="Center"
+                        AutomationProperties.AutomationId="StudioCollapsedTimeText"
+                        AutomationProperties.Name="{x:Bind ViewModel.TimeAccessibleName, Mode=OneWay}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind ViewModel.TimeText, Mode=OneWay}"
+                        Typography.NumeralAlignment="Tabular" />
+                    <Button
+                        x:Name="ShowTimelineButton"
+                        Grid.Column="2"
+                        AutomationProperties.AutomationId="StudioShowTimelineButton"
+                        AutomationProperties.Name="{x:Bind ViewModel.TimelineToggleLabel, Mode=OneWay}"
+                        Click="{x:Bind ViewModel.ToggleTimeline}"
+                        ToolTipService.ToolTip="{x:Bind ViewModel.TimelineToggleLabel, Mode=OneWay}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="14" Glyph="{x:Bind ViewModel.TimelineToggleGlyph, Mode=OneWay}" />
+                            <TextBlock Text="Timeline" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
             </Grid>
         </ContentControl>
 

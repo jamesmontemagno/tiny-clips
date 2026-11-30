@@ -198,6 +198,13 @@ public partial class App : IAutomationAppActions
     {
         var video = Services.GetRequiredService<IVideoRecordingService>();
         var gif = Services.GetRequiredService<IGifRecordingService>();
+        if (_cameraTake is { } cameraTake)
+        {
+            return new(cameraTake.Recorder.IsPaused ? "paused" : "recording", true, CaptureType.Video,
+                cameraTake.Recorder.HasAudio,
+                true);
+        }
+
         if (video.IsRecording)
         {
             return new(video.IsPaused ? "paused" : "recording", true, CaptureType.Video,

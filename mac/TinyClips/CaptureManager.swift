@@ -670,6 +670,7 @@ class CaptureManager: ObservableObject {
 
     var isCaptureActionInProgress: Bool {
         studioSegmentReceiver != nil
+            || cameraTakeSession != nil
             || isDiscardingRecording
             || isOCRInFlight
             || isCapturePreparationInProgress
@@ -697,6 +698,7 @@ class CaptureManager: ObservableObject {
     }
     var isCaptureWorkActive: Bool {
         isOCRInFlight
+            || cameraTakeSession != nil
             || isCapturePreparationInProgress
             || isScreenshotCaptureInProgress
             || isRecordingSetupInProgress
@@ -822,6 +824,8 @@ class CaptureManager: ObservableObject {
     /// replace this request while a panel is handing off to the next step.
     @Published private var studioSegmentReceiver: StudioSegmentReceiver?
     private var studioSegmentInputError: Error?
+    /// The camera-only take of a plan segment, from its confirmation panel until the file is returned.
+    @Published private var cameraTakeSession: CameraTakeSession?
     /// The plan segment being recorded, from choosing its target until the take is returned.
     @Published private(set) var activeStudioSegment: StudioSegmentRecordingRequest?
     /// What the segment's intent matched on this Mac. Its device choices last for this recording only.
@@ -2285,6 +2289,19 @@ class CaptureManager: ObservableObject {
         }
     }
 
+    /// Records a camera-only take of a plan segment: the user confirms the camera and microphone
+    /// first, and the finished .mp4 is returned (nil when cancelled or discarded). The caller owns
+    /// the file. It needs no screen target and no Screen Recording permission.
+    func recordStudioCameraTake(_ request: StudioSegmentRecordingRequest) async throws -> URL? {
+        guard !isAnyCaptureInProgress, !isCaptureWorkActive else {
+            throw StudioEditorInputError("Finish the current capture before recording another segment.")
+        }
+        let session = CameraTakeSession(request: request)
+        cameraTakeSession = session
+        defer { cameraTakeSession = nil }
+        return try await session.run()
+    }
+
     private func finishStudioSegment(_ result: Result<StudioProject?, Error>) {
         guard let receiver = studioSegmentReceiver else { return }
         studioSegmentReceiver = nil
@@ -2327,7 +2344,8 @@ class CaptureManager: ObservableObject {
                 let environment = await studioSegmentEnvironment(for: segment.segment)
                 let resolution = StudioSegmentIntentResolver.resolve(segment.segment, in: environment.candidates)
                 studioSegmentResolution = resolution
-                if resolution.mode != .ask {
+                // A camera segment has no screen target: this screen flow treats it as "ask".
+                if resolution.mode != .ask, resolution.mode != .camera {
                     await performStudioSegmentSetup(resolution, environment: environment, cursorScreen: cursorScreen)
                     return
                 }
@@ -4567,7 +4585,7 @@ class CaptureManager: ObservableObject {
         switch resolution.mode {
         case .window: pickerMode = .window
         case .region: pickerMode = .region
-        case .screen, .ask: pickerMode = .screen
+        case .screen, .ask, .camera: pickerMode = .screen
         }
         await performRecordingSetup(
             type: .video,
@@ -4631,7 +4649,7 @@ class CaptureManager: ObservableObject {
                 return target
             }
             return await chooseCaptureTarget(for: .region, cursorScreen: cursorScreen)
-        case .ask:
+        case .ask, .camera:
             return await chooseCaptureTarget(for: .region, cursorScreen: cursorScreen)
         }
     }

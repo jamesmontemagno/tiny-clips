@@ -20,6 +20,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
             <Button
@@ -129,6 +130,17 @@
                 Click="{x:Bind ViewModel.SetTrimEndAtPlayhead}"
                 ToolTipService.ToolTip="End the video at the playhead (O)">
                 <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.TrimEnd}" Text="End here" />
+            </Button>
+
+            <!--  Puts the timeline away, to leave the room to the preview and the plan. The window shows a bar in its place.  -->
+            <Button
+                x:Name="HideTimelineButton"
+                Grid.Column="10"
+                AutomationProperties.AutomationId="StudioHideTimelineButton"
+                AutomationProperties.Name="{x:Bind ViewModel.TimelineToggleLabel, Mode=OneWay}"
+                Click="{x:Bind ViewModel.ToggleTimeline}"
+                ToolTipService.ToolTip="{x:Bind ViewModel.TimelineToggleLabel, Mode=OneWay}">
+                <FontIcon FontSize="14" Glyph="{x:Bind ViewModel.TimelineToggleGlyph, Mode=OneWay}" />
             </Button>
         </Grid>
 

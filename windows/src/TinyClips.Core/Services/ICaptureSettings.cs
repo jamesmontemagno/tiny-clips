@@ -111,6 +111,14 @@ public interface ICaptureSettings
     /// </summary>
     bool StudioAskHowToStart { get; set; }
 
+    /// <summary>
+    /// How wide the plan pane beside the Studio canvas is, in device-independent pixels, as the user
+    /// dragged it. Kept from <see cref="CaptureSettings.MinStudioPlanPaneWidth"/> through
+    /// <see cref="CaptureSettings.MaxStudioPlanPaneWidth"/>; default <see cref="CaptureSettings.DefaultStudioPlanPaneWidth"/>.
+    /// A window too narrow for it shows the pane narrower without changing this.
+    /// </summary>
+    double StudioPlanPaneWidth { get; set; }
+
     bool RecordAudio { get; set; }
     bool RecordMicrophone { get; set; }
     string SelectedMicrophoneId { get; set; }

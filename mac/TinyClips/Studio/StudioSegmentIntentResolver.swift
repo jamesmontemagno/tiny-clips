@@ -107,13 +107,13 @@ struct StudioSegmentResolution: Equatable, Sendable {
     /// The microphone or camera the segment named that is not here, said where devices are chosen.
     var deviceNotices: [String] = []
 
-    /// Whether the target is known without asking.
+    /// Whether the target is known without asking. A camera segment has no target to resolve.
     var isTargetResolved: Bool {
         switch mode {
         case .screen: return displayIndex != nil
         case .window: return windowIndex != nil
         case .region: return displayIndex != nil && region != nil
-        case .ask: return false
+        case .ask, .camera: return false
         }
     }
 }
@@ -196,6 +196,9 @@ enum StudioSegmentIntentResolver {
             }
             return StudioSegmentResolution(mode: mode, displayIndex: display, region: region,
                                            targetUnavailable: display == nil && !notices.isEmpty)
+        case .camera:
+            // A display, window or region the plan names is ignored: the camera is the only source.
+            return StudioSegmentResolution(mode: .camera)
         case .ask:
             return StudioSegmentResolution()
         }

@@ -42,7 +42,7 @@ final class StudioPlanTemplateTests: XCTestCase {
 
     func testSharedTemplateCasesMatch() throws {
         let cases = try JSONDecoder().decode(TemplateCases.self, from: Data(contentsOf: templateFixtures.appendingPathComponent("cases.json"))).cases
-        XCTAssertEqual(cases.count, 7)
+        XCTAssertEqual(cases.count, 8)
 
         for item in cases {
             let json = try fixture(item.file)

@@ -7,6 +7,15 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		5FB04CC8BAA6FDD5785E4A30 /* CameraTakeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57FF824D33F0BA70A32FEB9B /* CameraTakeTests.swift */; };
+		087294778C1A67F2FC4459BE /* CameraTakeStopPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C518198642F94FCDE292EAD3 /* CameraTakeStopPanel.swift */; };
+		A14A255232E8AA6F7E6D2001 /* CameraTakeStopPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C518198642F94FCDE292EAD3 /* CameraTakeStopPanel.swift */; };
+		6D6D8EE63F35BA1AC59B59E4 /* CameraTakeSetupPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 489D0C9EF74F3C5E9D55151C /* CameraTakeSetupPanel.swift */; };
+		74A23188C463E30668DFB543 /* CameraTakeSetupPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 489D0C9EF74F3C5E9D55151C /* CameraTakeSetupPanel.swift */; };
+		5C786B7EF55D1778038E74A6 /* CameraTakeSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D9DCF5CBC07EA473CD384D9 /* CameraTakeSession.swift */; };
+		267BE4E78FB66B837382529C /* CameraTakeSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D9DCF5CBC07EA473CD384D9 /* CameraTakeSession.swift */; };
+		EC307E4986726E0D0A962649 /* CameraTakeRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32ADF8D51ADE3C510C086383 /* CameraTakeRecorder.swift */; };
+		3CB85866F85199110D859046 /* CameraTakeRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32ADF8D51ADE3C510C086383 /* CameraTakeRecorder.swift */; };
 		66F258FDF7B3B3A8B9AA3867 /* StudioStartPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C21C6B9FF6B87A1E86B8973B /* StudioStartPanel.swift */; };
 		7526E7583678321776BC9B9D /* StudioStartPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C21C6B9FF6B87A1E86B8973B /* StudioStartPanel.swift */; };
 		7ABB9E7875E23590D3A3D496 /* StudioSegmentIntentResolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA26EA35A21F05E326987D90 /* StudioSegmentIntentResolverTests.swift */; };
@@ -326,6 +335,11 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		57FF824D33F0BA70A32FEB9B /* CameraTakeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraTakeTests.swift; sourceTree = "<group>"; };
+		C518198642F94FCDE292EAD3 /* CameraTakeStopPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraTakeStopPanel.swift; sourceTree = "<group>"; };
+		489D0C9EF74F3C5E9D55151C /* CameraTakeSetupPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraTakeSetupPanel.swift; sourceTree = "<group>"; };
+		4D9DCF5CBC07EA473CD384D9 /* CameraTakeSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraTakeSession.swift; sourceTree = "<group>"; };
+		32ADF8D51ADE3C510C086383 /* CameraTakeRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraTakeRecorder.swift; sourceTree = "<group>"; };
 		C21C6B9FF6B87A1E86B8973B /* StudioStartPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioStartPanel.swift; sourceTree = "<group>"; };
 		DA26EA35A21F05E326987D90 /* StudioSegmentIntentResolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioSegmentIntentResolverTests.swift; sourceTree = "<group>"; };
 		8DEEBAAACE321FF35087FFED /* StudioSegmentIntentResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioSegmentIntentResolver.swift; sourceTree = "<group>"; };
@@ -625,6 +639,8 @@
 				A1000000000000000000003F /* ScrollingCapturePanel.swift */,
 				47A10D0BE1E07E395AB67438 /* Studio */,
 				C21C6B9FF6B87A1E86B8973B /* StudioStartPanel.swift */,
+				489D0C9EF74F3C5E9D55151C /* CameraTakeSetupPanel.swift */,
+				C518198642F94FCDE292EAD3 /* CameraTakeStopPanel.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -664,6 +680,8 @@
 				A1000000000000000000001E /* WindowSelector.swift */,
 				A1000000000000000000003E /* ScrollingPanoramaCapture.swift */,
 				F6AA390A4D115AC20BFCFD0F /* StudioRecordingCoordinator.swift */,
+				32ADF8D51ADE3C510C086383 /* CameraTakeRecorder.swift */,
+				4D9DCF5CBC07EA473CD384D9 /* CameraTakeSession.swift */,
 			);
 			path = Capture;
 			sourceTree = "<group>";
@@ -778,6 +796,7 @@
 				34570410FEAB92B36842EF33 /* StudioPlanEditingTests.swift */,
 				22B75A18106A026BE06AAF96 /* StudioEditorPlanTests.swift */,
 				DA26EA35A21F05E326987D90 /* StudioSegmentIntentResolverTests.swift */,
+				57FF824D33F0BA70A32FEB9B /* CameraTakeTests.swift */,
 			);
 			path = TinyClipsTests;
 			sourceTree = "<group>";
@@ -1079,6 +1098,10 @@
 				6972BD5B5DDF135CF8923FCF /* StudioPlanViews.swift in Sources */,
 				A8CAF05226A75457E11A884F /* StudioSegmentIntentResolver.swift in Sources */,
 				7526E7583678321776BC9B9D /* StudioStartPanel.swift in Sources */,
+				3CB85866F85199110D859046 /* CameraTakeRecorder.swift in Sources */,
+				267BE4E78FB66B837382529C /* CameraTakeSession.swift in Sources */,
+				74A23188C463E30668DFB543 /* CameraTakeSetupPanel.swift in Sources */,
+				A14A255232E8AA6F7E6D2001 /* CameraTakeStopPanel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1213,6 +1236,10 @@
 				889017D0F186C4B39844A26F /* StudioPlanViews.swift in Sources */,
 				20948DB75F1156639AC4DE7A /* StudioSegmentIntentResolver.swift in Sources */,
 				66F258FDF7B3B3A8B9AA3867 /* StudioStartPanel.swift in Sources */,
+				EC307E4986726E0D0A962649 /* CameraTakeRecorder.swift in Sources */,
+				5C786B7EF55D1778038E74A6 /* CameraTakeSession.swift in Sources */,
+				6D6D8EE63F35BA1AC59B59E4 /* CameraTakeSetupPanel.swift in Sources */,
+				087294778C1A67F2FC4459BE /* CameraTakeStopPanel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1259,6 +1286,7 @@
 				3264DDB0DA5AC8895B3B0DCE /* StudioPlanEditingTests.swift in Sources */,
 				C42A391105AC56E19D04603B /* StudioEditorPlanTests.swift in Sources */,
 				7ABB9E7875E23590D3A3D496 /* StudioSegmentIntentResolverTests.swift in Sources */,
+				5FB04CC8BAA6FDD5785E4A30 /* CameraTakeTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

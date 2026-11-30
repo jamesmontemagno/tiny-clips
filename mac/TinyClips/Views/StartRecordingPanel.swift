@@ -585,7 +585,7 @@ private struct StartRecordingView: View {
 
 }
 
-private struct WebcamSetupPreview: NSViewRepresentable {
+struct WebcamSetupPreview: NSViewRepresentable {
     let deviceID: String
 
     func makeNSView(context: Context) -> WebcamSetupPreviewView {
@@ -601,7 +601,7 @@ private struct WebcamSetupPreview: NSViewRepresentable {
     }
 }
 
-private final class WebcamSetupPreviewView: NSView {
+final class WebcamSetupPreviewView: NSView {
     private let session = AVCaptureSession()
     private let captureQueue = DispatchQueue(label: "com.tinyclips.webcam-setup-preview")
     private var requestedDeviceID: String?

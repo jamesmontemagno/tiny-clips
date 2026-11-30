@@ -536,6 +536,28 @@ final class AutomationPolicyTests: XCTestCase {
     }
 
     @MainActor
+    func testPlanEditAcceptsTheCameraCaptureModeAndDropsAnyTarget() async throws {
+        let harness = try makePlanHarness()
+        defer { try? FileManager.default.removeItem(at: harness.root) }
+        var edit = try await revisionParams(harness.router, harness.projectID)
+        edit["ops"] = [["op": "update", "segmentId": "wrap", "capture": ["mode": "camera", "display": ["index": 0]]]]
+
+        let result = try await harness.router.execute(command: "studio.plan.edit", params: edit)
+
+        let saved = try XCTUnwrap(try harness.store.load(id: harness.projectID).plan)
+        XCTAssertEqual(try XCTUnwrap(saved.segments.first { $0.id == "wrap" }).capture, StudioPlanCapture(mode: .camera))
+        let segments = try XCTUnwrap(result["segments"] as? [[String: Any]])
+        let wrap = try XCTUnwrap(segments.first { $0["segmentId"] as? String == "wrap" })
+        let capture = try XCTUnwrap(wrap["capture"] as? [String: Any])
+        XCTAssertEqual(capture["mode"] as? String, "camera")
+        XCTAssertNil(capture["display"])
+
+        var invalid = try await revisionParams(harness.router, harness.projectID)
+        invalid["ops"] = [["op": "update", "segmentId": "wrap", "capture": ["mode": "webcam"]]]
+        await assertAutomationError(.invalidParams) { _ = try await harness.router.execute(command: "studio.plan.edit", params: invalid) }
+    }
+
+    @MainActor
     func testPlanTakeSelectSwapsTheTimelineRun() async throws {
         let harness = try makePlanHarness()
         defer { try? FileManager.default.removeItem(at: harness.root) }

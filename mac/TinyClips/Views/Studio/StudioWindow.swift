@@ -76,6 +76,31 @@ final class StudioWindowRegistry {
     }
 
     func recordSegment(forProjectID id: String, segment: StudioSegmentRecordingRequest? = nil) async throws -> StudioProject? {
+        try await recordWithEditorHidden(forProjectID: id) { manager in
+            try await manager.recordStudioSegment(segment)
+        }
+    }
+
+    /// Records a camera-only take for a plan segment. The file is the caller's to import and delete.
+    func recordCameraSegment(forProjectID id: String, segment: StudioSegmentRecordingRequest) async throws -> URL? {
+        var recorded: URL?
+        do {
+            return try await recordWithEditorHidden(forProjectID: id) { manager in
+                let url = try await manager.recordStudioCameraTake(segment)
+                recorded = url
+                return url
+            }
+        } catch {
+            // The editor closed or the task was cancelled after the take finished: nobody is left to import it.
+            if let recorded { try? FileManager.default.removeItem(at: recorded) }
+            throw error
+        }
+    }
+
+    private func recordWithEditorHidden<Output>(
+        forProjectID id: String,
+        _ record: (CaptureManager) async throws -> Output
+    ) async throws -> Output {
         try Task.checkCancellation()
         guard let window = windows[id], let manager = CaptureManager.current else {
             throw StudioEditorInputError("Open the destination Studio project before recording a segment.")
@@ -92,7 +117,7 @@ final class StudioWindowRegistry {
             editorHiddenForRecording = nil
             if windows[id] === window { WindowPresenter.shared.present(window) }
         }
-        let take = try await manager.recordStudioSegment(segment)
+        let take = try await record(manager)
         try Task.checkCancellation()
         guard windows[id] === window else { throw CancellationError() }
         return take
@@ -431,6 +456,10 @@ enum StudioMenuCommands {
         menu.addItem(menuItem("Split Clip", action: "studioSplitClip:"))
         menu.addItem(planMenuItem())
         menu.addItem(menuItem("Hide Editor Controls", action: "studioToggleInspector:"))
+        let timelineItem = menuItem("Hide Timeline", action: "studioToggleTimeline:")
+        timelineItem.keyEquivalent = "t"
+        timelineItem.keyEquivalentModifierMask = [.command, .option]
+        menu.addItem(timelineItem)
         menu.addItem(.separator())
         menu.addItem(menuItem("Play/Pause", action: "studioTogglePlayback:"))
         menu.addItem(menuItem("Previous Frame", action: "studioPreviousFrame:"))
@@ -642,6 +671,7 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
     @objc func studioSplitClip(_ sender: Any?) { viewModel.splitTimelineClip() }
     @objc func studioTogglePlan(_ sender: Any?) { viewModel.togglePlanSidebar() }
     @objc func studioToggleInspector(_ sender: Any?) { viewModel.toggleInspector() }
+    @objc func studioToggleTimeline(_ sender: Any?) { viewModel.toggleTimeline() }
     @objc func studioCreatePlan(_ sender: Any?) { viewModel.createPlanFromTimeline() }
     @objc func studioAddSegment(_ sender: Any?) { viewModel.addSegment() }
     @objc func studioRecordSegment(_ sender: Any?) {
@@ -735,6 +765,9 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
             return viewModel.isPlanned
         case #selector(studioToggleInspector(_:)):
             menuItem.title = viewModel.inspectorToggleLabel
+            return viewModel.isReady && !viewModel.isPlanOnly
+        case #selector(studioToggleTimeline(_:)):
+            menuItem.title = viewModel.timelineMenuTitle
             return viewModel.isReady && !viewModel.isPlanOnly
         case #selector(studioCreatePlan(_:)):
             return viewModel.canCreatePlan

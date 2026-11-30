@@ -162,6 +162,37 @@ final class StudioSegmentIntentResolverTests: XCTestCase {
         XCTAssertEqual(resolution.deviceNotices, ["No microphone matches “Yeti”. Choose one before recording."])
     }
 
+    func testCameraSegmentHasNoTargetToResolveButStillMatchesDevices() {
+        let segment = StudioPlanSegment(
+            id: "s1",
+            capture: StudioPlanCapture(
+                mode: .camera,
+                display: StudioPlanDisplay(name: "Not connected"),
+                window: StudioPlanWindow(appName: "Safari"),
+                region: StudioPlanRegion(x: 0, y: 0, width: 0.5, height: 0.5)
+            ),
+            recording: StudioPlanRecording(microphone: true, microphoneDevice: "Shure", camera: true, cameraDevice: "Logitech")
+        )
+        let environment = StudioSegmentEnvironment(
+            displays: [],
+            microphones: [StudioDeviceCandidate(id: "mic-1", name: "Shure MV7")],
+            cameras: [StudioDeviceCandidate(id: "cam-2", name: "Logitech Camera")]
+        )
+
+        let resolution = StudioSegmentIntentResolver.resolve(segment, in: environment)
+
+        XCTAssertEqual(resolution.mode, .camera)
+        XCTAssertNil(resolution.displayIndex)
+        XCTAssertNil(resolution.windowIndex)
+        XCTAssertNil(resolution.region)
+        XCTAssertFalse(resolution.targetUnavailable)
+        XCTAssertFalse(resolution.isTargetResolved)
+        XCTAssertNil(resolution.targetNotice)
+        XCTAssertEqual(resolution.microphoneDeviceID, "mic-1")
+        XCTAssertEqual(resolution.webcamDeviceID, "cam-2")
+        XCTAssertEqual(resolution.deviceNotices, [])
+    }
+
     func testCueNamesTheSegmentAndItsPlace() {
         let named = StudioSegmentRecordingRequest(segment: StudioPlanSegment(id: "s2", title: " Demo ", script: "Hello"), number: 2, count: 5)
         let untitled = StudioSegmentRecordingRequest(segment: StudioPlanSegment(id: "s3", script: "  "), number: 3, count: 5)

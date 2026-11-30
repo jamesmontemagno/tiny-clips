@@ -80,23 +80,16 @@ private struct StudioEditorView: View {
     @ObservedObject var viewModel: StudioViewModel
     @State private var isDroppingVideo = false
 
+    /// The width the plan pane was last given. Kept across launches and shared by every Studio window.
+    @AppStorage(StudioPlanPaneWidth.storageKey)
+    private var planPaneWidth = StudioPlanPaneWidth.defaultWidth
+
     var body: some View {
         VStack(spacing: 0) {
             StudioHeaderView(viewModel: viewModel)
             Divider()
-            HStack(spacing: 0) {
-                if showsPlanSidebar {
-                    StudioPlanSidebar(viewModel: viewModel)
-                    Divider()
-                }
-                if viewModel.isPlanOnly {
-                    StudioPlanOnlyCanvas(viewModel: viewModel)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    VStack(spacing: 0) {
-                        editingArea
-                    }
-                }
+            GeometryReader { proxy in
+                editorColumns(totalWidth: proxy.size.width)
             }
         }
         .disabled(viewModel.isExporting || viewModel.isBusy)
@@ -109,11 +102,54 @@ private struct StudioEditorView: View {
 
     private var showsPlanSidebar: Bool { viewModel.isPlanned && viewModel.isPlanSidebarVisible }
 
+    private func editorColumns(totalWidth: CGFloat) -> some View {
+        let planWidth = StudioPlanPaneWidth.fitted(
+            planPaneWidth,
+            available: Double(totalWidth) - widthKeptBesidePlan
+        )
+        return HStack(spacing: 0) {
+            if showsPlanSidebar {
+                StudioPlanSidebar(viewModel: viewModel, width: CGFloat(planWidth))
+                Divider()
+            }
+            Group {
+                if viewModel.isPlanOnly {
+                    StudioPlanOnlyCanvas(viewModel: viewModel)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    VStack(spacing: 0) {
+                        editingArea
+                    }
+                }
+            }
+            .overlay(alignment: .leading) {
+                if showsPlanSidebar {
+                    StudioPlanPaneHandle(width: $planPaneWidth, shownWidth: planWidth)
+                }
+            }
+        }
+    }
+
+    /// What the preview, the inspector and the dividers keep, so that a wide plan pane cannot
+    /// squeeze them out of a window at its minimum width.
+    private var widthKeptBesidePlan: Double {
+        var kept = StudioPlanPaneWidth.minimumPreviewWidth + 1
+        if !viewModel.isPlanOnly {
+            let panel = viewModel.isInspectorExpanded ? StudioInspectorMetrics.panelWidth + 1 : 0
+            kept += Double(StudioInspectorMetrics.railWidth + panel) + 1
+        }
+        return kept
+    }
+
     @ViewBuilder private var editingArea: some View {
         HStack(spacing: 0) {
             StudioPreviewView(viewModel: viewModel)
                 // The window keeps its minimum width, so the preview gives up room to the plan.
-                .frame(minWidth: showsPlanSidebar ? 300 : 520, maxWidth: .infinity, maxHeight: .infinity)
+                .frame(
+                    minWidth: showsPlanSidebar ? CGFloat(StudioPlanPaneWidth.minimumPreviewWidth) : 520,
+                    maxWidth: .infinity,
+                    maxHeight: .infinity
+                )
                 .overlay {
                     if isDroppingVideo {
                         Label("Append to timeline", systemImage: "plus")
@@ -136,7 +172,11 @@ private struct StudioEditorView: View {
             StudioInspectorView(viewModel: viewModel)
         }
         Divider()
-        StudioTimelineView(viewModel: viewModel)
+        StudioTimelineToggleBar(viewModel: viewModel)
+        if viewModel.isTimelineExpanded {
+            Divider()
+            StudioTimelineView(viewModel: viewModel)
+        }
     }
 
     @ViewBuilder private var overlayContent: some View {
@@ -1567,6 +1607,42 @@ struct StudioLaneBlockHandles: View {
             bottomTrailingRadius: isStart ? 0 : radius,
             topTrailingRadius: isStart ? 0 : radius
         )
+    }
+}
+
+/// The strip above the timeline. It stays when the timeline is collapsed, so the timeline can be
+/// brought back from it.
+private struct StudioTimelineToggleBar: View {
+    @ObservedObject var viewModel: StudioViewModel
+    @FocusState private var isToggleFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button {
+                viewModel.toggleTimeline()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: viewModel.isTimelineExpanded ? "chevron.down" : "chevron.up")
+                        .frame(width: 12)
+                    Text("Timeline")
+                }
+                .font(.caption)
+                .padding(.horizontal, 8)
+                .frame(height: 22)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .focused($isToggleFocused)
+            .help("\(viewModel.timelineToggleLabel) (Option-Command-T)")
+            .accessibilityLabel(viewModel.timelineToggleLabel)
+            .accessibilityIdentifier("StudioTimelineToggle")
+            .onChange(of: viewModel.isTimelineExpanded) { _, expanded in
+                if !expanded { isToggleFocused = true }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 }
 

@@ -39,6 +39,9 @@ public sealed partial class StudioTimeline : UserControl
     /// <summary>Puts keyboard focus on Play, where Space and the arrow keys are closest to hand.</summary>
     public bool FocusPlayButton() => PlayPauseButton.Focus(FocusState.Programmatic);
 
+    /// <summary>Puts keyboard focus on the button that hides the timeline, for when the bar that showed it has gone.</summary>
+    public bool FocusHideButton() => HideTimelineButton.Focus(FocusState.Programmatic);
+
     /// <summary>
     /// What a key did may have emptied the lane that had the keyboard focus: Delete on its last
     /// block, or Undo of the first one. The lane is then gone, and the focus goes to Play and not to

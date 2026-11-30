@@ -139,6 +139,24 @@ final class StudioPlanEditingTests: XCTestCase {
         assertInvalid { try StudioPlanEditing.updateSegment(stash, segmentID: "missing", details: StudioSegmentDetails()) }
     }
 
+    func testCameraSegmentKeepsItsModeAndDropsDisplayWindowAndRegion() throws {
+        let stash = try stash()
+        var details = StudioSegmentDetails(try segment(stash, "intro"))
+        details.capture = StudioPlanCapture(
+            mode: .camera,
+            display: StudioPlanDisplay(name: "Studio Display"),
+            window: StudioPlanWindow(appName: "Safari"),
+            region: StudioPlanRegion(x: 0.9, y: 0.9, width: 0.5, height: 0.5)
+        )
+
+        let updated = try StudioPlanEditing.updateSegment(stash, segmentID: "intro", details: details)
+
+        XCTAssertEqual(try segment(updated, "intro").capture, StudioPlanCapture(mode: .camera))
+
+        details.capture = StudioPlanCapture(mode: .region, region: StudioPlanRegion(x: 0.9, y: 0.9, width: 0.5, height: 0.5))
+        assertInvalid { try StudioPlanEditing.updateSegment(stash, segmentID: "intro", details: details) }
+    }
+
     func testMoveSegmentTakesItsClipsAlong() throws {
         let both = try StudioPlanEditing.setSegmentInclusion(withIntroSplit(), segmentID: "demo", inclusion: .include)
         XCTAssertEqual(segmentsOnTimeline(both), ["intro", "intro", "demo"])

@@ -121,6 +121,35 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         await CloseAsync(viewModel);
     }
 
+    [Fact]
+    public async Task CollapsingTheTimeline_ChangesOnlyWhatShows_AndDoesNotEditTheProject()
+    {
+        var viewModel = await OpenAsync(CreateProject());
+        var before = StudioProjectJson.WriteProject(viewModel.Manifest!);
+        var undo = viewModel.CanUndo;
+        var changed = new List<string?>();
+        viewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        Assert.True(viewModel.IsTimelineExpanded);
+        Assert.False(viewModel.IsTimelineCollapsed);
+        Assert.Equal("Hide timeline", viewModel.TimelineToggleLabel);
+
+        viewModel.ToggleTimeline();
+
+        Assert.False(viewModel.IsTimelineExpanded);
+        Assert.True(viewModel.IsTimelineCollapsed);
+        Assert.Equal("Show timeline", viewModel.TimelineToggleLabel);
+        Assert.Contains(nameof(StudioViewModel.IsTimelineCollapsed), changed);
+        Assert.Contains(nameof(StudioViewModel.TimelineToggleLabel), changed);
+        Assert.Contains(nameof(StudioViewModel.TimelineToggleGlyph), changed);
+        Assert.Equal(before, StudioProjectJson.WriteProject(viewModel.Manifest!));
+        Assert.Equal(undo, viewModel.CanUndo);
+
+        viewModel.ToggleTimeline();
+        Assert.True(viewModel.IsTimelineExpanded);
+        await CloseAsync(viewModel);
+    }
+
     [Theory]
     [InlineData("without a camera")]
     [InlineData("as recorded")]
