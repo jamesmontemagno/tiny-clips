@@ -185,6 +185,9 @@ public sealed record StudioProject
     public StudioMediaSource[]? MediaSources { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StudioTimeline? Timeline { get; init; }
+    /// <summary>The segments planned for this project (schema 2 only). Null for an unplanned project.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioPlan? Plan { get; init; }
     public StudioCanvas Canvas { get; init; } = new();
     public StudioScreenStyle Screen { get; init; } = new();
     public StudioCameraStyle Camera { get; init; } = new();
@@ -239,6 +242,12 @@ public sealed record StudioTimelineClip
     public string Id { get; init; } = string.Empty;
     public string SourceId { get; init; } = string.Empty;
     public string Name { get; init; } = string.Empty;
+    /// <summary>The plan segment this clip belongs to, in a planned project.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SegmentId { get; init; }
+    /// <summary>The take of <see cref="SegmentId"/> this clip came from, in a planned project.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TakeId { get; init; }
     public double SourceStart { get; init; }
     public double SourceEnd { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

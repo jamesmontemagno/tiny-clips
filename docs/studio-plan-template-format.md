@@ -45,9 +45,11 @@ Readers are tolerant of what they can safely ignore and strict about what would 
 - An unknown `capture.mode` reads as `ask`, an unknown `layout` as no layout, and a region outside 0…1 or with no area is dropped. Each of these is reported as a warning, and the template still imports.
 - Anything else that breaks the rules above rejects the whole file, with a message naming the field.
 
-Writers write only the properties in the table, omitting empty optional values, with two-space indentation.
+Writers write only the properties in the table, omitting empty optional values, with two-space indentation and `\n` line endings.
 
 Applying a template gives each segment a new ID and the status `notRecorded`. A platform that cannot honour a segment's capture or recording intent (for example a recording override the platform does not support) shows it as unavailable on that segment; it does not change the template.
+
+Saving a plan as a template trims each title, uses `Untitled segment` for an empty one, and shortens titles to 120 characters. Empty notes, scripts and recording overrides are left out. A plan that still breaks a rule above (no segments, more than 50, or notes, a script or a device hint that is too long) is not saved, and the message names the field.
 
 ## Built-in and local templates
 
@@ -60,6 +62,6 @@ Local templates live in one folder per user:
 | Windows | `%LOCALAPPDATA%\TinyClips\StudioTemplates\` |
 | macOS | `~/Library/Application Support/TinyClips/StudioTemplates/` (inside the container for the App Store build) |
 
-A local template's ID is its file stem. Saving a template whose name matches an existing local template's file name replaces it only when the user (or an approved agent request) says so. File names are the template name with characters that are not letters, digits, spaces, `-` or `_` removed, trimmed, and at most 80 characters; an empty result becomes `Template`.
+A local template's ID is its file stem. Saving a template whose name matches an existing local template's file name replaces it only when the user (or an approved agent request) says so. File names are made from the template name: it is normalized to Unicode NFC, characters other than letters (general category L), decimal digits (Nd), spaces, `-` and `_` are removed, the result is trimmed and cut to 80 characters (Unicode scalar values), and an empty result becomes `Template`. A name Windows reserves for devices (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`, in any case) gets a trailing `_`. Names that differ only in case share a file name.
 
 Fixtures in [`shared/studio/fixtures/plan/templates/`](../shared/studio/fixtures/plan/templates/) are read by both apps' tests.

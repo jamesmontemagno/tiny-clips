@@ -1408,7 +1408,7 @@ A media source referenced only by a stash, or by nothing, is still part of the p
 - In a planned project every timeline clip carries a `segmentId` and `takeId`. Each segment's clips form one contiguous run, and runs appear in plan order.
 - Export and preview play the timeline only. A segment that is not recorded adds nothing: no filler, title card or gap.
 
-Duplicate segment IDs, duplicate take IDs, a take ID equal to a segment ID, or a stashed clip with the same ID as a timeline clip make the project invalid; reconciliation does not repair them.
+Duplicate segment IDs, duplicate take IDs, a take ID equal to a segment ID, a stashed clip with the same ID as a timeline clip or a media source, or a segment, take or stashed clip without an ID make the project invalid; reconciliation does not repair them. An ID that is only whitespace counts as missing.
 
 ### 17.3 Relaxed v2 rules
 
@@ -1422,12 +1422,12 @@ Readers reconcile a planned project after reading it and after every timeline ed
 
 1. Group the timeline clips into consecutive **runs** by `segmentId` (an untagged clip has the empty segment ID).
 2. An untagged run becomes a new segment with ID `segment-{firstClipId}`, title from the first clip's `name`, status `recorded`.
-3. A run whose `segmentId` is unknown recreates that segment with that ID and the first clip's name as its title.
-4. A run of a segment that already had an earlier run becomes a new segment with ID `segment-{firstClipId}` and the same title, notes, script, capture, recording and layout. Its only take is `take-{firstClipId}`, with the origin of the take the run's first clip was tagged with (`imported` when there is none), the name "Take 1", and the run's distinct source IDs.
+3. A run whose `segmentId` is unknown recreates that segment with that ID and the first clip's name as its title. When that ID is already a take's ID, the segment gets the ID `segment-{firstClipId}` instead, and later runs tagged with the same unknown ID are treated as runs of that segment.
+4. A run of a segment that already had an earlier run becomes a new segment with ID `segment-{firstClipId}` and the same title, notes, script, capture, recording and layout. Its only take is `take-{firstClipId}`, with the origin of the take (anywhere in the project) the run's first clip was tagged with (`imported` when there is none), the name "Take 1", the project's `modifiedAt` as `createdAt`, and the run's distinct source IDs.
 5. Within any other run, the first clip `takeId` that names a take of that segment wins. Otherwise the first non-empty `takeId` not used anywhere in the project is recreated with that ID; otherwise a take `take-{firstClipId}` is created. A created take has origin `imported`, the name "Take N" (one more than the highest N of the segment's takes named "Take N", or 1), and the run's distinct source IDs. Created takes are appended to the segment's takes and get the project's `modifiedAt` as `createdAt`. Every clip of the run is retagged with the winning take. A generated segment or take ID that is already used gets `-2`, `-3`, … appended.
-6. A take that is now on the timeline loses its stash. Stashed clips that reference an unknown media source, or whose source range is empty or outside the source, are dropped; a stash left empty is removed.
+6. A take that is now on the timeline loses its stash. Stashed clips that reference an unknown media source, or whose source range is empty or outside the source, are dropped; a stash left empty is removed. The remaining stashed clips are tagged with their segment and take.
 7. A segment with a run becomes `recorded`, with `activeTakeId` set to its run's take.
-8. A `recorded` segment without a run becomes `notRecorded`; `activeTakeId` is cleared and its takes are kept.
+8. A `recorded` or `notRecorded` segment without a run becomes (or stays) `notRecorded`; `activeTakeId` is cleared and its takes are kept.
 9. An `activeTakeId` that names no take of its segment is cleared; a `skipped` or `excluded` segment keeps its status.
 10. Order: let R be the segments with runs, in timeline order. Every other segment is anchored to the nearest segment before it in the original plan order that has a run. The new order is the unanchored segments in their original order, then each segment of R followed by the segments anchored to it, in their original order.
 
