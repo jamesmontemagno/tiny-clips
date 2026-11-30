@@ -5,12 +5,23 @@ using NAudio.Wave;
 
 namespace TinyClips.Core.Capture;
 
+internal interface IAudioCaptureSource : IDisposable
+{
+    WaveFormat WaveFormat { get; }
+    bool IsRunning { get; }
+    TimeSpan CaptureLatency { get; }
+    long DiscontinuityCount { get; }
+    event Action<byte[], int, TimeSpan, bool>? DataAvailable;
+    void Start(bool waitForStartup = false);
+    void Stop();
+}
+
 /// <summary>
 /// Minimal WASAPI capture loop that preserves each packet's QPC timestamp. NAudio's
 /// WasapiCapture event intentionally omits this timestamp, which makes independent
 /// microphone and loopback streams impossible to align reliably.
 /// </summary>
-internal sealed class TimestampedWasapiCapture : IDisposable
+internal sealed class TimestampedWasapiCapture : IAudioCaptureSource
 {
     private const long ReferenceTimesPerMillisecond = TimeSpan.TicksPerMillisecond;
 
@@ -29,6 +40,7 @@ internal sealed class TimestampedWasapiCapture : IDisposable
     private volatile bool _capturing;
     private volatile bool _running;
     private bool _initialized;
+    private readonly TaskCompletionSource<Exception?> _startup = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public TimestampedWasapiCapture(MMDevice device, bool isLoopback)
     {
@@ -71,7 +83,7 @@ internal sealed class TimestampedWasapiCapture : IDisposable
     private long _discontinuityCount;
     private TimeSpan _expectedNextTimestamp = TimeSpan.MinValue;
 
-    public void Start()
+    public void Start(bool waitForStartup = false)
     {
         if (_capturing)
         {
@@ -87,6 +99,14 @@ internal sealed class TimestampedWasapiCapture : IDisposable
             Priority = ThreadPriority.Highest,
         };
         _captureThread.Start();
+        if (waitForStartup)
+        {
+            var failure = _startup.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+            if (failure is not null)
+            {
+                throw new InvalidOperationException("The audio capture client could not start.", failure);
+            }
+        }
     }
 
     public void Stop()
@@ -147,6 +167,7 @@ internal sealed class TimestampedWasapiCapture : IDisposable
 
             _audioClient.Start();
             _running = true;
+            _startup.TrySetResult(null);
             WebcamDiagnostics.Log($"Audio capture loop started ({(_isLoopback ? "loopback" : "microphone")}): bufferFrames={bufferFrameCount} pollMs={PollIntervalMs} latencyMs={CaptureLatency.TotalMilliseconds:F1}.");
             while (_capturing)
             {
@@ -156,6 +177,7 @@ internal sealed class TimestampedWasapiCapture : IDisposable
         }
         catch (Exception ex)
         {
+            _startup.TrySetResult(ex);
             // Capture sources are best-effort. The other source and video remain usable.
             WebcamDiagnostics.Log($"Audio capture loop crashed ({(_isLoopback ? "loopback" : "microphone")}): {ex.GetType().Name}: {ex.Message}");
         }

@@ -264,6 +264,59 @@ public sealed class StudioEditorSessionPlanTests : StudioEditorSessionTestBase
     }
 
     [Fact]
+    public async Task DeletingATakeWaitsForProjectReaders()
+    {
+        var (session, id) = await OpenPlanAsync();
+        var segment = session.Plan!.Segments[0].Id;
+        await LandAsync(session, segment, "Take");
+        var take = session.GetSegment(segment)!.ActiveTakeId!;
+        var file = ScreenFileOfTake(session, id, segment, take);
+        using (Projects.AcquireProjectUse(id))
+        {
+            var refused = session.DeleteTake(segment, take);
+            Assert.False(refused.Succeeded);
+            Assert.True(File.Exists(file));
+            Assert.Single(Projects.Load(id).Plan!.Segments[0].Takes);
+        }
+        Assert.True(session.DeleteTake(segment, take).Succeeded);
+        Assert.False(File.Exists(file));
+    }
+
+    [Fact]
+    public async Task DeletingOriginalRootRemovesItsImplicitEventsWhenFlatTakeSurvives()
+    {
+        var (session, id) = await OpenPlanAsync();
+        var segment = session.Plan!.Segments[0].Id;
+        var recording = Projects.Load(CreateProject());
+        Projects.SaveEvents(recording.Id, new StudioEvents());
+        var landed = await session.LandTakeAsync(segment,
+            [new(Projects.GetPaths(recording).ScreenPath, recording, IsRecordedTake: true)], StudioTakeOrigin.Recorded, Token);
+        Pump();
+        Assert.True(landed.Succeeded, landed.Message);
+        var first = session.GetSegment(segment)!.ActiveTakeId!;
+        await LandAsync(session, segment, "Flat take");
+        var saved = Projects.Load(id);
+        var firstSource = saved.MediaSources!.Single(source => source.Id == saved.Plan!.Segments[0].Takes[0].SourceIds[0]);
+        var directory = Projects.GetPaths(id).ProjectDirectory;
+        var defaultEvents = Path.Combine(directory, StudioProjectStore.EventsFileName);
+        File.Move(Path.Combine(directory, firstSource.Sources.Events!), defaultEvents);
+        saved = Projects.Save(saved with
+        {
+            Sources = saved.Sources with { Events = null },
+            MediaSources = saved.MediaSources!.Select(source => source.Id == firstSource.Id
+                ? source with { Sources = source.Sources with { Events = StudioProjectStore.EventsFileName } }
+                : source).ToArray(),
+        });
+        var proposal = StudioPlanEditing.DeleteTake(saved, segment, first, out _);
+
+        var result = Projects.CommitMediaRemoval(saved, proposal);
+
+        Assert.False(File.Exists(defaultEvents));
+        Assert.Null(result.Sources.Events);
+        Assert.Single(result.MediaSources!);
+    }
+
+    [Fact]
     public async Task AMistakeInAPlanEditIsSaidAndChangesNothing()
     {
         var (session, id) = await OpenPlanAsync(Walkthrough);
@@ -354,7 +407,7 @@ public sealed class StudioEditorSessionPlanTests : StudioEditorSessionTestBase
         var session = await OpenAsync(id);
         Assert.True(session.CanCreatePlan);
 
-        Assert.True(session.CreatePlan());
+        Assert.True(await session.CreatePlanAsync(Token));
 
         var segment = Assert.Single(session.Plan!.Segments);
         Assert.Equal(StudioSegmentStatus.Recorded, segment.Status);
@@ -367,6 +420,110 @@ public sealed class StudioEditorSessionPlanTests : StudioEditorSessionTestBase
         session.Undo();
         Assert.False(session.IsPlanned);
         Assert.True(session.CanCreatePlan);
+    }
+
+    [Theory]
+    [InlineData(".mp4")]
+    [InlineData(".mov")]
+    public async Task CreatePlan_AdoptsExternalVideoAndKeepsItForPreviewExportAndUndo(string extension)
+    {
+        var original = CreateVideoFile("External");
+        var path = Path.ChangeExtension(original, extension);
+        if (path != original) File.Move(original, path);
+        var project = Projects.GetOrCreateFlatProject(path, new(1280, 720, 6, 30), "1.9.0");
+        var session = await OpenAsync(project.Id);
+        session.SetTrimEnd(4);
+
+        Assert.True(await session.CreatePlanAsync(Token));
+        Pump();
+
+        var saved = Projects.Load(project.Id);
+        var source = Assert.Single(saved.MediaSources!);
+        var copied = Projects.GetPaths(saved).ScreenPath;
+        Assert.False(saved.Sources.Screen.External);
+        Assert.False(source.Sources.Screen.External);
+        Assert.Equal(StudioMediaSourceKind.FlatVideo, source.Kind);
+        Assert.Equal(saved.Sources.Screen.File, source.Sources.Screen.File);
+        Assert.Equal("External", File.ReadAllText(copied));
+        Assert.Equal(4, saved.Timeline!.Clips.Single().Edits!.TrimEnd);
+        Assert.NotNull(saved.Plan);
+        File.Delete(path);
+        Assert.True(File.Exists(copied));
+        Assert.Equal(copied, Previews.Requests[^1].Paths.ScreenPath);
+        Assert.Equal(source.Sources.Screen.File, Previews.Requests[^1].Project.MediaSources![0].Sources.Screen.File);
+
+        session.Undo();
+        Pump();
+        Assert.False(session.IsPlanned);
+        Assert.Equal(1, session.Manifest!.SchemaVersion);
+        Assert.Equal(copied, Previews.Requests[^1].Paths.ScreenPath);
+        Assert.False(session.Manifest.Sources.Screen.External);
+        Assert.True(session.SaveNow());
+        Assert.Equal(copied, Projects.GetPaths(Projects.Load(project.Id)).ScreenPath);
+
+        session.Redo();
+        Pump();
+        Assert.True(session.IsPlanned);
+        var export = session.ExportAsync(() => ExportPath, default);
+        Assert.Equal(copied, Assert.Single(Exporter.Exports).Paths.ScreenPath);
+        Assert.False(Exporter.Exports[0].Project.MediaSources![0].Sources.Screen.External);
+        Exporter.Complete();
+        await FinishAsync(export);
+        Assert.Empty(Errors);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CreatePlan_WhenStagingIsCanceledOrTheDiskChanges_DoesNotPublish(bool cancel)
+    {
+        var path = CreateVideoFile("External");
+        var project = Projects.GetOrCreateFlatProject(path, new(1280, 720, 6, 30), "1.9.0");
+        var session = await OpenAsync(project.Id);
+        var directory = Projects.GetPaths(project.Id).ProjectDirectory;
+        var filesBefore = Directory.GetFiles(directory).Select(Path.GetFileName).Order().ToArray();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var wasHeld = false;
+        Store.Staged = () =>
+        {
+            wasHeld = !session.IsEditable;
+            if (cancel) cancellation.Cancel();
+            else Projects.Save(Projects.Load(project.Id) with { Audio = new StudioAudio { Volume = 0.3 } });
+        };
+
+        Assert.False(await session.CreatePlanAsync(cancellation.Token));
+
+        var saved = Projects.Load(project.Id);
+        Assert.True(wasHeld);
+        Assert.True(session.IsEditable);
+        Assert.False(session.IsPlanned);
+        Assert.False(session.CanUndo);
+        Assert.Equal(1, saved.SchemaVersion);
+        Assert.True(saved.Sources.Screen.External);
+        Assert.Empty(Directory.GetDirectories(directory, ".import-*"));
+        Assert.Equal(filesBefore, Directory.GetFiles(directory).Select(Path.GetFileName).Order().ToArray());
+        Assert.True(File.Exists(path));
+        if (cancel) Assert.Empty(Errors);
+        else Assert.Single(Errors);
+    }
+
+    [Fact]
+    public async Task CreatePlan_WhenExternalVideoIsMissing_LeavesProjectUnchanged()
+    {
+        var path = CreateVideoFile("External");
+        var project = Projects.GetOrCreateFlatProject(path, new(1280, 720, 6, 30), "1.9.0");
+        var session = await OpenAsync(project.Id);
+        var manifest = File.ReadAllBytes(Projects.GetPaths(project.Id).ProjectJsonPath);
+        File.Delete(path);
+
+        Assert.False(await session.CreatePlanAsync(Token));
+
+        Assert.Equal(manifest, File.ReadAllBytes(Projects.GetPaths(project.Id).ProjectJsonPath));
+        Assert.True(session.IsEditable);
+        Assert.False(session.IsPlanned);
+        Assert.False(session.CanUndo);
+        Assert.Single(Errors);
+        Assert.Empty(Directory.GetDirectories(Projects.GetPaths(project.Id).ProjectDirectory, ".import-*"));
     }
 
     [Fact]

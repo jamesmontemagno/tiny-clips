@@ -12,7 +12,7 @@ namespace TinyClips.App;
 /// </summary>
 internal sealed class StudioPlanTemplateAutomation(
     IStudioProjectStore store, StudioPlanTemplateStore templates, Func<string, StudioViewModel?> editorFor,
-    Func<string> videoFolder, string appVersion)
+    Func<string> videoFolder, string appVersion, Action<TimelineRequest> checkAccess)
 {
     /// <summary>Whether <see cref="Execute"/> runs a command; other plan commands edit a project's timeline.</summary>
     internal static bool Handles(TimelineRequest request) =>
@@ -21,6 +21,7 @@ internal sealed class StudioPlanTemplateAutomation(
 
     internal JsonNode Execute(TimelineRequest request)
     {
+        checkAccess(request);
         var parameters = request.Parameters;
         try
         {

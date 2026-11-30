@@ -490,6 +490,23 @@ public sealed class StudioProjectStoreTests : IDisposable
     }
 
     [Fact]
+    public void CleanupPreservesAnExportedPlanWithOpenSegments()
+    {
+        var store = CreateStore();
+        var project = CreateOldExportedProject(store, "partial plan");
+        var plan = StudioPlanEditing.CreatePlan(StudioTimelineEditing.ToTimelineProject(store.Load(project.Id)));
+        plan = StudioPlanEditing.AddSegments(plan, [new StudioSegmentDetails { Title = "Still to record" }], null, out _);
+        store.Save(plan);
+
+        var summary = Assert.Single(store.ListSummaries(), item => item.Id == project.Id);
+        Assert.True(summary.IsPlanned);
+        Assert.Equal(1, summary.OpenSegmentCount);
+        Assert.False(summary.IsRemovableByCleanup);
+        Assert.DoesNotContain(project.Id, store.Cleanup(new StudioCleanupOptions(RetentionDays: 1, SizeCapBytes: 1)).ProjectIdsDeleted);
+        Assert.True(store.Exists(project.Id));
+    }
+
+    [Fact]
     public void Cleanup_KeepsAnExportedProjectWhoseVideoIsGone_AndTakesItOnceTheVideoIsBack()
     {
         var store = CreateStore();

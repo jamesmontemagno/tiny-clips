@@ -77,6 +77,11 @@ public sealed class StudioPlanAutomationTests : IDisposable
         var delete = Tokens(selected);
         delete["segmentId"] = outro;
         delete["takeId"] = secondTake;
+        using (_store.AcquireProjectUse(_flatId))
+        {
+            Assert.Equal(AutomationErrorCodes.Conflict, (await Fails("studio.plan.take.delete", delete)).Code);
+            Assert.All(secondFiles, file => Assert.True(File.Exists(file)));
+        }
         var deleted = await Run("studio.plan.take.delete", delete);
 
         Assert.Equal(secondSources, deleted["removedSourceIds"]!.AsArray().Select(id => (string)id!));
@@ -234,6 +239,17 @@ public sealed class StudioPlanAutomationTests : IDisposable
         Assert.Throws<AutomationException>(() => request.RequireAccess(false, _clients));
     }
 
+    [Fact]
+    public void TemplateCommandsRecheckAccessBeforeChangingAnything()
+    {
+        var (limited, _) = _clients.Add("Read only", new[] { "read" });
+        var request = new TimelineRequest("studio.plan.template.import", limited.Id, limited.Name,
+            new JsonObject { ["text"] = """{ "format": "tinyclips-plan-template", "version": 1, "name": "Blocked", "segments": [] }""" });
+
+        Assert.Throws<AutomationException>(() => TemplateService().Execute(request));
+        Assert.DoesNotContain(_templates.List(), template => template.Name == "Blocked");
+    }
+
     private async Task<JsonObject> Import(JsonNode plan, string segmentId)
     {
         var args = Tokens(plan);
@@ -261,7 +277,8 @@ public sealed class StudioPlanAutomationTests : IDisposable
         path => AutomationStudioTimeline.ResolveImportPath(path, new[] { _library }, Array.Empty<string>()),
         request => request.RequireAccess(true, _clients), id => _templates.Get(id).Template);
 
-    private StudioPlanTemplateAutomation TemplateService() => new(_store, _templates, _ => null, () => _videos, "test");
+    private StudioPlanTemplateAutomation TemplateService() => new(_store, _templates, _ => null, () => _videos, "test",
+        request => request.RequireAccess(true, _clients));
 
     private static JsonObject Id(string projectId) => new() { ["projectId"] = projectId };
 

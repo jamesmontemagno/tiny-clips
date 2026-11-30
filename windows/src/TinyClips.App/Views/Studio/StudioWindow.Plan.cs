@@ -206,9 +206,9 @@ public sealed partial class StudioWindow
 
     private void OnPlanToggleClick(object sender, RoutedEventArgs e) => UpdatePlan();
 
-    private void OnCreatePlanClick(object sender, RoutedEventArgs e)
+    private async void OnCreatePlanClick(object sender, RoutedEventArgs e)
     {
-        if (!_isClosed && !_isPromptOpen && ViewModel.CreatePlanFromTimeline())
+        if (!_isClosed && !_isPromptOpen && await ViewModel.CreatePlanFromTimelineAsync())
         {
             // The plan is shown by now. The keyboard goes to its segments, where the new plan is.
             DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>

@@ -451,6 +451,7 @@ public sealed partial class StudioEditorSession
         var clipBefore = model.SelectedClipId;
         _ = model.AdoptManifest(saved, selectClipId);
         model.RefreshBookkeeping(saved);
+        _paths = _store.GetPaths(saved);
         _persisted = StudioEditableState.From(saved);
         _hasUnsavedEdits = false;
 

@@ -60,16 +60,21 @@ public sealed partial class StudioProjectStore
 
         lock (_sync)
         {
+            if (_projectUseCounts.ContainsKey(expected.Id))
+                throw new StudioProjectInUseException("The project is being used by another operation. Try deleting the take again when it finishes.");
+
             var directory = ProjectDirectory(expected.Id);
             using var reader = new StreamReader(new MemoryStream(ReadTimelineManifest(expected.Id), writable: false));
             var onDisk = StudioProjectJson.ReadProject(reader.ReadToEnd()) with { Id = expected.Id };
             if (StudioProjectJson.WriteProject(onDisk) != StudioProjectJson.WriteProject(expected))
                 throw new StudioProjectStaleException();
 
-            // Promoting a take without events doesn't add media just because the legacy root
-            // looks for events.json. An explicit reference or an actual file must still be owned.
+            // Legacy implicit events belong to the old root, not a promoted take.
+            var sameRoot = string.Equals(expected.Sources.Screen.File, proposal.Sources.Screen.File,
+                StringComparison.OrdinalIgnoreCase);
             var remaining = StudioProjectDestination.OwnedFiles(proposal,
-                includeImplicitEvents: Directory.EnumerateFileSystemEntries(directory, EventsFileName).Any());
+                includeImplicitEvents: File.Exists(Path.Combine(directory, EventsFileName))
+                    && (sameRoot || !allowed.Contains(EventsFileName)));
             if (!remaining.IsSubsetOf(allowed))
                 throw new StudioProjectInvalidException("The proposal names media that is not in the project.");
 

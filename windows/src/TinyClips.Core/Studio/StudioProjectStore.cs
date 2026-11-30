@@ -1131,7 +1131,8 @@ public sealed record StudioProjectSummary(
     /// 1970, which would make the project the oldest there is and the first to go.
     /// </summary>
     public bool IsRemovableByCleanup =>
-        !IsDraft && !ExportMissing && !KeepSources && !IsFlat && LastOpenedAt != DateTimeOffset.UnixEpoch;
+        !IsDraft && !ExportMissing && !KeepSources && !IsFlat
+        && (!IsPlanned || OpenSegmentCount == 0) && LastOpenedAt != DateTimeOffset.UnixEpoch;
 
     /// <summary>When the project was last worked on: when it was last open, or failing that recorded.</summary>
     public DateTimeOffset LastUsedAt => CreatedAt > LastOpenedAt ? CreatedAt : LastOpenedAt;

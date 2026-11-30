@@ -21,6 +21,10 @@ own `CHANGELOG.md` at the repository root.
 - A take recorded with Studio's **Record another segment** now explains the separate draft it leaves in the Library: a notice with **Show in Library** appears after the take is added, the Library labels it "Take for “Project”" and Settings drafts note where it was recorded, delete confirmations in the Library, Settings and the Studio editor say what each side keeps, and the clip menu has **Show original take**. Nothing is deleted automatically. Agents can read the link as `takeProjectId` in `studio.timeline.get`, `takeOf` in `studio.projects.list`, and `studioTake` in `recording.status` after a recorded take.
 
 ### Fixed
+- Studio keeps unfinished plans during cleanup after a partial export, and prevents deleting takes while another operation is using their media.
+- Creating a Studio plan from an imported video copies the source into the project before building its timeline. Deleting an original take no longer leaves its legacy events attached to a surviving take.
+- Planned recordings stop with an actionable error if a requested camera or audio device cannot start, instead of replacing a take with an incomplete recording.
+- Agent plan-template commands recheck client access before running, and the collapsed Studio inspector can be reopened from its selected rail item.
 - Deleting the first take in a Studio plan no longer reports missing media when the surviving take has no cursor or click events.
 - **Record** and **Import** now open acquisition from a plan with nothing recorded yet, rather than silently returning because its preview projection has no plan.
 - Moving or resizing an annotation in the Studio preview updates the picture and selection outline without refreshing the entire editor on each move. Repeated annotation pastes no longer close the clipboard stream needed for the next paste.

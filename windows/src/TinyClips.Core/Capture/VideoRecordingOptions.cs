@@ -9,6 +9,9 @@ public sealed record VideoRecordingOptions
 
     public bool RecordForStudio { get; init; }
 
+    /// <summary>Fail a planned take if any enabled capture device cannot start.</summary>
+    public bool RequireRequestedDevices { get; init; }
+
     /// <summary>Recording-local device choices; null uses the saved preference.</summary>
     public bool? RecordMicrophone { get; init; }
 
@@ -47,6 +50,7 @@ public sealed record VideoRecordingOptions
 
     public bool MatchesCaptureOptions(VideoRecordingOptions other) =>
         RecordForStudio == other.RecordForStudio &&
+        RequireRequestedDevices == other.RequireRequestedDevices &&
         RecordMicrophone == other.RecordMicrophone &&
         WebcamEnabled == other.WebcamEnabled &&
         RecordSystemAudio == other.RecordSystemAudio &&

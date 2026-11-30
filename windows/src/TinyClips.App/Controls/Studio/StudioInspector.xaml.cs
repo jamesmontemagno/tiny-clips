@@ -361,7 +361,9 @@ public sealed partial class StudioInspector : UserControl
 
     private void OnRailItemClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is ListViewItem item && _railItems.IndexOf(item) is var index && index >= 0)
+        var index = _railItems.FindIndex(item => ReferenceEquals(item, e.ClickedItem)
+            || ReferenceEquals(item.Content, e.ClickedItem));
+        if (index >= 0)
         {
             ViewModel.ShowInspectorPanel(_railPanels[index]);
         }

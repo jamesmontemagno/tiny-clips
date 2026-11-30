@@ -1088,7 +1088,8 @@ public partial class App : IAutomationAppActions
         Services.GetRequiredService<IStudioProjectStore>(), Services.GetRequiredService<StudioPlanTemplateStore>(),
         StudioWindows().FindOpenViewModel,
         () => Services.GetRequiredService<IClipStorageService>().OutputDirectory(CaptureType.Video),
-        AppVersionInfo.GetCurrentVersionText());
+        AppVersionInfo.GetCurrentVersionText(),
+        request => request.RequireAccess(!_isExiting && AgentControl.IsEnabled, AgentControl.Clients));
 
     Task<JsonNode> IAutomationAppActions.ExecuteTimelineCommandAsync(AutomationCommandContext context, CancellationToken cancellationToken)
     {

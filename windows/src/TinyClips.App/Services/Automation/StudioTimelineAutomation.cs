@@ -68,11 +68,11 @@ internal sealed class StudioTimelineAutomation(
                     throw Invalid("name and templateId can't be used with projectId.");
             }
             var current = CheckedTimelineProject(request);
-            using var projectUse = store.AcquireProjectUse(id);
+            var removesMedia = command == "studio.plan.take.delete";
+            using var projectUse = removesMedia ? null : store.AcquireProjectUse(id);
             var time = AutomationStudioTimeline.InsertionTime(current, parameters);
             var isPlan = command.StartsWith("studio.plan.", StringComparison.Ordinal);
             var landsTake = command is "studio.plan.segment.import" or "studio.plan.segment.record";
-            var removesMedia = command == "studio.plan.take.delete";
             var addingMedia = landsTake || command is "studio.timeline.import" or "studio.timeline.record";
             string? segmentId = null, takeId = null, landedTakeId = null;
             if (landsTake || removesMedia || command == "studio.plan.take.select")
@@ -230,7 +230,7 @@ internal sealed class StudioTimelineAutomation(
             if (editor is null) return Result(Commit(proposal));
             return Result(Saved(editor.CommitTimelineChange(lease!, proposal, Commit, selectClipId)));
         }
-        catch (Exception ex) when (ex is StudioProjectStaleException or StudioMediaFileChangedException)
+        catch (Exception ex) when (ex is StudioProjectStaleException or StudioMediaFileChangedException or StudioProjectInUseException)
         {
             throw TimelineConflict(ex.Message);
         }

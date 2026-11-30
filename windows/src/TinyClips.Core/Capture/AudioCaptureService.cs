@@ -23,6 +23,7 @@ public sealed class AudioCaptureService : IDisposable
     private readonly bool _limitMicrophone;
     private readonly TimeSpan _userOffset;
     private readonly Action? _validateMicrophoneAccess;
+    private readonly Func<bool, IAudioCaptureSource>? _createSource;
     private readonly object _gate = new();
     private readonly List<TimelineAlignedWaveProvider> _buffers = new();
 
@@ -32,8 +33,8 @@ public sealed class AudioCaptureService : IDisposable
     // splice in zeros and crackle).
     private static readonly TimeSpan ResamplerReadMargin = TimeSpan.FromMilliseconds(20);
 
-    private TimestampedWasapiCapture? _loopback;
-    private TimestampedWasapiCapture? _mic;
+    private IAudioCaptureSource? _loopback;
+    private IAudioCaptureSource? _mic;
     private MixingSampleProvider? _mixer;
     private IWaveProvider? _output;
     private bool _disposed;
@@ -57,6 +58,12 @@ public sealed class AudioCaptureService : IDisposable
         _limitMicrophone = limitMicrophone;
         _userOffset = userOffset;
         _validateMicrophoneAccess = validateMicrophoneAccess;
+    }
+
+    internal AudioCaptureService(bool captureSystem, bool captureMic, Func<bool, IAudioCaptureSource> createSource)
+        : this(captureSystem, captureMic, null, false)
+    {
+        _createSource = createSource;
     }
 
     /// <summary>True once at least one requested source started successfully.</summary>
@@ -89,11 +96,11 @@ public sealed class AudioCaptureService : IDisposable
     }
 
     /// <summary>
-    /// Starts the requested capture sources. Each source is best-effort: if the microphone
-    /// is denied or a device is missing, the other source still records. Returns true if any
-    /// source started.
+    /// Starts the requested capture sources. Normally each is best-effort; when
+    /// <paramref name="requireAllSources"/> is true, any startup failure throws instead.
+    /// Returns true if any source started.
     /// </summary>
-    public bool TryStart()
+    public bool TryStart(bool requireAllSources = false)
     {
         _mixer = new MixingSampleProvider(WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, Channels))
         {
@@ -102,13 +109,13 @@ public sealed class AudioCaptureService : IDisposable
 
         if (_captureSystem)
         {
-            TryStartSource(isLoopback: true);
+            TryStartSource(isLoopback: true, requireAllSources);
         }
 
         if (_captureMic)
         {
             _validateMicrophoneAccess?.Invoke();
-            TryStartSource(isLoopback: false);
+            TryStartSource(isLoopback: false, requireAllSources);
         }
 
         if (!IsActive)
@@ -120,12 +127,13 @@ public sealed class AudioCaptureService : IDisposable
         return true;
     }
 
-    private void TryStartSource(bool isLoopback)
+    private void TryStartSource(bool isLoopback, bool requireAllSources)
     {
         var sourceName = isLoopback ? "system/loopback" : "microphone";
+        IAudioCaptureSource? capture = null;
         try
         {
-            var capture = CreateCapture(isLoopback);
+            capture = _createSource?.Invoke(isLoopback) ?? CreateCapture(isLoopback);
 
             var buffer = new TimelineAlignedWaveProvider(capture.WaveFormat, sourceName)
             {
@@ -156,7 +164,7 @@ public sealed class AudioCaptureService : IDisposable
                     : Volatile.Read(ref _microphoneMuted) != 0);
             _mixer!.AddMixerInput(provider);
 
-            capture.Start();
+            capture.Start(waitForStartup: requireAllSources);
 
             // Now that the audio client is initialized, propagate its capture latency so the
             // provider can advance recorded audio into sync with the video timeline.
@@ -178,11 +186,36 @@ public sealed class AudioCaptureService : IDisposable
 
             IsActive = true;
             WebcamDiagnostics.Log($"Audio source '{sourceName}' started: {capture.WaveFormat.SampleRate}Hz {capture.WaveFormat.Channels}ch {capture.WaveFormat.BitsPerSample}bit {capture.WaveFormat.Encoding}{(!isLoopback ? $" limiter={(_limitMicrophone ? "on" : "off")}" : string.Empty)}.");
+            capture = null; // Ownership passed to _loopback or _mic.
         }
         catch (Exception ex)
         {
+            capture?.Dispose();
             // Best-effort: a missing/denied device simply means that source is skipped.
             WebcamDiagnostics.Log($"Audio source '{sourceName}' failed to start: {ex.GetType().Name}: {ex.Message}");
+            if (requireAllSources)
+            {
+                throw DeviceFailure(isLoopback, ex);
+            }
+        }
+    }
+
+    internal static RecordingDeviceStartException DeviceFailure(bool isLoopback, Exception? innerException = null) =>
+        new(isLoopback
+            ? "System audio couldn't start. Check the default playback device, or turn system audio off, then try again."
+            : "The microphone couldn't start. Check its connection and Windows microphone privacy settings, or choose another microphone or turn it off, then try again.",
+            innerException);
+
+    internal void EnsureRequestedSourcesRunning()
+    {
+        if (_captureSystem && _loopback?.IsRunning != true)
+        {
+            throw DeviceFailure(isLoopback: true);
+        }
+
+        if (_captureMic && _mic?.IsRunning != true)
+        {
+            throw DeviceFailure(isLoopback: false);
         }
     }
 

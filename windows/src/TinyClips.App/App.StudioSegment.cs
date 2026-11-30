@@ -210,6 +210,7 @@ public partial class App
         var recording = request.Segment.Recording;
         return options with
         {
+            RequireRequestedDevices = true,
             RecordSystemAudio = recording?.SystemAudio is null ? options.RecordSystemAudio : setup.RecordSystemAudio,
             RecordMicrophone = recording?.Microphone is null ? options.RecordMicrophone : setup.RecordMicrophone,
             MicrophoneDeviceId = string.IsNullOrWhiteSpace(recording?.MicrophoneDevice)

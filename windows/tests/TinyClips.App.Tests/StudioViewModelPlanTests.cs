@@ -29,7 +29,7 @@ public sealed class StudioViewModelPlanTests : StudioViewModelTestBase
         Assert.False(viewModel.IsPlanned);
         Assert.True(viewModel.CanCreatePlan);
 
-        Assert.True(viewModel.CreatePlanFromTimeline());
+        Assert.True(await viewModel.CreatePlanFromTimelineAsync(TestContext.Current.CancellationToken));
         Pump();
 
         Assert.True(viewModel.IsPlanned);
@@ -44,6 +44,28 @@ public sealed class StudioViewModelPlanTests : StudioViewModelTestBase
 
         await CloseAsync(viewModel);
         Assert.Single(Projects.Load(id).Plan!.Segments);
+    }
+
+    [Fact]
+    public async Task CreatingAPlanFromAnExternalVideo_AdoptsItBeforeShowingThePlan()
+    {
+        Directory.CreateDirectory(VideosFolder);
+        var path = Path.Combine(VideosFolder, "external.mov");
+        File.WriteAllText(path, "video");
+        var project = Projects.GetOrCreateFlatProject(path, new(1280, 720, 6, 30), "1.9.0");
+        var viewModel = await OpenAsync(project.Id, enableTimelineImports: true);
+
+        Assert.True(await viewModel.CreatePlanFromTimelineAsync(TestContext.Current.CancellationToken));
+        Pump();
+
+        var saved = Projects.Load(project.Id);
+        Assert.True(viewModel.IsPlanned);
+        Assert.Single(viewModel.PlanSegments);
+        Assert.Contains("Plan created with 1 segment.", Announcements);
+        Assert.False(saved.Sources.Screen.External);
+        Assert.False(Assert.Single(saved.MediaSources!).Sources.Screen.External);
+        Assert.Equal("video", File.ReadAllText(Projects.GetPaths(saved).ScreenPath));
+        await CloseAsync(viewModel);
     }
 
     [Fact]
@@ -128,7 +150,7 @@ public sealed class StudioViewModelPlanTests : StudioViewModelTestBase
             ? CreateProject(StudioTimelineEditing.ToTimelineProject)
             : Projects.CreatePlannedProject("", Plan("Intro"), "1.9.0").Id;
         var viewModel = await OpenAsync(id, enableTimelineImports: true);
-        if (hasRecording) Assert.True(viewModel.CreatePlanFromTimeline());
+        if (hasRecording) Assert.True(await viewModel.CreatePlanFromTimelineAsync(TestContext.Current.CancellationToken));
         var segmentId = Assert.IsType<string>(viewModel.AddSegment());
         viewModel.UpdateSegment(segmentId, details => details with { Title = "Demo Recording", Script = "Show the demo." });
         Pump();

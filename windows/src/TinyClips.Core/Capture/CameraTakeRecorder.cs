@@ -134,10 +134,12 @@ public sealed class CameraTakeRecorder : IAsyncDisposable
             await StartWebcamAsync(cancellationToken).ConfigureAwait(false);
 
             var first = await WaitForFirstFrameAsync(cancellationToken).ConfigureAwait(false);
+            _audio?.EnsureRequestedSourcesRunning();
             _encodedWidth = first.Width - (first.Width % 2);
             _encodedHeight = first.Height - (first.Height % 2);
             _encoder = CreateEncoder(_encodedWidth, _encodedHeight, _audio is not null);
             cancellationToken.ThrowIfCancellationRequested();
+            _audio?.EnsureRequestedSourcesRunning();
 
             // One origin for the camera, the microphone and the file: the pre-roll above (device
             // warm-up, encoder setup) is not part of the take.
@@ -402,7 +404,7 @@ public sealed class CameraTakeRecorder : IAsyncDisposable
         bool started;
         try
         {
-            started = audio.TryStart();
+            started = audio.TryStart(requireAllSources: true);
         }
         catch
         {

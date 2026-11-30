@@ -1555,6 +1555,8 @@ public partial class App : Application
                     {
                         RecordMicrophone = automationOptions.RecordMicrophone,
                         WebcamEnabled = automationOptions.WebcamEnabled,
+                        RecordSystemAudio = automationOptions.RecordSystemAudio ?? videoOptions.RecordSystemAudio,
+                        RequireRequestedDevices = automationOptions.RequireRequestedDevices,
                         TeleprompterScript = automationOptions.TeleprompterScript ?? videoOptions.TeleprompterScript,
                         ValidateDeviceAccess = EnsureAutomationDevicePermissions,
                     };
@@ -1789,7 +1791,7 @@ public partial class App : Application
                 {
                     ShowMessageNotification($"{ex.Message} Capture was cancelled.");
                 }
-                else
+                else if (ex is not RecordingDeviceStartException)
                 {
                     ShowSaveFailureNotification(CaptureOutputDescription(type));
                 }
@@ -1809,6 +1811,11 @@ public partial class App : Application
                 ReleaseDisplaySleepAssertion();
             }
             HideRecordingIndicatorIfNotRecording();
+            if (ex is RecordingDeviceStartException && studioSegment is not null)
+            {
+                // The Studio editor is restored by its host and shows this actionable error.
+                throw;
+            }
             if (automationSelection is not null)
             {
                 if (ex is AutomationException || studioStartRejected)

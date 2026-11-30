@@ -391,10 +391,10 @@ public sealed partial class StudioViewModel
     }
 
     /// <summary>Turns the timeline into a plan, with a recorded segment for each run of clips from one recording.</summary>
-    public bool CreatePlanFromTimeline()
+    public async Task<bool> CreatePlanFromTimelineAsync(CancellationToken cancellationToken = default)
     {
         CommitCaptionText();
-        if (!_session.CreatePlan())
+        if (!await _session.CreatePlanAsync(cancellationToken))
         {
             return false;
         }

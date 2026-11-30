@@ -136,6 +136,7 @@ public sealed class AutomationRecordingOptionsTests
         Assert.False(prepared.MatchesCaptureOptions(prepared with { RecordMicrophone = false }));
         Assert.False(prepared.MatchesCaptureOptions(prepared with { WebcamEnabled = false }));
         Assert.False(prepared.MatchesCaptureOptions(prepared with { RecordForStudio = true }));
+        Assert.False(prepared.MatchesCaptureOptions(prepared with { RequireRequestedDevices = true }));
         Assert.False(prepared.MatchesCaptureOptions(prepared with { ValidateDeviceAccess = _ => { } }));
         Assert.False(prepared.MatchesCaptureOptions(prepared with { RecordSystemAudio = !prepared.RecordSystemAudio }));
         Assert.False(prepared.MatchesCaptureOptions(prepared with { MicrophoneDeviceId = "segment-mic" }));

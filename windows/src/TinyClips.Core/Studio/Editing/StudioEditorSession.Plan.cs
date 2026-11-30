@@ -20,7 +20,9 @@ public sealed partial class StudioEditorSession
     public StudioPlan? Plan => Model?.Plan;
 
     /// <summary>Whether the project can be turned into a plan.</summary>
-    public bool CanCreatePlan => IsEditable && Model is { IsPlanned: false };
+    public bool CanCreatePlan => IsEditable && Model is { IsPlanned: false } model
+        && (model.Manifest.SchemaVersion != 1 || !model.Manifest.Sources.Screen.External
+            || (IsReadyForTimelineChange && _timelineStore is not null));
 
     /// <summary>Whether the plan can be changed just now.</summary>
     public bool CanEditPlan => IsEditable && Model is { IsPlanned: true };
@@ -82,7 +84,62 @@ public sealed partial class StudioEditorSession
     }
 
     /// <summary>Turns the project into a plan, with a recorded segment for each run of clips from one recording.</summary>
-    public bool CreatePlan() => EditPlan(model => model.CreatePlan(), false);
+    public async Task<bool> CreatePlanAsync(CancellationToken cancellationToken = default)
+    {
+        if (!CanCreatePlan || Model is not { } model)
+        {
+            return false;
+        }
+
+        if (model.Manifest.SchemaVersion != 1 || !model.Manifest.Sources.Screen.External)
+        {
+            return EditPlan(current => current.CreatePlan(), false);
+        }
+
+        var start = BeginTimelineChange();
+        if (start.Lease is not { } lease)
+        {
+            _ = Report(StudioTimelineChangeOutcome.Refused(start.Failure, start.Message));
+            return false;
+        }
+
+        StudioPreparedTimelineEdit? prepared = null;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
+        try
+        {
+            prepared = await _timelineStore!.StageTimelineAsync(lease.BaseProject, [], cancellation.Token);
+            var proposal = StudioPlanEditing.CreatePlan(prepared.BaseProject);
+            var edit = prepared;
+            var outcome = CommitTimelineChange(lease, proposal, project => edit.Commit(project, cancellation.Token));
+            if (!outcome.Succeeded)
+            {
+                _ = Report(outcome);
+            }
+
+            return outcome.Succeeded;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+        catch (StudioProjectStaleException)
+        {
+            _ = Report(StudioTimelineChangeOutcome.Refused(StudioTimelineChangeFailure.StaleDisk, ChangedOutsideMessage));
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
+            or NotSupportedException or StudioProjectInvalidException or ArgumentException or InvalidOperationException)
+        {
+            _ = Report(StudioTimelineChangeOutcome.Refused(
+                StudioTimelineChangeFailure.MediaFailed, $"Studio could not create this plan: {ex.Message}"));
+            return false;
+        }
+        finally
+        {
+            prepared?.Dispose();
+            lease.Dispose();
+        }
+    }
 
     /// <summary>Adds segments still to record, at a plan position or at the end. The IDs of those added, or none.</summary>
     public IReadOnlyList<string> AddSegments(IReadOnlyList<StudioSegmentDetails> details, int? index = null)

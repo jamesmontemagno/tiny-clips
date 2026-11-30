@@ -254,7 +254,12 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
         var options = AutomationRecordingOptions.Resolve(context.Params, settings,
             mediaPermissions.HasMicrophoneAccess, mediaPermissions.HasCameraAccess, segment?.Recording);
         if (segment is not null)
-            options = options with { TeleprompterScript = string.IsNullOrWhiteSpace(segment.Script) ? null : segment.Script };
+            options = options with
+            {
+                RequireRequestedDevices = true,
+                RecordSystemAudio = segment.Recording?.SystemAudio ?? settings.RecordAudio,
+                TeleprompterScript = string.IsNullOrWhiteSpace(segment.Script) ? null : segment.Script,
+            };
 
         EnsureIdle();
         (Action ValidateStart, Func<string, Task> Complete)? take =
