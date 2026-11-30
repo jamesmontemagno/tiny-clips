@@ -327,7 +327,7 @@
 /* Begin PBXFileReference section */
 		22B75A18106A026BE06AAF96 /* StudioEditorPlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioEditorPlanTests.swift; sourceTree = "<group>"; };
 		7C8FC1583B7C2C6AB71241D8 /* StudioPlanViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPlanViews.swift; sourceTree = "<group>"; };
-		9A7E7B3A95064EEABC1CB607 /* StudioEditorModel+Plan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioEditorModel+Plan.swift; sourceTree = "<group>"; };
+		9A7E7B3A95064EEABC1CB607 /* StudioEditorModel+Plan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StudioEditorModel+Plan.swift"; sourceTree = "<group>"; };
 		A0A09AD6E018A1230DB89324 /* feature-announcement.tinyclips-plan.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = feature-announcement.tinyclips-plan.json; path = ../shared/studio/templates/feature-announcement.tinyclips-plan.json; sourceTree = SOURCE_ROOT; };
 		68D4A9416AF5ED5AFC90F713 /* pull-request-walkthrough.tinyclips-plan.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = pull-request-walkthrough.tinyclips-plan.json; path = ../shared/studio/templates/pull-request-walkthrough.tinyclips-plan.json; sourceTree = SOURCE_ROOT; };
 		D98524CE120FBF8B1F45CC29 /* bug-report.tinyclips-plan.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = bug-report.tinyclips-plan.json; path = ../shared/studio/templates/bug-report.tinyclips-plan.json; sourceTree = SOURCE_ROOT; };
