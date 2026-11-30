@@ -53,7 +53,7 @@ Saving a plan as a template trims each title, uses `Untitled segment` for an emp
 
 ## Built-in and local templates
 
-Three built-in templates ship with both apps from [`shared/studio/templates/`](../shared/studio/templates/): **Basic video**, **Tutorial** and **Feature announcement**. Their IDs are `builtin:basic-video`, `builtin:tutorial` and `builtin:feature-announcement`. Basic video contains **Intro**, **Demo Recording** and **Outro**, with brief notes and no forced devices or layout. Built-ins are read-only; duplicating one makes a local copy.
+Three built-in templates ship with both apps from [`shared/studio/templates/`](../shared/studio/templates/): **Basic video**, **Tutorial** and **Feature announcement**. Their IDs are `builtin:basic-video`, `builtin:tutorial` and `builtin:feature-announcement`. Basic video uses camera-only capture and layout for **Intro** and **Outro**; **Demo Recording** asks what to capture and uses the project layout. No devices are forced. Built-ins are read-only; duplicating one makes a local copy.
 
 Hide or restore a built-in from **Built-in templates** in the start chooser or **Templates → Manage templates** in the editor. Hidden templates leave the pickers but remain in Manage templates, including when all built-ins are hidden. Hiding never deletes bundled files, local copies or existing project segments. It is a local UI preference: Agent Control still lists and can use all three built-ins, without a hide/restore command.
 

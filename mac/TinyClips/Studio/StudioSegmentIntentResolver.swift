@@ -51,12 +51,6 @@ struct StudioDisplayCandidate: Equatable, Sendable {
     }
 }
 
-/// A window that can be recorded.
-struct StudioWindowCandidate: Equatable, Sendable {
-    var title: String
-    var appName: String
-}
-
 /// A microphone or camera. An empty ID is the system default, which no hint names.
 struct StudioDeviceCandidate: Equatable, Sendable {
     var id: String
@@ -66,7 +60,6 @@ struct StudioDeviceCandidate: Equatable, Sendable {
 /// What can be recorded and with what, right now, for a segment.
 struct StudioSegmentEnvironment: Sendable {
     var displays: [StudioDisplayCandidate]
-    var windows: [StudioWindowCandidate] = []
     var microphones: [StudioDeviceCandidate] = []
     var cameras: [StudioDeviceCandidate] = []
 }
@@ -80,13 +73,12 @@ struct StudioPixelRect: Equatable, Sendable {
 }
 
 /// A segment's capture and recording intent matched to this Mac. A target that is not set leaves
-/// the choice to the user; one that was asked for and cannot be matched to exactly one display or
-/// window is said in `notices`, and the user is asked to choose.
+/// the choice to the user; a display that cannot be matched is said in `notices`. A window is
+/// always chosen by the user.
 struct StudioSegmentResolution: Equatable, Sendable {
     var mode: StudioCaptureMode = .ask
     /// The display to record, or the one a region is on.
     var displayIndex: Int?
-    var windowIndex: Int?
     /// The region in pixels of the display at `displayIndex`.
     var region: StudioPixelRect?
     /// True when the intent named a target that is not here: the user chooses, not the app.
@@ -102,7 +94,7 @@ struct StudioSegmentResolution: Equatable, Sendable {
 
     /// Sentences for the user: what the segment asks for that is not here.
     var notices: [String] = []
-    /// The display or window the segment named that is not here, said before the user picks one.
+    /// The display the segment named that is not here, said before the user picks one.
     var targetNotice: String?
     /// The microphone or camera the segment named that is not here, said where devices are chosen.
     var deviceNotices: [String] = []
@@ -111,15 +103,14 @@ struct StudioSegmentResolution: Equatable, Sendable {
     var isTargetResolved: Bool {
         switch mode {
         case .screen: return displayIndex != nil
-        case .window: return windowIndex != nil
         case .region: return displayIndex != nil && region != nil
-        case .ask, .camera: return false
+        case .window, .ask, .camera: return false
         }
     }
 }
 
-/// Matches the intent of a segment (studio-project-format.md section 17) to the displays, windows
-/// and devices there are: names case-insensitively and exactly first, then by a unique substring;
+/// Matches the intent of a segment (studio-project-format.md section 17) to the displays and devices
+/// there are: names case-insensitively and exactly first, then by a unique substring;
 /// a display by its zero-based index when its name does not match one. Never substitutes.
 enum StudioSegmentIntentResolver {
     static func resolve(_ segment: StudioPlanSegment, in environment: StudioSegmentEnvironment) -> StudioSegmentResolution {
@@ -183,9 +174,7 @@ enum StudioSegmentIntentResolver {
             return StudioSegmentResolution(mode: mode, displayIndex: display,
                                            targetUnavailable: display == nil && !notices.isEmpty)
         case .window:
-            let window = resolveWindow(capture?.window, in: environment.windows, notices: &notices)
-            return StudioSegmentResolution(mode: mode, windowIndex: window,
-                                           targetUnavailable: window == nil && !notices.isEmpty)
+            return StudioSegmentResolution(mode: mode)
         case .region:
             let display = resolveDisplay(capture?.display, in: environment.displays,
                                          ask: "Choose the display to record the region on.", notices: &notices)
@@ -231,41 +220,6 @@ enum StudioSegmentIntentResolver {
             missing = "Display \((index ?? 0) + 1) isn't connected."
         }
         notices.append("\(missing) \(ask)")
-        return nil
-    }
-
-    private static func resolveWindow(
-        _ window: StudioPlanWindow?,
-        in windows: [StudioWindowCandidate],
-        notices: inout [String]
-    ) -> Int? {
-        let appName = window?.appName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let title = window?.titleContains?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if appName.isEmpty, title.isEmpty { return nil }
-
-        var candidates = Array(windows.indices)
-        if !appName.isEmpty {
-            let exact = candidates.filter {
-                windows[$0].appName.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(appName) == .orderedSame
-            }
-            candidates = !exact.isEmpty
-                ? exact
-                : candidates.filter { windows[$0].appName.range(of: appName, options: .caseInsensitive) != nil }
-        }
-        if !title.isEmpty {
-            candidates = candidates.filter { windows[$0].title.range(of: title, options: .caseInsensitive) != nil }
-        }
-        if candidates.count == 1 { return candidates[0] }
-
-        let described: String
-        switch (appName.isEmpty, title.isEmpty) {
-        case (false, false): described = "“\(appName)” with “\(title)” in its title"
-        case (false, true): described = "“\(appName)”"
-        default: described = "“\(title)” in its title"
-        }
-        notices.append(candidates.isEmpty
-            ? "No open window matches \(described). Choose a window."
-            : "\(candidates.count) windows match \(described). Choose a window.")
         return nil
     }
 

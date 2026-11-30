@@ -128,9 +128,21 @@ final class CameraTakeTests: XCTestCase {
         XCTAssertNil(RecordingTeleprompter.transcript(script: nil, globalEnabled: true, saved: " \n"))
     }
 
+    func testTeleprompterAddsABlankLineWithoutChangingTheScript() {
+        let script = "First line\nSecond line"
+        let selected = RecordingTeleprompter.transcript(script: script, globalEnabled: false, saved: "Saved")
+        XCTAssertEqual(selected.map(RecordingTeleprompter.displayText), "\nFirst line\nSecond line")
+        let saved = "Saved transcript"
+        let selectedSaved = RecordingTeleprompter.transcript(script: nil, globalEnabled: true, saved: saved)
+        XCTAssertEqual(selectedSaved.map(RecordingTeleprompter.displayText), "\nSaved transcript")
+        XCTAssertEqual(script, "First line\nSecond line")
+        XCTAssertEqual(saved, "Saved transcript")
+    }
+
     @MainActor
     func testPromptStartsAfterLayoutAndKeepsReaderPauseIndependentOfRecording() {
         let reader = TeleprompterScrollState(scrollSpeed: 0, viewportHeight: 100)
+        XCTAssertEqual(reader.scrollSpeed, 20)
         reader.setRecordingPaused(false)
         reader.setContentHeight(80)
         XCTAssertFalse(reader.playing, "A script that already fits should stay readable.")

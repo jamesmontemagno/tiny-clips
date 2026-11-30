@@ -27,7 +27,8 @@ take, importing a take, and saving or importing a template need `edit`. Deleting
 template needs `delete` and in-app approval; exporting a template needs `export`.
 `studio.plan.segment.record` needs `record` **and** `edit`, like `studio.timeline.record`. A
 segment's capture intent is for the in-app guided recorder; agents pass their own target from
-`capture.targets`. See [Plan a Studio video](../../docs/agent-integration.md#plan-a-studio-video).
+`capture.targets`. Window recordings in the guided recorder always ask the user to choose;
+legacy window-name hints are retained but ignored. See [Plan a Studio video](../../docs/agent-integration.md#plan-a-studio-video).
 
 The `recentCapturesLimit` automation setting controls how many saved captures and Studio drafts
 the macOS menu bar and Windows tray Recent popover displays. It is readable and writable on both

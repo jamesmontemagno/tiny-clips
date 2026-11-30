@@ -101,6 +101,27 @@ final class StudioEditorPlanTests: XCTestCase {
         XCTAssertTrue(model.hasUnexportedChanges)
     }
 
+    func testEditingAWindowSegmentPreservesItsLegacyHints() throws {
+        var model = StudioEditorModel(project: try stashFixture())
+        var details = StudioSegmentDetails(try XCTUnwrap(model.segment(id: "wrap")))
+        details.capture = StudioPlanCapture(
+            mode: .window,
+            window: StudioPlanWindow(appName: "Editor", titleContains: "Demo", extra: ["future": .string("kept")])
+        )
+        try model.updateSegment("wrap", details: details)
+        details = StudioSegmentDetails(try XCTUnwrap(model.segment(id: "wrap")))
+        details.title = "Updated demo"
+        try model.updateSegment("wrap", details: details)
+
+        let reopened = try StudioPlanFixtures.read(StudioPlanFixtures.write(model.manifest))
+        let segment = try XCTUnwrap(reopened.plan?.segments.first { $0.id == "wrap" })
+        XCTAssertEqual(segment.title, "Updated demo")
+        XCTAssertEqual(segment.capture?.mode, .window)
+        XCTAssertEqual(segment.capture?.window?.appName, "Editor")
+        XCTAssertEqual(segment.capture?.window?.titleContains, "Demo")
+        XCTAssertEqual(segment.capture?.window?.extra["future"], .string("kept"))
+    }
+
     func testCreatePlanFromSingleRecordingMakesOneRecordedSegment() throws {
         let fixture = StudioPlanFixtures.repositoryRoot.appendingPathComponent("shared/studio/fixtures/timeline/two-clips-native-flat.json")
         let project = try StudioJSON.makeDecoder().decode(StudioProject.self, from: Data(contentsOf: fixture))

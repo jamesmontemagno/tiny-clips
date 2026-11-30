@@ -902,25 +902,6 @@ private struct StudioPlanSegmentDetail: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        if mode == .window {
-            labeled("App") {
-                StudioPlanTextBox(
-                    label: "App name", prompt: "Any app", value: segment.capture?.window?.appName ?? "",
-                    limit: StudioPlanTemplate.maxDeviceLength,
-                    onType: { text in typeWindow { $0.appName = text } },
-                    onCommit: { viewModel.commitSegmentText() }
-                )
-            }
-            labeled("Window title contains") {
-                StudioPlanTextBox(
-                    label: "Window title contains", prompt: "Any window",
-                    value: segment.capture?.window?.titleContains ?? "",
-                    limit: StudioPlanTemplate.maxDeviceLength,
-                    onType: { text in typeWindow { $0.titleContains = text } },
-                    onCommit: { viewModel.commitSegmentText() }
-                )
-            }
-        }
     }
 
     @ViewBuilder
@@ -972,16 +953,6 @@ private struct StudioPlanSegmentDetail: View {
         }
         .pickerStyle(.menu)
         .help("For this segment only. Settings stay as they are.")
-    }
-
-    private func typeWindow(_ change: @escaping (inout StudioPlanWindow) -> Void) {
-        viewModel.typeSegmentDetails(segment.id) { details in
-            var capture = details.capture ?? StudioPlanCapture(mode: .window)
-            var window = capture.window ?? StudioPlanWindow()
-            change(&window)
-            capture.window = window
-            details.capture = capture
-        }
     }
 
     private func typeRecording(_ change: @escaping (inout StudioPlanRecording) -> Void) {

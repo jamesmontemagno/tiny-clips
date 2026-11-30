@@ -89,8 +89,6 @@ public sealed partial class StudioPlanPane : UserControl
         TitleBox.PlaceholderText = StudioPlanTemplate.UntitledSegment;
         NotesBox.MaxLength = StudioPlanTemplate.MaxNotesLength;
         ScriptBox.MaxLength = StudioPlanTemplate.MaxScriptLength;
-        AppNameBox.MaxLength = StudioPlanTemplate.MaxDeviceLength;
-        WindowTitleBox.MaxLength = StudioPlanTemplate.MaxDeviceLength;
 
         _askItem = CaptureItem("Ask when recording", StudioCaptureMode.Ask);
         _screenItem = CaptureItem("Screen", StudioCaptureMode.Screen);
@@ -111,8 +109,6 @@ public sealed partial class StudioPlanPane : UserControl
         TitleBox.TextChanging += (_, args) => MarkTyped(TypedText.Title, args);
         NotesBox.TextChanging += (_, args) => MarkTyped(TypedText.Notes, args);
         ScriptBox.TextChanging += (_, args) => MarkTyped(TypedText.Script, args);
-        AppNameBox.TextChanging += (_, args) => MarkTyped(TypedText.AppName, args);
-        WindowTitleBox.TextChanging += (_, args) => MarkTyped(TypedText.WindowTitle, args);
 
         ViewModel.PlanTextCommitter = CommitText;
         Loaded += OnLoaded;
@@ -128,8 +124,6 @@ public sealed partial class StudioPlanPane : UserControl
         Title = 1,
         Notes = 2,
         Script = 4,
-        AppName = 8,
-        WindowTitle = 16,
     }
 
     public StudioViewModel ViewModel { get; }
@@ -433,15 +427,12 @@ public sealed partial class StudioPlanPane : UserControl
         AutomationProperties.SetName(RecordSegmentButton, recordName);
         ToolTipService.SetToolTip(RecordSegmentButton, recordName);
 
-        var window = segment.Capture?.Window;
         _isFilling = true;
         try
         {
             FillBox(TitleBox, TypedText.Title, segment.Title, StudioPlanTemplate.MaxTitleLength, isAnother);
             FillBox(NotesBox, TypedText.Notes, segment.Notes, StudioPlanTemplate.MaxNotesLength, isAnother);
             FillBox(ScriptBox, TypedText.Script, segment.Script, StudioPlanTemplate.MaxScriptLength, isAnother);
-            FillBox(AppNameBox, TypedText.AppName, window?.AppName, StudioPlanTemplate.MaxDeviceLength, isAnother);
-            FillBox(WindowTitleBox, TypedText.WindowTitle, window?.TitleContains, StudioPlanTemplate.MaxDeviceLength, isAnother);
             FillCapture(segment.Capture?.Mode ?? StudioCaptureMode.Ask);
             FillLayout(segment.Layout);
         }
@@ -498,10 +489,6 @@ public sealed partial class StudioPlanPane : UserControl
         {
             CaptureChoice.Items.Remove(_regionItem);
         }
-
-        var isWindow = mode == StudioCaptureMode.Window;
-        AppNameBox.Visibility = isWindow ? Visibility.Visible : Visibility.Collapsed;
-        WindowTitleBox.Visibility = isWindow ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void FillLayout(StudioLayout? layout)
@@ -529,8 +516,6 @@ public sealed partial class StudioPlanPane : UserControl
         TitleBox.IsReadOnly = !canEdit;
         NotesBox.IsReadOnly = !canEdit;
         ScriptBox.IsReadOnly = !canEdit;
-        AppNameBox.IsReadOnly = !canEdit;
-        WindowTitleBox.IsReadOnly = !canEdit;
         CaptureChoice.IsEnabled = canEdit;
         LayoutChoice.IsEnabled = canEdit;
         SegmentList.CanDragItems = canEdit;
@@ -560,9 +545,7 @@ public sealed partial class StudioPlanPane : UserControl
         var title = TitleBox.Text;
         var notes = NotesBox.Text;
         var script = ScriptBox.Text;
-        var appName = AppNameBox.Text;
-        var windowTitle = WindowTitleBox.Text;
-        if (!ViewModel.UpdateSegment(id, details => Apply(details, typed, title, notes, script, appName, windowTitle)))
+        if (!ViewModel.UpdateSegment(id, details => Apply(details, typed, title, notes, script)))
         {
             // Nothing changed, or the edit was refused: the boxes show the segment as it is.
             Sync();
@@ -574,9 +557,7 @@ public sealed partial class StudioPlanPane : UserControl
         TypedText typed,
         string title,
         string notes,
-        string script,
-        string appName,
-        string windowTitle)
+        string script)
     {
         if (typed.HasFlag(TypedText.Title))
         {
@@ -593,27 +574,8 @@ public sealed partial class StudioPlanPane : UserControl
             details = details with { Script = script };
         }
 
-        if ((typed & (TypedText.AppName | TypedText.WindowTitle)) != TypedText.None)
-        {
-            var capture = details.Capture ?? new StudioPlanCapture { Mode = StudioCaptureMode.Window };
-            var window = capture.Window ?? new StudioPlanWindow();
-            if (typed.HasFlag(TypedText.AppName))
-            {
-                window = window with { AppName = Blank(appName) };
-            }
-
-            if (typed.HasFlag(TypedText.WindowTitle))
-            {
-                window = window with { TitleContains = Blank(windowTitle) };
-            }
-
-            details = details with { Capture = capture with { Window = window } };
-        }
-
         return details;
     }
-
-    private static string? Blank(string text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
     private static string Normalize(string text) => text.Trim();
 

@@ -6,6 +6,8 @@ namespace TinyClips.Core.Services;
 
 public sealed class CaptureSettings : ICaptureSettings
 {
+    public const double DefaultTeleprompterScrollSpeed = 20.0;
+
     private const string StudioDefaultLookKey = "studioDefaultLook";
     private const string ScreenshotEditorDefaultToolKey = "screenshotEditorDefaultTool";
     private const string ScreenshotEditorDefaultToolMigrationKey = "screenshotEditorDefaultToolBackgroundMigration";
@@ -765,7 +767,7 @@ public sealed class CaptureSettings : ICaptureSettings
 
     public double TeleprompterScrollSpeed
     {
-        get => _settings.Get("teleprompterScrollSpeed", 50.0);
+        get => _settings.Get("teleprompterScrollSpeed", DefaultTeleprompterScrollSpeed);
         set => _settings.Set("teleprompterScrollSpeed", value);
     }
 
@@ -1080,7 +1082,7 @@ public sealed class CaptureSettings : ICaptureSettings
         ShowBrandingOverlay = false;
         TeleprompterEnabled = false;
         TeleprompterTranscript = string.Empty;
-        TeleprompterScrollSpeed = 50.0;
+        TeleprompterScrollSpeed = DefaultTeleprompterScrollSpeed;
         TeleprompterFontSize = TeleprompterDisplaySize.Medium;
         TeleprompterPanelHeight = TeleprompterDisplaySize.Medium;
         TeleprompterPosX = -1.0;

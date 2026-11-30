@@ -128,7 +128,7 @@ final class TeleprompterScrollState: ObservableObject {
     private var lastTick: TimeInterval = 0
 
     init(scrollSpeed: Double, viewportHeight: CGFloat) {
-        self.scrollSpeed = scrollSpeed > 0 ? min(max(scrollSpeed, 1), 100) : 50
+        self.scrollSpeed = scrollSpeed > 0 ? min(max(scrollSpeed, 1), 100) : CaptureSettings.defaultTeleprompterScrollSpeed
         self.viewportHeight = viewportHeight
     }
 
@@ -197,7 +197,7 @@ private struct TeleprompterView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            Text(transcript)
+            Text(RecordingTeleprompter.displayText(transcript))
                 .font(.system(size: fontSize, weight: .medium))
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)

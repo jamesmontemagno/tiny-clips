@@ -304,20 +304,6 @@
                                 AutomationProperties.AutomationId="StudioPlanSegmentCapture"
                                 Header="Capture"
                                 SelectionChanged="OnCaptureChoiceChanged" />
-                            <TextBox
-                                x:Name="AppNameBox"
-                                AutomationProperties.AutomationId="StudioPlanSegmentAppName"
-                                Header="App"
-                                LostFocus="OnDetailBoxLostFocus"
-                                PlaceholderText="Any app"
-                                Visibility="Collapsed" />
-                            <TextBox
-                                x:Name="WindowTitleBox"
-                                AutomationProperties.AutomationId="StudioPlanSegmentWindowTitle"
-                                Header="Window title contains"
-                                LostFocus="OnDetailBoxLostFocus"
-                                PlaceholderText="Any window"
-                                Visibility="Collapsed" />
                             <ComboBox
                                 x:Name="LayoutChoice"
                                 HorizontalAlignment="Stretch"

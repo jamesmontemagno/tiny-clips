@@ -613,10 +613,9 @@ private enum StudioSegmentReceiver {
     }
 }
 
-/// The displays and windows a plan segment was matched against, kept to record the one it matched.
+/// The displays a plan segment was matched against, kept to record the one it matched.
 private struct StudioSegmentLiveEnvironment {
     var displays: [AutomationDisplayGeometry]
-    var windows: [SCWindow]
     var candidates: StudioSegmentEnvironment
 }
 
@@ -2341,7 +2340,7 @@ class CaptureManager: ObservableObject {
             }
             let settings = CaptureSettings.shared
             if let segment = activeStudioSegment, studioSegmentReceiver != nil {
-                let environment = await studioSegmentEnvironment(for: segment.segment)
+                let environment = studioSegmentEnvironment(for: segment.segment)
                 let resolution = StudioSegmentIntentResolver.resolve(segment.segment, in: environment.candidates)
                 studioSegmentResolution = resolution
                 // A camera segment has no screen target: this screen flow treats it as "ask".
@@ -4532,11 +4531,8 @@ class CaptureManager: ObservableObject {
 
     // MARK: - Plan Segments
 
-    private func studioSegmentEnvironment(for segment: StudioPlanSegment) async -> StudioSegmentLiveEnvironment {
+    private func studioSegmentEnvironment(for segment: StudioPlanSegment) -> StudioSegmentLiveEnvironment {
         let displays = AutomationCaptureEnvironment.displays()
-        let windows: [SCWindow] = segment.capture?.mode == .window
-            ? ((try? await AutomationCaptureEnvironment.windows()) ?? [])
-            : []
         func named(_ hint: String?) -> Bool {
             !(hint?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         }
@@ -4558,17 +4554,14 @@ class CaptureManager: ObservableObject {
                     height: display.pixelHeight
                 )
             },
-            windows: windows.map {
-                StudioWindowCandidate(title: $0.title ?? "", appName: $0.owningApplication?.applicationName ?? "")
-            },
             microphones: microphones,
             cameras: cameras
         )
-        return StudioSegmentLiveEnvironment(displays: displays, windows: windows, candidates: candidates)
+        return StudioSegmentLiveEnvironment(displays: displays, candidates: candidates)
     }
 
-    /// Records the target the segment names, or asks for one. What the segment named and is not
-    /// here is said first, so another display or window is never used without the user choosing it.
+    /// Records the target the segment names, or asks for one. A display that is not here is said
+    /// first, so another display is never used without the user choosing it.
     private func performStudioSegmentSetup(
         _ resolution: StudioSegmentResolution,
         environment: StudioSegmentLiveEnvironment,
@@ -4623,9 +4616,6 @@ class CaptureManager: ObservableObject {
                   let region = CaptureRegion.fullScreen(for: screen) else { return nil }
             return CaptureTarget(region: region, studioCaptureKind: .display)
         case .window:
-            if let index = resolution.windowIndex, let region = captureRegion(for: environment.windows[index]) {
-                return CaptureTarget(region: region, studioCaptureKind: .window)
-            }
             return await chooseCaptureTarget(for: .window, cursorScreen: cursorScreen)
         case .region:
             if let index = resolution.displayIndex, let pixels = resolution.region,

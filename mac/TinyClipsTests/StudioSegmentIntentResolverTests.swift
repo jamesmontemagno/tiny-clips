@@ -64,29 +64,21 @@ final class StudioSegmentIntentResolverTests: XCTestCase {
         XCTAssertFalse(ask.isTargetResolved)
     }
 
-    func testWindowNeedsExactlyOneMatch() {
-        let windows = [
-            StudioWindowCandidate(title: "README.md - Visual Studio Code", appName: "Visual Studio Code"),
-            StudioWindowCandidate(title: "App.swift - Visual Studio Code", appName: "Visual Studio Code"),
-            StudioWindowCandidate(title: "TinyClips — Xcode", appName: "Xcode 26"),
-        ]
+    func testWindowCaptureAlwaysAsksWithoutChangingSavedHints() {
+        for hints in [
+            StudioPlanWindow(appName: "Visual Studio Code", titleContains: "README"),
+            StudioPlanWindow(appName: "Missing app", titleContains: "Docs"),
+            StudioPlanWindow(),
+        ] {
+            let segment = StudioPlanSegment(id: "s1", capture: StudioPlanCapture(mode: .window, window: hints))
+            let resolution = StudioSegmentIntentResolver.resolve(segment, in: StudioSegmentEnvironment(displays: [laptop]))
 
-        let unique = resolveWindow(StudioPlanWindow(appName: "visual studio code", titleContains: "readme"), windows)
-        let bySubstring = resolveWindow(StudioPlanWindow(appName: "code 26"), windows)
-        let ambiguous = resolveWindow(StudioPlanWindow(appName: "Visual Studio Code"), windows)
-        let none = resolveWindow(StudioPlanWindow(appName: "Safari", titleContains: "Docs"), windows)
-        let byTitle = resolveWindow(StudioPlanWindow(titleContains: "Notes"), windows)
-        let unnamed = resolveWindow(StudioPlanWindow(), windows)
-
-        XCTAssertEqual(unique.windowIndex, 0)
-        XCTAssertEqual(bySubstring.windowIndex, 2)
-        XCTAssertEqual(ambiguous.notices, ["2 windows match “Visual Studio Code”. Choose a window."])
-        XCTAssertEqual(none.notices, ["No open window matches “Safari” with “Docs” in its title. Choose a window."])
-        XCTAssertEqual(byTitle.notices, ["No open window matches “Notes” in its title. Choose a window."])
-        XCTAssertTrue(none.targetUnavailable)
-        XCTAssertNil(unnamed.windowIndex)
-        XCTAssertFalse(unnamed.targetUnavailable)
-        XCTAssertTrue(unnamed.notices.isEmpty)
+            XCTAssertEqual(resolution.mode, .window)
+            XCTAssertFalse(resolution.isTargetResolved)
+            XCTAssertFalse(resolution.targetUnavailable)
+            XCTAssertTrue(resolution.notices.isEmpty)
+            XCTAssertEqual(segment.capture?.window, hints)
+        }
     }
 
     func testRegionBecomesPixelsOnItsDisplay() {
@@ -183,7 +175,6 @@ final class StudioSegmentIntentResolverTests: XCTestCase {
 
         XCTAssertEqual(resolution.mode, .camera)
         XCTAssertNil(resolution.displayIndex)
-        XCTAssertNil(resolution.windowIndex)
         XCTAssertNil(resolution.region)
         XCTAssertFalse(resolution.targetUnavailable)
         XCTAssertFalse(resolution.isTargetResolved)
@@ -219,13 +210,6 @@ final class StudioSegmentIntentResolverTests: XCTestCase {
         StudioSegmentIntentResolver.resolve(
             StudioPlanSegment(id: "s1", capture: capture),
             in: StudioSegmentEnvironment(displays: displays)
-        )
-    }
-
-    private func resolveWindow(_ window: StudioPlanWindow, _ windows: [StudioWindowCandidate]) -> StudioSegmentResolution {
-        StudioSegmentIntentResolver.resolve(
-            StudioPlanSegment(id: "s1", capture: StudioPlanCapture(mode: .window, window: window)),
-            in: StudioSegmentEnvironment(displays: [laptop], windows: windows)
         )
     }
 }

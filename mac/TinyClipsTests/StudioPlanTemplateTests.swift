@@ -109,6 +109,13 @@ final class StudioPlanTemplateTests: XCTestCase {
         XCTAssertEqual(try store.get("builtin:basic-video").template.segments.map(\.title), ["Intro", "Demo Recording", "Outro"])
     }
 
+    func testBasicVideoUsesCameraForIntroAndOutroAndAsksForTheDemo() throws {
+        let segments = try newStore().get("builtin:basic-video").template.createSegments()
+
+        XCTAssertEqual(segments.map { $0.capture?.mode ?? .ask }, [.camera, .ask, .camera])
+        XCTAssertEqual(segments.map(\.layout), [.camera, nil, .camera])
+    }
+
     func testHidingBuiltInsPersistsAndRestoresWithoutChangingTemplates() throws {
         let store = newStore()
         let before = try StudioPlanTemplateJSON.write(store.get("builtin:basic-video").template)

@@ -60,7 +60,8 @@ public sealed partial class TeleprompterWindow : Window
 
         _settings = settings;
         _monitorService = monitorService;
-        TranscriptText.Text = string.IsNullOrWhiteSpace(transcript) ? settings.TeleprompterTranscript : transcript;
+        var text = string.IsNullOrWhiteSpace(transcript) ? settings.TeleprompterTranscript : transcript;
+        TranscriptText.Text = RecordingTeleprompter.DisplayText(text);
         TranscriptText.FontSize = settings.TeleprompterFontSize.FontSize();
         SpeedSlider.Value = Math.Clamp(settings.TeleprompterScrollSpeed, SpeedSlider.Minimum, SpeedSlider.Maximum);
         UpdateSpeedLabel();

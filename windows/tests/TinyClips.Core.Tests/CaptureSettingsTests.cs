@@ -625,7 +625,7 @@ public sealed class CaptureSettingsTests
 
         Assert.False(settings.TeleprompterEnabled);
         Assert.Equal(string.Empty, settings.TeleprompterTranscript);
-        Assert.Equal(50.0, settings.TeleprompterScrollSpeed);
+        Assert.Equal(20.0, settings.TeleprompterScrollSpeed);
         Assert.Equal(-1.0, settings.TeleprompterPosX);
         Assert.Equal(-1.0, settings.TeleprompterPosY);
         Assert.Equal(string.Empty, settings.TeleprompterMonitorDeviceName);
@@ -698,13 +698,14 @@ public sealed class CaptureSettingsTests
         Assert.True(settings.TeleprompterEnabled);
         Assert.Equal("Hello\nworld", settings.TeleprompterTranscript);
         Assert.Equal(120.5, settings.TeleprompterScrollSpeed);
+        Assert.Equal(120.5, new CaptureSettings(settingsService).TeleprompterScrollSpeed);
         Assert.Equal(640.0, settings.TeleprompterPosX);
         Assert.Equal(42.25, settings.TeleprompterPosY);
         Assert.Equal(@"\\.\DISPLAY2", settings.TeleprompterMonitorDeviceName);
 
         Assert.True(settingsService.Get("teleprompterEnabled", false));
         Assert.Equal("Hello\nworld", settingsService.Get("teleprompterTranscript", string.Empty));
-        Assert.Equal(120.5, settingsService.Get("teleprompterScrollSpeed", 50.0));
+        Assert.Equal(120.5, settingsService.Get("teleprompterScrollSpeed", 20.0));
         Assert.Equal(640.0, settingsService.Get("teleprompterPosX", -1.0));
         Assert.Equal(42.25, settingsService.Get("teleprompterPosY", -1.0));
         Assert.Equal(@"\\.\DISPLAY2", settingsService.Get("teleprompterMonitorDeviceName", string.Empty));
@@ -726,7 +727,7 @@ public sealed class CaptureSettingsTests
 
         Assert.False(settings.TeleprompterEnabled);
         Assert.Equal(string.Empty, settings.TeleprompterTranscript);
-        Assert.Equal(50.0, settings.TeleprompterScrollSpeed);
+        Assert.Equal(20.0, settings.TeleprompterScrollSpeed);
         Assert.Equal(-1.0, settings.TeleprompterPosX);
         Assert.Equal(-1.0, settings.TeleprompterPosY);
         Assert.Equal(string.Empty, settings.TeleprompterMonitorDeviceName);

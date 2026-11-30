@@ -14,4 +14,16 @@ public sealed class RecordingTeleprompterTests
     {
         Assert.Equal(expected, RecordingTeleprompter.Resolve(script, enabled, saved));
     }
+
+    [Theory]
+    [InlineData("First line\nSecond line", false, "Saved", "\nFirst line\nSecond line")]
+    [InlineData(null, true, "Saved transcript", "\nSaved transcript")]
+    public void DisplayAddsABlankLineWithoutChangingSavedText(string? script, bool enabled, string saved, string expected)
+    {
+        var transcript = RecordingTeleprompter.Resolve(script, enabled, saved);
+
+        Assert.NotNull(transcript);
+        Assert.Equal(expected, RecordingTeleprompter.DisplayText(transcript));
+        Assert.Equal(script is null ? "Saved transcript" : "First line\nSecond line", script ?? saved);
+    }
 }

@@ -115,6 +115,19 @@ public sealed class StudioPlanTemplateTests : IDisposable
     }
 
     [Fact]
+    public void BasicVideoUsesCameraForIntroAndOutro_AndAsksForTheDemo()
+    {
+        var segments = NewStore().Get("builtin:basic-video").Template.CreateSegments();
+
+        Assert.Equal(
+            [StudioCaptureMode.Camera, StudioCaptureMode.Ask, StudioCaptureMode.Camera],
+            segments.Select(segment => segment.Capture?.Mode ?? StudioCaptureMode.Ask));
+        Assert.Equal(
+            [StudioLayout.Camera, (StudioLayout?)null, StudioLayout.Camera],
+            segments.Select(segment => segment.Layout));
+    }
+
+    [Fact]
     public void HidingBuiltIns_PersistsAndRestoresWithoutChangingTemplatesOrPlans()
     {
         var store = NewStore();

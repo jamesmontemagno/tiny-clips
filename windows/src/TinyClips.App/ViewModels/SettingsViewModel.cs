@@ -938,7 +938,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TeleprompterScrollSpeedDisplay))]
-    private double _teleprompterScrollSpeed = 50;
+    private double _teleprompterScrollSpeed = CaptureSettings.DefaultTeleprompterScrollSpeed;
 
     public string TeleprompterScrollSpeedDisplay => $"{TeleprompterScrollSpeed:N0} DIPs/s";
 

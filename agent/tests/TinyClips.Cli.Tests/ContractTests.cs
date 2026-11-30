@@ -271,6 +271,17 @@ public class ContractTests
         Assert.Null(InputRequired(contract.Find("studio.plan.create")!));
     }
 
+    [Fact]
+    public void StudioPlanWindowHintsAreDocumentedAsPreservedButIgnored()
+    {
+        var schema = Contract.InputSchema(Contract.Current.Find("studio.plan.edit")!);
+        var window = schema["properties"]!["ops"]!["items"]!["properties"]!["capture"]!["properties"]!["window"]!;
+
+        Assert.Contains("preserved but ignored", window["description"]!.GetValue<string>());
+        Assert.Equal("string", window["properties"]!["appName"]!["type"]!.GetValue<string>());
+        Assert.Equal("string", window["properties"]!["titleContains"]!["type"]!.GetValue<string>());
+    }
+
     private static JsonNode? InputRequired(CommandSpec command) => Contract.InputSchema(command)["required"];
 
     [Theory]

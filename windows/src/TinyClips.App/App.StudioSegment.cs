@@ -13,14 +13,13 @@ public partial class App
     private string? _activeSegmentCue;
 
     /// <summary>
-    /// A plan segment matched to the displays, windows and devices there are now. The displays and
-    /// windows are the ones the resolution's indexes refer to.
+    /// A plan segment matched to the displays and devices there are now. The displays are the ones
+    /// the resolution's indexes refer to.
     /// </summary>
     private sealed record StudioSegmentCapture(
         StudioSegmentRecordingRequest Request,
         StudioSegmentResolution Resolution,
-        IReadOnlyList<MonitorInfo> Monitors,
-        IReadOnlyList<WindowPickerCandidate> Windows)
+        IReadOnlyList<MonitorInfo> Monitors)
     {
         /// <summary>The kind of capture the segment asks for, or null to show the capture picker.</summary>
         public CapturePickerMode? PickerMode => Resolution.Mode switch
@@ -53,10 +52,6 @@ public partial class App
                 monitor.Height))
             .ToArray();
 
-        IReadOnlyList<WindowPickerCandidate> windows = segment.Capture?.Mode == StudioCaptureMode.Window
-            ? WindowEnumerator.GetWindows().Where(window => window.IsSelectable).ToArray()
-            : [];
-
         var microphones = string.IsNullOrWhiteSpace(segment.Recording?.MicrophoneDevice)
             ? []
             : await ListDevicesAsync(
@@ -72,13 +67,12 @@ public partial class App
 
         var environment = new StudioSegmentEnvironment(
             displays,
-            windows.Select(window => new StudioWindowCandidate(window.Title, window.AppName)).ToArray(),
             microphones,
             cameras);
         var resolution = StudioSegmentIntentResolver.Resolve(segment, environment);
         CaptureFlowTrace.Mark(
             $"segment: {request.Number}/{request.Count} {resolution.Mode} resolved={resolution.IsTargetResolved} unavailable={resolution.TargetUnavailable} notices={resolution.Notices.Count}");
-        return new StudioSegmentCapture(request, resolution, monitors, windows);
+        return new StudioSegmentCapture(request, resolution, monitors);
     }
 
     private static async Task<IReadOnlyList<StudioDeviceCandidate>> ListDevicesAsync(
@@ -135,14 +129,7 @@ public partial class App
             }
 
             case StudioCaptureMode.Window:
-            {
-                if (resolution.WindowIndex is { } index)
-                {
-                    return new TargetSelection(CaptureTarget.Window(segment.Windows[index].Hwnd), null, null);
-                }
-
                 return await ResolveTargetAsync(CapturePickerMode.Window, cancellationToken);
-            }
 
             case StudioCaptureMode.Region:
                 return await ResolveStudioSegmentRegionAsync(segment, cancellationToken);

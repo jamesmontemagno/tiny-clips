@@ -17,6 +17,7 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 - Added a dedicated Agent CLI changelog and release-note workflow.
 
 ### Changed
+- The Basic video template now uses camera-only capture and layout for its Intro and Outro. Guided window recordings always ask the user to choose a window; existing `capture.window` hints remain in plans but are ignored. Agent recordings still use the target explicitly passed to `studio.plan.segment.record`.
 - `studio.plan.segment.record` shows the segment's script in the teleprompter for that recording even when the teleprompter setting is off, matching in-app plan recordings. No new scope is required.
 - `studio.project.get` and `studio.project.edit` expose the project-wide `canvas.size` in pixels through the existing CLI and MCP tools. New projects default to 1920 × 1080; `null` restores source sizing. No new scope is required.
 - The Studio built-in template catalog is now `builtin:basic-video` (Intro, Demo Recording, Outro), `builtin:tutorial` and `builtin:feature-announcement`. Hiding or restoring built-ins affects only the app's pickers, not agent listing or access. Template visibility, collapsing editor controls and the timeline, and the plan pane width remain UI-only, with no new commands or scopes.

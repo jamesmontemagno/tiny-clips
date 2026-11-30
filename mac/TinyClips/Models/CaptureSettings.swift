@@ -293,6 +293,10 @@ enum TeleprompterDisplaySize: String, CaseIterable {
 /// Teleprompter setting is off, for that recording only; otherwise the saved transcript shows
 /// only when the setting is on.
 enum RecordingTeleprompter {
+    static func displayText(_ text: String) -> String {
+        "\n" + text
+    }
+
     static func transcript(script: String?, globalEnabled: Bool, saved: String) -> String? {
         if let text = script?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty { return text }
         let fallback = saved.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -419,6 +423,7 @@ class CaptureSettings: ObservableObject {
 
     let objectWillChange = ObservableObjectPublisher()
     static let shared = CaptureSettings()
+    static let defaultTeleprompterScrollSpeed: Double = 20
     // Bump when release highlights change, independently of the app version.
     static let whatsNewContentRevision = 3
     static let lastSeenWhatsNewRevisionKey = "lastSeenWhatsNewRevision"
@@ -647,7 +652,7 @@ class CaptureSettings: ObservableObject {
     @CapturePreference("showBrandingOverlay") var showBrandingOverlay: Bool = false
     @CapturePreference("teleprompterEnabled") var teleprompterEnabled: Bool = false
     @CapturePreference("teleprompterTranscript") var teleprompterTranscript: String = ""
-    @CapturePreference("teleprompterScrollSpeed") var teleprompterScrollSpeed: Double = 50
+    @CapturePreference("teleprompterScrollSpeed") var teleprompterScrollSpeed: Double = CaptureSettings.defaultTeleprompterScrollSpeed
     @CapturePreference("teleprompterFontSize") var teleprompterFontSize: String = TeleprompterDisplaySize.medium.rawValue
     @CapturePreference("teleprompterPanelHeight") var teleprompterPanelHeight: String = TeleprompterDisplaySize.medium.rawValue
     // Custom global hotkeys (stored as Carbon keyCode + modifiers bitmask).

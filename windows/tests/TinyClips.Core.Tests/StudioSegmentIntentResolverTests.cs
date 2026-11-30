@@ -86,29 +86,26 @@ public sealed class StudioSegmentIntentResolverTests
         Assert.False(ask.IsTargetResolved);
     }
 
-    [Fact]
-    public void WindowNeedsExactlyOneMatch()
+    [Theory]
+    [InlineData("Visual Studio Code", "README")]
+    [InlineData("Missing app", "Docs")]
+    [InlineData(null, null)]
+    public void WindowCaptureAlwaysAsksWithoutChangingSavedHints(string? appName, string? title)
     {
-        StudioWindowCandidate[] windows =
-        [
-            new("README.md - Visual Studio Code", "Visual Studio Code"),
-            new("App.xaml.cs - Visual Studio Code", "Visual Studio Code"),
-            new("TinyClips - Microsoft Visual Studio", "Microsoft Visual Studio 2026"),
-        ];
+        var hints = new StudioPlanWindow { AppName = appName, TitleContains = title };
+        var segment = new StudioPlanSegment
+        {
+            Id = "s1",
+            Capture = new StudioPlanCapture { Mode = StudioCaptureMode.Window, Window = hints },
+        };
 
-        var unique = ResolveWindow(new StudioPlanWindow { AppName = "visual studio code", TitleContains = "readme" }, windows);
-        var bySubstring = ResolveWindow(new StudioPlanWindow { AppName = "Visual Studio 2026" }, windows);
-        var ambiguous = ResolveWindow(new StudioPlanWindow { AppName = "Visual Studio Code" }, windows);
-        var none = ResolveWindow(new StudioPlanWindow { AppName = "Edge", TitleContains = "Docs" }, windows);
-        var unnamed = ResolveWindow(new StudioPlanWindow(), windows);
+        var resolution = StudioSegmentIntentResolver.Resolve(segment, new StudioSegmentEnvironment([Laptop], [], []));
 
-        Assert.Equal(0, unique.WindowIndex);
-        Assert.Equal(2, bySubstring.WindowIndex);
-        Assert.Equal("2 windows match “Visual Studio Code”. Choose a window.", Assert.Single(ambiguous.Notices));
-        Assert.Equal("No open window matches “Edge” with “Docs” in its title. Choose a window.", Assert.Single(none.Notices));
-        Assert.Null(unnamed.WindowIndex);
-        Assert.False(unnamed.TargetUnavailable);
-        Assert.Empty(unnamed.Notices);
+        Assert.Equal(StudioCaptureMode.Window, resolution.Mode);
+        Assert.False(resolution.IsTargetResolved);
+        Assert.False(resolution.TargetUnavailable);
+        Assert.Empty(resolution.Notices);
+        Assert.Equal(hints, segment.Capture?.Window);
     }
 
     [Fact]
@@ -160,7 +157,6 @@ public sealed class StudioSegmentIntentResolverTests
         };
         var environment = new StudioSegmentEnvironment(
             [Laptop],
-            [],
             [new("", "System default (Shure MV7)"), new("mic-1", "Shure MV7"), new("mic-2", "Realtek Array")],
             [new("cam-1", "Integrated Camera"), new("cam-2", "Logitech Camera")]);
 
@@ -192,7 +188,6 @@ public sealed class StudioSegmentIntentResolverTests
         };
         var environment = new StudioSegmentEnvironment(
             [Laptop],
-            [],
             [new("mic-1", "Shure MV7")],
             [new("cam-1", "Integrated Camera"), new("cam-2", "Logitech Camera")]);
 
@@ -235,10 +230,5 @@ public sealed class StudioSegmentIntentResolverTests
     private static StudioSegmentResolution Resolve(StudioPlanCapture capture, params StudioDisplayCandidate[] displays) =>
         StudioSegmentIntentResolver.Resolve(
             new StudioPlanSegment { Id = "s1", Capture = capture },
-            new StudioSegmentEnvironment(displays, [], [], []));
-
-    private static StudioSegmentResolution ResolveWindow(StudioPlanWindow window, StudioWindowCandidate[] windows) =>
-        StudioSegmentIntentResolver.Resolve(
-            new StudioPlanSegment { Id = "s1", Capture = new StudioPlanCapture { Mode = StudioCaptureMode.Window, Window = window } },
-            new StudioSegmentEnvironment([Laptop], windows, [], []));
+            new StudioSegmentEnvironment(displays, [], []));
 }

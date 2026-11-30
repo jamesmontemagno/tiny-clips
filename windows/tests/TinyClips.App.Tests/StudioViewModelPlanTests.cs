@@ -223,6 +223,39 @@ public sealed class StudioViewModelPlanTests : StudioViewModelTestBase
     }
 
     [Fact]
+    public async Task EditingAWindowSegmentPreservesItsLegacyHints()
+    {
+        var template = new StudioPlanTemplate
+        {
+            Name = "Plan",
+            Segments = new[]
+            {
+                new StudioPlanTemplateSegment
+                {
+                    Title = "Demo",
+                    Capture = new StudioPlanCapture
+                    {
+                        Mode = StudioCaptureMode.Window,
+                        Window = new StudioPlanWindow { AppName = "Editor", TitleContains = "Demo" },
+                    },
+                },
+            },
+        };
+        var id = Projects.CreatePlannedProject("", template, "1.9.0").Id;
+        var viewModel = await OpenAsync(id);
+        var segmentId = SegmentIds(viewModel)[0];
+
+        Assert.True(viewModel.UpdateSegment(segmentId, details => details with { Title = "Updated demo" }));
+        Pump();
+        await CloseAsync(viewModel);
+
+        var segment = Assert.Single(Projects.Load(id).Plan!.Segments);
+        Assert.Equal("Updated demo", segment.Title);
+        Assert.Equal(StudioCaptureMode.Window, segment.Capture!.Mode);
+        Assert.Equal(("Editor", "Demo"), (segment.Capture.Window!.AppName, segment.Capture.Window.TitleContains));
+    }
+
+    [Fact]
     public async Task TextTypedInThePane_IsPutInBeforeTheNextEdit_WithoutComingBackRound()
     {
         var viewModel = await OpenAsync(Projects.CreatePlannedProject("", Plan("One"), "1.9.0").Id);

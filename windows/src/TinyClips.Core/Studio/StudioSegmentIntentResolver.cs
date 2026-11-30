@@ -36,23 +36,19 @@ public readonly record struct StudioHintMatch(StudioHintMatchKind Kind, int Inde
 /// <summary>A connected display, by every name it can be called, in the order the app lists displays.</summary>
 public sealed record StudioDisplayCandidate(IReadOnlyList<string> Names, int Width, int Height);
 
-/// <summary>A window that can be recorded.</summary>
-public sealed record StudioWindowCandidate(string Title, string AppName);
-
 /// <summary>A microphone or camera. An empty ID is the system default, which no hint names.</summary>
 public sealed record StudioDeviceCandidate(string Id, string Name);
 
 /// <summary>What can be recorded and with what, right now, for a segment.</summary>
 public sealed record StudioSegmentEnvironment(
     IReadOnlyList<StudioDisplayCandidate> Displays,
-    IReadOnlyList<StudioWindowCandidate> Windows,
     IReadOnlyList<StudioDeviceCandidate> Microphones,
     IReadOnlyList<StudioDeviceCandidate> Cameras);
 
 /// <summary>
 /// A segment's capture and recording intent matched to this computer. A target that is not set
-/// leaves the choice to the user; one that was asked for and cannot be matched to exactly one
-/// display or window is said in <see cref="Notices"/>, and the user is asked to choose.
+/// leaves the choice to the user; a display that cannot be matched is said in
+/// <see cref="Notices"/>. A window is always chosen by the user.
 /// </summary>
 public sealed record StudioSegmentResolution
 {
@@ -60,8 +56,6 @@ public sealed record StudioSegmentResolution
 
     /// <summary>The display to record, or the one a region is on.</summary>
     public int? DisplayIndex { get; init; }
-
-    public int? WindowIndex { get; init; }
 
     /// <summary>The region in pixels of the display at <see cref="DisplayIndex"/>, from its top left.</summary>
     public PixelRect? Region { get; init; }
@@ -82,7 +76,7 @@ public sealed record StudioSegmentResolution
     /// <summary>Sentences for the user: what the segment asks for that is not here.</summary>
     public IReadOnlyList<string> Notices { get; init; } = [];
 
-    /// <summary>The display or window the segment named that is not here, said before the user picks one.</summary>
+    /// <summary>The display the segment named that is not here, said before the user picks one.</summary>
     public string? TargetNotice { get; init; }
 
     /// <summary>The microphone or camera the segment named that is not here, said where devices are chosen.</summary>
@@ -92,15 +86,14 @@ public sealed record StudioSegmentResolution
     public bool IsTargetResolved => Mode switch
     {
         StudioCaptureMode.Screen => DisplayIndex is not null,
-        StudioCaptureMode.Window => WindowIndex is not null,
         StudioCaptureMode.Region => DisplayIndex is not null && Region is not null,
         _ => false,
     };
 }
 
 /// <summary>
-/// Matches the intent of a segment (studio-project-format.md section 17) to the displays, windows
-/// and devices there are: names case-insensitively and exactly first, then by a unique substring;
+/// Matches the intent of a segment (studio-project-format.md section 17) to the displays and devices
+/// there are: names case-insensitively and exactly first, then by a unique substring;
 /// a display by its zero-based index when its name does not match one. Never substitutes.
 /// </summary>
 public static class StudioSegmentIntentResolver
@@ -196,15 +189,7 @@ public static class StudioSegmentIntentResolver
             }
 
             case StudioCaptureMode.Window:
-            {
-                var window = ResolveWindow(capture!.Window, environment.Windows, notices);
-                return new StudioSegmentResolution
-                {
-                    Mode = mode,
-                    WindowIndex = window,
-                    TargetUnavailable = window is null && notices.Count > 0,
-                };
-            }
+                return new StudioSegmentResolution { Mode = mode };
 
             case StudioCaptureMode.Region:
             {
@@ -268,54 +253,6 @@ public static class StudioSegmentIntentResolver
         notices.Add($"{missing} {ask}");
         return null;
     }
-
-    private static int? ResolveWindow(
-        StudioPlanWindow? window,
-        IReadOnlyList<StudioWindowCandidate> windows,
-        List<string> notices)
-    {
-        var appName = window?.AppName?.Trim();
-        var title = window?.TitleContains?.Trim();
-        if (string.IsNullOrEmpty(appName) && string.IsNullOrEmpty(title))
-        {
-            return null;
-        }
-
-        IReadOnlyList<int> candidates = Enumerable.Range(0, windows.Count).ToArray();
-        if (!string.IsNullOrEmpty(appName))
-        {
-            var exact = candidates
-                .Where(i => string.Equals(windows[i].AppName.Trim(), appName, StringComparison.OrdinalIgnoreCase))
-                .ToArray();
-            candidates = exact.Length > 0
-                ? exact
-                : candidates.Where(i => windows[i].AppName.Contains(appName, StringComparison.OrdinalIgnoreCase)).ToArray();
-        }
-
-        if (!string.IsNullOrEmpty(title))
-        {
-            candidates = candidates.Where(i => windows[i].Title.Contains(title, StringComparison.OrdinalIgnoreCase)).ToArray();
-        }
-
-        if (candidates.Count == 1)
-        {
-            return candidates[0];
-        }
-
-        var described = DescribeWindow(appName, title);
-        notices.Add(candidates.Count == 0
-            ? $"No open window matches {described}. Choose a window."
-            : $"{candidates.Count} windows match {described}. Choose a window.");
-        return null;
-    }
-
-    private static string DescribeWindow(string? appName, string? title) =>
-        (string.IsNullOrEmpty(appName), string.IsNullOrEmpty(title)) switch
-        {
-            (false, false) => $"“{appName}” with “{title}” in its title",
-            (false, true) => $"“{appName}”",
-            _ => $"“{title}” in its title",
-        };
 
     private static string? MatchDevice(
         string? hint,
