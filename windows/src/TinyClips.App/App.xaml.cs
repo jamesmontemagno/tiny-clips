@@ -1555,6 +1555,7 @@ public partial class App : Application
                     {
                         RecordMicrophone = automationOptions.RecordMicrophone,
                         WebcamEnabled = automationOptions.WebcamEnabled,
+                        TeleprompterScript = automationOptions.TeleprompterScript ?? videoOptions.TeleprompterScript,
                         ValidateDeviceAccess = EnsureAutomationDevicePermissions,
                     };
                     EnsureAutomationDevicePermissions(videoOptions);

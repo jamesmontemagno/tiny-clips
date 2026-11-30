@@ -876,6 +876,12 @@ public partial class App : IAutomationAppActions
                     project = current;
                 }
 
+                if (AutomationStudioPlan.IsPlanOnly(project))
+                {
+                    throw new AutomationException(AutomationErrorCodes.InvalidParams,
+                        "This project has nothing recorded yet. Record a segment before exporting.");
+                }
+
                 var paths = store.GetPaths(project);
                 var target = StudioExportTarget.Capture(outputPath);
                 try
@@ -1068,10 +1074,25 @@ public partial class App : IAutomationAppActions
         path => AutomationStudioTimeline.ResolveImportPath(path,
             Services.GetRequiredService<IClipLibraryService>().GetLibraryDirectories(),
             Services.GetRequiredService<IRecentCaptureService>().GetRecentCaptures().Select(item => item.Path)),
-        request => request.RequireAccess(!_isExiting && AgentControl.IsEnabled, AgentControl.Clients));
+        request => request.RequireAccess(!_isExiting && AgentControl.IsEnabled, AgentControl.Clients),
+        id => Services.GetRequiredService<StudioPlanTemplateStore>().Get(id).Template);
 
-    Task<JsonNode> IAutomationAppActions.ExecuteTimelineCommandAsync(AutomationCommandContext context, CancellationToken cancellationToken) =>
-        CreateTimelineAutomation().ExecuteAsync(TimelineRequest.From(context), null, cancellationToken);
+    private StudioPlanTemplateAutomation CreatePlanTemplateAutomation() => new(
+        Services.GetRequiredService<IStudioProjectStore>(), Services.GetRequiredService<StudioPlanTemplateStore>(),
+        StudioWindows().FindOpenViewModel,
+        () => Services.GetRequiredService<IClipStorageService>().OutputDirectory(CaptureType.Video),
+        AppVersionInfo.GetCurrentVersionText());
+
+    Task<JsonNode> IAutomationAppActions.ExecuteTimelineCommandAsync(AutomationCommandContext context, CancellationToken cancellationToken)
+    {
+        var request = TimelineRequest.From(context);
+        return StudioPlanTemplateAutomation.Handles(request)
+            ? Task.FromResult(CreatePlanTemplateAutomation().Execute(request))
+            : CreateTimelineAutomation().ExecuteAsync(request, null, cancellationToken);
+    }
+
+    StudioPlanSegment IAutomationAppActions.ReadPlannedSegment(AutomationCommandContext context) =>
+        CreateTimelineAutomation().PlannedSegment(TimelineRequest.From(context));
 
     (Action ValidateStart, Func<string, Task> Complete) IAutomationAppActions.PrepareTimelineRecording(
         AutomationCommandContext context, CancellationToken cancellationToken)
@@ -1086,9 +1107,10 @@ public partial class App : IAutomationAppActions
     private async Task CompleteTimelineRecordingAsync(StudioTimelineAutomation timeline, TimelineRequest request, string recordingId)
     {
         string? error = null;
+        JsonNode? result = null;
         try
         {
-            await timeline.ExecuteAsync(request, recordingId, CancellationToken.None);
+            result = await timeline.ExecuteAsync(request, recordingId, CancellationToken.None);
         }
         catch (Exception ex)
         {
@@ -1099,7 +1121,9 @@ public partial class App : IAutomationAppActions
         }
         finally
         {
-            _timelineRecordingTake = new AutomationStudioTake(recordingId, error is null);
+            var segmentId = request.Command == "studio.plan.segment.record" ? request.Parameters["segmentId"]?.GetValue<string>() : null;
+            _timelineRecordingTake = new AutomationStudioTake(recordingId, error is null, segmentId,
+                segmentId is null ? null : result?["takeId"]?.GetValue<string>());
             AgentControl.AuditLog.Write(new AutomationAuditEntry
             {
                 Timestamp = DateTimeOffset.UtcNow, Command = request.Command, ClientId = request.ClientId,

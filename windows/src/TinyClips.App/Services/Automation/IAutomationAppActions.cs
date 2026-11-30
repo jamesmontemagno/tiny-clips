@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using TinyClips.Core.Automation;
 using TinyClips.Core.Capture;
 using TinyClips.Core.Models;
+using TinyClips.Core.Studio;
 
 namespace TinyClips.App;
 
@@ -11,10 +12,11 @@ internal sealed record AutomationRecordingSnapshot(
     AutomationStudioTake? StudioTake = null);
 
 /// <summary>
-/// The take a <c>studio.timeline.record</c> recording left. It is always a separate Library draft;
-/// <paramref name="Inserted"/> says whether the destination project received its own copy.
+/// The take a <c>studio.timeline.record</c> or <c>studio.plan.segment.record</c> recording left. It is
+/// always a separate Library draft; <paramref name="Inserted"/> says whether the destination project
+/// received its own copy, and for a segment, <paramref name="TakeId"/> is the take it landed as.
 /// </summary>
-internal sealed record AutomationStudioTake(string TakeProjectId, bool Inserted);
+internal sealed record AutomationStudioTake(string TakeProjectId, bool Inserted, string? SegmentId = null, string? TakeId = null);
 internal sealed record AutomationScrollingSnapshot(bool Active, bool Stopping, int FrameCount);
 
 /// <summary>
@@ -86,6 +88,9 @@ internal interface IAutomationAppActions
     Task<JsonNode> ExecuteTimelineCommandAsync(AutomationCommandContext context, CancellationToken cancellationToken);
 
     (Action ValidateStart, Func<string, Task> Complete) PrepareTimelineRecording(AutomationCommandContext context, CancellationToken cancellationToken);
+
+    /// <summary>The planned segment a <c>studio.plan.segment.record</c> take is for.</summary>
+    StudioPlanSegment ReadPlannedSegment(AutomationCommandContext context);
 
     void RevealForAutomation(string path);
 

@@ -53,6 +53,8 @@ public static class StudioProjectAutomationListing
             ["isFlat"] = summary.IsFlat,
             ["keepSources"] = summary.KeepSources,
             ["sourceExists"] = summary.SourceExists,
+            ["isPlanned"] = summary.IsPlanned,
+            ["isPlanOnly"] = summary.IsPlanOnly,
             ["isReadable"] = true,
         };
         if (summary.TakeOf is { } owner)

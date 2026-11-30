@@ -177,6 +177,26 @@ public sealed partial class StudioEditorSession
     }
 
     /// <summary>
+    /// Publishes a change that deletes recordings, as <see cref="CommitTimelineChange"/> does.
+    /// Deleted recordings cannot be brought back, so once it is saved the undo history is cleared.
+    /// </summary>
+    public StudioTimelineChangeOutcome CommitMediaRemoval(
+        StudioTimelineChangeLease lease,
+        StudioProject proposed,
+        Func<StudioProject, StudioProject> commit,
+        string? selectClipId = null)
+    {
+        var outcome = CommitTimelineChange(lease, proposed, commit, selectClipId);
+        if (outcome.Manifest is not null && Model is { } model)
+        {
+            model.ClearHistory();
+            RaiseChanged(StudioEditorChanges.Project);
+        }
+
+        return outcome;
+    }
+
+    /// <summary>
     /// Takes a change that was made durable elsewhere into the open editor, as one undo step. The
     /// same checks and result as <see cref="CommitTimelineChange"/>, for a change whose commit has
     /// already happened, which is why the project it was made over must still be the editor's.
@@ -221,7 +241,7 @@ public sealed partial class StudioEditorSession
         return await ImportAsync(imports, prepared =>
         {
             var imported = prepared.ImportedClips;
-            var basis = WithoutImportedClips(prepared);
+            var basis = StudioPlanEditing.WithoutStagedClips(prepared);
             var landed = StudioPlanEditing.LandTake(basis, segmentId, imported, origin, now, out _);
             var first = StudioPlanEditing.FirstRunClipId(landed, segmentId)
                 ?? throw new StudioProjectInvalidException("The take has nothing to add to the timeline.");
@@ -255,17 +275,11 @@ public sealed partial class StudioEditorSession
         {
             var basis = lease.BaseProject;
             var proposal = StudioPlanEditing.DeleteTake(basis, segmentId, takeId, out _);
-            var outcome = CommitTimelineChange(
+            var outcome = CommitMediaRemoval(
                 lease,
                 proposal,
                 proposed => store.CommitMediaRemoval(basis, proposed),
                 StudioPlanEditing.FirstRunClipId(proposal, segmentId));
-            if (outcome.Manifest is not null && Model is { } model)
-            {
-                model.ClearHistory();
-                RaiseChanged(StudioEditorChanges.Project);
-            }
-
             return outcome.Succeeded ? outcome : Report(outcome);
         }
         catch (StudioProjectStaleException)
@@ -479,30 +493,6 @@ public sealed partial class StudioEditorSession
     // The proposal for a batch, with the clips where they were asked to go, and the clip to select.
     // In a plan each recording becomes a recorded segment of its own, at a boundary between
     // segments so that none is split.
-    // The staged project with its imported clips taken off again, so a plan can put them where they go.
-    // Staging reads the proposal back through the format, which reconciles a plan, so each run of new
-    // clips arrives in a segment of its own; those segments go too, or their takes would keep the
-    // recordings referenced after the clips moved.
-    private static StudioProject WithoutImportedClips(StudioPreparedTimelineEdit prepared)
-    {
-        var proposed = prepared.ProposedProject;
-        var timeline = proposed.Timeline ?? throw new StudioProjectInvalidException("Nothing was added to the timeline.");
-        var ids = prepared.ImportedClips.Select(clip => clip.Id).ToHashSet(StringComparer.Ordinal);
-        var staged = timeline.Clips
-            .Where(clip => ids.Contains(clip.Id) && clip.SegmentId is not null)
-            .Select(clip => clip.SegmentId!)
-            .ToHashSet(StringComparer.Ordinal);
-        var kept = timeline.Clips
-            .Where(clip => !ids.Contains(clip.Id) && clip.SegmentId is not null)
-            .Select(clip => clip.SegmentId!)
-            .ToHashSet(StringComparer.Ordinal);
-        staged.ExceptWith(kept);
-        var basis = proposed with { Timeline = timeline with { Clips = timeline.Clips.Where(clip => !ids.Contains(clip.Id)).ToArray() } };
-        return basis.Plan is { } plan && staged.Count > 0
-            ? basis with { Plan = plan with { Segments = plan.Segments.Where(segment => !staged.Contains(segment.Id)).ToArray() } }
-            : basis;
-    }
-
     private static (StudioProject Proposal, string FirstClipId) Place(
         StudioPreparedTimelineEdit prepared,
         StudioClipPlacement placement,
@@ -519,7 +509,7 @@ public sealed partial class StudioEditorSession
         var result = timeline with { Clips = timeline.Clips.Where(clip => !ids.Contains(clip.Id)).ToArray() };
         if (proposed.Plan is not null)
         {
-            var basis = WithoutImportedClips(prepared);
+            var basis = StudioPlanEditing.WithoutStagedClips(prepared);
             var index = placement.Kind switch
             {
                 StudioClipPlacementKind.End => result.Clips.Length,

@@ -9,7 +9,8 @@ namespace TinyClips.App;
 
 internal sealed class StudioTimelineAutomation(
     IStudioProjectStore store, Func<string, StudioViewModel?> editorFor,
-    Func<string, string> resolveImportPath, Action<TimelineRequest> checkAccess)
+    Func<string, string> resolveImportPath, Action<TimelineRequest> checkAccess,
+    Func<string, StudioPlanTemplate>? templateFor = null)
 {
     private StudioProject CheckedTimelineProject(TimelineRequest request)
     {
@@ -24,38 +25,94 @@ internal sealed class StudioTimelineAutomation(
         cancellationToken.ThrowIfCancellationRequested();
         var project = CheckedTimelineProject(request);
         _ = AutomationStudioTimeline.InsertionTime(project, request.Parameters);
+        if (request.Command == "studio.plan.segment.record")
+            _ = AutomationStudioPlan.RequireSegment(project, request.RequiredString("segmentId"));
         if (editorFor(request.ProjectId) is { IsReadyForTimelineChange: false })
             throw new AutomationException(AutomationErrorCodes.Busy, "The Studio editor is busy.");
+    }
+
+    /// <summary>The segment a studio.plan.segment.record take is for: its recording intent and script shape the take.</summary>
+    internal StudioPlanSegment PlannedSegment(TimelineRequest request)
+    {
+        checkAccess(request);
+        var project = ReadProject(request.ProjectId, store, editorFor(request.ProjectId));
+        return AutomationStudioPlan.RequireSegment(project, request.RequiredString("segmentId"));
     }
 
     internal async Task<JsonNode> ExecuteAsync(TimelineRequest request, string? recordingId, CancellationToken cancellationToken)
     {
         var id = request.ProjectId;
+        var command = request.Command;
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (request.Command == "studio.timeline.get")
+            if (command is "studio.timeline.get" or "studio.plan.get" or "studio.plan.next")
             {
                 checkAccess(request);
                 var project = ReadProject(id, store, editorFor(id));
-                return AutomationStudioTimeline.Describe(project, store.GetPaths(project));
+                return command switch
+                {
+                    "studio.plan.get" => AutomationStudioPlan.Describe(project),
+                    "studio.plan.next" => AutomationStudioPlan.DescribeNext(project),
+                    _ => AutomationStudioTimeline.Describe(project, store.GetPaths(project)),
+                };
             }
 
+            var parameters = request.Parameters;
+            if (command == "studio.plan.create")
+            {
+                // Without a projectId a new project is created elsewhere; planning an existing one needs its tokens.
+                if (!parameters.ContainsKey("expectedModifiedAt") || !parameters.ContainsKey("expectedRevision"))
+                    throw Invalid("expectedModifiedAt and expectedRevision are required with projectId.");
+                if (parameters.ContainsKey("name") || parameters.ContainsKey("templateId"))
+                    throw Invalid("name and templateId can't be used with projectId.");
+            }
             var current = CheckedTimelineProject(request);
             using var projectUse = store.AcquireProjectUse(id);
-            var parameters = request.Parameters;
             var time = AutomationStudioTimeline.InsertionTime(current, parameters);
-            var addingMedia = request.Command is "studio.timeline.import" or "studio.timeline.record";
+            var isPlan = command.StartsWith("studio.plan.", StringComparison.Ordinal);
+            var landsTake = command is "studio.plan.segment.import" or "studio.plan.segment.record";
+            var removesMedia = command == "studio.plan.take.delete";
+            var addingMedia = landsTake || command is "studio.timeline.import" or "studio.timeline.record";
+            string? segmentId = null, takeId = null, landedTakeId = null;
+            if (landsTake || removesMedia || command == "studio.plan.take.select")
+            {
+                segmentId = request.RequiredString("segmentId");
+                var segment = AutomationStudioPlan.RequireSegment(current, segmentId);
+                if (!landsTake) AutomationStudioPlan.RequireTake(segment, takeId = request.RequiredString("takeId"));
+            }
+            string[] addedSegmentIds = [], removedSourceIds = [];
             StudioProject Edit(StudioProject project)
             {
-                if (request.Command != "studio.project.edit")
-                    return AutomationStudioTimeline.Edit(request.Command, project, parameters);
-                var node = JsonNode.Parse(StudioProjectJson.WriteProject(project))!.AsObject();
-                MergeEditableFields(parameters["patch"]!.AsObject(), node);
-                return StudioProjectJson.ReadProject(node.ToJsonString());
+                if (command == "studio.project.edit")
+                {
+                    var node = JsonNode.Parse(StudioProjectJson.WriteProject(project))!.AsObject();
+                    MergeEditableFields(parameters["patch"]!.AsObject(), node);
+                    return StudioProjectJson.ReadProject(node.ToJsonString());
+                }
+                if (command == "studio.plan.create")
+                    return StudioPlanEditing.CreatePlan(StudioTimelineEditing.ToTimelineProject(project));
+                if (command == "studio.plan.take.select")
+                    return StudioPlanEditing.SelectTake(project, segmentId!, takeId!);
+                if (command != "studio.plan.edit")
+                    return AutomationStudioTimeline.Edit(command, project, parameters);
+                var edited = AutomationStudioPlan.ApplyOps(project, parameters["ops"],
+                    templateFor ?? throw new InvalidOperationException("Plan templates are not available."), out var added);
+                addedSegmentIds = added;
+                return edited;
             }
-            if (!addingMedia && ReferenceEquals(current, Edit(current)))
-                return TimelineEditResult(current);
+            JsonObject Result(StudioProject saved)
+            {
+                if (!isPlan) return TimelineEditResult(saved);
+                var plan = AutomationStudioPlan.Describe(saved);
+                if (command == "studio.plan.create") plan["created"] = false;
+                else if (command == "studio.plan.edit") plan["addedSegmentIds"] = AutomationStudioPlan.Strings(addedSegmentIds);
+                else if (removesMedia) plan["removedSourceIds"] = AutomationStudioPlan.Strings(removedSourceIds);
+                else if (landsTake) plan["takeId"] = landedTakeId;
+                return plan;
+            }
+            if (!addingMedia && !removesMedia && ReferenceEquals(current, Edit(current)))
+                return Result(current);
 
             var editor = editorFor(id);
             var start = editor?.BeginTimelineChange();
@@ -74,6 +131,22 @@ internal sealed class StudioTimelineAutomation(
             }
             var revision = AutomationStudioTimeline.Revision(current);
 
+            if (removesMedia)
+            {
+                var removal = StudioPlanEditing.DeleteTake(current, segmentId!, takeId!, out removedSourceIds);
+                StudioProject CommitRemoval(StudioProject project)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    checkAccess(request);
+                    if (AutomationStudioTimeline.Revision(ReadProject(id, store, editor)) != revision)
+                        throw TimelineConflict("The Studio project changed before the take could be deleted.");
+                    return ((IStudioTimelineMediaStore)store).CommitMediaRemoval(current, project);
+                }
+                if (!ReferenceEquals(editor, editorFor(id)))
+                    throw TimelineConflict("The Studio editor opened or closed while preparing the edit.");
+                return Result(editor is null ? CommitRemoval(removal)
+                    : Saved(editor.CommitMediaRemoval(lease!, removal, CommitRemoval, StudioPlanEditing.FirstRunClipId(removal, segmentId!))));
+            }
             var imports = new List<StudioTimelineImport>();
             Action? revalidateSource = null;
             if (recordingId is not null)
@@ -120,7 +193,23 @@ internal sealed class StudioTimelineAutomation(
 
             using var prepared = await ((IStudioTimelineMediaStore)store).StageTimelineAsync(current, imports, cancellationToken);
             var proposal = addingMedia ? prepared.ProposedProject : Edit(prepared.BaseProject);
-            if (addingMedia && time is not null)
+            var selectClipId = prepared.ImportedClips.FirstOrDefault()?.Id;
+            var now = DateTimeOffset.UtcNow;
+            if (landsTake)
+            {
+                proposal = StudioPlanEditing.LandTake(StudioPlanEditing.WithoutStagedClips(prepared), segmentId!, prepared.ImportedClips,
+                    recordingId is null ? StudioTakeOrigin.Imported : StudioTakeOrigin.Recorded, now, out var landed);
+                landedTakeId = landed;
+                selectClipId = StudioPlanEditing.FirstRunClipId(proposal, segmentId!);
+            }
+            else if (addingMedia && proposal.Plan is not null)
+            {
+                // A planned timeline places each new clip as a recorded segment of its own, between segments.
+                var basis = StudioPlanEditing.WithoutStagedClips(prepared);
+                var index = time is null ? basis.Timeline!.Clips.Length : StudioPlanEditing.InsertionIndexAtProjectTime(basis, time.Value);
+                proposal = StudioPlanEditing.PlaceImports(basis, prepared.ImportedClips, index, now);
+            }
+            else if (addingMedia && time is not null)
             {
                 proposal = proposal with { Timeline = AutomationStudioTimeline.Insert(
                     prepared.BaseProject.Timeline!, prepared.ImportedClips.Single(), proposal.MediaSources!, time) };
@@ -138,17 +227,8 @@ internal sealed class StudioTimelineAutomation(
 
             if (!ReferenceEquals(editor, editorFor(id)))
                 throw TimelineConflict("The Studio editor opened or closed while preparing the edit.");
-            if (editor is null) return TimelineEditResult(Commit(proposal));
-            var result = editor.CommitTimelineChange(lease!, proposal, Commit, prepared.ImportedClips.FirstOrDefault()?.Id);
-            if (!result.Succeeded)
-            {
-                if (result.Manifest is not null)
-                    throw new AutomationException(AutomationErrorCodes.Internal, result.Message);
-                throw EditorFailure(result.Failure, result.Message);
-            }
-            if (result.Manifest is null)
-                throw new InvalidOperationException("The Studio editor did not return the saved timeline.");
-            return TimelineEditResult(result.Manifest);
+            if (editor is null) return Result(Commit(proposal));
+            return Result(Saved(editor.CommitTimelineChange(lease!, proposal, Commit, selectClipId)));
         }
         catch (Exception ex) when (ex is StudioProjectStaleException or StudioMediaFileChangedException)
         {
@@ -166,6 +246,19 @@ internal sealed class StudioTimelineAutomation(
     }
 
     private static AutomationException TimelineConflict(string message) => new(AutomationErrorCodes.Conflict, message);
+
+    private static AutomationException Invalid(string message) => new(AutomationErrorCodes.InvalidParams, message);
+
+    private static StudioProject Saved(StudioTimelineChangeOutcome result)
+    {
+        if (!result.Succeeded)
+        {
+            if (result.Manifest is not null)
+                throw new AutomationException(AutomationErrorCodes.Internal, result.Message);
+            throw EditorFailure(result.Failure, result.Message);
+        }
+        return result.Manifest ?? throw new InvalidOperationException("The Studio editor did not return the saved timeline.");
+    }
 
     private static AutomationException EditorNotReady() =>
         new(AutomationErrorCodes.Busy, "The Studio project is not ready for agent control.");
@@ -217,7 +310,8 @@ internal sealed record TimelineRequest(string Command, string ClientId, string C
     {
         var client = clients.List().FirstOrDefault(candidate => candidate.Id == ClientId);
         var decision = new AutomationPolicy(AutomationContract.Default).Decide(enabled, client?.Scopes, Command);
-        if (decision.Kind != AutomationDecisionKind.Allow)
+        // Approval for a sensitive command was obtained when it was received; only a lost scope stops it now.
+        if (decision.Kind == AutomationDecisionKind.Deny)
             throw new AutomationException(decision.ErrorCode ?? AutomationErrorCodes.ApprovalDenied,
                 "The originating client no longer has permission for this timeline operation.");
     }

@@ -20,6 +20,7 @@
     <Compile Include="..\..\src\TinyClips.App\Services\Studio\StudioProjectCleanupService.cs" Link="Studio\StudioProjectCleanupService.cs" />
     <Compile Include="..\..\src\TinyClips.App\Services\Studio\StudioProjectTracker.cs" Link="Studio\StudioProjectTracker.cs" />
     <Compile Include="..\..\src\TinyClips.App\Services\Automation\StudioTimelineAutomation.cs" Link="Studio\StudioTimelineAutomation.cs" />
+    <Compile Include="..\..\src\TinyClips.App\Services\Automation\StudioPlanTemplateAutomation.cs" Link="Studio\StudioPlanTemplateAutomation.cs" />
     <Content Include="..\..\..\mac\TinyClipsTests\Fixtures\StudioRendering\flat.mp4" Link="Fixtures\Timeline\flat.mp4" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\SupportSettingsViewModel.cs" Link="SupportSettingsViewModel.cs" />
     <Compile Include="..\..\src\TinyClips.App\Models\Support\SupporterOfferItem.cs" Link="SupporterOfferItem.cs" />

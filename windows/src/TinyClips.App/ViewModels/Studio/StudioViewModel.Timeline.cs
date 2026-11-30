@@ -184,6 +184,14 @@ public sealed partial class StudioViewModel
         string? selectClipId = null) =>
         _session.CommitTimelineChange(lease, proposed, commit, selectClipId);
 
+    /// <summary>Publishes a change that deletes recordings. They cannot be brought back, so Undo is cleared.</summary>
+    public StudioTimelineChangeOutcome CommitMediaRemoval(
+        StudioTimelineChangeLease lease,
+        StudioProject proposed,
+        Func<StudioProject, StudioProject> commit,
+        string? selectClipId = null) =>
+        _session.CommitMediaRemoval(lease, proposed, commit, selectClipId);
+
     /// <summary>Adopts a change that was made durable already, as one undoable edit.</summary>
     public StudioTimelineChangeOutcome ApplyCommittedTimelineChange(
         StudioTimelineChangeLease lease,

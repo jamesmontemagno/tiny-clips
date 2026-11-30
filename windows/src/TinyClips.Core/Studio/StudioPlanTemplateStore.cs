@@ -100,6 +100,20 @@ public sealed class StudioPlanTemplateStore
         return (Save(read.Template, replace), read.Warnings);
     }
 
+    /// <summary>Reads the text of a template file and saves it as a local template.</summary>
+    /// <exception cref="StudioPlanTemplateInvalidException">The text is not a usable template.</exception>
+    public (string Id, string Name, IReadOnlyList<string> Warnings) ImportText(string json, bool replace = false)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        if (Encoding.UTF8.GetByteCount(json) > StudioPlanTemplate.MaxFileBytes)
+        {
+            throw new StudioPlanTemplateInvalidException(string.Empty, "The template is larger than 1 MB.");
+        }
+
+        var read = StudioPlanTemplateJson.Read(json.TrimStart('\uFEFF'));
+        return (Save(read.Template, replace), read.Template.Name, read.Warnings);
+    }
+
     /// <summary>Writes a template to <paramref name="destinationPath"/> in the shared file format.</summary>
     /// <exception cref="IOException">The destination exists and <paramref name="replace"/> is false.</exception>
     public void Export(string id, string destinationPath, bool replace = false)

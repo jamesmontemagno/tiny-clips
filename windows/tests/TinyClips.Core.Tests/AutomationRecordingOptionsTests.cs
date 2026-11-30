@@ -192,6 +192,25 @@ public sealed class AutomationRecordingOptionsTests
         Assert.False(audio.IsMicrophoneCapturing);
     }
 
+    [Fact]
+    public void APlanSegmentsIntent_FillsWhatTheRequestLeavesOut_StillNeedingPermission()
+    {
+        var (settings, _) = Create(microphone: true, camera: false);
+        var segment = new TinyClips.Core.Studio.StudioPlanRecording { Microphone = false, Camera = true };
+
+        var explicitCamera = AutomationRecordingOptions.Resolve(
+            JsonNode.Parse("""{"camera":false}""")!.AsObject(), settings, true, true, segment);
+        var noIntent = AutomationRecordingOptions.Resolve(new JsonObject(), settings, true, true, new());
+
+        Assert.False(explicitCamera.RecordMicrophone);
+        Assert.False(explicitCamera.WebcamEnabled);
+        Assert.True(noIntent.RecordMicrophone);
+        Assert.False(noIntent.WebcamEnabled);
+        var error = Assert.Throws<AutomationException>(() =>
+            AutomationRecordingOptions.Resolve(new JsonObject(), settings, true, true, segment));
+        Assert.Equal(AutomationErrorCodes.PermissionRequired, error.Code);
+    }
+
     private static (CaptureSettings Settings, MemorySettings Store) Create(bool microphone, bool camera)
     {
         var store = new MemorySettings();

@@ -56,6 +56,20 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
         "studio.timeline.transition",
         "studio.timeline.remove",
         "studio.timeline.record",
+        "studio.plan.get",
+        "studio.plan.next",
+        "studio.plan.create",
+        "studio.plan.edit",
+        "studio.plan.take.select",
+        "studio.plan.take.delete",
+        "studio.plan.segment.record",
+        "studio.plan.segment.import",
+        "studio.plan.template.list",
+        "studio.plan.template.get",
+        "studio.plan.template.save",
+        "studio.plan.template.import",
+        "studio.plan.template.export",
+        "studio.plan.template.delete",
         "studio.zoom.suggest",
         "studio.export.options",
         "studio.export",
@@ -106,7 +120,8 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
             "capture.targets" => await OnUiAsync(() => ListCaptureTargets(context)),
             "capture.screenshot" => await CaptureScreenshotAsync(context, cancellationToken),
             "capture.ocr" => await RecognizeTextAsync(context, cancellationToken),
-            "recording.startVideo" or "studio.timeline.record" => await OnUiAsync(() => StartVideoAsync(context, cancellationToken), cancellationToken),
+            "recording.startVideo" or "studio.timeline.record" or "studio.plan.segment.record"
+                => await OnUiAsync(() => StartVideoAsync(context, cancellationToken), cancellationToken),
             "recording.startGif" => await OnUiAsync(() => StartGifAsync(context)),
             "capture.scrolling.start" => await OnUiAsync(async () => { await StartScrollingCaptureAsync(context, cancellationToken); return true; }),
             "capture.scrolling.stop" => await OnUiAsync(StopScrollingCaptureAsync),
@@ -119,6 +134,10 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
             "editor.open" => await OpenEditorAsync(context, cancellationToken),
             "studio.timeline.get" or "studio.timeline.import" or "studio.timeline.insert" or "studio.timeline.move"
                 or "studio.timeline.split" or "studio.timeline.trim" or "studio.timeline.transition" or "studio.timeline.remove"
+                or "studio.plan.get" or "studio.plan.next" or "studio.plan.create" or "studio.plan.edit"
+                or "studio.plan.take.select" or "studio.plan.take.delete" or "studio.plan.segment.import"
+                or "studio.plan.template.list" or "studio.plan.template.get" or "studio.plan.template.save"
+                or "studio.plan.template.import" or "studio.plan.template.export" or "studio.plan.template.delete"
                 => await OnUiAsync(() => _app.ExecuteTimelineCommandAsync(context, cancellationToken), cancellationToken),
             "studio.projects.list" or "studio.project.open" or "studio.project.get" or "studio.project.saveCopy" or "studio.project.edit"
                 or "studio.project.openFolder" or "studio.project.delete"
@@ -184,7 +203,15 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
         if (snapshot.Error is { } error)
             result["error"] = new JsonObject { ["code"] = error.Code, ["message"] = error.Message };
         if (snapshot.StudioTake is { } take)
-            result["studioTake"] = new JsonObject { ["takeProjectId"] = take.TakeProjectId, ["inserted"] = take.Inserted };
+        {
+            var studioTake = new JsonObject { ["takeProjectId"] = take.TakeProjectId, ["inserted"] = take.Inserted };
+            if (take.SegmentId is not null)
+            {
+                studioTake["segmentId"] = take.SegmentId;
+                studioTake["takeId"] = take.TakeId;
+            }
+            result["studioTake"] = studioTake;
+        }
 
         return result;
     }
@@ -214,15 +241,20 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
 
     private async Task<JsonNode> StartVideoAsync(AutomationCommandContext context, CancellationToken cancellationToken)
     {
-        var timeline = context.Command.Name == "studio.timeline.record";
+        var segmentTake = context.Command.Name == "studio.plan.segment.record";
+        var timeline = segmentTake || context.Command.Name == "studio.timeline.record";
         var studio = timeline || context.GetBoolean("studio");
         var settings = App.Services.GetRequiredService<ICaptureSettings>();
         var (target, region, windowArea, monitor) = ResolveCaptureTarget(
             AutomationCaptureRequest.Parse(context.Params),
             allowWindowArea: true);
         var mediaPermissions = App.Services.GetRequiredService<IMediaDevicePermissionService>();
+        // A segment's recording intent sets the mic and camera unless the agent asks otherwise; its script is the teleprompter.
+        var segment = segmentTake ? _app.ReadPlannedSegment(context) : null;
         var options = AutomationRecordingOptions.Resolve(context.Params, settings,
-            mediaPermissions.HasMicrophoneAccess, mediaPermissions.HasCameraAccess);
+            mediaPermissions.HasMicrophoneAccess, mediaPermissions.HasCameraAccess, segment?.Recording);
+        if (segment is not null)
+            options = options with { TeleprompterScript = string.IsNullOrWhiteSpace(segment.Script) ? null : segment.Script };
 
         EnsureIdle();
         (Action ValidateStart, Func<string, Task> Complete)? take =

@@ -462,6 +462,33 @@ public static class StudioPlanEditing
         return project.Timeline?.Clips.FirstOrDefault(clip => clip.SegmentId == segmentId)?.Id;
     }
 
+    /// <summary>
+    /// The staged project with its imported clips taken off again, so a plan can put them where they go.
+    /// Staging reads the proposal back through the format, which reconciles a plan, so each run of new
+    /// clips arrives in a segment of its own; those segments go too, or their takes would keep the
+    /// recordings referenced after the clips moved.
+    /// </summary>
+    public static StudioProject WithoutStagedClips(StudioPreparedTimelineEdit prepared)
+    {
+        ArgumentNullException.ThrowIfNull(prepared);
+        var proposed = prepared.ProposedProject;
+        var timeline = proposed.Timeline ?? throw new StudioProjectInvalidException("Nothing was added to the timeline.");
+        var ids = prepared.ImportedClips.Select(clip => clip.Id).ToHashSet(StringComparer.Ordinal);
+        var staged = timeline.Clips
+            .Where(clip => ids.Contains(clip.Id) && clip.SegmentId is not null)
+            .Select(clip => clip.SegmentId!)
+            .ToHashSet(StringComparer.Ordinal);
+        var kept = timeline.Clips
+            .Where(clip => !ids.Contains(clip.Id) && clip.SegmentId is not null)
+            .Select(clip => clip.SegmentId!)
+            .ToHashSet(StringComparer.Ordinal);
+        staged.ExceptWith(kept);
+        var basis = proposed with { Timeline = timeline with { Clips = timeline.Clips.Where(clip => !ids.Contains(clip.Id)).ToArray() } };
+        return basis.Plan is { } plan && staged.Count > 0
+            ? basis with { Plan = plan with { Segments = plan.Segments.Where(segment => !staged.Contains(segment.Id)).ToArray() } }
+            : basis;
+    }
+
     /// <summary>The first and last timeline index of a segment's run, or null when it has no clips.</summary>
     public static (int Start, int End)? RunRange(StudioTimeline timeline, string segmentId)
     {
