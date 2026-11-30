@@ -171,7 +171,7 @@ final class StudioEditorPlanTests: XCTestCase {
 
         let stale = try XCTUnwrap(viewModel.addClip(.dropped([]), at: nil, segmentID: "missing"))
         await stale.value
-        XCTAssertEqual(viewModel.assemblyError, "The segment is no longer in the plan.")
+        XCTAssertEqual(viewModel.assemblyError, "Invalid Studio project: The segment is no longer in the plan.")
         XCTAssertEqual(viewModel.manifest?.plan, project.plan)
     }
 
