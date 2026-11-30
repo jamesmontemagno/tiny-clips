@@ -96,11 +96,11 @@ public abstract class StudioViewModelTestBase : IDisposable
     /// are bound to it while it still says it is loading, and then the project is read. A test
     /// that opens a project which cannot be shown says so.
     /// </summary>
-    protected async Task<StudioViewModel> OpenAsync(string projectId, StudioBoundControls? controls = null, bool expectReady = true, CaptureSettings? settings = null)
+    protected async Task<StudioViewModel> OpenAsync(string projectId, StudioBoundControls? controls = null, bool expectReady = true, CaptureSettings? settings = null, bool enableTimelineImports = false)
     {
         var viewModel = new StudioViewModel(
             projectId,
-            _store,
+            enableTimelineImports ? Projects : _store,
             _previews,
             new StudioTestExporter(),
             settings ?? Settings,

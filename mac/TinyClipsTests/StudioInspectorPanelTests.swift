@@ -2,6 +2,25 @@ import XCTest
 @testable import TinyClips
 
 final class StudioInspectorPanelTests: XCTestCase {
+    @MainActor
+    func testCollapsingKeepsThePanelAndSelectingItAgainRestoresTheControls() {
+        let viewModel = StudioViewModel(projectID: UUID().uuidString)
+        defer { viewModel.tearDown() }
+        viewModel.showInspectorPanel(.screen)
+
+        viewModel.toggleInspector()
+        XCTAssertFalse(viewModel.isInspectorExpanded)
+        XCTAssertEqual(viewModel.inspectorToggleLabel, "Show Editor Controls")
+        XCTAssertEqual(viewModel.inspectorPanel, .screen)
+        viewModel.showInspectorPanel(.screen)
+        XCTAssertTrue(viewModel.isInspectorExpanded)
+        viewModel.toggleInspector()
+        viewModel.showInspectorPanel(.audio)
+        XCTAssertTrue(viewModel.isInspectorExpanded)
+        XCTAssertEqual(viewModel.inspectorPanel, .audio)
+        XCTAssertFalse(viewModel.canUndo)
+    }
+
     func testARecordingWithACameraHasEveryPanelInRailOrder() {
         XCTAssertEqual(
             StudioInspectorPanel.available(hasCamera: true),

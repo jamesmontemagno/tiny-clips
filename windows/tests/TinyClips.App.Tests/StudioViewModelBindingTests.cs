@@ -98,6 +98,29 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
 
     // ---- Opening
 
+    [Fact]
+    public async Task CollapsingTheInspector_KeepsItsPanelAndDoesNotEditTheProject()
+    {
+        var viewModel = await OpenAsync(CreateProject());
+        viewModel.ShowInspectorPanel(StudioInspectorPanel.Screen);
+        var before = StudioProjectJson.WriteProject(viewModel.Manifest!);
+        var undo = viewModel.CanUndo;
+
+        viewModel.ToggleInspector();
+        Assert.False(viewModel.IsInspectorExpanded);
+        Assert.Equal("Show editor controls", viewModel.InspectorToggleLabel);
+        Assert.Equal(StudioInspectorPanel.Screen, viewModel.InspectorPanel);
+        viewModel.ShowInspectorPanel(StudioInspectorPanel.Screen);
+        Assert.True(viewModel.IsInspectorExpanded);
+        viewModel.ToggleInspector();
+        viewModel.ShowInspectorPanel(StudioInspectorPanel.Audio);
+        Assert.True(viewModel.IsInspectorExpanded);
+        Assert.Equal(StudioInspectorPanel.Audio, viewModel.InspectorPanel);
+        Assert.Equal(before, StudioProjectJson.WriteProject(viewModel.Manifest!));
+        Assert.Equal(undo, viewModel.CanUndo);
+        await CloseAsync(viewModel);
+    }
+
     [Theory]
     [InlineData("without a camera")]
     [InlineData("as recorded")]

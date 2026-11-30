@@ -40,7 +40,7 @@ struct StudioStartTemplateItem: Equatable, Identifiable, Sendable {
     }
 
     static func items(from templates: [StudioPlanTemplateInfo]) -> [StudioStartTemplateItem] {
-        templates.filter { $0.error == nil }.map {
+        templates.filter { $0.error == nil && !$0.isHidden }.map {
             StudioStartTemplateItem(id: $0.id, name: $0.name, description: $0.description,
                                     segmentCount: $0.segmentCount, isBuiltIn: $0.isBuiltIn)
         }
@@ -122,6 +122,7 @@ final class StudioStartModel: ObservableObject {
 
     @Published var page: Page = .start
     @Published private(set) var templates: [StudioStartTemplateItem] = []
+    @Published private(set) var builtInTemplates: [StudioPlanTemplateInfo] = []
     @Published private(set) var plans: [StudioStartPlanItem] = []
     @Published private(set) var isLoaded = false
     @Published var dontAskAgain = false
@@ -144,12 +145,13 @@ final class StudioStartModel: ObservableObject {
         let store = store
         Task { [weak self] in
             let (templates, plans) = await Task.detached(priority: .userInitiated) {
-                let templates = StudioStartTemplateItem.items(from: store.list())
+                let templates = store.list()
                 let summaries = (try? StudioProjectStore.shared.listSummaries()) ?? []
                 return (templates, StudioStartPlanItem.items(from: summaries))
             }.value
             guard let self else { return }
-            self.templates = templates
+            self.templates = StudioStartTemplateItem.items(from: templates)
+            self.builtInTemplates = templates.filter(\.isBuiltIn)
             self.plans = plans
             self.isLoaded = true
             if self.page == .plans && plans.isEmpty { self.page = .start }
@@ -190,6 +192,25 @@ final class StudioStartModel: ObservableObject {
         pendingImport = nil
         importMessage = nil
         importNeedsReplace = false
+    }
+
+    func setTemplateHidden(_ id: String, hidden: Bool) {
+        let store = store
+        Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try store.setHidden(id, hidden: hidden) }
+            }.value
+            guard let self else { return }
+            self.clearImportMessage()
+            switch result {
+            case .success:
+                self.load()
+            case .failure(let error):
+                let message = "Tiny Clips couldn't change template visibility. \(error.localizedDescription)"
+                self.importMessage = message
+                AccessibilityAnnouncementService.shared.announceError(message)
+            }
+        }
     }
 }
 
@@ -355,9 +376,9 @@ private struct StudioStartView: View {
 
             StudioStartCard(
                 title: "Start from a template",
-                detail: "Begin with a ready-made storyboard, such as a product demo or a bug report.",
+                detail: "Start with a basic video, tutorial, or feature announcement.",
                 systemImage: "doc.on.doc",
-                hint: "Start a plan from a ready-made storyboard, such as a product demo or a bug report.",
+                hint: "Start with a basic video, tutorial, or feature announcement.",
                 showsChevron: true
             ) {
                 model.page = .templates
@@ -416,6 +437,15 @@ private struct StudioStartView: View {
             if let message = model.importMessage {
                 importMessage(message)
             }
+            Menu("Built-in Templates") {
+                ForEach(model.builtInTemplates) { template in
+                    Toggle(template.name, isOn: Binding(
+                        get: { !template.isHidden },
+                        set: { model.setTemplateHidden(template.id, hidden: !$0) }
+                    ))
+                }
+            }
+            .accessibilityLabel("Show or hide built-in templates")
             Button(action: onImport) {
                 Label("Import Template File…", systemImage: "square.and.arrow.down")
             }

@@ -154,6 +154,27 @@ final class StudioEditorPlanTests: XCTestCase {
 
     // MARK: - Store
 
+    @MainActor
+    func testPlanOnlyAcquisitionStartsAndReportsAStaleSegment() async throws {
+        let store = StudioProjectStore(rootURL: root, now: { StudioPlanFixtures.now })
+        let project = try store.createPlannedProject(name: "Basic video", appVersion: "1.0")
+        let viewModel = StudioViewModel(projectID: project.id, store: store)
+        await viewModel.load()
+        defer { viewModel.tearDown() }
+        XCTAssertTrue(viewModel.isPlanOnly)
+        XCTAssertTrue(viewModel.canAssemble)
+        let segmentID = try XCTUnwrap(viewModel.planSegments.first?.id)
+        let cancelled = try XCTUnwrap(viewModel.addClip(.dropped([]), at: nil, segmentID: segmentID))
+        await cancelled.value
+        XCTAssertNil(viewModel.assemblyError)
+        XCTAssertTrue(viewModel.canAssemble)
+
+        let stale = try XCTUnwrap(viewModel.addClip(.dropped([]), at: nil, segmentID: "missing"))
+        await stale.value
+        XCTAssertEqual(viewModel.assemblyError, "The segment is no longer in the plan.")
+        XCTAssertEqual(viewModel.manifest?.plan, project.plan)
+    }
+
     func testCreatedPlanIsListedAsPlannedAndNotAsRecording() throws {
         let store = StudioProjectStore(rootURL: root, now: { StudioPlanFixtures.now })
         let project = try store.createPlannedProject(name: "  ", appVersion: "1.0")
@@ -176,7 +197,7 @@ final class StudioEditorPlanTests: XCTestCase {
     }
 
     func testCreatedPlanFromTemplateUsesItsSegmentsAndName() throws {
-        let file = StudioPlanFixtures.builtInTemplates.appendingPathComponent("bug-report.tinyclips-plan.json")
+        let file = StudioPlanFixtures.builtInTemplates.appendingPathComponent("basic-video.tinyclips-plan.json")
         let template = try StudioPlanTemplateJSON.read(data: Data(contentsOf: file)).template
         let store = StudioProjectStore(rootURL: root, now: { StudioPlanFixtures.now })
         let project = try store.createPlannedProject(name: "", template: template, appVersion: "1.0")

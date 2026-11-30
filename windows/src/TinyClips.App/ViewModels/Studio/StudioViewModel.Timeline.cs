@@ -237,14 +237,26 @@ public sealed partial class StudioViewModel
     /// where its place in the plan says. Otherwise like <see cref="AddClipsAsync(Func{CancellationToken, Task{IReadOnlyList{StudioTimelineImport}}}, StudioClipPlacement, CancellationToken)"/>.
     /// </summary>
     public async Task<StudioTimelineChangeOutcome> LandTakeAsync(
-        Func<CancellationToken, Task<IReadOnlyList<StudioTimelineImport>>> acquire,
+        Func<StudioSegmentRecordingRequest, CancellationToken, Task<IReadOnlyList<StudioTimelineImport>>> acquire,
         string segmentId,
         StudioTakeOrigin origin,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(segmentId);
+        ArgumentNullException.ThrowIfNull(acquire);
         return await AcquireAndAddAsync(
-            acquire,
+            token =>
+            {
+                // The plan-only Project projection has no plan; segment actions need the manifest.
+                var segments = Plan?.Segments ?? throw new InvalidOperationException("The project no longer has a plan.");
+                var index = Array.FindIndex(segments, segment => segment.Id == segmentId);
+                if (index < 0)
+                {
+                    throw new InvalidOperationException("The segment is no longer in the plan.");
+                }
+
+                return acquire(new StudioSegmentRecordingRequest(segments[index], index + 1, segments.Length), token);
+            },
             (imports, token) => _session.LandTakeAsync(segmentId, imports, origin, token),
             _ => origin == StudioTakeOrigin.Recorded ? "Take recorded." : "Take added.",
             cancellationToken);

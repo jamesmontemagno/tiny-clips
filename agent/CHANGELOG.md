@@ -16,6 +16,7 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 - Added a dedicated Agent CLI changelog and release-note workflow.
 
 ### Changed
+- The Studio built-in template catalog is now `builtin:basic-video` (Intro, Demo Recording, Outro), `builtin:tutorial` and `builtin:feature-announcement`. Hiding or restoring built-ins affects only the app's pickers, not agent listing or access. Template visibility and collapsing editor controls remain UI-only, with no new commands or scopes.
 - Studio annotation copy/paste is UI-only; Agent Control does not access the system clipboard, and existing direct annotation-editing commands are unchanged.
 - On macOS and Windows, `studio.timeline.get` sources report `takeProjectId` for a recorded take, `studio.projects.list` entries report `takeOf { projectId, name }` for the take's separate draft, and after a `studio.timeline.record` take finishes `recording.status` reports `studioTake { takeProjectId, inserted }`. These read-only links add no scopes or delete authority.
 - Clarified that screenshot annotation selection and right-click deselection are interactive-editor-only; agents specify annotation styles directly.

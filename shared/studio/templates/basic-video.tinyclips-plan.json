@@ -1,0 +1,23 @@
+{
+  "format": "tinyclips-plan-template",
+  "version": 1,
+  "name": "Basic video",
+  "description": "A simple intro, demo recording, and outro.",
+  "segments": [
+    {
+      "title": "Intro",
+      "notes": "Introduce what you are about to show.",
+      "capture": { "mode": "ask" }
+    },
+    {
+      "title": "Demo Recording",
+      "notes": "Record the main demonstration.",
+      "capture": { "mode": "ask" }
+    },
+    {
+      "title": "Outro",
+      "notes": "Wrap up and share the next step.",
+      "capture": { "mode": "ask" }
+    }
+  ]
+}

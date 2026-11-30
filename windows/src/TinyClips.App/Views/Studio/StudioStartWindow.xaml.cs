@@ -106,6 +106,31 @@ public sealed partial class StudioStartWindow : Window
 
     private void OnTemplateFlyoutOpened(object sender, object e) => FocusFirstItem(TemplateList, ImportTemplateButton);
 
+    private void OnBuiltInTemplatesMenuOpening(object? sender, object e)
+    {
+        BuiltInTemplatesMenu.Items.Clear();
+        foreach (var template in ViewModel.BuiltInTemplates)
+        {
+            var item = new ToggleMenuFlyoutItem { Text = template.Name, IsChecked = !template.IsHidden };
+            AutomationProperties.SetAutomationId(item, $"StudioStartTemplateVisibility_{template.Id}");
+            item.Click += async (_, _) =>
+            {
+                var outcome = await ViewModel.SetTemplateHiddenAsync(template.Id, !item.IsChecked);
+                if (_isClosed) return;
+                if (!outcome.Succeeded)
+                {
+                    item.IsChecked = !template.IsHidden;
+                    ImportStatusBar.Title = "Template visibility couldn't be changed";
+                    ImportStatusBar.Message = outcome.Message;
+                    ImportStatusBar.Severity = InfoBarSeverity.Error;
+                    ReplaceTemplateButton.Visibility = Visibility.Collapsed;
+                    ImportStatusBar.IsOpen = true;
+                }
+            };
+            BuiltInTemplatesMenu.Items.Add(item);
+        }
+    }
+
     private void OnContinueFlyoutOpened(object sender, object e) => FocusFirstItem(PlanList, null);
 
     private void OnTemplateClicked(object sender, ItemClickEventArgs e)

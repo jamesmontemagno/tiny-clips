@@ -68,8 +68,7 @@ final class StudioPlanTemplateTests: XCTestCase {
     func testBuiltInTemplatesAreValidWithoutWarningsAndSurviveARewrite() throws {
         let files = try builtInFiles(in: StudioPlanFixtures.builtInTemplates)
         XCTAssertEqual(files.map(\.lastPathComponent), [
-            "bug-report.tinyclips-plan.json", "feature-announcement.tinyclips-plan.json", "product-demo.tinyclips-plan.json",
-            "pull-request-walkthrough.tinyclips-plan.json", "tutorial.tinyclips-plan.json",
+            "basic-video.tinyclips-plan.json", "feature-announcement.tinyclips-plan.json", "tutorial.tinyclips-plan.json",
         ])
 
         for file in files {
@@ -89,7 +88,7 @@ final class StudioPlanTemplateTests: XCTestCase {
         for (bundledFile, sharedFile) in zip(bundled, shared) {
             XCTAssertEqual(try Data(contentsOf: bundledFile), try Data(contentsOf: sharedFile), bundledFile.lastPathComponent)
         }
-        XCTAssertEqual(StudioPlanTemplateStore.makeDefault().list().filter(\.isBuiltIn).count, 5)
+        XCTAssertEqual(StudioPlanTemplateStore.makeDefault().list().filter(\.isBuiltIn).count, 3)
     }
 
     func testBuiltInsAreListedFirstInTheOfferedOrderThenLocalTemplatesByName() throws {
@@ -100,15 +99,43 @@ final class StudioPlanTemplateTests: XCTestCase {
         let list = store.list()
 
         XCTAssertEqual(list.map(\.id), [
-            "builtin:product-demo", "builtin:tutorial", "builtin:bug-report", "builtin:pull-request-walkthrough",
-            "builtin:feature-announcement", "apple", "Zebra",
+            "builtin:basic-video", "builtin:tutorial", "builtin:feature-announcement", "apple", "Zebra",
         ])
-        XCTAssertTrue(list.prefix(5).allSatisfy(\.isBuiltIn))
-        XCTAssertEqual(list[5].name, "apple")
-        XCTAssertEqual(list[5].segmentCount, 2)
-        XCTAssertFalse(list[5].isBuiltIn)
-        XCTAssertNil(list[5].error)
-        XCTAssertEqual(list.first { $0.id == "builtin:bug-report" }?.name, "Bug report")
+        XCTAssertTrue(list.prefix(3).allSatisfy(\.isBuiltIn))
+        XCTAssertEqual(list[3].name, "apple")
+        XCTAssertEqual(list[3].segmentCount, 2)
+        XCTAssertFalse(list[3].isBuiltIn)
+        XCTAssertNil(list[3].error)
+        XCTAssertEqual(try store.get("builtin:basic-video").template.segments.map(\.title), ["Intro", "Demo Recording", "Outro"])
+    }
+
+    func testHidingBuiltInsPersistsAndRestoresWithoutChangingTemplates() throws {
+        let store = newStore()
+        let before = try StudioPlanTemplateJSON.write(store.get("builtin:basic-video").template)
+        let local = try store.save(store.get("builtin:basic-video").template)
+        try store.setHidden("builtin:basic-video", hidden: true)
+        try store.setHidden("builtin:tutorial", hidden: true)
+
+        let reopened = newStore()
+        XCTAssertEqual(reopened.list().first { $0.id == "builtin:basic-video" }?.isHidden, true)
+        XCTAssertEqual(reopened.list().first { $0.id == local }?.isHidden, false)
+        XCTAssertEqual(try StudioPlanTemplateJSON.write(reopened.get("builtin:basic-video").template), before)
+        XCTAssertEqual(StudioStartTemplateItem.items(from: reopened.list()).map(\.id), ["builtin:feature-announcement", local])
+        try reopened.setHidden("builtin:basic-video", hidden: false)
+        try reopened.setHidden("builtin:basic-video", hidden: false)
+        XCTAssertEqual(newStore().list().first { $0.id == "builtin:basic-video" }?.isHidden, false)
+        XCTAssertEqual(newStore().list().first { $0.id == "builtin:tutorial" }?.isHidden, true)
+        XCTAssertThrowsError(try store.setHidden(local, hidden: true))
+        XCTAssertThrowsError(try store.setHidden("builtin:../outside", hidden: true))
+    }
+
+    func testHidingReportsStorageFailuresWithoutHidingTheTemplate() throws {
+        try FileManager.default.createDirectory(at: localFolder, withIntermediateDirectories: true)
+        try Data("not a directory".utf8).write(to: localFolder.appendingPathComponent("HiddenBuiltIns"))
+        let store = newStore()
+
+        XCTAssertThrowsError(try store.setHidden("builtin:basic-video", hidden: true))
+        XCTAssertEqual(store.list().first { $0.id == "builtin:basic-video" }?.isHidden, false)
     }
 
     func testWritingKeepsOnlyTemplateFieldsTrimsTitlesAndEndsWithANewline() throws {
@@ -252,30 +279,30 @@ final class StudioPlanTemplateTests: XCTestCase {
 
     func testABuiltInExportsAndImportsAsALocalCopyAndCannotBeDeleted() throws {
         let store = newStore()
-        let exported = root.appendingPathComponent("Out", isDirectory: true).appendingPathComponent("bug.tinyclips-plan.json")
+        let exported = root.appendingPathComponent("Out", isDirectory: true).appendingPathComponent("basic.tinyclips-plan.json")
 
-        try store.export("builtin:bug-report", to: exported)
+        try store.export("builtin:basic-video", to: exported)
         let imported = try store.importTemplate(from: exported)
 
-        XCTAssertEqual(imported.id, "Bug report")
+        XCTAssertEqual(imported.id, "Basic video")
         XCTAssertEqual(imported.warnings, [])
         XCTAssertEqual(
-            try String(contentsOf: localFolder.appendingPathComponent("Bug report" + StudioPlanTemplate.fileExtension), encoding: .utf8),
-            try StudioPlanTemplateJSON.write(store.get("builtin:bug-report").template)
+            try String(contentsOf: localFolder.appendingPathComponent("Basic video" + StudioPlanTemplate.fileExtension), encoding: .utf8),
+            try StudioPlanTemplateJSON.write(store.get("builtin:basic-video").template)
         )
         XCTAssertThrowsError(try store.importTemplate(from: exported))
-        XCTAssertThrowsError(try store.export("builtin:bug-report", to: exported))
-        XCTAssertNoThrow(try store.export("Bug report", to: exported, replace: true))
+        XCTAssertThrowsError(try store.export("builtin:basic-video", to: exported))
+        XCTAssertNoThrow(try store.export("Basic video", to: exported, replace: true))
 
-        XCTAssertThrowsError(try store.delete("builtin:bug-report")) { error in
+        XCTAssertThrowsError(try store.delete("builtin:basic-video")) { error in
             XCTAssertEqual(error as? StudioPlanTemplateStoreError, .builtInReadOnly)
         }
-        try store.delete("Bug report")
-        XCTAssertThrowsError(try store.get("Bug report")) { error in
-            XCTAssertEqual(error as? StudioPlanTemplateStoreError, .notFound("Bug report"))
+        try store.delete("Basic video")
+        XCTAssertThrowsError(try store.get("Basic video")) { error in
+            XCTAssertEqual(error as? StudioPlanTemplateStoreError, .notFound("Basic video"))
         }
         XCTAssertTrue(FileManager.default.fileExists(
-            atPath: StudioPlanFixtures.builtInTemplates.appendingPathComponent("bug-report" + StudioPlanTemplate.fileExtension).path
+            atPath: StudioPlanFixtures.builtInTemplates.appendingPathComponent("basic-video" + StudioPlanTemplate.fileExtension).path
         ))
     }
 
@@ -333,7 +360,7 @@ final class StudioPlanTemplateTests: XCTestCase {
     func testAMissingLocalFolderListsOnlyTheBuiltIns() {
         let store = newStore()
 
-        XCTAssertEqual(store.list().count, 5)
+        XCTAssertEqual(store.list().count, 3)
         XCTAssertFalse(FileManager.default.fileExists(atPath: localFolder.path))
     }
 

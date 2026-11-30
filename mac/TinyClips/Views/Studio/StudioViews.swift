@@ -504,40 +504,42 @@ private struct StudioInspectorView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(panel.title)
-                    .font(.headline)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 14)
-                    .padding(.bottom, 12)
-                    .accessibilityAddTraits(.isHeader)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        panelContent
+            if viewModel.isInspectorExpanded {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(panel.title)
+                        .font(.headline)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 14)
+                        .padding(.bottom, 12)
+                        .accessibilityAddTraits(.isHeader)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            panelContent
+                        }
+                        // Never wider than the panel, even when the scroll view asks for the
+                        // content's ideal width: a control that wants more cannot widen every
+                        // slider and row with it. No minimum either, so a row that cannot shrink
+                        // when a scroll bar takes room cannot push the panel over the rail.
+                        .frame(
+                            minWidth: 0,
+                            idealWidth: StudioInspectorMetrics.contentWidth,
+                            maxWidth: StudioInspectorMetrics.contentWidth,
+                            alignment: .leading
+                        )
+                        .padding(.horizontal, StudioInspectorMetrics.contentInset)
+                        .padding(.bottom, 16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    // Never wider than the panel, even when the scroll view asks for the
-                    // content's ideal width: a control that wants more cannot widen every
-                    // slider and row with it. No minimum either, so a row that cannot shrink
-                    // when a scroll bar takes room cannot push the panel over the rail.
-                    .frame(
-                        minWidth: 0,
-                        idealWidth: StudioInspectorMetrics.contentWidth,
-                        maxWidth: StudioInspectorMetrics.contentWidth,
-                        alignment: .leading
-                    )
-                    .padding(.horizontal, StudioInspectorMetrics.contentInset)
-                    .padding(.bottom, 16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // A panel of its own for each: a new panel starts at its top.
+                    .id(panel)
+                    .transition(.opacity)
                 }
-                // A panel of its own for each: a new panel starts at its top.
-                .id(panel)
-                .transition(.opacity)
-            }
-            .frame(width: StudioInspectorMetrics.panelWidth, alignment: .leading)
-            .background(Color(nsColor: .controlBackgroundColor))
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: panel)
+                .frame(width: StudioInspectorMetrics.panelWidth, alignment: .leading)
+                .background(Color(nsColor: .controlBackgroundColor))
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: panel)
 
-            Divider()
+                Divider()
+            }
 
             StudioInspectorRail(viewModel: viewModel, selection: panel)
                 .frame(width: StudioInspectorMetrics.railWidth)
@@ -1397,26 +1399,44 @@ enum StudioInspectorMetrics {
 private struct StudioInspectorRail: View {
     @ObservedObject var viewModel: StudioViewModel
     let selection: StudioInspectorPanel
+    @FocusState private var isToggleFocused: Bool
 
     var body: some View {
         let groups = StudioInspectorPanel.groups(hasCamera: viewModel.hasCamera)
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: 2) {
-                ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
-                    if index > 0 {
-                        Divider()
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 5)
-                    }
-                    ForEach(group) { panel in
-                        StudioInspectorRailButton(panel: panel, isSelected: panel == selection) {
-                            viewModel.showInspectorPanel(panel)
+        VStack(spacing: 0) {
+            Button {
+                viewModel.toggleInspector()
+            } label: {
+                Image(systemName: viewModel.isInspectorExpanded ? "chevron.right" : "chevron.left")
+                    .frame(width: 28, height: 24)
+            }
+            .buttonStyle(.borderless)
+            .padding(.vertical, 8)
+            .focused($isToggleFocused)
+            .help(viewModel.inspectorToggleLabel)
+            .accessibilityLabel(viewModel.inspectorToggleLabel)
+            .accessibilityIdentifier("StudioInspectorToggle")
+            .onChange(of: viewModel.isInspectorExpanded) { _, expanded in
+                if !expanded { isToggleFocused = true }
+            }
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 2) {
+                    ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
+                        if index > 0 {
+                            Divider()
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 5)
+                        }
+                        ForEach(group) { panel in
+                            StudioInspectorRailButton(panel: panel, isSelected: panel == selection) {
+                                viewModel.showInspectorPanel(panel)
+                            }
                         }
                     }
                 }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 8)
             }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 8)
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .accessibilityElement(children: .contain)

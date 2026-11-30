@@ -386,6 +386,8 @@ A segment's `capture` intent (a display by name or index, a window by app name a
 
 A project with nothing recorded yet reports `planOnly: true`. `studio.export` refuses it with `invalid_params` until a segment has a take. The app's "how do you want to start?" chooser and its `studioAskHowToStart` setting are UI-only; agent commands never see the chooser.
 
+The built-ins are `builtin:basic-video` (Intro, Demo Recording, Outro), `builtin:tutorial` and `builtin:feature-announcement`. Hiding a built-in in the app changes only the local pickers; `studio.plan.template.list` and `studio.plan.template.get` still expose it. Template Hide/Restore and collapsing the editor controls are UI-only preferences, not project edits or Agent commands.
+
 ```sh
 tinyclips call studio.plan.create --params '{"templateId":"builtin:tutorial","name":"Billing walkthrough"}'
 tinyclips call studio.plan.next --params '{"projectId":"<id>"}'

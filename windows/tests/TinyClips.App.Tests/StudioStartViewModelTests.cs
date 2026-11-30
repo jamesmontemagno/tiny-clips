@@ -92,6 +92,25 @@ public sealed class StudioStartViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task BuiltInVisibility_UpdatesThePickerAndCanBeRestoredAfterReopening()
+    {
+        WriteTemplate(BuiltInFolder, "tutorial", Template("Tutorial", null, "Intro", "Steps"));
+        WriteTemplate(Path.Combine(_directory, "Local"), "mine", Template("Mine", null, "Demo"));
+        var chooser = new StudioStartViewModel(_templates, _projects);
+        await chooser.LoadAsync();
+
+        Assert.True((await chooser.SetTemplateHiddenAsync("builtin:tutorial", true)).Succeeded);
+        Assert.Equal(new[] { "mine" }, chooser.Templates.Select(item => item.Id));
+        Assert.True(Assert.Single(chooser.BuiltInTemplates).IsHidden);
+
+        var reopened = new StudioStartViewModel(_templates, _projects);
+        await reopened.LoadAsync();
+        Assert.Equal(new[] { "mine" }, reopened.Templates.Select(item => item.Id));
+        Assert.True((await reopened.SetTemplateHiddenAsync("builtin:tutorial", false)).Succeeded);
+        Assert.Equal(new[] { "builtin:tutorial", "mine" }, reopened.Templates.Select(item => item.Id));
+    }
+
+    [Fact]
     public async Task ImportingATemplate_SaysWhatWasntRecognized_AsksBeforeReplacingOne_AndRefusesAFileThatIsNoTemplate()
     {
         var chooser = new StudioStartViewModel(_templates, _projects);

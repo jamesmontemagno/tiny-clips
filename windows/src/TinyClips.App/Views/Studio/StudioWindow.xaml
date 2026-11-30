@@ -415,7 +415,7 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="480" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
                     <Border
@@ -526,6 +526,7 @@
                     <Border
                         x:Name="InspectorHost"
                         Grid.Column="2"
+                        Width="{x:Bind ViewModel.InspectorWidth, Mode=OneWay}"
                         Background="{ThemeResource LayerFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
                         BorderThickness="1,0,0,0" />

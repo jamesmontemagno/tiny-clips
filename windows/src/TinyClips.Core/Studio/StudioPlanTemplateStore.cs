@@ -4,7 +4,7 @@ using System.Text;
 namespace TinyClips.Core.Studio;
 
 /// <summary>A template as listed. A local file that cannot be read is still listed, with <see cref="Error"/>, so it can be deleted.</summary>
-public sealed record StudioPlanTemplateInfo(string Id, string Name, string? Description, int SegmentCount, bool IsBuiltIn, string? Error = null);
+public sealed record StudioPlanTemplateInfo(string Id, string Name, string? Description, int SegmentCount, bool IsBuiltIn, string? Error = null, bool IsHidden = false);
 
 public sealed class StudioPlanTemplateNotFoundException(string id) : Exception($"No Studio plan template has the ID '{id}'.")
 {
@@ -22,8 +22,8 @@ public sealed class StudioPlanTemplateStore
     public const string BuiltInPrefix = "builtin:";
     private const int MaxStemLength = 80;
 
-    // The order the built-ins are offered in; any others follow by name.
-    private static readonly string[] BuiltInOrder = ["product-demo", "tutorial", "bug-report", "pull-request-walkthrough", "feature-announcement"];
+    // The current catalog also keeps stale development outputs from reintroducing retired templates.
+    private static readonly string[] BuiltInOrder = ["basic-video", "tutorial", "feature-announcement"];
 
     private static readonly HashSet<string> ReservedNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -53,6 +53,7 @@ public sealed class StudioPlanTemplateStore
     public IReadOnlyList<StudioPlanTemplateInfo> List()
     {
         var builtIns = Files(_builtInDirectory)
+            .Where(stem => BuiltInOrder.Contains(stem, StringComparer.Ordinal))
             .Select(stem => Describe(BuiltInPrefix + stem, stem, isBuiltIn: true))
             .OrderBy(info => Array.IndexOf(BuiltInOrder, info.Id[BuiltInPrefix.Length..]) is var i and >= 0 ? i : int.MaxValue)
             .ThenBy(info => info.Name, StringComparer.CurrentCultureIgnoreCase);
@@ -136,6 +137,30 @@ public sealed class StudioPlanTemplateStore
         File.Delete(path);
     }
 
+    /// <summary>Changes only the local picker preference; bundled files and agent access stay intact.</summary>
+    public void SetHidden(string id, bool hidden)
+    {
+        if (!IsBuiltIn(id))
+        {
+            throw new InvalidOperationException("Only built-in templates can be hidden.");
+        }
+
+        _ = PathOf(id);
+        var path = HiddenMarkerPath(id);
+        if (hidden)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            using var marker = new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read);
+        }
+        else if (File.Exists(path))
+        {
+            File.Delete(path);
+        }
+    }
+
+    private string HiddenMarkerPath(string id) =>
+        Path.Combine(LocalDirectory, "HiddenBuiltIns", id[BuiltInPrefix.Length..] + ".hidden");
+
     /// <summary>The file name for a template name: letters, digits, spaces, '-' and '_', trimmed, at most 80 characters.</summary>
     public static string FileStem(string name)
     {
@@ -166,14 +191,15 @@ public sealed class StudioPlanTemplateStore
 
     private StudioPlanTemplateInfo Describe(string id, string stem, bool isBuiltIn)
     {
+        var hidden = isBuiltIn && File.Exists(HiddenMarkerPath(id));
         try
         {
             var template = Get(id).Template;
-            return new StudioPlanTemplateInfo(id, template.Name, template.Description, template.Segments.Count, isBuiltIn);
+            return new StudioPlanTemplateInfo(id, template.Name, template.Description, template.Segments.Count, isBuiltIn, IsHidden: hidden);
         }
         catch (Exception ex) when (ex is StudioPlanTemplateInvalidException or StudioPlanTemplateNotFoundException or IOException or UnauthorizedAccessException)
         {
-            return new StudioPlanTemplateInfo(id, stem, null, 0, isBuiltIn, ex.Message);
+            return new StudioPlanTemplateInfo(id, stem, null, 0, isBuiltIn, ex.Message, hidden);
         }
     }
 

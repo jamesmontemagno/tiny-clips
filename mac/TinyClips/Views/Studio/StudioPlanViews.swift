@@ -107,8 +107,25 @@ final class StudioPlanTemplatesModel: ObservableObject {
         self.store = store
     }
 
-    var builtIns: [StudioPlanTemplateInfo] { templates.filter(\.isBuiltIn) }
+    var builtIns: [StudioPlanTemplateInfo] { templates.filter { $0.isBuiltIn && !$0.isHidden } }
     var localTemplates: [StudioPlanTemplateInfo] { templates.filter { !$0.isBuiltIn } }
+
+    func setHidden(_ info: StudioPlanTemplateInfo, hidden: Bool) {
+        Task { [weak self] in
+            guard let self else { return }
+            let outcome = await self.run { store in
+                do {
+                    try store.setHidden(info.id, hidden: hidden)
+                    return StudioPlanTemplateOutcome.done(
+                        hidden ? "Template hidden. Restore it from Manage Templates." : "Template restored.",
+                        id: info.id)
+                } catch {
+                    return StudioPlanTemplateOutcome.failed("Tiny Clips couldn't change template visibility. \(error.localizedDescription)")
+                }
+            }
+            self.report(outcome)
+        }
+    }
 
     func refresh() {
         let store = store
@@ -404,12 +421,16 @@ struct StudioPlanSidebar: View {
             Divider()
             Menu("Manage Templates") {
                 ForEach(templates.templates) { info in
-                    Menu(info.isBuiltIn ? "\(info.name) (Built-in)" : info.name) {
+                    Menu(info.isHidden ? "\(info.name) (Hidden)" : info.isBuiltIn ? "\(info.name) (Built-in)" : info.name) {
                         Button("Duplicate") { templates.duplicate(info) }
                             .disabled(info.error != nil)
                         Button("Export…") { templates.exportTemplate(info) }
                             .disabled(info.error != nil)
-                        if !info.isBuiltIn {
+                        if info.isBuiltIn {
+                            Button(info.isHidden ? "Restore Template" : "Hide Template") {
+                                templates.setHidden(info, hidden: !info.isHidden)
+                            }
+                        } else {
                             Button("Rename…") { templates.rename(info) }
                                 .disabled(info.error != nil)
                             Button("Delete…", role: .destructive) { templates.delete(info) }

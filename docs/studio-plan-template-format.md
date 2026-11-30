@@ -53,7 +53,9 @@ Saving a plan as a template trims each title, uses `Untitled segment` for an emp
 
 ## Built-in and local templates
 
-Built-in templates ship with both apps from [`shared/studio/templates/`](../shared/studio/templates/): Product demo, Tutorial, Bug report, Pull request walkthrough and Feature announcement. Their IDs are `builtin:<file stem>`, for example `builtin:bug-report`. They are read-only; duplicating one makes a local copy.
+Three built-in templates ship with both apps from [`shared/studio/templates/`](../shared/studio/templates/): **Basic video**, **Tutorial** and **Feature announcement**. Their IDs are `builtin:basic-video`, `builtin:tutorial` and `builtin:feature-announcement`. Basic video contains **Intro**, **Demo Recording** and **Outro**, with brief notes and no forced devices or layout. Built-ins are read-only; duplicating one makes a local copy.
+
+Hide or restore a built-in from **Built-in templates** in the start chooser or **Templates → Manage templates** in the editor. Hidden templates leave the pickers but remain in Manage templates, including when all built-ins are hidden. Hiding never deletes bundled files, local copies or existing project segments. It is a local UI preference: Agent Control still lists and can use all three built-ins, without a hide/restore command.
 
 Local templates live in one folder per user:
 
@@ -61,6 +63,8 @@ Local templates live in one folder per user:
 |---|---|
 | Windows | `%LOCALAPPDATA%\TinyClips\StudioTemplates\` |
 | macOS | `~/Library/Application Support/TinyClips/StudioTemplates/` (inside the container for the App Store build) |
+
+Visibility preferences are marker files under `HiddenBuiltIns/<built-in file stem>.hidden` in this local folder. Restoring a template removes its marker; template exports do not include these preferences.
 
 A local template's ID is its file stem. Saving a template whose name matches an existing local template's file name replaces it only when the user (or an approved agent request) says so. File names are made from the template name: it is normalized to Unicode NFC, characters other than letters (general category L), decimal digits (Nd), spaces, `-` and `_` are removed, the result is trimmed and cut to 80 characters (Unicode scalar values), and an empty result becomes `Template`. A name Windows reserves for devices (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`, in any case) gets a trailing `_`. Names that differ only in case share a file name.
 

@@ -963,7 +963,7 @@ public sealed partial class StudioPlanPane : UserControl
 
         var add = new MenuFlyoutSubItem { Text = "Add from template", Icon = Glyph(AddFromTemplateGlyph), IsEnabled = hasStore && canEdit };
         AutomationProperties.SetAutomationId(add, "StudioPlanAddFromTemplate");
-        var builtIn = templates.Where(template => template.IsBuiltIn).ToArray();
+        var builtIn = templates.Where(template => template.IsBuiltIn && !template.IsHidden).ToArray();
         var own = templates.Where(template => !template.IsBuiltIn).ToArray();
         foreach (var template in builtIn)
         {
@@ -1035,7 +1035,11 @@ public sealed partial class StudioPlanPane : UserControl
 
     private MenuFlyoutSubItem ManageTemplateItem(StudioPlanTemplateInfo template)
     {
-        var item = new MenuFlyoutSubItem { Text = template.IsBuiltIn ? $"{template.Name} (built-in)" : template.Name };
+        var item = new MenuFlyoutSubItem
+        {
+            Text = template.IsHidden ? $"{template.Name} (hidden)"
+                : template.IsBuiltIn ? $"{template.Name} (built-in)" : template.Name,
+        };
         AutomationProperties.SetAutomationId(item, $"StudioPlanManageTemplate_{template.Id}");
         var isReadable = template.Error is null;
 
@@ -1055,7 +1059,15 @@ public sealed partial class StudioPlanPane : UserControl
         });
         item.Items.Add(export);
 
-        if (!template.IsBuiltIn)
+        if (template.IsBuiltIn)
+        {
+            var visibility = new MenuFlyoutItem { Text = template.IsHidden ? "Restore template" : "Hide template" };
+            AutomationProperties.SetAutomationId(visibility, $"StudioPlanTemplateVisibility_{template.Id}");
+            visibility.Click += (_, _) => Later(async () =>
+                Report(await ViewModel.SetTemplateHiddenAsync(template.Id, !template.IsHidden)));
+            item.Items.Add(visibility);
+        }
+        else
         {
             var delete = new MenuFlyoutItem { Text = "Delete…", Icon = Glyph(StudioGlyphs.Delete) };
             AutomationProperties.SetAutomationId(delete, $"StudioPlanDeleteTemplate_{template.Id}");

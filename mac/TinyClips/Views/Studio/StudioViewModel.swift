@@ -61,6 +61,14 @@ final class StudioViewModel: ObservableObject {
     /// The inspector panel on show. Taking hold of a zoom, a cut, a speed change, a scene, or the
     /// camera shows the panel that edits it.
     @Published private(set) var inspectorPanel: StudioInspectorPanel = .background
+    @Published private(set) var isInspectorExpanded = true
+
+    var inspectorToggleLabel: String { isInspectorExpanded ? "Hide Editor Controls" : "Show Editor Controls" }
+
+    func toggleInspector() {
+        commitCaptionText()
+        isInspectorExpanded.toggle()
+    }
 
     /// The cue whose text the Captions panel shows, as its place in `project.captions.cues`. Apart
     /// from the timeline's selection: captions have no lane.
@@ -1844,6 +1852,7 @@ final class StudioViewModel: ObservableObject {
     /// Shows an inspector panel, or the nearest one this recording has. The rail's buttons do
     /// this, and so does taking hold of something a panel edits. Not an edit: Undo leaves it.
     func showInspectorPanel(_ panel: StudioInspectorPanel) {
+        isInspectorExpanded = true
         let resolved = StudioInspectorPanel.resolved(panel, hasCamera: hasCamera)
         if inspectorPanel != resolved {
             inspectorPanel = resolved

@@ -111,7 +111,7 @@
                     <Button
                         x:Name="TemplateButton"
                         AutomationProperties.AutomationId="StudioStartTemplateButton"
-                        AutomationProperties.HelpText="Start a plan from a ready-made storyboard, such as a product demo or a bug report."
+                        AutomationProperties.HelpText="Start with a basic video, tutorial, or feature announcement."
                         AutomationProperties.Name="Start from a template"
                         Style="{StaticResource StudioStartCardButtonStyle}">
                         <Button.Flyout>
@@ -142,6 +142,16 @@
                                             </DataTemplate>
                                         </ListView.ItemTemplate>
                                     </ListView>
+                                    <DropDownButton
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Left"
+                                        AutomationProperties.AutomationId="StudioStartBuiltInTemplatesButton"
+                                        AutomationProperties.Name="Show or hide built-in templates"
+                                        Content="Built-in templates">
+                                        <DropDownButton.Flyout>
+                                            <MenuFlyout x:Name="BuiltInTemplatesMenu" Opening="OnBuiltInTemplatesMenuOpening" />
+                                        </DropDownButton.Flyout>
+                                    </DropDownButton>
                                     <Button
                                         x:Name="ImportTemplateButton"
                                         HorizontalAlignment="Stretch"
@@ -166,7 +176,7 @@
                             <FontIcon AutomationProperties.AccessibilityView="Raw" Glyph="&#xE8A5;" Style="{StaticResource StudioStartCardIconStyle}" />
                             <StackPanel Grid.Column="1" Spacing="2">
                                 <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Start from a template" />
-                                <TextBlock Style="{StaticResource StudioStartCardDetailStyle}" Text="Begin with a ready-made storyboard, such as a product demo or a bug report." />
+                                <TextBlock Style="{StaticResource StudioStartCardDetailStyle}" Text="Start with a basic video, tutorial, or feature announcement." />
                             </StackPanel>
                         </Grid>
                     </Button>

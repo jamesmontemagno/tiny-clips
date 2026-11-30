@@ -385,6 +385,28 @@ public sealed partial class StudioViewModel
 
     // Templates
 
+    public async Task<StudioPlanTemplateOutcome> SetTemplateHiddenAsync(string templateId, bool hidden)
+    {
+        if (Templates is not { } store)
+        {
+            return StudioPlanTemplateOutcome.Failed("Templates aren't available.");
+        }
+
+        try
+        {
+            await Task.Run(() => store.SetHidden(templateId, hidden));
+            await RefreshPlanTemplatesAsync();
+            return StudioPlanTemplateOutcome.Done(hidden
+                ? "Template hidden. Restore it from Manage templates."
+                : "Template restored.", templateId);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+            or InvalidOperationException or StudioPlanTemplateNotFoundException)
+        {
+            return StudioPlanTemplateOutcome.Failed($"Tiny Clips couldn't change template visibility. {ex.Message}");
+        }
+    }
+
     /// <summary>Reads the list of templates again. One that cannot be read is listed with its error.</summary>
     public async Task RefreshPlanTemplatesAsync()
     {

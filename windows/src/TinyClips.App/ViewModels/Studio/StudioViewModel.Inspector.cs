@@ -14,8 +14,29 @@ public sealed partial class StudioViewModel
     private const string DefaultLookSavedText = "Saved. New Studio recordings will start with this look.";
 
     private StudioEditableState? _defaultLookState;
+    private bool _isInspectorExpanded = true;
 
     // The rail and its panels
+
+    public bool IsInspectorExpanded => _isInspectorExpanded;
+
+    public double InspectorWidth => IsInspectorExpanded ? 480 : double.NaN;
+
+    public string InspectorToggleLabel => IsInspectorExpanded ? "Hide editor controls" : "Show editor controls";
+
+    public string InspectorToggleGlyph => IsInspectorExpanded ? "\uE974" : "\uE973";
+
+    public void ToggleInspector() => SetInspectorExpanded(!IsInspectorExpanded);
+
+    private void SetInspectorExpanded(bool expanded)
+    {
+        if (SetProperty(ref _isInspectorExpanded, expanded, nameof(IsInspectorExpanded)))
+        {
+            OnPropertyChanged(nameof(InspectorWidth));
+            OnPropertyChanged(nameof(InspectorToggleLabel));
+            OnPropertyChanged(nameof(InspectorToggleGlyph));
+        }
+    }
 
     /// <summary>
     /// The inspector panel on show. The rail chooses it, and so does taking hold of something
@@ -27,7 +48,11 @@ public sealed partial class StudioViewModel
     /// Shows an inspector panel, or the nearest one this recording has. It is what the rail
     /// does. Not an edit: Undo leaves it.
     /// </summary>
-    public void ShowInspectorPanel(StudioInspectorPanel panel) => _session.ShowInspectorPanel(panel);
+    public void ShowInspectorPanel(StudioInspectorPanel panel)
+    {
+        SetInspectorExpanded(true);
+        _session.ShowInspectorPanel(panel);
+    }
 
     /// <summary>The Show scene button of the Camera panel, for a layout that hides the camera.</summary>
     public void ShowScenePanel() => ShowInspectorPanel(StudioInspectorPanel.Scene);

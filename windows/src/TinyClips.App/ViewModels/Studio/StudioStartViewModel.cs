@@ -49,6 +49,8 @@ public sealed partial class StudioStartViewModel : ObservableObject
 
     public ObservableCollection<StudioStartTemplateItem> Templates { get; } = [];
 
+    public IReadOnlyList<StudioPlanTemplateInfo> BuiltInTemplates { get; private set; } = [];
+
     public ObservableCollection<StudioStartPlanItem> Plans { get; } = [];
 
     public bool HasPlans => Plans.Count > 0;
@@ -71,10 +73,11 @@ public sealed partial class StudioStartViewModel : ObservableObject
     {
         var (templates, plans) = await Task.Run(() => (ReadTemplates(), ReadPlans()));
 
+        BuiltInTemplates = templates.Where(info => info.IsBuiltIn).ToArray();
         Templates.Clear();
-        foreach (var template in templates)
+        foreach (var template in templates.Where(info => info.Error is null && !info.IsHidden))
         {
-            Templates.Add(template);
+            Templates.Add(new StudioStartTemplateItem(template.Id, template.Name, template.Description, template.SegmentCount, template.IsBuiltIn));
         }
 
         Plans.Clear();
@@ -119,14 +122,26 @@ public sealed partial class StudioStartViewModel : ObservableObject
         }
     }
 
-    private StudioStartTemplateItem[] ReadTemplates()
+    public async Task<StudioPlanTemplateOutcome> SetTemplateHiddenAsync(string id, bool hidden)
     {
         try
         {
-            return _templates.List()
-                .Where(info => info.Error is null)
-                .Select(info => new StudioStartTemplateItem(info.Id, info.Name, info.Description, info.SegmentCount, info.IsBuiltIn))
-                .ToArray();
+            await Task.Run(() => _templates.SetHidden(id, hidden));
+            await LoadAsync();
+            return StudioPlanTemplateOutcome.Done(hidden ? "Template hidden." : "Template restored.", id);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+            or InvalidOperationException or StudioPlanTemplateNotFoundException)
+        {
+            return StudioPlanTemplateOutcome.Failed($"Tiny Clips couldn't change template visibility. {ex.Message}");
+        }
+    }
+
+    private IReadOnlyList<StudioPlanTemplateInfo> ReadTemplates()
+    {
+        try
+        {
+            return _templates.List();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

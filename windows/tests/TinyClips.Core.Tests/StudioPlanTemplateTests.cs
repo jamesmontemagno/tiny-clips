@@ -107,11 +107,45 @@ public sealed class StudioPlanTemplateTests : IDisposable
         var list = store.List();
 
         Assert.Equal(
-            ["builtin:product-demo", "builtin:tutorial", "builtin:bug-report", "builtin:pull-request-walkthrough", "builtin:feature-announcement", "apple", "Zebra"],
+            ["builtin:basic-video", "builtin:tutorial", "builtin:feature-announcement", "apple", "Zebra"],
             list.Select(info => info.Id));
-        Assert.All(list.Take(5), info => Assert.True(info.IsBuiltIn));
-        Assert.Equal(("apple", 2, false, (string?)null), (list[5].Name, list[5].SegmentCount, list[5].IsBuiltIn, list[5].Error));
-        Assert.Equal("Bug report", list.Single(info => info.Id == "builtin:bug-report").Name);
+        Assert.All(list.Take(3), info => Assert.True(info.IsBuiltIn));
+        Assert.Equal(("apple", 2, false, (string?)null), (list[3].Name, list[3].SegmentCount, list[3].IsBuiltIn, list[3].Error));
+        Assert.Equal(["Intro", "Demo Recording", "Outro"], store.Get("builtin:basic-video").Template.Segments.Select(segment => segment.Title));
+    }
+
+    [Fact]
+    public void HidingBuiltIns_PersistsAndRestoresWithoutChangingTemplatesOrPlans()
+    {
+        var store = NewStore();
+        var before = StudioPlanTemplateJson.Write(store.Get("builtin:basic-video").Template);
+        var plan = store.Get("builtin:basic-video").Template.CreateSegments();
+        var local = store.Save(store.Get("builtin:basic-video").Template);
+        store.SetHidden("builtin:basic-video", true);
+        store.SetHidden("builtin:tutorial", true);
+
+        var reopened = NewStore();
+        Assert.True(reopened.List().Single(info => info.Id == "builtin:basic-video").IsHidden);
+        Assert.False(reopened.List().Single(info => info.Id == local).IsHidden);
+        Assert.Equal(before, StudioPlanTemplateJson.Write(reopened.Get("builtin:basic-video").Template));
+        Assert.Equal(["Intro", "Demo Recording", "Outro"], plan.Select(segment => segment.Title));
+        reopened.SetHidden("builtin:basic-video", false);
+        reopened.SetHidden("builtin:basic-video", false);
+        Assert.False(NewStore().List().Single(info => info.Id == "builtin:basic-video").IsHidden);
+        Assert.True(NewStore().List().Single(info => info.Id == "builtin:tutorial").IsHidden);
+        Assert.Throws<InvalidOperationException>(() => store.SetHidden(local, true));
+        Assert.Throws<StudioPlanTemplateNotFoundException>(() => store.SetHidden("builtin:../outside", true));
+    }
+
+    [Fact]
+    public void HidingReportsStorageFailures_WithoutHidingTheTemplate()
+    {
+        Directory.CreateDirectory(LocalFolder);
+        File.WriteAllText(Path.Combine(LocalFolder, "HiddenBuiltIns"), "not a directory");
+        var store = NewStore();
+
+        Assert.Throws<IOException>(() => store.SetHidden("builtin:basic-video", true));
+        Assert.False(store.List().Single(info => info.Id == "builtin:basic-video").IsHidden);
     }
 
     [Fact]
@@ -255,21 +289,21 @@ public sealed class StudioPlanTemplateTests : IDisposable
     public void ABuiltInExportsImportsAsALocalCopy_AndCanNotBeDeleted()
     {
         var store = NewStore();
-        var exported = Path.Combine(_root, "Out", "bug.tinyclips-plan.json");
+        var exported = Path.Combine(_root, "Out", "basic.tinyclips-plan.json");
 
-        store.Export("builtin:bug-report", exported);
+        store.Export("builtin:basic-video", exported);
         var (id, warnings) = store.Import(exported);
 
-        Assert.Equal(("Bug report", 0), (id, warnings.Count));
-        Assert.Equal(StudioPlanTemplateJson.Write(store.Get("builtin:bug-report").Template), File.ReadAllText(Path.Combine(LocalFolder, "Bug report" + StudioPlanTemplate.FileExtension)));
+        Assert.Equal(("Basic video", 0), (id, warnings.Count));
+        Assert.Equal(StudioPlanTemplateJson.Write(store.Get("builtin:basic-video").Template), File.ReadAllText(Path.Combine(LocalFolder, "Basic video" + StudioPlanTemplate.FileExtension)));
         Assert.Throws<StudioPlanTemplateExistsException>(() => store.Import(exported));
-        Assert.Throws<IOException>(() => store.Export("builtin:bug-report", exported));
-        store.Export("Bug report", exported, replace: true);
+        Assert.Throws<IOException>(() => store.Export("builtin:basic-video", exported));
+        store.Export("Basic video", exported, replace: true);
 
-        Assert.Throws<InvalidOperationException>(() => store.Delete("builtin:bug-report"));
-        store.Delete("Bug report");
-        Assert.Throws<StudioPlanTemplateNotFoundException>(() => store.Get("Bug report"));
-        Assert.True(File.Exists(Path.Combine(BuiltInFolder, "bug-report" + StudioPlanTemplate.FileExtension)));
+        Assert.Throws<InvalidOperationException>(() => store.Delete("builtin:basic-video"));
+        store.Delete("Basic video");
+        Assert.Throws<StudioPlanTemplateNotFoundException>(() => store.Get("Basic video"));
+        Assert.True(File.Exists(Path.Combine(BuiltInFolder, "basic-video" + StudioPlanTemplate.FileExtension)));
     }
 
     [Fact]
@@ -331,7 +365,8 @@ public sealed class StudioPlanTemplateTests : IDisposable
     {
         var store = NewStore();
 
-        Assert.Equal(5, store.List().Count);
+        store.SetHidden("builtin:basic-video", false);
+        Assert.Equal(3, store.List().Count);
         Assert.False(Directory.Exists(LocalFolder));
     }
 

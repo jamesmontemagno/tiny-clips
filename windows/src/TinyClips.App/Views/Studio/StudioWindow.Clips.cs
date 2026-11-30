@@ -69,24 +69,17 @@ public sealed partial class StudioWindow
         StudioClipAddSource source,
         IReadOnlyList<string>? paths = null)
     {
-        if (_isClosed || _isPromptOpen || !ViewModel.CanAddClips || ViewModel.Project?.Plan is not { } plan)
+        if (_isClosed || _isPromptOpen || !ViewModel.CanAddClips)
         {
             return;
         }
 
-        var index = Array.FindIndex(plan.Segments, segment => segment.Id == segmentId);
-        if (index < 0)
-        {
-            return;
-        }
-
-        var segment = new StudioSegmentRecordingRequest(plan.Segments[index], index + 1, plan.Segments.Length);
         var origin = source == StudioClipAddSource.Recording ? StudioTakeOrigin.Recorded : StudioTakeOrigin.Imported;
         try
         {
             StudioProject? take = null;
             var outcome = await ViewModel.LandTakeAsync(
-                async token =>
+                async (segment, token) =>
                 {
                     var imports = await AcquireClipsAsync(source, paths, segment, token);
                     take = imports.FirstOrDefault(import => import.IsRecordedTake)?.Recording;

@@ -352,6 +352,30 @@ public sealed partial class StudioInspector : UserControl
 
     // The rail and the panel on show
 
+    private void OnInspectorToggleClick(object sender, RoutedEventArgs e)
+    {
+        ViewModel.CommitCaptionText();
+        InspectorToggleButton.Focus(FocusState.Programmatic);
+        ViewModel.ToggleInspector();
+    }
+
+    private void OnRailItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is ListViewItem item && _railItems.IndexOf(item) is var index && index >= 0)
+        {
+            ViewModel.ShowInspectorPanel(_railPanels[index]);
+        }
+    }
+
+    private void OnRailPreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (!ViewModel.IsInspectorExpanded && e.Key is VirtualKey.Enter or VirtualKey.Space)
+        {
+            ViewModel.ShowInspectorPanel(ViewModel.InspectorPanel);
+            e.Handled = true;
+        }
+    }
+
     /// <summary>Everything that follows the editor without a binding: the rail's items, the panel on show, and the two crop groups.</summary>
     private void SyncPanels()
     {

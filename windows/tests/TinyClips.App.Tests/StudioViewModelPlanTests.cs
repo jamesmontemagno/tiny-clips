@@ -1,5 +1,6 @@
 using TinyClips.App.Models.Studio;
 using TinyClips.Core.Studio;
+using TinyClips.Core.Studio.Editing;
 
 namespace TinyClips.App.Tests;
 
@@ -116,6 +117,53 @@ public sealed class StudioViewModelPlanTests : StudioViewModelTestBase
         await CloseAsync(viewModel);
     }
 
+    [Theory]
+    [InlineData(false, StudioTakeOrigin.Recorded)]
+    [InlineData(false, StudioTakeOrigin.Imported)]
+    [InlineData(true, StudioTakeOrigin.Recorded)]
+    [InlineData(true, StudioTakeOrigin.Imported)]
+    public async Task TakingASegment_ReachesAcquisitionWithTheWholePlan_NotTheClipProjection(bool hasRecording, StudioTakeOrigin origin)
+    {
+        var id = hasRecording
+            ? CreateProject(StudioTimelineEditing.ToTimelineProject)
+            : Projects.CreatePlannedProject("", Plan("Intro"), "1.9.0").Id;
+        var viewModel = await OpenAsync(id, enableTimelineImports: true);
+        if (hasRecording) Assert.True(viewModel.CreatePlanFromTimeline());
+        var segmentId = Assert.IsType<string>(viewModel.AddSegment());
+        viewModel.UpdateSegment(segmentId, details => details with { Title = "Demo Recording", Script = "Show the demo." });
+        Pump();
+        Assert.True(viewModel.CanAddClips);
+        if (!hasRecording) Assert.Null(viewModel.Project?.Plan);
+        else Assert.Single(viewModel.Manifest!.Timeline!.Clips);
+        StudioSegmentRecordingRequest? requested = null;
+
+        var outcome = await viewModel.LandTakeAsync((request, _) =>
+        {
+            requested = request;
+            return Task.FromResult<IReadOnlyList<StudioTimelineImport>>(Array.Empty<StudioTimelineImport>());
+        }, segmentId, origin, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(requested);
+        Assert.Equal((segmentId, "Demo Recording", "Show the demo.", 2, 2),
+            (requested.Segment.Id, requested.Segment.Title, requested.Segment.Script, requested.Number, requested.Count));
+        Assert.Equal(StudioTimelineChangeFailure.Canceled, outcome.Failure);
+        Assert.False(viewModel.IsAddingClips);
+        await CloseAsync(viewModel);
+    }
+
+    [Fact]
+    public async Task TakingARemovedSegment_ReportsWhyWithoutOpeningThePicker()
+    {
+        var viewModel = await OpenAsync(Projects.CreatePlannedProject("", Plan("Intro"), "1.9.0").Id, enableTimelineImports: true);
+        var outcome = await viewModel.LandTakeAsync((_, _) =>
+            throw new InvalidOperationException("The picker must not open."), "missing", StudioTakeOrigin.Imported, TestContext.Current.CancellationToken);
+
+        Assert.Equal("The segment is no longer in the plan.", outcome.Message);
+        Assert.True(viewModel.HasError);
+        Assert.False(viewModel.IsAddingClips);
+        await CloseAsync(viewModel);
+    }
+
     [Fact]
     public async Task UpdatingASegment_TidiesWhatWasTyped_AndChangesNothingWhenNothingChanged()
     {
@@ -166,6 +214,10 @@ public sealed class StudioViewModelPlanTests : StudioViewModelTestBase
         viewModel.Templates = new StudioPlanTemplateStore(BuiltInFolder, Path.Combine(TemplatesDirectory, "Local"));
         await viewModel.RefreshPlanTemplatesAsync();
         Assert.Equal(["builtin:tutorial"], viewModel.PlanTemplates.Select(info => info.Id));
+        Assert.True((await viewModel.SetTemplateHiddenAsync("builtin:tutorial", true)).Succeeded);
+        Assert.True(Assert.Single(viewModel.PlanTemplates).IsHidden);
+        Assert.True((await viewModel.SetTemplateHiddenAsync("builtin:tutorial", false)).Succeeded);
+        Assert.False(Assert.Single(viewModel.PlanTemplates).IsHidden);
         Assert.True(viewModel.SelectSegment(SegmentIds(viewModel)[0]));
 
         var applied = await viewModel.ApplyTemplateAsync("builtin:tutorial");

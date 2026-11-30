@@ -430,6 +430,7 @@ enum StudioMenuCommands {
         menu.addItem(menuItem("Add Video…", action: "studioAddVideo:"))
         menu.addItem(menuItem("Split Clip", action: "studioSplitClip:"))
         menu.addItem(planMenuItem())
+        menu.addItem(menuItem("Hide Editor Controls", action: "studioToggleInspector:"))
         menu.addItem(.separator())
         menu.addItem(menuItem("Play/Pause", action: "studioTogglePlayback:"))
         menu.addItem(menuItem("Previous Frame", action: "studioPreviousFrame:"))
@@ -640,6 +641,7 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
     @objc func studioAddVideo(_ sender: Any?) { viewModel.addClip(.file, at: nil) }
     @objc func studioSplitClip(_ sender: Any?) { viewModel.splitTimelineClip() }
     @objc func studioTogglePlan(_ sender: Any?) { viewModel.togglePlanSidebar() }
+    @objc func studioToggleInspector(_ sender: Any?) { viewModel.toggleInspector() }
     @objc func studioCreatePlan(_ sender: Any?) { viewModel.createPlanFromTimeline() }
     @objc func studioAddSegment(_ sender: Any?) { viewModel.addSegment() }
     @objc func studioRecordSegment(_ sender: Any?) {
@@ -731,6 +733,9 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
         case #selector(studioTogglePlan(_:)):
             menuItem.title = viewModel.isPlanned && viewModel.isPlanSidebarVisible ? "Hide Plan" : "Show Plan"
             return viewModel.isPlanned
+        case #selector(studioToggleInspector(_:)):
+            menuItem.title = viewModel.inspectorToggleLabel
+            return viewModel.isReady && !viewModel.isPlanOnly
         case #selector(studioCreatePlan(_:)):
             return viewModel.canCreatePlan
         case #selector(studioAddSegment(_:)):

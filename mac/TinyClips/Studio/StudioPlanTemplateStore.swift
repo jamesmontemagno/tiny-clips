@@ -8,18 +8,21 @@ struct StudioPlanTemplateInfo: Equatable, Identifiable, Sendable {
     var segmentCount: Int
     var isBuiltIn: Bool
     var error: String?
+    var isHidden = false
 }
 
 enum StudioPlanTemplateStoreError: Error, Equatable, LocalizedError {
     case notFound(String)
     case exists(String)
     case builtInReadOnly
+    case notBuiltIn
 
     var errorDescription: String? {
         switch self {
         case .notFound(let id): return "No Studio plan template has the ID '\(id)'."
         case .exists(let id): return "A Studio plan template named '\(id)' already exists."
         case .builtInReadOnly: return "Built-in templates can't be deleted."
+        case .notBuiltIn: return "Only built-in templates can be hidden."
         }
     }
 }
@@ -29,8 +32,8 @@ struct StudioPlanTemplateStore: Sendable {
     static let builtInPrefix = "builtin:"
     private static let maxStemLength = 80
 
-    // The order the built-ins are offered in; any others follow by name.
-    private static let builtInOrder = ["product-demo", "tutorial", "bug-report", "pull-request-walkthrough", "feature-announcement"]
+    // The current catalog also keeps stale development outputs from reintroducing retired templates.
+    private static let builtInOrder = ["basic-video", "tutorial", "feature-announcement"]
 
     private static let reservedNames: Set<String> = [
         "CON", "PRN", "AUX", "NUL",
@@ -66,6 +69,7 @@ struct StudioPlanTemplateStore: Sendable {
 
     func list() -> [StudioPlanTemplateInfo] {
         let builtIns = Self.files(builtInDirectory)
+            .filter { Self.builtInOrder.contains($0) }
             .map { describe(Self.builtInPrefix + $0, stem: $0, isBuiltIn: true) }
             .sorted { lhs, rhs in
                 let left = Self.builtInRank(lhs.id)
@@ -124,6 +128,24 @@ struct StudioPlanTemplateStore: Sendable {
     func delete(_ id: String) throws {
         guard !Self.isBuiltIn(id) else { throw StudioPlanTemplateStoreError.builtInReadOnly }
         try FileManager.default.removeItem(at: path(of: id))
+    }
+
+    /// Changes only the local picker preference; bundled files and agent access stay intact.
+    func setHidden(_ id: String, hidden: Bool) throws {
+        guard Self.isBuiltIn(id) else { throw StudioPlanTemplateStoreError.notBuiltIn }
+        _ = try path(of: id)
+        let marker = hiddenMarkerURL(id)
+        if hidden {
+            try FileManager.default.createDirectory(at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: marker, options: .atomic)
+        } else if FileManager.default.fileExists(atPath: marker.path) {
+            try FileManager.default.removeItem(at: marker)
+        }
+    }
+
+    private func hiddenMarkerURL(_ id: String) -> URL {
+        localDirectory.appendingPathComponent("HiddenBuiltIns", isDirectory: true)
+            .appendingPathComponent(String(id.dropFirst(Self.builtInPrefix.count)) + ".hidden")
     }
 
     /// Copies a template into the user's templates as "<name> copy", and returns the copy's ID.
@@ -204,16 +226,17 @@ struct StudioPlanTemplateStore: Sendable {
     }
 
     private func describe(_ id: String, stem: String, isBuiltIn: Bool) -> StudioPlanTemplateInfo {
+        let hidden = isBuiltIn && FileManager.default.fileExists(atPath: hiddenMarkerURL(id).path)
         do {
             let template = try get(id).template
             return StudioPlanTemplateInfo(
                 id: id, name: template.name, description: template.description,
-                segmentCount: template.segments.count, isBuiltIn: isBuiltIn
+                segmentCount: template.segments.count, isBuiltIn: isBuiltIn, isHidden: hidden
             )
         } catch {
             return StudioPlanTemplateInfo(
                 id: id, name: stem, description: nil, segmentCount: 0, isBuiltIn: isBuiltIn,
-                error: error.localizedDescription
+                error: error.localizedDescription, isHidden: hidden
             )
         }
     }
