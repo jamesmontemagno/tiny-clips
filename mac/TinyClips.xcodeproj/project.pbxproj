@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		66F258FDF7B3B3A8B9AA3867 /* StudioStartPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C21C6B9FF6B87A1E86B8973B /* StudioStartPanel.swift */; };
+		7526E7583678321776BC9B9D /* StudioStartPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C21C6B9FF6B87A1E86B8973B /* StudioStartPanel.swift */; };
 		7ABB9E7875E23590D3A3D496 /* StudioSegmentIntentResolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA26EA35A21F05E326987D90 /* StudioSegmentIntentResolverTests.swift */; };
 		20948DB75F1156639AC4DE7A /* StudioSegmentIntentResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DEEBAAACE321FF35087FFED /* StudioSegmentIntentResolver.swift */; };
 		A8CAF05226A75457E11A884F /* StudioSegmentIntentResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DEEBAAACE321FF35087FFED /* StudioSegmentIntentResolver.swift */; };
@@ -328,6 +330,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		C21C6B9FF6B87A1E86B8973B /* StudioStartPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioStartPanel.swift; sourceTree = "<group>"; };
 		DA26EA35A21F05E326987D90 /* StudioSegmentIntentResolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioSegmentIntentResolverTests.swift; sourceTree = "<group>"; };
 		8DEEBAAACE321FF35087FFED /* StudioSegmentIntentResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioSegmentIntentResolver.swift; sourceTree = "<group>"; };
 		22B75A18106A026BE06AAF96 /* StudioEditorPlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioEditorPlanTests.swift; sourceTree = "<group>"; };
@@ -627,6 +630,7 @@
 				A10000000000000000000026 /* ProcessingIndicatorWindow.swift */,
 				A1000000000000000000003F /* ScrollingCapturePanel.swift */,
 				47A10D0BE1E07E395AB67438 /* Studio */,
+				C21C6B9FF6B87A1E86B8973B /* StudioStartPanel.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -1086,6 +1090,7 @@
 				9E3B2BC82597565B5B7777B7 /* StudioEditorModel+Plan.swift in Sources */,
 				6972BD5B5DDF135CF8923FCF /* StudioPlanViews.swift in Sources */,
 				A8CAF05226A75457E11A884F /* StudioSegmentIntentResolver.swift in Sources */,
+				7526E7583678321776BC9B9D /* StudioStartPanel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1219,6 +1224,7 @@
 				700E8A9E9C0D57FC7C696C3B /* StudioEditorModel+Plan.swift in Sources */,
 				889017D0F186C4B39844A26F /* StudioPlanViews.swift in Sources */,
 				20948DB75F1156639AC4DE7A /* StudioSegmentIntentResolver.swift in Sources */,
+				66F258FDF7B3B3A8B9AA3867 /* StudioStartPanel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

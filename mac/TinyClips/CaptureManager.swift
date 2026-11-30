@@ -762,6 +762,7 @@ class CaptureManager: ObservableObject {
     private var recordingPickerPosition: NSPoint?
     private var shouldReturnToPickerAfterRecording = false
     @Published private var startPanel: StartRecordingPanel?
+    private var studioStartPanel: StudioStartPanel?
     private var stopPanel: StopRecordingPanel?
     private var teleprompterPanel: TeleprompterPanel?
     private var webcamPreviewPanel: WebcamPreviewPanel?
@@ -964,7 +965,7 @@ class CaptureManager: ObservableObject {
                     case .recordVideo:
                         self.startVideoRecording()
                     case .studioRecording:
-                        self.startVideoRecording(forStudio: true)
+                        self.startStudio()
                     case .recordGif:
                         self.startGifRecording()
                     case .copyTextFromRegion:
@@ -2186,6 +2187,77 @@ class CaptureManager: ObservableObject {
     func startVideoRecording(forStudio: Bool = false) {
         guard !isCaptureActionInProgress else { return }
         setUpVideoRecording(forStudio: forStudio)
+    }
+
+    /// Studio Recording…, from the menu bar or its hotkey. Unless the user said not to ask, it
+    /// first asks how to start: record now, plan a video, start a plan from a template, or
+    /// continue a planned project. Agent commands start recordings directly and never ask.
+    func startStudio() {
+        guard !isRecording, !isCaptureActionInProgress else { return }
+        guard CaptureSettings.shared.studioAskHowToStart else {
+            startVideoRecording(forStudio: true)
+            return
+        }
+        if let open = studioStartPanel {
+            open.present()
+            return
+        }
+        let panel = StudioStartPanel { [weak self] result in
+            // The chooser closes once this returns; act on the choice after that.
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.studioStartPanel = nil
+                guard let result else { return }
+                if result.dontAskAgain {
+                    CaptureSettings.shared.studioAskHowToStart = false
+                }
+                self.startStudio(result.choice)
+            }
+        }
+        studioStartPanel = panel
+        panel.present()
+    }
+
+    private func startStudio(_ choice: StudioStartChoice) {
+        let templateID: String?
+        let notice: String?
+        switch choice {
+        case .recordNow:
+            // A recording may have started while the chooser was open.
+            guard !isRecording, !isCaptureActionInProgress else { return }
+            startVideoRecording(forStudio: true)
+            return
+        case .continuePlan(let projectID):
+            StudioWindowRegistry.shared.open(projectID: projectID)
+            return
+        case .planBlank:
+            (templateID, notice) = (nil, nil)
+        case .template(let id, let templateNotice):
+            (templateID, notice) = (id, templateNotice)
+        }
+        let look = CaptureSettings.shared.studioDefaultLook
+        let version = Self.appVersionString()
+        Task { @MainActor in
+            let result: Result<(String, String?), Error> = await Task.detached(priority: .userInitiated) {
+                Result {
+                    let read = try templateID.map { try StudioPlanTemplateStore.makeDefault().get($0) }
+                    let project = try StudioProjectStore.shared.createPlannedProject(
+                        name: "", template: read?.template, look: look, appVersion: version)
+                    return (project.id, notice ?? read?.warningMessage)
+                }
+            }.value
+            switch result {
+            case .success(let (projectID, message)):
+                StudioWindowRegistry.shared.open(projectID: projectID)
+                if let message {
+                    SaveService.shared.showNotice(message, studioProjectID: projectID)
+                }
+            case .failure(let error):
+                SaveService.shared.showError(templateID == nil
+                    ? "Tiny Clips couldn't create the plan. \(error.localizedDescription)"
+                    : "Tiny Clips couldn't start a plan from this template. \(error.localizedDescription)")
+            }
+        }
     }
 
     /// Uses the interactive Studio setup, but returns the take instead of opening another editor.

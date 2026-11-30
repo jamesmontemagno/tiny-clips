@@ -509,6 +509,9 @@ class CaptureSettings: ObservableObject {
     /// Where Save Project and Save Project As start, or empty for Studio inside the video folder.
     @CapturePreference(StudioProjectSaveLocation.settingsKey) var studioProjectFolder: String = ""
     @CapturePreference("studioRevealAfterFirstSave") var studioRevealAfterFirstSave = false
+    /// Whether Studio Recording… first asks whether to record now, plan a video, start from a
+    /// template, or continue a planned project. Off records straight away.
+    @CapturePreference("studioAskHowToStart") var studioAskHowToStart = true
     @CapturePreference(CaptureSettingsDefaultsKey.studioExportResolution) var studioExportResolution: String = StudioExportChoice.default.resolution.rawValue
     @CapturePreference(CaptureSettingsDefaultsKey.studioExportQuality) var studioExportQuality: String = StudioExportChoice.default.quality.rawValue
 
@@ -1034,7 +1037,7 @@ class CaptureSettings: ObservableObject {
         "gifMouseClickColorHex", "gifMouseClickSize", "gifMouseClickStrokeWidth", "gifMouseClickOpacity", "gifMouseClickDuration",
         "showTrimmer", "studioPreviewEnabled", "videoAfterRecording", "studioDefaultLook",
         "studioSourceRetentionDays", "studioStorageCapGigabytes", StudioProjectSaveLocation.settingsKey, studioCaptionLanguageKey,
-        "studioRevealAfterFirstSave", "preventDisplaySleepWhileRecording",
+        "studioRevealAfterFirstSave", "studioAskHowToStart", "preventDisplaySleepWhileRecording",
         studioExportResolutionKey, CaptureSettingsDefaultsKey.studioExportQuality,
         "recordAudio", "recordMicrophone", "audioOffsetMs", "microphoneLimiterEnabled", "windNoiseRemovalEnabled", "selectedMicrophoneID",
         "webcamEnabled", "selectedWebcamID", "webcamShape", "webcamSize", "webcamCorner", "webcamCornerRadius",

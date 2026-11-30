@@ -199,6 +199,29 @@ final class StudioEditorPlanTests: XCTestCase {
         XCTAssertEqual(listed.map(\.id), ["new", "old"])
     }
 
+    func testStartChooserListsReadableTemplatesAndAtMostTenPlans() {
+        let templates = StudioStartTemplateItem.items(from: [
+            StudioPlanTemplateInfo(id: "builtin:demo", name: "Demo", segmentCount: 4, isBuiltIn: true),
+            StudioPlanTemplateInfo(id: "broken", name: "broken", segmentCount: 0, isBuiltIn: false, error: "Bad JSON"),
+            StudioPlanTemplateInfo(id: "mine", name: "Mine", segmentCount: 1, isBuiltIn: false),
+        ])
+        XCTAssertEqual(templates.map(\.id), ["builtin:demo", "mine"])
+        XCTAssertEqual(templates.map(\.detail), ["Built-in · 4 segments", "1 segment"])
+
+        let summaries = (0..<12).map { index in
+            StudioProjectSummary(id: "plan-\(index)", name: "Plan \(index)", createdAt: Date(timeIntervalSince1970: 0),
+                                 lastOpenedAt: Date(timeIntervalSince1970: Double(index)), isDraft: true, isFlat: false,
+                                 keepSources: false, sizeOnDisk: 0, sourceExists: true, isPlanned: true,
+                                 openSegmentCount: 1)
+        }
+        let plans = StudioStartPlanItem.items(from: summaries)
+        XCTAssertEqual(plans.count, StudioStartPlanItem.maxCount)
+        XCTAssertEqual(plans.first?.id, "plan-11")
+        XCTAssertEqual(StudioStartPlanItem.continueSummary([]), "")
+        XCTAssertEqual(StudioStartPlanItem.continueSummary(Array(plans.prefix(1))), "Pick up “Plan 11” where you left off.")
+        XCTAssertEqual(StudioStartPlanItem.continueSummary(plans), "10 planned projects still have segments to record.")
+    }
+
     func testDeletingTakeMediaRemovesOnlyItsFiles() throws {
         let store = StudioProjectStore(rootURL: root, now: { StudioPlanFixtures.now })
         let fixture = try stashFixture()
