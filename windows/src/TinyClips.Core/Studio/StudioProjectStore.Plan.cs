@@ -57,9 +57,6 @@ public sealed partial class StudioProjectStore
         }
 
         var allowed = StudioProjectDestination.OwnedFiles(expected);
-        var remaining = StudioProjectDestination.OwnedFiles(proposal);
-        if (remaining.Any(file => !allowed.Contains(file)))
-            throw new StudioProjectInvalidException("The proposal names media that is not in the project.");
 
         lock (_sync)
         {
@@ -68,6 +65,13 @@ public sealed partial class StudioProjectStore
             var onDisk = StudioProjectJson.ReadProject(reader.ReadToEnd()) with { Id = expected.Id };
             if (StudioProjectJson.WriteProject(onDisk) != StudioProjectJson.WriteProject(expected))
                 throw new StudioProjectStaleException();
+
+            // Promoting a take without events doesn't add media just because the legacy root
+            // looks for events.json. An explicit reference or an actual file must still be owned.
+            var remaining = StudioProjectDestination.OwnedFiles(proposal,
+                includeImplicitEvents: Directory.EnumerateFileSystemEntries(directory, EventsFileName).Any());
+            if (!remaining.IsSubsetOf(allowed))
+                throw new StudioProjectInvalidException("The proposal names media that is not in the project.");
 
             var updated = CloneProject(proposal) with { ModifiedAt = _timeProvider.GetUtcNow().ToUniversalTime() };
             _ = StudioProjectMedia.Files(updated, directory, directory);

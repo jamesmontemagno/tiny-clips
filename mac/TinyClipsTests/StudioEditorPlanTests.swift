@@ -341,6 +341,43 @@ final class StudioEditorPlanTests: XCTestCase {
                                                           expected: expected))
     }
 
+    func testDeletingFirstTakeCanPromoteARecordingWithoutEventsButCannotAdoptUnownedFiles() throws {
+        let store = StudioProjectStore(rootURL: root, now: { StudioPlanFixtures.now })
+        var fixture = try stashFixture()
+        let index = try XCTUnwrap(fixture.mediaSources?.firstIndex { $0.id == "intro-2-source" })
+        fixture.mediaSources?[index].sources.events = nil
+        let directory = root.appendingPathComponent(fixture.id, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try StudioPlanFixtures.write(fixture).write(to: directory.appendingPathComponent("project.json"),
+                                                   atomically: true, encoding: .utf8)
+        for name in ["intro-1-screen.mp4", "intro-1-events.json", "intro-2-screen.mp4", "intro-2-camera.mp4", "demo.mp4"] {
+            try Data(name.utf8).write(to: directory.appendingPathComponent(name))
+        }
+
+        let live = try store.load(id: fixture.id)
+        let expected = StudioEditableState(project: live)
+        let proposal = try StudioPlanEditing.deleteTake(live, segmentID: "intro", takeID: "take-intro-1").project
+        func commit(_ project: StudioProject) throws -> StudioProject {
+            try store.commitMediaRemoval(StudioEditableState(project: project), id: fixture.id, expected: expected)
+        }
+        var explicit = proposal
+        explicit.sources.events = "events.json"
+        XCTAssertThrowsError(try commit(explicit))
+        let unrelated = directory.appendingPathComponent("events.json")
+        try Data("unowned".utf8).write(to: unrelated)
+        XCTAssertThrowsError(try commit(proposal))
+        XCTAssertEqual(try Data(contentsOf: unrelated), Data("unowned".utf8))
+        try FileManager.default.removeItem(at: unrelated)
+
+        let saved = try commit(proposal)
+        XCTAssertEqual(saved.sources.screen.file, "intro-2-screen.mp4")
+        XCTAssertNil(saved.sources.events)
+        XCTAssertEqual(saved.plan?.segments.first?.activeTakeId, "take-intro-2")
+        XCTAssertEqual(saved.timeline?.clips.first?.takeId, "take-intro-2")
+        XCTAssertEqual(try Data(contentsOf: directory.appendingPathComponent("intro-2-screen.mp4")), Data("intro-2-screen.mp4".utf8))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("intro-1-events.json").path))
+    }
+
     // MARK: - Templates
 
     func testTemplateWarningMessages() {

@@ -195,6 +195,54 @@ public sealed class StudioEditorSessionPlanTests : StudioEditorSessionTestBase
     }
 
     [Fact]
+    public async Task DeletingTheFirstTakeKeepsALaterTakeWithoutEvents()
+    {
+        var (session, id) = await OpenPlanAsync();
+        var segment = session.Plan!.Segments[0].Id;
+        var recording = Projects.Load(CreateProject());
+        Projects.SaveEvents(recording.Id, new StudioEvents());
+        var original = Projects.GetPaths(recording);
+        var landed = await session.LandTakeAsync(segment,
+            [new(original.ScreenPath, recording, IsRecordedTake: true)], StudioTakeOrigin.Recorded, Token);
+        Pump();
+        Assert.True(landed.Succeeded, landed.Message);
+        var first = session.GetSegment(segment)!.ActiveTakeId!;
+        var firstFile = ScreenFileOfTake(session, id, segment, first);
+        var firstEvents = Projects.GetPaths(session.Manifest!).EventsPath;
+        Assert.True(File.Exists(firstEvents));
+        await LandAsync(session, segment, "Camera only");
+        var second = session.GetSegment(segment)!.ActiveTakeId!;
+        var secondFile = ScreenFileOfTake(session, id, segment, second);
+
+        var expected = Projects.Load(id);
+        var proposal = StudioPlanEditing.DeleteTake(expected, segment, first, out _);
+        var defaultEvents = Path.Combine(Projects.GetPaths(id).ProjectDirectory, StudioProjectStore.EventsFileName);
+        Assert.Throws<StudioProjectInvalidException>(() => Projects.CommitMediaRemoval(expected,
+            proposal with { Sources = proposal.Sources with { Events = StudioProjectStore.EventsFileName } }));
+        File.WriteAllText(defaultEvents, "not part of either take");
+        Assert.Throws<StudioProjectInvalidException>(() => Projects.CommitMediaRemoval(expected, proposal));
+        Assert.Equal("not part of either take", File.ReadAllText(defaultEvents));
+        File.Delete(defaultEvents);
+
+        var deleted = session.DeleteTake(segment, first);
+        Pump();
+
+        Assert.True(deleted.Succeeded, deleted.Message);
+        var saved = Projects.Load(id);
+        Assert.Equal(second, Assert.Single(saved.Plan!.Segments[0].Takes).Id);
+        Assert.Equal(second, Assert.Single(saved.Timeline!.Clips).TakeId);
+        Assert.Equal(Path.GetFileName(secondFile), saved.Sources.Screen.File);
+        Assert.Null(saved.Sources.Events);
+        Assert.True(File.Exists(secondFile));
+        Assert.False(File.Exists(firstFile));
+        Assert.False(File.Exists(firstEvents));
+        Assert.True(File.Exists(original.ScreenPath));
+        Assert.True(File.Exists(original.EventsPath));
+        Assert.True(session.DeleteTake(segment, second).Succeeded);
+        Assert.True(StudioProjectMedia.HasNoRootRecording(Projects.Load(id)));
+    }
+
+    [Fact]
     public async Task CommitMediaRemoval_IsRefusedWhenTheFileChangedOrTheProposalAddsMedia()
     {
         var (session, id) = await OpenPlanAsync();

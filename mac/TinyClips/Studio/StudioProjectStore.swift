@@ -616,14 +616,18 @@ final class StudioProjectStore {
                 throw StudioProjectError.invalidProject("Removing media cannot add or change the recordings that stay.")
             }
             let allowed = Set(ownedFiles(live).map { $0.lowercased() })
-            let remaining = ownedFiles(proposal)
+            let directory = try pathsUnlocked(forID: id).projectDirectory
+            // Promoting a take without events doesn't add media just because the legacy root
+            // looks for events.json. An explicit reference or an actual file must still be owned.
+            let hasDefaultEvents = try fileManager.contentsOfDirectory(atPath: directory.path)
+                .contains { $0.caseInsensitiveCompare("events.json") == .orderedSame }
+            let remaining = ownedFiles(proposal, includeImplicitEvents: hasDefaultEvents)
             guard remaining.allSatisfy({ allowed.contains($0.lowercased()) }) else {
                 throw StudioProjectError.invalidProject("The proposal names media that is not in the project.")
             }
 
             let saved = try saveUnlocked(proposal, updatingModifiedAt: true)
             // The manifest no longer names them, so a file that cannot be deleted now is only left over.
-            let directory = try pathsUnlocked(forID: id).projectDirectory
             let stillOwned = Set(remaining.map { $0.lowercased() })
             for name in ownedFiles(live) where !stillOwned.contains(name.lowercased()) {
                 guard (try? Self.validateAssetName(name)) != nil else { continue }
@@ -1536,13 +1540,14 @@ final class StudioProjectStore {
 
     /// One inventory for Save As, linked Save, opening a portable folder, and ownership checks.
     /// Include the entire registry, not just today's clips: another edit can reuse a source.
-    private func assetNames(_ project: StudioProject) -> (required: Set<String>, optional: Set<String>) {
+    private func assetNames(_ project: StudioProject, includeImplicitEvents: Bool = true) -> (required: Set<String>, optional: Set<String>) {
         var required: Set<String> = []
         var optional: Set<String> = ["poster.jpg"]
         // A plan with nothing recorded yet has placeholder root sources that name no file.
         if !project.hasNoRootRecording {
             required.insert(project.sources.screen.file)
-            optional.insert(project.sources.events ?? "events.json")
+            if let events = project.sources.events { optional.insert(events) }
+            else if includeImplicitEvents { optional.insert("events.json") }
             if let camera = project.sources.camera { required.insert(camera.file) }
         }
         if let image = validBackgroundImage(project.canvas.background.image) {
@@ -1557,8 +1562,8 @@ final class StudioProjectStore {
         return (required, optional.subtracting(required))
     }
 
-    private func ownedFiles(_ project: StudioProject) -> Set<String> {
-        let (required, optional) = assetNames(project)
+    private func ownedFiles(_ project: StudioProject, includeImplicitEvents: Bool = true) -> Set<String> {
+        let (required, optional) = assetNames(project, includeImplicitEvents: includeImplicitEvents)
         return required.union(optional)
     }
 

@@ -202,13 +202,14 @@ public static class StudioProjectDestination
         public void Report(double value) => progress.Report((1 + value) / 2);
     }
 
-    public static HashSet<string> OwnedFiles(StudioProject project)
+    public static HashSet<string> OwnedFiles(StudioProject project, bool includeImplicitEvents = true)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { StudioProjectStore.PosterFileName };
         if (!StudioProjectMedia.HasNoRootRecording(project))
         {
             names.Add(project.Sources.Screen.File);
-            names.Add(project.Sources.Events ?? StudioProjectStore.EventsFileName);
+            if (project.Sources.Events is { } rootEvents) names.Add(rootEvents);
+            else if (includeImplicitEvents) names.Add(StudioProjectStore.EventsFileName);
             if (project.Sources.Camera is { } camera) names.Add(camera.File);
         }
         if (project.Canvas.Background.Image is { } image) names.Add(image);
