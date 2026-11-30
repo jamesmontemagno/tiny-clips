@@ -911,6 +911,38 @@ final class StudioViewModel: ObservableObject {
         }
     }
 
+    /// Publishes an agent's take deletion, which drops media for good, so the editor forgets its history.
+    /// Nil when the editor is busy or the project changed since the agent read it.
+    func applyAutomationTakeDeletion(_ updated: StudioProject, expectedModifiedAt: Date) -> StudioProject? {
+        guard isEditable, !isInGesture else { return nil }
+        let typed = editor?.editableState
+        commitCaptionText()
+        guard editor?.editableState == typed, manifest?.modifiedAt == expectedModifiedAt,
+              var model = editor, let diskState, updated.id == projectID, !isTornDown else { return nil }
+        do {
+            let saved = try store.commitMediaRemoval(StudioEditableState(project: updated), id: projectID, expected: diskState)
+            let map = try StudioTimelineMap(project: saved)
+            let newPaths = try store.paths(for: saved)
+            pause()
+            saveTask?.cancel()
+            hasUnsavedEdits = false
+            model.applyAutomationProject(saved)
+            model.refreshBookkeeping(from: saved)
+            model.clearHistory()
+            self.diskState = StudioEditableState(project: saved)
+            editor = model
+            updateTimeline(map, for: model.manifest)
+            if newPaths != paths { paths = newPaths; pendingPlaybackPaths = newPaths }
+            clearClipSelection()
+            loadSelectedEvents()
+            seek(to: model.playbackStart)
+            refreshPreview()
+            return model.manifest
+        } catch {
+            return nil
+        }
+    }
+
     /// Runs a plan edit on a copy of the editor and publishes it as one undo step. False when nothing changed.
     @discardableResult
     private func commitPlanEdit(_ change: (inout StudioEditorModel) throws -> Bool) -> Bool {

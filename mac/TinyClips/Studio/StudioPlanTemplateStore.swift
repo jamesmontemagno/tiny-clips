@@ -393,7 +393,7 @@ extension StudioPlanTemplateStore {
         return nil
     }
 
-    private static func descriptionProblem(_ description: String?) -> String? {
+    static func descriptionProblem(_ description: String?) -> String? {
         guard let description,
               StudioPlanTemplate.length(description.trimmingCharacters(in: .whitespacesAndNewlines))
                 > StudioPlanTemplate.maxDescriptionLength else { return nil }
