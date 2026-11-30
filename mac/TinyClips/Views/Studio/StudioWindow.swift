@@ -75,7 +75,7 @@ final class StudioWindowRegistry {
         windows[id]?.automationViewModel
     }
 
-    func recordSegment(forProjectID id: String) async throws -> StudioProject? {
+    func recordSegment(forProjectID id: String, planSegmentID: String? = nil) async throws -> StudioProject? {
         try Task.checkCancellation()
         guard let window = windows[id], let manager = CaptureManager.current else {
             throw StudioEditorInputError("Open the destination Studio project before recording a segment.")

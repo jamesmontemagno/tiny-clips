@@ -67,7 +67,7 @@ struct StudioTimelineMap: Equatable, Sendable {
     let duration: Double
 
     init?(project: StudioProject) throws {
-        guard project.schemaVersion >= 2 else { return nil }
+        guard project.schemaVersion >= 2, !project.isPlanOnly else { return nil }
         guard let timeline = project.timeline, let sources = project.mediaSources else {
             throw StudioProjectError.invalidProject("The project is missing its clip lane or media.")
         }

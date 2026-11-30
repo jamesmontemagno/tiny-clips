@@ -103,6 +103,17 @@ struct StudioPlanTemplateSegment: Equatable, Sendable {
 struct StudioPlanTemplateReadResult: Equatable, Sendable {
     var template: StudioPlanTemplate
     var warnings: [String]
+
+    /// What to tell the user about `warnings`, or nil when every value was understood.
+    var warningMessage: String? { Self.describeWarnings(template.name, count: warnings.count) }
+
+    static func describeWarnings(_ templateName: String, count: Int) -> String? {
+        switch count {
+        case ...0: return nil
+        case 1: return "One setting in “\(templateName)” wasn't recognized, so its segment uses the default instead."
+        default: return "\(count) settings in “\(templateName)” weren't recognized, so their segments use the defaults instead."
+        }
+    }
 }
 
 /// A template file that cannot be used. `field` names the value at fault, or is empty for the whole file.

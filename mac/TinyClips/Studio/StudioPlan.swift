@@ -431,6 +431,24 @@ extension StudioProject {
     var openPlanSegments: [StudioPlanSegment] {
         plan?.segments.filter { $0.status == .notRecorded } ?? []
     }
+
+    /// A planned project with nothing recorded to anchor its root sources yet (section 17.3). Its
+    /// root sources are a placeholder that names no file of the project.
+    var hasNoRootRecording: Bool {
+        schemaVersion >= 2 && plan != nil && (sources.screen.width <= 0 || sources.screen.height <= 0)
+    }
+
+    /// The first segment still to record after `segmentID` in plan order, wrapping around, or from
+    /// the top when `segmentID` is nil. Nil when every segment has a take or is left out.
+    func nextOpenSegmentID(after segmentID: String?) -> String? {
+        guard let segments = plan?.segments, !segments.isEmpty else { return nil }
+        let start = segmentID.flatMap { id in segments.firstIndex { $0.id == id } }.map { $0 + 1 } ?? 0
+        for offset in 0..<segments.count {
+            let segment = segments[(start + offset) % segments.count]
+            if segment.status == .notRecorded { return segment.id }
+        }
+        return nil
+    }
 }
 
 extension StudioPlanSegment {

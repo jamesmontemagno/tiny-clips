@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 enum StudioExporter {
     enum Error: LocalizedError {
         case nothingToExport
+        case planOnly
         case readerSetupFailed
         case writerSetupFailed
         case incompleteOutput
@@ -22,6 +23,8 @@ enum StudioExporter {
             switch self {
             case .nothingToExport:
                 return "There is nothing to export. The trimmed video is empty."
+            case .planOnly:
+                return "Record a segment of the plan before exporting."
             case .readerSetupFailed:
                 return "Could not read the Studio project's video to export it."
             case .writerSetupFailed:
@@ -61,6 +64,7 @@ enum StudioExporter {
         onProgress: (@Sendable (Double) -> Void)? = nil,
         destination: StudioExportDestination? = nil
     ) async throws -> Output {
+        guard !project.isPlanOnly else { throw Error.planOnly }
         let replacementDirectory: URL?
         if destination != nil {
             replacementDirectory = try FileManager.default.url(
@@ -157,6 +161,7 @@ enum StudioExporter {
         renderSize: CGSize,
         time: Double = 0
     ) async throws {
+        guard !project.isPlanOnly else { throw Error.planOnly }
         let build = try await StudioCompositionBuilder.build(
             project: project,
             events: events,
