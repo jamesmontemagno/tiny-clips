@@ -891,6 +891,20 @@ class VideoRecorder: NSObject, @unchecked Sendable {
         session.addInput(input)
 
         let output = AVCaptureAudioDataOutput()
+        // Ask for one fixed format. With audioSettings unset, the format of the delivered
+        // buffers can change mid-stream (seen with a two-channel USB microphone: interleaved
+        // Int16 for the first buffers, then non-interleaved Float32). The asset writer then
+        // fails with -12737 and the whole recording is lost. The sample rate and channel
+        // count match the microphone writer input (micInput), so keep the two in step.
+        output.audioSettings = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: 48000,
+            AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsFloatKey: true,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false,
+        ]
         let delegate = MicrophoneOutputDelegate { [weak self] sampleBuffer in
             self?.handleMicrophoneSampleBuffer(sampleBuffer)
         }
