@@ -125,6 +125,46 @@ final class CaptureMathTests: XCTestCase {
         XCTAssertLessThan(samples[2], 1.0)
         XCTAssertLessThan(samples[3], -0.98)
         XCTAssertGreaterThan(samples[3], -1.0)
+        XCTAssertEqual(limited.numSamples, source.numSamples)
+        XCTAssertEqual(limited.dataBuffer?.dataLength, source.dataBuffer?.dataLength)
+        XCTAssertEqual(limited.presentationTimeStamp, source.presentationTimeStamp)
+        XCTAssertEqual(limited.duration, source.duration)
+    }
+
+    func testMicrophoneLimiterPreservesNonInterleavedChannelOrder() throws {
+        let left: [Float] = [0.25, 1.0, -0.5, 0.75]
+        let right: [Float] = [-1.0, 0.5, 0.98, -0.25]
+        let source = try makeFloatAudioSampleBuffer(
+            samples: left + right,
+            channelCount: 2,
+            isNonInterleaved: true
+        )
+
+        let limited = VideoRecorder().limitedMicrophoneSampleBuffer(from: source)
+        let channels = try floatChannels(from: limited)
+
+        XCTAssertFalse(limited === source)
+        XCTAssertEqual(channels.count, 2)
+        XCTAssertEqual(channels[0][0], left[0])
+        XCTAssertGreaterThan(channels[0][1], 0.98)
+        XCTAssertLessThan(channels[0][1], 1.0)
+        XCTAssertEqual(channels[0][2], left[2])
+        XCTAssertEqual(channels[0][3], left[3])
+        XCTAssertLessThan(channels[1][0], -0.98)
+        XCTAssertGreaterThan(channels[1][0], -1.0)
+        XCTAssertEqual(channels[1][1], right[1])
+        XCTAssertEqual(channels[1][2], right[2])
+        XCTAssertEqual(channels[1][3], right[3])
+        XCTAssertEqual(limited.numSamples, source.numSamples)
+        XCTAssertEqual(limited.dataBuffer?.dataLength, source.dataBuffer?.dataLength)
+        XCTAssertEqual(limited.presentationTimeStamp, source.presentationTimeStamp)
+        XCTAssertEqual(limited.duration, source.duration)
+    }
+
+    func testMicrophoneLimiterRejectsBigEndianFloatPCM() throws {
+        let source = try makeFloatAudioSampleBuffer(samples: [0.2, 1.0], isBigEndian: true)
+
+        XCTAssertTrue(VideoRecorder().limitedMicrophoneSampleBuffer(from: source) === source)
     }
 
     func testHostedAppDetectsUnitTestRuntime() {
@@ -248,15 +288,32 @@ final class CaptureMathTests: XCTestCase {
         XCTAssertEqual(region.pixelAligned().sourceRect, region.sourceRect)
     }
 
-    private func makeFloatAudioSampleBuffer(samples: [Float]) throws -> CMSampleBuffer {
+    private func makeFloatAudioSampleBuffer(
+        samples: [Float],
+        channelCount: Int = 1,
+        isNonInterleaved: Bool = false,
+        isBigEndian: Bool = false
+    ) throws -> CMSampleBuffer {
+        XCTAssertGreaterThan(channelCount, 0)
+        XCTAssertTrue(samples.count.isMultiple(of: channelCount))
+
+        var formatFlags: AudioFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked
+        if isNonInterleaved {
+            formatFlags |= kAudioFormatFlagIsNonInterleaved
+        }
+        if isBigEndian {
+            formatFlags |= kAudioFormatFlagIsBigEndian
+        }
+        let bytesPerSample = UInt32(MemoryLayout<Float>.stride)
+        let interleavedChannels = isNonInterleaved ? 1 : channelCount
         var streamDescription = AudioStreamBasicDescription(
             mSampleRate: 48_000,
             mFormatID: kAudioFormatLinearPCM,
-            mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
-            mBytesPerPacket: UInt32(MemoryLayout<Float>.stride),
+            mFormatFlags: formatFlags,
+            mBytesPerPacket: bytesPerSample * UInt32(interleavedChannels),
             mFramesPerPacket: 1,
-            mBytesPerFrame: UInt32(MemoryLayout<Float>.stride),
-            mChannelsPerFrame: 1,
+            mBytesPerFrame: bytesPerSample * UInt32(interleavedChannels),
+            mChannelsPerFrame: UInt32(channelCount),
             mBitsPerChannel: 32,
             mReserved: 0
         )
@@ -302,9 +359,12 @@ final class CaptureMathTests: XCTestCase {
         let destination = UnsafeMutableRawPointer(try XCTUnwrap(dataPointer))
             .bindMemory(to: Float.self, capacity: samples.count)
         for index in samples.indices {
-            destination[index] = samples[index]
+            destination[index] = isBigEndian
+                ? Float(bitPattern: samples[index].bitPattern.byteSwapped)
+                : samples[index]
         }
 
+        let sampleCount = samples.count / channelCount
         var sampleBuffer: CMSampleBuffer?
         let sampleStatus = CMAudioSampleBufferCreateWithPacketDescriptions(
             allocator: kCFAllocatorDefault,
@@ -313,7 +373,7 @@ final class CaptureMathTests: XCTestCase {
             makeDataReadyCallback: nil,
             refcon: nil,
             formatDescription: try XCTUnwrap(formatDescription),
-            sampleCount: samples.count,
+            sampleCount: sampleCount,
             presentationTimeStamp: CMTime(value: 1, timescale: 48_000),
             packetDescriptions: nil,
             sampleBufferOut: &sampleBuffer
@@ -336,6 +396,45 @@ final class CaptureMathTests: XCTestCase {
         }
         XCTAssertEqual(status, noErr)
         return samples
+    }
+
+    private func floatChannels(from sampleBuffer: CMSampleBuffer) throws -> [[Float]] {
+        let formatDescription = try XCTUnwrap(CMSampleBufferGetFormatDescription(sampleBuffer))
+        let streamDescription = try XCTUnwrap(
+            CMAudioFormatDescriptionGetStreamBasicDescription(formatDescription)
+        ).pointee
+        let bufferCount = (streamDescription.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0
+            ? max(1, Int(streamDescription.mChannelsPerFrame))
+            : 1
+        let audioBufferListSize = MemoryLayout<AudioBufferList>.size
+            + max(0, bufferCount - 1) * MemoryLayout<AudioBuffer>.size
+        let audioBufferListMemory = UnsafeMutableRawPointer.allocate(
+            byteCount: audioBufferListSize,
+            alignment: MemoryLayout<AudioBufferList>.alignment
+        )
+        defer { audioBufferListMemory.deallocate() }
+
+        let audioBufferList = audioBufferListMemory.assumingMemoryBound(to: AudioBufferList.self)
+        var retainedBlockBuffer: CMBlockBuffer?
+        let status = CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
+            sampleBuffer,
+            bufferListSizeNeededOut: nil,
+            bufferListOut: audioBufferList,
+            bufferListSize: audioBufferListSize,
+            blockBufferAllocator: nil,
+            blockBufferMemoryAllocator: nil,
+            flags: UInt32(kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment),
+            blockBufferOut: &retainedBlockBuffer
+        )
+        XCTAssertEqual(status, noErr)
+        return withExtendedLifetime(retainedBlockBuffer) {
+            return try UnsafeMutableAudioBufferListPointer(audioBufferList).map { audioBuffer in
+                let data = try XCTUnwrap(audioBuffer.mData)
+                let sampleCount = Int(audioBuffer.mDataByteSize) / MemoryLayout<Float>.stride
+                let samples = data.bindMemory(to: Float.self, capacity: sampleCount)
+                return Array(UnsafeBufferPointer(start: samples, count: sampleCount))
+            }
+        }
     }
 
     func testPixelAlignedIsNoOpOnNonRetinaIntegralRect() {

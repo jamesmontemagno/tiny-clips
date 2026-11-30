@@ -973,7 +973,8 @@ class VideoRecorder: NSObject, @unchecked Sendable {
         let streamDescription = streamDescriptionPointer.pointee
         guard streamDescription.mFormatID == kAudioFormatLinearPCM,
               streamDescription.mBitsPerChannel == 32,
-              (streamDescription.mFormatFlags & kAudioFormatFlagIsFloat) != 0 else {
+              (streamDescription.mFormatFlags & kAudioFormatFlagIsFloat) != 0,
+              (streamDescription.mFormatFlags & kAudioFormatFlagIsBigEndian) == 0 else {
             return sampleBuffer
         }
 
