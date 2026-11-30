@@ -473,8 +473,18 @@ final class StudioViewModel: ObservableObject {
                 guard let selected = try await StudioWindowRegistry.shared.chooseLibraryVideo(forProjectID: projectID) else { return nil }
                 (urls, recording) = ([selected.url], selected.recording)
             case .recording:
+                let request = segmentID.flatMap { id -> StudioSegmentRecordingRequest? in
+                    guard let segments = destination.plan?.segments,
+                          let index = segments.firstIndex(where: { $0.id == id }) else { return nil }
+                    return StudioSegmentRecordingRequest(segment: segments[index], number: index + 1, count: segments.count)
+                }
                 guard let take = try await StudioWindowRegistry.shared.recordSegment(
-                    forProjectID: projectID, planSegmentID: segmentID) else { return nil }
+                    forProjectID: projectID, segment: request) else {
+                    if let request {
+                        announce("Recording cancelled. \(request.cue) is unchanged.")
+                    }
+                    return nil
+                }
                 (urls, recording) = ([try store.paths(for: take).screenURL], take)
                 recordedTake = take
             }

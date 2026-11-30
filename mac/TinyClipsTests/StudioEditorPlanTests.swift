@@ -108,12 +108,13 @@ final class StudioEditorPlanTests: XCTestCase {
     func testRemoveClipIsOnlyForPlans() throws {
         var project = try stashFixture()
         project.plan = nil
-        project.timeline?.clips = project.timeline?.clips.map { clip in
+        let plainClips = (project.timeline?.clips ?? []).map { clip in
             var plain = clip
             plain.segmentId = nil
             plain.takeId = nil
             return plain
-        } ?? []
+        }
+        project.timeline?.clips = plainClips
         XCTAssertNil(StudioPlanEditing.removeClip(id: "intro-2-clip", from: project))
     }
 

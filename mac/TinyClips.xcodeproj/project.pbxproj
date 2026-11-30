@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		7ABB9E7875E23590D3A3D496 /* StudioSegmentIntentResolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA26EA35A21F05E326987D90 /* StudioSegmentIntentResolverTests.swift */; };
+		20948DB75F1156639AC4DE7A /* StudioSegmentIntentResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DEEBAAACE321FF35087FFED /* StudioSegmentIntentResolver.swift */; };
+		A8CAF05226A75457E11A884F /* StudioSegmentIntentResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DEEBAAACE321FF35087FFED /* StudioSegmentIntentResolver.swift */; };
 		C42A391105AC56E19D04603B /* StudioEditorPlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22B75A18106A026BE06AAF96 /* StudioEditorPlanTests.swift */; };
 		889017D0F186C4B39844A26F /* StudioPlanViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C8FC1583B7C2C6AB71241D8 /* StudioPlanViews.swift */; };
 		6972BD5B5DDF135CF8923FCF /* StudioPlanViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C8FC1583B7C2C6AB71241D8 /* StudioPlanViews.swift */; };
@@ -325,6 +328,8 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		DA26EA35A21F05E326987D90 /* StudioSegmentIntentResolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioSegmentIntentResolverTests.swift; sourceTree = "<group>"; };
+		8DEEBAAACE321FF35087FFED /* StudioSegmentIntentResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioSegmentIntentResolver.swift; sourceTree = "<group>"; };
 		22B75A18106A026BE06AAF96 /* StudioEditorPlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioEditorPlanTests.swift; sourceTree = "<group>"; };
 		7C8FC1583B7C2C6AB71241D8 /* StudioPlanViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPlanViews.swift; sourceTree = "<group>"; };
 		9A7E7B3A95064EEABC1CB607 /* StudioEditorModel+Plan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StudioEditorModel+Plan.swift"; sourceTree = "<group>"; };
@@ -720,6 +725,7 @@
 				68D4A9416AF5ED5AFC90F713 /* pull-request-walkthrough.tinyclips-plan.json */,
 				A0A09AD6E018A1230DB89324 /* feature-announcement.tinyclips-plan.json */,
 				9A7E7B3A95064EEABC1CB607 /* StudioEditorModel+Plan.swift */,
+				8DEEBAAACE321FF35087FFED /* StudioSegmentIntentResolver.swift */,
 			);
 			path = Studio;
 			sourceTree = "<group>";
@@ -775,6 +781,7 @@
 				E7D67AF7D5BA0C64D638E889 /* StudioPlanTemplateTests.swift */,
 				34570410FEAB92B36842EF33 /* StudioPlanEditingTests.swift */,
 				22B75A18106A026BE06AAF96 /* StudioEditorPlanTests.swift */,
+				DA26EA35A21F05E326987D90 /* StudioSegmentIntentResolverTests.swift */,
 			);
 			path = TinyClipsTests;
 			sourceTree = "<group>";
@@ -1078,6 +1085,7 @@
 				BC618181C8D65977D3F32C63 /* StudioPlanEditing.swift in Sources */,
 				9E3B2BC82597565B5B7777B7 /* StudioEditorModel+Plan.swift in Sources */,
 				6972BD5B5DDF135CF8923FCF /* StudioPlanViews.swift in Sources */,
+				A8CAF05226A75457E11A884F /* StudioSegmentIntentResolver.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1210,6 +1218,7 @@
 				B9009D53EB4B42907851EECE /* StudioPlanEditing.swift in Sources */,
 				700E8A9E9C0D57FC7C696C3B /* StudioEditorModel+Plan.swift in Sources */,
 				889017D0F186C4B39844A26F /* StudioPlanViews.swift in Sources */,
+				20948DB75F1156639AC4DE7A /* StudioSegmentIntentResolver.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1255,6 +1264,7 @@
 				8C1BE6D2A777DCD232C5749C /* StudioPlanTemplateTests.swift in Sources */,
 				3264DDB0DA5AC8895B3B0DCE /* StudioPlanEditingTests.swift in Sources */,
 				C42A391105AC56E19D04603B /* StudioEditorPlanTests.swift in Sources */,
+				7ABB9E7875E23590D3A3D496 /* StudioSegmentIntentResolverTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
