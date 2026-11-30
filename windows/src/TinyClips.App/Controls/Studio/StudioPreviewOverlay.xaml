@@ -40,7 +40,7 @@
             PointerCaptureLost="OnAnnotationLayerPointerEnded"
             PointerMoved="OnAnnotationLayerPointerMoved"
             PointerPressed="OnAnnotationLayerPointerPressed"
-            PointerReleased="OnAnnotationLayerPointerEnded" />
+            PointerReleased="OnAnnotationLayerPointerReleased" />
         <Rectangle
             x:Name="AnnotationGuideVertical"
             Width="1"

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices.WindowsRuntime;
 using TinyClips.Core.Studio;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage.Streams;
@@ -26,58 +27,71 @@ public sealed class StudioAnnotationClipboardService : IStudioAnnotationClipboar
     public async Task WriteAsync(byte[] payload)
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
+        var package = await CreatePackageAsync(payload);
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        Clipboard.SetContent(package);
+        Clipboard.Flush();
+    }
+
+    internal static async Task<DataPackage> CreatePackageAsync(byte[] payload)
+    {
         if (payload.Length > StudioAnnotationClipboard.MaximumPayloadBytes)
         {
             throw new InvalidDataException("The annotation clipboard payload exceeds 1 MiB.");
         }
-        using var stream = new InMemoryRandomAccessStream();
-        using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
+        var stream = new InMemoryRandomAccessStream();
+        try
         {
-            writer.WriteBytes(payload);
-            await writer.StoreAsync();
-            await writer.FlushAsync();
+            if (await stream.WriteAsync(payload.AsBuffer()) != payload.Length)
+            {
+                throw new IOException("Incomplete Tiny Clips annotation clipboard write.");
+            }
+            stream.Seek(0);
+            var package = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
+            // The package retains this stream; readers must not close it out from under another paste.
+            package.SetData(StudioAnnotationClipboard.Format, stream);
+            return package;
         }
-        ObjectDisposedException.ThrowIf(_isDisposed, this);
-        stream.Seek(0);
-        var package = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
-        package.SetData(StudioAnnotationClipboard.Format, stream);
-        Clipboard.SetContent(package);
-        // Keep the bytes available after the source editor (and this stream) closes.
-        Clipboard.Flush();
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
     }
 
     public async Task<byte[]?> ReadAsync()
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
-        var content = Clipboard.GetContent();
+        var bytes = await ReadPayloadAsync(Clipboard.GetContent());
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        return bytes;
+    }
+
+    internal static async Task<byte[]?> ReadPayloadAsync(DataPackageView content)
+    {
         if (!content.Contains(StudioAnnotationClipboard.Format))
         {
             return null;
         }
         var data = await content.GetDataAsync(StudioAnnotationClipboard.Format);
-        ObjectDisposedException.ThrowIf(_isDisposed, this);
         if (data is not IRandomAccessStream stream)
         {
             throw new InvalidDataException("Invalid Tiny Clips annotation clipboard data.");
         }
-        using (stream)
+        var size = stream.Size;
+        if (size > StudioAnnotationClipboard.MaximumPayloadBytes)
         {
-            var size = stream.Size;
-            if (size > StudioAnnotationClipboard.MaximumPayloadBytes)
-            {
-                throw new InvalidDataException("The annotation clipboard payload exceeds 1 MiB.");
-            }
-            using var reader = new DataReader(stream.GetInputStreamAt(0));
-            var loaded = await reader.LoadAsync((uint)size);
-            ObjectDisposedException.ThrowIf(_isDisposed, this);
-            if (loaded != size)
-            {
-                throw new InvalidDataException("Incomplete Tiny Clips annotation clipboard data.");
-            }
-            var payload = new byte[loaded];
-            reader.ReadBytes(payload);
-            return payload;
+            throw new InvalidDataException("The annotation clipboard payload exceeds 1 MiB.");
         }
+        using var reader = new DataReader(stream.GetInputStreamAt(0));
+        var loaded = await reader.LoadAsync((uint)size);
+        if (loaded != size)
+        {
+            throw new InvalidDataException("Incomplete Tiny Clips annotation clipboard data.");
+        }
+        var payload = new byte[loaded];
+        reader.ReadBytes(payload);
+        return payload;
     }
 
     private void OnContentChanged(object? sender, object args)

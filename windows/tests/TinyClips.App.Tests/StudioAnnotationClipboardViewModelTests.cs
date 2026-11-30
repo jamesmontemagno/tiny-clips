@@ -10,6 +10,17 @@ public sealed class StudioAnnotationClipboardViewModelTests : StudioViewModelTes
         new StudioAnnotation { Id = "source", Kind = "arrow", Start = 1, End = 3, X = 0.25, Y = 0.75 }, 2));
 
     [Fact]
+    public async Task NativePackageCanBeReadRepeatedlyWithoutClosingTheSharedStream()
+    {
+        var expected = Payload();
+        var package = await StudioAnnotationClipboardService.CreatePackageAsync(expected);
+        var first = await StudioAnnotationClipboardService.ReadPayloadAsync(package.GetView());
+        var second = await StudioAnnotationClipboardService.ReadPayloadAsync(package.GetView());
+        Assert.Equal(expected, first);
+        Assert.Equal(expected, second);
+    }
+
+    [Fact]
     public async Task PasteWithoutSelection_AppendsSelectsAndAnnouncesOnlyAfterCommit()
     {
         var model = await OpenAsync(CreateProject(camera: false));

@@ -23,13 +23,15 @@ public sealed partial class StudioPreviewOverlay
     private const double AnnotationDragStart = 2;
 
     private readonly SolidColorBrush _hitBrush = new(Colors.Transparent);
+    private int _visualIndex;
     private AnnotationGrip? _pressedAnnotation;
     private StudioAnnotation? _annotationAtPress;
     private Point _annotationPressPoint;
     private uint _annotationPointerId;
     private bool _isDraggingAnnotation;
+    private Point? _pendingAnnotationPosition;
 
-    /// <summary>What a pointer has taken hold of. The layer is filled again as the project changes, so it holds on to this and not to the element.</summary>
+    /// <summary>The grip geometry at pointer-down, independent of subsequent updates to the element.</summary>
     private sealed record AnnotationGrip(int Index, StudioAnnotationPart Part, StudioPoint? DrawnBoxCenter = null,
         StudioPoint? Anchor = null, StudioPoint? HandlePoint = null, double Rotation = 0);
 
@@ -43,56 +45,84 @@ public sealed partial class StudioPreviewOverlay
             return;
         }
 
-        layer.Clear();
+        _visualIndex = 0;
         foreach (var handle in handles)
         {
-            layer.Add(CreateHitArea(handle, pixelsPerDip));
+            UpdateHitArea(handle, pixelsPerDip);
         }
 
         foreach (var handle in handles)
         {
             if (handle.Index == _viewModel.SelectedAnnotationIndex)
             {
-                AddSelection(handle, pixelsPerDip);
+                UpdateSelection(handle, pixelsPerDip);
             }
+        }
+        while (layer.Count > _visualIndex)
+        {
+            layer.RemoveAt(layer.Count - 1);
         }
     }
 
-    private FrameworkElement CreateHitArea(StudioAnnotationHandle handle, double pixelsPerDip)
+    // Keep the hit targets, tooltips and selection outline in the tree while the pointer moves.
+    private T NextVisual<T>(Func<T> create, bool isGrip) where T : FrameworkElement
     {
-        FrameworkElement area;
+        var index = _visualIndex++;
+        var layer = AnnotationLayer.Children;
+        if (index < layer.Count)
+        {
+            if (layer[index] is T existing && (existing.Tag is AnnotationGrip) == isGrip)
+            {
+                return existing;
+            }
+            layer.RemoveAt(index);
+        }
+        var element = create();
+        layer.Insert(index, element);
+        if (isGrip)
+        {
+            AutomationProperties.SetAccessibilityView(element, AccessibilityView.Raw);
+            element.PointerEntered += OnAnnotationPointerEntered;
+            element.PointerExited += OnAnnotationPointerExited;
+        }
+        return element;
+    }
+
+    private void UpdateHitArea(StudioAnnotationHandle handle, double pixelsPerDip)
+    {
         if (handle.Tail is { } tail)
         {
             tail = StudioAnnotationGeometry.Rotate(tail, handle.Tip, handle.Rotation);
-            area = new Line
+            var line = NextVisual(() => new Line
             {
-                X1 = tail.X / pixelsPerDip,
-                Y1 = tail.Y / pixelsPerDip,
-                X2 = handle.Tip.X / pixelsPerDip,
-                Y2 = handle.Tip.Y / pixelsPerDip,
                 Stroke = _hitBrush,
-                StrokeThickness = Math.Max(ShortestArrowHitWidth, handle.Stroke * 3 / pixelsPerDip),
                 StrokeStartLineCap = PenLineCap.Round,
                 StrokeEndLineCap = PenLineCap.Round,
-            };
-            return Grip(area, new AnnotationGrip(handle.Index, StudioAnnotationPart.Body));
+            }, isGrip: true);
+            line.X1 = tail.X / pixelsPerDip;
+            line.Y1 = tail.Y / pixelsPerDip;
+            line.X2 = handle.Tip.X / pixelsPerDip;
+            line.Y2 = handle.Tip.Y / pixelsPerDip;
+            line.StrokeThickness = Math.Max(ShortestArrowHitWidth, handle.Stroke * 3 / pixelsPerDip);
+            line.Tag = new AnnotationGrip(handle.Index, StudioAnnotationPart.Body);
+            return;
         }
 
         var box = handle.Box.GetValueOrDefault();
-        area = new Rectangle { Width = box.Width / pixelsPerDip, Height = box.Height / pixelsPerDip, Fill = _hitBrush };
+        var area = NextVisual(() => new Rectangle { Fill = _hitBrush, RenderTransform = new RotateTransform() }, isGrip: true);
+        area.Width = box.Width / pixelsPerDip;
+        area.Height = box.Height / pixelsPerDip;
         Canvas.SetLeft(area, box.X / pixelsPerDip);
         Canvas.SetTop(area, box.Y / pixelsPerDip);
-        area.RenderTransform = new RotateTransform
-        {
-            Angle = handle.Rotation,
-            CenterX = (handle.Tip.X - box.X) / pixelsPerDip,
-            CenterY = (handle.Tip.Y - box.Y) / pixelsPerDip,
-        };
+        var rotation = (RotateTransform)area.RenderTransform;
+        rotation.Angle = handle.Rotation;
+        rotation.CenterX = (handle.Tip.X - box.X) / pixelsPerDip;
+        rotation.CenterY = (handle.Tip.Y - box.Y) / pixelsPerDip;
         var center = new StudioPoint(box.X + (box.Width / 2), box.Y + (box.Height / 2));
-        return Grip(area, new AnnotationGrip(handle.Index, StudioAnnotationPart.Box, center, Rotation: handle.Rotation));
+        area.Tag = new AnnotationGrip(handle.Index, StudioAnnotationPart.Box, center, Rotation: handle.Rotation);
     }
 
-    private void AddSelection(StudioAnnotationHandle handle, double pixelsPerDip)
+    private void UpdateSelection(StudioAnnotationHandle handle, double pixelsPerDip)
     {
         var box = StudioAnnotationGeometry.SelectionBounds(handle);
         var corners = new[]
@@ -101,67 +131,64 @@ public sealed partial class StudioPreviewOverlay
             new StudioPoint(box.X + box.Width, box.Y + box.Height), new StudioPoint(box.X, box.Y + box.Height),
         };
         var parts = new[] { StudioAnnotationPart.TopLeft, StudioAnnotationPart.TopRight, StudioAnnotationPart.BottomRight, StudioAnnotationPart.BottomLeft };
-        var outline = new Polygon { Stroke = AnnotationGuideVertical.Fill, StrokeThickness = 1.5, IsHitTestVisible = false };
+        var outline = NextVisual(() => new Polygon { StrokeThickness = 1.5, IsHitTestVisible = false }, isGrip: false);
+        outline.Stroke = AnnotationGuideVertical.Fill;
         for (var i = 0; i < corners.Length; i++)
         {
             var point = StudioAnnotationGeometry.Rotate(corners[i], handle.Tip, handle.Rotation);
-            outline.Points.Add(new Point(point.X / pixelsPerDip, point.Y / pixelsPerDip));
-            AnnotationLayer.Children.Add(CreateHandle(point, new AnnotationGrip(handle.Index, parts[i],
-                Anchor: handle.Tip, HandlePoint: point, Rotation: handle.Rotation), pixelsPerDip));
+            var dip = new Point(point.X / pixelsPerDip, point.Y / pixelsPerDip);
+            if (i < outline.Points.Count) outline.Points[i] = dip;
+            else outline.Points.Add(dip);
+            UpdateGrip(point, new AnnotationGrip(handle.Index, parts[i],
+                Anchor: handle.Tip, HandlePoint: point, Rotation: handle.Rotation), pixelsPerDip);
         }
 
-        AnnotationLayer.Children.Add(outline);
         var top = StudioAnnotationGeometry.Rotate(new(box.X + box.Width / 2, box.Y), handle.Tip, handle.Rotation);
         var rotate = StudioAnnotationGeometry.Rotate(new(box.X + box.Width / 2, box.Y - 28 * pixelsPerDip), handle.Tip, handle.Rotation);
-        AnnotationLayer.Children.Add(new Line
-        {
-            X1 = top.X / pixelsPerDip, Y1 = top.Y / pixelsPerDip,
-            X2 = rotate.X / pixelsPerDip, Y2 = rotate.Y / pixelsPerDip,
-            Stroke = AnnotationGuideVertical.Fill, StrokeThickness = 1.5, IsHitTestVisible = false,
-        });
-        AnnotationLayer.Children.Add(CreateHandle(rotate, new AnnotationGrip(handle.Index, StudioAnnotationPart.Rotate,
-            Anchor: handle.Tip, HandlePoint: rotate), pixelsPerDip));
+        var stem = NextVisual(() => new Line { StrokeThickness = 1.5, IsHitTestVisible = false }, isGrip: false);
+        stem.X1 = top.X / pixelsPerDip;
+        stem.Y1 = top.Y / pixelsPerDip;
+        stem.X2 = rotate.X / pixelsPerDip;
+        stem.Y2 = rotate.Y / pixelsPerDip;
+        stem.Stroke = AnnotationGuideVertical.Fill;
+        UpdateGrip(rotate, new AnnotationGrip(handle.Index, StudioAnnotationPart.Rotate,
+            Anchor: handle.Tip, HandlePoint: rotate), pixelsPerDip);
 
         if (handle.Kind is StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Callout)
         {
-            AnnotationLayer.Children.Add(CreateHandle(handle.Tip, new AnnotationGrip(handle.Index, StudioAnnotationPart.Tip), pixelsPerDip));
+            UpdateGrip(handle.Tip, new AnnotationGrip(handle.Index, StudioAnnotationPart.Tip), pixelsPerDip);
         }
 
         if (handle.Tail is { } tail)
         {
             tail = StudioAnnotationGeometry.Rotate(tail, handle.Tip, handle.Rotation);
-            AnnotationLayer.Children.Add(CreateHandle(tail, new AnnotationGrip(handle.Index, StudioAnnotationPart.Tail, Rotation: handle.Rotation), pixelsPerDip));
+            UpdateGrip(tail, new AnnotationGrip(handle.Index, StudioAnnotationPart.Tail, Rotation: handle.Rotation), pixelsPerDip);
         }
     }
 
-    private Grid CreateHandle(StudioPoint point, AnnotationGrip grip, double pixelsPerDip)
+    private void UpdateGrip(StudioPoint point, AnnotationGrip grip, double pixelsPerDip)
     {
-        var target = new Grid { Width = AnnotationHandleTarget, Height = AnnotationHandleTarget, Background = _hitBrush };
-        target.Children.Add(new Ellipse
+        var target = NextVisual(() =>
         {
-            Width = AnnotationHandleSize,
-            Height = AnnotationHandleSize,
-            Fill = new SolidColorBrush(Colors.White),
-            Stroke = AnnotationGuideVertical.Fill,
-            StrokeThickness = 2,
-            IsHitTestVisible = false,
-        });
+            var grid = new Grid { Width = AnnotationHandleTarget, Height = AnnotationHandleTarget, Background = _hitBrush };
+            grid.Children.Add(new Ellipse
+            {
+                Width = AnnotationHandleSize, Height = AnnotationHandleSize, Fill = new SolidColorBrush(Colors.White),
+                StrokeThickness = 2, IsHitTestVisible = false,
+            });
+            return grid;
+        }, isGrip: true);
+        ((Ellipse)target.Children[0]).Stroke = AnnotationGuideVertical.Fill;
         Canvas.SetLeft(target, (point.X / pixelsPerDip) - (AnnotationHandleTarget / 2));
         Canvas.SetTop(target, (point.Y / pixelsPerDip) - (AnnotationHandleTarget / 2));
-        AutomationProperties.SetAutomationId(target, $"StudioAnnotation{grip.Part}Handle");
-        ToolTipService.SetToolTip(target, grip.Part == StudioAnnotationPart.Rotate ? "Drag to rotate" :
-            grip.Part is StudioAnnotationPart.TopLeft or StudioAnnotationPart.TopRight or StudioAnnotationPart.BottomLeft or StudioAnnotationPart.BottomRight
-                ? "Drag to resize" : "Drag to move");
-        return (Grid)Grip(target, grip);
-    }
-
-    private FrameworkElement Grip(FrameworkElement element, AnnotationGrip grip)
-    {
-        element.Tag = grip;
-        AutomationProperties.SetAccessibilityView(element, AccessibilityView.Raw);
-        element.PointerEntered += OnAnnotationPointerEntered;
-        element.PointerExited += OnAnnotationPointerExited;
-        return element;
+        if (target.Tag is not AnnotationGrip previous || previous.Part != grip.Part)
+        {
+            AutomationProperties.SetAutomationId(target, $"StudioAnnotation{grip.Part}Handle");
+            ToolTipService.SetToolTip(target, grip.Part == StudioAnnotationPart.Rotate ? "Drag to rotate" :
+                grip.Part is StudioAnnotationPart.TopLeft or StudioAnnotationPart.TopRight or StudioAnnotationPart.BottomLeft or StudioAnnotationPart.BottomRight
+                    ? "Drag to resize" : "Drag to move");
+        }
+        target.Tag = grip;
     }
 
     private void OnAnnotationPointerEntered(object sender, PointerRoutedEventArgs e) =>
@@ -200,7 +227,7 @@ public sealed partial class StudioPreviewOverlay
 
     private void OnAnnotationLayerPointerMoved(object sender, PointerRoutedEventArgs e)
     {
-        if (_pressedAnnotation is not { } grip || _annotationAtPress is not { } start || e.Pointer.PointerId != _annotationPointerId)
+        if (_pressedAnnotation is null || _annotationAtPress is null || e.Pointer.PointerId != _annotationPointerId)
         {
             return;
         }
@@ -220,6 +247,30 @@ public sealed partial class StudioPreviewOverlay
             _viewModel.BeginGesture();
         }
 
+        if (_pendingAnnotationPosition is null)
+        {
+            CompositionTarget.Rendering += OnAnnotationRendering;
+        }
+        _pendingAnnotationPosition = position;
+        e.Handled = true;
+    }
+
+    private void OnAnnotationRendering(object? sender, object args) => FlushAnnotationPosition();
+
+    private void FlushAnnotationPosition()
+    {
+        if (_pendingAnnotationPosition is not { } position)
+        {
+            return;
+        }
+        CompositionTarget.Rendering -= OnAnnotationRendering;
+        _pendingAnnotationPosition = null;
+        if (_pressedAnnotation is not { } grip || _annotationAtPress is not { } start)
+        {
+            return;
+        }
+        var deltaX = position.X - _annotationPressPoint.X;
+        var deltaY = position.Y - _annotationPressPoint.Y;
         var pixelsPerDip = CanvasPixelsPerDip;
         if (grip.Anchor is { } anchor && grip.HandlePoint is { } pressed &&
             (grip.Part == StudioAnnotationPart.Rotate || !StudioAnnotationKinds.IsArea(start.Kind)))
@@ -227,7 +278,6 @@ public sealed partial class StudioPreviewOverlay
             _viewModel.TransformAnnotation(grip.Index, start, grip.Part, anchor, pressed,
                 new(pressed.X + deltaX * pixelsPerDip, pressed.Y + deltaY * pixelsPerDip));
             ShowAnnotationGuides(false, false);
-            e.Handled = true;
             return;
         }
 
@@ -241,8 +291,17 @@ public sealed partial class StudioPreviewOverlay
         {
             ShowAnnotationGuides(grip.Rotation == 0 && move.IsOnVerticalCenter, grip.Rotation == 0 && move.IsOnHorizontalCenter);
         }
+    }
 
-        e.Handled = true;
+    private void OnAnnotationLayerPointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (_isDraggingAnnotation && e.Pointer.PointerId == _annotationPointerId)
+        {
+            // A release can arrive between two display frames. Commit its position, not the
+            // last position the preview had time to show.
+            _pendingAnnotationPosition = e.GetCurrentPoint(this).Position;
+        }
+        OnAnnotationLayerPointerEnded(sender, e);
     }
 
     private void OnAnnotationLayerPointerEnded(object sender, PointerRoutedEventArgs e)
@@ -260,6 +319,7 @@ public sealed partial class StudioPreviewOverlay
             return;
         }
 
+        FlushAnnotationPosition();
         _pressedAnnotation = null;
         _annotationAtPress = null;
         AnnotationLayer.ReleasePointerCaptures();

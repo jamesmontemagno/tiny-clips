@@ -318,10 +318,15 @@ public sealed class StudioEditorSessionAnnotationTests : StudioEditorSessionTest
         Assert.True(box.Width > 0 && box.Height > 0);
 
         var start = session.SelectedAnnotation!;
+        var changes = new List<StudioEditorChanges>();
+        session.Changed += (_, e) => changes.Add(e.Changes);
         session.BeginGesture();
         session.DragAnnotation(0, start, StudioAnnotationPart.BottomRight, 50, 0, null, 1920, 1080);
         session.DragAnnotation(0, start, StudioAnnotationPart.BottomRight, 100, 40, null, 1920, 1080);
+        Assert.Equal([StudioEditorChanges.AnnotationGeometry, StudioEditorChanges.AnnotationGeometry], changes);
+        Assert.Equal(session.SelectedAnnotation, Assert.Single(Preview.LastProject!.Overlays.Annotations));
         session.EndGesture();
+        Assert.Equal(StudioEditorChanges.Project, changes[^1]);
         Assert.True(session.SelectedAnnotation!.Width > start.Width);
 
         session.Undo();

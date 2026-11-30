@@ -617,7 +617,16 @@ public sealed partial class StudioEditorSession
         var couldUndo = model.CanUndo;
         var couldRedo = model.CanRedo;
         model.CommitEditingGroup();
-        if (model.CanUndo != couldUndo || model.CanRedo != couldRedo)
+        var annotationDragChanged = _annotationDragChanged;
+        if (annotationDragChanged)
+        {
+            _annotationDragChanged = false;
+            if (!_isClosed && _hasUnsavedEdits)
+            {
+                ScheduleSave();
+            }
+        }
+        if (annotationDragChanged || model.CanUndo != couldUndo || model.CanRedo != couldRedo)
         {
             RaiseChanged(StudioEditorChanges.Project);
         }

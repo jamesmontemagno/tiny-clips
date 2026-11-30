@@ -11,6 +11,7 @@ own `CHANGELOG.md` at the repository root.
 - A take recorded with Studio's **Record another segment** now explains the separate draft it leaves in the Library: a notice with **Show in Library** appears after the take is added, the Library labels it "Take for “Project”" and Settings drafts note where it was recorded, delete confirmations in the Library, Settings and the Studio editor say what each side keeps, and the clip menu has **Show original take**. Nothing is deleted automatically. Agents can read the link as `takeProjectId` in `studio.timeline.get`, `takeOf` in `studio.projects.list`, and `studioTake` in `recording.status` after a recorded take.
 
 ### Fixed
+- Moving or resizing an annotation in the Studio preview updates the picture and selection outline without refreshing the entire editor on each move. Repeated annotation pastes no longer close the clipboard stream needed for the next paste.
 - Overlapping Studio annotations no longer draw their labels on top of each other in the timeline. One block in each overlap shows its label and a count; click where annotations overlap, or press Enter or the context-menu key on the lane, to choose one from a list.
 - Multi-track Studio audio applies clip volume and dissolve gains before clamping samples, preventing premature distortion in preview and export.
 - Multi-clip Studio reserves the tallest actual detail-lane stack across clips, keeping the preview size stable when selection or playback moves between clips.

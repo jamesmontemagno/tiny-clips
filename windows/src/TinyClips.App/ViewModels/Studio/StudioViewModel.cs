@@ -740,6 +740,11 @@ public sealed partial class StudioViewModel : ObservableObject
         }
         else
         {
+            if (e.Includes(StudioEditorChanges.AnnotationGeometry))
+            {
+                OnPropertyChanged(nameof(AnnotationHandles));
+            }
+
             if (e.Includes(StudioEditorChanges.Selection))
             {
                 RaiseSelectionChanged();

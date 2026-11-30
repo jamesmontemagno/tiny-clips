@@ -563,14 +563,27 @@ public sealed partial class StudioEditorModel
             return new StudioAnnotationEditResult(false, null);
         }
 
-        var before = EditableState;
-        Mutate(project =>
+        _typingInAnnotation = null;
+        _choosingColorInAnnotation = null;
+        var project = Project;
+        var annotations = project.Overlays.Annotations;
+        var edited = change(annotations[index]);
+        if (edited == annotations[index])
         {
-            var list = (StudioAnnotation[])project.Overlays.Annotations.Clone();
-            list[index] = change(list[index]);
-            return WithAnnotations(project, list);
-        });
-        return new StudioAnnotationEditResult(!before.ContentEquals(EditableState), index);
+            return new(false, index);
+        }
+
+        // Replacing one annotation cannot change the clip map. Compare the item, not two
+        // serialized manifests, for every pointer sample; the gesture already owns its undo snapshot.
+        var before = IsGroupingEdits ? null : EditableState;
+        var list = (StudioAnnotation[])annotations.Clone();
+        list[index] = edited;
+        Project = WithAnnotations(project, list);
+        if (before is not null)
+        {
+            PushUndo(before);
+        }
+        return new(true, index);
     }
 
     private static StudioProject WithAnnotations(StudioProject project, StudioAnnotation[] annotations) =>

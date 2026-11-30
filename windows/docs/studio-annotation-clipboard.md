@@ -36,8 +36,9 @@ generated ID actually exists in committed state; a rejected mutation is not succ
 ## Implementation and validation
 
 Core owns strict encoding/decoding, timing, destination-intent capture, and insertion. The app
-adapter owns `Clipboard`, raw random-access streams, bounded reads, `Flush` for source-close
-durability, and content-change subscription/disposal. Async reads capture the session/project,
+adapter publishes a package-owned random-access stream and flushes it for source-close durability.
+Each bounded read opens its own input at offset zero without closing the package's stream.
+The adapter also owns content-change subscription/disposal. Async reads capture the session/project,
 selected clip, editable state, edit generation, and playhead; all are rechecked, together with
 closed/playing/gesture/export/save state and the window's modal state, before insertion.
 Intervening edits or playhead moves invalidate an intent even if subsequently undone.
