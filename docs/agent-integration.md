@@ -105,6 +105,9 @@ Give these to an agent with Tiny Clips CLI or MCP access. Tell it which app or p
 **Capture a long page**
 > Use Tiny Clips to start a scrolling screenshot of my browser window. Use your browser or desktop tools to scroll the page, check the captured-frame count, then stop and save the stitched image. Inspect the result for missing or duplicated content.
 
+**Plan a video**
+> Use Tiny Clips to create a Studio plan from the built-in Tutorial template, retitle the steps for setting up billing, and add a short script to each. Then record the next segment from my browser window. Don't delete any takes.
+
 **Polish a Studio project**
 > Inspect my latest Tiny Clips Studio project, suggest zooms from click events, preserve manual zooms, adjust the canvas padding, and export a new MP4 into my configured video folder. Use the current revision for edits; re-read and reconcile if the project changes. Do not overwrite any file.
 
@@ -358,6 +361,38 @@ tinyclips call studio.timeline.transition --params '{"projectId":"<id>","expecte
 `studio.timeline.record` uses the `recording.startVideo` capture path, saved opt-ins, OS permissions and countdown. `started: true` is not an insertion receipt. Use `recording.status`, `recording.togglePause` and `recording.stop` as usual; restart/discard still require sensitive approval. After stopping, wait for processing to finish, inspect `recording.status.error` and `recording.status.studioTake`, then read the timeline again. `studioTake: { takeProjectId, inserted }` names the finished take's separate Studio draft and whether the destination received its copy; like `error`, it stays until the next capture starts. If access or the destination revision changed, the destination is unchanged and a successfully finalized take remains a separate Studio draft. A successful insert does not delete the original draft: the inserted source reports it as `takeProjectId` in `studio.timeline.get`, and `studio.projects.list` reports the draft's `takeOf`. Both are read-only links. Each project keeps its own media, and removing the draft remains a separate `studio.project.delete` with its usual approval.
 
 Global `studio.project.edit` can patch the `canvas` of a v2 timeline, not its legacy single-source mirror. Project-wide zoom suggestions and source-local caption operations (check, import, fix, generate and caption-file export) return `not_supported` for v2 rather than operating on the wrong clip. `studio.export` renders the assembled movie; see [project format §16](studio-project-format.md#16-multi-clip-projects-v2).
+
+#### Plan a Studio video
+
+A plan is an ordered list of segments, each with a `title` and optional `notes`, `script`, `layout`, and capture and recording intents. Segments are recorded or imported in any order, and each one keeps its takes. Check `session.hello.commands` for `studio.plan.get` first: older app versions don't have plans. The model is in [project format §17](studio-project-format.md#17-plans), and templates in [`studio-plan-template-format.md`](studio-plan-template-format.md).
+
+| Command | Scope | Effect |
+|---|---|---|
+| `studio.plan.get`, `studio.plan.next` | `read` | Read the plan, or just the first segment still to record (`null` when none is left). A project without a plan reports `planned: false`. |
+| `studio.plan.create` | `edit` | Without `projectId`, create a Library project with nothing recorded yet, from `templateId` or with one blank segment. With `projectId` and both tokens, plan an existing timeline: each run of clips from one source becomes a recorded segment. |
+| `studio.plan.edit` | `edit` | Apply `ops` in order as one atomic, undoable edit: `add`, `update` (with `clear` to remove fields), `move`, `remove` (keeps media), `setInclusion` (`include`, `skip`, `exclude`), and `applyTemplate`. |
+| `studio.plan.segment.import` | `edit` | Import an MP4/MOV as a new take of `segmentId`, with the path rules and modes of `studio.timeline.import`. |
+| `studio.plan.segment.record` | `record` and `edit` | Record a new take of `segmentId`, like `studio.timeline.record`. |
+| `studio.plan.take.select` | `edit` | Make another take of the segment active. |
+| `studio.plan.take.delete` | `delete` | Permanently delete a take and the recordings only it uses. Always asks for in-app approval and clears an open editor's undo history. |
+| `studio.plan.template.list`, `studio.plan.template.get` | `read` | List built-in and saved templates, or read one as its `.tinyclips-plan.json` content. |
+| `studio.plan.template.save`, `studio.plan.template.import` | `edit` | Save a project's plan, or the text of a template file (not a path), as a template on this computer. A name in use is a `conflict` unless `replace` is true. |
+| `studio.plan.template.export` | `export` | Write a template to a new `.tinyclips-plan.json` directly inside the configured video folder. |
+| `studio.plan.template.delete` | `delete` | Delete a saved template; built-in ones can't be deleted. Always asks for in-app approval. |
+
+Every command that changes a project takes `projectId`, `expectedModifiedAt` and `expectedRevision`, like the timeline commands, and returns the plan with the new `modifiedAt` and `revision`. A take that lands becomes the segment's active take on the timeline; earlier takes stay with the segment, stashed off the timeline, until you select or delete them. Skipping or excluding a segment takes its clips off the timeline without deleting anything, and including it again puts its active take back.
+
+A segment's `capture` intent (a display by name or index, a window by app name and title, or a normalized region) is for the guided recorder in the app. Agents aren't given a resolved target: pass `mode`, `displayId`, `windowId` or `region` from `capture.targets` to `studio.plan.segment.record`. The segment's `recording` intent supplies the microphone and camera defaults for that take only, and still needs the user's existing device opt-in and OS permission. After `recording.stop`, wait for `recording.status` to be idle; its `studioTake` is `{ takeProjectId, inserted, segmentId, takeId }`. A take that couldn't be inserted stays a separate Library draft.
+
+A project with nothing recorded yet reports `planOnly: true`. `studio.export` refuses it with `invalid_params` until a segment has a take. The app's "how do you want to start?" chooser and its `studioAskHowToStart` setting are UI-only; agent commands never see the chooser.
+
+```sh
+tinyclips call studio.plan.create --params '{"templateId":"builtin:tutorial","name":"Billing walkthrough"}'
+tinyclips call studio.plan.next --params '{"projectId":"<id>"}'
+tinyclips call studio.plan.segment.import --params '{"projectId":"<id>","expectedModifiedAt":"<timestamp>","expectedRevision":"<revision>","segmentId":"<segment-id>","path":"/Users/me/Movies/Intro.mp4"}'
+```
+
+`studio.plan.create` and `studio.plan.segment.import` can copy large recordings, so the CLI and MCP give them the two-hour media deadline that `studio.timeline.import` has.
 
 ### Policy order
 
