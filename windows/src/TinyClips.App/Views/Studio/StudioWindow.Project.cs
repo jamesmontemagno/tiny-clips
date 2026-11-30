@@ -41,6 +41,12 @@ public sealed partial class StudioWindow
         AutomationProperties.SetHelpText(SaveProjectItem, ViewModel.ProjectFolderHelp);
         AutomationProperties.SetHelpText(SaveProjectAsItem, ViewModel.ProjectFolderHelp);
         DeleteProjectItem.IsEnabled = ViewModel.CanDeleteProject;
+
+        // A planned project has its plan already.
+        var createPlanVisibility = ViewModel.IsPlanned ? Visibility.Collapsed : Visibility.Visible;
+        CreatePlanSeparator.Visibility = createPlanVisibility;
+        CreatePlanItem.Visibility = createPlanVisibility;
+        CreatePlanItem.IsEnabled = ViewModel.CanCreatePlan;
         FillOpenRecent();
         _ = ViewModel.RefreshRecentProjectsAsync();
     }

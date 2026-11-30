@@ -46,6 +46,7 @@ public sealed partial class StudioWindow : Window
     private readonly WindowChromeController _chromeController;
     private readonly StudioInspector _inspector;
     private readonly StudioTimelineControl _timeline;
+    private readonly StudioPlanPane _planPane;
     private readonly Action<StudioWindow, Task> _onClosed;
     private FrameworkElement? _previewView;
     private IStudioPreview? _boundPreview;
@@ -101,6 +102,8 @@ public sealed partial class StudioWindow : Window
         TimelineHost.Child = _timeline;
         CanvasHost.Children.Add(new StudioPreviewOverlay(viewModel));
         ConnectClipStrip();
+        _planPane = new StudioPlanPane(viewModel);
+        ConnectPlanPane();
 
         // The message bar reads its message out when it opens, but only when it already has an
         // automation peer, which it otherwise gets when a screen reader happens to look at it.
@@ -222,6 +225,7 @@ public sealed partial class StudioWindow : Window
         if (ViewModel.IsReady)
         {
             AttachPreviewView();
+            UpdatePlan();
 
             // Space and the arrow keys start from Play.
             RequestFocus(FocusRequest.Opened);
@@ -229,6 +233,7 @@ public sealed partial class StudioWindow : Window
         }
 
         DetachPreviewView();
+        UpdatePlan();
         if (ViewModel.IsUnavailable)
         {
             // The focused element is what a screen reader reads, also in a window that has only
@@ -314,6 +319,15 @@ public sealed partial class StudioWindow : Window
         {
             CancelSaveProjectButton.Focus(FocusState.Programmatic);
         }
+        else if (ViewModel.IsPlanOnly && ViewModel.IsEditable
+            && (request != FocusRequest.Export || !FocusAfterBusy()))
+        {
+            // Nothing is recorded yet, so there is nothing to play.
+            if (!FocusPlan())
+            {
+                _timeline.FocusPlayButton();
+            }
+        }
         else if (ViewModel.IsEditable
             && (request != FocusRequest.Export || !FocusAfterBusy()))
         {
@@ -386,6 +400,8 @@ public sealed partial class StudioWindow : Window
         {
             FillOpenRecent();
         }
+
+        OnPlanPropertyChanged(e.PropertyName);
 
         // The project crossed between a single recording and a timeline, which replaces the
         // preview: the view that drew the old one is taken out first, as it is not disposed
@@ -956,6 +972,7 @@ public sealed partial class StudioWindow : Window
         _exportOptionsAnswer?.TrySetResult(false);
         _timeline.ClipStrip.AddRequested -= OnClipAddRequested;
         _timeline.ClipStrip.CanRecordSegment = null;
+        DisconnectPlanPane();
         _clipsLifetime.Cancel();
         ViewModel.DeleteProjectRequested -= OnDeleteProjectRequested;
         ViewModel.ProjectSaved -= OnProjectSaved;

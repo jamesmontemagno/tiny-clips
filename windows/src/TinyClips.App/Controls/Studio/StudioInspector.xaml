@@ -1633,7 +1633,8 @@
                                 FontSize="12"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Text="{x:Bind ViewModel.AnnotationClipboardStatus, Mode=OneWay}"
-                                TextWrapping="Wrap" />
+                                TextWrapping="Wrap"
+                                Visibility="{x:Bind ViewModel.HasAnnotationClipboardStatus, Mode=OneWay}" />
                         </StackPanel>
                         <Grid
                             AutomationProperties.AutomationId="StudioAnnotationTools"

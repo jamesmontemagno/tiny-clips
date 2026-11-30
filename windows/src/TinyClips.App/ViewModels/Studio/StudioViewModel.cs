@@ -724,6 +724,7 @@ public sealed partial class StudioViewModel : ObservableObject
             || e.Includes(StudioEditorChanges.Selection))
         {
             InvalidateClipStrip();
+            InvalidatePlan();
         }
 
         if (e.Includes(StudioEditorChanges.State) || e.Includes(StudioEditorChanges.Project))
@@ -749,6 +750,7 @@ public sealed partial class StudioViewModel : ObservableObject
             {
                 RaiseSelectionChanged();
                 RaiseTimelineChanged();
+                RaisePlanSelectionChanged();
             }
 
             // The playhead has come into another scene: by a seek, or by playing.

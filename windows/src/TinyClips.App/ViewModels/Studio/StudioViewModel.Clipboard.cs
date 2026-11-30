@@ -20,6 +20,9 @@ public sealed partial class StudioViewModel
 
     public string AnnotationClipboardStatus => _annotationClipboardStatus;
 
+    // An empty status is collapsed, so a screen reader never meets a line without words.
+    public bool HasAnnotationClipboardStatus => _annotationClipboardStatus.Length > 0;
+
     internal void AttachAnnotationClipboard(IStudioAnnotationClipboardService clipboard)
     {
         DetachAnnotationClipboard();
@@ -158,6 +161,7 @@ public sealed partial class StudioViewModel
     {
         _annotationClipboardStatus = message;
         OnPropertyChanged(nameof(AnnotationClipboardStatus));
+        OnPropertyChanged(nameof(HasAnnotationClipboardStatus));
         if (isError)
         {
             ShowError(message);

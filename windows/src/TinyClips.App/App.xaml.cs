@@ -3424,6 +3424,7 @@ public partial class App : Application
             _studioWindows.ChooseLibraryVideo = ChooseStudioLibraryVideoAsync;
             _studioWindows.CanRecordStudioSegment = CanRecordStudioSegment;
             _studioWindows.RecordStudioSegment = RecordStudioSegmentAsync;
+            _studioWindows.PlanTemplates = Services.GetRequiredService<StudioPlanTemplateStore>();
 #if TINYCLIPS_STORE_BUILD
             _studioWindows.EditorClosed += OnStudioEditorClosed;
 #endif

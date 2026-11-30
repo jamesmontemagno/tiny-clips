@@ -20,7 +20,7 @@ public sealed partial class StudioWindow
     {
         var strip = _timeline.ClipStrip;
         strip.AddRequested += OnClipAddRequested;
-        strip.CanRecordSegment = () => !_isClosed && ViewModel.CanAddClips && _projects.CanRecordSegment;
+        strip.CanRecordSegment = CanRecordSegment;
     }
 
     private void OnClipAddRequested(object? sender, StudioClipAddRequest request) => _ = AddClipsAsync(request);

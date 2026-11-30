@@ -187,6 +187,9 @@ internal sealed partial class WindowChecks
             $"item|Save project|StudioSaveProjectItem|Ctrl+S|{StudioGlyphs.SaveProject}",
             "item|Save project as\u2026|StudioSaveProjectAsItem|Ctrl+Shift+S|",
             "separator||||",
+            // A project that is not yet planned can turn its timeline into a plan.
+            "item|Create plan from timeline|StudioCreatePlanItem||\uE8FD",
+            "separator||||",
             $"item|Delete project\u2026|StudioDeleteProjectItem||{StudioGlyphs.DeleteProject}",
         ];
         var read = lines.Select(line => $"{line.Kind}|{line.Text}|{line.Id}|{line.Keys}|{line.Glyph}").ToArray();

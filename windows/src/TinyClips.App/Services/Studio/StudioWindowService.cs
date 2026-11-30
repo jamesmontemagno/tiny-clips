@@ -50,6 +50,15 @@ public interface IStudioProjectHost
     /// <summary>Asks for the MP4 or MOV videos to add to a timeline. Empty when none was chosen.</summary>
     Task<IReadOnlyList<string>> ChooseVideoFilesAsync(Window owner);
 
+    /// <summary>Asks for a plan template file to import. Null when none was chosen.</summary>
+    Task<string?> ChoosePlanTemplateFileAsync(Window owner);
+
+    /// <summary>Asks where to write a plan template file. Null when nowhere was chosen.</summary>
+    Task<string?> ChoosePlanTemplateExportFileAsync(Window owner, string filename);
+
+    /// <summary>Where plan templates are kept, or null when this app has none.</summary>
+    StudioPlanTemplateStore? PlanTemplates { get; }
+
     /// <summary>
     /// Asks for a video of the Clips Library to add to the timeline of <paramref name="destination"/>.
     /// Null when none was chosen. A video that was exported from a single recording brings that
@@ -206,6 +215,17 @@ public sealed class StudioWindowService : IStudioProjectHost
     Task<string?> IStudioProjectHost.ChooseCaptionFileAsync(Window owner) => PickCaptionFileAsync(owner);
 
     Task<IReadOnlyList<string>> IStudioProjectHost.ChooseVideoFilesAsync(Window owner) => ChooseVideoFiles(owner);
+
+    Task<string?> IStudioProjectHost.ChoosePlanTemplateFileAsync(Window owner) => PickPlanTemplateFileAsync(owner);
+
+    Task<string?> IStudioProjectHost.ChoosePlanTemplateExportFileAsync(Window owner, string filename) =>
+        PickPlanTemplateExportFileAsync(owner, filename);
+
+    /// <summary>
+    /// Where plan templates are kept: the built-in ones and the user's own. Set by the app; each
+    /// editor opened after it is set offers them.
+    /// </summary>
+    public StudioPlanTemplateStore? PlanTemplates { get; set; }
 
     bool IStudioProjectHost.CanRecordSegment => _editorHiddenForRecording is null && CanRecordStudioSegment();
 
@@ -400,6 +420,34 @@ public sealed class StudioWindowService : IStudioProjectHost
         return (await picker.PickSaveFileAsync())?.Path;
     }
 
+    private static async Task<string?> PickPlanTemplateFileAsync(Window owner)
+    {
+        var picker = new FileOpenPicker
+        {
+            SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+            ViewMode = PickerViewMode.List,
+        };
+        picker.FileTypeFilter.Add(".json");
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(owner));
+        return (await picker.PickSingleFileAsync())?.Path;
+    }
+
+    private static async Task<string?> PickPlanTemplateExportFileAsync(Window owner, string filename)
+    {
+        // The picker adds the extension it is given; a name that ends with it already keeps it once.
+        var name = filename.EndsWith(StudioPlanTemplate.FileExtension, StringComparison.OrdinalIgnoreCase)
+            ? filename[..^".json".Length]
+            : filename + StudioPlanTemplate.FileExtension[..^".json".Length];
+        var picker = new Microsoft.Windows.Storage.Pickers.FileSavePicker(owner.AppWindow.Id)
+        {
+            SuggestedFileName = name,
+            DefaultFileExtension = ".json",
+            CommitButtonText = "Export",
+        };
+        picker.FileTypeChoices.Add("Tiny Clips plan template", [".json"]);
+        return (await picker.PickSaveFileAsync())?.Path;
+    }
+
     /// <summary>How a file is shown in its folder: an Explorer window with the file selected.</summary>
     public Action<string> RevealFile { get; set; } = RevealInExplorer;
 
@@ -444,6 +492,7 @@ public sealed class StudioWindowService : IStudioProjectHost
             viewModel.ErrorReported += OnErrorReported;
             viewModel.CaptionNotificationRequested += OnCaptionNotificationRequested;
             viewModel.StateChanged += OnEditorStateChanged;
+            viewModel.Templates = PlanTemplates;
             global::TinyClips.Core.Capture.CaptureFlowTrace.Mark("studio window: view model created");
 
             // The preview opens on worker threads and only comes back to this thread through a

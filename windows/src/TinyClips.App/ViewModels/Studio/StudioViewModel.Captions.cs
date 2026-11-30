@@ -354,9 +354,13 @@ public sealed partial class StudioViewModel
     private static bool IsSameCaptionText(string shown, string text) =>
         string.Equals(shown.ReplaceLineEndings("\n"), text.ReplaceLineEndings("\n"), StringComparison.Ordinal);
 
-    /// <summary>Puts what was typed for the selected cue into the project.</summary>
+    /// <summary>
+    /// Puts what was typed for the selected cue into the project, and what was typed into the
+    /// plan pane for its segment. Every edit, save and close does this first.
+    /// </summary>
     public void CommitCaptionText()
     {
+        CommitTypedPlanText();
         if (_pendingCaptionText is { } text)
         {
             _pendingCaptionText = null;

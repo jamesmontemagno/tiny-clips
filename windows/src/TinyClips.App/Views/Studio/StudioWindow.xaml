@@ -204,6 +204,29 @@
                         Orientation="Horizontal"
                         Spacing="4">
                         <!--
+                            Shows or hides the plan beside the preview. Only a planned project has
+                            one. The picture and the word say nothing of their own to a screen
+                            reader, which reads the button's name and whether it is on.
+                        -->
+                        <ToggleButton
+                            x:Name="PlanToggleButton"
+                            Margin="0,0,8,0"
+                            AutomationProperties.AutomationId="StudioPlanToggleButton"
+                            AutomationProperties.HelpText="Shows or hides the plan's segments beside the preview."
+                            AutomationProperties.Name="Plan"
+                            Click="OnPlanToggleClick"
+                            IsChecked="True"
+                            ToolTipService.ToolTip="Show or hide the plan"
+                            Visibility="{x:Bind ViewModel.IsPlanned, Mode=OneWay}">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon
+                                    AutomationProperties.AccessibilityView="Raw"
+                                    FontSize="14"
+                                    Glyph="&#xE8FD;" />
+                                <TextBlock AutomationProperties.AccessibilityView="Raw" Text="Plan" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <!--
                             The project as a whole: opening another, saving this one as a folder,
                             deleting it. One button with a menu, left of Undo, as on the Mac: four
                             buttons more would take the preview's room at the window's smallest
@@ -267,6 +290,17 @@
                                         Click="{x:Bind ViewModel.RequestSaveProjectAs}"
                                         KeyboardAcceleratorTextOverride="Ctrl+Shift+S"
                                         Text="Save project as&#x2026;" />
+                                    <MenuFlyoutSeparator x:Name="CreatePlanSeparator" />
+                                    <MenuFlyoutItem
+                                        x:Name="CreatePlanItem"
+                                        AutomationProperties.AutomationId="StudioCreatePlanItem"
+                                        AutomationProperties.HelpText="Turns the timeline into a plan, one recorded segment for each clip, so that more segments can be planned and recorded."
+                                        Click="OnCreatePlanClick"
+                                        Text="Create plan from timeline">
+                                        <MenuFlyoutItem.Icon>
+                                            <FontIcon Glyph="&#xE8FD;" />
+                                        </MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
                                     <MenuFlyoutSeparator />
                                     <MenuFlyoutItem
                                         x:Name="DeleteProjectItem"
@@ -372,17 +406,30 @@
                 </StackPanel>
 
                 <!--
-                    Preview and inspector. The inspector has room for the four layout choices
-                    and the rail, 88 wide. At a large text size the rail
+                    Plan, preview and inspector. The plan shows only for a planned project, and
+                    the window widens by it when such a project opens. The inspector has room for
+                    the four layout choices and the rail, 88 wide. At a large text size the rail
                     takes what its labels need more from the panel.
                 -->
                 <Grid Grid.Row="2">
                     <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="480" />
                     </Grid.ColumnDefinitions>
 
-                    <Border Grid.Column="0" Padding="16">
+                    <Border
+                        x:Name="PlanHost"
+                        Grid.Column="0"
+                        Background="{ThemeResource LayerFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                        BorderThickness="0,0,1,0"
+                        Visibility="Collapsed" />
+
+                    <Border
+                        x:Name="CanvasBorder"
+                        Grid.Column="1"
+                        Padding="16">
                         <studio:StudioCanvasHost
                             x:Name="CanvasHost"
                             AutomationProperties.AutomationId="StudioPreview"
@@ -391,9 +438,94 @@
                             CanvasAspectRatio="{x:Bind ViewModel.CanvasAspectRatio, Mode=OneWay}" />
                     </Border>
 
+                    <!--
+                        A plan with nothing recorded yet has nothing to preview. In its place the
+                        canvas says which segment is next, and records or imports it.
+                    -->
+                    <StackPanel
+                        x:Name="PlanCanvasPanel"
+                        Grid.Column="1"
+                        MaxWidth="400"
+                        Margin="24"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Spacing="8"
+                        Visibility="{x:Bind ViewModel.IsPlanOnly, Mode=OneWay}">
+                        <FontIcon
+                            HorizontalAlignment="Center"
+                            AutomationProperties.AccessibilityView="Raw"
+                            FontSize="40"
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            Glyph="&#xE8FD;" />
+                        <TextBlock
+                            HorizontalAlignment="Center"
+                            AutomationProperties.AutomationId="StudioPlanCanvasHeading"
+                            AutomationProperties.HeadingLevel="Level2"
+                            HorizontalTextAlignment="Center"
+                            Style="{StaticResource SubtitleTextBlockStyle}"
+                            Text="{x:Bind ViewModel.PlanCanvasHeading, Mode=OneWay}"
+                            TextWrapping="WrapWholeWords" />
+                        <TextBlock
+                            HorizontalAlignment="Center"
+                            AutomationProperties.AutomationId="StudioPlanCanvasMessage"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            HorizontalTextAlignment="Center"
+                            MaxLines="3"
+                            Text="{x:Bind ViewModel.PlanCanvasMessage, Mode=OneWay}"
+                            TextTrimming="CharacterEllipsis"
+                            TextWrapping="WrapWholeWords" />
+                        <StackPanel
+                            Margin="0,8,0,0"
+                            HorizontalAlignment="Center"
+                            Orientation="Horizontal"
+                            Spacing="8"
+                            Visibility="{x:Bind ViewModel.HasPlanTarget, Mode=OneWay}">
+                            <Button
+                                x:Name="PlanCanvasRecordButton"
+                                AutomationProperties.AutomationId="StudioPlanCanvasRecordButton"
+                                AutomationProperties.HelpText="{x:Bind ViewModel.PlanCanvasHeading, Mode=OneWay}"
+                                AutomationProperties.Name="Record"
+                                Click="OnPlanCanvasRecordClick"
+                                Style="{StaticResource AccentButtonStyle}">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon
+                                        AutomationProperties.AccessibilityView="Raw"
+                                        FontSize="14"
+                                        Glyph="&#xE7C8;" />
+                                    <TextBlock AutomationProperties.AccessibilityView="Raw" Text="Record" />
+                                </StackPanel>
+                            </Button>
+                            <DropDownButton
+                                x:Name="PlanCanvasImportButton"
+                                AutomationProperties.AutomationId="StudioPlanCanvasImportButton"
+                                AutomationProperties.HelpText="{x:Bind ViewModel.PlanCanvasHeading, Mode=OneWay}"
+                                AutomationProperties.Name="Import a take">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon
+                                        AutomationProperties.AccessibilityView="Raw"
+                                        FontSize="14"
+                                        Glyph="&#xE8E5;" />
+                                    <TextBlock AutomationProperties.AccessibilityView="Raw" Text="Import" />
+                                </StackPanel>
+                                <DropDownButton.Flyout>
+                                    <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                                        <MenuFlyoutItem
+                                            AutomationProperties.AutomationId="StudioPlanCanvasImportFilesItem"
+                                            Click="OnPlanCanvasImportFilesClick"
+                                            Text="From files…" />
+                                        <MenuFlyoutItem
+                                            AutomationProperties.AutomationId="StudioPlanCanvasImportLibraryItem"
+                                            Click="OnPlanCanvasImportLibraryClick"
+                                            Text="From Clips Library…" />
+                                    </MenuFlyout>
+                                </DropDownButton.Flyout>
+                            </DropDownButton>
+                        </StackPanel>
+                    </StackPanel>
+
                     <Border
                         x:Name="InspectorHost"
-                        Grid.Column="1"
+                        Grid.Column="2"
                         Background="{ThemeResource LayerFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
                         BorderThickness="1,0,0,0" />

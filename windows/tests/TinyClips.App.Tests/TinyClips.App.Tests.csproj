@@ -63,6 +63,8 @@
     <Compile Include="..\..\src\TinyClips.App\Models\Studio\StudioCaptionNotice.cs" Link="Studio\StudioCaptionNotice.cs" />
     <Compile Include="..\..\src\TinyClips.App\Models\Studio\StudioCaptionPanelText.cs" Link="Studio\StudioCaptionPanelText.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Inspector.cs" Link="Studio\StudioViewModel.Inspector.cs" />
+    <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Plan.cs" Link="Studio\StudioViewModel.Plan.cs" />
+    <Compile Include="..\..\src\TinyClips.App\Models\Studio\StudioPlanSegmentItem.cs" Link="Studio\StudioPlanSegmentItem.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Project.cs" Link="Studio\StudioViewModel.Project.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Scene.cs" Link="Studio\StudioViewModel.Scene.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Speed.cs" Link="Studio\StudioViewModel.Speed.cs" />

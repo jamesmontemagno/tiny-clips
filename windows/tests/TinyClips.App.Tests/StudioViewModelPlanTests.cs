@@ -1,0 +1,213 @@
+using TinyClips.App.Models.Studio;
+using TinyClips.Core.Studio;
+
+namespace TinyClips.App.Tests;
+
+/// <summary>The plan pane's view model (#593): making a plan, changing its segments, what the empty canvas says, and templates.</summary>
+public sealed class StudioViewModelPlanTests : StudioViewModelTestBase
+{
+    // Beside the test's videos folder, so it goes when the test does.
+    private string TemplatesDirectory => Path.Combine(Path.GetDirectoryName(VideosFolder)!, "Templates");
+
+    private string BuiltInFolder => Path.Combine(TemplatesDirectory, "BuiltIn");
+
+    private static StudioPlanTemplate Plan(params string[] titles) => new()
+    {
+        Name = "Plan",
+        Segments = titles.Select(title => new StudioPlanTemplateSegment { Title = title }).ToArray(),
+    };
+
+    private string[] SegmentIds(TinyClips.App.ViewModels.Studio.StudioViewModel viewModel) =>
+        viewModel.PlanSegments.Select(item => item.Id).ToArray();
+
+    [Fact]
+    public async Task CreatingAPlanFromTheTimeline_MakesARecordedSegmentAndChoosesIt()
+    {
+        var id = CreateProject();
+        var viewModel = await OpenAsync(id);
+        Assert.False(viewModel.IsPlanned);
+        Assert.True(viewModel.CanCreatePlan);
+
+        Assert.True(viewModel.CreatePlanFromTimeline());
+        Pump();
+
+        Assert.True(viewModel.IsPlanned);
+        Assert.False(viewModel.IsPlanOnly);
+        Assert.False(viewModel.CanCreatePlan);
+        var segment = Assert.Single(viewModel.PlanSegments);
+        Assert.Equal(StudioSegmentStatus.Recorded, segment.Status);
+        Assert.Equal(segment.Id, viewModel.SelectedSegmentId);
+        Assert.Equal("1 segment · nothing left to record", viewModel.PlanSummary);
+        Assert.False(viewModel.HasPlanTarget);
+        Assert.Contains("Plan created with 1 segment.", Announcements);
+
+        await CloseAsync(viewModel);
+        Assert.Single(Projects.Load(id).Plan!.Segments);
+    }
+
+    [Fact]
+    public async Task APlanWithNothingRecorded_PointsTheEmptyCanvasAtTheSegmentToRecord()
+    {
+        var viewModel = await OpenAsync(Projects.CreatePlannedProject("", Plan("Hello", "Demo", "Wrap"), "1.9.0").Id);
+        Assert.True(viewModel.IsPlanned);
+        Assert.True(viewModel.IsPlanOnly);
+
+        viewModel.SelectOpeningSegment();
+        Pump();
+        var ids = SegmentIds(viewModel);
+        Assert.Equal(ids[0], viewModel.SelectedSegmentId);
+        Assert.Equal("3 segments · 3 to record", viewModel.PlanSummary);
+        Assert.Equal("Record or import Segment 1", viewModel.PlanCanvasHeading);
+        Assert.Equal("Hello", viewModel.PlanCanvasMessage);
+
+        Assert.True(viewModel.SetSegmentInclusion(ids[0], StudioSegmentInclusion.Skip));
+        Pump();
+        Assert.Equal(ids[0], viewModel.SelectedSegmentId);
+        Assert.Equal("Record or import Segment 2", viewModel.PlanCanvasHeading);
+        Assert.Equal("Demo", viewModel.PlanCanvasMessage);
+        Assert.Contains("Segment skipped.", Announcements);
+
+        Assert.True(viewModel.SetSegmentInclusion(ids[1], StudioSegmentInclusion.Exclude));
+        Assert.True(viewModel.SetSegmentInclusion(ids[2], StudioSegmentInclusion.Skip));
+        Pump();
+        Assert.False(viewModel.HasPlanTarget);
+        Assert.Equal("Nothing left to record", viewModel.PlanCanvasHeading);
+        Assert.Equal("Every segment is skipped or excluded. Include one, or add another, to record it.", viewModel.PlanCanvasMessage);
+        Assert.Equal("3 segments · nothing left to record", viewModel.PlanSummary);
+
+        Assert.True(viewModel.SetSegmentInclusion(ids[1], StudioSegmentInclusion.Include));
+        Pump();
+        Assert.Equal("Record or import Segment 2", viewModel.PlanCanvasHeading);
+        Assert.Contains("Segment included again, and still to record.", Announcements);
+        await CloseAsync(viewModel);
+    }
+
+    [Fact]
+    public async Task AddingMovingAndRemovingSegments_KeepsAChoiceAndSaysWhatHappened()
+    {
+        var viewModel = await OpenAsync(Projects.CreatePlannedProject("", Plan("One", "Two"), "1.9.0").Id);
+        var (one, two) = (SegmentIds(viewModel)[0], SegmentIds(viewModel)[1]);
+        Assert.True(viewModel.SelectSegment(one));
+
+        var added = viewModel.AddSegment();
+        Pump();
+
+        Assert.NotNull(added);
+        Assert.Equal([one, added, two], SegmentIds(viewModel));
+        Assert.Equal(added, viewModel.SelectedSegmentId);
+        Assert.Equal(StudioPlanTemplate.UntitledSegment, viewModel.SelectedPlanSegment!.Title);
+        Assert.Contains("Segment 2 added.", Announcements);
+
+        Assert.True(viewModel.MoveSegmentBy(added, 5));
+        Pump();
+        Assert.Equal([one, two, added], SegmentIds(viewModel));
+        Assert.Contains("Segment moved to position 3 of 3.", Announcements);
+        Assert.False(viewModel.MoveSegmentBy(added, 1));
+
+        Assert.True(viewModel.RemoveSegment(added));
+        Pump();
+        Assert.Equal([one, two], SegmentIds(viewModel));
+        Assert.Equal(two, viewModel.SelectedSegmentId);
+        Assert.Contains($"Removed “{StudioPlanTemplate.UntitledSegment}” from the plan.", Announcements);
+
+        Assert.True(viewModel.RemoveSegment(one));
+        Pump();
+        Assert.Equal(two, viewModel.SelectedSegmentId);
+        await CloseAsync(viewModel);
+    }
+
+    [Fact]
+    public async Task UpdatingASegment_TidiesWhatWasTyped_AndChangesNothingWhenNothingChanged()
+    {
+        var viewModel = await OpenAsync(Projects.CreatePlannedProject("", Plan("One"), "1.9.0").Id);
+        var one = SegmentIds(viewModel)[0];
+
+        Assert.True(viewModel.UpdateSegment(one, details => details with { Title = "  Intro  ", Notes = "  ", Script = "Say hi." }));
+        Pump();
+
+        var segment = viewModel.Plan!.Segments[0];
+        Assert.Equal(("Intro", null, "Say hi."), (segment.Title, segment.Notes, segment.Script));
+        Assert.Equal("Intro", viewModel.PlanSegments[0].Title);
+        Assert.False(viewModel.UpdateSegment(one, details => details with { Title = "Intro ", Notes = "" }));
+        Assert.False(viewModel.UpdateSegment("segment-missing", details => details with { Title = "Elsewhere" }));
+        await CloseAsync(viewModel);
+    }
+
+    [Fact]
+    public async Task TextTypedInThePane_IsPutInBeforeTheNextEdit_WithoutComingBackRound()
+    {
+        var viewModel = await OpenAsync(Projects.CreatePlannedProject("", Plan("One"), "1.9.0").Id);
+        var one = SegmentIds(viewModel)[0];
+        Assert.True(viewModel.SelectSegment(one));
+        var commits = 0;
+        viewModel.PlanTextCommitter = () =>
+        {
+            commits++;
+            _ = viewModel.UpdateSegment(one, details => details with { Title = "Typed" });
+        };
+
+        var added = viewModel.AddSegment();
+        Pump();
+
+        Assert.Equal(1, commits);
+        Assert.Equal(["Typed", StudioPlanTemplate.UntitledSegment], viewModel.PlanSegments.Select(item => item.Title));
+        Assert.Equal(added, viewModel.SelectedSegmentId);
+        await CloseAsync(viewModel);
+    }
+
+    [Fact]
+    public async Task Templates_AddTheirSegmentsAfterTheChoice_SaveAsTheUsersOwn_AndBuiltInsStay()
+    {
+        Directory.CreateDirectory(BuiltInFolder);
+        File.WriteAllText(
+            Path.Combine(BuiltInFolder, "tutorial" + StudioPlanTemplate.FileExtension),
+            """{ "format": "tinyclips-plan-template", "version": 1, "name": "Tutorial", "segments": [ { "title": "Intro" }, { "title": "Steps" }, { "title": "Wrap" } ] }""");
+        var viewModel = await OpenAsync(Projects.CreatePlannedProject("", Plan("One", "Two"), "1.9.0").Id);
+        viewModel.Templates = new StudioPlanTemplateStore(BuiltInFolder, Path.Combine(TemplatesDirectory, "Local"));
+        await viewModel.RefreshPlanTemplatesAsync();
+        Assert.Equal(["builtin:tutorial"], viewModel.PlanTemplates.Select(info => info.Id));
+        Assert.True(viewModel.SelectSegment(SegmentIds(viewModel)[0]));
+
+        var applied = await viewModel.ApplyTemplateAsync("builtin:tutorial");
+        Pump();
+
+        Assert.True(applied.Succeeded, applied.Message);
+        Assert.Equal("Added 3 segments from “Tutorial”.", applied.Message);
+        Assert.Equal(["One", "Intro", "Steps", "Wrap", "Two"], viewModel.PlanSegments.Select(item => item.Title));
+        Assert.Equal(viewModel.PlanSegments[1].Id, viewModel.SelectedSegmentId);
+
+        var saved = await viewModel.SaveAsTemplateAsync(" Launch ", null, replace: false);
+        Assert.True(saved.Succeeded, saved.Message);
+        Assert.False(StudioPlanTemplateStore.IsBuiltIn(saved.TemplateId!));
+        Assert.Equal(["builtin:tutorial", saved.TemplateId], viewModel.PlanTemplates.Select(info => info.Id));
+        Assert.Equal(5, viewModel.Templates.Get(saved.TemplateId!).Template.Segments.Count);
+
+        var again = await viewModel.SaveAsTemplateAsync("Launch", "Again", replace: false);
+        Assert.Equal(StudioPlanTemplateOutcomeKind.Exists, again.Kind);
+        Assert.Equal(saved.TemplateId, again.TemplateId);
+        var replaced = await viewModel.SaveAsTemplateAsync("Launch", "Again", replace: true);
+        Assert.True(replaced.Succeeded, replaced.Message);
+        Assert.Equal("Again", viewModel.Templates.Get(saved.TemplateId!).Template.Description);
+
+        var refused = await viewModel.DeleteTemplateAsync("builtin:tutorial");
+        Assert.Equal(StudioPlanTemplateOutcomeKind.Failed, refused.Kind);
+        Assert.Equal("Built-in templates can't be deleted.", refused.Message);
+        var deleted = await viewModel.DeleteTemplateAsync(saved.TemplateId!);
+        Assert.True(deleted.Succeeded, deleted.Message);
+        Assert.Equal(["builtin:tutorial"], viewModel.PlanTemplates.Select(info => info.Id));
+        await CloseAsync(viewModel);
+    }
+
+    [Fact]
+    public async Task WithoutTemplates_TemplateActionsSaySo()
+    {
+        var viewModel = await OpenAsync(Projects.CreatePlannedProject("", Plan("One"), "1.9.0").Id);
+
+        var applied = await viewModel.ApplyTemplateAsync("builtin:tutorial");
+
+        Assert.Equal(StudioPlanTemplateOutcomeKind.Failed, applied.Kind);
+        Assert.Equal("Templates aren't available.", applied.Message);
+        Assert.Single(viewModel.PlanSegments);
+        await CloseAsync(viewModel);
+    }
+}
