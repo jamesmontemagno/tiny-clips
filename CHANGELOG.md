@@ -15,6 +15,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 - macOS recordings no longer fail with "Video save failed" when a microphone changes audio format mid-recording, as seen with a two-channel USB microphone.
+- macOS Edit → Select All and Command-A work in text fields and native file pickers again.
 - The macOS Studio preview and playback controls stay in place when playback or selection moves between clips with different detail lanes.
 - macOS Studio Library imports include caption text still being typed in another open editor without committing or changing that editor's undo history.
 - macOS screenshot editors now close correctly using the close button, Command-W, or Close All.
