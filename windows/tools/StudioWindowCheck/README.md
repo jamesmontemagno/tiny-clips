@@ -228,6 +228,8 @@ Someone may be working on the machine while the tool runs, so:
 ## What is not the app
 
 - `Host\StandIns.cs` has what the tool leaves out of the app:
+  - `App`: supplies the app-shell type referenced by take-to-Library navigation. The tool runs
+    `CheckApp` instead and does not host or test the Clips Library navigation.
   - `WindowCaptureVisibility`: registration is a no-op so the tool can capture its own Studio
     window through Windows.Graphics.Capture, independent of the app's capture inclusion setting.
   - `WindowIcon`: the app's class writes to the app's crash log when the icon cannot be set. The
