@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreMedia
 import SwiftUI
 import XCTest
@@ -109,6 +110,21 @@ final class CaptureMathTests: XCTestCase {
             ),
             content
         )
+    }
+
+    func testMicrophoneLimiterReturnsNewBufferWithReducedPeaks() throws {
+        let source = try makeFloatAudioSampleBuffer(samples: [0.5, 0.98, 1.0, -1.0])
+
+        let limited = VideoRecorder().limitedMicrophoneSampleBuffer(from: source)
+        let samples = try floatSamples(from: limited)
+
+        XCTAssertFalse(limited === source)
+        XCTAssertEqual(samples[0], 0.5)
+        XCTAssertEqual(samples[1], 0.98)
+        XCTAssertGreaterThan(samples[2], 0.98)
+        XCTAssertLessThan(samples[2], 1.0)
+        XCTAssertLessThan(samples[3], -0.98)
+        XCTAssertGreaterThan(samples[3], -1.0)
     }
 
     func testHostedAppDetectsUnitTestRuntime() {
@@ -230,6 +246,96 @@ final class CaptureMathTests: XCTestCase {
         ).pixelAligned()
 
         XCTAssertEqual(region.pixelAligned().sourceRect, region.sourceRect)
+    }
+
+    private func makeFloatAudioSampleBuffer(samples: [Float]) throws -> CMSampleBuffer {
+        var streamDescription = AudioStreamBasicDescription(
+            mSampleRate: 48_000,
+            mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+            mBytesPerPacket: UInt32(MemoryLayout<Float>.stride),
+            mFramesPerPacket: 1,
+            mBytesPerFrame: UInt32(MemoryLayout<Float>.stride),
+            mChannelsPerFrame: 1,
+            mBitsPerChannel: 32,
+            mReserved: 0
+        )
+        var formatDescription: CMAudioFormatDescription?
+        let formatStatus = CMAudioFormatDescriptionCreate(
+            allocator: kCFAllocatorDefault,
+            asbd: &streamDescription,
+            layoutSize: 0,
+            layout: nil,
+            magicCookieSize: 0,
+            magicCookie: nil,
+            extensions: nil,
+            formatDescriptionOut: &formatDescription
+        )
+        XCTAssertEqual(formatStatus, noErr)
+
+        let byteCount = samples.count * MemoryLayout<Float>.stride
+        var blockBuffer: CMBlockBuffer?
+        let blockStatus = CMBlockBufferCreateWithMemoryBlock(
+            allocator: kCFAllocatorDefault,
+            memoryBlock: nil,
+            blockLength: byteCount,
+            blockAllocator: kCFAllocatorDefault,
+            customBlockSource: nil,
+            offsetToData: 0,
+            dataLength: byteCount,
+            flags: kCMBlockBufferAssureMemoryNowFlag,
+            blockBufferOut: &blockBuffer
+        )
+        XCTAssertEqual(blockStatus, noErr)
+
+        var blockLength = 0
+        var dataPointer: UnsafeMutablePointer<Int8>?
+        let pointerStatus = CMBlockBufferGetDataPointer(
+            try XCTUnwrap(blockBuffer),
+            atOffset: 0,
+            lengthAtOffsetOut: nil,
+            totalLengthOut: &blockLength,
+            dataPointerOut: &dataPointer
+        )
+        XCTAssertEqual(pointerStatus, noErr)
+        XCTAssertEqual(blockLength, byteCount)
+        let destination = UnsafeMutableRawPointer(try XCTUnwrap(dataPointer))
+            .bindMemory(to: Float.self, capacity: samples.count)
+        for index in samples.indices {
+            destination[index] = samples[index]
+        }
+
+        var sampleBuffer: CMSampleBuffer?
+        let sampleStatus = CMAudioSampleBufferCreateWithPacketDescriptions(
+            allocator: kCFAllocatorDefault,
+            dataBuffer: try XCTUnwrap(blockBuffer),
+            dataReady: true,
+            makeDataReadyCallback: nil,
+            refcon: nil,
+            formatDescription: try XCTUnwrap(formatDescription),
+            sampleCount: samples.count,
+            presentationTimeStamp: CMTime(value: 1, timescale: 48_000),
+            packetDescriptions: nil,
+            sampleBufferOut: &sampleBuffer
+        )
+        XCTAssertEqual(sampleStatus, noErr)
+        return try XCTUnwrap(sampleBuffer)
+    }
+
+    private func floatSamples(from sampleBuffer: CMSampleBuffer) throws -> [Float] {
+        let blockBuffer = try XCTUnwrap(sampleBuffer.dataBuffer)
+        let sampleCount = blockBuffer.dataLength / MemoryLayout<Float>.stride
+        var samples = [Float](repeating: 0, count: sampleCount)
+        let status = samples.withUnsafeMutableBytes {
+            CMBlockBufferCopyDataBytes(
+                blockBuffer,
+                atOffset: 0,
+                dataLength: blockBuffer.dataLength,
+                destination: $0.baseAddress!
+            )
+        }
+        XCTAssertEqual(status, noErr)
+        return samples
     }
 
     func testPixelAlignedIsNoOpOnNonRetinaIntegralRect() {
