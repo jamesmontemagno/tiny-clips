@@ -1325,7 +1325,8 @@ public sealed class VideoRecordingService : IVideoRecordingService
         Interlocked.Exchange(ref _webcamOverlayNullFrames, 0);
         Interlocked.Exchange(ref _webcamNoFrameFrames, 0);
 
-        WebcamDiagnostics.Log($"StartWebcamOverlay: WebcamEnabled={WebcamEnabled} deviceId='{(string.IsNullOrWhiteSpace(_settings.SelectedWebcamId) ? "(default)" : _settings.SelectedWebcamId)}' shape={_settings.WebcamShape} size={_settings.WebcamSizePreset} corner={_settings.WebcamCornerPosition}");
+        var webcamId = _activeOptions.WebcamDeviceId ?? _settings.SelectedWebcamId;
+        WebcamDiagnostics.Log($"StartWebcamOverlay: WebcamEnabled={WebcamEnabled} deviceId='{(string.IsNullOrWhiteSpace(webcamId) ? "(default)" : webcamId)}' shape={_settings.WebcamShape} size={_settings.WebcamSizePreset} corner={_settings.WebcamCornerPosition}");
 
         if (!WebcamEnabled)
         {
@@ -1368,7 +1369,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
             _webcamCapture.CaptureFailed += OnWebcamCaptureFailed;
             _webcamCaptureSubscribed = true;
             await _webcamCapture
-                .StartAsync(_settings.SelectedWebcamId, _activeOptions.RecordForStudio ? StudioWebcamSize() : ResolveRequestedWebcamSize(_settings.WebcamSizePreset), cancellationToken)
+                .StartAsync(webcamId, _activeOptions.RecordForStudio ? StudioWebcamSize() : ResolveRequestedWebcamSize(_settings.WebcamSizePreset), cancellationToken)
                 .ConfigureAwait(false);
             WebcamDiagnostics.Log($"StartWebcamOverlay: webcam capture start returned, IsRunning={_webcamCapture.IsRunning}");
         }
@@ -1895,12 +1896,13 @@ public sealed class VideoRecordingService : IVideoRecordingService
 
     private void StartAudioCapture()
     {
-        var wantSystem = _settings.RecordAudio;
+        var wantSystem = _activeOptions.RecordSystemAudio ?? _settings.RecordAudio;
         var wantMic = _activeOptions.RecordMicrophone ?? _settings.RecordMicrophone;
+        var microphoneId = _activeOptions.MicrophoneDeviceId ?? _settings.SelectedMicrophoneId;
         var limitMic = _settings.MicrophoneLimiterEnabled;
         var userOffset = TimeSpan.FromMilliseconds(_settings.AudioOffsetMilliseconds);
         _activeUserOffset = userOffset;
-        WebcamDiagnostics.Log($"StartAudioCapture: RecordAudio={wantSystem} RecordMicrophone={wantMic} MicrophoneLimiter={limitMic} audioOffsetMs={userOffset.TotalMilliseconds:F0} micDeviceId='{(string.IsNullOrWhiteSpace(_settings.SelectedMicrophoneId) ? "(default)" : _settings.SelectedMicrophoneId)}'");
+        WebcamDiagnostics.Log($"StartAudioCapture: RecordAudio={wantSystem} RecordMicrophone={wantMic} MicrophoneLimiter={limitMic} audioOffsetMs={userOffset.TotalMilliseconds:F0} micDeviceId='{(string.IsNullOrWhiteSpace(microphoneId) ? "(default)" : microphoneId)}'");
         if (!wantSystem && !wantMic)
         {
             WebcamDiagnostics.Log("StartAudioCapture: no audio sources requested; recording will have no audio track.");
@@ -1911,7 +1913,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
         AudioCaptureService? audio = null;
         try
         {
-            audio = new AudioCaptureService(wantSystem, wantMic, _settings.SelectedMicrophoneId, limitMic, userOffset,
+            audio = new AudioCaptureService(wantSystem, wantMic, microphoneId, limitMic, userOffset,
                 () => _activeOptions.ValidateDeviceAccess?.Invoke(_activeOptions));
             if (audio.TryStart())
             {

@@ -64,8 +64,13 @@ public interface IStudioProjectHost
     /// <summary>
     /// Puts the editor away, records a take with the app's own capture flow, and brings the editor
     /// back. Null when the take was cancelled. The take stays in the Studio drafts either way.
+    /// A plan segment brings its target, devices, cue and script to the recording.
     /// </summary>
-    Task<StudioTimelineImport?> RecordSegmentAsync(Window owner, StudioViewModel destination, CancellationToken cancellationToken);
+    Task<StudioTimelineImport?> RecordSegmentAsync(
+        Window owner,
+        StudioViewModel destination,
+        StudioSegmentRecordingRequest? segment,
+        CancellationToken cancellationToken);
 
     /// <summary>Whether Export asks for a resolution and quality, or uses the saved ones.</summary>
     bool AsksForExportOptions { get; }
@@ -220,12 +225,12 @@ public sealed class StudioWindowService : IStudioProjectHost
     public Func<bool> CanRecordStudioSegment { get; set; } = static () => false;
 
     /// <summary>
-    /// Records one take as the app records a Studio video, and returns the id of the draft it made,
-    /// or null when it was cancelled or discarded. Throws with a sentence for the user when the take
-    /// cannot be made.
+    /// Records one take as the app records a Studio video, for a plan segment when there is one,
+    /// and returns the id of the draft it made, or null when it was cancelled or discarded. Throws
+    /// with a sentence for the user when the take cannot be made.
     /// </summary>
-    public Func<CancellationToken, Task<string?>> RecordStudioSegment { get; set; } =
-        static _ => throw new InvalidOperationException("Recording another segment is not available.");
+    public Func<StudioSegmentRecordingRequest?, CancellationToken, Task<string?>> RecordStudioSegment { get; set; } =
+        static (_, _) => throw new InvalidOperationException("Recording another segment is not available.");
 
     // The editor that is put away while its take is recorded. Its project is open all the while.
     private StudioWindow? _editorHiddenForRecording;
@@ -305,6 +310,7 @@ public sealed class StudioWindowService : IStudioProjectHost
     async Task<StudioTimelineImport?> IStudioProjectHost.RecordSegmentAsync(
         Window owner,
         StudioViewModel destination,
+        StudioSegmentRecordingRequest? segment,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -325,7 +331,7 @@ public sealed class StudioWindowService : IStudioProjectHost
         window.AppWindow.Hide();
         try
         {
-            var draftId = await RecordStudioSegment(cancellationToken);
+            var draftId = await RecordStudioSegment(segment, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (!_windows.TryGetValue(destination.ProjectId, out var current) || !ReferenceEquals(current, window))
             {

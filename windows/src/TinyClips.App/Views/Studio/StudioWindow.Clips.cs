@@ -40,7 +40,7 @@ public sealed partial class StudioWindow
             var outcome = await ViewModel.AddClipsAsync(
                 async token =>
                 {
-                    var imports = await AcquireClipsAsync(request, token);
+                    var imports = await AcquireClipsAsync(request.Source, request.Paths, null, token);
                     take = imports.FirstOrDefault(import => import.IsRecordedTake)?.Recording;
                     return imports;
                 },
@@ -59,13 +59,63 @@ public sealed partial class StudioWindow
         }
     }
 
+    /// <summary>
+    /// Records a take of a plan segment, or brings one in from files, dropped files or the Clips
+    /// Library, and makes it the segment's newest take on the timeline. Never fails: what cannot
+    /// be added is said in the message bar, as it is for clips.
+    /// </summary>
+    private async Task AddSegmentTakeAsync(
+        string segmentId,
+        StudioClipAddSource source,
+        IReadOnlyList<string>? paths = null)
+    {
+        if (_isClosed || _isPromptOpen || !ViewModel.CanAddClips || ViewModel.Project?.Plan is not { } plan)
+        {
+            return;
+        }
+
+        var index = Array.FindIndex(plan.Segments, segment => segment.Id == segmentId);
+        if (index < 0)
+        {
+            return;
+        }
+
+        var segment = new StudioSegmentRecordingRequest(plan.Segments[index], index + 1, plan.Segments.Length);
+        var origin = source == StudioClipAddSource.Recording ? StudioTakeOrigin.Recorded : StudioTakeOrigin.Imported;
+        try
+        {
+            StudioProject? take = null;
+            var outcome = await ViewModel.LandTakeAsync(
+                async token =>
+                {
+                    var imports = await AcquireClipsAsync(source, paths, segment, token);
+                    take = imports.FirstOrDefault(import => import.IsRecordedTake)?.Recording;
+                    return imports;
+                },
+                segmentId,
+                origin,
+                _clipsLifetime.Token);
+
+            if (outcome.Succeeded && take is not null)
+            {
+                ShowTakeNotice(take);
+            }
+        }
+        catch (ObjectDisposedException)
+        {
+            // The window closed under the question.
+        }
+    }
+
     private async Task<IReadOnlyList<StudioTimelineImport>> AcquireClipsAsync(
-        StudioClipAddRequest request,
+        StudioClipAddSource source,
+        IReadOnlyList<string>? paths,
+        StudioSegmentRecordingRequest? segment,
         CancellationToken cancellationToken)
     {
-        if (request.Source == StudioClipAddSource.Dropped)
+        if (source == StudioClipAddSource.Dropped)
         {
-            return await StudioWindowService.CaptureFileImportsAsync(request.Paths ?? [], cancellationToken);
+            return await StudioWindowService.CaptureFileImportsAsync(paths ?? [], cancellationToken);
         }
 
         // The window is not asked anything else while the question is open, and the focus
@@ -74,17 +124,17 @@ public sealed partial class StudioWindow
         var focused = FocusManager.GetFocusedElement(RootGrid.XamlRoot) as Control;
         try
         {
-            switch (request.Source)
+            switch (source)
             {
                 case StudioClipAddSource.Files:
-                    var paths = await _projects.ChooseVideoFilesAsync(this);
-                    return await StudioWindowService.CaptureFileImportsAsync(paths, cancellationToken);
+                    var chosen = await _projects.ChooseVideoFilesAsync(this);
+                    return await StudioWindowService.CaptureFileImportsAsync(chosen, cancellationToken);
 
                 case StudioClipAddSource.Library:
                     return Single(await _projects.ChooseLibraryVideoAsync(this, ViewModel, cancellationToken));
 
                 default:
-                    return Single(await _projects.RecordSegmentAsync(this, ViewModel, cancellationToken));
+                    return Single(await _projects.RecordSegmentAsync(this, ViewModel, segment, cancellationToken));
             }
         }
         finally

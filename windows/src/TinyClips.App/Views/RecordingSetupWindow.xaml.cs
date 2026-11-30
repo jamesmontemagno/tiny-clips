@@ -27,6 +27,19 @@ public sealed record RecordingSetupResult(
     bool ShowMouseClicks);
 
 /// <summary>
+/// The plan segment a Studio recording is for: where it is in the plan, the devices it asks for
+/// instead of the saved ones (null keeps those), and what it asks for that is not here.
+/// </summary>
+public sealed record RecordingSetupSegment(
+    string Cue,
+    bool? RecordSystemAudio,
+    bool? RecordMicrophone,
+    string? MicrophoneId,
+    bool? WebcamEnabled,
+    string? WebcamId,
+    IReadOnlyList<string> Notices);
+
+/// <summary>
 /// Pre-recording setup panel shown after target selection and before countdown.
 /// </summary>
 /// <remarks>
@@ -59,6 +72,7 @@ public sealed partial class RecordingSetupWindow : Window
     private bool _suppressEvents;
     private bool _showMouseClicks;
     private readonly bool _isStudioRecording;
+    private readonly RecordingSetupSegment? _segment;
     private bool _microphonePermissionPending;
     private bool _webcamPermissionPending;
 
@@ -71,7 +85,8 @@ public sealed partial class RecordingSetupWindow : Window
         IWebcamDeviceEnumerator webcamDevices,
         IMediaDevicePermissionService mediaPermissions,
         bool isStudioRecording,
-        string? windowAreaSummary)
+        string? windowAreaSummary,
+        RecordingSetupSegment? segment)
     {
         InitializeComponent();
         WindowCaptureVisibility.Register(this);
@@ -82,6 +97,7 @@ public sealed partial class RecordingSetupWindow : Window
         _mediaPermissions = mediaPermissions;
         _showMouseClicks = settings.ShouldShowMouseClickVisuals(captureType);
         _isStudioRecording = captureType == CaptureType.Video && isStudioRecording;
+        _segment = _isStudioRecording ? segment : null;
 
         AudioDevices.MicrophoneToggleRequested += OnMicrophoneToggleRequested;
         WebcamOptions.WebcamToggleRequested += OnWebcamToggleRequested;
@@ -89,11 +105,14 @@ public sealed partial class RecordingSetupWindow : Window
         AudioDevices.ReadinessChanged += OnSelectionReadinessChanged;
         WebcamOptions.ReadinessChanged += OnSelectionReadinessChanged;
 
-        AudioDevices.Initialize(settings.RecordAudio, settings.RecordMicrophone, settings.SelectedMicrophoneId);
+        AudioDevices.Initialize(
+            _segment?.RecordSystemAudio ?? settings.RecordAudio,
+            _segment?.RecordMicrophone ?? settings.RecordMicrophone,
+            _segment?.MicrophoneId ?? settings.SelectedMicrophoneId);
         WebcamOptions.Initialize(
             captureType,
-            settings.WebcamEnabled,
-            settings.SelectedWebcamId,
+            _segment?.WebcamEnabled ?? settings.WebcamEnabled,
+            _segment?.WebcamId ?? settings.SelectedWebcamId,
             settings.WebcamShape,
             settings.WebcamSizePreset,
             settings.WebcamCornerPosition,
@@ -117,6 +136,7 @@ public sealed partial class RecordingSetupWindow : Window
     /// The recording was started with Studio recording and opens in Tiny Clips Studio. The
     /// caller decides that; this panel only says so.
     /// </param>
+    /// <param name="segment">The plan segment a Studio recording is for, if any.</param>
     public static Task<RecordingSetupResult?> RunAsync(
         CaptureType captureType,
         ICaptureSettings settings,
@@ -126,7 +146,8 @@ public sealed partial class RecordingSetupWindow : Window
         MonitorInfo? monitor,
         PixelRect? regionInVirtualDesktop,
         bool isStudioRecording = false,
-        string? windowAreaSummary = null)
+        string? windowAreaSummary = null,
+        RecordingSetupSegment? segment = null)
     {
         var window = new RecordingSetupWindow(
             captureType,
@@ -135,7 +156,8 @@ public sealed partial class RecordingSetupWindow : Window
             webcamDevices,
             mediaPermissions,
             isStudioRecording,
-            windowAreaSummary);
+            windowAreaSummary,
+            segment);
         window.ShowNear(monitor, regionInVirtualDesktop);
         CaptureFlowTrace.Mark("setup: panel shown");
         if (captureType == CaptureType.Video)
@@ -159,6 +181,23 @@ public sealed partial class RecordingSetupWindow : Window
 
             // Read after the Record button's name, which changes with the devices being ready.
             AutomationProperties.SetHelpText(StartButton, "Starts a Studio recording. Tiny Clips Studio opens when it ends.");
+        }
+
+        if (_segment is { } segment)
+        {
+            StudioRecordingText.Text = segment.Cue;
+            AutomationProperties.SetName(StudioRecordingText, $"Studio recording, {segment.Cue}");
+            ToolTipService.SetToolTip(StudioRecordingLabel, $"{segment.Cue}. The take goes to this segment of the plan in Tiny Clips Studio.");
+            AutomationProperties.SetHelpText(StartButton, $"Records {segment.Cue} for the Studio plan.");
+        }
+
+        if (_segment is { Notices.Count: > 0 } needsChoice)
+        {
+            var notices = string.Join(Environment.NewLine, needsChoice.Notices);
+            SegmentNoticeText.Text = notices;
+            SegmentNoticeButton.Visibility = Visibility.Visible;
+            ToolTipService.SetToolTip(SegmentNoticeButton, notices);
+            AutomationProperties.SetName(SegmentNoticeButton, $"This segment needs a choice: {notices}");
         }
     }
 

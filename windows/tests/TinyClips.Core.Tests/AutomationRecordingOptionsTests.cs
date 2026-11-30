@@ -137,7 +137,32 @@ public sealed class AutomationRecordingOptionsTests
         Assert.False(prepared.MatchesCaptureOptions(prepared with { WebcamEnabled = false }));
         Assert.False(prepared.MatchesCaptureOptions(prepared with { RecordForStudio = true }));
         Assert.False(prepared.MatchesCaptureOptions(prepared with { ValidateDeviceAccess = _ => { } }));
-        Assert.True(screenOnly.MatchesCaptureOptions(screenOnly.ResolveDevices(settings)));
+        Assert.False(prepared.MatchesCaptureOptions(prepared with { RecordSystemAudio = !prepared.RecordSystemAudio }));
+        Assert.False(prepared.MatchesCaptureOptions(prepared with { MicrophoneDeviceId = "segment-mic" }));
+        Assert.False(prepared.MatchesCaptureOptions(prepared with { WebcamDeviceId = "segment-camera" }));
+        Assert.True(prepared.MatchesCaptureOptions(prepared with { TeleprompterScript = "Only the teleprompter reads this." }));
+        Assert.True(screenOnly.ResolveDevices(settings).MatchesCaptureOptions(screenOnly.ResolveDevices(settings)));
+    }
+
+    [Fact]
+    public void RecordingLocalDevicesWinOverSavedOnes()
+    {
+        var (settings, _) = Create(true, true);
+        settings.RecordAudio = true;
+        settings.SelectedMicrophoneId = "saved-mic";
+        settings.SelectedWebcamId = "saved-camera";
+
+        var resolved = new VideoRecordingOptions
+        {
+            RecordSystemAudio = false,
+            MicrophoneDeviceId = "segment-mic",
+            WebcamDeviceId = string.Empty,
+        }.ResolveDevices(settings);
+
+        Assert.False(resolved.RecordSystemAudio);
+        Assert.Equal("segment-mic", resolved.MicrophoneDeviceId);
+        Assert.Equal(string.Empty, resolved.WebcamDeviceId);
+        Assert.Equal("saved-mic", VideoRecordingOptions.Default.ResolveDevices(settings).MicrophoneDeviceId);
     }
 
     [Fact]

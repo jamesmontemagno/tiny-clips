@@ -1418,6 +1418,11 @@ public partial class App : Application
     /// Called once when the Studio recording that <paramref name="studioDraftCompleted"/> waits
     /// for will leave no draft: it never started, was discarded, or was kept as a plain video.
     /// </param>
+    /// <param name="studioSegment">
+    /// The plan segment a Studio take is recorded for: its target is used instead of the picker
+    /// when it is here, its devices are preselected for this recording only, and its cue and
+    /// script are shown while it records.
+    /// </param>
     private async Task BeginCaptureAsync(
         CaptureType type,
         CapturePickerMode? forcedMode = null,
@@ -1427,7 +1432,8 @@ public partial class App : Application
         VideoRecordingOptions? automationOptions = null,
         Func<string, Task>? studioDraftCompleted = null,
         Action? validateStudioStart = null,
-        Action? studioTakeEnded = null)
+        Action? studioTakeEnded = null,
+        StudioSegmentRecordingRequest? studioSegment = null)
     {
         var studioTake = type == CaptureType.Video
             && videoCommand == VideoRecordingCommand.StudioRecording
@@ -1472,19 +1478,26 @@ public partial class App : Application
             var settings = Services.GetRequiredService<ICaptureSettings>();
             WindowCaptureVisibility.Policy.BeginCapture(settings.IncludeTinyClipsInCapture, IsAnyRecordingActive());
             var (cdEnabled, cdDuration) = GetCountdown(settings, type);
+            var segment = type == CaptureType.Video && automationSelection is null && studioSegment is not null
+                ? await ResolveStudioSegmentAsync(studioSegment)
+                : null;
+            var segmentMode = segment?.PickerMode;
             var wasPickerInitiated = automationSelection is null
                 && forcedMode is null
+                && segmentMode is null
                 && settings.ShouldShowCapturePicker(type);
 
             var pick = automationSelection is not null
                 ? new CapturePickerResult(CapturePickerMode.Screen, cdEnabled, cdDuration, settings.VideoRecordingTimeLimitMinutes)
-                : wasPickerInitiated
-                    ? await CapturePickerWindow.RunAsync(StudioRecording.GetPickerIntent(type), cdEnabled, cdDuration, settings.VideoRecordingTimeLimitMinutes)
-                    : new CapturePickerResult(
-                        forcedMode ?? CapturePickerMode.Region,
-                        cdEnabled,
-                        cdDuration,
-                        settings.VideoRecordingTimeLimitMinutes);
+                : segmentMode is { } plannedMode
+                    ? new CapturePickerResult(plannedMode, cdEnabled, cdDuration, settings.VideoRecordingTimeLimitMinutes)
+                    : wasPickerInitiated
+                        ? await CapturePickerWindow.RunAsync(StudioRecording.GetPickerIntent(type), cdEnabled, cdDuration, settings.VideoRecordingTimeLimitMinutes)
+                        : new CapturePickerResult(
+                            forcedMode ?? CapturePickerMode.Region,
+                            cdEnabled,
+                            cdDuration,
+                            settings.VideoRecordingTimeLimitMinutes);
             CaptureFlowTrace.Mark($"picker: result {(pick is null ? "cancelled" : pick.Mode.ToString())}");
             if (pick is null)
             {
@@ -1495,9 +1508,11 @@ public partial class App : Application
             var isScrolling = type == CaptureType.Screenshot && pick.Mode == CapturePickerMode.Scrolling;
             var resolved = automationSelection is { } selected
                 ? selected
-                : await ResolveTargetAsync(
-                    isTextRecognition || isScrolling ? CapturePickerMode.Region : pick.Mode,
-                    captureFlowCts.Token);
+                : segment is { PickerMode: not null }
+                    ? await ResolveStudioSegmentTargetAsync(segment, captureFlowCts.Token)
+                    : await ResolveTargetAsync(
+                        isTextRecognition || isScrolling ? CapturePickerMode.Region : pick.Mode,
+                        captureFlowCts.Token);
             CaptureFlowTrace.Mark($"target: {(resolved is null ? "cancelled" : "resolved")}");
             if (resolved is not { } selection)
             {
@@ -1512,7 +1527,7 @@ public partial class App : Application
                 {
                     // Asked here, when the recording is set up, and again before it starts.
                     var isStudioRecording = type == CaptureType.Video && StudioRecording.IsForStudio;
-                    recordingSetup = await ShowRecordingSetupAsync(type, selection, settings, isStudioRecording);
+                    recordingSetup = await ShowRecordingSetupAsync(type, selection, settings, isStudioRecording, segment?.Setup);
                     CaptureFlowTrace.Mark($"setup: {(recordingSetup is null ? "cancelled" : "confirmed")}");
                     if (recordingSetup is null)
                     {
@@ -1520,12 +1535,17 @@ public partial class App : Application
                         return;
                     }
 
-                    ApplyRecordingSetup(type, recordingSetup, settings);
+                    ApplyRecordingSetup(type, recordingSetup, settings, segment?.Request.Segment.Recording);
                 }
 
                 // The pre-warm below and the start after the countdown get this same value: the
                 // recorder only reuses a prepared pipeline for a start with matching options.
                 videoOptions = BuildVideoRecordingOptions(type);
+                if (segment is not null && recordingSetup is not null)
+                {
+                    videoOptions = WithStudioSegment(videoOptions, segment.Request, recordingSetup);
+                }
+
                 if (automationOptions is not null)
                 {
                     videoOptions = videoOptions with
@@ -1540,6 +1560,11 @@ public partial class App : Application
                 // Pre-warm the whole recording pipeline (capture session, encoder, webcam, audio)
                 // while the countdown runs so the recording starts the instant it hits zero.
                 recorderPrepare = PrepareRecorderAsync(type, selection, videoOptions, captureFlowCts.Token);
+            }
+
+            if (type is CaptureType.Video or CaptureType.Gif)
+            {
+                _activeSegmentCue = segment?.Request.Cue;
             }
 
             var showDisabledStopDuringCountdown = type is CaptureType.Video or CaptureType.Gif
@@ -1717,6 +1742,10 @@ public partial class App : Application
             _activeRecordingType = null;
             _activeRecordingWasPickerInitiated = false;
             _activeRecordingWasStartedByAutomation = false;
+            if (type is CaptureType.Video or CaptureType.Gif)
+            {
+                _activeSegmentCue = null;
+            }
             if (!IsAnyRecordingActive())
             {
                 ReleaseDisplaySleepAssertion();
@@ -1767,6 +1796,10 @@ public partial class App : Application
             _activeRecordingType = null;
             _activeRecordingWasPickerInitiated = false;
             _activeRecordingWasStartedByAutomation = false;
+            if (type is CaptureType.Video or CaptureType.Gif)
+            {
+                _activeSegmentCue = null;
+            }
             if (!IsAnyRecordingActive())
             {
                 ReleaseDisplaySleepAssertion();
@@ -2512,7 +2545,8 @@ public partial class App : Application
         CaptureType type,
         TargetSelection selection,
         ICaptureSettings settings,
-        bool isStudioRecording)
+        bool isStudioRecording,
+        RecordingSetupSegment? segment = null)
     {
         PixelRect? region = null;
         if (selection.Region is { } selectedRegion)
@@ -2542,7 +2576,8 @@ public partial class App : Application
                     monitor,
                     region,
                     isStudioRecording,
-                    windowAreaSummary);
+                    windowAreaSummary,
+                    segment);
             }
             finally
             {
@@ -2566,10 +2601,19 @@ public partial class App : Application
             setupMonitor,
             region,
             isStudioRecording,
-            targetSummary);
+            targetSummary,
+            segment);
     }
 
-    private static void ApplyRecordingSetup(CaptureType type, RecordingSetupResult setup, ICaptureSettings settings)
+    /// <summary>
+    /// Saves the choices made in recording setup as the next recording's defaults. What a plan
+    /// segment chose for itself is used for this recording only, so it is not saved.
+    /// </summary>
+    private static void ApplyRecordingSetup(
+        CaptureType type,
+        RecordingSetupResult setup,
+        ICaptureSettings settings,
+        StudioPlanRecording? sessionOnly = null)
     {
         settings.SetShowMouseClickVisuals(setup.ShowMouseClicks, type);
 
@@ -2578,11 +2622,31 @@ public partial class App : Application
             return;
         }
 
-        settings.RecordAudio = setup.RecordSystemAudio;
-        settings.RecordMicrophone = setup.RecordMicrophone;
-        settings.SelectedMicrophoneId = setup.SelectedMicrophoneId;
-        settings.WebcamEnabled = setup.WebcamEnabled;
-        settings.SelectedWebcamId = setup.SelectedWebcamId;
+        if (sessionOnly?.SystemAudio is null)
+        {
+            settings.RecordAudio = setup.RecordSystemAudio;
+        }
+
+        if (sessionOnly?.Microphone is null)
+        {
+            settings.RecordMicrophone = setup.RecordMicrophone;
+        }
+
+        if (string.IsNullOrWhiteSpace(sessionOnly?.MicrophoneDevice))
+        {
+            settings.SelectedMicrophoneId = setup.SelectedMicrophoneId;
+        }
+
+        if (sessionOnly?.Camera is null)
+        {
+            settings.WebcamEnabled = setup.WebcamEnabled;
+        }
+
+        if (string.IsNullOrWhiteSpace(sessionOnly?.CameraDevice))
+        {
+            settings.SelectedWebcamId = setup.SelectedWebcamId;
+        }
+
         settings.WebcamShape = setup.WebcamShape;
         settings.WebcamSizePreset = setup.WebcamSizePreset;
         settings.WebcamCornerPosition = setup.WebcamCornerPosition;
@@ -3286,10 +3350,11 @@ public partial class App : Application
     /// <summary>
     /// Records a Studio take for the editor that asked: the capture picker and the recording
     /// follow as they do for Studio recording, but the draft goes to the editor instead of
-    /// opening in a window of its own. Returns the id of the draft, or null when nothing was
-    /// recorded: the capture was cancelled, discarded or did not start.
+    /// opening in a window of its own. A plan segment's target, devices and script are used
+    /// instead of asking for them where they are known. Returns the id of the draft, or null
+    /// when nothing was recorded: the capture was cancelled, discarded or did not start.
     /// </summary>
-    private async Task<string?> RecordStudioSegmentAsync(CancellationToken cancellationToken)
+    private async Task<string?> RecordStudioSegmentAsync(StudioSegmentRecordingRequest? segment, CancellationToken cancellationToken)
     {
         if (!CanRecordStudioSegment())
         {
@@ -3319,7 +3384,8 @@ public partial class App : Application
                 draft.TrySetResult(projectId);
                 return Task.CompletedTask;
             },
-            studioTakeEnded: () => draft.TrySetResult(null));
+            studioTakeEnded: () => draft.TrySetResult(null),
+            studioSegment: segment);
 
         return await draft.Task;
     }
@@ -3710,6 +3776,7 @@ public partial class App : Application
         _recordingIndicator = window;
         window.UpdateElapsed(TimeSpan.Zero);
         window.SetStopEnabled(stopEnabled);
+        window.SetSegmentCue(type == CaptureType.Video ? _activeSegmentCue : null);
 
         var monitor = selection.Monitor ?? ResolveMonitorForTarget(selection.Target);
         PixelRect? region = null;
@@ -3765,7 +3832,7 @@ public partial class App : Application
 
         var settings = Services.GetRequiredService<ICaptureSettings>();
         var capture = Services.GetRequiredService<IWebcamCaptureService>();
-        if (_activeVideoRecordingOptions.WebcamEnabled == false || !settings.WebcamEnabled || !capture.IsRunning)
+        if (!(_activeVideoRecordingOptions.WebcamEnabled ?? settings.WebcamEnabled) || !capture.IsRunning)
         {
             return;
         }
@@ -3825,16 +3892,18 @@ public partial class App : Application
         HideTeleprompter();
 
         // Video recordings only — the teleprompter never appears for GIFs or screenshots,
-        // and stays hidden when disabled or when there is no transcript to scroll.
+        // and stays hidden when disabled or when there is no transcript to scroll. A plan
+        // segment's script is scrolled instead of the saved transcript.
+        var script = _activeVideoRecordingOptions.TeleprompterScript;
         if (type != CaptureType.Video ||
             !settings.TeleprompterEnabled ||
-            string.IsNullOrWhiteSpace(settings.TeleprompterTranscript))
+            (string.IsNullOrWhiteSpace(script) && string.IsNullOrWhiteSpace(settings.TeleprompterTranscript)))
         {
             return;
         }
 
         var monitorService = Services.GetRequiredService<IMonitorService>();
-        var window = new TeleprompterWindow(settings, monitorService, monitor);
+        var window = new TeleprompterWindow(settings, monitorService, monitor, script);
         window.Closed += (_, _) =>
         {
             if (ReferenceEquals(_teleprompter, window))

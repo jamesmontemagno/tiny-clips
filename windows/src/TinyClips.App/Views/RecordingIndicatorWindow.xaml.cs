@@ -16,6 +16,7 @@ namespace TinyClips.App;
 public sealed partial class RecordingIndicatorWindow : Window
 {
     private const int WidthDip = 520;
+    private const int SegmentWidthDip = 640;
     private const int HeightDip = 64;
     private const int TopOffsetDip = 24;
     private const int RegionOutsideOffsetDip = 12;
@@ -24,6 +25,7 @@ public sealed partial class RecordingIndicatorWindow : Window
     private string _stopHintText = "Stop from tray";
     private bool _closed;
     private bool _paused;
+    private bool _hasSegmentCue;
     private readonly FloatingWindowDragger _dragger;
 
     public RecordingIndicatorWindow(string stopHint)
@@ -78,6 +80,16 @@ public sealed partial class RecordingIndicatorWindow : Window
     public void SetStopEnabled(bool enabled)
     {
         SetControlsEnabled(enabled && !_finishRequested);
+    }
+
+    /// <summary>Says which plan segment is being recorded, such as "Segment 2 of 5 — Demo". Set before it is shown.</summary>
+    public void SetSegmentCue(string? cue)
+    {
+        _hasSegmentCue = !string.IsNullOrWhiteSpace(cue);
+        SegmentCueText.Text = _hasSegmentCue ? cue : string.Empty;
+        SegmentCueText.Visibility = _hasSegmentCue ? Visibility.Visible : Visibility.Collapsed;
+        ToolTipService.SetToolTip(SegmentCueText, _hasSegmentCue ? cue : null);
+        AutomationProperties.SetName(SegmentCueText, _hasSegmentCue ? $"Recording {cue}" : string.Empty);
     }
 
     public void SetPaused(bool paused)
@@ -239,7 +251,7 @@ public sealed partial class RecordingIndicatorWindow : Window
         var hwnd = WindowNative.GetWindowHandle(this);
         var target = AppWindowPlacement.PrepareForTargetMonitor(AppWindow, hwnd, monitor);
         var work = target.WorkArea;
-        var width = AppWindowPlacement.DipToPixels(WidthDip, target.Scale);
+        var width = AppWindowPlacement.DipToPixels(_hasSegmentCue ? SegmentWidthDip : WidthDip, target.Scale);
         var height = AppWindowPlacement.DipToPixels(HeightDip, target.Scale);
         var topOffset = AppWindowPlacement.DipToPixels(TopOffsetDip, target.Scale);
         var regionOutsideOffset = AppWindowPlacement.DipToPixels(RegionOutsideOffsetDip, target.Scale);

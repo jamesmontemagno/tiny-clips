@@ -93,12 +93,46 @@
                         FontSize="16"
                         Glyph="&#xE81E;" />
                     <TextBlock
+                        x:Name="StudioRecordingText"
+                        MaxWidth="240"
                         VerticalAlignment="Center"
                         AutomationProperties.AutomationId="SetupStudioRecordingLabel"
                         AutomationProperties.Name="Studio recording"
                         Style="{StaticResource BodyStrongTextBlockStyle}"
-                        Text="Studio" />
+                        Text="Studio"
+                        TextTrimming="CharacterEllipsis"
+                        TextWrapping="NoWrap" />
                 </StackPanel>
+
+                <!-- What the plan segment being recorded asks for that is not here. -->
+                <Button
+                    x:Name="SegmentNoticeButton"
+                    Width="34"
+                    Height="34"
+                    MinWidth="0"
+                    Padding="0"
+                    AutomationProperties.AutomationId="SetupSegmentNoticeButton"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Visibility="Collapsed">
+                    <FontIcon
+                        FontFamily="Segoe Fluent Icons"
+                        FontSize="16"
+                        Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                        Glyph="&#xE7BA;" />
+                    <Button.Flyout>
+                        <Flyout Placement="Bottom">
+                            <StackPanel MaxWidth="320" Spacing="8">
+                                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="This segment needs a choice" />
+                                <TextBlock
+                                    x:Name="SegmentNoticeText"
+                                    AutomationProperties.AutomationId="SetupSegmentNoticeText"
+                                    IsTextSelectionEnabled="True"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
 
                 <Rectangle
                     Width="1"

@@ -43,17 +43,19 @@ public sealed partial class TeleprompterWindow : Window
     private POINT _dragCursorStart;
     private PointInt32 _dragWindowStart;
 
+    /// <param name="transcript">What to scroll instead of the saved transcript: a plan segment's script.</param>
     public TeleprompterWindow(
         ICaptureSettings settings,
         IMonitorService monitorService,
-        MonitorInfo? monitor)
+        MonitorInfo? monitor,
+        string? transcript = null)
     {
         InitializeComponent();
         WindowCaptureVisibility.Register(this, alwaysExcluded: true);
 
         _settings = settings;
         _monitorService = monitorService;
-        TranscriptText.Text = settings.TeleprompterTranscript;
+        TranscriptText.Text = string.IsNullOrWhiteSpace(transcript) ? settings.TeleprompterTranscript : transcript;
         TranscriptText.FontSize = settings.TeleprompterFontSize.FontSize();
         _scrollSpeedDipPerSecond = Math.Max(1.0, settings.TeleprompterScrollSpeed);
 

@@ -216,7 +216,37 @@ public sealed partial class StudioViewModel
     public async Task<StudioTimelineChangeOutcome> AddClipsAsync(
         Func<CancellationToken, Task<IReadOnlyList<StudioTimelineImport>>> acquire,
         StudioClipPlacement placement,
+        CancellationToken cancellationToken = default) =>
+        await AcquireAndAddAsync(
+            acquire,
+            (imports, token) => _session.AddClipsAsync(imports, placement, token),
+            StudioClipStrip.GetClipAddedMessage,
+            cancellationToken);
+
+    /// <summary>
+    /// Makes the videos that <paramref name="acquire"/> chooses or records the newest take of a
+    /// plan segment, as one undo step: it is put on the timeline where the segment's clips are, or
+    /// where its place in the plan says. Otherwise like <see cref="AddClipsAsync(Func{CancellationToken, Task{IReadOnlyList{StudioTimelineImport}}}, StudioClipPlacement, CancellationToken)"/>.
+    /// </summary>
+    public async Task<StudioTimelineChangeOutcome> LandTakeAsync(
+        Func<CancellationToken, Task<IReadOnlyList<StudioTimelineImport>>> acquire,
+        string segmentId,
+        StudioTakeOrigin origin,
         CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(segmentId);
+        return await AcquireAndAddAsync(
+            acquire,
+            (imports, token) => _session.LandTakeAsync(segmentId, imports, origin, token),
+            _ => origin == StudioTakeOrigin.Recorded ? "Take recorded." : "Take added.",
+            cancellationToken);
+    }
+
+    private async Task<StudioTimelineChangeOutcome> AcquireAndAddAsync(
+        Func<CancellationToken, Task<IReadOnlyList<StudioTimelineImport>>> acquire,
+        Func<IReadOnlyList<StudioTimelineImport>, CancellationToken, Task<StudioTimelineChangeOutcome>> add,
+        Func<int, string> announcement,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(acquire);
         if (_isAddingClips)
@@ -257,11 +287,11 @@ public sealed partial class StudioViewModel
                 return new StudioTimelineChangeOutcome(StudioTimelineChangeFailure.Canceled, "Nothing was chosen.", null);
             }
 
-            var outcome = await _session.AddClipsAsync(imports, placement, cancellationToken);
+            var outcome = await add(imports, cancellationToken);
             if (outcome.Succeeded)
             {
                 Announce(
-                    StudioClipStrip.GetClipAddedMessage(imports.Count),
+                    announcement(imports.Count),
                     "StudioClipEdited",
                     StudioAnnouncementKind.Completed);
             }

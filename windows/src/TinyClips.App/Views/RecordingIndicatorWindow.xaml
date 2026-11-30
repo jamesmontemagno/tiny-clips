@@ -43,11 +43,27 @@
                     Grid.Column="1"
                     VerticalAlignment="Center"
                     Spacing="2">
-                    <TextBlock
-                        x:Name="ElapsedText"
-                        AutomationProperties.LiveSetting="Polite"
-                        Style="{StaticResource BodyStrongTextBlockStyle}"
-                        Text="00:00" />
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            x:Name="ElapsedText"
+                            AutomationProperties.LiveSetting="Polite"
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            Text="00:00" />
+                        <!-- The plan segment this take is for, when there is one. -->
+                        <TextBlock
+                            x:Name="SegmentCueText"
+                            Grid.Column="1"
+                            AutomationProperties.AutomationId="RecordingSegmentCue"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource BodyTextBlockStyle}"
+                            TextTrimming="CharacterEllipsis"
+                            TextWrapping="NoWrap"
+                            Visibility="Collapsed" />
+                    </Grid>
                     <TextBlock
                         x:Name="HotKeyText"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
