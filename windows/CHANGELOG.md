@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- The recording teleprompter starts scrolling as soon as the script is ready. Use the controls below the script to pause, play, restart, or change speed for this take without pausing the recording or changing Settings.
 - New Studio projects start on a 1920 × 1080 canvas, even when the first take is a lower-resolution webcam. Use **Canvas size** in the editor to choose a preset, enter custom dimensions or match the source. Existing projects keep their original framing until changed.
 - Plan recordings, including camera-only takes, show the segment script in the standard teleprompter with its usual controls, even when the Teleprompter setting is off; settings are not changed. Camera-only takes keep the live camera preview, moved clear of the teleprompter. The teleprompter is not recorded.
 - Studio can plan a video before you record it. **Studio** in the tray and the Studio hotkey now ask **How do you want to start?**: **Record now** (the existing flow), **Plan a video**, **Start from a template**, or **Continue a planned project**. **Don't ask again, always record now** skips the question; turn it back on with **Ask how to start Studio** in Settings → Studio.

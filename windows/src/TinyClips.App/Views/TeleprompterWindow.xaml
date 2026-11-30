@@ -11,9 +11,7 @@
     <Grid
         x:Name="RootGrid"
         Background="Transparent"
-        PointerMoved="OnPointerMoved"
-        PointerPressed="OnPointerPressed"
-        PointerReleased="OnPointerReleased">
+        RequestedTheme="Dark">
         <Border
             x:Name="Container"
             Padding="16,12"
@@ -25,19 +23,42 @@
                 <ThemeShadow />
             </Border.Shadow>
 
-            <ScrollViewer
-                x:Name="Scroller"
-                HorizontalScrollBarVisibility="Disabled"
-                HorizontalScrollMode="Disabled"
-                VerticalScrollBarVisibility="Hidden"
-                VerticalScrollMode="Disabled"
-                ZoomMode="Disabled">
-                <TextBlock
-                    x:Name="TranscriptText"
-                    FontSize="24"
-                    Foreground="#FFFFFFFF"
-                    TextWrapping="Wrap" />
-            </ScrollViewer>
+            <Grid RowSpacing="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid Background="Transparent" PointerMoved="OnPointerMoved"
+                      PointerPressed="OnPointerPressed" PointerReleased="OnPointerReleased"
+                      PointerCaptureLost="OnPointerCaptureLost">
+                    <ScrollViewer x:Name="Scroller" IsHitTestVisible="False" IsTabStop="False"
+                                  HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled"
+                                  VerticalScrollBarVisibility="Hidden" VerticalScrollMode="Enabled" ZoomMode="Disabled">
+                        <TextBlock x:Name="TranscriptText" FontSize="24" Foreground="#FFFFFFFF" TextWrapping="Wrap" />
+                    </ScrollViewer>
+                </Grid>
+                <Grid Grid.Row="1" ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="PlaybackButton" Click="OnTogglePlayback" AutomationProperties.AutomationId="PromptPlayback">
+                        <SymbolIcon x:Name="PlaybackIcon" Symbol="Pause" />
+                    </Button>
+                    <Button x:Name="RestartButton" Grid.Column="1" Click="OnRestart" ToolTipService.ToolTip="Restart scrolling"
+                            AutomationProperties.Name="Restart scrolling" AutomationProperties.AutomationId="PromptRestart">
+                        <SymbolIcon Symbol="Previous" />
+                    </Button>
+                    <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="Speed" />
+                    <Slider x:Name="SpeedSlider" Grid.Column="3" Minimum="10" Maximum="200" StepFrequency="1"
+                            VerticalAlignment="Center" AutomationProperties.Name="Scroll speed in DIPs per second" />
+                    <TextBlock x:Name="SpeedLabel" Grid.Column="4" MinWidth="76" VerticalAlignment="Center"
+                               TextAlignment="Right" Style="{StaticResource CaptionTextBlockStyle}" />
+                </Grid>
+            </Grid>
         </Border>
     </Grid>
 </Window>

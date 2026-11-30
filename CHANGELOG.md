@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 ### Added
+- The recording teleprompter starts scrolling as soon as the script is ready. Use the controls below the script to pause, play, restart, or change speed for this take without pausing the recording or changing Settings.
 - New Studio projects start on a 1920 × 1080 canvas, independent of the first take. Choose a preset or enter custom dimensions in the editor. Older projects retain their original framing until changed.
 - Plan recordings, including camera-only takes, show the segment script in the standard teleprompter with its usual controls, even when the Teleprompter setting is off; settings are not changed. Camera-only takes keep the live camera preview, moved clear of the teleprompter. The teleprompter is not recorded.
 - macOS Studio can plan a video before you record it. **Studio Recording…** in the menu bar and its hotkey now ask **How do you want to start?**: **Record now** (the existing flow), **Plan a video**, **Start from a template**, or **Continue a planned project**. **Don't ask again, always record now** skips the question; turn it back on with **Ask how to start Studio** in Settings → Studio.

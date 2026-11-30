@@ -8,6 +8,7 @@ final class TeleprompterPanel: NSPanel {
     private var didPersistPosition = false
     private let scrollState: TeleprompterScrollState
     private let panelSize: NSSize
+    override var canBecomeKey: Bool { true }
 
     init(
         transcript: String,
@@ -15,8 +16,8 @@ final class TeleprompterPanel: NSPanel {
         fontSize: TeleprompterDisplaySize,
         panelHeight: TeleprompterDisplaySize
     ) {
-        let panelSize = NSSize(width: 600, height: panelHeight.panelHeight)
-        let scrollState = TeleprompterScrollState(scrollSpeed: scrollSpeed)
+        let panelSize = NSSize(width: 600, height: panelHeight.panelHeight + 44)
+        let scrollState = TeleprompterScrollState(scrollSpeed: scrollSpeed, viewportHeight: panelHeight.viewportHeight)
         self.panelSize = panelSize
         self.scrollState = scrollState
         super.init(
@@ -43,10 +44,7 @@ final class TeleprompterPanel: NSPanel {
                 fontSize: fontSize.fontSize
             )
         )
-        hostingView.setAccessibilityElement(true)
-        hostingView.setAccessibilityRole(.staticText)
-        hostingView.setAccessibilityLabel("Teleprompter")
-        hostingView.setAccessibilityValue(transcript)
+        title = "Teleprompter"
         contentView = hostingView
     }
 
@@ -63,15 +61,15 @@ final class TeleprompterPanel: NSPanel {
     }
 
     func pause() {
-        scrollState.pause()
+        scrollState.setRecordingPaused(true)
     }
 
     func resume() {
-        scrollState.resume()
+        scrollState.setRecordingPaused(false)
     }
 
     override func close() {
-        scrollState.stop()
+        scrollState.setRecordingPaused(true)
         persistPosition()
         super.close()
     }
@@ -119,73 +117,74 @@ final class TeleprompterPanel: NSPanel {
     }
 }
 
-private final class TeleprompterScrollState: ObservableObject {
-    @Published var scrollOffset: CGFloat = 0
-    @Published var contentHeight: CGFloat = 0 {
-        didSet {
-            if !isPaused {
-                startTimer()
-            }
-        }
-    }
-
-    let scrollSpeed: Double
+final class TeleprompterScrollState: ObservableObject {
+    @Published private(set) var scrollOffset: CGFloat = 0
+    @Published private(set) var maximumOffset: CGFloat = 0
+    @Published private(set) var recordingPaused = true
+    @Published private(set) var readerPaused = false
+    @Published var scrollSpeed: Double
+    private let viewportHeight: CGFloat
     private var timer: Timer?
-    private var viewportHeight: CGFloat?
-    private var isPaused = true
+    private var lastTick: TimeInterval = 0
 
-    init(scrollSpeed: Double) {
-        self.scrollSpeed = min(max(scrollSpeed, 0), 100)
-    }
-
-    func start(viewportHeight: CGFloat) {
+    init(scrollSpeed: Double, viewportHeight: CGFloat) {
+        self.scrollSpeed = scrollSpeed > 0 ? min(max(scrollSpeed, 1), 100) : 50
         self.viewportHeight = viewportHeight
-        if !isPaused {
-            startTimer()
+    }
+
+    var playing: Bool {
+        !recordingPaused && !readerPaused && scrollOffset < maximumOffset
+    }
+
+    func setContentHeight(_ height: CGFloat) {
+        maximumOffset = max(0, height - viewportHeight)
+        scrollOffset = min(scrollOffset, maximumOffset)
+        updateTimer()
+    }
+
+    func setRecordingPaused(_ paused: Bool) {
+        recordingPaused = paused
+        updateTimer()
+    }
+
+    func togglePlayback() {
+        if scrollOffset >= maximumOffset {
+            restart()
+        } else {
+            readerPaused.toggle()
+            updateTimer()
         }
     }
 
-    func pause() {
-        isPaused = true
-        stopTimer()
+    func restart() {
+        scrollOffset = 0
+        readerPaused = false
+        lastTick = ProcessInfo.processInfo.systemUptime
+        updateTimer()
     }
 
-    func resume() {
-        isPaused = false
-        startTimer()
+    func advance(seconds: TimeInterval) {
+        guard playing else { return }
+        scrollOffset = min(maximumOffset, scrollOffset + scrollSpeed * seconds)
+        if !playing { updateTimer() }
     }
 
-    func stop() {
-        isPaused = true
-        viewportHeight = nil
-        stopTimer()
-    }
-
-    private func startTimer() {
-        guard timer == nil, scrollSpeed > 0, let viewportHeight else { return }
-        let maxOffset = max(0, contentHeight - viewportHeight)
-        guard scrollOffset < maxOffset else { return }
-        let interval: TimeInterval = 1.0 / 60.0
-        timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+    private func updateTimer() {
+        guard playing else {
+            timer?.invalidate()
+            timer = nil
+            return
+        }
+        guard timer == nil else { return }
+        lastTick = ProcessInfo.processInfo.systemUptime
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
             guard let self else { return }
-            let maxOffset = max(0, self.contentHeight - viewportHeight)
-            guard maxOffset > 0 else { return }
-            let next = self.scrollOffset + self.scrollSpeed * interval
-            if next >= maxOffset {
-                self.scrollOffset = maxOffset
-                self.stopTimer()
-            } else {
-                self.scrollOffset = next
-            }
+            let now = ProcessInfo.processInfo.systemUptime
+            self.advance(seconds: now - self.lastTick)
+            self.lastTick = now
         }
-        if let timer {
-            RunLoop.main.add(timer, forMode: .common)
-        }
-    }
-
-    private func stopTimer() {
-        timer?.invalidate()
-        timer = nil
+        self.timer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 }
 
@@ -197,7 +196,7 @@ private struct TeleprompterView: View {
     let fontSize: CGFloat
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 8) {
             Text(transcript)
                 .font(.system(size: fontSize, weight: .medium))
                 .foregroundStyle(.white)
@@ -205,22 +204,41 @@ private struct TeleprompterView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
-                .background {
-                    GeometryReader { proxy in
-                        Color.clear.onAppear { state.contentHeight = proxy.size.height }
-                    }
+                .frame(width: panelSize.width)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { state.setContentHeight($0) }
+                .offset(y: -state.scrollOffset)
+                .frame(height: viewportHeight, alignment: .top)
+                .clipped()
+
+            HStack(spacing: 12) {
+                Button(action: state.togglePlayback) {
+                    Image(systemName: state.playing ? "pause.fill" : "play.fill")
+                        .frame(width: 20, height: 20)
                 }
+                .accessibilityLabel(state.playing ? "Pause scrolling" : "Play scrolling")
+                .help(state.playing ? "Pause scrolling" : "Play scrolling")
+                .disabled(state.recordingPaused || state.maximumOffset == 0)
+                Button(action: state.restart) {
+                    Image(systemName: "backward.end.fill").frame(width: 20, height: 20)
+                }
+                .accessibilityLabel("Restart scrolling")
+                .help("Restart scrolling")
+                .disabled(state.recordingPaused || state.maximumOffset == 0)
+                Text("Speed")
+                Slider(value: $state.scrollSpeed, in: 1...100, step: 1)
+                    .accessibilityLabel("Scroll speed")
+                    .accessibilityValue("\(Int(state.scrollSpeed)) points per second")
+                Text("\(Int(state.scrollSpeed)) pt/s")
+                    .monospacedDigit()
+                    .frame(width: 65, alignment: .trailing)
+            }
+            .padding(.horizontal, 16)
         }
-        .frame(width: panelSize.width, alignment: .top)
-        .fixedSize(horizontal: false, vertical: true)
-        .offset(y: -state.scrollOffset)
-        .frame(width: panelSize.width, height: viewportHeight, alignment: .top)
-        .clipped()
+        .frame(width: panelSize.width, height: panelSize.height)
+        .preferredColorScheme(.dark)
         .background {
             RoundedRectangle(cornerRadius: 12)
                 .fill(Color.black.opacity(0.7))
         }
-        .onAppear { state.start(viewportHeight: viewportHeight) }
-        .onDisappear { state.stop() }
     }
 }

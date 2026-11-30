@@ -128,6 +128,39 @@ final class CameraTakeTests: XCTestCase {
         XCTAssertNil(RecordingTeleprompter.transcript(script: nil, globalEnabled: true, saved: " \n"))
     }
 
+    @MainActor
+    func testPromptStartsAfterLayoutAndKeepsReaderPauseIndependentOfRecording() {
+        let reader = TeleprompterScrollState(scrollSpeed: 0, viewportHeight: 100)
+        reader.setRecordingPaused(false)
+        reader.setContentHeight(80)
+        XCTAssertFalse(reader.playing, "A script that already fits should stay readable.")
+        reader.setContentHeight(400)
+        reader.advance(seconds: 1)
+        XCTAssertGreaterThan(reader.scrollOffset, 0)
+        reader.togglePlayback()
+        let pausedAt = reader.scrollOffset
+        reader.setRecordingPaused(true)
+        reader.setRecordingPaused(false)
+        reader.advance(seconds: 1)
+        XCTAssertEqual(reader.scrollOffset, pausedAt)
+
+        reader.togglePlayback()
+        reader.scrollSpeed = 25
+        reader.advance(seconds: 2)
+        XCTAssertEqual(reader.scrollOffset, pausedAt + 50)
+        reader.setRecordingPaused(true)
+        reader.advance(seconds: 1)
+        XCTAssertEqual(reader.scrollOffset, pausedAt + 50)
+        reader.setRecordingPaused(false)
+        reader.advance(seconds: 60)
+        XCTAssertEqual(reader.scrollOffset, 300)
+        XCTAssertFalse(reader.playing)
+        reader.restart()
+        XCTAssertEqual(reader.scrollOffset, 0)
+        XCTAssertTrue(reader.playing)
+        reader.setRecordingPaused(true)
+    }
+
     private func choice(
         planCamera: String? = nil,
         planMicrophone: String? = nil,
