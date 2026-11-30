@@ -1,5 +1,7 @@
+using TinyClips.Core.Automation;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
+using TinyClips.Core.Studio.Rendering;
 
 namespace TinyClips.Core.Tests;
 
@@ -52,6 +54,39 @@ public sealed class StudioEditorSessionPlanTests : StudioEditorSessionTestBase
         var loaded = Projects.Load(templated.Id);
         Assert.Equal(StudioProjectJson.WriteProject(templated), StudioProjectJson.WriteProject(loaded));
         Assert.True(StudioEditorModel.IsPlanOnlyProject(loaded));
+    }
+
+    [Fact]
+    public async Task APlanWithNothingRecordedIsListedAsPlannedButNotOfferedAsARecording()
+    {
+        var plan = Projects.CreatePlannedProject("", Walkthrough, "1.9.0");
+        var paths = Projects.GetPaths(plan.Id);
+
+        var summary = Assert.Single(Projects.ListSummaries(), item => item.Id == plan.Id);
+        Assert.True(summary.IsPlanned);
+        Assert.True(summary.IsPlanOnly);
+        Assert.True(summary.SourceExists);
+        Assert.Equal("Planned", StudioTakeLinkage.LibraryKind(summary));
+        Assert.Empty(StudioProjectSummary.MenuDrafts([summary]));
+        Assert.Equal([plan.Id], StudioProjectSummary.Recent([summary], excludingId: null, limit: 5).Select(item => item.Id));
+
+        var described = AutomationStudioTimeline.Describe(plan, paths);
+        Assert.Empty(described["clips"]!.AsArray());
+        Assert.Equal(0, (double)described["duration"]!);
+        var refused = Assert.Throws<StudioProjectInvalidException>(() =>
+        {
+            _ = new StudioExporter().ExportAsync(plan, new StudioEvents(), paths, Path.Combine(paths.ProjectDirectory, "out.mp4"), cancellationToken: Token);
+        });
+        Assert.Equal("Record a segment of the plan before exporting.", refused.Message);
+
+        var session = await OpenAsync(plan.Id);
+        await LandAsync(session, session.Plan!.Segments[0].Id, "Hello take");
+
+        var recorded = Assert.Single(Projects.ListSummaries(), item => item.Id == plan.Id);
+        Assert.True(recorded.IsPlanned);
+        Assert.False(recorded.IsPlanOnly);
+        Assert.Equal([plan.Id], StudioProjectSummary.MenuDrafts([recorded]).Select(item => item.Id));
+        Assert.Single(AutomationStudioTimeline.Describe(Projects.Load(plan.Id), paths)["clips"]!.AsArray());
     }
 
     [Fact]

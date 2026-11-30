@@ -879,15 +879,20 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
     {
         var isFlat = project.Sources.Screen.External;
         var externalExists = !isFlat || File.Exists(project.Sources.Screen.File);
-        var sourceExists = isFlat
+        // A plan with nothing recorded has no recording to be missing.
+        var sourceExists = StudioProjectMedia.HasNoRootRecording(project) || (isFlat
             ? externalExists
-            : File.Exists(Path.Combine(folder.Directory, project.Sources.Screen.File));
+            : File.Exists(Path.Combine(folder.Directory, project.Sources.Screen.File)));
 
         // A video on a drive that is not connected counts as missing, which keeps the project.
         var exportMissing = project.Exports.Length > 0 && !project.Exports.Any(IsStillWhereItWasSaved);
         return new StudioProjectSummary(
             folder.Id, project.Name, project.CreatedAt, project.LastOpenedAt, project.Exports.Length == 0,
-            isFlat, project.KeepSources, DirectorySize(folder.Directory), externalExists, exportMissing, sourceExists);
+            isFlat, project.KeepSources, DirectorySize(folder.Directory), externalExists, exportMissing, sourceExists)
+        {
+            IsPlanned = project.SchemaVersion >= 2 && project.Plan is not null,
+            IsPlanOnly = StudioEditorModel.IsPlanOnlyProject(project),
+        };
     }
 
     /// <summary>
@@ -1094,6 +1099,12 @@ public sealed record StudioProjectSummary(
     StudioTakeReference? TakeOf = null,
     int TakeCount = 0)
 {
+    /// <summary>Whether the project has a plan of segments to record (section 17).</summary>
+    public bool IsPlanned { get; init; }
+
+    /// <summary>Whether the project is a plan with nothing on its timeline yet, so there is nothing to play or export.</summary>
+    public bool IsPlanOnly { get; init; }
+
     /// <summary>
     /// Whether cleanup may remove the project: a video exported from it is still where it was
     /// saved, the project is not pinned, it is not built around a video kept elsewhere, and it
@@ -1134,7 +1145,7 @@ public sealed record StudioProjectSummary(
     public static IReadOnlyList<StudioProjectSummary> MenuDrafts(IEnumerable<StudioProjectSummary> summaries)
     {
         ArgumentNullException.ThrowIfNull(summaries);
-        return summaries.Where(static summary => summary.IsDraftOrLostItsExport && !summary.IsFlat && summary.SourceExists).ToArray();
+        return summaries.Where(static summary => summary.IsDraftOrLostItsExport && !summary.IsFlat && !summary.IsPlanOnly && summary.SourceExists).ToArray();
     }
 
     /// <summary>

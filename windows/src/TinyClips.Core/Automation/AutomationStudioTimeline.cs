@@ -14,10 +14,12 @@ public static class AutomationStudioTimeline
     public static JsonObject Describe(StudioProject project, StudioProjectPaths paths)
     {
         var lane = StudioTimelineEditing.ToTimelineProject(project);
-        var sources = lane.MediaSources!;
-        var map = new StudioTimelineMap(lane.Timeline!, sources);
+        var sources = lane.MediaSources ?? [];
+        var timeline = lane.Timeline ?? new StudioTimeline();
+        // A plan with nothing recorded yet has an empty timeline, which no map describes.
+        var map = timeline.Clips.Length == 0 ? null : new StudioTimelineMap(timeline, sources);
         var clips = new JsonArray();
-        foreach (var (clip, range) in lane.Timeline!.Clips.Zip(map.Clips))
+        foreach (var (clip, range) in timeline.Clips.Zip(map?.Clips ?? []))
         {
             var item = new JsonObject
             {
@@ -60,7 +62,7 @@ public static class AutomationStudioTimeline
         return new JsonObject
         {
             ["projectId"] = project.Id, ["modifiedAt"] = ModifiedAt(project), ["revision"] = Revision(project),
-            ["clips"] = clips, ["sources"] = media, ["duration"] = map.Duration,
+            ["clips"] = clips, ["sources"] = media, ["duration"] = map?.Duration ?? 0,
         };
     }
 
@@ -82,7 +84,10 @@ public static class AutomationStudioTimeline
         if (!parameters.ContainsKey("projectTime")) return null;
         var lane = StudioTimelineEditing.ToTimelineProject(project);
         var time = Number(parameters, "projectTime");
-        if (time < 0 || time > new StudioTimelineMap(lane.Timeline!, lane.MediaSources!).Duration)
+        var duration = lane.Timeline is { Clips.Length: > 0 } timeline
+            ? new StudioTimelineMap(timeline, lane.MediaSources ?? []).Duration
+            : 0;
+        if (time < 0 || time > duration)
         {
             throw Invalid("projectTime must be inside the edited project.");
         }
@@ -144,7 +149,7 @@ public static class AutomationStudioTimeline
     }
 
     public static StudioTimeline Insert(StudioTimeline lane, StudioTimelineClip clip, StudioMediaSource[] sources, double? time) =>
-        time is { } at ? StudioTimelineEditing.InsertAtProjectTime(lane, clip, at, sources) : StudioTimelineEditing.Append(lane, clip);
+        time is { } at && lane.Clips.Length > 0 ? StudioTimelineEditing.InsertAtProjectTime(lane, clip, at, sources) : StudioTimelineEditing.Append(lane, clip);
 
     public static string ResolveImportPath(string path, IEnumerable<string> folders, IEnumerable<string> recentPaths)
     {

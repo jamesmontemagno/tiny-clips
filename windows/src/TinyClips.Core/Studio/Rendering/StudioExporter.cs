@@ -105,10 +105,18 @@ public sealed class StudioExporter
         ArgumentNullException.ThrowIfNull(events);
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
+        RequireSomethingRecorded(project);
         if (project.SchemaVersion >= 2) _ = StudioTimelineProjection.Map(project);
 
         var job = new StudioExportJob(project, events, paths, outputPath, options ?? new StudioExportOptions(), progress, cancellationToken) { Fault = Fault, PersonFinderFactory = PersonFinderFactory };
         return StudioWorker.Run("Tiny Clips Studio export", job.Run, cancellationToken);
+    }
+
+    // A plan with nothing recorded yet has an empty timeline: say so rather than that the timeline is invalid.
+    private static void RequireSomethingRecorded(StudioProject project)
+    {
+        if (StudioEditorModel.IsPlanOnlyProject(project))
+            throw new StudioProjectInvalidException("Record a segment of the plan before exporting.");
     }
 
     /// <summary>
@@ -129,6 +137,7 @@ public sealed class StudioExporter
         ArgumentNullException.ThrowIfNull(events);
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentException.ThrowIfNullOrWhiteSpace(posterPath);
+        RequireSomethingRecorded(project);
         if (project.SchemaVersion >= 2) _ = StudioTimelineProjection.Map(project);
 
         var job = new StudioPosterJob(project, events, paths, posterPath, maxLongSide, outputTimeSeconds, cancellationToken) { PersonFinderFactory = PersonFinderFactory };

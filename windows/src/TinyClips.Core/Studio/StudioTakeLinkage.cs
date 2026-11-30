@@ -88,6 +88,7 @@ public static class StudioTakeLinkage
         ArgumentNullException.ThrowIfNull(summary);
         if (summary.ExportMissing) return "Export missing";
         if (!summary.IsDraft) return "Project";
+        if (summary.IsPlanned) return "Planned";
         return summary.TakeOf is { } takeOf ? $"Take for \u201C{takeOf.LibraryName}\u201D" : "Draft";
     }
 
