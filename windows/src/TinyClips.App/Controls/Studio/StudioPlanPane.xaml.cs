@@ -1377,7 +1377,9 @@ public sealed partial class StudioPlanPane : UserControl
             }
         });
 
-    private void Later(Func<Task> action) => Later(() => _ = RunAsync(action));
+    // A statement body keeps this on Later(Action); an expression lambda returns the Task and
+    // would bind back to this overload, recursing until the stack overflows.
+    private void Later(Func<Task> action) => Later(() => { _ = RunAsync(action); });
 
     private async Task RunAsync(Func<Task> action)
     {
