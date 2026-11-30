@@ -458,7 +458,7 @@ struct StudioPlanSidebar: View {
                         StudioPlanSegmentActions(viewModel: viewModel, segment: segment, includesRecording: true)
                     }
             }
-            .onMove(perform: viewModel.canEditPlan ? moveRows : nil)
+            .onMove(perform: rowMover)
         }
         .listStyle(.sidebar)
         .onDeleteCommand {
@@ -466,6 +466,11 @@ struct StudioPlanSidebar: View {
         }
         .frame(height: min(max(CGFloat(segments.count) * 44, 88), 240))
         .accessibilityLabel("Segments")
+    }
+
+    private var rowMover: ((IndexSet, Int) -> Void)? {
+        guard viewModel.canEditPlan else { return nil }
+        return { source, destination in moveRows(source, destination) }
     }
 
     private func moveRows(_ source: IndexSet, _ destination: Int) {
@@ -638,7 +643,7 @@ private struct StudioPlanSegmentDetail: View {
                     label: "Title", prompt: StudioPlanTemplate.untitledSegment, value: segment.title,
                     limit: StudioPlanTemplate.maxTitleLength,
                     onType: { text in viewModel.typeSegmentDetails(segment.id) { $0.title = text } },
-                    onCommit: viewModel.commitSegmentText
+                    onCommit: { viewModel.commitSegmentText() }
                 )
             }
             labeled("Notes") {
@@ -646,7 +651,7 @@ private struct StudioPlanSegmentDetail: View {
                     label: "Notes", prompt: "What to show or say", value: segment.notes ?? "",
                     limit: StudioPlanTemplate.maxNotesLength, isMultiline: true, height: 60,
                     onType: { text in viewModel.typeSegmentDetails(segment.id) { $0.notes = text } },
-                    onCommit: viewModel.commitSegmentText
+                    onCommit: { viewModel.commitSegmentText() }
                 )
             }
             DisclosureGroup("Script, capture and layout", isExpanded: $showsMore) {
@@ -656,7 +661,7 @@ private struct StudioPlanSegmentDetail: View {
                             label: "Script", prompt: "Words to read while recording", value: segment.script ?? "",
                             limit: StudioPlanTemplate.maxScriptLength, isMultiline: true, height: 100,
                             onType: { text in viewModel.typeSegmentDetails(segment.id) { $0.script = text } },
-                            onCommit: viewModel.commitSegmentText
+                            onCommit: { viewModel.commitSegmentText() }
                         )
                     }
                     captureSection
@@ -779,7 +784,7 @@ private struct StudioPlanSegmentDetail: View {
                             details.capture = capture
                         }
                     },
-                    onCommit: viewModel.commitSegmentText
+                    onCommit: { viewModel.commitSegmentText() }
                 )
             }
         }
@@ -795,7 +800,7 @@ private struct StudioPlanSegmentDetail: View {
                     label: "App name", prompt: "Any app", value: segment.capture?.window?.appName ?? "",
                     limit: StudioPlanTemplate.maxDeviceLength,
                     onType: { text in typeWindow { $0.appName = text } },
-                    onCommit: viewModel.commitSegmentText
+                    onCommit: { viewModel.commitSegmentText() }
                 )
             }
             labeled("Window title contains") {
@@ -804,7 +809,7 @@ private struct StudioPlanSegmentDetail: View {
                     value: segment.capture?.window?.titleContains ?? "",
                     limit: StudioPlanTemplate.maxDeviceLength,
                     onType: { text in typeWindow { $0.titleContains = text } },
-                    onCommit: viewModel.commitSegmentText
+                    onCommit: { viewModel.commitSegmentText() }
                 )
             }
         }
@@ -820,7 +825,7 @@ private struct StudioPlanSegmentDetail: View {
                     label: "Microphone name", prompt: "As in Settings", value: recording?.microphoneDevice ?? "",
                     limit: StudioPlanTemplate.maxDeviceLength,
                     onType: { text in typeRecording { $0.microphoneDevice = text } },
-                    onCommit: viewModel.commitSegmentText
+                    onCommit: { viewModel.commitSegmentText() }
                 )
             }
         }
@@ -832,7 +837,7 @@ private struct StudioPlanSegmentDetail: View {
                     label: "Camera name", prompt: "As in Settings", value: recording?.cameraDevice ?? "",
                     limit: StudioPlanTemplate.maxDeviceLength,
                     onType: { text in typeRecording { $0.cameraDevice = text } },
-                    onCommit: viewModel.commitSegmentText
+                    onCommit: { viewModel.commitSegmentText() }
                 )
             }
         }
