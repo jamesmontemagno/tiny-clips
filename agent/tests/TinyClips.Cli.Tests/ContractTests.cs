@@ -237,6 +237,55 @@ public class ContractTests
             """)!.AsObject());
     }
 
+    [Fact]
+    public void StudioPlanCommandsNeedOptimisticTokensAndRecordingNeedsEdit()
+    {
+        var contract = Contract.Current;
+        foreach (var name in new[] { "studio.plan.edit", "studio.plan.take.select", "studio.plan.take.delete", "studio.plan.segment.record", "studio.plan.segment.import" })
+        {
+            var command = contract.Find(name)!;
+            var required = Contract.InputSchema(command)["required"]!.AsArray().Select(parameter => parameter!.GetValue<string>()).ToArray();
+            Assert.Contains("projectId", required);
+            Assert.Contains("expectedModifiedAt", required);
+            Assert.Contains("expectedRevision", required);
+            Assert.Contains(command, contract.CommandsForPlatform("macos"));
+            Assert.Contains(command, contract.CommandsForPlatform("windows"));
+        }
+
+        var record = contract.Find("studio.plan.segment.record")!;
+        Assert.Equal("missing_scope", FakeApp.Decide(contract, true, ["record"], record.Name));
+        Assert.Equal("allow", FakeApp.Decide(contract, true, ["record", "edit"], record.Name));
+        Assert.Equal("approve", FakeApp.Decide(contract, true, ["delete"], "studio.plan.take.delete"));
+        Assert.Null(InputRequired(contract.Find("studio.plan.create")!));
+    }
+
+    private static JsonNode? InputRequired(CommandSpec command) => Contract.InputSchema(command)["required"];
+
+    [Theory]
+    [InlineData("""[{"op":"add","title":"Intro","script":"Hi","layout":"bubble"}]""", null)]
+    [InlineData("""[]""", "at least 1")]
+    [InlineData("""[{"op":"rename","segmentId":"s"}]""", "one of")]
+    [InlineData("""[{"op":"move","segmentId":"s","index":-1}]""", "at least")]
+    [InlineData("""[{"op":"update","segmentId":"s","colour":"red"}]""", "colour")]
+    [InlineData("""[{"op":"update","segmentId":"s","clear":["takes"]}]""", "one of")]
+    [InlineData("""[{"op":"update","segmentId":"s","capture":{"mode":"region","region":{"x":0,"y":0,"width":1.5,"height":1}}}]""", "at most")]
+    [InlineData("""[{"op":"update","segmentId":"s","capture":{"mode":"window","window":{"appName":"Code","titleContains":"tiny"}},"recording":{"microphone":true,"camera":false}}]""", null)]
+    [InlineData("""[{"op":"update","segmentId":"s","capture":{"display":{"index":0}}}]""", "Missing required")]
+    [InlineData("""[{"op":"setInclusion","segmentId":"s","inclusion":"hide"}]""", "one of")]
+    public void PlanEditValidatesOperations(string ops, string? expected)
+    {
+        var parameters = new JsonObject
+        {
+            ["projectId"] = "p",
+            ["expectedModifiedAt"] = "now",
+            ["expectedRevision"] = "rev",
+            ["ops"] = JsonNode.Parse(ops),
+        };
+        var problem = Contract.Validate(Contract.Current.Find("studio.plan.edit")!, parameters);
+        if (expected is null) Assert.Null(problem);
+        else Assert.Contains(expected, problem);
+    }
+
     [Theory]
     [InlineData("""{"path":"shot.png","annotations":[]}""", "at least 1")]
     [InlineData("""{"path":"shot.png","annotations":[{"type":"unknown","bounds":{"x":0,"y":0,"width":5,"height":5}}]}""", "one of")]

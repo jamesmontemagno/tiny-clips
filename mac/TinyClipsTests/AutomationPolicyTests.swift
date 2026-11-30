@@ -108,12 +108,14 @@ final class AutomationPolicyTests: XCTestCase {
 
     func testRecordingIntoTimelineRequiresBothGrants() throws {
         let contract = try loadContract()
-        for scope in ["edit", "record"] {
-            XCTAssertEqual(AutomationPolicy.decide(enabled: true, clientScopes: [scope],
-                                                   command: "studio.timeline.record", contract: contract), .deny(.missingScope))
+        for command in ["studio.timeline.record", "studio.plan.segment.record"] {
+            for scope in ["edit", "record"] {
+                XCTAssertEqual(AutomationPolicy.decide(enabled: true, clientScopes: [scope],
+                                                       command: command, contract: contract), .deny(.missingScope))
+            }
+            XCTAssertEqual(AutomationPolicy.decide(enabled: true, clientScopes: ["edit", "record"],
+                                                   command: command, contract: contract), .allow)
         }
-        XCTAssertEqual(AutomationPolicy.decide(enabled: true, clientScopes: ["edit", "record"],
-                                               command: "studio.timeline.record", contract: contract), .allow)
     }
 
     @MainActor
