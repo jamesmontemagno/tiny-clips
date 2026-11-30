@@ -18,6 +18,7 @@ All notable changes to this project will be documented in this file.
 - In macOS Studio, a segment recorded with **Record Another Segment** says that it was also saved as its own draft and offers **Show in Library**. The Library and Settings label that draft **Take for “Project”**, delete confirmations in the Library, Settings and the Studio editor explain that each keeps its own copy, and a clip's **Show Original Take** finds the draft. Nothing is deleted automatically. After an agent records a take, `recording.status` reports it as `studioTake`.
 
 ### Fixed
+- "Limit microphone peaks" now processes macOS microphone recordings instead of passing every sample through unchanged.
 - macOS recordings no longer fail with "Video save failed" when a microphone changes audio format mid-recording, as seen with a two-channel USB microphone.
 - macOS Edit → Select All and Command-A work in text fields and native file pickers again.
 - In macOS Studio, overlapping annotations on the timeline no longer draw their labels on top of each other. One block in each overlap shows its label and a count; click where annotations overlap, or use the VoiceOver action, to list them and pick one.

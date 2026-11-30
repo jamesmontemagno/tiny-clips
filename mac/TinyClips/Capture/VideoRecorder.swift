@@ -963,7 +963,7 @@ class VideoRecorder: NSObject, @unchecked Sendable {
         }
     }
 
-    private func limitedMicrophoneSampleBuffer(from sampleBuffer: CMSampleBuffer) -> CMSampleBuffer {
+    func limitedMicrophoneSampleBuffer(from sampleBuffer: CMSampleBuffer) -> CMSampleBuffer {
         guard microphoneLimiterEnabled,
               let formatDescription = CMSampleBufferGetFormatDescription(sampleBuffer),
               let streamDescriptionPointer = CMAudioFormatDescriptionGetStreamBasicDescription(formatDescription) else {
@@ -973,7 +973,8 @@ class VideoRecorder: NSObject, @unchecked Sendable {
         let streamDescription = streamDescriptionPointer.pointee
         guard streamDescription.mFormatID == kAudioFormatLinearPCM,
               streamDescription.mBitsPerChannel == 32,
-              (streamDescription.mFormatFlags & kAudioFormatFlagIsFloat) != 0 else {
+              (streamDescription.mFormatFlags & kAudioFormatFlagIsFloat) != 0,
+              (streamDescription.mFormatFlags & kAudioFormatFlagIsBigEndian) == 0 else {
             return sampleBuffer
         }
 
@@ -1029,7 +1030,7 @@ class VideoRecorder: NSObject, @unchecked Sendable {
             customBlockSource: nil,
             offsetToData: 0,
             dataLength: totalByteCount,
-            flags: 0,
+            flags: kCMBlockBufferAssureMemoryNowFlag,
             blockBufferOut: &limitedBlockBuffer
         )
         guard blockBufferStatus == noErr, let limitedBlockBuffer else {
