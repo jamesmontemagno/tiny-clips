@@ -61,7 +61,7 @@ public partial class App
             _ = Task.Run(StudioCameraTakeFiles.CleanStale);
 
             var settings = Services.GetRequiredService<ICaptureSettings>();
-            var transcript = CameraTakeTranscript.Resolve(request.Script, settings.TeleprompterEnabled, settings.TeleprompterTranscript);
+            var transcript = RecordingTeleprompter.Resolve(request.Script, settings.TeleprompterEnabled, settings.TeleprompterTranscript);
             var segment = await ResolveStudioSegmentAsync(request);
             flow.Token.ThrowIfCancellationRequested();
 
@@ -76,7 +76,7 @@ public partial class App
                 Services.GetRequiredService<IMediaDevicePermissionService>(),
                 monitor,
                 segment.Setup,
-                transcript,
+                hasScript: transcript is not null,
                 flow.Token);
             flow.Token.ThrowIfCancellationRequested();
             if (setup is null || !setup.WebcamEnabled)
@@ -185,7 +185,7 @@ public partial class App
         HideRecordingIndicator();
 
         var hotKeys = Services.GetRequiredService<IHotKeyService>();
-        var cameraMonitor = new CameraTakeMonitor(settings, transcript, recording: true);
+        var cameraMonitor = new CameraTakeMonitor();
         var window = new RecordingIndicatorWindow(hotKeys.StopRecordingDisplayString, cameraMonitor);
         cameraMonitor.ShowPreview(run.Recorder.PreviewFrames);
         window.StopRequested = () => _ = StopActiveRecordingAsync();
@@ -212,6 +212,17 @@ public partial class App
         window.ConfigureAudioControls(false, false, run.Recorder.CanMuteMicrophone, false);
         window.ShowNear(monitor, null);
 
+        // The same teleprompter as a screen recording, with its own settings and controls. It
+        // must never cover the camera preview.
+        if (transcript is not null)
+        {
+            ShowTeleprompter(transcript, monitor, settings);
+            if (_teleprompter is { } teleprompter)
+            {
+                window.MoveClearOf(teleprompter.AppWindow.Position, teleprompter.AppWindow.Size);
+            }
+        }
+
         _recordingStartedUtc = DateTime.UtcNow;
         _recordingElapsedBeforePause = TimeSpan.Zero;
         StartRecordingTimer();
@@ -236,6 +247,7 @@ public partial class App
 
         StopRecordingTimer();
         _recordingIndicator?.SetStopEnabled(false);
+        HideTeleprompter();
 
         var path = await run.Recorder.StopAsync(discard);
         if (!discard)
@@ -271,6 +283,7 @@ public partial class App
         StopRecordingTimer();
         _recordingIndicator?.UpdateElapsed(_recordingElapsedBeforePause);
         _recordingIndicator?.SetPaused(true);
+        _teleprompter?.PauseScrolling();
         await Task.CompletedTask;
     }
 
@@ -284,6 +297,7 @@ public partial class App
         run.Recorder.Resume();
         _recordingStartedUtc = DateTime.UtcNow;
         _recordingIndicator?.SetPaused(false);
+        _teleprompter?.ResumeScrolling();
         StartRecordingTimer();
         await Task.CompletedTask;
     }

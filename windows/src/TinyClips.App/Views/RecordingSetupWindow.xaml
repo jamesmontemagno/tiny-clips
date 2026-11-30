@@ -35,6 +35,18 @@
                     <TextBlock x:Name="CameraCue" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                TextWrapping="Wrap" />
                     <ContentPresenter x:Name="CameraMonitorHost" HorizontalContentAlignment="Stretch" />
+                    <Grid x:Name="CameraScriptHint" ColumnSpacing="8" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon Glyph="&#xE8A5;" FontSize="14" VerticalAlignment="Top" Margin="0,2,0,0"
+                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                  AutomationProperties.AccessibilityView="Raw" />
+                        <TextBlock Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
+                                   Text="Your script scrolls in the teleprompter once recording starts. It isn't recorded." />
+                    </Grid>
                     <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />

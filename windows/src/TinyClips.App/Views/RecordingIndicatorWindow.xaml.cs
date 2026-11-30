@@ -74,6 +74,33 @@ public sealed partial class RecordingIndicatorWindow : Window
         var hwnd = WindowNative.GetWindowHandle(this);
     }
 
+    /// <summary>
+    /// Moves the panel just below another floating panel it covers, such as the teleprompter,
+    /// or above it when there is no room below, so a camera preview stays visible.
+    /// </summary>
+    public void MoveClearOf(PointInt32 otherPosition, SizeInt32 otherSize)
+    {
+        var position = AppWindow.Position;
+        var size = AppWindow.Size;
+        if (position.X >= otherPosition.X + otherSize.Width ||
+            otherPosition.X >= position.X + size.Width ||
+            position.Y >= otherPosition.Y + otherSize.Height ||
+            otherPosition.Y >= position.Y + size.Height)
+        {
+            return;
+        }
+
+        var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+        var gap = AppWindowPlacement.DipToPixels(
+            RegionOutsideOffsetDip,
+            AppWindowPlacement.GetScaleForWindow(WindowNative.GetWindowHandle(this)));
+        var below = otherPosition.Y + otherSize.Height + gap;
+        var y = below + size.Height <= work.Y + work.Height
+            ? below
+            : otherPosition.Y - size.Height - gap;
+        AppWindow.MoveAndResize(AppWindowPlacement.ClampToWorkArea(work, position.X, y, size.Width, size.Height));
+    }
+
     public void UpdateElapsed(TimeSpan elapsed)
     {
         if (elapsed < TimeSpan.Zero)
@@ -88,10 +115,6 @@ public sealed partial class RecordingIndicatorWindow : Window
     public void SetStopEnabled(bool enabled)
     {
         SetControlsEnabled(enabled && !_finishRequested);
-        if (!enabled && CameraMonitorHost.Content is CameraTakeMonitor monitor)
-        {
-            monitor.PauseScrolling(true);
-        }
     }
 
     /// <summary>Says which plan segment is being recorded, such as "Segment 2 of 5 — Demo". Set before it is shown.</summary>
@@ -113,7 +136,6 @@ public sealed partial class RecordingIndicatorWindow : Window
     public void SetPaused(bool paused)
     {
         _paused = paused;
-        (CameraMonitorHost.Content as CameraTakeMonitor)?.PauseScrolling(paused);
         PauseButton.Visibility = paused ? Visibility.Collapsed : Visibility.Visible;
         ResumeButton.Visibility = paused ? Visibility.Visible : Visibility.Collapsed;
         HotKeyText.Text = paused ? "Paused" : _stopHintText;
@@ -271,7 +293,7 @@ public sealed partial class RecordingIndicatorWindow : Window
         var target = AppWindowPlacement.PrepareForTargetMonitor(AppWindow, hwnd, monitor);
         var work = target.WorkArea;
         var cameraTake = CameraMonitorHost.Content is CameraTakeMonitor;
-        var width = AppWindowPlacement.DipToPixels(cameraTake ? 704 : _hasSegmentCue ? SegmentWidthDip : WidthDip, target.Scale);
+        var width = AppWindowPlacement.DipToPixels(_hasSegmentCue || cameraTake ? SegmentWidthDip : WidthDip, target.Scale);
         var height = AppWindowPlacement.DipToPixels(HeightDip + (cameraTake ? 210 : 0), target.Scale);
         var topOffset = AppWindowPlacement.DipToPixels(TopOffsetDip, target.Scale);
         var regionOutsideOffset = AppWindowPlacement.DipToPixels(RegionOutsideOffsetDip, target.Scale);

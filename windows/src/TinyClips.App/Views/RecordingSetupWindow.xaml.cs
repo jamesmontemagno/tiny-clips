@@ -92,7 +92,7 @@ public sealed partial class RecordingSetupWindow : Window
         string? windowAreaSummary,
         RecordingSetupSegment? segment,
         bool cameraOnly = false,
-        string? transcript = null)
+        bool hasScript = false)
     {
         InitializeComponent();
         WindowCaptureVisibility.Register(this, alwaysExcluded: cameraOnly);
@@ -115,9 +115,10 @@ public sealed partial class RecordingSetupWindow : Window
         if (_cameraOnly)
         {
             CameraCard.Visibility = Visibility.Visible;
-            CameraCard.Width = transcript is null ? 460 : 680;
+            CameraCard.Width = 460;
             CameraCue.Text = segment?.Cue ?? "Camera take";
-            _cameraMonitor = new CameraTakeMonitor(settings, transcript, recording: false);
+            CameraScriptHint.Visibility = hasScript ? Visibility.Visible : Visibility.Collapsed;
+            _cameraMonitor = new CameraTakeMonitor();
             CameraMonitorHost.Content = _cameraMonitor;
             Toolbar.Children.Remove(WebcamOptions);
             CameraDeviceHost.Content = WebcamOptions;
@@ -220,7 +221,7 @@ public sealed partial class RecordingSetupWindow : Window
         IMediaDevicePermissionService mediaPermissions,
         MonitorInfo? monitor,
         RecordingSetupSegment segment,
-        string? transcript,
+        bool hasScript,
         CancellationToken cancellationToken)
     {
         var window = new RecordingSetupWindow(
@@ -233,7 +234,7 @@ public sealed partial class RecordingSetupWindow : Window
             windowAreaSummary: null,
             segment,
             cameraOnly: true,
-            transcript: transcript);
+            hasScript: hasScript);
         window.ShowNear(monitor, null);
         CaptureFlowTrace.Mark("setup: camera take panel shown");
         _ = window.LoadMicrophonesAsync();

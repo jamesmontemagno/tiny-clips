@@ -14,7 +14,7 @@ final class CameraTakeSetupPanel: NSPanel {
 
     convenience init(
         cue: String,
-        transcript: String?,
+        hasScript: Bool,
         notices: [String],
         cameras: [WebcamDeviceOption],
         microphones: [MicrophoneDeviceOption],
@@ -42,7 +42,7 @@ final class CameraTakeSetupPanel: NSPanel {
 
         let hostingView = NSHostingView(rootView: CameraTakeSetupView(
             cue: cue,
-            transcript: transcript,
+            hasScript: hasScript,
             notices: notices,
             cameras: cameras,
             microphones: microphones,
@@ -103,7 +103,7 @@ private struct CameraTakeSetupView: View {
     private static let microphoneDeniedNotice = "Microphone access is off for TinyClips, so this take records without sound."
 
     let cue: String
-    let transcript: String?
+    let hasScript: Bool
     let notices: [String]
     let onPreview: (WebcamSetupPreviewView) -> Void
     let onRecord: (CameraTakeSetupChoice) -> Void
@@ -123,7 +123,7 @@ private struct CameraTakeSetupView: View {
 
     init(
         cue: String,
-        transcript: String?,
+        hasScript: Bool,
         notices: [String],
         cameras: [WebcamDeviceOption],
         microphones: [MicrophoneDeviceOption],
@@ -133,7 +133,7 @@ private struct CameraTakeSetupView: View {
         onCancel: @escaping () -> Void
     ) {
         self.cue = cue
-        self.transcript = transcript
+        self.hasScript = hasScript
         self.notices = notices
         self.onPreview = onPreview
         self.onRecord = onRecord
@@ -187,16 +187,19 @@ private struct CameraTakeSetupView: View {
                     .accessibilityLabel("Unavailable: \(notice)")
             }
 
-            HStack(alignment: .top, spacing: 14) {
-                VStack(alignment: .leading, spacing: 8) {
-                    preview
-                    cameraRow
-                    microphoneRow
-                }
-                if let transcript {
-                    CameraTakePrompter(transcript: transcript, recording: false)
-                        .frame(width: Self.contentWidth, height: 236)
-                }
+            VStack(alignment: .leading, spacing: 8) {
+                preview
+                cameraRow
+                microphoneRow
+            }
+
+            if hasScript {
+                Label("Your script scrolls in the teleprompter once recording starts. It isn't recorded.",
+                      systemImage: "text.alignleft")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(width: Self.contentWidth, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if let microphoneNotice {
@@ -219,7 +222,7 @@ private struct CameraTakeSetupView: View {
             buttons
         }
         .padding(14)
-        .frame(width: (transcript == nil ? Self.contentWidth : Self.contentWidth * 2 + 14) + 28)
+        .frame(width: Self.contentWidth + 28)
         .fixedSize(horizontal: false, vertical: true)
         .background {
             RoundedRectangle(cornerRadius: 12)
@@ -456,112 +459,19 @@ enum CameraTakePanelPlacement {
             y: max(work.minY, min(preferred.y, work.maxY - size.height))
         ))
     }
-}
 
-/// A local reader, never an input or a layer in the camera recording.
-struct CameraTakePrompter: View {
-    @ObservedObject private var settings = CaptureSettings.shared
-    @State private var autoScroll = true
-    let transcript: String
-    let recording: Bool
-    let paused: Bool
-
-    init(transcript: String, recording: Bool, paused: Bool = false) {
-        self.transcript = transcript
-        self.recording = recording
-        self.paused = paused
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Teleprompter")
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                if recording && settings.teleprompterScrollSpeed > 0 {
-                    Toggle("Auto-scroll", isOn: $autoScroll)
-                        .toggleStyle(.checkbox)
-                        .accessibilityLabel("Auto-scroll script")
-                }
-            }
-            CameraTakeScriptReader(
-                transcript: transcript,
-                fontSize: (TeleprompterDisplaySize(rawValue: settings.teleprompterFontSize) ?? .medium).fontSize,
-                speed: recording && autoScroll && !paused ? settings.teleprompterScrollSpeed : 0
-            )
-        }
-        .padding(10)
-        .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-    }
-}
-
-private struct CameraTakeScriptReader: NSViewRepresentable {
-    let transcript: String
-    let fontSize: CGFloat
-    let speed: Double
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
-        scroll.drawsBackground = false
-        scroll.autohidesScrollers = false
-        if let text = scroll.documentView as? NSTextView {
-            text.isEditable = false
-            text.isSelectable = true
-            text.drawsBackground = false
-            text.textColor = .labelColor
-            text.string = transcript
-            text.setAccessibilityLabel("Teleprompter script")
-            text.setAccessibilityHelp("Scroll to read. This text is not recorded.")
-        }
-        context.coordinator.scroll = scroll
-        return scroll
-    }
-
-    func updateNSView(_ scroll: NSScrollView, context: Context) {
-        if let text = scroll.documentView as? NSTextView, text.font?.pointSize != fontSize {
-            text.font = .systemFont(ofSize: fontSize)
-        }
-        context.coordinator.setSpeed(speed)
-    }
-
-    static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
-        coordinator.setSpeed(0)
-    }
-
-    @MainActor
-    final class Coordinator: NSObject {
-        weak var scroll: NSScrollView?
-        private var timer: Timer?
-        private var speed: Double = 0
-        private var fractionalOffset: CGFloat = 0
-
-        func setSpeed(_ value: Double) {
-            guard value != speed else { return }
-            speed = value
-            fractionalOffset = 0
-            timer?.invalidate()
-            timer = nil
-            if speed > 0 {
-                let timer = Timer(timeInterval: 1.0 / 30, target: self, selector: #selector(advance(_:)), userInfo: nil, repeats: true)
-                RunLoop.main.add(timer, forMode: .common)
-                self.timer = timer
-            }
-        }
-
-        @objc private func advance(_ timer: Timer) {
-            guard let scroll, let document = scroll.documentView else { return }
-            let clip = scroll.contentView
-            let offset = clip.bounds.minY
-            fractionalOffset += speed / 30
-            let step = floor(fractionalOffset)
-            fractionalOffset -= step
-            let next = min(document.bounds.height - clip.bounds.height, offset + step)
-            guard next > offset else { return }
-            clip.scroll(to: NSPoint(x: 0, y: next))
-            scroll.reflectScrolledClipView(clip)
-        }
+    /// Moves a panel just below another window it covers, such as the teleprompter, or above it
+    /// when there is no room below, so the camera preview stays visible.
+    static func move(_ panel: NSPanel, clearOf other: NSRect) {
+        let frame = panel.frame
+        guard frame.intersects(other),
+              let work = (panel.screen ?? NSScreen.main)?.visibleFrame else { return }
+        let gap: CGFloat = 12
+        let below = other.minY - gap - frame.height
+        let y = below >= work.minY ? below : other.maxY + gap
+        panel.setFrameOrigin(NSPoint(
+            x: max(work.minX, min(frame.minX, work.maxX - frame.width)),
+            y: max(work.minY, min(y, work.maxY - frame.height))
+        ))
     }
 }

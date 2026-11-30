@@ -4099,18 +4099,15 @@ class CaptureManager: ObservableObject {
 
     private func prepareTeleprompterIfNeeded(region: CaptureRegion, sessionID: UInt64) async -> SCWindow? {
         let settings = CaptureSettings.shared
-        // A plan segment's script replaces the saved transcript for the recording of that segment.
-        let script = activeStudioSegment?.script ?? automationSegmentScript ?? settings.teleprompterTranscript
-        let transcript = script.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard settings.teleprompterEnabled, !transcript.isEmpty else { return nil }
+        // A plan segment's script shows even when the teleprompter setting is off.
+        guard let transcript = RecordingTeleprompter.transcript(
+            script: activeStudioSegment?.script ?? automationSegmentScript,
+            globalEnabled: settings.teleprompterEnabled,
+            saved: settings.teleprompterTranscript
+        ) else { return nil }
 
         dismissTeleprompter()
-        let panel = TeleprompterPanel(
-            transcript: transcript,
-            scrollSpeed: settings.teleprompterScrollSpeed,
-            fontSize: TeleprompterDisplaySize(rawValue: settings.teleprompterFontSize) ?? .medium,
-            panelHeight: TeleprompterDisplaySize(rawValue: settings.teleprompterPanelHeight) ?? .medium
-        )
+        let panel = RecordingTeleprompter.makePanel(transcript: transcript, settings: settings)
         teleprompterPanel = panel
         panel.prepareHidden(relativeTo: region)
 

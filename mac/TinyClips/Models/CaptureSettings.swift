@@ -289,6 +289,27 @@ enum TeleprompterDisplaySize: String, CaseIterable {
     }
 }
 
+/// What the teleprompter shows for a recording. A plan segment's script shows even when the
+/// Teleprompter setting is off, for that recording only; otherwise the saved transcript shows
+/// only when the setting is on.
+enum RecordingTeleprompter {
+    static func transcript(script: String?, globalEnabled: Bool, saved: String) -> String? {
+        if let text = script?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty { return text }
+        let fallback = saved.trimmingCharacters(in: .whitespacesAndNewlines)
+        return globalEnabled && !fallback.isEmpty ? fallback : nil
+    }
+
+    @MainActor
+    static func makePanel(transcript: String, settings: CaptureSettings = .shared) -> TeleprompterPanel {
+        TeleprompterPanel(
+            transcript: transcript,
+            scrollSpeed: settings.teleprompterScrollSpeed,
+            fontSize: TeleprompterDisplaySize(rawValue: settings.teleprompterFontSize) ?? .medium,
+            panelHeight: TeleprompterDisplaySize(rawValue: settings.teleprompterPanelHeight) ?? .medium
+        )
+    }
+}
+
 // MARK: - Settings
 
 struct MouseClickOverlayStyle: Sendable {

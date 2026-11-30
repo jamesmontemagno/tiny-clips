@@ -1380,7 +1380,7 @@ A **Segment** is:
 | `id` | string | Required, non-empty, unique among all segments of the project. |
 | `title` | string | Required, may be empty. Readers show "Untitled segment" for an empty title. |
 | `notes` | string | Optional. Private guidance; never rendered. |
-| `script` | string | Optional. Shown in the teleprompter while this segment is recorded instead of the global transcript. |
+| `script` | string | Optional. Shown in the teleprompter while this segment is recorded instead of the global transcript, even when the teleprompter setting is off. |
 | `status` | string | `notRecorded`, `recorded`, `skipped`, or `excluded`. Missing, null or unknown reads as `notRecorded`. |
 | `capture` | `CaptureIntent` | Optional. What to record. Missing means "ask". |
 | `recording` | `RecordingIntent` | Optional. Session-only device overrides. |

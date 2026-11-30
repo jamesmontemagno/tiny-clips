@@ -117,15 +117,15 @@ final class CameraTakeTests: XCTestCase {
 
     // MARK: Setup defaults
 
-    func testSetupAndRecordingPreferTheSegmentScriptEvenWithGlobalPrompterOff() {
+    func testAPlanSegmentScriptShowsInTheTeleprompterEvenWithTheSettingOff() {
         XCTAssertEqual(
-            CameraTakeSetupDefaults.transcript(script: "First line\nSecond line", globalEnabled: false, saved: "Saved"),
+            RecordingTeleprompter.transcript(script: "First line\nSecond line", globalEnabled: false, saved: "Saved"),
             "First line\nSecond line"
         )
-        XCTAssertEqual(CameraTakeSetupDefaults.transcript(script: "Segment", globalEnabled: true, saved: "Saved"), "Segment")
-        XCTAssertEqual(CameraTakeSetupDefaults.transcript(script: " \n", globalEnabled: true, saved: " Saved "), "Saved")
-        XCTAssertNil(CameraTakeSetupDefaults.transcript(script: nil, globalEnabled: false, saved: "Saved"))
-        XCTAssertNil(CameraTakeSetupDefaults.transcript(script: nil, globalEnabled: true, saved: " \n"))
+        XCTAssertEqual(RecordingTeleprompter.transcript(script: "Segment", globalEnabled: true, saved: "Saved"), "Segment")
+        XCTAssertEqual(RecordingTeleprompter.transcript(script: " \n", globalEnabled: true, saved: " Saved "), "Saved")
+        XCTAssertNil(RecordingTeleprompter.transcript(script: nil, globalEnabled: false, saved: "Saved"))
+        XCTAssertNil(RecordingTeleprompter.transcript(script: nil, globalEnabled: true, saved: " \n"))
     }
 
     private func choice(

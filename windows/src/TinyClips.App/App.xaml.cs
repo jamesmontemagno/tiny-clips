@@ -4015,19 +4015,27 @@ public partial class App : Application
     {
         HideTeleprompter();
 
-        // Video recordings only — the teleprompter never appears for GIFs or screenshots,
-        // and stays hidden when disabled or when there is no transcript to scroll. A plan
-        // segment's script is scrolled instead of the saved transcript.
-        var script = _activeVideoRecordingOptions.TeleprompterScript;
-        if (type != CaptureType.Video ||
-            !settings.TeleprompterEnabled ||
-            (string.IsNullOrWhiteSpace(script) && string.IsNullOrWhiteSpace(settings.TeleprompterTranscript)))
+        // Video recordings only: the teleprompter never appears for GIFs or screenshots. A plan
+        // segment's script shows even when the teleprompter setting is off; otherwise the saved
+        // transcript shows only when that setting is on.
+        var transcript = RecordingTeleprompter.Resolve(
+            _activeVideoRecordingOptions.TeleprompterScript,
+            settings.TeleprompterEnabled,
+            settings.TeleprompterTranscript);
+        if (type != CaptureType.Video || transcript is null)
         {
             return;
         }
 
+        ShowTeleprompter(transcript, monitor, settings);
+    }
+
+    private void ShowTeleprompter(string transcript, MonitorInfo? monitor, ICaptureSettings settings)
+    {
+        HideTeleprompter();
+
         var monitorService = Services.GetRequiredService<IMonitorService>();
-        var window = new TeleprompterWindow(settings, monitorService, monitor, script);
+        var window = new TeleprompterWindow(settings, monitorService, monitor, transcript);
         window.Closed += (_, _) =>
         {
             if (ReferenceEquals(_teleprompter, window))

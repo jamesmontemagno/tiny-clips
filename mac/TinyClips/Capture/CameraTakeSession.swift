@@ -30,6 +30,8 @@ final class CameraTakeSession {
     private var setupPanel: CameraTakeSetupPanel?
     private var countdownWindow: CountdownWindow?
     private var stopPanel: CameraTakeStopPanel?
+    /// The same teleprompter as a screen recording, shown while the take records.
+    private var teleprompterPanel: TeleprompterPanel?
 
     private var pendingSetup: CheckedContinuation<SetupOutcome, Never>?
     private var pendingCountdown: CheckedContinuation<Bool, Never>?
@@ -38,7 +40,7 @@ final class CameraTakeSession {
     init(request: StudioSegmentRecordingRequest) {
         self.request = request
         let settings = CaptureSettings.shared
-        transcript = CameraTakeSetupDefaults.transcript(
+        transcript = RecordingTeleprompter.transcript(
             script: request.script,
             globalEnabled: settings.teleprompterEnabled,
             saved: settings.teleprompterTranscript
@@ -152,7 +154,7 @@ final class CameraTakeSession {
             pendingSetup = continuation
             let panel = CameraTakeSetupPanel(
                 cue: request.cue,
-                transcript: transcript,
+                hasScript: transcript != nil,
                 notices: resolution.deviceNotices,
                 cameras: cameras,
                 microphones: microphones,
@@ -235,11 +237,17 @@ final class CameraTakeSession {
             pendingRecording = continuation
             let panel = CameraTakeStopPanel(
                 cue: request.cue,
-                transcript: transcript,
                 previewSession: previewSession,
                 startedAt: startedAt,
                 recordsMicrophone: recordsMicrophone,
-                onSetPaused: onSetPaused,
+                onSetPaused: { [weak self] paused in
+                    onSetPaused(paused)
+                    if paused {
+                        self?.teleprompterPanel?.pause()
+                    } else {
+                        self?.teleprompterPanel?.resume()
+                    }
+                },
                 onDiscard: { [weak self] in
                     self?.resolveRecording(.discard)
                 },
@@ -249,6 +257,29 @@ final class CameraTakeSession {
             )
             stopPanel = panel
             panel.show(at: Self.stopPanelOrigin)
+            showTeleprompter(clearOf: panel)
+        }
+    }
+
+    private func showTeleprompter(clearOf stopPanel: NSPanel) {
+        guard let transcript else { return }
+        let teleprompter = RecordingTeleprompter.makePanel(transcript: transcript)
+        teleprompterPanel = teleprompter
+        teleprompter.prepareHidden(relativeTo: nil)
+        // The teleprompter must never cover the camera preview.
+        CameraTakePanelPlacement.move(stopPanel, clearOf: teleprompter.frame)
+        teleprompter.reveal()
+        teleprompter.resume()
+    }
+
+    private func dismissTeleprompter() {
+        guard let panel = teleprompterPanel else { return }
+        teleprompterPanel = nil
+        panel.pause()
+        panel.orderOut(nil)
+        // Defer the final release so the panel isn't deallocated mid-callback.
+        DispatchQueue.main.async {
+            panel.close()
         }
     }
 
@@ -264,6 +295,7 @@ final class CameraTakeSession {
     }
 
     private func dismissStopPanel() {
+        dismissTeleprompter()
         guard let panel = stopPanel else { return }
         Self.stopPanelOrigin = panel.frame.origin
         panel.dismiss()

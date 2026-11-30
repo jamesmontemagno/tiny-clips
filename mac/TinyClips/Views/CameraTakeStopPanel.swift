@@ -12,7 +12,6 @@ final class CameraTakeStopPanel: NSPanel {
 
     convenience init(
         cue: String?,
-        transcript: String?,
         previewSession: AVCaptureSession,
         startedAt: Date,
         recordsMicrophone: Bool,
@@ -40,7 +39,6 @@ final class CameraTakeStopPanel: NSPanel {
 
         let hostingView = NSHostingView(rootView: CameraTakeStopView(
             cue: cue,
-            transcript: transcript,
             previewSession: previewSession,
             startedAt: startedAt,
             recordsMicrophone: recordsMicrophone,
@@ -84,7 +82,6 @@ private struct CameraTakeStopView: View {
     @ObservedObject private var settings = CaptureSettings.shared
 
     let cue: String?
-    let transcript: String?
     let previewSession: AVCaptureSession
     let startedAt: Date
     let recordsMicrophone: Bool
@@ -99,17 +96,11 @@ private struct CameraTakeStopView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 14) {
-                CameraTakeRecordingPreview(session: previewSession)
-                    .frame(width: 320, height: 180)
-                    .background(.black)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .accessibilityLabel("Live camera preview")
-                if let transcript {
-                    CameraTakePrompter(transcript: transcript, recording: true, paused: pausedAt != nil)
-                        .frame(width: 320, height: 180)
-                }
-            }
+            CameraTakeRecordingPreview(session: previewSession)
+                .frame(width: 320, height: 180)
+                .background(.black)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .accessibilityLabel("Live camera preview")
             controls
         }
         .padding(14)
@@ -194,7 +185,7 @@ private struct CameraTakeStopView: View {
             .accessibilityLabel("Stop recording")
             .accessibilityHint("Stops recording and adds the take to the segment.")
         }
-        .frame(width: transcript == nil ? 320 : 654)
+        .frame(width: 320)
     }
 
     private struct CameraTakeRecordingPreview: NSViewRepresentable {

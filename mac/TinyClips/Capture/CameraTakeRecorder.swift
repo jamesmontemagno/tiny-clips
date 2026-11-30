@@ -161,12 +161,6 @@ enum CameraTakeSetupDefaults {
     /// Remembers the microphone toggle between camera takes. A device the plan names is not remembered.
     static let rememberedMicrophoneKey = "studioCameraTakeMicrophoneEnabled"
 
-    static func transcript(script: String?, globalEnabled: Bool, saved: String) -> String? {
-        if let text = script?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty { return text }
-        let fallback = saved.trimmingCharacters(in: .whitespacesAndNewlines)
-        return globalEnabled && !fallback.isEmpty ? fallback : nil
-    }
-
     /// A device the plan names and is here wins, then the saved one if it is here, then the system default.
     /// The microphone is on unless the plan or an earlier camera take turned it off.
     static func choice(
