@@ -43,6 +43,9 @@ public sealed class StudioPlanTemplateStore
     public static string DefaultLocalDirectory =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TinyClips", "StudioTemplates");
 
+    /// <summary>Where the app's build puts the shared built-in templates (shared/studio/templates).</summary>
+    public static string DefaultBuiltInDirectory => Path.Combine(AppContext.BaseDirectory, "StudioTemplates");
+
     public string LocalDirectory { get; }
 
     public static bool IsBuiltIn(string id) => id.StartsWith(BuiltInPrefix, StringComparison.Ordinal);

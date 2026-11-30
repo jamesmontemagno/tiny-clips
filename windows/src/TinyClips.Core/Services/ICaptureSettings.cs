@@ -105,6 +105,11 @@ public interface ICaptureSettings
     /// </summary>
     string StudioProjectFolder { get; set; }
     bool StudioRevealAfterFirstSave { get; set; }
+    /// <summary>
+    /// Whether starting Studio from the tray menu or its hotkey first asks how to start: record
+    /// now, plan a video, start from a template, or continue a planned project. Default true.
+    /// </summary>
+    bool StudioAskHowToStart { get; set; }
 
     bool RecordAudio { get; set; }
     bool RecordMicrophone { get; set; }

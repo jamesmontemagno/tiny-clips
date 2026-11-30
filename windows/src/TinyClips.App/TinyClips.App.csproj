@@ -88,9 +88,13 @@
     <Content Include="Assets\THIRD-PARTY-NOTICES.txt" />
   </ItemGroup>
 
-  <!-- The built-in Studio plan templates, shared with the Mac app (docs/studio-plan-template-format.md). -->
+  <!--
+    The built-in Studio plan templates, shared with the Mac app (docs/studio-plan-template-format.md).
+    None rather than Content: they still ship beside the app and in the package, but stay out of the
+    resource index, which reads ".tinyclips-plan" in their names as an unknown qualifier (PRI249).
+  -->
   <ItemGroup>
-    <Content Include="..\..\..\shared\studio\templates\*.tinyclips-plan.json" LinkBase="StudioTemplates" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\shared\studio\templates\*.tinyclips-plan.json" LinkBase="StudioTemplates" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

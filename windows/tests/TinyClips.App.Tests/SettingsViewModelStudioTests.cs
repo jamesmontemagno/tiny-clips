@@ -166,6 +166,7 @@ public sealed class SettingsViewModelStudioTests : IDisposable
         var bound = SettingsMarkup.TwoWayViewModelProperties("StudioSettingsSection.xaml");
         Assert.Equal(
             [
+                nameof(SettingsViewModel.StudioAskHowToStart),
                 nameof(SettingsViewModel.StudioRevealAfterFirstSave),
                 nameof(SettingsViewModel.StudioSourceRetentionDays),
                 nameof(SettingsViewModel.StudioStorageCapGigabytes)

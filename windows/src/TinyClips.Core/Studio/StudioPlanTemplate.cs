@@ -82,7 +82,19 @@ public sealed record StudioPlanTemplateSegment
 }
 
 /// <summary>A template that was read, and the field paths of values that were replaced because they were not understood.</summary>
-public sealed record StudioPlanTemplateReadResult(StudioPlanTemplate Template, IReadOnlyList<string> Warnings);
+public sealed record StudioPlanTemplateReadResult(StudioPlanTemplate Template, IReadOnlyList<string> Warnings)
+{
+    /// <summary>What to tell the user about <see cref="Warnings"/>, or null when every value was understood.</summary>
+    public string? WarningMessage => DescribeWarnings(Template.Name, Warnings.Count);
+
+    /// <summary>What to tell the user when <paramref name="count"/> values of a template weren't recognized, or null for none.</summary>
+    public static string? DescribeWarnings(string templateName, int count) => count switch
+    {
+        <= 0 => null,
+        1 => $"One setting in “{templateName}” wasn't recognized, so its segment uses the default instead.",
+        _ => $"{count} settings in “{templateName}” weren't recognized, so their segments use the defaults instead.",
+    };
+}
 
 /// <summary>A template file that cannot be used. <see cref="Field"/> names the value at fault, or is empty for the whole file.</summary>
 public sealed class StudioPlanTemplateInvalidException(string field, string message, bool isNewerVersion = false) : Exception(message)

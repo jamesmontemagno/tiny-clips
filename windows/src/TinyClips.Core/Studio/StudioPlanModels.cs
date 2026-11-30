@@ -10,6 +10,16 @@ public sealed record StudioPlan
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+
+    /// <summary>The first segment still to record, in plan order, or null when each one is recorded, skipped or excluded.</summary>
+    [JsonIgnore]
+    public StudioPlanSegment? NextOpenSegment =>
+        Segments.FirstOrDefault(static segment => segment.Status == StudioSegmentStatus.NotRecorded);
+
+    /// <summary>How many segments are still to record: not recorded, and neither skipped nor excluded.</summary>
+    [JsonIgnore]
+    public int OpenSegmentCount =>
+        Segments.Count(static segment => segment.Status == StudioSegmentStatus.NotRecorded);
 }
 
 [JsonConverter(typeof(StudioSegmentStatusJsonConverter))]

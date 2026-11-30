@@ -69,6 +69,9 @@
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Timeline.cs" Link="Studio\StudioViewModel.Timeline.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Zoom.cs" Link="Studio\StudioViewModel.Zoom.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioAnnouncementEventArgs.cs" Link="Studio\StudioAnnouncementEventArgs.cs" />
+    <!-- The chooser that asks how to start a Studio video (#593). -->
+    <Compile Include="..\..\src\TinyClips.App\Models\Studio\StudioStartChoice.cs" Link="Studio\StudioStartChoice.cs" />
+    <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioStartViewModel.cs" Link="Studio\StudioStartViewModel.cs" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Controls\Studio\*.xaml" Link="Studio\Markup\%(Filename)%(Extension)" LogicalName="StudioMarkup.%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Views\Studio\*.xaml" Link="Studio\Markup\%(Filename)%(Extension)" LogicalName="StudioMarkup.%(Filename)%(Extension)" />
     <!--

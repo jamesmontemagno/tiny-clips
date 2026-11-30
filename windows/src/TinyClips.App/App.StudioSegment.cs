@@ -179,7 +179,7 @@ public partial class App
         }
 
         IReadOnlyList<MonitorInfo>? overlayMonitors = display is not null
-            ? [display]
+            ? new[] { display }
             : resolution.TargetUnavailable ? monitors : null;
         if (overlayMonitors is null)
         {

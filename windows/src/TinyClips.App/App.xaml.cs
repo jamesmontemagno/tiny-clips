@@ -21,7 +21,9 @@ using TinyClips.App.Services.ClipsLibrary;
 using TinyClips.App.Services.Files;
 using TinyClips.App.Services.Studio;
 using TinyClips.App.Settings;
+using TinyClips.App.ViewModels.Studio;
 using TinyClips.App.Views.ClipsLibrary;
+using TinyClips.App.Views.Studio;
 using TinyClips.Core.Automation;
 using TinyClips.Core.Capture;
 using TinyClips.Core.Models;
@@ -79,6 +81,7 @@ public partial class App : Application
     private Window? _trimmerWindow;
     private readonly HashSet<Window> _replacedTrimmerWindows = new(ReferenceEqualityComparer.Instance);
     private StudioWindowService? _studioWindows;
+    private StudioStartWindow? _studioStartWindow;
     private string? _lastTrimmerSourcePath;
     private RecordingIndicatorWindow? _recordingIndicator;
     private TeleprompterWindow? _teleprompter;
@@ -2860,25 +2863,118 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Studio recording, from the tray menu or its global hotkey: sets up a video recording that keeps the screen and
-    /// the camera as separate layers and opens in Tiny Clips Studio. It only starts one: a
+    /// Studio, from the tray menu or its global hotkey. Unless the user said not to ask, it first
+    /// asks how to start (#593): record now, plan a video, start a plan from a template, or
+    /// continue a planned project. Recording now sets up a video recording that keeps the screen
+    /// and the camera as separate layers and opens in Tiny Clips Studio. It only starts one: a
     /// recording that is running is stopped with the Video or GIF command, or its hotkey.
     /// </summary>
     private async Task StartStudioRecordingAsync()
     {
         try
         {
-            if (IsAnyRecordingActive())
+            if (IsAnyRecordingActive() || _isExiting)
             {
                 return;
             }
 
-            await BeginCaptureAsync(CaptureType.Video, videoCommand: VideoRecordingCommand.StudioRecording);
+            var settings = Services.GetRequiredService<ICaptureSettings>();
+            if (!settings.StudioAskHowToStart)
+            {
+                await BeginCaptureAsync(CaptureType.Video, videoCommand: VideoRecordingCommand.StudioRecording);
+                return;
+            }
+
+            if (_studioStartWindow is { } open)
+            {
+                ActivateWindowToForeground(open);
+                return;
+            }
+
+            var window = new StudioStartWindow(new StudioStartViewModel(
+                Services.GetRequiredService<StudioPlanTemplateStore>(),
+                Services.GetRequiredService<IStudioProjectStore>()));
+            _studioStartWindow = window;
+            StudioStartResult result;
+            try
+            {
+                ActivateWindowToForeground(window);
+                result = await window.Result;
+            }
+            finally
+            {
+                _studioStartWindow = null;
+            }
+
+            if (result.Choice is not { } choice || _isExiting)
+            {
+                return;
+            }
+
+            if (result.DontAskAgain)
+            {
+                settings.StudioAskHowToStart = false;
+                if (_settingsWindow is { } settingsWindow)
+                {
+                    settingsWindow.ViewModel.StudioAskHowToStart = false;
+                }
+            }
+
+            await StartStudioAsync(choice);
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"Studio recording could not be started: {ex}");
             UpdateRecordingState();
+        }
+    }
+
+    /// <summary>Carries out a choice of the Studio start chooser.</summary>
+    private async Task StartStudioAsync(StudioStartChoice choice)
+    {
+        switch (choice.Kind)
+        {
+            case StudioStartChoiceKind.RecordNow:
+                // A recording may have started while the chooser was open.
+                if (!IsAnyRecordingActive())
+                {
+                    await BeginCaptureAsync(CaptureType.Video, videoCommand: VideoRecordingCommand.StudioRecording);
+                }
+
+                return;
+            case StudioStartChoiceKind.Continue when choice.Value is { } projectId:
+                OpenStudioWindow(projectId);
+                return;
+            case StudioStartChoiceKind.PlanBlank:
+            case StudioStartChoiceKind.Template when choice.Value is not null:
+                break;
+            default:
+                return;
+        }
+
+        var templates = Services.GetRequiredService<StudioPlanTemplateStore>();
+        var projects = Services.GetRequiredService<IStudioProjectStore>();
+        var version = AppVersionInfo.GetCurrentVersionText();
+        try
+        {
+            var (projectId, notice) = await Task.Run(() =>
+            {
+                var read = choice.Kind == StudioStartChoiceKind.Template ? templates.Get(choice.Value!) : null;
+                var project = projects.CreatePlannedProject(string.Empty, read?.Template, version);
+                return (project.Id, choice.Notice ?? read?.WarningMessage);
+            });
+
+            if (OpenStudioWindow(projectId) is not null && notice is not null)
+            {
+                ShowMessageNotification(notice);
+            }
+        }
+        catch (Exception ex) when (ex is StudioPlanTemplateNotFoundException or StudioPlanTemplateInvalidException or IOException or UnauthorizedAccessException)
+        {
+            Debug.WriteLine($"A Studio plan could not be created: {ex}");
+            ShowMessageNotification(choice.Kind == StudioStartChoiceKind.Template
+                ? $"Tiny Clips couldn't start a plan from this template. {ex.Message}"
+                : $"Tiny Clips couldn't create the plan. {ex.Message}");
         }
     }
 

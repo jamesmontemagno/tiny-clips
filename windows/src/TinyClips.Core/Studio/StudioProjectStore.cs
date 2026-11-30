@@ -892,6 +892,7 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
         {
             IsPlanned = project.SchemaVersion >= 2 && project.Plan is not null,
             IsPlanOnly = StudioEditorModel.IsPlanOnlyProject(project),
+            OpenSegmentCount = project.SchemaVersion >= 2 ? project.Plan?.OpenSegmentCount ?? 0 : 0,
         };
     }
 
@@ -1104,6 +1105,23 @@ public sealed record StudioProjectSummary(
 
     /// <summary>Whether the project is a plan with nothing on its timeline yet, so there is nothing to play or export.</summary>
     public bool IsPlanOnly { get; init; }
+
+    /// <summary>How many of the plan's segments are still to record. 0 for a project without a plan.</summary>
+    public int OpenSegmentCount { get; init; }
+
+    /// <summary>
+    /// The planned projects the Studio start chooser offers to continue: those with a segment
+    /// still to record whose recordings are there to open, the one worked on last first.
+    /// </summary>
+    public static IReadOnlyList<StudioProjectSummary> ContinuablePlans(IEnumerable<StudioProjectSummary> summaries)
+    {
+        ArgumentNullException.ThrowIfNull(summaries);
+        return summaries
+            .Where(static summary => summary.IsPlanned && summary.OpenSegmentCount > 0 && summary.SourceExists)
+            .OrderByDescending(static summary => summary.LastUsedAt)
+            .ThenBy(static summary => summary.Id, StringComparer.Ordinal)
+            .ToArray();
+    }
 
     /// <summary>
     /// Whether cleanup may remove the project: a video exported from it is still where it was

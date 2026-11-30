@@ -647,6 +647,9 @@ public sealed class SettingsViewModelTests
         vm.StudioProjectFolder = @"C:\Custom\Projects";
         vm.StudioRevealAfterFirstSave = true;
         Assert.True(fixture.Settings.StudioRevealAfterFirstSave);
+        Assert.True(vm.StudioAskHowToStart);
+        vm.StudioAskHowToStart = false;
+        Assert.False(fixture.Settings.StudioAskHowToStart);
 
         vm.ResetAllSettings();
 
@@ -655,6 +658,8 @@ public sealed class SettingsViewModelTests
         Assert.False(vm.IsStudioProjectFolderCustom);
         Assert.False(vm.StudioRevealAfterFirstSave);
         Assert.False(new CaptureSettings(fixture.Store).StudioRevealAfterFirstSave);
+        Assert.True(vm.StudioAskHowToStart);
+        Assert.True(new CaptureSettings(fixture.Store).StudioAskHowToStart);
     }
 
     [Fact]

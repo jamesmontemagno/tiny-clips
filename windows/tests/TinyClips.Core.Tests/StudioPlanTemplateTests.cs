@@ -87,6 +87,17 @@ public sealed class StudioPlanTemplateTests : IDisposable
     }
 
     [Fact]
+    public void ValuesThatWerentRecognized_AreToldInOneSentence_AndATemplateWithoutAnySaysNothing()
+    {
+        var lenient = StudioPlanTemplateJson.Read(File.ReadAllText(Path.Combine(TemplateFixtures, "warnings.tinyclips-plan.json")));
+        var builtIn = NewStore().Get("builtin:tutorial");
+
+        Assert.Equal("3 settings in “Lenient” weren't recognized, so their segments use the defaults instead.", lenient.WarningMessage);
+        Assert.Equal("One setting in “Demo” wasn't recognized, so its segment uses the default instead.", StudioPlanTemplateReadResult.DescribeWarnings("Demo", 1));
+        Assert.Null(builtIn.WarningMessage);
+    }
+
+    [Fact]
     public void BuiltInsAreListedFirst_InTheOfferedOrder_ThenLocalTemplatesByName()
     {
         var store = NewStore();

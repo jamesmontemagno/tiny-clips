@@ -408,6 +408,12 @@ public sealed class CaptureSettings : ICaptureSettings
         set => _settings.Set("studioRevealAfterFirstSave", value);
     }
 
+    public bool StudioAskHowToStart
+    {
+        get => _settings.Get("studioAskHowToStart", true);
+        set => _settings.Set("studioAskHowToStart", value);
+    }
+
     public bool RecordAudio
     {
         get => _settings.Get("recordAudio", false);
@@ -1013,6 +1019,7 @@ public sealed class CaptureSettings : ICaptureSettings
         StudioDefaultLook = null;
         StudioProjectFolder = string.Empty;
         StudioRevealAfterFirstSave = false;
+        StudioAskHowToStart = true;
         RecordAudio = false;
         RecordMicrophone = false;
         SelectedMicrophoneId = string.Empty;

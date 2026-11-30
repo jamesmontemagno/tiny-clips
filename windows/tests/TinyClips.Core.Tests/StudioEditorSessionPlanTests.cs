@@ -243,6 +243,31 @@ public sealed class StudioEditorSessionPlanTests : StudioEditorSessionTestBase
     }
 
     [Fact]
+    public async Task APlanIsOfferedToContinueWhileASegmentIsStillToRecord()
+    {
+        var (session, id) = await OpenPlanAsync(Walkthrough);
+        var segments = session.Plan!.Segments.Select(segment => segment.Id).ToArray();
+        var ordinary = CreateProject();
+
+        StudioProjectSummary Listed() => Assert.Single(Projects.ListSummaries(), item => item.Id == id);
+        Assert.Equal(3, Listed().OpenSegmentCount);
+        Assert.Equal(0, Assert.Single(Projects.ListSummaries(), item => item.Id == ordinary).OpenSegmentCount);
+        Assert.Equal([id], StudioProjectSummary.ContinuablePlans(Projects.ListSummaries()).Select(item => item.Id));
+
+        await LandAsync(session, segments[0], "Hello take");
+        Assert.True(session.SetSegmentInclusion(segments[1], StudioSegmentInclusion.Skip));
+        Advance(600);
+        Assert.Equal(segments[2], Projects.Load(id).Plan!.NextOpenSegment?.Id);
+        Assert.Equal(1, Listed().OpenSegmentCount);
+
+        Assert.True(session.SetSegmentInclusion(segments[2], StudioSegmentInclusion.Exclude));
+        Advance(600);
+        Assert.Null(Projects.Load(id).Plan!.NextOpenSegment);
+        Assert.Equal(0, Listed().OpenSegmentCount);
+        Assert.Empty(StudioProjectSummary.ContinuablePlans(Projects.ListSummaries()));
+    }
+
+    [Fact]
     public async Task ChoosingASegmentIsASelectionChange()
     {
         var (session, _) = await OpenPlanAsync(Walkthrough);
