@@ -630,10 +630,15 @@ final class AutomationPolicyTests: XCTestCase {
             _ = try await router.execute(command: "studio.plan.template.import", params: ["text": "{}"])
         }
 
+        let uiTemplates = StudioPlanTemplateStore(
+            builtInDirectory: Self.repoRoot.appendingPathComponent("shared/studio/templates"),
+            localDirectory: harness.root.appendingPathComponent("Templates"))
+        try uiTemplates.setHidden("builtin:basic-video", hidden: true)
         let list = try await router.execute(command: "studio.plan.template.list", params: [:])
         let templates = try XCTUnwrap(list["templates"] as? [[String: Any]])
         let builtIns = templates.prefix { $0["builtIn"] as? Bool == true }
-        XCTAssertEqual(builtIns.count, 5)
+        XCTAssertEqual(builtIns.compactMap { $0["templateId"] as? String },
+                       ["builtin:basic-video", "builtin:tutorial", "builtin:feature-announcement"])
         XCTAssertEqual(Set(templates.dropFirst(builtIns.count).compactMap { $0["templateId"] as? String }), [templateID, importedID])
         let builtInID = try XCTUnwrap(builtIns.first?["templateId"] as? String)
         await assertAutomationError(.invalidParams) {
@@ -646,7 +651,7 @@ final class AutomationPolicyTests: XCTestCase {
             _ = try await router.execute(command: "studio.plan.template.delete", params: ["templateId": importedID])
         }
         let remaining = try await router.execute(command: "studio.plan.template.list", params: [:])
-        XCTAssertEqual((remaining["templates"] as? [[String: Any]])?.count, 6)
+        XCTAssertEqual((remaining["templates"] as? [[String: Any]])?.count, 4)
 
         var create = try await revisionParams(router, harness.projectID)
         create["name"] = "Nope"
