@@ -31,6 +31,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IClipMetadataStore>(_ => new JsonClipMetadataStore(
             JsonClipMetadataStore.DefaultFilePath(ClipsLibraryPaths.LocalDataDirectory())));
         services.AddSingleton<IStudioProjectStore>(_ => new StudioProjectStore());
+        services.AddSingleton(_ => new StudioPlanTemplateStore(
+            StudioPlanTemplateStore.DefaultBuiltInDirectory, StudioPlanTemplateStore.DefaultLocalDirectory));
         services.AddSingleton(provider => new StudioCaptionModelStore(provider.GetRequiredService<HttpClient>()));
         services.AddSingleton<IStudioCaptionGenerator>(provider => new StudioCaptionGenerator(provider.GetRequiredService<StudioCaptionModelStore>()));
         services.AddSingleton<IUploadcareUploadService, UploadcareUploadService>();

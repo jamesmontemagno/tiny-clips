@@ -41,12 +41,23 @@
                     Style="{StaticResource BodyStrongTextBlockStyle}"
                     Text="Recording" />
 
-                <!--  It says how a Studio recording is started. There is nothing to set: the tray command is the one way in.  -->
+                <!--  It says how a Studio recording is started: the tray command, or its hotkey, which can first ask how to start.  -->
                 <controls:SettingsCard
                     AutomationProperties.AutomationId="StudioRecordingHowToCard"
-                    Description="Studio recording keeps the screen and camera as separate layers and opens the editor when the recording ends. Record video, from the tray menu or with its hotkey, is always an ordinary recording."
+                    Description="Studio recording keeps the screen and camera as separate layers and opens the editor when the recording ends. Studio can first ask whether to record now, plan a video, start from a template, or continue a planned project. Record video, from the tray menu or with its hotkey, is always an ordinary recording."
                     Header="Choose Studio in the tray menu"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE81E;}" />
+
+                <controls:SettingsCard
+                    AutomationProperties.AutomationId="StudioAskHowToStartCard"
+                    Description="When this is off, Studio starts recording straight away. Planned projects are still in the Clips Library, under Studio Projects."
+                    Header="Ask how to start Studio"
+                    HeaderIcon="{ui:FontIcon Glyph=&#xE8FD;}">
+                    <ToggleSwitch
+                        AutomationProperties.AutomationId="StudioAskHowToStartToggle"
+                        AutomationProperties.Name="Ask how to start Studio"
+                        IsOn="{x:Bind ViewModel.StudioAskHowToStart, Mode=TwoWay}" />
+                </controls:SettingsCard>
 
                 <!--  Projects, between Recording and Storage, as on the Mac: a project that was saved as a folder is opened from here.  -->
                 <TextBlock

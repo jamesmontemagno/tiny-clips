@@ -78,6 +78,7 @@ public sealed class StudioProjectStoreTests : IDisposable
         Assert.True(File.Exists(paths.ProjectJsonPath));
         Assert.Equal(paths.ProjectId, project.Id);
         Assert.Equal(StudioLayout.Bubble, project.Scenes[0].Layout);
+        Assert.Equal(StudioCanvasDimensions.FullHD, store.Load(project.Id).Canvas.Size);
         Assert.Equal(0.25, project.Edits.TrimStart);
         Assert.True(project.Overlays.Branding);
     }
@@ -244,6 +245,7 @@ public sealed class StudioProjectStoreTests : IDisposable
         Assert.True(first.Sources.Screen.External);
         Assert.Equal(Path.GetFullPath(videoPath.ToUpperInvariant()), first.Sources.Screen.File);
         Assert.Equal(640, first.Sources.Screen.Width);
+        Assert.Equal(new StudioSize(1920, 1080), StudioCanvasMath.NaturalSize(second));
         Assert.Equal(360, first.Sources.Screen.Height);
         Assert.Equal(12, first.Sources.Screen.Duration);
         Assert.Equal(24, first.Sources.Screen.FrameRate);
@@ -485,6 +487,23 @@ public sealed class StudioProjectStoreTests : IDisposable
         // Nothing was written down: the project still names both, and is found by either.
         Assert.Equal(2, store.Load(exported.Id).Exports.Length);
         Assert.Equal(exported.Id, store.FindProjectIdByExportPath(first));
+    }
+
+    [Fact]
+    public void CleanupPreservesAnExportedPlanWithOpenSegments()
+    {
+        var store = CreateStore();
+        var project = CreateOldExportedProject(store, "partial plan");
+        var plan = StudioPlanEditing.CreatePlan(StudioTimelineEditing.ToTimelineProject(store.Load(project.Id)));
+        plan = StudioPlanEditing.AddSegments(plan, [new StudioSegmentDetails { Title = "Still to record" }], null, out _);
+        store.Save(plan);
+
+        var summary = Assert.Single(store.ListSummaries(), item => item.Id == project.Id);
+        Assert.True(summary.IsPlanned);
+        Assert.Equal(1, summary.OpenSegmentCount);
+        Assert.False(summary.IsRemovableByCleanup);
+        Assert.DoesNotContain(project.Id, store.Cleanup(new StudioCleanupOptions(RetentionDays: 1, SizeCapBytes: 1)).ProjectIdsDeleted);
+        Assert.True(store.Exists(project.Id));
     }
 
     [Fact]

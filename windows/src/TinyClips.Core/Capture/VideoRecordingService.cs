@@ -75,6 +75,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
     private BrandingOverlayCompositor? _branding;
     private WebcamOverlayCompositor? _webcamOverlay;
     private bool _webcamCaptureSubscribed;
+    private string? _webcamStartupFailure;
     private long _webcamCompositedFrames;
     private long _webcamOverlayNullFrames;
     private long _webcamNoFrameFrames;
@@ -590,6 +591,11 @@ public sealed class VideoRecordingService : IVideoRecordingService
         await WaitForFirstWebcamFrameAsync(cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         _activeOptions.ValidateDeviceAccess?.Invoke(_activeOptions);
+        if (_activeOptions.RequireRequestedDevices)
+        {
+            EnsureWebcamStarted();
+            _audio?.EnsureRequestedSourcesRunning();
+        }
         _recordingTimeline = RecordingTimeline.StartNow();
         _studioInitialCorner = _settings.WebcamCornerPosition;
         _webcamPlacements = new WebcamPlacementTimeline(_studioInitialCorner);
@@ -600,6 +606,11 @@ public sealed class VideoRecordingService : IVideoRecordingService
             _webcamCapture.FrameArrived += _studioCameraRecorder.OnFrameArrived;
         }
 
+        if (_activeOptions.RequireRequestedDevices)
+        {
+            EnsureWebcamStarted();
+            _audio?.EnsureRequestedSourcesRunning();
+        }
         _perf?.Start();
         _capture?.BeginEmitting(_recordingTimeline);
         _gpuCapture?.BeginEmitting(_recordingTimeline);
@@ -1320,12 +1331,14 @@ public sealed class VideoRecordingService : IVideoRecordingService
     private async Task StartWebcamOverlayAsync(CancellationToken cancellationToken)
     {
         _webcamOverlay = null;
+        Volatile.Write(ref _webcamStartupFailure, null);
         _lastTimelineWebcamFrame = null;
         Interlocked.Exchange(ref _webcamCompositedFrames, 0);
         Interlocked.Exchange(ref _webcamOverlayNullFrames, 0);
         Interlocked.Exchange(ref _webcamNoFrameFrames, 0);
 
-        WebcamDiagnostics.Log($"StartWebcamOverlay: WebcamEnabled={WebcamEnabled} deviceId='{(string.IsNullOrWhiteSpace(_settings.SelectedWebcamId) ? "(default)" : _settings.SelectedWebcamId)}' shape={_settings.WebcamShape} size={_settings.WebcamSizePreset} corner={_settings.WebcamCornerPosition}");
+        var webcamId = _activeOptions.WebcamDeviceId ?? _settings.SelectedWebcamId;
+        WebcamDiagnostics.Log($"StartWebcamOverlay: WebcamEnabled={WebcamEnabled} deviceId='{(string.IsNullOrWhiteSpace(webcamId) ? "(default)" : webcamId)}' shape={_settings.WebcamShape} size={_settings.WebcamSizePreset} corner={_settings.WebcamCornerPosition}");
 
         if (!WebcamEnabled)
         {
@@ -1368,15 +1381,40 @@ public sealed class VideoRecordingService : IVideoRecordingService
             _webcamCapture.CaptureFailed += OnWebcamCaptureFailed;
             _webcamCaptureSubscribed = true;
             await _webcamCapture
-                .StartAsync(_settings.SelectedWebcamId, _activeOptions.RecordForStudio ? StudioWebcamSize() : ResolveRequestedWebcamSize(_settings.WebcamSizePreset), cancellationToken)
+                .StartAsync(webcamId, _activeOptions.RecordForStudio ? StudioWebcamSize() : ResolveRequestedWebcamSize(_settings.WebcamSizePreset), cancellationToken)
                 .ConfigureAwait(false);
             WebcamDiagnostics.Log($"StartWebcamOverlay: webcam capture start returned, IsRunning={_webcamCapture.IsRunning}");
+            if (_activeOptions.RequireRequestedDevices)
+            {
+                EnsureWebcamStarted();
+            }
+        }
+        catch (OperationCanceledException) when (_activeOptions.RequireRequestedDevices)
+        {
+            throw;
         }
         catch (Exception ex)
         {
             WebcamDiagnostics.Log($"StartWebcamOverlay: start threw 0x{(uint)ex.HResult:X8} {ex.GetType().Name}: {ex.Message}");
             await StopWebcamOverlayAsync().ConfigureAwait(false);
+            if (_activeOptions.RequireRequestedDevices)
+            {
+                if (ex is RecordingDeviceStartException)
+                {
+                    throw;
+                }
+                throw new RecordingDeviceStartException(CameraTakeRecorder.DescribeCameraFailure(ex), ex);
+            }
             WebcamCaptureFailed?.Invoke(this, DescribeWebcamFailure(ex));
+        }
+    }
+
+    private void EnsureWebcamStarted()
+    {
+        if (WebcamEnabled && (!_webcamCapture.IsRunning || Volatile.Read(ref _webcamStartupFailure) is not null))
+        {
+            throw new RecordingDeviceStartException(
+                "The camera couldn't start. Check its connection and Windows camera privacy settings, or turn the camera off, then try again.");
         }
     }
 
@@ -1389,10 +1427,14 @@ public sealed class VideoRecordingService : IVideoRecordingService
             return;
         }
 
-        // Cap the wait so a slow or unavailable camera can never block the recording start.
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(2);
+        // Planned takes require a frame; give them the same warm-up budget as camera-only takes.
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(_activeOptions.RequireRequestedDevices ? 5 : 2);
         while (DateTime.UtcNow < deadline && !cancellationToken.IsCancellationRequested)
         {
+            if (_activeOptions.RequireRequestedDevices)
+            {
+                EnsureWebcamStarted();
+            }
             if (_webcamCapture.TryGetLatestFrame(out var frame) && frame is not null)
             {
                 WebcamDiagnostics.Log("First webcam frame ready; beginning emission with overlay present.");
@@ -1402,6 +1444,12 @@ public sealed class VideoRecordingService : IVideoRecordingService
             await Task.Delay(50, cancellationToken).ConfigureAwait(false);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_activeOptions.RequireRequestedDevices)
+        {
+            throw new RecordingDeviceStartException(
+                "The camera didn't send any video. Check its connection or turn the camera off, then try again.");
+        }
         WebcamDiagnostics.Log("Webcam first frame not ready within budget; beginning emission anyway.");
     }
 
@@ -1449,6 +1497,11 @@ public sealed class VideoRecordingService : IVideoRecordingService
 
     private void OnWebcamCaptureFailed(object? sender, WebcamCaptureFailedEventArgs args)
     {
+        if (_activeOptions.RequireRequestedDevices && !IsRecording)
+        {
+            Volatile.Write(ref _webcamStartupFailure, args.Message ?? string.Empty);
+            return;
+        }
         WebcamDiagnostics.Log($"OnWebcamCaptureFailed (mid-recording): code={args.Code} message='{args.Message}' — overlay disabled for the rest of this recording.");
         _webcamOverlay = null;
         var detail = string.IsNullOrWhiteSpace(args.Message) ? null : args.Message;
@@ -1895,12 +1948,13 @@ public sealed class VideoRecordingService : IVideoRecordingService
 
     private void StartAudioCapture()
     {
-        var wantSystem = _settings.RecordAudio;
+        var wantSystem = _activeOptions.RecordSystemAudio ?? _settings.RecordAudio;
         var wantMic = _activeOptions.RecordMicrophone ?? _settings.RecordMicrophone;
+        var microphoneId = _activeOptions.MicrophoneDeviceId ?? _settings.SelectedMicrophoneId;
         var limitMic = _settings.MicrophoneLimiterEnabled;
         var userOffset = TimeSpan.FromMilliseconds(_settings.AudioOffsetMilliseconds);
         _activeUserOffset = userOffset;
-        WebcamDiagnostics.Log($"StartAudioCapture: RecordAudio={wantSystem} RecordMicrophone={wantMic} MicrophoneLimiter={limitMic} audioOffsetMs={userOffset.TotalMilliseconds:F0} micDeviceId='{(string.IsNullOrWhiteSpace(_settings.SelectedMicrophoneId) ? "(default)" : _settings.SelectedMicrophoneId)}'");
+        WebcamDiagnostics.Log($"StartAudioCapture: RecordAudio={wantSystem} RecordMicrophone={wantMic} MicrophoneLimiter={limitMic} audioOffsetMs={userOffset.TotalMilliseconds:F0} micDeviceId='{(string.IsNullOrWhiteSpace(microphoneId) ? "(default)" : microphoneId)}'");
         if (!wantSystem && !wantMic)
         {
             WebcamDiagnostics.Log("StartAudioCapture: no audio sources requested; recording will have no audio track.");
@@ -1911,9 +1965,9 @@ public sealed class VideoRecordingService : IVideoRecordingService
         AudioCaptureService? audio = null;
         try
         {
-            audio = new AudioCaptureService(wantSystem, wantMic, _settings.SelectedMicrophoneId, limitMic, userOffset,
+            audio = new AudioCaptureService(wantSystem, wantMic, microphoneId, limitMic, userOffset,
                 () => _activeOptions.ValidateDeviceAccess?.Invoke(_activeOptions));
-            if (audio.TryStart())
+            if (audio.TryStart(requireAllSources: _activeOptions.RequireRequestedDevices))
             {
                 _audio = audio;
                 audio = null;
@@ -1927,7 +1981,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
                 WebcamDiagnostics.Log("StartAudioCapture: AudioCaptureService.TryStart returned false; NO audio source started.");
             }
         }
-        catch (Exception ex) when (ex is not AutomationException)
+        catch (Exception ex) when (ex is not AutomationException && !_activeOptions.RequireRequestedDevices)
         {
             WebcamDiagnostics.Log($"StartAudioCapture: exception starting audio capture: {ex.GetType().Name}: {ex.Message}");
             _audio = null;

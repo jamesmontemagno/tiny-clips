@@ -28,112 +28,186 @@
                 <ThemeShadow />
             </Border.Shadow>
 
-            <StackPanel
-                Orientation="Horizontal"
-                Spacing="8"
-                VerticalAlignment="Center">
-                <StackPanel
-                    x:Name="WindowAreaSummary"
-                    AutomationProperties.AutomationId="WindowAreaSummary"
-                    AutomationProperties.Name="Window area target"
-                    AutomationProperties.HelpText="Captures visible content inside this fixed area, including unrelated overlays. The area does not follow the window."
-                    MaxWidth="260"
-                    Spacing="1"
-                    ToolTipService.ToolTip="Includes anything visible inside this area, including unrelated overlays. Does not follow the window."
-                    Visibility="Collapsed">
-                    <TextBlock
-                        x:Name="WindowAreaSize"
-                        AutomationProperties.AccessibilityView="Raw"
-                        Style="{StaticResource BodyStrongTextBlockStyle}" />
-                    <TextBlock
-                        AutomationProperties.AccessibilityView="Raw"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        MaxLines="2"
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="Fixed area · visible overlays are included"
-                        TextWrapping="Wrap" />
+            <StackPanel Spacing="8">
+                <StackPanel x:Name="CameraCard" Spacing="8" Visibility="Collapsed">
+                    <TextBlock Text="Camera only" Style="{StaticResource SubtitleTextBlockStyle}"
+                               AutomationProperties.HeadingLevel="Level1" />
+                    <TextBlock x:Name="CameraCue" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               TextWrapping="Wrap" />
+                    <ContentPresenter x:Name="CameraMonitorHost" HorizontalContentAlignment="Stretch" />
+                    <Grid x:Name="CameraScriptHint" ColumnSpacing="8" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon Glyph="&#xE8A5;" FontSize="14" VerticalAlignment="Top" Margin="0,2,0,0"
+                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                  AutomationProperties.AccessibilityView="Raw" />
+                        <TextBlock Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
+                                   Text="Your script scrolls in the teleprompter once recording starts. It isn't recorded." />
+                    </Grid>
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="Camera" Style="{StaticResource CaptionTextBlockStyle}" />
+                            <ContentPresenter x:Name="CameraDeviceHost" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="2">
+                            <TextBlock Text="Microphone" Style="{StaticResource CaptionTextBlockStyle}" />
+                            <ContentPresenter x:Name="CameraMicHost" />
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock x:Name="CameraOnlyNotice" AutomationProperties.AutomationId="SetupCameraOnlyNotice"
+                               AutomationProperties.LiveSetting="Polite" Style="{StaticResource CaptionTextBlockStyle}"
+                               TextWrapping="Wrap" Visibility="Collapsed" />
                 </StackPanel>
-
-                <recordingSetup:AudioDeviceControl x:Name="AudioDevices" />
-
-                <recordingSetup:WebcamOptionsControl x:Name="WebcamOptions" />
-
-                <ToggleButton
-                    x:Name="MouseClicksToggle"
-                    Width="34"
-                    Height="34"
-                    MinWidth="0"
-                    Padding="0"
-                    AutomationProperties.AutomationId="SetupMouseClicksButton"
-                    AutomationProperties.Name="Mouse click visuals"
-                    Checked="OnMouseClicksToggled"
-                    Unchecked="OnMouseClicksToggled"
-                    ToolTipService.ToolTip="Mouse click visuals">
-                    <FontIcon
-                        FontFamily="Segoe Fluent Icons"
-                        FontSize="16"
-                        Glyph="&#xE962;" />
-                </ToggleButton>
-
-                <!--
-                    Shown for a recording that was started with Studio recording. It is not a
-                    control: it says which of the two tray commands this recording came from.
-                -->
                 <StackPanel
-                    x:Name="StudioRecordingLabel"
-                    Margin="4,0"
-                    VerticalAlignment="Center"
+                    x:Name="Toolbar"
                     Orientation="Horizontal"
-                    Spacing="6"
-                    ToolTipService.ToolTip="A Studio recording: the screen and camera are kept as separate layers, and Tiny Clips Studio opens when recording ends."
-                    Visibility="Collapsed">
-                    <FontIcon
-                        AutomationProperties.AccessibilityView="Raw"
-                        FontFamily="Segoe Fluent Icons"
-                        FontSize="16"
-                        Glyph="&#xE81E;" />
-                    <TextBlock
-                        VerticalAlignment="Center"
-                        AutomationProperties.AutomationId="SetupStudioRecordingLabel"
-                        AutomationProperties.Name="Studio recording"
-                        Style="{StaticResource BodyStrongTextBlockStyle}"
-                        Text="Studio" />
-                </StackPanel>
-
-                <Rectangle
-                    Width="1"
-                    Height="24"
-                    Margin="2,0"
-                    Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
-
-                <Button
-                    x:Name="StartButton"
-                    AutomationProperties.AutomationId="StartRecordingButton"
-                    AutomationProperties.Name="Start recording"
-                    Click="OnStart"
-                    Style="{StaticResource AccentButtonStyle}"
-                    ToolTipService.ToolTip="Start recording (Enter)">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <Ellipse
-                            Width="10"
-                            Height="10"
-                            Fill="{ThemeResource SystemFillColorCriticalBrush}" />
-                        <TextBlock Text="Record" />
+                    Spacing="8"
+                    VerticalAlignment="Center">
+                    <StackPanel
+                        x:Name="WindowAreaSummary"
+                        AutomationProperties.AutomationId="WindowAreaSummary"
+                        AutomationProperties.Name="Window area target"
+                        AutomationProperties.HelpText="Captures visible content inside this fixed area, including unrelated overlays. The area does not follow the window."
+                        MaxWidth="260"
+                        Spacing="1"
+                        ToolTipService.ToolTip="Includes anything visible inside this area, including unrelated overlays. Does not follow the window."
+                        Visibility="Collapsed">
+                        <TextBlock
+                            x:Name="WindowAreaSize"
+                            AutomationProperties.AccessibilityView="Raw"
+                            Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock
+                            AutomationProperties.AccessibilityView="Raw"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            MaxLines="2"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="Fixed area · visible overlays are included"
+                            TextWrapping="Wrap" />
                     </StackPanel>
-                </Button>
 
-                <Button
-                    x:Name="CancelButton"
-                    Width="34"
-                    Height="34"
-                    MinWidth="0"
-                    Padding="0"
-                    AutomationProperties.AutomationId="CancelRecordingSetupButton"
-                    AutomationProperties.Name="Cancel recording setup"
-                    Click="OnCancel"
-                    ToolTipService.ToolTip="Cancel (Esc)">
-                    <FontIcon FontFamily="Segoe Fluent Icons" FontSize="12" Glyph="&#xE711;" />
-                </Button>
+                    <recordingSetup:AudioDeviceControl x:Name="AudioDevices" />
+
+                    <recordingSetup:WebcamOptionsControl x:Name="WebcamOptions" />
+
+                    <ToggleButton
+                        x:Name="MouseClicksToggle"
+                        Width="34"
+                        Height="34"
+                        MinWidth="0"
+                        Padding="0"
+                        AutomationProperties.AutomationId="SetupMouseClicksButton"
+                        AutomationProperties.Name="Mouse click visuals"
+                        Checked="OnMouseClicksToggled"
+                        Unchecked="OnMouseClicksToggled"
+                        ToolTipService.ToolTip="Mouse click visuals">
+                        <FontIcon
+                            FontFamily="Segoe Fluent Icons"
+                            FontSize="16"
+                            Glyph="&#xE962;" />
+                    </ToggleButton>
+
+                    <!--
+                        Shown for a recording that was started with Studio recording. It is not a
+                        control: it says which of the two tray commands this recording came from.
+                    -->
+                    <StackPanel
+                        x:Name="StudioRecordingLabel"
+                        Margin="4,0"
+                        VerticalAlignment="Center"
+                        Orientation="Horizontal"
+                        Spacing="6"
+                        ToolTipService.ToolTip="A Studio recording: the screen and camera are kept as separate layers, and Tiny Clips Studio opens when recording ends."
+                        Visibility="Collapsed">
+                        <FontIcon
+                            AutomationProperties.AccessibilityView="Raw"
+                            FontFamily="Segoe Fluent Icons"
+                            FontSize="16"
+                            Glyph="&#xE81E;" />
+                        <TextBlock
+                            x:Name="StudioRecordingText"
+                            MaxWidth="240"
+                            VerticalAlignment="Center"
+                            AutomationProperties.AutomationId="SetupStudioRecordingLabel"
+                            AutomationProperties.Name="Studio recording"
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            Text="Studio"
+                            TextTrimming="CharacterEllipsis"
+                            TextWrapping="NoWrap" />
+                    </StackPanel>
+
+                    <!-- What the plan segment being recorded asks for that is not here. -->
+                    <Button
+                        x:Name="SegmentNoticeButton"
+                        Width="34"
+                        Height="34"
+                        MinWidth="0"
+                        Padding="0"
+                        AutomationProperties.AutomationId="SetupSegmentNoticeButton"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Visibility="Collapsed">
+                        <FontIcon
+                            FontFamily="Segoe Fluent Icons"
+                            FontSize="16"
+                            Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                            Glyph="&#xE7BA;" />
+                        <Button.Flyout>
+                            <Flyout Placement="Bottom">
+                                <StackPanel MaxWidth="320" Spacing="8">
+                                    <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="This segment needs a choice" />
+                                    <TextBlock
+                                        x:Name="SegmentNoticeText"
+                                        AutomationProperties.AutomationId="SetupSegmentNoticeText"
+                                        IsTextSelectionEnabled="True"
+                                        TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Flyout>
+                        </Button.Flyout>
+                    </Button>
+
+                    <Rectangle
+                        x:Name="ToolbarDivider"
+                        Width="1"
+                        Height="24"
+                        Margin="2,0"
+                        Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                    <Button
+                        x:Name="StartButton"
+                        AutomationProperties.AutomationId="StartRecordingButton"
+                        AutomationProperties.Name="Start recording"
+                        Click="OnStart"
+                        Style="{StaticResource AccentButtonStyle}"
+                        ToolTipService.ToolTip="Start recording (Enter)">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Ellipse
+                                Width="10"
+                                Height="10"
+                                Fill="{ThemeResource SystemFillColorCriticalBrush}" />
+                            <TextBlock Text="Record" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button
+                        x:Name="CancelButton"
+                        Width="34"
+                        Height="34"
+                        MinWidth="0"
+                        Padding="0"
+                        AutomationProperties.AutomationId="CancelRecordingSetupButton"
+                        AutomationProperties.Name="Cancel recording setup"
+                        Click="OnCancel"
+                        ToolTipService.ToolTip="Cancel (Esc)">
+                        <FontIcon FontFamily="Segoe Fluent Icons" FontSize="12" Glyph="&#xE711;" />
+                    </Button>
+                </StackPanel>
             </StackPanel>
         </Border>
     </Grid>

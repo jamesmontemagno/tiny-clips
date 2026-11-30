@@ -26,95 +26,119 @@
                 <ThemeShadow />
             </Border.Shadow>
 
-            <Grid ColumnSpacing="12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+            <Grid RowSpacing="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <ContentPresenter x:Name="CameraMonitorHost" Visibility="Collapsed"
+                                  HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+                <Grid x:Name="ControlsBar" Grid.RowSpan="2" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
 
-                <Ellipse
-                    Width="12"
-                    Height="12"
-                    VerticalAlignment="Center"
-                    Fill="{ThemeResource SystemFillColorCriticalBrush}" />
+                    <Ellipse
+                        Width="12"
+                        Height="12"
+                        VerticalAlignment="Center"
+                        Fill="{ThemeResource SystemFillColorCriticalBrush}" />
 
-                <StackPanel
-                    Grid.Column="1"
-                    VerticalAlignment="Center"
-                    Spacing="2">
-                    <TextBlock
-                        x:Name="ElapsedText"
-                        AutomationProperties.LiveSetting="Polite"
-                        Style="{StaticResource BodyStrongTextBlockStyle}"
-                        Text="00:00" />
-                    <TextBlock
-                        x:Name="HotKeyText"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="Stop from tray" />
-                </StackPanel>
+                    <StackPanel
+                        Grid.Column="1"
+                        VerticalAlignment="Center"
+                        Spacing="2">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                x:Name="ElapsedText"
+                                AutomationProperties.LiveSetting="Polite"
+                                Style="{StaticResource BodyStrongTextBlockStyle}"
+                                Text="00:00" />
+                            <!-- The plan segment this take is for, when there is one. -->
+                            <TextBlock
+                                x:Name="SegmentCueText"
+                                Grid.Column="1"
+                                AutomationProperties.AutomationId="RecordingSegmentCue"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource BodyTextBlockStyle}"
+                                TextTrimming="CharacterEllipsis"
+                                TextWrapping="NoWrap"
+                                Visibility="Collapsed" />
+                        </Grid>
+                        <TextBlock
+                            x:Name="HotKeyText"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="Stop from tray" />
+                    </StackPanel>
 
-                <StackPanel
-                    Grid.Column="2"
-                    Orientation="Horizontal"
-                    Spacing="6">
-                    <Button
-                        x:Name="PauseButton"
-                        AutomationProperties.AutomationId="PauseRecordingButton"
-                        AutomationProperties.Name="Pause recording"
-                        Click="OnPauseClick"
-                        Content="Pause"
-                        ToolTipService.ToolTip="Pause recording" />
-                    <Button
-                        x:Name="ResumeButton"
-                        AutomationProperties.AutomationId="ResumeRecordingButton"
-                        AutomationProperties.Name="Resume recording"
-                        Click="OnResumeClick"
-                        Content="Resume"
-                        ToolTipService.ToolTip="Resume recording"
-                        Visibility="Collapsed" />
-                    <ToggleButton
-                        x:Name="SystemAudioButton"
-                        AutomationProperties.AutomationId="SystemAudioMuteButton"
-                        AutomationProperties.Name="System audio"
-                        Click="OnSystemAudioClick"
-                        ToolTipService.ToolTip="System audio"
-                        Visibility="Collapsed">
-                        <FontIcon x:Name="SystemAudioIcon" Glyph="&#xE767;" />
-                    </ToggleButton>
-                    <ToggleButton
-                        x:Name="MicrophoneButton"
-                        AutomationProperties.AutomationId="MicrophoneMuteButton"
-                        AutomationProperties.Name="Microphone"
-                        Click="OnMicrophoneClick"
-                        ToolTipService.ToolTip="Microphone"
-                        Visibility="Collapsed">
-                        <FontIcon x:Name="MicrophoneIcon" Glyph="&#xE720;" />
-                    </ToggleButton>
-                    <Button
-                        x:Name="RestartButton"
-                        AutomationProperties.AutomationId="RestartRecordingButton"
-                        AutomationProperties.Name="Restart recording"
-                        Click="OnRestartClick"
-                        Content="Restart"
-                        ToolTipService.ToolTip="Discard this take and immediately start over" />
-                    <Button
-                        x:Name="DiscardButton"
-                        AutomationProperties.AutomationId="DiscardRecordingButton"
-                        AutomationProperties.Name="Discard recording"
-                        Click="OnDiscardClick"
-                        Content="Discard"
-                        ToolTipService.ToolTip="Discard recording" />
-                    <Button
-                        x:Name="StopButton"
-                        AutomationProperties.AutomationId="StopRecordingButton"
-                        AutomationProperties.Name="Stop recording"
-                        Click="OnStopClick"
-                        Content="Stop"
-                        Style="{StaticResource AccentButtonStyle}"
-                        ToolTipService.ToolTip="Stop recording" />
-                </StackPanel>
+                    <StackPanel
+                        Grid.Column="2"
+                        Orientation="Horizontal"
+                        Spacing="6">
+                        <Button
+                            x:Name="PauseButton"
+                            AutomationProperties.AutomationId="PauseRecordingButton"
+                            AutomationProperties.Name="Pause recording"
+                            Click="OnPauseClick"
+                            Content="Pause"
+                            ToolTipService.ToolTip="Pause recording" />
+                        <Button
+                            x:Name="ResumeButton"
+                            AutomationProperties.AutomationId="ResumeRecordingButton"
+                            AutomationProperties.Name="Resume recording"
+                            Click="OnResumeClick"
+                            Content="Resume"
+                            ToolTipService.ToolTip="Resume recording"
+                            Visibility="Collapsed" />
+                        <ToggleButton
+                            x:Name="SystemAudioButton"
+                            AutomationProperties.AutomationId="SystemAudioMuteButton"
+                            AutomationProperties.Name="System audio"
+                            Click="OnSystemAudioClick"
+                            ToolTipService.ToolTip="System audio"
+                            Visibility="Collapsed">
+                            <FontIcon x:Name="SystemAudioIcon" Glyph="&#xE767;" />
+                        </ToggleButton>
+                        <ToggleButton
+                            x:Name="MicrophoneButton"
+                            AutomationProperties.AutomationId="MicrophoneMuteButton"
+                            AutomationProperties.Name="Microphone"
+                            Click="OnMicrophoneClick"
+                            ToolTipService.ToolTip="Microphone"
+                            Visibility="Collapsed">
+                            <FontIcon x:Name="MicrophoneIcon" Glyph="&#xE720;" />
+                        </ToggleButton>
+                        <Button
+                            x:Name="RestartButton"
+                            AutomationProperties.AutomationId="RestartRecordingButton"
+                            AutomationProperties.Name="Restart recording"
+                            Click="OnRestartClick"
+                            Content="Restart"
+                            ToolTipService.ToolTip="Discard this take and immediately start over" />
+                        <Button
+                            x:Name="DiscardButton"
+                            AutomationProperties.AutomationId="DiscardRecordingButton"
+                            AutomationProperties.Name="Discard recording"
+                            Click="OnDiscardClick"
+                            Content="Discard"
+                            ToolTipService.ToolTip="Discard recording" />
+                        <Button
+                            x:Name="StopButton"
+                            AutomationProperties.AutomationId="StopRecordingButton"
+                            AutomationProperties.Name="Stop recording"
+                            Click="OnStopClick"
+                            Content="Stop"
+                            Style="{StaticResource AccentButtonStyle}"
+                            ToolTipService.ToolTip="Stop recording" />
+                    </StackPanel>
+                </Grid>
             </Grid>
         </Border>
     </Grid>

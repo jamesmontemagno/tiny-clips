@@ -420,13 +420,14 @@ public sealed class AutomationHost
     {
         parameters = new JsonObject();
         error = string.Empty;
-        if (definition.Name.StartsWith("studio.timeline.", StringComparison.Ordinal) && supplied is not null)
+        if ((definition.Name.StartsWith("studio.timeline.", StringComparison.Ordinal)
+            || definition.Name.StartsWith("studio.plan.", StringComparison.Ordinal)) && supplied is not null)
         {
             foreach (var (key, value) in supplied)
             {
                 if (!definition.Parameters.ContainsKey(key) || value is null)
                 {
-                    error = $"Unknown or null timeline parameter: {key}.";
+                    error = $"Unknown or null parameter: {key}.";
                     return false;
                 }
             }

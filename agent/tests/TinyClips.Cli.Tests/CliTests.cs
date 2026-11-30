@@ -401,6 +401,9 @@ public class CliTests
         Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("studio.export"));
         Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("studio.project.saveCopy"));
         Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("studio.timeline.import"));
+        Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("studio.plan.create"));
+        Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("studio.plan.segment.import"));
+        Assert.Equal(TimeSpan.FromSeconds(150), defaults.RequestTimeoutFor("studio.plan.segment.record"));
         Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("editor.trim"));
         Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("studio.captions.generate"));
 

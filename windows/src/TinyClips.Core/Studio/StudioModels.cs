@@ -185,6 +185,9 @@ public sealed record StudioProject
     public StudioMediaSource[]? MediaSources { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StudioTimeline? Timeline { get; init; }
+    /// <summary>The segments planned for this project (schema 2 only). Null for an unplanned project.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioPlan? Plan { get; init; }
     public StudioCanvas Canvas { get; init; } = new();
     public StudioScreenStyle Screen { get; init; } = new();
     public StudioCameraStyle Camera { get; init; } = new();
@@ -239,6 +242,12 @@ public sealed record StudioTimelineClip
     public string Id { get; init; } = string.Empty;
     public string SourceId { get; init; } = string.Empty;
     public string Name { get; init; } = string.Empty;
+    /// <summary>The plan segment this clip belongs to, in a planned project.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SegmentId { get; init; }
+    /// <summary>The take of <see cref="SegmentId"/> this clip came from, in a planned project.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TakeId { get; init; }
     public double SourceStart { get; init; }
     public double SourceEnd { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -311,12 +320,30 @@ public sealed record StudioCameraSource
 
 public sealed record StudioCanvas
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioCanvasDimensions? Size { get; init; }
     public StudioCanvasAspect Aspect { get; init; } = StudioCanvasAspect.Auto;
     public double Padding { get; init; } = 0.06;
     public StudioBackground Background { get; init; } = new();
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+}
+
+public sealed record StudioCanvasDimensions(int Width, int Height)
+{
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+
+    public static StudioCanvasDimensions FullHD => new(1920, 1080);
+
+    public static bool IsValidDimension(int value) => value is >= 2 and <= 8192 && value % 2 == 0;
+
+    internal void Validate()
+    {
+        if (!IsValidDimension(Width) || !IsValidDimension(Height))
+            throw new StudioProjectInvalidException("Canvas width and height must each be even numbers from 2 to 8192 pixels.");
+    }
 }
 
 public sealed record StudioBackground

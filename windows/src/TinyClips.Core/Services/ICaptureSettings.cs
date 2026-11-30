@@ -105,6 +105,19 @@ public interface ICaptureSettings
     /// </summary>
     string StudioProjectFolder { get; set; }
     bool StudioRevealAfterFirstSave { get; set; }
+    /// <summary>
+    /// Whether starting Studio from the tray menu or its hotkey first asks how to start: record
+    /// now, plan a video, start from a template, or continue a planned project. Default true.
+    /// </summary>
+    bool StudioAskHowToStart { get; set; }
+
+    /// <summary>
+    /// How wide the plan pane beside the Studio canvas is, in device-independent pixels, as the user
+    /// dragged it. Kept from <see cref="CaptureSettings.MinStudioPlanPaneWidth"/> through
+    /// <see cref="CaptureSettings.MaxStudioPlanPaneWidth"/>; default <see cref="CaptureSettings.DefaultStudioPlanPaneWidth"/>.
+    /// A window too narrow for it shows the pane narrower without changing this.
+    /// </summary>
+    double StudioPlanPaneWidth { get; set; }
 
     bool RecordAudio { get; set; }
     bool RecordMicrophone { get; set; }

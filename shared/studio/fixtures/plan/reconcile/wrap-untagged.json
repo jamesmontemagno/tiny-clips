@@ -1,0 +1,55 @@
+{
+  "description": "Untagged clips after a planned segment are wrapped into one new recorded segment named after the first clip.",
+  "project": {
+    "schemaVersion": 2,
+    "id": "a1000000-0000-4000-8000-000000000001",
+    "name": "Wrap untagged",
+    "modifiedAt": "2026-11-22T08:00:00Z",
+    "sources": { "screen": { "file": "a.mp4", "width": 1920, "height": 1080, "duration": 10 } },
+    "mediaSources": [
+      { "id": "a-source", "kind": "flatVideo", "sources": { "screen": { "file": "a.mp4", "width": 1920, "height": 1080, "duration": 10 } } },
+      { "id": "b-source", "kind": "flatVideo", "sources": { "screen": { "file": "b.mp4", "width": 1920, "height": 1080, "duration": 5 } } }
+    ],
+    "timeline": {
+      "clips": [
+        { "id": "a-clip", "sourceId": "a-source", "name": "Opening", "segmentId": "s1", "takeId": "t1", "sourceStart": 0, "sourceEnd": 10 },
+        { "id": "b-clip", "sourceId": "b-source", "name": "Dropped video", "sourceStart": 0, "sourceEnd": 5 },
+        { "id": "c-clip", "sourceId": "b-source", "name": "Dropped video copy", "sourceStart": 0, "sourceEnd": 2 }
+      ]
+    },
+    "plan": {
+      "segments": [
+        {
+          "id": "s1",
+          "title": "Opening",
+          "status": "recorded",
+          "takes": [{ "id": "t1", "name": "Take 1", "createdAt": "2026-11-22T07:00:00Z", "origin": "imported", "sourceIds": ["a-source"] }],
+          "activeTakeId": "t1"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "segments": [
+      {
+        "id": "s1",
+        "title": "Opening",
+        "status": "recorded",
+        "activeTakeId": "t1",
+        "takes": [{ "id": "t1", "name": "Take 1", "origin": "imported", "sourceIds": ["a-source"], "stashedClipIds": null }]
+      },
+      {
+        "id": "segment-b-clip",
+        "title": "Dropped video",
+        "status": "recorded",
+        "activeTakeId": "take-b-clip",
+        "takes": [{ "id": "take-b-clip", "name": "Take 1", "origin": "imported", "sourceIds": ["b-source"], "stashedClipIds": null }]
+      }
+    ],
+    "clips": [
+      { "id": "a-clip", "segmentId": "s1", "takeId": "t1" },
+      { "id": "b-clip", "segmentId": "segment-b-clip", "takeId": "take-b-clip" },
+      { "id": "c-clip", "segmentId": "segment-b-clip", "takeId": "take-b-clip" }
+    ]
+  }
+}

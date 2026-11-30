@@ -6,6 +6,8 @@ namespace TinyClips.Core.Services;
 
 public sealed class CaptureSettings : ICaptureSettings
 {
+    public const double DefaultTeleprompterScrollSpeed = 20.0;
+
     private const string StudioDefaultLookKey = "studioDefaultLook";
     private const string ScreenshotEditorDefaultToolKey = "screenshotEditorDefaultTool";
     private const string ScreenshotEditorDefaultToolMigrationKey = "screenshotEditorDefaultToolBackgroundMigration";
@@ -408,6 +410,27 @@ public sealed class CaptureSettings : ICaptureSettings
         set => _settings.Set("studioRevealAfterFirstSave", value);
     }
 
+    public bool StudioAskHowToStart
+    {
+        get => _settings.Get("studioAskHowToStart", true);
+        set => _settings.Set("studioAskHowToStart", value);
+    }
+
+    public const double MinStudioPlanPaneWidth = 280;
+    public const double MaxStudioPlanPaneWidth = 560;
+    public const double DefaultStudioPlanPaneWidth = 360;
+
+    public double StudioPlanPaneWidth
+    {
+        get => ClampStudioPlanPaneWidth(_settings.Get("studioPlanPaneWidth", DefaultStudioPlanPaneWidth));
+        set => _settings.Set("studioPlanPaneWidth", ClampStudioPlanPaneWidth(value));
+    }
+
+    private static double ClampStudioPlanPaneWidth(double width) =>
+        double.IsFinite(width)
+            ? Math.Clamp(width, MinStudioPlanPaneWidth, MaxStudioPlanPaneWidth)
+            : DefaultStudioPlanPaneWidth;
+
     public bool RecordAudio
     {
         get => _settings.Get("recordAudio", false);
@@ -744,7 +767,7 @@ public sealed class CaptureSettings : ICaptureSettings
 
     public double TeleprompterScrollSpeed
     {
-        get => _settings.Get("teleprompterScrollSpeed", 50.0);
+        get => _settings.Get("teleprompterScrollSpeed", DefaultTeleprompterScrollSpeed);
         set => _settings.Set("teleprompterScrollSpeed", value);
     }
 
@@ -1013,6 +1036,8 @@ public sealed class CaptureSettings : ICaptureSettings
         StudioDefaultLook = null;
         StudioProjectFolder = string.Empty;
         StudioRevealAfterFirstSave = false;
+        StudioAskHowToStart = true;
+        StudioPlanPaneWidth = DefaultStudioPlanPaneWidth;
         RecordAudio = false;
         RecordMicrophone = false;
         SelectedMicrophoneId = string.Empty;
@@ -1057,7 +1082,7 @@ public sealed class CaptureSettings : ICaptureSettings
         ShowBrandingOverlay = false;
         TeleprompterEnabled = false;
         TeleprompterTranscript = string.Empty;
-        TeleprompterScrollSpeed = 50.0;
+        TeleprompterScrollSpeed = DefaultTeleprompterScrollSpeed;
         TeleprompterFontSize = TeleprompterDisplaySize.Medium;
         TeleprompterPanelHeight = TeleprompterDisplaySize.Medium;
         TeleprompterPosX = -1.0;

@@ -181,7 +181,7 @@ private struct TeleprompterScrollPreview: View {
         let text = trimmed.isEmpty
             ? "Your transcript will scroll here while you record.\nAdjust the speed until it feels comfortable to read."
             : String(trimmed.prefix(600))
-        return Array(repeating: text, count: 3).joined(separator: "\n\n")
+        return RecordingTeleprompter.displayText(Array(repeating: text, count: 3).joined(separator: "\n\n"))
     }
 
     private var maximumOffset: CGFloat {

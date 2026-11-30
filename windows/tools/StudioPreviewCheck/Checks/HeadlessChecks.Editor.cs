@@ -746,6 +746,8 @@ internal sealed class CountingStore(IStudioProjectStore inner) : IStudioProjectS
 
     public StudioProject GetOrCreateFlatProject(string videoPath, StudioRecordingSourceInfo video, string appVersion) => inner.GetOrCreateFlatProject(videoPath, video, appVersion);
 
+    public StudioProject CreatePlannedProject(string name, StudioPlanTemplate? template, string appVersion) => inner.CreatePlannedProject(name, template, appVersion);
+
     public StudioEvents LoadEvents(string projectId) => inner.LoadEvents(projectId);
 
     public void SaveEvents(string projectId, StudioEvents events) => inner.SaveEvents(projectId, events);

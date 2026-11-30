@@ -32,6 +32,7 @@ internal sealed class CliEnvironment
         // A first clip edit can also copy the legacy project's external original.
         return command is "studio.export" or "studio.project.saveCopy" or "editor.trim" or "studio.captions.generate"
             or "studio.timeline.import" or "studio.timeline.insert" or "studio.timeline.split" or "studio.timeline.trim"
+            or "studio.plan.create" or "studio.plan.segment.import"
             ? MediaRequestTimeout : RequestTimeout;
     }
 

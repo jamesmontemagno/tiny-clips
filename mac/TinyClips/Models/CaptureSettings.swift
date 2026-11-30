@@ -289,6 +289,31 @@ enum TeleprompterDisplaySize: String, CaseIterable {
     }
 }
 
+/// What the teleprompter shows for a recording. A plan segment's script shows even when the
+/// Teleprompter setting is off, for that recording only; otherwise the saved transcript shows
+/// only when the setting is on.
+enum RecordingTeleprompter {
+    static func displayText(_ text: String) -> String {
+        "\n" + text
+    }
+
+    static func transcript(script: String?, globalEnabled: Bool, saved: String) -> String? {
+        if let text = script?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty { return text }
+        let fallback = saved.trimmingCharacters(in: .whitespacesAndNewlines)
+        return globalEnabled && !fallback.isEmpty ? fallback : nil
+    }
+
+    @MainActor
+    static func makePanel(transcript: String, settings: CaptureSettings = .shared) -> TeleprompterPanel {
+        TeleprompterPanel(
+            transcript: transcript,
+            scrollSpeed: settings.teleprompterScrollSpeed,
+            fontSize: TeleprompterDisplaySize(rawValue: settings.teleprompterFontSize) ?? .medium,
+            panelHeight: TeleprompterDisplaySize(rawValue: settings.teleprompterPanelHeight) ?? .medium
+        )
+    }
+}
+
 // MARK: - Settings
 
 struct MouseClickOverlayStyle: Sendable {
@@ -398,6 +423,7 @@ class CaptureSettings: ObservableObject {
 
     let objectWillChange = ObservableObjectPublisher()
     static let shared = CaptureSettings()
+    static let defaultTeleprompterScrollSpeed: Double = 20
     // Bump when release highlights change, independently of the app version.
     static let whatsNewContentRevision = 3
     static let lastSeenWhatsNewRevisionKey = "lastSeenWhatsNewRevision"
@@ -509,6 +535,9 @@ class CaptureSettings: ObservableObject {
     /// Where Save Project and Save Project As start, or empty for Studio inside the video folder.
     @CapturePreference(StudioProjectSaveLocation.settingsKey) var studioProjectFolder: String = ""
     @CapturePreference("studioRevealAfterFirstSave") var studioRevealAfterFirstSave = false
+    /// Whether Studio Recording… first asks whether to record now, plan a video, start from a
+    /// template, or continue a planned project. Off records straight away.
+    @CapturePreference("studioAskHowToStart") var studioAskHowToStart = true
     @CapturePreference(CaptureSettingsDefaultsKey.studioExportResolution) var studioExportResolution: String = StudioExportChoice.default.resolution.rawValue
     @CapturePreference(CaptureSettingsDefaultsKey.studioExportQuality) var studioExportQuality: String = StudioExportChoice.default.quality.rawValue
 
@@ -623,7 +652,7 @@ class CaptureSettings: ObservableObject {
     @CapturePreference("showBrandingOverlay") var showBrandingOverlay: Bool = false
     @CapturePreference("teleprompterEnabled") var teleprompterEnabled: Bool = false
     @CapturePreference("teleprompterTranscript") var teleprompterTranscript: String = ""
-    @CapturePreference("teleprompterScrollSpeed") var teleprompterScrollSpeed: Double = 50
+    @CapturePreference("teleprompterScrollSpeed") var teleprompterScrollSpeed: Double = CaptureSettings.defaultTeleprompterScrollSpeed
     @CapturePreference("teleprompterFontSize") var teleprompterFontSize: String = TeleprompterDisplaySize.medium.rawValue
     @CapturePreference("teleprompterPanelHeight") var teleprompterPanelHeight: String = TeleprompterDisplaySize.medium.rawValue
     // Custom global hotkeys (stored as Carbon keyCode + modifiers bitmask).
@@ -1034,7 +1063,7 @@ class CaptureSettings: ObservableObject {
         "gifMouseClickColorHex", "gifMouseClickSize", "gifMouseClickStrokeWidth", "gifMouseClickOpacity", "gifMouseClickDuration",
         "showTrimmer", "studioPreviewEnabled", "videoAfterRecording", "studioDefaultLook",
         "studioSourceRetentionDays", "studioStorageCapGigabytes", StudioProjectSaveLocation.settingsKey, studioCaptionLanguageKey,
-        "studioRevealAfterFirstSave", "preventDisplaySleepWhileRecording",
+        "studioRevealAfterFirstSave", "studioAskHowToStart", "preventDisplaySleepWhileRecording",
         studioExportResolutionKey, CaptureSettingsDefaultsKey.studioExportQuality,
         "recordAudio", "recordMicrophone", "audioOffsetMs", "microphoneLimiterEnabled", "windNoiseRemovalEnabled", "selectedMicrophoneID",
         "webcamEnabled", "selectedWebcamID", "webcamShape", "webcamSize", "webcamCorner", "webcamCornerRadius",

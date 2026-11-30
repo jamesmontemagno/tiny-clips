@@ -72,7 +72,7 @@ public sealed class AutomationContractTests
     public void DestructiveCommands_NeedSensitiveScopes()
     {
         var contract = AutomationContract.Default;
-        foreach (var name in new[] { "library.delete", "library.upload", "recording.discard", "recording.restart" })
+        foreach (var name in new[] { "library.delete", "library.upload", "recording.discard", "recording.restart", "studio.plan.take.delete", "studio.plan.template.delete" })
         {
             Assert.True(contract.TryGetCommand(name, out var command), name);
             Assert.True(contract.IsSensitiveScope(command.Scope), name);
@@ -172,6 +172,53 @@ public sealed class AutomationContractTests
         Assert.False(captionGenerate.Parameters["model"].Required);
         Assert.False(captionGenerate.Parameters["allowModelDownload"].Required);
         Assert.False(captionGenerate.Parameters["language"].Required);
+    }
+
+    [Fact]
+    public void StudioPlanCommands_HaveExpectedScopesAndOptimisticEditParameters()
+    {
+        var contract = AutomationContract.Default;
+        var scopes = new Dictionary<string, string>
+        {
+            ["studio.plan.get"] = "read",
+            ["studio.plan.next"] = "read",
+            ["studio.plan.create"] = "edit",
+            ["studio.plan.edit"] = "edit",
+            ["studio.plan.take.select"] = "edit",
+            ["studio.plan.take.delete"] = "delete",
+            ["studio.plan.segment.record"] = "record",
+            ["studio.plan.segment.import"] = "edit",
+            ["studio.plan.template.list"] = "read",
+            ["studio.plan.template.get"] = "read",
+            ["studio.plan.template.save"] = "edit",
+            ["studio.plan.template.import"] = "edit",
+            ["studio.plan.template.export"] = "export",
+            ["studio.plan.template.delete"] = "delete",
+        };
+        foreach (var (name, scope) in scopes)
+        {
+            Assert.True(contract.TryGetCommand(name, out var command), name);
+            Assert.Equal(scope, command.Scope);
+        }
+
+        Assert.True(contract.TryGetCommand("studio.plan.segment.record", out var record));
+        Assert.Equal(["edit"], record.AdditionalScopes);
+        Assert.Contains("windowArea", record.Parameters["mode"].AllowedValues!);
+        Assert.DoesNotContain("projectTime", record.Parameters.Keys);
+
+        foreach (var name in new[] { "studio.plan.edit", "studio.plan.take.select", "studio.plan.take.delete", "studio.plan.segment.record", "studio.plan.segment.import" })
+        {
+            Assert.True(contract.TryGetCommand(name, out var command), name);
+            Assert.True(command.Parameters["projectId"].Required, name);
+            Assert.True(command.Parameters["expectedModifiedAt"].Required, name);
+            Assert.True(command.Parameters["expectedRevision"].Required, name);
+        }
+
+        // Creating a new planned project has no project to check against yet.
+        Assert.True(contract.TryGetCommand("studio.plan.create", out var create));
+        Assert.All(create.Parameters.Values, parameter => Assert.False(parameter.Required));
+        Assert.True(contract.TryGetCommand("studio.plan.edit", out var edit));
+        Assert.Equal("array", edit.Parameters["ops"].Type);
     }
 
     [Fact]

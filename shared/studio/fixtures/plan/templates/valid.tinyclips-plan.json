@@ -1,0 +1,29 @@
+{
+  "format": "tinyclips-plan-template",
+  "version": 1,
+  "name": "Weekly update",
+  "description": "A short team update.",
+  "futureField": { "ignored": true },
+  "segments": [
+    {
+      "id": "ignored-id",
+      "status": "recorded",
+      "title": "  Highlights  ",
+      "notes": "Three wins from this week.",
+      "script": "This week we shipped three things.",
+      "capture": { "mode": "screen", "display": { "name": "Studio Display", "index": 1 } },
+      "recording": { "microphone": true, "microphoneDevice": "Podcast Mic", "systemAudio": false, "camera": true, "cameraDevice": "FaceTime HD Camera" },
+      "layout": "bubble"
+    },
+    {
+      "title": "Demo",
+      "capture": { "mode": "window", "window": { "appName": "Safari", "titleContains": "Dashboard" } },
+      "layout": "sideBySide"
+    },
+    {
+      "title": "Close-up",
+      "capture": { "mode": "region", "region": { "x": 0.1, "y": 0.2, "width": 0.5, "height": 0.4 } },
+      "layout": "camera"
+    }
+  ]
+}

@@ -288,11 +288,26 @@ final class CaptureMathTests: XCTestCase {
         XCTAssertEqual(region.pixelAligned().sourceRect, region.sourceRect)
     }
 
+    func testCameraTakeDropsPausedAudioAndRemovesThePauseFromTheNextSample() throws {
+        let sample = try makeFloatAudioSampleBuffer(samples: [0.25, 0.5], presentationTime: CMTime(value: 10, timescale: 1))
+        var clock = CameraTakePauseClock()
+        XCTAssertEqual(clock.recordingSample(sample)?.presentationTimeStamp, sample.presentationTimeStamp)
+        clock.setPaused(true, at: CMTime(value: 3, timescale: 1))
+        XCTAssertNil(clock.recordingSample(sample))
+        clock.setPaused(true, at: CMTime(value: 4, timescale: 1))
+        clock.setPaused(false, at: CMTime(value: 5, timescale: 1))
+        let resumed = try XCTUnwrap(clock.recordingSample(sample))
+        XCTAssertEqual(resumed.presentationTimeStamp, CMTime(value: 8, timescale: 1))
+        XCTAssertEqual(resumed.duration, sample.duration)
+        XCTAssertEqual(try floatSamples(from: resumed), [0.25, 0.5])
+    }
+
     private func makeFloatAudioSampleBuffer(
         samples: [Float],
         channelCount: Int = 1,
         isNonInterleaved: Bool = false,
-        isBigEndian: Bool = false
+        isBigEndian: Bool = false,
+        presentationTime: CMTime = CMTime(value: 1, timescale: 48_000)
     ) throws -> CMSampleBuffer {
         XCTAssertGreaterThan(channelCount, 0)
         XCTAssertTrue(samples.count.isMultiple(of: channelCount))
@@ -374,7 +389,7 @@ final class CaptureMathTests: XCTestCase {
             refcon: nil,
             formatDescription: try XCTUnwrap(formatDescription),
             sampleCount: sampleCount,
-            presentationTimeStamp: CMTime(value: 1, timescale: 48_000),
+            presentationTimeStamp: presentationTime,
             packetDescriptions: nil,
             sampleBufferOut: &sampleBuffer
         )

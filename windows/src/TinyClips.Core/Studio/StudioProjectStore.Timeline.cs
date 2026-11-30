@@ -53,7 +53,8 @@ public sealed partial class StudioProjectStore
 
             var basis = UpgradeTimelineBase(destination, staging, token);
             _ = StudioProjectMedia.Files(basis, directory, staging);
-            var sources = basis.MediaSources!.ToList();
+            var existing = basis.MediaSources!.Length;
+            var sources = basis.MediaSources.ToList();
             var clips = basis.Timeline!.Clips.ToList();
             foreach (var item in imports)
             {
@@ -64,6 +65,10 @@ public sealed partial class StudioProjectStore
                 clips.Add(clip);
             }
             var proposed = basis with { MediaSources = sources.ToArray(), Timeline = basis.Timeline with { Clips = clips.ToArray() } };
+            // A plan that had nothing recorded takes its root sources, and with them its canvas size
+            // and frame rate, from the first take that lands (section 17.3).
+            if (StudioProjectMedia.HasNoRootRecording(basis) && sources.Count > existing)
+                proposed = proposed with { Sources = sources[existing].Sources };
             proposed = CloneProject(proposed);
             _ = StudioProjectMedia.Files(proposed, directory, staging);
             var stagedIdentities = Directory.GetFiles(staging)

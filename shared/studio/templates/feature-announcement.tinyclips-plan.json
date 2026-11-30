@@ -1,0 +1,35 @@
+{
+  "format": "tinyclips-plan-template",
+  "version": 1,
+  "name": "Feature announcement",
+  "description": "Announce something new with a hook, a quick demo, and where to get it.",
+  "segments": [
+    {
+      "title": "Hook",
+      "notes": "Open on camera with the single most exciting thing about the feature.",
+      "script": "You can finally [benefit].",
+      "capture": { "mode": "screen" },
+      "layout": "camera"
+    },
+    {
+      "title": "What's new",
+      "notes": "Explain the feature in plain words.",
+      "script": "Today we're shipping [feature], which lets you [capability].",
+      "capture": { "mode": "ask" }
+    },
+    {
+      "title": "Quick demo",
+      "notes": "Keep it short: one flow, no setup.",
+      "script": "Here's how it works.",
+      "capture": { "mode": "screen" },
+      "layout": "screen"
+    },
+    {
+      "title": "How to get it",
+      "notes": "Say where to download or update, and any requirements.",
+      "script": "It's available now in [version]. Update at [link].",
+      "capture": { "mode": "screen" },
+      "layout": "bubble"
+    }
+  ]
+}

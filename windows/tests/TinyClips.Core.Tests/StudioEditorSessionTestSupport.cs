@@ -514,6 +514,15 @@ internal sealed class RecordingStore(StudioProjectStore inner, List<string> log)
         return prepared;
     }
 
+    public StudioProject CommitMediaRemoval(StudioProject expected, StudioProject proposal)
+    {
+        log.Add("store.removeMedia");
+        return inner.CommitMediaRemoval(expected, proposal);
+    }
+
+    public StudioProject CreatePlannedProject(string name, StudioPlanTemplate? template, string appVersion) =>
+        inner.CreatePlannedProject(name, template, appVersion);
+
     public StudioProjectPaths BeginRecording() => inner.BeginRecording();
 
     public StudioProject CompleteRecording(string projectId, StudioProjectCreationRequest request) =>

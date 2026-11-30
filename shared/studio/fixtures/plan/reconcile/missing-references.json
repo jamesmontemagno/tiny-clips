@@ -1,0 +1,72 @@
+{
+  "description": "Tags that name an unknown segment or take recreate them; a recorded segment without clips becomes not recorded and keeps its takes; a run is retagged to the first take it can use.",
+  "project": {
+    "schemaVersion": 2,
+    "id": "a1000000-0000-4000-8000-000000000002",
+    "name": "Missing references",
+    "modifiedAt": "2026-11-22T08:00:00Z",
+    "sources": { "screen": { "file": "x.mp4", "width": 1920, "height": 1080, "duration": 4 } },
+    "mediaSources": [
+      { "id": "x-source", "kind": "flatVideo", "sources": { "screen": { "file": "x.mp4", "width": 1920, "height": 1080, "duration": 4 } } },
+      { "id": "y-source", "kind": "flatVideo", "sources": { "screen": { "file": "y.mp4", "width": 1920, "height": 1080, "duration": 6 } } },
+      { "id": "s1-source", "kind": "flatVideo", "sources": { "screen": { "file": "s1.mp4", "width": 1920, "height": 1080, "duration": 3 } } }
+    ],
+    "timeline": {
+      "clips": [
+        { "id": "x-clip", "sourceId": "x-source", "name": "Ghost clip", "segmentId": "ghost", "takeId": "ghost-take", "sourceStart": 0, "sourceEnd": 4 },
+        { "id": "y-clip", "sourceId": "y-source", "name": "Second", "segmentId": "s2", "takeId": "missing-take", "sourceStart": 0, "sourceEnd": 6 },
+        { "id": "z-clip", "sourceId": "x-source", "name": "Second, more", "segmentId": "s2", "takeId": "t1", "sourceStart": 1, "sourceEnd": 3 }
+      ]
+    },
+    "plan": {
+      "segments": [
+        {
+          "id": "s1",
+          "title": "First",
+          "status": "recorded",
+          "takes": [{ "id": "t1", "name": "Take 1", "createdAt": "2026-11-22T07:00:00Z", "origin": "recorded", "sourceIds": ["s1-source"] }],
+          "activeTakeId": "t1"
+        },
+        {
+          "id": "s2",
+          "title": "Second",
+          "status": "notRecorded",
+          "takes": [{ "id": "t2a", "name": "Take 1", "createdAt": "2026-11-22T07:10:00Z", "origin": "recorded", "sourceIds": ["s1-source"] }]
+        }
+      ]
+    }
+  },
+  "expected": {
+    "segments": [
+      {
+        "id": "s1",
+        "title": "First",
+        "status": "notRecorded",
+        "activeTakeId": null,
+        "takes": [{ "id": "t1", "name": "Take 1", "origin": "recorded", "sourceIds": ["s1-source"], "stashedClipIds": null }]
+      },
+      {
+        "id": "ghost",
+        "title": "Ghost clip",
+        "status": "recorded",
+        "activeTakeId": "ghost-take",
+        "takes": [{ "id": "ghost-take", "name": "Take 1", "origin": "imported", "sourceIds": ["x-source"], "stashedClipIds": null }]
+      },
+      {
+        "id": "s2",
+        "title": "Second",
+        "status": "recorded",
+        "activeTakeId": "missing-take",
+        "takes": [
+          { "id": "t2a", "name": "Take 1", "origin": "recorded", "sourceIds": ["s1-source"], "stashedClipIds": null },
+          { "id": "missing-take", "name": "Take 2", "origin": "imported", "sourceIds": ["y-source", "x-source"], "stashedClipIds": null }
+        ]
+      }
+    ],
+    "clips": [
+      { "id": "x-clip", "segmentId": "ghost", "takeId": "ghost-take" },
+      { "id": "y-clip", "segmentId": "s2", "takeId": "missing-take" },
+      { "id": "z-clip", "segmentId": "s2", "takeId": "missing-take" }
+    ]
+  }
+}

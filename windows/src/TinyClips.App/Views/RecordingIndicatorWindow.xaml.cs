@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
+using TinyClips.App.RecordingSetup;
 using TinyClips.Core.Capture;
 using Windows.Foundation;
 using Windows.Graphics;
@@ -16,6 +17,7 @@ namespace TinyClips.App;
 public sealed partial class RecordingIndicatorWindow : Window
 {
     private const int WidthDip = 520;
+    private const int SegmentWidthDip = 640;
     private const int HeightDip = 64;
     private const int TopOffsetDip = 24;
     private const int RegionOutsideOffsetDip = 12;
@@ -24,12 +26,20 @@ public sealed partial class RecordingIndicatorWindow : Window
     private string _stopHintText = "Stop from tray";
     private bool _closed;
     private bool _paused;
+    private bool _hasSegmentCue;
     private readonly FloatingWindowDragger _dragger;
 
-    public RecordingIndicatorWindow(string stopHint)
+    public RecordingIndicatorWindow(string stopHint, CameraTakeMonitor? cameraMonitor = null)
     {
         InitializeComponent();
-        WindowCaptureVisibility.Register(this);
+        WindowCaptureVisibility.Register(this, alwaysExcluded: cameraMonitor is not null);
+        if (cameraMonitor is not null)
+        {
+            CameraMonitorHost.Content = cameraMonitor;
+            CameraMonitorHost.Visibility = Visibility.Visible;
+            Grid.SetRowSpan(ControlsBar, 1);
+            Grid.SetRow(ControlsBar, 1);
+        }
 
         UpdateStopHint(stopHint);
 
@@ -64,6 +74,33 @@ public sealed partial class RecordingIndicatorWindow : Window
         var hwnd = WindowNative.GetWindowHandle(this);
     }
 
+    /// <summary>
+    /// Moves the panel just below another floating panel it covers, such as the teleprompter,
+    /// or above it when there is no room below, so a camera preview stays visible.
+    /// </summary>
+    public void MoveClearOf(PointInt32 otherPosition, SizeInt32 otherSize)
+    {
+        var position = AppWindow.Position;
+        var size = AppWindow.Size;
+        if (position.X >= otherPosition.X + otherSize.Width ||
+            otherPosition.X >= position.X + size.Width ||
+            position.Y >= otherPosition.Y + otherSize.Height ||
+            otherPosition.Y >= position.Y + size.Height)
+        {
+            return;
+        }
+
+        var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+        var gap = AppWindowPlacement.DipToPixels(
+            RegionOutsideOffsetDip,
+            AppWindowPlacement.GetScaleForWindow(WindowNative.GetWindowHandle(this)));
+        var below = otherPosition.Y + otherSize.Height + gap;
+        var y = below + size.Height <= work.Y + work.Height
+            ? below
+            : otherPosition.Y - size.Height - gap;
+        AppWindow.MoveAndResize(AppWindowPlacement.ClampToWorkArea(work, position.X, y, size.Width, size.Height));
+    }
+
     public void UpdateElapsed(TimeSpan elapsed)
     {
         if (elapsed < TimeSpan.Zero)
@@ -78,6 +115,22 @@ public sealed partial class RecordingIndicatorWindow : Window
     public void SetStopEnabled(bool enabled)
     {
         SetControlsEnabled(enabled && !_finishRequested);
+    }
+
+    /// <summary>Says which plan segment is being recorded, such as "Segment 2 of 5 — Demo". Set before it is shown.</summary>
+    public void SetSegmentCue(string? cue)
+    {
+        _hasSegmentCue = !string.IsNullOrWhiteSpace(cue);
+        SegmentCueText.Text = _hasSegmentCue ? cue : string.Empty;
+        SegmentCueText.Visibility = _hasSegmentCue ? Visibility.Visible : Visibility.Collapsed;
+        ToolTipService.SetToolTip(SegmentCueText, _hasSegmentCue ? cue : null);
+        AutomationProperties.SetName(SegmentCueText, _hasSegmentCue ? $"Recording {cue}" : string.Empty);
+    }
+
+    /// <summary>Hides Restart for a recording that cannot start over in place. Set before it is shown.</summary>
+    public void SetRestartVisible(bool visible)
+    {
+        RestartButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public void SetPaused(bool paused)
@@ -239,8 +292,9 @@ public sealed partial class RecordingIndicatorWindow : Window
         var hwnd = WindowNative.GetWindowHandle(this);
         var target = AppWindowPlacement.PrepareForTargetMonitor(AppWindow, hwnd, monitor);
         var work = target.WorkArea;
-        var width = AppWindowPlacement.DipToPixels(WidthDip, target.Scale);
-        var height = AppWindowPlacement.DipToPixels(HeightDip, target.Scale);
+        var cameraTake = CameraMonitorHost.Content is CameraTakeMonitor;
+        var width = AppWindowPlacement.DipToPixels(_hasSegmentCue || cameraTake ? SegmentWidthDip : WidthDip, target.Scale);
+        var height = AppWindowPlacement.DipToPixels(HeightDip + (cameraTake ? 210 : 0), target.Scale);
         var topOffset = AppWindowPlacement.DipToPixels(TopOffsetDip, target.Scale);
         var regionOutsideOffset = AppWindowPlacement.DipToPixels(RegionOutsideOffsetDip, target.Scale);
         var x = work.X + Math.Max(0, (work.Width - width) / 2);
@@ -271,6 +325,7 @@ public sealed partial class RecordingIndicatorWindow : Window
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _closed = true;
+        (CameraMonitorHost.Content as CameraTakeMonitor)?.Disconnect();
         StopRequested = null;
         PauseRequested = null;
         ResumeRequested = null;

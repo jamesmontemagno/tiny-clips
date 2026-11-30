@@ -28,6 +28,17 @@ final class CaptureSettingsTests: XCTestCase {
         XCTAssertEqual(CaptureSettings.imageFormat(from: "invalid"), .jpeg)
     }
 
+    func testTeleprompterSpeedDefaultsToTwentyAndPreservesSavedValues() {
+        let settings = CaptureSettings(defaults: defaults)
+        XCTAssertEqual(settings.teleprompterScrollSpeed, 20)
+
+        settings.teleprompterScrollSpeed = 37
+        XCTAssertEqual(CaptureSettings(defaults: defaults).teleprompterScrollSpeed, 37)
+
+        settings.resetPreferences()
+        XCTAssertEqual(settings.teleprompterScrollSpeed, 20)
+    }
+
     func testScreenshotOutputDefaultsAndPersistenceDoNotChangeRecordingPreferences() {
         let settings = CaptureSettings(defaults: defaults)
         XCTAssertTrue(settings.saveScreenshotToDisk)

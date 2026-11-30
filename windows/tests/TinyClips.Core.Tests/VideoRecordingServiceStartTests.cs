@@ -20,6 +20,7 @@ public sealed class VideoRecordingServiceStartTests : IDisposable
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "TinyClipsTests", Guid.NewGuid().ToString("N"));
     private readonly CancellingMonitors _monitors = new();
     private readonly NoSettings _saved = new();
+    private readonly NoCamera _camera = new();
     private readonly VideoRecordingService _recorder;
     private readonly string _lastRecording;
 
@@ -34,7 +35,7 @@ public sealed class VideoRecordingServiceStartTests : IDisposable
             new NoNames(),
             new CaptureSettings(_saved),
             new NoAnalytics(),
-            new NoCamera(),
+            _camera,
             new StudioProjectStore(Path.Combine(_directory, "Projects")));
         _saved.MayBeRead = false;
 
@@ -124,6 +125,79 @@ public sealed class VideoRecordingServiceStartTests : IDisposable
 
         Assert.True(File.Exists(_lastRecording));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CameraStartupFailureAbortsOnlyPlannedTakes(bool planned)
+    {
+        _saved.MayBeRead = true;
+        _camera.StartError = new InvalidOperationException("Camera unavailable");
+        SetActiveOptions(new VideoRecordingOptions { RecordForStudio = true, WebcamEnabled = true, RequireRequestedDevices = planned });
+        string? notification = null;
+        _recorder.WebcamCaptureFailed += (_, message) => notification = message;
+
+        if (planned)
+        {
+            var error = await Assert.ThrowsAsync<RecordingDeviceStartException>(StartCamera);
+            Assert.Contains("camera", error.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Null(notification);
+        }
+        else
+        {
+            await StartCamera();
+            Assert.Contains("continued", notification);
+        }
+
+        Assert.True(File.Exists(_lastRecording));
+    }
+
+    [Fact]
+    public async Task PlannedCameraMustActuallyRun()
+    {
+        _saved.MayBeRead = true;
+        SetActiveOptions(new VideoRecordingOptions { RecordForStudio = true, WebcamEnabled = true, RequireRequestedDevices = true });
+        var error = await Assert.ThrowsAsync<RecordingDeviceStartException>(StartCamera);
+        Assert.Contains("camera", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task PlannedCameraFailureDuringPreparationAbortsBeforeRecording()
+    {
+        _saved.MayBeRead = true;
+        _camera.RunsOnStart = true;
+        SetActiveOptions(new VideoRecordingOptions { RecordForStudio = true, WebcamEnabled = true, RequireRequestedDevices = true });
+        await StartCamera();
+        _camera.FailDuringPreparation();
+
+        var error = await Assert.ThrowsAsync<RecordingDeviceStartException>(() =>
+            (Task)typeof(VideoRecordingService).GetMethod("WaitForFirstWebcamFrameAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(_recorder, [TestContext.Current.CancellationToken])!);
+        Assert.Contains("camera", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(_recorder.IsRecording);
+        Assert.True(File.Exists(_lastRecording));
+    }
+
+    [Fact]
+    public async Task PlannedCameraThatSendsNoFramesCannotStart()
+    {
+        _saved.MayBeRead = true;
+        _camera.RunsOnStart = true;
+        SetActiveOptions(new VideoRecordingOptions { RecordForStudio = true, WebcamEnabled = true, RequireRequestedDevices = true });
+        await StartCamera();
+        var error = await Assert.ThrowsAsync<RecordingDeviceStartException>(() =>
+            (Task)typeof(VideoRecordingService).GetMethod("WaitForFirstWebcamFrameAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(_recorder, [TestContext.Current.CancellationToken])!);
+        Assert.Contains("didn't send any video", error.Message);
+        Assert.False(_recorder.IsRecording);
+    }
+
+    private void SetActiveOptions(VideoRecordingOptions options) =>
+        typeof(VideoRecordingService).GetField("_activeOptions", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(_recorder, options);
+
+    private Task StartCamera() =>
+        (Task)typeof(VideoRecordingService).GetMethod("StartWebcamOverlayAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(_recorder, [TestContext.Current.CancellationToken])!;
 
     /// <summary>
     /// Makes one start and cancels it between the recorder taking its turn and its first look at
@@ -234,13 +308,13 @@ public sealed class VideoRecordingServiceStartTests : IDisposable
     /// <summary>A camera that is off, and that says so when the failed start tidies up.</summary>
     private sealed class NoCamera : IWebcamCaptureService
     {
-        public bool IsRunning => false;
+        public Exception? StartError { get; set; }
 
-        public event EventHandler<WebcamCaptureFailedEventArgs>? CaptureFailed
-        {
-            add { }
-            remove { }
-        }
+        public bool RunsOnStart { get; set; }
+
+        public bool IsRunning { get; private set; }
+
+        public event EventHandler<WebcamCaptureFailedEventArgs>? CaptureFailed;
 
         public event EventHandler<WebcamFrameArrivedEventArgs>? FrameArrived
         {
@@ -248,10 +322,16 @@ public sealed class VideoRecordingServiceStartTests : IDisposable
             remove { }
         }
 
-        public Task StartAsync(string? deviceId, BitmapSize bitmapSize, CancellationToken cancellationToken = default) =>
-            throw NotReached("the camera");
+        public Task StartAsync(string? deviceId, BitmapSize bitmapSize, CancellationToken cancellationToken = default)
+        {
+            if (StartError is { } error) return Task.FromException(error);
+            IsRunning = RunsOnStart;
+            return Task.CompletedTask;
+        }
 
-        public Task StopAsync() => Task.CompletedTask;
+        public Task StopAsync() { IsRunning = false; return Task.CompletedTask; }
+
+        public void FailDuringPreparation() => CaptureFailed?.Invoke(this, new WebcamCaptureFailedEventArgs(1, "Camera disconnected"));
 
         public bool TryGetLatestFrame(out WebcamFrame? frame)
         {

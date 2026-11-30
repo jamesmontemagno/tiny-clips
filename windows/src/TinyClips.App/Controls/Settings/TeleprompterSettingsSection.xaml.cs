@@ -5,6 +5,7 @@ using System.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using TinyClips.Core.Capture;
 
 namespace TinyClips.App.Settings.Sections;
 
@@ -175,6 +176,6 @@ public sealed partial class TeleprompterSettingsSection : UserControl, ISettings
                 .EnumerateRunes()
                 .Take(600)
                 .Select(rune => rune.ToString()));
-        PreviewText.Text = string.Join("\n\n", Enumerable.Repeat(preview, 3));
+        PreviewText.Text = RecordingTeleprompter.DisplayText(string.Join("\n\n", Enumerable.Repeat(preview, 3)));
     }
 }

@@ -48,5 +48,18 @@ On macOS or Windows, check `session.hello.commands` for `studio.timeline.get`. R
 - Use `studio.timeline.transition` with the **incoming** `clipId` (not the first clip), `kind`, and the current tokens. `cut`, `fadeThroughBlack`, and `fadeThroughWhite` preserve timing; `crossDissolve` blends picture and sound and shortens the project. Re-read the effective bounds with `studio.timeline.get` before positioning later edits. Annotations are timed on individual clips, not on the project clock.
 - To record directly into the project, use `studio.timeline.record` with both `record` and `edit`, the same revision tokens, and optional `projectTime`. Follow the recording Skill for device permissions, status and stop. Check the final status and timeline; a changed destination does not lose the separate finished take.
 - On a v2 project, patch only `canvas` with `studio.project.edit`. Legacy whole-recording caption commands and zoom suggestions do not target individual clips. Export the assembled movie with `studio.export`.
+- For a fixed output frame independent of the first take, patch `{"canvas":{"size":{"width":1920,"height":1080},"aspect":"auto"}}`. Both dimensions must be even and between 2 and 8192. `canvas.size: null` restores source sizing. An export preset can reduce the output below the base canvas size.
+
+### Plan a video
+
+Check `session.hello.commands` for `studio.plan.get`. A plan is an ordered list of segments, each with a `title` and optional `notes`, `script`, `layout`, and capture and recording intents. Each segment keeps its own takes.
+
+- Start from a template when one fits: `studio.plan.template.list` (built-in IDs look like `builtin:tutorial`), then `studio.plan.create` with `templateId` and an optional `name`. Without `templateId` the plan has one blank segment. To plan a project that already has clips, pass its `projectId` and both tokens instead; each run of clips from one source becomes a recorded segment.
+- Shape the plan with `studio.plan.edit` and an `ops` array, applied in order as one edit: `add`, `update` (use `clear` to remove a field), `move`, `remove`, `setInclusion` (`include`, `skip`, `exclude`) and `applyTemplate`. Every change takes `projectId`, `expectedModifiedAt` and `expectedRevision`; refresh both tokens from each result.
+- `studio.plan.next` names the first segment still to record. Fill it with `studio.plan.segment.import` (a Library or capture-folder video, as in `studio.timeline.import`) or `studio.plan.segment.record` (needs `record` and `edit`; follow the tinyclips-record-demo skill). A capture intent isn't resolved for you: pick the target from `capture.targets`.
+- A new take becomes the active one; earlier takes stay with the segment. Switch with `studio.plan.take.select`. Only use `studio.plan.take.delete` when asked to permanently delete a take: it needs `delete`, asks the user to approve it, and clears an open editor's undo history.
+- Skipping or excluding a segment only takes it off the timeline. Nothing is deleted.
+- A plan with nothing recorded yet (`planOnly: true`) can't be exported; record or import a segment first.
+- Save a plan for reuse with `studio.plan.template.save`, or pass a template file's text (not its path) to `studio.plan.template.import`. A name in use is a conflict unless `replace` is true. `studio.plan.template.export` writes a new `.tinyclips-plan.json` directly inside the video folder and needs `export`; `studio.plan.template.delete` needs `delete` and approval, and built-in templates can't be deleted.
 
 Source-local times are seconds on the source recording timeline. Zoom focus coordinates are normalized from the top left. The project format is documented in `docs/studio-project-format.md`.

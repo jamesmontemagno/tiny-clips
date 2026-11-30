@@ -61,6 +61,25 @@ final class StudioViewModel: ObservableObject {
     /// The inspector panel on show. Taking hold of a zoom, a cut, a speed change, a scene, or the
     /// camera shows the panel that edits it.
     @Published private(set) var inspectorPanel: StudioInspectorPanel = .background
+    @Published private(set) var isInspectorExpanded = true
+
+    var inspectorToggleLabel: String { isInspectorExpanded ? "Hide Editor Controls" : "Show Editor Controls" }
+
+    func toggleInspector() {
+        commitCaptionText()
+        isInspectorExpanded.toggle()
+    }
+
+    /// Whether the timeline is shown under the preview. Kept per editor, never saved with the project.
+    @Published private(set) var isTimelineExpanded = true
+
+    var timelineToggleLabel: String { isTimelineExpanded ? "Collapse timeline" : "Expand timeline" }
+    var timelineMenuTitle: String { isTimelineExpanded ? "Hide Timeline" : "Show Timeline" }
+
+    func toggleTimeline() {
+        commitCaptionText()
+        isTimelineExpanded.toggle()
+    }
 
     /// The cue whose text the Captions panel shows, as its place in `project.captions.cues`. Apart
     /// from the timeline's selection: captions have no lane.
@@ -112,6 +131,14 @@ final class StudioViewModel: ObservableObject {
     @Published private(set) var takeNotice: StudioTakeNotice?
     private var takeNoticeTask: Task<Void, Never>?
     private var recordedTake: StudioProject?
+
+    /// The segment last chosen in the plan, while the timeline's selection is what it was then.
+    @Published private var focusedSegmentID: String?
+    private var focusedWithClipID: String?
+    @Published var isPlanSidebarVisible = true
+    /// What is typed into a segment's details, until the box is left. So typing is one undo step.
+    private var pendingSegmentDetails: (id: String, details: StudioSegmentDetails)?
+    private var isStartingPlayback = false
     /// The other projects in the store, the one opened last first, for Open Recent.
     @Published private(set) var recentProjects: [StudioProjectSummary] = []
 
@@ -287,7 +314,16 @@ final class StudioViewModel: ObservableObject {
     var canUndo: Bool { isEditable && (editor?.canUndo ?? false) }
     var canRedo: Bool { isEditable && (editor?.canRedo ?? false) }
     var canExport: Bool { isEditable && !isGeneratingCaptions && (editor?.outputDuration ?? 0) > 0 }
+    var exportHelp: String {
+        isPlanOnly
+            ? (StudioExporter.Error.planOnly.errorDescription ?? "")
+            : "Choose a resolution and quality, and export the video (Command-E)"
+    }
     var hasCamera: Bool { editor?.hasCamera ?? false }
+
+    /// A plan with nothing recorded on its timeline yet: no preview, no export, no poster.
+    var isPlanOnly: Bool { editor?.isPlanOnly ?? false }
+    var isPlanned: Bool { editor?.isPlanned ?? false }
 
     var clipName: String {
         let name = project?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -348,9 +384,12 @@ final class StudioViewModel: ObservableObject {
 
     enum ClipInput {
         case file, library, recording
+        /// A camera-only recording of a plan segment, landed as a plain video.
+        case cameraTake
         case dropped([URL])
 
         var isRecording: Bool { if case .recording = self { true } else { false } }
+        var isCameraTake: Bool { if case .cameraTake = self { true } else { false } }
     }
 
     var canAssemble: Bool { isEditable && !isInGesture && !isGeneratingCaptions }
@@ -434,11 +473,18 @@ final class StudioViewModel: ObservableObject {
     }
 
     /// `nil` appends. An explicit time is on the output timeline, including cuts and speed edits.
+    /// With a segment, what is added lands as that segment's new take, wherever the segment's run is.
     @discardableResult
-    func addClip(_ input: ClipInput, at time: Double?) -> Task<Void, Never>? {
-        runAssembly(message: "Adding clip…") { [self] destination in
+    func addClip(_ input: ClipInput, at time: Double?, segmentID: String? = nil) -> Task<Void, Never>? {
+        runAssembly(message: segmentID == nil ? "Adding clip…" : "Adding take…") { [self] destination in
+            if let segmentID, destination.plan?.segments.contains(where: { $0.id == segmentID }) != true {
+                throw StudioProjectError.invalidProject("The segment is no longer in the plan.")
+            }
             let urls: [URL]
             let recording: StudioProject?
+            // The camera take's file is only a hand-off: the import copies it into the project.
+            var cameraTakeFile: URL?
+            defer { if let cameraTakeFile { try? FileManager.default.removeItem(at: cameraTakeFile) } }
             switch input {
             case .file:
                 let panel = NSOpenPanel()
@@ -454,14 +500,38 @@ final class StudioViewModel: ObservableObject {
                 guard let selected = try await StudioWindowRegistry.shared.chooseLibraryVideo(forProjectID: projectID) else { return nil }
                 (urls, recording) = ([selected.url], selected.recording)
             case .recording:
-                guard let take = try await StudioWindowRegistry.shared.recordSegment(forProjectID: projectID) else { return nil }
+                let request = segmentID.flatMap { id -> StudioSegmentRecordingRequest? in
+                    guard let segments = destination.plan?.segments,
+                          let index = segments.firstIndex(where: { $0.id == id }) else { return nil }
+                    return StudioSegmentRecordingRequest(segment: segments[index], number: index + 1, count: segments.count)
+                }
+                guard let take = try await StudioWindowRegistry.shared.recordSegment(
+                    forProjectID: projectID, segment: request) else {
+                    if let request {
+                        announce("Recording cancelled. \(request.cue) is unchanged.")
+                    }
+                    return nil
+                }
                 (urls, recording) = ([try store.paths(for: take).screenURL], take)
                 recordedTake = take
+            case .cameraTake:
+                guard let segmentID, let segments = destination.plan?.segments,
+                      let index = segments.firstIndex(where: { $0.id == segmentID }) else { return nil }
+                let request = StudioSegmentRecordingRequest(segment: segments[index], number: index + 1, count: segments.count)
+                guard let file = try await StudioWindowRegistry.shared.recordCameraSegment(
+                    forProjectID: projectID, segment: request) else {
+                    announce("Recording cancelled. \(request.cue) is unchanged.")
+                    return nil
+                }
+                cameraTakeFile = file
+                (urls, recording) = ([file], nil)
             }
             var updated = destination
             var staged: [StudioPreparedTimelineBase] = []
             var firstID: String?
             var nextIndex: Int?
+            var planned: [StudioTimelineClip] = []
+            var firstSource: StudioMediaSource?
             for url in urls {
                 try Task.checkCancellation()
                 let scoped = url.startAccessingSecurityScopedResource()
@@ -475,7 +545,11 @@ final class StudioViewModel: ObservableObject {
                 }
                 sources.append(prepared.source)
                 updated.mediaSources = sources
-                if let nextIndex {
+                if updated.plan != nil {
+                    // A plan places everything at once, so its runs stay whole.
+                    planned.append(prepared.clip)
+                    firstSource = firstSource ?? prepared.source
+                } else if let nextIndex {
                     updated.timeline = StudioTimelineEditing.insert(prepared.clip, at: nextIndex, into: lane)
                 } else if let time {
                     updated.timeline = try StudioTimelineEditing.insert(prepared.clip, atProjectTime: time, in: lane, sources: sources)
@@ -485,8 +559,23 @@ final class StudioViewModel: ObservableObject {
                 if let index = updated.timeline?.clips.firstIndex(where: { $0.id == prepared.clip.id }) { nextIndex = index + 1 }
                 firstID = firstID ?? prepared.clip.id
             }
-            guard let firstID else { return nil }
-            return (updated, firstID, staged)
+            guard var selection = firstID else { return nil }
+            if updated.plan != nil {
+                if let segmentID {
+                    updated = try StudioPlanEditing.landTake(
+                        updated, segmentID: segmentID, clips: planned,
+                        // A camera take is a plain video file, but it was recorded for this segment.
+                        origin: input.isCameraTake ? .recorded : StudioPlanEditing.originOf(firstSource),
+                        createdAt: Date()).project
+                    selection = StudioPlanEditing.firstRunClipID(updated, segmentID: segmentID) ?? selection
+                } else {
+                    let index = try time.map { try StudioPlanEditing.insertionIndex(atProjectTime: $0, in: updated) }
+                        ?? (updated.timeline?.clips.count ?? 0)
+                    updated = try StudioPlanEditing.placeImports(updated, imported: planned, at: index, createdAt: Date())
+                }
+                updated = StudioPlanEditing.anchoringRootSources(updated, basis: destination)
+            }
+            return (updated, selection, staged)
         }
     }
 
@@ -577,8 +666,10 @@ final class StudioViewModel: ObservableObject {
 
     func moveTimelineClip(_ id: String, to index: Int) {
         commitCaptionText()
-        guard canAssemble, let lane = manifest?.timeline, lane.clips.indices.contains(index),
-              let moved = StudioTimelineEditing.moveClip(id: id, to: index, in: lane) else { return }
+        guard canAssemble, let current = manifest, let lane = current.timeline, lane.clips.indices.contains(index) else { return }
+        // In a plan a clip moves only inside its segment's run; whole segments move in the plan.
+        let target = StudioPlanEditing.clampedMoveIndex(index, of: id, in: current)
+        guard let moved = StudioTimelineEditing.moveClip(id: id, to: target, in: lane) else { return }
         replaceLane(moved, selecting: id)
     }
 
@@ -591,8 +682,16 @@ final class StudioViewModel: ObservableObject {
 
     func removeTimelineClip(_ id: String) {
         commitCaptionText()
-        guard canAssemble, let lane = manifest?.timeline, let index = lane.clips.firstIndex(where: { $0.id == id }),
-              let removed = StudioTimelineEditing.removeClip(id: id, from: lane) else { return }
+        guard canAssemble, let current = manifest, let lane = current.timeline,
+              let index = lane.clips.firstIndex(where: { $0.id == id }) else { return }
+        if let planned = StudioPlanEditing.removeClip(id: id, from: current) {
+            let clips = planned.timeline?.clips ?? []
+            let keeping = selectedClipID.flatMap { kept in kept != id && clips.contains { $0.id == kept } ? kept : nil }
+            let selection = keeping ?? (clips.isEmpty ? nil : clips[min(index, clips.count - 1)].id)
+            do { try commitAssembly(planned, selecting: selection) } catch { SaveService.shared.showError(error.localizedDescription) }
+            return
+        }
+        guard let removed = StudioTimelineEditing.removeClip(id: id, from: lane) else { return }
         replaceLane(removed, selecting: removed.clips[min(index, removed.clips.count - 1)].id)
     }
 
@@ -600,7 +699,304 @@ final class StudioViewModel: ObservableObject {
         guard var updated = manifest else { return }
         guard lane != updated.timeline else { return }
         updated.timeline = lane
+        if updated.plan != nil { updated = StudioPlanReconciler.reconcile(updated) }
         do { try commitAssembly(updated, selecting: id) } catch { SaveService.shared.showError(error.localizedDescription) }
+    }
+
+    // MARK: - Plan
+
+    var plan: StudioPlan? { editor?.plan }
+    var planSegments: [StudioPlanSegment] { editor?.plan?.segments ?? [] }
+    var canEditPlan: Bool { canAssemble && isPlanned }
+    var canCreatePlan: Bool { canAssemble && editor != nil && !isPlanned }
+
+    /// The segment the plan shows as chosen: the one chosen last, while the timeline's selection is
+    /// what it was then, and otherwise the segment of the selected clip.
+    var selectedSegmentID: String? {
+        guard let model = editor, let plan = model.plan else { return nil }
+        if let focused = focusedSegmentID, focusedWithClipID == model.selectedClip?.id,
+           plan.segments.contains(where: { $0.id == focused }) {
+            return focused
+        }
+        return model.selectedSegmentID
+    }
+
+    var selectedSegment: StudioPlanSegment? { selectedSegmentID.flatMap { editor?.segment(id: $0) } }
+
+    /// "Segment 2 of 5 — Steps", for the capture controls and VoiceOver.
+    func segmentProgress(_ segmentID: String) -> String? {
+        guard let index = planSegments.firstIndex(where: { $0.id == segmentID }) else { return nil }
+        return "Segment \(index + 1) of \(planSegments.count) — \(planSegments[index].displayTitle)"
+    }
+
+    func segmentNumber(_ segmentID: String) -> Int? {
+        planSegments.firstIndex { $0.id == segmentID }.map { $0 + 1 }
+    }
+
+    /// Chooses a segment. When it has clips the first of them is selected, as choosing it on the
+    /// timeline would; a segment with nothing recorded is chosen without moving the playhead.
+    func focusSegment(_ segmentID: String) {
+        commitSegmentText()
+        guard isReady, let model = editor, model.segment(id: segmentID) != nil else { return }
+        if canAssemble, let clipID = StudioPlanEditing.firstRunClipID(model.manifest, segmentID: segmentID),
+           model.selectedClip?.id != clipID {
+            selectTimelineClip(clipID)
+        }
+        rememberFocus(segmentID)
+    }
+
+    private func rememberFocus(_ segmentID: String?) {
+        focusedSegmentID = segmentID
+        focusedWithClipID = editor?.selectedClip?.id
+    }
+
+    /// The next segment after the chosen one that is not recorded yet, from the top when there is none after it.
+    func focusNextOpenSegment() {
+        guard let manifest, let next = manifest.nextOpenSegmentID(after: selectedSegmentID) else {
+            announce("Every segment is recorded, skipped or excluded.")
+            return
+        }
+        focusSegment(next)
+        if let index = planSegments.firstIndex(where: { $0.id == next }) {
+            announce("Segment \(index + 1) of \(planSegments.count): \(planSegments[index].displayTitle).")
+        }
+    }
+
+    var hasOpenSegment: Bool { manifest?.nextOpenSegmentID(after: nil) != nil }
+
+    /// The segment Record and Import on an empty canvas are for: the chosen one while it is still to
+    /// record, and otherwise the next one that is.
+    var planTargetSegment: StudioPlanSegment? {
+        if let selected = selectedSegment, selected.status == .notRecorded { return selected }
+        return manifest?.nextOpenSegmentID(after: selectedSegmentID).flatMap { editor?.segment(id: $0) }
+    }
+
+    func canMoveSegment(_ segmentID: String, by offset: Int) -> Bool {
+        guard canEditPlan, let index = planSegments.firstIndex(where: { $0.id == segmentID }) else { return false }
+        return planSegments.indices.contains(index + offset)
+    }
+
+    /// Turns the timeline into a plan, with a recorded segment for each run of clips from one recording.
+    /// A single recording becomes a timeline project first, as adding a clip to it would.
+    func createPlanFromTimeline() {
+        guard canCreatePlan else { return }
+        let keeping = selectedClipID
+        let task = runAssembly(message: "Creating plan…") { [self] destination in
+            let prepared = try await store.prepareTimelineBase(destination: destination)
+            let planned = try StudioPlanEditing.createPlan(prepared.base)
+            guard let selection = keeping.flatMap({ id in planned.timeline?.clips.first { $0.id == id }?.id })
+                    ?? planned.timeline?.clips.first?.id else {
+                throw StudioProjectError.invalidProject("The timeline has no clips to plan.")
+            }
+            return (planned, selection, [prepared])
+        }
+        guard let task else { return }
+        Task { [weak self] in
+            await task.value
+            guard let self, self.isPlanned else { return }
+            self.isPlanSidebarVisible = true
+            self.announce("Plan created with \(StudioPlanText.count(self.planSegments.count, "segment")).")
+        }
+    }
+
+    /// Adds a blank segment after the chosen one, or at the end.
+    func addSegment() {
+        let index = selectedSegmentID.flatMap(segmentNumber)
+        var added: [String] = []
+        commitPlanEdit { model in
+            added = try model.addSegments([StudioSegmentDetails()], at: index)
+            return !added.isEmpty
+        }
+        if let id = added.first {
+            rememberFocus(id)
+            if let number = segmentNumber(id) { announce("Segment \(number) added.") }
+        }
+    }
+
+    /// Adds a template's segments after the chosen segment, or at the end, and chooses the first of
+    /// them. Returns what to tell the user, or nil when nothing was added.
+    @discardableResult
+    func applyTemplate(_ read: StudioPlanTemplateReadResult) -> String? {
+        let index = selectedSegmentID.flatMap(segmentNumber)
+        var added: [String] = []
+        commitPlanEdit { model in
+            added = try model.applyTemplate(read.template, at: index)
+            return !added.isEmpty
+        }
+        guard let id = added.first else { return nil }
+        rememberFocus(id)
+        let message = "Added \(StudioPlanText.count(added.count, "segment")) from “\(read.template.name)”."
+        announce(message)
+        return read.warningMessage.map { "\(message) \($0)" } ?? message
+    }
+
+    func updateSegment(_ segmentID: String, details: StudioSegmentDetails) {
+        if commitPlanEdit({ try $0.updateSegment(segmentID, details: details) }) { rememberFocus(segmentID) }
+    }
+
+    /// Changes a segment's details at once, as a picker or a switch does, after what is being typed.
+    /// A title is trimmed, and notes or a script of only spaces are none.
+    func changeSegment(_ segmentID: String, _ change: (inout StudioSegmentDetails) -> Void) {
+        commitSegmentText()
+        guard let segment = editor?.segment(id: segmentID) else { return }
+        let current = StudioSegmentDetails(segment)
+        var details = current
+        change(&details)
+        details.title = details.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if details.notes?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true { details.notes = nil }
+        if details.script?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true { details.script = nil }
+        guard details != current else { return }
+        updateSegment(segmentID, details: details)
+    }
+
+    /// Keeps what is typed into one of a segment's boxes, to be put in when the box is left.
+    func typeSegmentDetails(_ segmentID: String, _ change: (inout StudioSegmentDetails) -> Void) {
+        if let pending = pendingSegmentDetails, pending.id != segmentID { commitSegmentText() }
+        guard canEditPlan, let segment = editor?.segment(id: segmentID) else { return }
+        if timelineMap != nil, isPlaying { pause() }
+        var details = pendingSegmentDetails?.details ?? StudioSegmentDetails(segment)
+        change(&details)
+        pendingSegmentDetails = (segmentID, details)
+    }
+
+    /// Puts what was typed into a segment's details into the project, as one undo step.
+    func commitSegmentText() {
+        guard let pending = pendingSegmentDetails else { return }
+        pendingSegmentDetails = nil
+        changeSegment(pending.id) { $0 = pending.details }
+    }
+
+    func moveSegment(_ segmentID: String, by offset: Int) {
+        guard let index = planSegments.firstIndex(where: { $0.id == segmentID }) else { return }
+        let target = index + offset
+        guard planSegments.indices.contains(target) else { return }
+        if commitPlanEdit({ try $0.moveSegment(segmentID, to: target) }) {
+            rememberFocus(segmentID)
+            announce("Segment moved to position \(target + 1) of \(planSegments.count).")
+        }
+    }
+
+    /// Takes a segment and its clips out of the plan and chooses the one after it, or before it. Its
+    /// recordings stay in the project, so Undo brings it back.
+    func removeSegment(_ segmentID: String) {
+        let index = planSegments.firstIndex { $0.id == segmentID } ?? 0
+        let title = editor?.segment(id: segmentID)?.displayTitle ?? StudioPlanTemplate.untitledSegment
+        guard commitPlanEdit({ try $0.removeSegment(segmentID) }) else { return }
+        let segments = planSegments
+        rememberFocus(segments.isEmpty ? nil : segments[min(index, segments.count - 1)].id)
+        announce("Removed “\(title)” from the plan.")
+    }
+
+    func setSegmentInclusion(_ segmentID: String, _ inclusion: StudioSegmentInclusion) {
+        guard commitPlanEdit({ try $0.setSegmentInclusion(segmentID, inclusion) }) else { return }
+        rememberFocus(segmentID)
+        announce(StudioPlanText.inclusionMessage(inclusion, status: editor?.segment(id: segmentID)?.status))
+    }
+
+    func selectTake(_ segmentID: String, takeID: String) {
+        let name = editor?.segment(id: segmentID)?.takes.first { $0.id == takeID }?.name
+        guard commitPlanEdit({ try $0.selectTake(segmentID, takeID: takeID) }) else { return }
+        rememberFocus(segmentID)
+        announce("\(name ?? "The take") plays for this segment.")
+    }
+
+    func togglePlanSidebar() {
+        guard isPlanned else { return }
+        isPlanSidebarVisible.toggle()
+    }
+
+    /// Records a new take of a segment. Recording starts only when asked, and never moves on by itself.
+    /// A camera-only segment is recorded from the camera, not the screen.
+    func recordSegment(_ segmentID: String) {
+        rememberFocus(segmentID)
+        let isCameraOnly = editor?.segment(id: segmentID)?.capture?.mode == .camera
+        addClip(isCameraOnly ? .cameraTake : .recording, at: nil, segmentID: segmentID)
+    }
+
+    /// Completes a segment with a video file or a recording from the Library.
+    func importIntoSegment(_ segmentID: String, from input: ClipInput) {
+        rememberFocus(segmentID)
+        addClip(input, at: nil, segmentID: segmentID)
+    }
+
+    /// Deletes a take's recordings for good. It cannot be undone, so the editor forgets its history.
+    func deleteTakeMedia(_ segmentID: String, takeID: String) {
+        commitCaptionText()
+        guard canEditPlan, var model = editor, let diskState else { return }
+        let name = model.segment(id: segmentID)?.takes.first { $0.id == takeID }?.name
+        do {
+            let removal = try StudioPlanEditing.deleteTake(model.manifest, segmentID: segmentID, takeID: takeID)
+            _ = try StudioTimelineMap(project: removal.project)
+            let saved = try store.commitMediaRemoval(StudioEditableState(project: removal.project), id: projectID,
+                                                     expected: diskState)
+            let map = try StudioTimelineMap(project: saved)
+            let newPaths = try store.paths(for: saved)
+            pause()
+            saveTask?.cancel()
+            hasUnsavedEdits = false
+            model.applyAutomationProject(saved)
+            model.refreshBookkeeping(from: saved)
+            model.clearHistory()
+            self.diskState = StudioEditableState(project: saved)
+            editor = model
+            updateTimeline(map, for: model.manifest)
+            if newPaths != paths { paths = newPaths; pendingPlaybackPaths = newPaths }
+            clearClipSelection()
+            loadSelectedEvents()
+            seek(to: model.playbackStart)
+            refreshPreview()
+            rememberFocus(segmentID)
+            announce("\(name ?? "The take") deleted.")
+        } catch {
+            SaveService.shared.showError("Studio could not delete the take: \(error.localizedDescription)")
+        }
+    }
+
+    /// Publishes an agent's take deletion, which drops media for good, so the editor forgets its history.
+    /// Nil when the editor is busy or the project changed since the agent read it.
+    func applyAutomationTakeDeletion(_ updated: StudioProject, expectedModifiedAt: Date) -> StudioProject? {
+        guard isEditable, !isInGesture else { return nil }
+        let typed = editor?.editableState
+        commitCaptionText()
+        guard editor?.editableState == typed, manifest?.modifiedAt == expectedModifiedAt,
+              var model = editor, let diskState, updated.id == projectID, !isTornDown else { return nil }
+        do {
+            let saved = try store.commitMediaRemoval(StudioEditableState(project: updated), id: projectID, expected: diskState)
+            let map = try StudioTimelineMap(project: saved)
+            let newPaths = try store.paths(for: saved)
+            pause()
+            saveTask?.cancel()
+            hasUnsavedEdits = false
+            model.applyAutomationProject(saved)
+            model.refreshBookkeeping(from: saved)
+            model.clearHistory()
+            self.diskState = StudioEditableState(project: saved)
+            editor = model
+            updateTimeline(map, for: model.manifest)
+            if newPaths != paths { paths = newPaths; pendingPlaybackPaths = newPaths }
+            clearClipSelection()
+            loadSelectedEvents()
+            seek(to: model.playbackStart)
+            refreshPreview()
+            return model.manifest
+        } catch {
+            return nil
+        }
+    }
+
+    /// Runs a plan edit on a copy of the editor and publishes it as one undo step. False when nothing changed.
+    @discardableResult
+    private func commitPlanEdit(_ change: (inout StudioEditorModel) throws -> Bool) -> Bool {
+        commitCaptionText()
+        guard canEditPlan, var model = editor else { return false }
+        do {
+            guard try change(&model) else { return false }
+            try commitAssembly(model.manifest, selecting: model.selectedClip?.id)
+            return true
+        } catch {
+            SaveService.shared.showError(error.localizedDescription)
+            return false
+        }
     }
 
     private func updateTimeline(_ map: StudioTimelineMap?, for manifest: StudioProject) {
@@ -647,6 +1043,15 @@ final class StudioViewModel: ObservableObject {
             editor = model
             projectSaveBaseline = model.editableState
 
+            if model.isPlanOnly {
+                // Nothing is recorded yet, so there is nothing to preview.
+                rememberFocus(opened.nextOpenSegmentID(after: nil) ?? opened.plan?.segments.first?.id)
+                inspectorPanel = StudioInspectorPanel.initial(hasCamera: false)
+                state = .ready
+                refreshRecentProjects()
+                return
+            }
+
             guard timelineMap != nil || FileManager.default.fileExists(atPath: openedPaths.screenURL.path) else {
                 becomeUnavailable(
                     "The original recording for this project is no longer on this Mac, so it cannot be previewed or exported here."
@@ -659,27 +1064,19 @@ final class StudioViewModel: ObservableObject {
             } else {
                 loadSelectedEvents()
             }
-            let size = Self.renderSize(for: opened, longSide: Self.previewLongSide)
-            let newPlayback = StudioPlayback(
-                project: model.previewProject,
-                events: events,
-                paths: openedPaths,
-                renderSize: size
-            )
-            previewSize = size
+            let newPlayback = makePlayback(for: model, paths: openedPaths)
             playback = newPlayback
             try await newPlayback.makePlayerItem()
             guard !isTornDown else { return }
 
-            newPlayback.player.isMuted = timelineMap == nil && model.project.audio.muted
-            newPlayback.player.actionAtItemEnd = .pause
-            observe(newPlayback.player)
-            player = newPlayback.player
+            attach(newPlayback, for: model)
             inspectorPanel = StudioInspectorPanel.initial(hasCamera: model.hasCamera)
             state = .ready
             if pendingPlaybackPaths != nil { refreshPreview() }
             refreshRecentProjects()
             seek(to: model.trimStart)
+            // A plan opens on what is still to record.
+            if model.isPlanned, let next = opened.nextOpenSegmentID(after: nil) { rememberFocus(next) }
         } catch {
             if pendingPlaybackPaths != nil && !isTornDown {
                 retryInitialLoadFromCopy()
@@ -787,12 +1184,14 @@ final class StudioViewModel: ObservableObject {
     }
 
     func undo() {
+        commitSegmentText()
         selectedCaptionIndex = nil
         pendingCaptionText = nil
         edit { $0.undo() }
     }
 
     func redo() {
+        commitSegmentText()
         selectedCaptionIndex = nil
         pendingCaptionText = nil
         edit { $0.redo() }
@@ -1049,8 +1448,9 @@ final class StudioViewModel: ObservableObject {
         pendingCaptionText = text
     }
 
-    /// Puts what was typed for the selected cue into the project.
+    /// Puts what was typed for the selected cue into the project, and what was typed for a segment.
     func commitCaptionText() {
+        commitSegmentText()
         guard let text = pendingCaptionText else { return }
         pendingCaptionText = nil
         guard let index = selectedCaptionIndex else { return }
@@ -1247,6 +1647,10 @@ final class StudioViewModel: ObservableObject {
 
     func setCanvasAspect(_ aspect: StudioCanvasAspect) {
         edit { $0.setCanvasAspect(aspect) }
+    }
+
+    func setCanvasSize(_ size: StudioCanvasSize?) {
+        edit { $0.setCanvasSize(size) }
     }
 
     func setCanvasPadding(_ value: Double) {
@@ -1485,6 +1889,7 @@ final class StudioViewModel: ObservableObject {
     /// Shows an inspector panel, or the nearest one this recording has. The rail's buttons do
     /// this, and so does taking hold of something a panel edits. Not an edit: Undo leaves it.
     func showInspectorPanel(_ panel: StudioInspectorPanel) {
+        isInspectorExpanded = true
         let resolved = StudioInspectorPanel.resolved(panel, hasCamera: hasCamera)
         if inspectorPanel != resolved {
             inspectorPanel = resolved
@@ -2634,7 +3039,7 @@ final class StudioViewModel: ObservableObject {
     // MARK: - Transport
 
     func togglePlayback() {
-        guard isReady, !isExporting, let player, let editor else { return }
+        guard isReady, !isExporting, !isPlanOnly, let player, let editor else { return }
         if isPlaying {
             pause()
             return
@@ -2662,7 +3067,7 @@ final class StudioViewModel: ObservableObject {
     }
 
     func stepFrame(by count: Int) {
-        guard isReady, !isExporting, let editor else { return }
+        guard isReady, !isExporting, !isPlanOnly, let editor else { return }
         pause()
         if timelineMap != nil {
             seekProject(to: projectPlayhead + Double(count) / max(1, editor.manifest.sources.screen.frameRate))
@@ -2673,7 +3078,7 @@ final class StudioViewModel: ObservableObject {
 
     /// Pauses and moves the playhead whole seconds back (negative) or forward, within the video.
     func stepSeconds(by count: Int) {
-        guard isReady, !isExporting, let editor else { return }
+        guard isReady, !isExporting, !isPlanOnly, let editor else { return }
         pause()
         if timelineMap != nil { seekProject(to: projectPlayhead + Double(count)); return }
         seek(to: editor.sourceTime(steppingSeconds: count, from: playhead))
@@ -2681,7 +3086,7 @@ final class StudioViewModel: ObservableObject {
 
     /// Pauses and moves the playhead to the first picture of the trimmed video.
     func goToTrimStart() {
-        guard isReady, !isExporting, let editor else { return }
+        guard isReady, !isExporting, !isPlanOnly, let editor else { return }
         pause()
         if timelineMap != nil { seekProject(to: 0); return }
         seek(to: editor.playbackStart)
@@ -2689,7 +3094,7 @@ final class StudioViewModel: ObservableObject {
 
     /// Pauses and moves the playhead to the last picture of the trimmed video.
     func goToTrimEnd() {
-        guard isReady, !isExporting, let editor else { return }
+        guard isReady, !isExporting, !isPlanOnly, let editor else { return }
         pause()
         if let timelineMap {
             seekProject(to: max(0, timelineMap.duration - 1 / max(1, editor.manifest.sources.screen.frameRate)))
@@ -2700,7 +3105,7 @@ final class StudioViewModel: ObservableObject {
 
     /// Pauses and moves the playhead, for dragging along the timeline.
     func scrub(to sourceTime: Double) {
-        guard isReady, !isExporting else { return }
+        guard isReady, !isExporting, !isPlanOnly else { return }
         pause()
         seek(to: sourceTime)
     }
@@ -3119,8 +3524,13 @@ final class StudioViewModel: ObservableObject {
     private func askAboutDraft() -> Bool {
         pause()
         let alert = NSAlert()
-        alert.messageText = "Keep this recording?"
-        alert.informativeText = "It has not been saved as a project. Keep it as a draft to finish later from Settings → Studio → Drafts, or delete it."
+        if isPlanned {
+            alert.messageText = "Keep this plan?"
+            alert.informativeText = "It has not been saved as a project. Keep it as a draft to continue later from the Clips Library or Studio Recording…, or delete it."
+        } else {
+            alert.messageText = "Keep this recording?"
+            alert.informativeText = "It has not been saved as a project. Keep it as a draft to finish later from Settings → Studio → Drafts, or delete it."
+        }
         alert.addButton(withTitle: "Keep as Draft")
         // Standard styling keeps Delete legible against either alert appearance.
         alert.addButton(withTitle: "Delete")
@@ -3192,7 +3602,7 @@ final class StudioViewModel: ObservableObject {
 
         saveNow()
         markLastUsed()
-        if isReady, let project = manifest, let paths {
+        if isReady, let project = manifest, !project.isPlanOnly, let paths {
             let projectEvents = events
             let posterSize = Self.renderSize(for: project, longSide: Self.posterLongSide)
             // The Clips Library thumbnail. It outlives the window on purpose.
@@ -3468,7 +3878,16 @@ final class StudioViewModel: ObservableObject {
     /// item, and one rebuild runs at a time: an edit that arrives during one is applied when it
     /// has ended, so the preview always ends on the latest edit.
     private func refreshPreview() {
-        guard editor != nil, let playback else { return }
+        guard let model = editor else { return }
+        if model.isPlanOnly {
+            releasePlayback()
+            return
+        }
+        guard let playback else {
+            // The first take of a plan has landed, or its timeline has clips again.
+            startPlayback(for: model)
+            return
+        }
         needsPreviewRefresh = true
         guard !isRefreshingPreview else { return }
         isRefreshingPreview = true
@@ -3563,6 +3982,63 @@ final class StudioViewModel: ObservableObject {
     }
 
     // MARK: - Private: Playback
+
+    private func makePlayback(for model: StudioEditorModel, paths: StudioProjectPaths) -> StudioPlayback {
+        let size = Self.renderSize(for: model.manifest, longSide: Self.previewLongSide)
+        previewSize = size
+        return StudioPlayback(project: model.previewProject, events: events, paths: paths, renderSize: size)
+    }
+
+    private func attach(_ newPlayback: StudioPlayback, for model: StudioEditorModel) {
+        newPlayback.player.isMuted = timelineMap == nil && model.project.audio.muted
+        newPlayback.player.actionAtItemEnd = .pause
+        observe(newPlayback.player)
+        player = newPlayback.player
+    }
+
+    /// A plan with nothing recorded has no preview. The player goes, and comes back with a take.
+    private func releasePlayback() {
+        guard playback != nil || player != nil else { return }
+        previewTask?.cancel()
+        previewTask = nil
+        isRefreshingPreview = false
+        needsPreviewRefresh = false
+        rateObservation?.invalidate()
+        rateObservation = nil
+        if let timeObserver, let player { player.removeTimeObserver(timeObserver) }
+        timeObserver = nil
+        player?.pause()
+        player?.replaceCurrentItem(with: nil)
+        isPlaying = false
+        player = nil
+        playback = nil
+        pendingPlaybackPaths = nil
+    }
+
+    private func startPlayback(for model: StudioEditorModel) {
+        guard isReady, !isStartingPlayback, !isTornDown, let paths else { return }
+        isStartingPlayback = true
+        pendingPlaybackPaths = nil
+        let newPlayback = makePlayback(for: model, paths: paths)
+        Task { [weak self] in
+            do {
+                try await newPlayback.makePlayerItem()
+                guard let self else { return }
+                self.isStartingPlayback = false
+                guard !self.isTornDown, let current = self.editor, !current.isPlanOnly else { return }
+                self.playback = newPlayback
+                self.attach(newPlayback, for: current)
+                // Edits made while the player was being built are in the editor.
+                self.refreshPreview()
+                self.seek(to: self.playhead)
+            } catch {
+                guard let self else { return }
+                self.isStartingPlayback = false
+                guard !self.isTornDown else { return }
+                SaveService.shared.showError("Studio preview failed: \(error.localizedDescription)")
+            }
+        }
+    }
 
     private func seek(to sourceTime: Double) {
         guard let editor else { return }

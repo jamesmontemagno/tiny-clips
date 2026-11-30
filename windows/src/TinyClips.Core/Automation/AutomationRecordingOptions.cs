@@ -1,21 +1,24 @@
 using System.Text.Json.Nodes;
 using TinyClips.Core.Capture;
 using TinyClips.Core.Services;
+using TinyClips.Core.Studio;
 
 namespace TinyClips.Core.Automation;
 
 public static class AutomationRecordingOptions
 {
+    /// <param name="segment">A plan segment's recording intent, which supplies the defaults the parameters leave out.</param>
     public static VideoRecordingOptions Resolve(
         JsonObject parameters,
         ICaptureSettings settings,
         bool hasMicrophoneAccess,
-        bool hasCameraAccess)
+        bool hasCameraAccess,
+        StudioPlanRecording? segment = null)
     {
         var options = new VideoRecordingOptions
         {
-            RecordMicrophone = OptionalBoolean(parameters, "microphone") ?? settings.RecordMicrophone,
-            WebcamEnabled = OptionalBoolean(parameters, "camera") ?? settings.WebcamEnabled,
+            RecordMicrophone = OptionalBoolean(parameters, "microphone") ?? segment?.Microphone ?? settings.RecordMicrophone,
+            WebcamEnabled = OptionalBoolean(parameters, "camera") ?? segment?.Camera ?? settings.WebcamEnabled,
         };
         EnsureAuthorized(options, settings, hasMicrophoneAccess, hasCameraAccess);
         return options;

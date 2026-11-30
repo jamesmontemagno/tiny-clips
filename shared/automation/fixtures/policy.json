@@ -202,6 +202,55 @@
       "decision": "allow"
     },
     {
+      "name": "reading a plan needs only read",
+      "enabled": true,
+      "scopes": ["read"],
+      "command": "studio.plan.get",
+      "decision": "allow"
+    },
+    {
+      "name": "reading a plan does not grant plan edits",
+      "enabled": true,
+      "scopes": ["read"],
+      "command": "studio.plan.edit",
+      "decision": "missing_scope"
+    },
+    {
+      "name": "deleting a take needs approval",
+      "enabled": true,
+      "scopes": ["delete"],
+      "command": "studio.plan.take.delete",
+      "decision": "approve"
+    },
+    {
+      "name": "editing a plan does not grant take deletion",
+      "enabled": true,
+      "scopes": ["edit"],
+      "command": "studio.plan.take.delete",
+      "decision": "missing_scope"
+    },
+    {
+      "name": "segment recording requires recording permission",
+      "enabled": true,
+      "scopes": ["edit"],
+      "command": "studio.plan.segment.record",
+      "decision": "missing_scope"
+    },
+    {
+      "name": "record and edit can record a segment",
+      "enabled": true,
+      "scopes": ["record", "edit"],
+      "command": "studio.plan.segment.record",
+      "decision": "allow"
+    },
+    {
+      "name": "deleting a template needs approval",
+      "enabled": true,
+      "scopes": ["delete"],
+      "command": "studio.plan.template.delete",
+      "decision": "approve"
+    },
+    {
       "name": "unknown command",
       "enabled": true,
       "scopes": [

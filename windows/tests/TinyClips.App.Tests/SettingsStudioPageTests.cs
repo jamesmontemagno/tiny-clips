@@ -101,11 +101,11 @@ public sealed partial class SettingsStudioPageTests
         var column = SettingsMarkup.Elements(StudioPage).First(element => element.Name.LocalName == "StackPanel");
         var parts = column.Elements().ToList();
 
-        // The page's name, its first heading and introduction, then its settings. Its one switch
-        // is Show project in File Explorer after first save, not a preview switch.
+        // The page's name, its first heading and introduction, then its settings. Its switches are
+        // Ask how to start Studio and Show project in File Explorer after first save, not a preview switch.
         Assert.Equal(["TextBlock", "TextBlock", "SettingsCard", "StackPanel"], parts.Select(part => part.Name.LocalName));
         Assert.Equal(
-            ["StudioRevealAfterFirstSaveToggle"],
+            ["StudioAskHowToStartToggle", "StudioRevealAfterFirstSaveToggle"],
             Controls(column).Where(control => control.Name.LocalName == "ToggleSwitch").Select(control => control.Attr(Id)));
         Assert.DoesNotContain("StudioPreviewVisibility", SettingsMarkup.Read(StudioPage), StringComparison.Ordinal);
         Assert.Contains("Studio recording", parts[2].Attr("Description"), StringComparison.Ordinal);
@@ -135,22 +135,30 @@ public sealed partial class SettingsStudioPageTests
     }
 
     [Fact]
-    public void TheStudioPage_SaysHowAStudioRecordingIsStarted_WithoutAControl()
+    public void TheStudioPage_SaysHowAStudioRecordingIsStarted_AndWhetherItAsksFirst()
     {
         var elements = SettingsMarkup.Elements(StudioPage);
         var recording = elements.Single(element => element.Attr("Text") == "Recording");
 
-        // Under the heading, up to the next one: one card, with words and nothing to press.
+        // Under the heading, up to the next one: a card with words and nothing to press, then the
+        // switch for the start chooser.
         var under = recording.ElementsAfterSelf()
             .TakeWhile(element => element.Attr("AutomationProperties.HeadingLevel") is null)
             .ToList();
-        var card = Assert.Single(under);
-        Assert.Equal("SettingsCard", card.Name.LocalName);
+        Assert.Equal(["SettingsCard", "SettingsCard"], under.Select(element => element.Name.LocalName));
+        var card = under[0];
         Assert.Equal("Choose Studio in the tray menu", card.Attr("Header"));
+        Assert.Contains("record now, plan a video, start from a template, or continue a planned project", card.Attr("Description"));
         Assert.Contains("Record video, from the tray menu or with its hotkey, is always an ordinary recording.", card.Attr("Description"));
         Assert.Empty(card.Elements());
         Assert.Null(card.Attr("IsClickEnabled"));
         Assert.Null(card.Attr("Click"));
+
+        var ask = under[1];
+        Assert.Equal("Ask how to start Studio", ask.Attr("Header"));
+        var toggle = Assert.Single(ask.Elements());
+        Assert.Equal("StudioAskHowToStartToggle", toggle.Attr(Id));
+        Assert.Equal("Ask how to start Studio", toggle.Attr("AutomationProperties.Name"));
     }
 
     [Fact]

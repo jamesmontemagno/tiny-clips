@@ -56,6 +56,12 @@ public interface IStudioProjectStore
     bool UpdateExportPath(string oldPath, string newPath);
     bool RemoveExportPath(string exportedPath);
     StudioProject GetOrCreateFlatProject(string videoPath, StudioRecordingSourceInfo video, string appVersion);
+
+    /// <summary>
+    /// Creates a planned project with nothing recorded yet (format section 17.3): the template's
+    /// segments, or one blank segment without a template. A blank name takes the template's name.
+    /// </summary>
+    StudioProject CreatePlannedProject(string name, StudioPlanTemplate? template, string appVersion);
     StudioEvents LoadEvents(string projectId);
     void SaveEvents(string projectId, StudioEvents events);
 
@@ -622,6 +628,7 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
                 ModifiedAt = now,
                 LastOpenedAt = now,
                 App = new StudioAppInfo { Platform = "windows", Version = appVersion ?? string.Empty },
+                Canvas = new StudioCanvas { Size = StudioCanvasDimensions.FullHD },
                 Sources = new StudioSources
                 {
                     Screen = new StudioScreenSource
@@ -791,7 +798,7 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
                     },
                 Events = EventsFileName,
             },
-            Canvas = look?.Canvas ?? new StudioCanvas(),
+            Canvas = (look?.Canvas ?? new StudioCanvas()) with { Size = StudioCanvasDimensions.FullHD },
             Screen = screen,
             Camera = camera,
             // With a camera, what was changed while recording becomes scenes (section 9.1).
@@ -873,15 +880,21 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
     {
         var isFlat = project.Sources.Screen.External;
         var externalExists = !isFlat || File.Exists(project.Sources.Screen.File);
-        var sourceExists = isFlat
+        // A plan with nothing recorded has no recording to be missing.
+        var sourceExists = StudioProjectMedia.HasNoRootRecording(project) || (isFlat
             ? externalExists
-            : File.Exists(Path.Combine(folder.Directory, project.Sources.Screen.File));
+            : File.Exists(Path.Combine(folder.Directory, project.Sources.Screen.File)));
 
         // A video on a drive that is not connected counts as missing, which keeps the project.
         var exportMissing = project.Exports.Length > 0 && !project.Exports.Any(IsStillWhereItWasSaved);
         return new StudioProjectSummary(
             folder.Id, project.Name, project.CreatedAt, project.LastOpenedAt, project.Exports.Length == 0,
-            isFlat, project.KeepSources, DirectorySize(folder.Directory), externalExists, exportMissing, sourceExists);
+            isFlat, project.KeepSources, DirectorySize(folder.Directory), externalExists, exportMissing, sourceExists)
+        {
+            IsPlanned = project.SchemaVersion >= 2 && project.Plan is not null,
+            IsPlanOnly = StudioEditorModel.IsPlanOnlyProject(project),
+            OpenSegmentCount = project.SchemaVersion >= 2 ? project.Plan?.OpenSegmentCount ?? 0 : 0,
+        };
     }
 
     /// <summary>
@@ -1088,6 +1101,29 @@ public sealed record StudioProjectSummary(
     StudioTakeReference? TakeOf = null,
     int TakeCount = 0)
 {
+    /// <summary>Whether the project has a plan of segments to record (section 17).</summary>
+    public bool IsPlanned { get; init; }
+
+    /// <summary>Whether the project is a plan with nothing on its timeline yet, so there is nothing to play or export.</summary>
+    public bool IsPlanOnly { get; init; }
+
+    /// <summary>How many of the plan's segments are still to record. 0 for a project without a plan.</summary>
+    public int OpenSegmentCount { get; init; }
+
+    /// <summary>
+    /// The planned projects the Studio start chooser offers to continue: those with a segment
+    /// still to record whose recordings are there to open, the one worked on last first.
+    /// </summary>
+    public static IReadOnlyList<StudioProjectSummary> ContinuablePlans(IEnumerable<StudioProjectSummary> summaries)
+    {
+        ArgumentNullException.ThrowIfNull(summaries);
+        return summaries
+            .Where(static summary => summary.IsPlanned && summary.OpenSegmentCount > 0 && summary.SourceExists)
+            .OrderByDescending(static summary => summary.LastUsedAt)
+            .ThenBy(static summary => summary.Id, StringComparer.Ordinal)
+            .ToArray();
+    }
+
     /// <summary>
     /// Whether cleanup may remove the project: a video exported from it is still where it was
     /// saved, the project is not pinned, it is not built around a video kept elsewhere, and it
@@ -1095,7 +1131,8 @@ public sealed record StudioProjectSummary(
     /// 1970, which would make the project the oldest there is and the first to go.
     /// </summary>
     public bool IsRemovableByCleanup =>
-        !IsDraft && !ExportMissing && !KeepSources && !IsFlat && LastOpenedAt != DateTimeOffset.UnixEpoch;
+        !IsDraft && !ExportMissing && !KeepSources && !IsFlat
+        && (!IsPlanned || OpenSegmentCount == 0) && LastOpenedAt != DateTimeOffset.UnixEpoch;
 
     /// <summary>When the project was last worked on: when it was last open, or failing that recorded.</summary>
     public DateTimeOffset LastUsedAt => CreatedAt > LastOpenedAt ? CreatedAt : LastOpenedAt;
@@ -1128,7 +1165,7 @@ public sealed record StudioProjectSummary(
     public static IReadOnlyList<StudioProjectSummary> MenuDrafts(IEnumerable<StudioProjectSummary> summaries)
     {
         ArgumentNullException.ThrowIfNull(summaries);
-        return summaries.Where(static summary => summary.IsDraftOrLostItsExport && !summary.IsFlat && summary.SourceExists).ToArray();
+        return summaries.Where(static summary => summary.IsDraftOrLostItsExport && !summary.IsFlat && !summary.IsPlanOnly && summary.SourceExists).ToArray();
     }
 
     /// <summary>

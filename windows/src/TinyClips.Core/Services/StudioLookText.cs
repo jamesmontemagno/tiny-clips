@@ -77,7 +77,7 @@ internal static class StudioLookText
 
     private static StudioLook WithoutCrops(StudioLook look) =>
         new(
-            look.Canvas ?? new StudioCanvas(),
+            (look.Canvas ?? new StudioCanvas()) with { Size = null },
             (look.Screen ?? new StudioScreenStyle()) with { Crop = null },
             (look.Camera ?? new StudioCameraStyle()) with { Crop = null });
 }

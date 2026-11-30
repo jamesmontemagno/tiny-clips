@@ -54,12 +54,14 @@ struct MenuBarContentView: View {
             .disabled(captureManager.isCaptureActionInProgress)
 
             Button {
-                captureManager.startVideoRecording(forStudio: true)
+                captureManager.startStudio()
             } label: {
                 Label("Studio Recording...", systemImage: "square.stack.3d.up")
             }
             .keyboardShortcut(settings.hotKeyBinding(for: .studioRecording).swiftUIShortcut)
-            .accessibilityHint("Starts a video recording that opens in Tiny Clips Studio, with the screen and camera kept as separate layers.")
+            .accessibilityHint(settings.studioAskHowToStart
+                ? "Asks whether to record now, plan a video, start from a template, or continue a planned project in Tiny Clips Studio."
+                : "Starts a video recording that opens in Tiny Clips Studio, with the screen and camera kept as separate layers.")
             .disabled(captureManager.isCaptureActionInProgress)
 
             Button {

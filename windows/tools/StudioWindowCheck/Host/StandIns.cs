@@ -386,6 +386,8 @@ namespace TinyClips.Tools.StudioWindowCheck.Host
 
         public StudioProject GetOrCreateFlatProject(string videoPath, StudioRecordingSourceInfo video, string appVersion) => _inner.GetOrCreateFlatProject(videoPath, video, appVersion);
 
+        public StudioProject CreatePlannedProject(string name, StudioPlanTemplate? template, string appVersion) => _inner.CreatePlannedProject(name, template, appVersion);
+
         public StudioEvents LoadEvents(string projectId) => _inner.LoadEvents(projectId);
 
         public void SaveEvents(string projectId, StudioEvents events) => _inner.SaveEvents(projectId, events);

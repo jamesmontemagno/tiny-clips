@@ -22,6 +22,70 @@ public sealed partial class StudioWindow
     private Flyout? _exportOptionsFlyout;
     private TaskCompletionSource<bool>? _exportOptionsAnswer;
 
+    private static readonly (string Label, StudioCanvasDimensions? Size)[] CanvasSizes =
+    [
+        ("Match source", null),
+        ("Full HD · 1920 × 1080", StudioCanvasDimensions.FullHD),
+        ("HD · 1280 × 720", new(1280, 720)),
+        ("4K · 3840 × 2160", new(3840, 2160)),
+        ("Portrait · 1080 × 1920", new(1080, 1920)),
+        ("Square · 1080 × 1080", new(1080, 1080)),
+    ];
+
+    private void OnCanvasSizeOpening(object sender, object args)
+    {
+        if (CanvasSizePreset.Items.Count == 0)
+        {
+            foreach (var preset in CanvasSizes)
+                CanvasSizePreset.Items.Add(preset.Label);
+            CanvasSizePreset.Items.Add("Custom");
+        }
+
+        var size = ViewModel.BaseCanvasSize;
+        var index = Array.FindIndex(CanvasSizes, item => item.Size?.Width == size?.Width && item.Size?.Height == size?.Height);
+        var initial = size ?? StudioCanvasDimensions.FullHD;
+        CustomCanvasWidth.Text = initial.Width.ToString();
+        CustomCanvasHeight.Text = initial.Height.ToString();
+        CanvasSizePreset.SelectedIndex = index < 0 ? CanvasSizes.Length : index;
+        UpdateCanvasSizeForm();
+    }
+
+    private void OnCanvasSizePresetChanged(object sender, SelectionChangedEventArgs args) => UpdateCanvasSizeForm();
+    private void OnCanvasDimensionChanged(object sender, TextChangedEventArgs args) => UpdateCanvasSizeForm();
+
+    private void UpdateCanvasSizeForm()
+    {
+        if (ApplyCanvasSize is null) return;
+        CustomCanvasFields.Visibility = CanvasSizePreset.SelectedIndex == CanvasSizes.Length ? Visibility.Visible : Visibility.Collapsed;
+        ApplyCanvasSize.IsEnabled = TryGetCanvasSize(out _);
+    }
+
+    private bool TryGetCanvasSize(out StudioCanvasDimensions? size)
+    {
+        var index = CanvasSizePreset.SelectedIndex;
+        if (index >= 0 && index < CanvasSizes.Length)
+        {
+            size = CanvasSizes[index].Size;
+            return true;
+        }
+        if (index == CanvasSizes.Length && int.TryParse(CustomCanvasWidth.Text, out var width)
+            && int.TryParse(CustomCanvasHeight.Text, out var height)
+            && StudioCanvasDimensions.IsValidDimension(width) && StudioCanvasDimensions.IsValidDimension(height))
+        {
+            size = new(width, height);
+            return true;
+        }
+        size = null;
+        return false;
+    }
+
+    private void OnApplyCanvasSize(object sender, RoutedEventArgs args)
+    {
+        if (!TryGetCanvasSize(out var size) || !ViewModel.IsEditable) return;
+        ViewModel.SetCanvasSize(size);
+        CanvasSizeFlyout.Hide();
+    }
+
     // Opening
 
     /// <summary>
@@ -41,6 +105,12 @@ public sealed partial class StudioWindow
         AutomationProperties.SetHelpText(SaveProjectItem, ViewModel.ProjectFolderHelp);
         AutomationProperties.SetHelpText(SaveProjectAsItem, ViewModel.ProjectFolderHelp);
         DeleteProjectItem.IsEnabled = ViewModel.CanDeleteProject;
+
+        // A planned project has its plan already.
+        var createPlanVisibility = ViewModel.IsPlanned ? Visibility.Collapsed : Visibility.Visible;
+        CreatePlanSeparator.Visibility = createPlanVisibility;
+        CreatePlanItem.Visibility = createPlanVisibility;
+        CreatePlanItem.IsEnabled = ViewModel.CanCreatePlan;
         FillOpenRecent();
         _ = ViewModel.RefreshRecentProjectsAsync();
     }

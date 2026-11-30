@@ -318,7 +318,7 @@ public sealed partial class StudioViewModel : ObservableObject
     public string ClipName => _session.ClipName;
 
     /// <summary>The size the next export comes to with the resolution Export offers first.</summary>
-    public string ExportSizeText => _session.Project is { } project
+    public string ExportSizeText => _session.Model?.Manifest is { } project
         ? StudioEditorText.GetExportSizeText(StudioExportPresets.GetSize(StudioCanvasMath.NaturalSize(project), _settings.StudioExportResolution))
         : StudioEditorText.GetExportSizeText(_session.CanvasSize);
 
@@ -327,6 +327,10 @@ public sealed partial class StudioViewModel : ObservableObject
     public bool CanRedo => _session.CanRedo;
 
     public bool CanExport => _session.CanExport;
+
+    public StudioCanvasDimensions? BaseCanvasSize => Project?.Canvas.Size;
+
+    public void SetCanvasSize(StudioCanvasDimensions? size) => _session.SetCanvasSize(size);
 
     public int CanvasAspectIndex
     {
@@ -724,6 +728,7 @@ public sealed partial class StudioViewModel : ObservableObject
             || e.Includes(StudioEditorChanges.Selection))
         {
             InvalidateClipStrip();
+            InvalidatePlan();
         }
 
         if (e.Includes(StudioEditorChanges.State) || e.Includes(StudioEditorChanges.Project))
@@ -736,6 +741,7 @@ public sealed partial class StudioViewModel : ObservableObject
             RememberAnnotationStateAtPlayhead();
             RememberSceneStateAtPlayhead();
             RememberCaptionStateAtPlayhead();
+            UpdatePanelsForEmptyPlan();
             OnPropertyChanged(string.Empty);
         }
         else
@@ -749,6 +755,7 @@ public sealed partial class StudioViewModel : ObservableObject
             {
                 RaiseSelectionChanged();
                 RaiseTimelineChanged();
+                RaisePlanSelectionChanged();
             }
 
             // The playhead has come into another scene: by a seek, or by playing.

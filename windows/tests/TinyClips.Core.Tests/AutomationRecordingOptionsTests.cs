@@ -136,8 +136,34 @@ public sealed class AutomationRecordingOptionsTests
         Assert.False(prepared.MatchesCaptureOptions(prepared with { RecordMicrophone = false }));
         Assert.False(prepared.MatchesCaptureOptions(prepared with { WebcamEnabled = false }));
         Assert.False(prepared.MatchesCaptureOptions(prepared with { RecordForStudio = true }));
+        Assert.False(prepared.MatchesCaptureOptions(prepared with { RequireRequestedDevices = true }));
         Assert.False(prepared.MatchesCaptureOptions(prepared with { ValidateDeviceAccess = _ => { } }));
-        Assert.True(screenOnly.MatchesCaptureOptions(screenOnly.ResolveDevices(settings)));
+        Assert.False(prepared.MatchesCaptureOptions(prepared with { RecordSystemAudio = !prepared.RecordSystemAudio }));
+        Assert.False(prepared.MatchesCaptureOptions(prepared with { MicrophoneDeviceId = "segment-mic" }));
+        Assert.False(prepared.MatchesCaptureOptions(prepared with { WebcamDeviceId = "segment-camera" }));
+        Assert.True(prepared.MatchesCaptureOptions(prepared with { TeleprompterScript = "Only the teleprompter reads this." }));
+        Assert.True(screenOnly.ResolveDevices(settings).MatchesCaptureOptions(screenOnly.ResolveDevices(settings)));
+    }
+
+    [Fact]
+    public void RecordingLocalDevicesWinOverSavedOnes()
+    {
+        var (settings, _) = Create(true, true);
+        settings.RecordAudio = true;
+        settings.SelectedMicrophoneId = "saved-mic";
+        settings.SelectedWebcamId = "saved-camera";
+
+        var resolved = new VideoRecordingOptions
+        {
+            RecordSystemAudio = false,
+            MicrophoneDeviceId = "segment-mic",
+            WebcamDeviceId = string.Empty,
+        }.ResolveDevices(settings);
+
+        Assert.False(resolved.RecordSystemAudio);
+        Assert.Equal("segment-mic", resolved.MicrophoneDeviceId);
+        Assert.Equal(string.Empty, resolved.WebcamDeviceId);
+        Assert.Equal("saved-mic", VideoRecordingOptions.Default.ResolveDevices(settings).MicrophoneDeviceId);
     }
 
     [Fact]
@@ -165,6 +191,25 @@ public sealed class AutomationRecordingOptionsTests
 
         Assert.Equal(AutomationErrorCodes.PermissionRequired, error.Code);
         Assert.False(audio.IsMicrophoneCapturing);
+    }
+
+    [Fact]
+    public void APlanSegmentsIntent_FillsWhatTheRequestLeavesOut_StillNeedingPermission()
+    {
+        var (settings, _) = Create(microphone: true, camera: false);
+        var segment = new TinyClips.Core.Studio.StudioPlanRecording { Microphone = false, Camera = true };
+
+        var explicitCamera = AutomationRecordingOptions.Resolve(
+            JsonNode.Parse("""{"camera":false}""")!.AsObject(), settings, true, true, segment);
+        var noIntent = AutomationRecordingOptions.Resolve(new JsonObject(), settings, true, true, new());
+
+        Assert.False(explicitCamera.RecordMicrophone);
+        Assert.False(explicitCamera.WebcamEnabled);
+        Assert.True(noIntent.RecordMicrophone);
+        Assert.False(noIntent.WebcamEnabled);
+        var error = Assert.Throws<AutomationException>(() =>
+            AutomationRecordingOptions.Resolve(new JsonObject(), settings, true, true, segment));
+        Assert.Equal(AutomationErrorCodes.PermissionRequired, error.Code);
     }
 
     private static (CaptureSettings Settings, MemorySettings Store) Create(bool microphone, bool camera)

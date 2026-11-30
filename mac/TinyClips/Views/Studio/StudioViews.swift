@@ -80,36 +80,17 @@ private struct StudioEditorView: View {
     @ObservedObject var viewModel: StudioViewModel
     @State private var isDroppingVideo = false
 
+    /// The width the plan pane was last given. Kept across launches and shared by every Studio window.
+    @AppStorage(StudioPlanPaneWidth.storageKey)
+    private var planPaneWidth = StudioPlanPaneWidth.defaultWidth
+
     var body: some View {
         VStack(spacing: 0) {
             StudioHeaderView(viewModel: viewModel)
             Divider()
-            HStack(spacing: 0) {
-                StudioPreviewView(viewModel: viewModel)
-                    .frame(minWidth: 520, maxWidth: .infinity, maxHeight: .infinity)
-                    .overlay {
-                        if isDroppingVideo {
-                            Label("Append to timeline", systemImage: "plus")
-                                .padding(10)
-                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
-                                .allowsHitTesting(false)
-                        }
-                    }
-                    .onDrop(of: [.fileURL], isTargeted: $isDroppingVideo) { providers in
-                        guard viewModel.canAssemble else { return false }
-                        return StudioClipDrop.receiveFiles(providers) { viewModel.addClip(.dropped($0), at: nil) }
-                    }
-                    .overlay(alignment: .bottom) {
-                        if let notice = viewModel.takeNotice {
-                            StudioTakeNoticeView(notice: notice, viewModel: viewModel)
-                                .padding(12)
-                        }
-                    }
-                Divider()
-                StudioInspectorView(viewModel: viewModel)
+            GeometryReader { proxy in
+                editorColumns(totalWidth: proxy.size.width)
             }
-            Divider()
-            StudioTimelineView(viewModel: viewModel)
         }
         .disabled(viewModel.isExporting || viewModel.isBusy)
         .overlay { overlayContent }
@@ -117,6 +98,85 @@ private struct StudioEditorView: View {
             get: { viewModel.assemblyError != nil },
             set: { if !$0 { viewModel.assemblyError = nil } }
         )) { Button("OK", role: .cancel) {} } message: { Text(viewModel.assemblyError ?? "") }
+    }
+
+    private var showsPlanSidebar: Bool { viewModel.isPlanned && viewModel.isPlanSidebarVisible }
+
+    private func editorColumns(totalWidth: CGFloat) -> some View {
+        let planWidth = StudioPlanPaneWidth.fitted(
+            planPaneWidth,
+            available: Double(totalWidth) - widthKeptBesidePlan
+        )
+        return HStack(spacing: 0) {
+            if showsPlanSidebar {
+                StudioPlanSidebar(viewModel: viewModel, width: CGFloat(planWidth))
+                Divider()
+            }
+            Group {
+                if viewModel.isPlanOnly {
+                    StudioPlanOnlyCanvas(viewModel: viewModel)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    VStack(spacing: 0) {
+                        editingArea
+                    }
+                }
+            }
+            .overlay(alignment: .leading) {
+                if showsPlanSidebar {
+                    StudioPlanPaneHandle(width: $planPaneWidth, shownWidth: planWidth)
+                }
+            }
+        }
+    }
+
+    /// What the preview, the inspector and the dividers keep, so that a wide plan pane cannot
+    /// squeeze them out of a window at its minimum width.
+    private var widthKeptBesidePlan: Double {
+        var kept = StudioPlanPaneWidth.minimumPreviewWidth + 1
+        if !viewModel.isPlanOnly {
+            let panel = viewModel.isInspectorExpanded ? StudioInspectorMetrics.panelWidth + 1 : 0
+            kept += Double(StudioInspectorMetrics.railWidth + panel) + 1
+        }
+        return kept
+    }
+
+    @ViewBuilder private var editingArea: some View {
+        HStack(spacing: 0) {
+            StudioPreviewView(viewModel: viewModel)
+                // The window keeps its minimum width, so the preview gives up room to the plan.
+                .frame(
+                    minWidth: showsPlanSidebar ? CGFloat(StudioPlanPaneWidth.minimumPreviewWidth) : 520,
+                    maxWidth: .infinity,
+                    maxHeight: .infinity
+                )
+                .overlay {
+                    if isDroppingVideo {
+                        Label("Append to timeline", systemImage: "plus")
+                            .padding(10)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+                            .allowsHitTesting(false)
+                    }
+                }
+                .onDrop(of: [.fileURL], isTargeted: $isDroppingVideo) { providers in
+                    guard viewModel.canAssemble else { return false }
+                    return StudioClipDrop.receiveFiles(providers) { viewModel.addClip(.dropped($0), at: nil) }
+                }
+                .overlay(alignment: .bottom) {
+                    if let notice = viewModel.takeNotice {
+                        StudioTakeNoticeView(notice: notice, viewModel: viewModel)
+                            .padding(12)
+                    }
+                }
+            Divider()
+            StudioInspectorView(viewModel: viewModel)
+        }
+        Divider()
+        StudioTimelineToggleBar(viewModel: viewModel)
+        if viewModel.isTimelineExpanded {
+            Divider()
+            StudioTimelineView(viewModel: viewModel)
+        }
     }
 
     @ViewBuilder private var overlayContent: some View {
@@ -170,10 +230,6 @@ private struct StudioHeaderView: View {
     @AppStorage(CaptureSettings.studioExportResolutionKey)
     private var exportResolution = StudioExportChoice.default.resolution.rawValue
 
-    private static let aspects: [StudioCanvasAspect] = [
-        .auto, .square, .landscape4x3, .landscape16x9, .portrait3x4, .portrait9x16
-    ]
-
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
@@ -187,6 +243,16 @@ private struct StudioHeaderView: View {
             }
 
             Spacer(minLength: 12)
+
+            if viewModel.isPlanned {
+                Toggle(isOn: $viewModel.isPlanSidebarVisible) {
+                    Label("Plan", systemImage: "sidebar.left")
+                }
+                .toggleStyle(.button)
+                .help(viewModel.isPlanSidebarVisible ? "Hide the plan" : "Show the plan")
+                .accessibilityLabel("Plan")
+                .accessibilityValue(viewModel.isPlanSidebarVisible ? "Shown" : "Hidden")
+            }
 
             projectMenu
 
@@ -208,14 +274,7 @@ private struct StudioHeaderView: View {
             .accessibilityLabel("Redo")
             .help("Redo (Shift-Command-Z)")
 
-            Picker("Canvas", selection: aspectBinding) {
-                ForEach(Self.aspects, id: \.self) { aspect in
-                    Text(StudioEditorModel.aspectName(aspect)).tag(aspect)
-                }
-            }
-            .pickerStyle(.menu)
-            .frame(width: 150)
-            .help("The shape of the exported video")
+            StudioCanvasMenu(viewModel: viewModel)
 
             Button {
                 viewModel.export()
@@ -224,7 +283,7 @@ private struct StudioHeaderView: View {
             }
             .buttonStyle(.borderedProminent)
             .disabled(!viewModel.canExport)
-            .help("Choose a resolution and quality, and export the video (Command-E)")
+            .help(viewModel.exportHelp)
             .popover(isPresented: exportOptionsBinding, arrowEdge: .bottom) {
                 if let options = viewModel.makeExportOptions() {
                     StudioExportOptionsView(options: options, onCancel: viewModel.cancelExportOptions) { answered in
@@ -269,6 +328,16 @@ private struct StudioHeaderView: View {
             }
             .disabled(!viewModel.canSaveProjectFolder)
             .help(viewModel.projectFolderHelp)
+            if !viewModel.isPlanned {
+                Divider()
+                Button {
+                    viewModel.createPlanFromTimeline()
+                } label: {
+                    Label("Create Plan from Timeline", systemImage: "list.bullet.rectangle")
+                }
+                .disabled(!viewModel.canCreatePlan)
+                .help("Turn each run of clips from one recording into a segment of a plan")
+            }
             Divider()
             Button(role: .destructive) {
                 viewModel.deleteProject()
@@ -299,12 +368,113 @@ private struct StudioHeaderView: View {
             }
         )
     }
+}
 
-    private var aspectBinding: Binding<StudioCanvasAspect> {
-        Binding(
-            get: { viewModel.project?.canvas.aspect ?? .auto },
-            set: { viewModel.setCanvasAspect($0) }
-        )
+private struct StudioCanvasMenu: View {
+    @ObservedObject var viewModel: StudioViewModel
+    @State private var showsCustomSize = false
+
+    private static let presets: [StudioCanvasSize] = [
+        .fullHD, StudioCanvasSize(width: 1280, height: 720)!, StudioCanvasSize(width: 3840, height: 2160)!,
+        StudioCanvasSize(width: 1080, height: 1920)!, StudioCanvasSize(width: 1080, height: 1080)!
+    ]
+    private static let aspects: [StudioCanvasAspect] = [
+        .auto, .square, .landscape4x3, .landscape16x9, .portrait3x4, .portrait9x16
+    ]
+    private var size: StudioCanvasSize? { viewModel.manifest?.canvas.size }
+    private var aspect: StudioCanvasAspect { viewModel.manifest?.canvas.aspect ?? .auto }
+    private var sizeLabel: String { size.map { "\($0.width) × \($0.height)" } ?? "Match source" }
+    private var hasCustomSize: Bool {
+        guard let size else { return false }
+        return !Self.presets.contains { $0.width == size.width && $0.height == size.height }
+    }
+
+    var body: some View {
+        Menu {
+            Section("Project canvas size") {
+                ForEach(Self.presets.indices, id: \.self) { index in
+                    let preset = Self.presets[index]
+                    Button { viewModel.setCanvasSize(preset) } label: {
+                        sizeChoice("\(preset.width) × \(preset.height)",
+                                   selected: size?.width == preset.width && size?.height == preset.height)
+                    }
+                }
+                Button { showsCustomSize = true } label: {
+                    sizeChoice(hasCustomSize ? "Custom: \(sizeLabel)…" : "Custom Size…", selected: hasCustomSize)
+                }
+                Button { viewModel.setCanvasSize(nil) } label: {
+                    sizeChoice("Match source", selected: size == nil)
+                }
+            }
+            Divider()
+            Picker("Aspect ratio", selection: Binding(get: { aspect }, set: viewModel.setCanvasAspect)) {
+                ForEach(Self.aspects, id: \.self) { aspect in
+                    Text(StudioEditorModel.aspectName(aspect)).tag(aspect)
+                }
+            }
+        } label: {
+            Label("Canvas", systemImage: "aspectratio")
+        }
+        .menuStyle(.button)
+        .fixedSize()
+        .help("Change the canvas size and aspect ratio for the entire project. Base size: \(sizeLabel).")
+        .accessibilityLabel("Project canvas")
+        .accessibilityValue("\(sizeLabel), \(StudioEditorModel.aspectName(aspect)) aspect ratio")
+        .sheet(isPresented: $showsCustomSize) {
+            StudioCustomCanvasSizeView(size: size ?? .fullHD) { viewModel.setCanvasSize($0) }
+        }
+    }
+
+    @ViewBuilder private func sizeChoice(_ title: String, selected: Bool) -> some View {
+        if selected {
+            Label(title, systemImage: "checkmark")
+        } else {
+            Text(title)
+        }
+    }
+}
+
+private struct StudioCustomCanvasSizeView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var width: String
+    @State private var height: String
+    let apply: (StudioCanvasSize) -> Void
+
+    init(size: StudioCanvasSize, apply: @escaping (StudioCanvasSize) -> Void) {
+        _width = State(initialValue: String(size.width))
+        _height = State(initialValue: String(size.height))
+        self.apply = apply
+    }
+
+    private var enteredSize: StudioCanvasSize? {
+        guard let width = Int(width), let height = Int(height) else { return nil }
+        return StudioCanvasSize(width: width, height: height)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Custom canvas size").font(.headline)
+            Form {
+                TextField("Width (pixels)", text: $width)
+                TextField("Height (pixels)", text: $height)
+            }
+            Text("Enter even numbers from 2 to 8192 pixels. This size applies to every clip.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Apply") {
+                    guard let enteredSize else { return }
+                    apply(enteredSize)
+                    dismiss()
+                }
+                .disabled(enteredSize == nil)
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 340)
     }
 }
 
@@ -464,40 +634,42 @@ private struct StudioInspectorView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(panel.title)
-                    .font(.headline)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 14)
-                    .padding(.bottom, 12)
-                    .accessibilityAddTraits(.isHeader)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        panelContent
+            if viewModel.isInspectorExpanded {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(panel.title)
+                        .font(.headline)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 14)
+                        .padding(.bottom, 12)
+                        .accessibilityAddTraits(.isHeader)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            panelContent
+                        }
+                        // Never wider than the panel, even when the scroll view asks for the
+                        // content's ideal width: a control that wants more cannot widen every
+                        // slider and row with it. No minimum either, so a row that cannot shrink
+                        // when a scroll bar takes room cannot push the panel over the rail.
+                        .frame(
+                            minWidth: 0,
+                            idealWidth: StudioInspectorMetrics.contentWidth,
+                            maxWidth: StudioInspectorMetrics.contentWidth,
+                            alignment: .leading
+                        )
+                        .padding(.horizontal, StudioInspectorMetrics.contentInset)
+                        .padding(.bottom, 16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    // Never wider than the panel, even when the scroll view asks for the
-                    // content's ideal width: a control that wants more cannot widen every
-                    // slider and row with it. No minimum either, so a row that cannot shrink
-                    // when a scroll bar takes room cannot push the panel over the rail.
-                    .frame(
-                        minWidth: 0,
-                        idealWidth: StudioInspectorMetrics.contentWidth,
-                        maxWidth: StudioInspectorMetrics.contentWidth,
-                        alignment: .leading
-                    )
-                    .padding(.horizontal, StudioInspectorMetrics.contentInset)
-                    .padding(.bottom, 16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // A panel of its own for each: a new panel starts at its top.
+                    .id(panel)
+                    .transition(.opacity)
                 }
-                // A panel of its own for each: a new panel starts at its top.
-                .id(panel)
-                .transition(.opacity)
-            }
-            .frame(width: StudioInspectorMetrics.panelWidth, alignment: .leading)
-            .background(Color(nsColor: .controlBackgroundColor))
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: panel)
+                .frame(width: StudioInspectorMetrics.panelWidth, alignment: .leading)
+                .background(Color(nsColor: .controlBackgroundColor))
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: panel)
 
-            Divider()
+                Divider()
+            }
 
             StudioInspectorRail(viewModel: viewModel, selection: panel)
                 .frame(width: StudioInspectorMetrics.railWidth)
@@ -1357,26 +1529,44 @@ enum StudioInspectorMetrics {
 private struct StudioInspectorRail: View {
     @ObservedObject var viewModel: StudioViewModel
     let selection: StudioInspectorPanel
+    @FocusState private var isToggleFocused: Bool
 
     var body: some View {
         let groups = StudioInspectorPanel.groups(hasCamera: viewModel.hasCamera)
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: 2) {
-                ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
-                    if index > 0 {
-                        Divider()
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 5)
-                    }
-                    ForEach(group) { panel in
-                        StudioInspectorRailButton(panel: panel, isSelected: panel == selection) {
-                            viewModel.showInspectorPanel(panel)
+        VStack(spacing: 0) {
+            Button {
+                viewModel.toggleInspector()
+            } label: {
+                Image(systemName: viewModel.isInspectorExpanded ? "chevron.right" : "chevron.left")
+                    .frame(width: 28, height: 24)
+            }
+            .buttonStyle(.borderless)
+            .padding(.vertical, 8)
+            .focused($isToggleFocused)
+            .help(viewModel.inspectorToggleLabel)
+            .accessibilityLabel(viewModel.inspectorToggleLabel)
+            .accessibilityIdentifier("StudioInspectorToggle")
+            .onChange(of: viewModel.isInspectorExpanded) { _, expanded in
+                if !expanded { isToggleFocused = true }
+            }
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 2) {
+                    ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
+                        if index > 0 {
+                            Divider()
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 5)
+                        }
+                        ForEach(group) { panel in
+                            StudioInspectorRailButton(panel: panel, isSelected: panel == selection) {
+                                viewModel.showInspectorPanel(panel)
+                            }
                         }
                     }
                 }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 8)
             }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 8)
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .accessibilityElement(children: .contain)
@@ -1510,6 +1700,42 @@ struct StudioLaneBlockHandles: View {
     }
 }
 
+/// The strip above the timeline. It stays when the timeline is collapsed, so the timeline can be
+/// brought back from it.
+private struct StudioTimelineToggleBar: View {
+    @ObservedObject var viewModel: StudioViewModel
+    @FocusState private var isToggleFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button {
+                viewModel.toggleTimeline()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: viewModel.isTimelineExpanded ? "chevron.down" : "chevron.up")
+                        .frame(width: 12)
+                    Text("Timeline")
+                }
+                .font(.caption)
+                .padding(.horizontal, 8)
+                .frame(height: 22)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .focused($isToggleFocused)
+            .help("\(viewModel.timelineToggleLabel) (Option-Command-T)")
+            .accessibilityLabel(viewModel.timelineToggleLabel)
+            .accessibilityIdentifier("StudioTimelineToggle")
+            .onChange(of: viewModel.isTimelineExpanded) { _, expanded in
+                if !expanded { isToggleFocused = true }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+}
+
 private struct StudioTimelineView: View {
     @ObservedObject var viewModel: StudioViewModel
 
@@ -1635,6 +1861,7 @@ private struct StudioClipStrip: View {
                      start: pair.1.projectStart, end: pair.1.projectEnd, transitionIn: pair.0.transitionIn)
             }
         }
+        if viewModel.isPlanOnly { return [] }
         return [Item(id: viewModel.projectID, name: viewModel.clipName, start: 0,
                      end: viewModel.editor?.outputDuration ?? 0)]
     }
@@ -1710,10 +1937,13 @@ private struct StudioClipStrip: View {
                     }
                 }.frame(height: 36)
                 Menu {
-                    let index = clips.firstIndex { $0.id == viewModel.selectedClipID } ?? 0
-                    clipCommands(id: clips[index].id, index: index, count: clips.count)
+                    if !clips.isEmpty {
+                        let index = clips.firstIndex { $0.id == viewModel.selectedClipID } ?? 0
+                        clipCommands(id: clips[index].id, index: index, count: clips.count)
+                    }
                 } label: { Image(systemName: "ellipsis.circle") }
                 .fixedSize()
+                .disabled(clips.isEmpty)
                 .accessibilityLabel("Selected clip actions")
             }
             if viewModel.timelineMap != nil, total > 0 {
@@ -1768,7 +1998,7 @@ private struct StudioClipStrip: View {
         Divider()
         Button("Move Earlier") { viewModel.moveTimelineClip(id, to: index - 1) }.disabled(index == 0)
         Button("Move Later") { viewModel.moveTimelineClip(id, to: index + 1) }.disabled(index + 1 >= count)
-        Button("Remove from Timeline") { viewModel.removeTimelineClip(id) }.disabled(count == 1)
+        Button("Remove from Timeline") { viewModel.removeTimelineClip(id) }.disabled(count == 1 && !viewModel.isPlanned)
         let takeID = viewModel.originalTakeID(forClip: id)
         Button("Show Original Take") { if let takeID { viewModel.showOriginalTake(takeID) } }
             .disabled(takeID == nil)
@@ -1796,7 +2026,7 @@ private extension StudioClipTransition {
     }
 }
 
-private struct StudioClipDrop: DropDelegate {
+struct StudioClipDrop: DropDelegate {
     static let clipType = UTType(exportedAs: "app.tinyclips.studio.timeline-clip")
     let index: Int
     let width: CGFloat

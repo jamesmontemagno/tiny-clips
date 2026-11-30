@@ -98,6 +98,61 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
 
     // ---- Opening
 
+    [Fact]
+    public async Task CollapsingTheInspector_KeepsItsPanelAndDoesNotEditTheProject()
+    {
+        var viewModel = await OpenAsync(CreateProject());
+        viewModel.ShowInspectorPanel(StudioInspectorPanel.Screen);
+        var before = StudioProjectJson.WriteProject(viewModel.Manifest!);
+        var undo = viewModel.CanUndo;
+
+        viewModel.ToggleInspector();
+        Assert.False(viewModel.IsInspectorExpanded);
+        Assert.Equal("Show editor controls", viewModel.InspectorToggleLabel);
+        Assert.Equal(StudioInspectorPanel.Screen, viewModel.InspectorPanel);
+        viewModel.ShowInspectorPanel(StudioInspectorPanel.Screen);
+        Assert.True(viewModel.IsInspectorExpanded);
+        viewModel.ToggleInspector();
+        viewModel.ShowInspectorPanel(StudioInspectorPanel.Audio);
+        Assert.True(viewModel.IsInspectorExpanded);
+        Assert.Equal(StudioInspectorPanel.Audio, viewModel.InspectorPanel);
+        Assert.Equal(before, StudioProjectJson.WriteProject(viewModel.Manifest!));
+        Assert.Equal(undo, viewModel.CanUndo);
+        await CloseAsync(viewModel);
+    }
+
+    [Fact]
+    public async Task CollapsingTheTimeline_ChangesOnlyWhatShows_AndDoesNotEditTheProject()
+    {
+        var viewModel = await OpenAsync(CreateProject());
+        var before = StudioProjectJson.WriteProject(viewModel.Manifest!);
+        var undo = viewModel.CanUndo;
+        var changed = new List<string?>();
+        viewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        var toggled = 0;
+        viewModel.TimelineToggled += (_, _) => toggled++;
+
+        Assert.True(viewModel.IsTimelineExpanded);
+        Assert.False(viewModel.IsTimelineCollapsed);
+        Assert.Equal("Hide timeline", viewModel.TimelineToggleLabel);
+
+        viewModel.ToggleTimeline();
+
+        Assert.False(viewModel.IsTimelineExpanded);
+        Assert.True(viewModel.IsTimelineCollapsed);
+        Assert.Equal("Show timeline", viewModel.TimelineToggleLabel);
+        Assert.Equal(1, toggled);
+        Assert.Contains(nameof(StudioViewModel.IsTimelineCollapsed), changed);
+        Assert.Contains(nameof(StudioViewModel.TimelineToggleLabel), changed);
+        Assert.Contains(nameof(StudioViewModel.TimelineToggleGlyph), changed);
+        Assert.Equal(before, StudioProjectJson.WriteProject(viewModel.Manifest!));
+        Assert.Equal(undo, viewModel.CanUndo);
+
+        viewModel.ToggleTimeline();
+        Assert.True(viewModel.IsTimelineExpanded);
+        await CloseAsync(viewModel);
+    }
+
     [Theory]
     [InlineData("without a camera")]
     [InlineData("as recorded")]

@@ -14,10 +14,12 @@ public static class AutomationStudioTimeline
     public static JsonObject Describe(StudioProject project, StudioProjectPaths paths)
     {
         var lane = StudioTimelineEditing.ToTimelineProject(project);
-        var sources = lane.MediaSources!;
-        var map = new StudioTimelineMap(lane.Timeline!, sources);
+        var sources = lane.MediaSources ?? [];
+        var timeline = lane.Timeline ?? new StudioTimeline();
+        // A plan with nothing recorded yet has an empty timeline, which no map describes.
+        var map = timeline.Clips.Length == 0 ? null : new StudioTimelineMap(timeline, sources);
         var clips = new JsonArray();
-        foreach (var (clip, range) in lane.Timeline!.Clips.Zip(map.Clips))
+        foreach (var (clip, range) in timeline.Clips.Zip(map?.Clips ?? []))
         {
             var item = new JsonObject
             {
@@ -26,6 +28,14 @@ public static class AutomationStudioTimeline
                 ["projectStart"] = range.ProjectStart, ["projectEnd"] = range.ProjectEnd,
                 ["transitionIn"] = TransitionName(clip.TransitionIn),
             };
+            if (clip.SegmentId is { } segmentId)
+            {
+                item["segmentId"] = segmentId;
+            }
+            if (clip.TakeId is { } takeId)
+            {
+                item["takeId"] = takeId;
+            }
             if (range.Entry is { } join)
             {
                 item["transitionStart"] = join.Start;
@@ -60,7 +70,7 @@ public static class AutomationStudioTimeline
         return new JsonObject
         {
             ["projectId"] = project.Id, ["modifiedAt"] = ModifiedAt(project), ["revision"] = Revision(project),
-            ["clips"] = clips, ["sources"] = media, ["duration"] = map.Duration,
+            ["clips"] = clips, ["sources"] = media, ["duration"] = map?.Duration ?? 0,
         };
     }
 
@@ -74,7 +84,7 @@ public static class AutomationStudioTimeline
         }
     }
 
-    private static string ModifiedAt(StudioProject project) =>
+    public static string ModifiedAt(StudioProject project) =>
         project.ModifiedAt.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
 
     public static double? InsertionTime(StudioProject project, JsonObject parameters)
@@ -82,7 +92,10 @@ public static class AutomationStudioTimeline
         if (!parameters.ContainsKey("projectTime")) return null;
         var lane = StudioTimelineEditing.ToTimelineProject(project);
         var time = Number(parameters, "projectTime");
-        if (time < 0 || time > new StudioTimelineMap(lane.Timeline!, lane.MediaSources!).Duration)
+        var duration = lane.Timeline is { Clips.Length: > 0 } timeline
+            ? new StudioTimelineMap(timeline, lane.MediaSources ?? []).Duration
+            : 0;
+        if (time < 0 || time > duration)
         {
             throw Invalid("projectTime must be inside the edited project.");
         }
@@ -93,21 +106,46 @@ public static class AutomationStudioTimeline
     {
         var baseProject = StudioTimelineEditing.ToTimelineProject(project);
         var lane = baseProject.Timeline!;
+        var planned = IsPlanned(project);
         var id = parameters["clipId"]?.GetValue<string>();
         var index = Array.FindIndex(lane.Clips, c => c.Id == id);
         if (index < 0) throw new AutomationException(AutomationErrorCodes.NotFound, "No clip with that ID in this timeline.");
         var clip = lane.Clips[index];
+        // In a plan a clip stays inside its segment's run of clips; segments move with studio.plan.edit.
+        var run = planned && clip.SegmentId is { } segmentId ? StudioPlanEditing.RunRange(lane, segmentId) : null;
         StudioTimeline? edited;
         switch (command)
         {
             case "studio.timeline.insert":
                 var copy = clip with { Id = Guid.NewGuid().ToString("D"), TransitionIn = StudioClipTransition.Cut };
-                edited = Insert(lane, copy, baseProject.MediaSources!, InsertionTime(project, parameters));
+                var time = InsertionTime(project, parameters);
+                if (run is { } insertRun)
+                {
+                    if (time is { } at)
+                    {
+                        var map = new StudioTimelineMap(lane, baseProject.MediaSources!);
+                        if (at < map.Clips[insertRun.Start].ProjectStart || at > map.Clips[insertRun.End].ProjectEnd)
+                            throw Invalid("In a planned project, choose a projectTime inside the clip's segment.");
+                        edited = StudioTimelineEditing.InsertAtProjectTime(lane, copy, at, baseProject.MediaSources!);
+                    }
+                    else
+                    {
+                        edited = StudioTimelineEditing.Insert(lane, copy, insertRun.End + 1);
+                    }
+                    if (RunCount(edited) != RunCount(lane))
+                        throw Invalid("In a planned project, the copy must stay inside its segment.");
+                }
+                else
+                {
+                    edited = Insert(lane, copy, baseProject.MediaSources!, time);
+                }
                 break;
             case "studio.timeline.move":
                 var position = Number(parameters, "index");
                 if (position < 0 || position >= lane.Clips.Length || position != Math.Truncate(position))
                     throw Invalid("index must be the clip's zero-based final position.");
+                if (run is { } moveRun && (position < moveRun.Start || position > moveRun.End))
+                    throw Invalid("In a planned project, a clip moves only among its segment's clips. Use studio.plan.edit to move the segment.");
                 if (index == (int)position) return project;
                 edited = StudioTimelineEditing.Move(lane, clip.Id, (int)position);
                 break;
@@ -134,17 +172,28 @@ public static class AutomationStudioTimeline
                 edited = StudioTimelineEditing.SetTransition(lane, clip.Id, transition);
                 break;
             case "studio.timeline.remove":
-                edited = StudioTimelineEditing.Remove(lane, clip.Id);
+                // A planned segment left without clips is to record again and keeps its takes.
+                edited = planned
+                    ? lane with { Clips = lane.Clips.Where(item => item.Id != clip.Id).ToArray() }
+                    : StudioTimelineEditing.Remove(lane, clip.Id);
                 break;
             default: throw new AutomationException(AutomationErrorCodes.NotSupported, $"No timeline edit named {command}.");
         }
         if (edited is null) throw Invalid("The edit must leave playable clips inside their source ranges.");
-        _ = new StudioTimelineMap(edited, baseProject.MediaSources!);
-        return baseProject with { Timeline = edited };
+        if (edited.Clips.Length > 0) _ = new StudioTimelineMap(edited, baseProject.MediaSources!);
+        var result = baseProject with { Timeline = edited };
+        return planned ? StudioPlanReconciler.Reconcile(result) : result;
     }
 
+    /// <summary>Whether a project has a plan of segments, which keeps each segment's clips together.</summary>
+    public static bool IsPlanned(StudioProject project) => project.SchemaVersion >= 2 && project.Plan is not null;
+
+    // The number of runs of consecutive clips that share a segment.
+    private static int RunCount(StudioTimeline timeline) =>
+        timeline.Clips.Where((clip, i) => i == 0 || clip.SegmentId != timeline.Clips[i - 1].SegmentId).Count();
+
     public static StudioTimeline Insert(StudioTimeline lane, StudioTimelineClip clip, StudioMediaSource[] sources, double? time) =>
-        time is { } at ? StudioTimelineEditing.InsertAtProjectTime(lane, clip, at, sources) : StudioTimelineEditing.Append(lane, clip);
+        time is { } at && lane.Clips.Length > 0 ? StudioTimelineEditing.InsertAtProjectTime(lane, clip, at, sources) : StudioTimelineEditing.Append(lane, clip);
 
     public static string ResolveImportPath(string path, IEnumerable<string> folders, IEnumerable<string> recentPaths)
     {

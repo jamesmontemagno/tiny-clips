@@ -136,6 +136,39 @@ public sealed class CaptureSettingsStudioTests
     }
 
     [Fact]
+    public void StudioPlanPaneWidth_DefaultsWide_AndIsKept()
+    {
+        var settings = Create(out var service);
+
+        Assert.Equal(CaptureSettings.DefaultStudioPlanPaneWidth, settings.StudioPlanPaneWidth);
+        Assert.True(settings.StudioPlanPaneWidth > 280);
+
+        settings.StudioPlanPaneWidth = 420;
+
+        Assert.Equal(420, new CaptureSettings(service).StudioPlanPaneWidth);
+    }
+
+    [Theory]
+    [InlineData(100, 280)]
+    [InlineData(280, 280)]
+    [InlineData(333, 333)]
+    [InlineData(560, 560)]
+    [InlineData(900, 560)]
+    [InlineData(double.NaN, 360)]
+    [InlineData(double.PositiveInfinity, 360)]
+    public void StudioPlanPaneWidth_ClampsToSupportedRange(double requested, double expected)
+    {
+        var settings = Create(out var service);
+
+        settings.StudioPlanPaneWidth = requested;
+        Assert.Equal(expected, settings.StudioPlanPaneWidth);
+
+        // A value stored by another build or edited by hand is clamped when read.
+        service.Set("studioPlanPaneWidth", requested);
+        Assert.Equal(expected, settings.StudioPlanPaneWidth);
+    }
+
+    [Fact]
     public void GetStudioCleanupOptions_UsesTheRetentionAndStorageSettings()
     {
         var settings = Create(out _);
@@ -372,11 +405,13 @@ public sealed class CaptureSettingsStudioTests
         settings.ShowTrimmer = false;
         settings.StudioSourceRetentionDays = 90;
         settings.StudioStorageCapGigabytes = 250;
+        settings.StudioPlanPaneWidth = 500;
         settings.StudioDefaultLook = new StudioLook(new StudioCanvas { Padding = 0.2 }, new StudioScreenStyle(), new StudioCameraStyle());
         settings.StudioProjectFolder = @"D:\Projects";
 
         settings.ResetToDefaults();
 
+        Assert.Equal(CaptureSettings.DefaultStudioPlanPaneWidth, settings.StudioPlanPaneWidth);
         Assert.Equal(string.Empty, settings.StudioProjectFolder);
         Assert.True(settings.ShowTrimmer);
         Assert.Equal(30, settings.StudioSourceRetentionDays);

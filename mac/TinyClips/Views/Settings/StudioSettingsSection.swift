@@ -107,12 +107,13 @@ struct StudioSettingsSection: View {
         SettingsFormSection(
             "Recording",
             icon: "square.stack.3d.up",
-            footer: "Studio keeps the screen and camera as separate layers and opens the editor when the recording ends. Record Video is always an ordinary recording."
+            footer: "Studio keeps the screen and camera as separate layers and opens the editor when the recording ends. Studio Recording… in the menu bar can first ask whether to record now, plan a video, start from a template, or continue a planned project. Record Video is always an ordinary recording."
         ) {
-            LabeledContent("Studio recording") {
-                Text("Choose Studio Recording… in the menu bar.")
-                    .foregroundStyle(.secondary)
-            }
+            SettingsToggleRow(
+                title: "Ask how to start Studio",
+                isOn: $settings.studioAskHowToStart,
+                help: "When this is off, Studio starts recording straight away. Planned projects are still in the Clips Library, under Studio Projects."
+            )
             .task { studioProjects.reload() }
         }
 
@@ -257,7 +258,7 @@ struct StudioSettingsSection: View {
                     detail: detailText(createdAt: project.createdAt, bytes: project.sizeOnDisk),
                     note: Self.draftNote(for: project),
                     canOpen: true,
-                    canSaveRecording: project.sourceExists && !project.isFlat,
+                    canSaveRecording: project.sourceExists && !project.isFlat && !project.isPlanOnly,
                     deletionNote: project.takeDeletionNote
                 )
             }
@@ -280,6 +281,7 @@ struct StudioSettingsSection: View {
         let notes = [
             project.exportMissing ? exportMissingNote : nil,
             project.takeOf.map { "Recorded for “\($0.libraryName)”, which keeps its own copy." },
+            project.isPlanOnly ? "A plan with nothing recorded yet." : nil,
         ].compactMap { $0 }
         return notes.isEmpty ? nil : notes.joined(separator: " ")
     }

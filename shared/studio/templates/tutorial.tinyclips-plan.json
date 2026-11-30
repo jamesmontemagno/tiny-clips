@@ -1,0 +1,44 @@
+{
+  "format": "tinyclips-plan-template",
+  "version": 1,
+  "name": "Tutorial",
+  "description": "Teach a task step by step, with a recap at the end.",
+  "segments": [
+    {
+      "title": "Intro",
+      "notes": "Say what viewers will be able to do by the end.",
+      "script": "In this tutorial you'll learn how to [goal].",
+      "capture": { "mode": "screen" },
+      "layout": "bubble"
+    },
+    {
+      "title": "What you'll need",
+      "notes": "List the apps, accounts or files viewers need before starting.",
+      "script": "Before we start, make sure you have [requirements].",
+      "capture": { "mode": "ask" }
+    },
+    {
+      "title": "Step 1",
+      "notes": "One idea per step. Re-record a step instead of the whole video if something goes wrong.",
+      "script": "First, [step one].",
+      "capture": { "mode": "ask" }
+    },
+    {
+      "title": "Step 2",
+      "script": "Next, [step two].",
+      "capture": { "mode": "ask" }
+    },
+    {
+      "title": "Step 3",
+      "script": "Finally, [step three].",
+      "capture": { "mode": "ask" }
+    },
+    {
+      "title": "Recap",
+      "notes": "Repeat the steps in one sentence each and point to what to learn next.",
+      "script": "To recap: [step one], [step two], and [step three]. Next, try [follow-up].",
+      "capture": { "mode": "screen" },
+      "layout": "bubble"
+    }
+  ]
+}

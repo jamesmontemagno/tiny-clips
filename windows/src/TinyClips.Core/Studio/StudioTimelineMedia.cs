@@ -60,6 +60,15 @@ public interface IStudioTimelineMediaStore
         StudioProject destination,
         IReadOnlyList<StudioTimelineImport> imports,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Publishes <paramref name="proposal"/>, which keeps only some of <paramref name="expected"/>'s
+    /// media sources, unchanged, and then deletes the files that only the dropped sources used.
+    /// Throws <see cref="StudioProjectStaleException"/> when the project on disk is not
+    /// <paramref name="expected"/>. Deleted files cannot be brought back. Synchronous, like
+    /// <see cref="StudioPreparedTimelineEdit.Commit"/>, so the editor can check and publish together.
+    /// </summary>
+    StudioProject CommitMediaRemoval(StudioProject expected, StudioProject proposal);
 }
 
 public sealed class StudioProjectStaleException()

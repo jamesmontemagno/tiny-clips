@@ -108,12 +108,14 @@ final class AutomationPolicyTests: XCTestCase {
 
     func testRecordingIntoTimelineRequiresBothGrants() throws {
         let contract = try loadContract()
-        for scope in ["edit", "record"] {
-            XCTAssertEqual(AutomationPolicy.decide(enabled: true, clientScopes: [scope],
-                                                   command: "studio.timeline.record", contract: contract), .deny(.missingScope))
+        for command in ["studio.timeline.record", "studio.plan.segment.record"] {
+            for scope in ["edit", "record"] {
+                XCTAssertEqual(AutomationPolicy.decide(enabled: true, clientScopes: [scope],
+                                                       command: command, contract: contract), .deny(.missingScope))
+            }
+            XCTAssertEqual(AutomationPolicy.decide(enabled: true, clientScopes: ["edit", "record"],
+                                                   command: command, contract: contract), .allow)
         }
-        XCTAssertEqual(AutomationPolicy.decide(enabled: true, clientScopes: ["edit", "record"],
-                                               command: "studio.timeline.record", contract: contract), .allow)
     }
 
     @MainActor
@@ -365,5 +367,320 @@ final class AutomationPolicyTests: XCTestCase {
         XCTAssertNil(AutomationValue.int(true))
         XCTAssertNil(AutomationValue.int(1.5))
         XCTAssertEqual(AutomationValue.double(0.5), 0.5)
+    }
+
+    // MARK: Studio plan
+
+    @MainActor
+    func testStudioPlanCommandsAreSupportedWithLeastPrivilegeScopes() throws {
+        let contract = try loadContract()
+        let expected = [
+            "studio.plan.get": "read",
+            "studio.plan.next": "read",
+            "studio.plan.create": "edit",
+            "studio.plan.edit": "edit",
+            "studio.plan.take.select": "edit",
+            "studio.plan.take.delete": "delete",
+            "studio.plan.segment.record": "record",
+            "studio.plan.segment.import": "edit",
+            "studio.plan.template.list": "read",
+            "studio.plan.template.get": "read",
+            "studio.plan.template.save": "edit",
+            "studio.plan.template.import": "edit",
+            "studio.plan.template.export": "export",
+            "studio.plan.template.delete": "delete"
+        ]
+        let declared = Set(contract.commands.map(\.name).filter { $0.hasPrefix("studio.plan.") })
+        XCTAssertEqual(declared, Set(expected.keys))
+        for (name, scope) in expected {
+            XCTAssertEqual(contract.commands.first(where: { $0.name == name })?.scope, scope, name)
+            XCTAssertTrue(AutomationCommandRouter.supportedCommands.contains(name), name)
+        }
+    }
+
+    private struct PlanHarness {
+        var root: URL
+        var store: StudioProjectStore
+        var router: AutomationCommandRouter
+        var controller: AutomationController
+        var projectID: String
+    }
+
+    @MainActor
+    private func makePlanHarness() throws -> PlanHarness {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let fixture = Self.repoRoot.appendingPathComponent("shared/studio/fixtures/plan/planned-with-stash.json")
+        let project = try StudioJSON.makeDecoder().decode(StudioProject.self, from: Data(contentsOf: fixture))
+        let store = StudioProjectStore(rootURL: root.appendingPathComponent("Projects"), now: { Date(timeIntervalSince1970: 42) })
+        try store.save(project)
+        let templates = StudioPlanTemplateStore(
+            builtInDirectory: Self.repoRoot.appendingPathComponent("shared/studio/templates"),
+            localDirectory: root.appendingPathComponent("Templates")
+        )
+        let controller = AutomationController(contract: try loadContract())
+        let router = AutomationCommandRouter(controller: controller, studioStore: store, templateStore: templates)
+        return PlanHarness(root: root, store: store, router: router, controller: controller, projectID: project.id)
+    }
+
+    @MainActor
+    private func revisionParams(_ router: AutomationCommandRouter, _ projectID: String) async throws -> [String: Any] {
+        let get = try await router.execute(command: "studio.plan.get", params: ["projectId": projectID])
+        return ["projectId": projectID,
+                "expectedModifiedAt": try XCTUnwrap(get["modifiedAt"] as? String),
+                "expectedRevision": try XCTUnwrap(get["revision"] as? String)]
+    }
+
+    @MainActor
+    private func assertAutomationError(
+        _ code: AutomationErrorCode, file: StaticString = #filePath, line: UInt = #line,
+        _ body: () async throws -> Void
+    ) async {
+        do {
+            try await body()
+            XCTFail("Expected \(code)", file: file, line: line)
+        } catch let error as AutomationError {
+            XCTAssertEqual(error.code, code, error.message, file: file, line: line)
+        } catch {
+            XCTFail("Unexpected \(error)", file: file, line: line)
+        }
+    }
+
+    @MainActor
+    func testPlanGetDescribesSegmentsTakesAndTheNextOpenSegment() async throws {
+        let harness = try makePlanHarness()
+        defer { try? FileManager.default.removeItem(at: harness.root) }
+        let plan = try await harness.router.execute(command: "studio.plan.get", params: ["projectId": harness.projectID])
+        XCTAssertEqual(plan["planned"] as? Bool, true)
+        XCTAssertEqual(plan["planOnly"] as? Bool, false)
+        XCTAssertEqual(plan["nextSegmentId"] as? String, "wrap")
+        XCTAssertEqual(plan["openSegmentCount"] as? Int, 1)
+        let segments = try XCTUnwrap(plan["segments"] as? [[String: Any]])
+        XCTAssertEqual(segments.map { $0["segmentId"] as? String }, ["intro", "demo", "wrap"])
+        XCTAssertEqual(segments.map { $0["status"] as? String }, ["recorded", "excluded", "notRecorded"])
+        let intro = segments[0]
+        XCTAssertEqual(intro["clipIds"] as? [String], ["intro-2-clip"])
+        XCTAssertEqual(intro["activeTakeId"] as? String, "take-intro-2")
+        let takes = try XCTUnwrap(intro["takes"] as? [[String: Any]])
+        XCTAssertEqual(takes.map { $0["takeId"] as? String }, ["take-intro-1", "take-intro-2"])
+        XCTAssertEqual(takes.map { $0["stashed"] as? Bool }, [true, false])
+        XCTAssertNil(segments[2]["activeTakeId"])
+        XCTAssertEqual(segments[2]["clipIds"] as? [String], [])
+
+        let next = try await harness.router.execute(command: "studio.plan.next", params: ["projectId": harness.projectID])
+        XCTAssertEqual((next["segment"] as? [String: Any])?["segmentId"] as? String, "wrap")
+        XCTAssertEqual(next["revision"] as? String, plan["revision"] as? String)
+
+        let list = AutomationCommandRouter.studioProjectListResult(from: try harness.store.listLibraryProjects(), limit: 100)
+        let entry = try XCTUnwrap((list["projects"] as? [[String: Any]])?.first { $0["projectId"] as? String == harness.projectID })
+        XCTAssertEqual(entry["isPlanned"] as? Bool, true)
+        XCTAssertEqual(entry["isPlanOnly"] as? Bool, false)
+
+        let timeline = try await harness.router.execute(command: "studio.timeline.get", params: ["projectId": harness.projectID])
+        let clip = try XCTUnwrap((timeline["clips"] as? [[String: Any]])?.first)
+        XCTAssertEqual(clip["segmentId"] as? String, "intro")
+        XCTAssertEqual(clip["takeId"] as? String, "take-intro-2")
+    }
+
+    @MainActor
+    func testPlanEditIsAtomicAndChecksTheRevision() async throws {
+        let harness = try makePlanHarness()
+        defer { try? FileManager.default.removeItem(at: harness.root) }
+        let router = harness.router
+        let before = try harness.store.load(id: harness.projectID)
+
+        var failing = try await revisionParams(router, harness.projectID)
+        failing["ops"] = [
+            ["op": "add", "title": "Never saved"],
+            ["op": "update", "segmentId": "wrap", "title": "x", "inclusion": "skip"]
+        ]
+        await assertAutomationError(.invalidParams) { _ = try await router.execute(command: "studio.plan.edit", params: failing) }
+        failing["ops"] = [["op": "add", "title": "Never saved"], ["op": "remove", "segmentId": "missing"]]
+        await assertAutomationError(.notFound) { _ = try await router.execute(command: "studio.plan.edit", params: failing) }
+        failing["ops"] = [["op": "update", "segmentId": "wrap", "notes": "Keep", "clear": ["notes"]]]
+        await assertAutomationError(.invalidParams) { _ = try await router.execute(command: "studio.plan.edit", params: failing) }
+        XCTAssertEqual(try harness.store.load(id: harness.projectID), before)
+
+        var stale = failing
+        stale["expectedRevision"] = "stale"
+        stale["ops"] = [["op": "add", "title": "Late"]]
+        await assertAutomationError(.conflict) { _ = try await router.execute(command: "studio.plan.edit", params: stale) }
+
+        var edit = try await revisionParams(router, harness.projectID)
+        edit["ops"] = [
+            ["op": "add", "title": "  Outro  ", "notes": "   ", "index": 1],
+            ["op": "update", "segmentId": "wrap", "script": "Thanks for watching.", "layout": "bubble",
+             "capture": ["mode": "display", "display": ["index": 0]]]
+        ]
+        await assertAutomationError(.invalidParams) { _ = try await router.execute(command: "studio.plan.edit", params: edit) }
+        edit["ops"] = [
+            ["op": "add", "title": "  Outro  ", "notes": "   ", "index": 1],
+            ["op": "update", "segmentId": "wrap", "script": "Thanks for watching.", "layout": "bubble",
+             "capture": ["mode": "screen", "display": ["index": 0]], "recording": ["microphone": true]],
+            ["op": "move", "segmentId": "wrap", "index": 0]
+        ]
+        let result = try await router.execute(command: "studio.plan.edit", params: edit)
+        let added = try XCTUnwrap(result["addedSegmentIds"] as? [String])
+        XCTAssertEqual(added.count, 1)
+        let saved = try XCTUnwrap(try harness.store.load(id: harness.projectID).plan)
+        XCTAssertEqual(saved.segments.map(\.id), ["wrap", "intro", added[0], "demo"])
+        XCTAssertEqual(saved.segments[2].title, "Outro")
+        XCTAssertNil(saved.segments[2].notes)
+        XCTAssertEqual(saved.segments[0].script, "Thanks for watching.")
+        XCTAssertEqual(saved.segments[0].layout, .bubble)
+        XCTAssertEqual(saved.segments[0].capture?.display?.index, 0)
+        XCTAssertEqual(saved.segments[0].recording?.microphone, true)
+        let segments = try XCTUnwrap(result["segments"] as? [[String: Any]])
+        XCTAssertEqual((segments[0]["capture"] as? [String: Any])?["mode"] as? String, "screen")
+        XCTAssertEqual((segments[0]["recording"] as? [String: Any])?["microphone"] as? Bool, true)
+        XCTAssertNil(segments[2]["notes"])
+    }
+
+    @MainActor
+    func testPlanEditAcceptsTheCameraCaptureModeAndDropsAnyTarget() async throws {
+        let harness = try makePlanHarness()
+        defer { try? FileManager.default.removeItem(at: harness.root) }
+        var edit = try await revisionParams(harness.router, harness.projectID)
+        edit["ops"] = [["op": "update", "segmentId": "wrap", "capture": ["mode": "camera", "display": ["index": 0]]]]
+
+        let result = try await harness.router.execute(command: "studio.plan.edit", params: edit)
+
+        let saved = try XCTUnwrap(try harness.store.load(id: harness.projectID).plan)
+        XCTAssertEqual(try XCTUnwrap(saved.segments.first { $0.id == "wrap" }).capture, StudioPlanCapture(mode: .camera))
+        let segments = try XCTUnwrap(result["segments"] as? [[String: Any]])
+        let wrap = try XCTUnwrap(segments.first { $0["segmentId"] as? String == "wrap" })
+        let capture = try XCTUnwrap(wrap["capture"] as? [String: Any])
+        XCTAssertEqual(capture["mode"] as? String, "camera")
+        XCTAssertNil(capture["display"])
+
+        var invalid = try await revisionParams(harness.router, harness.projectID)
+        invalid["ops"] = [["op": "update", "segmentId": "wrap", "capture": ["mode": "webcam"]]]
+        await assertAutomationError(.invalidParams) { _ = try await harness.router.execute(command: "studio.plan.edit", params: invalid) }
+    }
+
+    @MainActor
+    func testPlanTakeSelectSwapsTheTimelineRun() async throws {
+        let harness = try makePlanHarness()
+        defer { try? FileManager.default.removeItem(at: harness.root) }
+        var params = try await revisionParams(harness.router, harness.projectID)
+        params["segmentId"] = "intro"
+        params["takeId"] = "missing"
+        await assertAutomationError(.notFound) {
+            _ = try await harness.router.execute(command: "studio.plan.take.select", params: params)
+        }
+        params["takeId"] = "take-intro-1"
+        let result = try await harness.router.execute(command: "studio.plan.take.select", params: params)
+        let intro = try XCTUnwrap((result["segments"] as? [[String: Any]])?.first)
+        XCTAssertEqual(intro["activeTakeId"] as? String, "take-intro-1")
+        XCTAssertEqual(intro["clipIds"] as? [String], ["intro-1-clip"])
+        let saved = try harness.store.load(id: harness.projectID)
+        XCTAssertEqual(saved.timeline?.clips.map(\.takeId), ["take-intro-1"])
+        XCTAssertEqual(saved.plan?.segments.first?.takes.count, 2)
+    }
+
+    @MainActor
+    func testPlannedTimelineKeepsClipsInsideTheirSegmentRun() async throws {
+        let harness = try makePlanHarness()
+        defer { try? FileManager.default.removeItem(at: harness.root) }
+        let router = harness.router
+        var include = try await revisionParams(router, harness.projectID)
+        include["ops"] = [["op": "setInclusion", "segmentId": "demo", "inclusion": "include"]]
+        _ = try await router.execute(command: "studio.plan.edit", params: include)
+        XCTAssertEqual(try harness.store.load(id: harness.projectID).timeline?.clips.map(\.id), ["intro-2-clip", "demo-clip"])
+
+        var move = try await revisionParams(router, harness.projectID)
+        move["clipId"] = "intro-2-clip"
+        move["index"] = 1
+        await assertAutomationError(.invalidParams) { _ = try await router.execute(command: "studio.timeline.move", params: move) }
+
+        var exclude = try await revisionParams(router, harness.projectID)
+        exclude["ops"] = [["op": "setInclusion", "segmentId": "demo", "inclusion": "exclude"]]
+        _ = try await router.execute(command: "studio.plan.edit", params: exclude)
+
+        var remove = try await revisionParams(router, harness.projectID)
+        remove["clipId"] = "intro-2-clip"
+        _ = try await router.execute(command: "studio.timeline.remove", params: remove)
+        let saved = try harness.store.load(id: harness.projectID)
+        XCTAssertEqual(saved.timeline?.clips.count ?? 0, 0)
+        let intro = try XCTUnwrap(saved.plan?.segments.first)
+        XCTAssertEqual(intro.status, .notRecorded)
+        XCTAssertEqual(intro.takes.map(\.id), ["take-intro-1", "take-intro-2"])
+        let plan = try await router.execute(command: "studio.plan.get", params: ["projectId": harness.projectID])
+        XCTAssertEqual(plan["planOnly"] as? Bool, true)
+        XCTAssertEqual(plan["nextSegmentId"] as? String, "intro")
+
+        let export: [String: Any] = ["projectId": harness.projectID, "outputPath": "/tmp/never.mp4"]
+        do {
+            _ = try await router.execute(command: "studio.export", params: export)
+            XCTFail("A plan-only project must not export.")
+        } catch let error as AutomationError {
+            XCTAssertEqual(error.code, .invalidParams)
+            XCTAssertTrue(error.message.contains("nothing recorded"), error.message)
+        }
+    }
+
+    @MainActor
+    func testPlanTemplatesSaveImportListAndDelete() async throws {
+        let harness = try makePlanHarness()
+        defer { try? FileManager.default.removeItem(at: harness.root) }
+        let router = harness.router
+        let saved = try await router.execute(command: "studio.plan.template.save",
+                                             params: ["projectId": harness.projectID, "name": "  My plan  ", "description": " "])
+        let templateID = try XCTUnwrap(saved["templateId"] as? String)
+        XCTAssertEqual(saved["name"] as? String, "My plan")
+        await assertAutomationError(.conflict) {
+            _ = try await router.execute(command: "studio.plan.template.save", params: ["projectId": harness.projectID, "name": "My plan"])
+        }
+        _ = try await router.execute(command: "studio.plan.template.save",
+                                     params: ["projectId": harness.projectID, "name": "My plan", "replace": true])
+
+        let get = try await router.execute(command: "studio.plan.template.get", params: ["templateId": templateID])
+        XCTAssertEqual(get["builtIn"] as? Bool, false)
+        let template = try XCTUnwrap(get["template"] as? [String: Any])
+        XCTAssertEqual((template["segments"] as? [Any])?.count, 3)
+        await assertAutomationError(.notFound) {
+            _ = try await router.execute(command: "studio.plan.template.get", params: ["templateId": "missing"])
+        }
+
+        var imported = template
+        imported["name"] = "Imported plan"
+        let text = String(decoding: try JSONSerialization.data(withJSONObject: imported), as: UTF8.self)
+        let importResult = try await router.execute(command: "studio.plan.template.import", params: ["text": text])
+        let importedID = try XCTUnwrap(importResult["templateId"] as? String)
+        XCTAssertEqual(importResult["name"] as? String, "Imported plan")
+        XCTAssertNotNil(importResult["warnings"] as? [String])
+        await assertAutomationError(.invalidParams) {
+            _ = try await router.execute(command: "studio.plan.template.import", params: ["text": "{}"])
+        }
+
+        let uiTemplates = StudioPlanTemplateStore(
+            builtInDirectory: Self.repoRoot.appendingPathComponent("shared/studio/templates"),
+            localDirectory: harness.root.appendingPathComponent("Templates"))
+        try uiTemplates.setHidden("builtin:basic-video", hidden: true)
+        let list = try await router.execute(command: "studio.plan.template.list", params: [:])
+        let templates = try XCTUnwrap(list["templates"] as? [[String: Any]])
+        let builtIns = templates.prefix { $0["builtIn"] as? Bool == true }
+        XCTAssertEqual(builtIns.compactMap { $0["templateId"] as? String },
+                       ["builtin:basic-video", "builtin:tutorial", "builtin:feature-announcement"])
+        XCTAssertEqual(Set(templates.dropFirst(builtIns.count).compactMap { $0["templateId"] as? String }), [templateID, importedID])
+        let builtInID = try XCTUnwrap(builtIns.first?["templateId"] as? String)
+        await assertAutomationError(.invalidParams) {
+            _ = try await router.execute(command: "studio.plan.template.delete", params: ["templateId": builtInID])
+        }
+
+        let deleted = try await router.execute(command: "studio.plan.template.delete", params: ["templateId": importedID])
+        XCTAssertEqual(deleted["deleted"] as? Bool, true)
+        await assertAutomationError(.notFound) {
+            _ = try await router.execute(command: "studio.plan.template.delete", params: ["templateId": importedID])
+        }
+        let remaining = try await router.execute(command: "studio.plan.template.list", params: [:])
+        XCTAssertEqual((remaining["templates"] as? [[String: Any]])?.count, 4)
+
+        var create = try await revisionParams(router, harness.projectID)
+        create["name"] = "Nope"
+        await assertAutomationError(.invalidParams) { _ = try await router.execute(command: "studio.plan.create", params: create) }
+        let created = try await router.execute(command: "studio.plan.create", params: ["templateId": builtInID])
+        XCTAssertEqual(created["created"] as? Bool, true)
+        XCTAssertEqual(created["planOnly"] as? Bool, true)
+        XCTAssertFalse((created["segments"] as? [Any] ?? []).isEmpty)
     }
 }

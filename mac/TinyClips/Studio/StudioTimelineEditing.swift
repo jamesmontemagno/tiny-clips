@@ -7,6 +7,7 @@ extension StudioTimelineClip {
         local.schemaVersion = 1
         local.timeline = nil
         local.mediaSources = nil
+        local.plan = nil
         local.sources = source.sources
         local.edits = boundedEdits
         local.screen = screen ?? project.screen
@@ -66,7 +67,7 @@ struct StudioTimelineMap: Equatable, Sendable {
     let duration: Double
 
     init?(project: StudioProject) throws {
-        guard project.schemaVersion >= 2 else { return nil }
+        guard project.schemaVersion >= 2, !project.isPlanOnly else { return nil }
         guard let timeline = project.timeline, let sources = project.mediaSources else {
             throw StudioProjectError.invalidProject("The project is missing its clip lane or media.")
         }

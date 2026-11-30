@@ -50,6 +50,15 @@ public interface IStudioProjectHost
     /// <summary>Asks for the MP4 or MOV videos to add to a timeline. Empty when none was chosen.</summary>
     Task<IReadOnlyList<string>> ChooseVideoFilesAsync(Window owner);
 
+    /// <summary>Asks for a plan template file to import. Null when none was chosen.</summary>
+    Task<string?> ChoosePlanTemplateFileAsync(Window owner);
+
+    /// <summary>Asks where to write a plan template file. Null when nowhere was chosen.</summary>
+    Task<string?> ChoosePlanTemplateExportFileAsync(Window owner, string filename);
+
+    /// <summary>Where plan templates are kept, or null when this app has none.</summary>
+    StudioPlanTemplateStore? PlanTemplates { get; }
+
     /// <summary>
     /// Asks for a video of the Clips Library to add to the timeline of <paramref name="destination"/>.
     /// Null when none was chosen. A video that was exported from a single recording brings that
@@ -64,8 +73,13 @@ public interface IStudioProjectHost
     /// <summary>
     /// Puts the editor away, records a take with the app's own capture flow, and brings the editor
     /// back. Null when the take was cancelled. The take stays in the Studio drafts either way.
+    /// A plan segment brings its target, devices, cue and script to the recording.
     /// </summary>
-    Task<StudioTimelineImport?> RecordSegmentAsync(Window owner, StudioViewModel destination, CancellationToken cancellationToken);
+    Task<StudioTimelineImport?> RecordSegmentAsync(
+        Window owner,
+        StudioViewModel destination,
+        StudioSegmentRecordingRequest? segment,
+        CancellationToken cancellationToken);
 
     /// <summary>Whether Export asks for a resolution and quality, or uses the saved ones.</summary>
     bool AsksForExportOptions { get; }
@@ -202,6 +216,17 @@ public sealed class StudioWindowService : IStudioProjectHost
 
     Task<IReadOnlyList<string>> IStudioProjectHost.ChooseVideoFilesAsync(Window owner) => ChooseVideoFiles(owner);
 
+    Task<string?> IStudioProjectHost.ChoosePlanTemplateFileAsync(Window owner) => PickPlanTemplateFileAsync(owner);
+
+    Task<string?> IStudioProjectHost.ChoosePlanTemplateExportFileAsync(Window owner, string filename) =>
+        PickPlanTemplateExportFileAsync(owner, filename);
+
+    /// <summary>
+    /// Where plan templates are kept: the built-in ones and the user's own. Set by the app; each
+    /// editor opened after it is set offers them.
+    /// </summary>
+    public StudioPlanTemplateStore? PlanTemplates { get; set; }
+
     bool IStudioProjectHost.CanRecordSegment => _editorHiddenForRecording is null && CanRecordStudioSegment();
 
     /// <summary>
@@ -220,12 +245,20 @@ public sealed class StudioWindowService : IStudioProjectHost
     public Func<bool> CanRecordStudioSegment { get; set; } = static () => false;
 
     /// <summary>
-    /// Records one take as the app records a Studio video, and returns the id of the draft it made,
-    /// or null when it was cancelled or discarded. Throws with a sentence for the user when the take
+    /// Records one take as the app records a Studio video, for a plan segment when there is one,
+    /// and returns the id of the draft it made, or null when it was cancelled or discarded. Throws
+    /// with a sentence for the user when the take cannot be made.
+    /// </summary>
+    public Func<StudioSegmentRecordingRequest?, CancellationToken, Task<string?>> RecordStudioSegment { get; set; } =
+        static (_, _) => throw new InvalidOperationException("Recording another segment is not available.");
+
+    /// <summary>
+    /// Records a camera-only take for a plan segment and returns the path of the video it made, or
+    /// null when it was cancelled or discarded. Throws with a sentence for the user when the take
     /// cannot be made.
     /// </summary>
-    public Func<CancellationToken, Task<string?>> RecordStudioSegment { get; set; } =
-        static _ => throw new InvalidOperationException("Recording another segment is not available.");
+    public Func<StudioSegmentRecordingRequest, CancellationToken, Task<string?>> RecordStudioCameraTake { get; set; } =
+        static (_, _) => throw new InvalidOperationException("Recording a camera take is not available.");
 
     // The editor that is put away while its take is recorded. Its project is open all the while.
     private StudioWindow? _editorHiddenForRecording;
@@ -305,6 +338,7 @@ public sealed class StudioWindowService : IStudioProjectHost
     async Task<StudioTimelineImport?> IStudioProjectHost.RecordSegmentAsync(
         Window owner,
         StudioViewModel destination,
+        StudioSegmentRecordingRequest? segment,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -325,7 +359,26 @@ public sealed class StudioWindowService : IStudioProjectHost
         window.AppWindow.Hide();
         try
         {
-            var draftId = await RecordStudioSegment(cancellationToken);
+            if (segment is { Segment.Capture.Mode: StudioCaptureMode.Camera })
+            {
+                var takePath = await RecordStudioCameraTake(segment, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!_windows.TryGetValue(destination.ProjectId, out var cameraWindow) || !ReferenceEquals(cameraWindow, window))
+                {
+                    throw new OperationCanceledException();
+                }
+
+                if (takePath is null)
+                {
+                    return null;
+                }
+
+                // A plain video, as one that was imported: it has no screen, so there is no draft to open.
+                var identity = await Task.Run(() => StudioMediaFileIdentity.Capture(takePath), cancellationToken);
+                return new StudioTimelineImport(takePath, null, identity);
+            }
+
+            var draftId = await RecordStudioSegment(segment, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (!_windows.TryGetValue(destination.ProjectId, out var current) || !ReferenceEquals(current, window))
             {
@@ -394,6 +447,34 @@ public sealed class StudioWindowService : IStudioProjectHost
         return (await picker.PickSaveFileAsync())?.Path;
     }
 
+    private static async Task<string?> PickPlanTemplateFileAsync(Window owner)
+    {
+        var picker = new FileOpenPicker
+        {
+            SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+            ViewMode = PickerViewMode.List,
+        };
+        picker.FileTypeFilter.Add(".json");
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(owner));
+        return (await picker.PickSingleFileAsync())?.Path;
+    }
+
+    private static async Task<string?> PickPlanTemplateExportFileAsync(Window owner, string filename)
+    {
+        // The picker adds the extension it is given; a name that ends with it already keeps it once.
+        var name = filename.EndsWith(StudioPlanTemplate.FileExtension, StringComparison.OrdinalIgnoreCase)
+            ? filename[..^".json".Length]
+            : filename + StudioPlanTemplate.FileExtension[..^".json".Length];
+        var picker = new Microsoft.Windows.Storage.Pickers.FileSavePicker(owner.AppWindow.Id)
+        {
+            SuggestedFileName = name,
+            DefaultFileExtension = ".json",
+            CommitButtonText = "Export",
+        };
+        picker.FileTypeChoices.Add("Tiny Clips plan template", [".json"]);
+        return (await picker.PickSaveFileAsync())?.Path;
+    }
+
     /// <summary>How a file is shown in its folder: an Explorer window with the file selected.</summary>
     public Action<string> RevealFile { get; set; } = RevealInExplorer;
 
@@ -438,6 +519,7 @@ public sealed class StudioWindowService : IStudioProjectHost
             viewModel.ErrorReported += OnErrorReported;
             viewModel.CaptionNotificationRequested += OnCaptionNotificationRequested;
             viewModel.StateChanged += OnEditorStateChanged;
+            viewModel.Templates = PlanTemplates;
             global::TinyClips.Core.Capture.CaptureFlowTrace.Mark("studio window: view model created");
 
             // The preview opens on worker threads and only comes back to this thread through a

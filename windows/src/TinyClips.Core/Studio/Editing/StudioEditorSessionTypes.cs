@@ -192,6 +192,9 @@ public enum StudioEditorErrorKind
 
     /// <summary>Adding recordings to the timeline, or saving what that changed. The project keeps what it had.</summary>
     Timeline,
+
+    /// <summary>Changing the plan: its segments, their takes, or a template. The plan keeps what it had.</summary>
+    Plan,
 }
 
 public sealed class StudioEditorErrorEventArgs(StudioEditorErrorKind kind, string message) : EventArgs

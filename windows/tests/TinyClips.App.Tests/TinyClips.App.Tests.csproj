@@ -20,6 +20,7 @@
     <Compile Include="..\..\src\TinyClips.App\Services\Studio\StudioProjectCleanupService.cs" Link="Studio\StudioProjectCleanupService.cs" />
     <Compile Include="..\..\src\TinyClips.App\Services\Studio\StudioProjectTracker.cs" Link="Studio\StudioProjectTracker.cs" />
     <Compile Include="..\..\src\TinyClips.App\Services\Automation\StudioTimelineAutomation.cs" Link="Studio\StudioTimelineAutomation.cs" />
+    <Compile Include="..\..\src\TinyClips.App\Services\Automation\StudioPlanTemplateAutomation.cs" Link="Studio\StudioPlanTemplateAutomation.cs" />
     <Content Include="..\..\..\mac\TinyClipsTests\Fixtures\StudioRendering\flat.mp4" Link="Fixtures\Timeline\flat.mp4" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\SupportSettingsViewModel.cs" Link="SupportSettingsViewModel.cs" />
     <Compile Include="..\..\src\TinyClips.App\Models\Support\SupporterOfferItem.cs" Link="SupporterOfferItem.cs" />
@@ -63,12 +64,18 @@
     <Compile Include="..\..\src\TinyClips.App\Models\Studio\StudioCaptionNotice.cs" Link="Studio\StudioCaptionNotice.cs" />
     <Compile Include="..\..\src\TinyClips.App\Models\Studio\StudioCaptionPanelText.cs" Link="Studio\StudioCaptionPanelText.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Inspector.cs" Link="Studio\StudioViewModel.Inspector.cs" />
+    <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Plan.cs" Link="Studio\StudioViewModel.Plan.cs" />
+    <Compile Include="..\..\src\TinyClips.App\Models\Studio\StudioPlanSegmentItem.cs" Link="Studio\StudioPlanSegmentItem.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Project.cs" Link="Studio\StudioViewModel.Project.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Scene.cs" Link="Studio\StudioViewModel.Scene.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Speed.cs" Link="Studio\StudioViewModel.Speed.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Timeline.cs" Link="Studio\StudioViewModel.Timeline.cs" />
+    <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.TimelineVisibility.cs" Link="Studio\StudioViewModel.TimelineVisibility.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Zoom.cs" Link="Studio\StudioViewModel.Zoom.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioAnnouncementEventArgs.cs" Link="Studio\StudioAnnouncementEventArgs.cs" />
+    <!-- The chooser that asks how to start a Studio video (#593). -->
+    <Compile Include="..\..\src\TinyClips.App\Models\Studio\StudioStartChoice.cs" Link="Studio\StudioStartChoice.cs" />
+    <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioStartViewModel.cs" Link="Studio\StudioStartViewModel.cs" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Controls\Studio\*.xaml" Link="Studio\Markup\%(Filename)%(Extension)" LogicalName="StudioMarkup.%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Views\Studio\*.xaml" Link="Studio\Markup\%(Filename)%(Extension)" LogicalName="StudioMarkup.%(Filename)%(Extension)" />
     <!--

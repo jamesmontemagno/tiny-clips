@@ -21,6 +21,15 @@ the import command to read arbitrary files. Import and recording recheck access 
 concurrency tokens at commit. Removing a clip never deletes source media. See the
 [timeline command reference](../../docs/agent-integration.md#assemble-a-studio-timeline).
 
+`studio.plan.*` plans a Studio video as an ordered list of segments, each recorded or imported as
+takes, on macOS and Windows. Reading a plan or its templates needs `read`; planning, choosing a
+take, importing a take, and saving or importing a template need `edit`. Deleting a take or a saved
+template needs `delete` and in-app approval; exporting a template needs `export`.
+`studio.plan.segment.record` needs `record` **and** `edit`, like `studio.timeline.record`. A
+segment's capture intent is for the in-app guided recorder; agents pass their own target from
+`capture.targets`. Window recordings in the guided recorder always ask the user to choose;
+legacy window-name hints are retained but ignored. See [Plan a Studio video](../../docs/agent-integration.md#plan-a-studio-video).
+
 The `recentCapturesLimit` automation setting controls how many saved captures and Studio drafts
 the macOS menu bar and Windows tray Recent popover displays. It is readable and writable on both
 platforms, defaults to 10, and accepts whole numbers from 5 through 30. The apps retain up to 30

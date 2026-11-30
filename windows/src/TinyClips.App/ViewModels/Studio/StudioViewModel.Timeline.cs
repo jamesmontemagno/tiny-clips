@@ -184,6 +184,14 @@ public sealed partial class StudioViewModel
         string? selectClipId = null) =>
         _session.CommitTimelineChange(lease, proposed, commit, selectClipId);
 
+    /// <summary>Publishes a change that deletes recordings. They cannot be brought back, so Undo is cleared.</summary>
+    public StudioTimelineChangeOutcome CommitMediaRemoval(
+        StudioTimelineChangeLease lease,
+        StudioProject proposed,
+        Func<StudioProject, StudioProject> commit,
+        string? selectClipId = null) =>
+        _session.CommitMediaRemoval(lease, proposed, commit, selectClipId);
+
     /// <summary>Adopts a change that was made durable already, as one undoable edit.</summary>
     public StudioTimelineChangeOutcome ApplyCommittedTimelineChange(
         StudioTimelineChangeLease lease,
@@ -216,7 +224,49 @@ public sealed partial class StudioViewModel
     public async Task<StudioTimelineChangeOutcome> AddClipsAsync(
         Func<CancellationToken, Task<IReadOnlyList<StudioTimelineImport>>> acquire,
         StudioClipPlacement placement,
+        CancellationToken cancellationToken = default) =>
+        await AcquireAndAddAsync(
+            acquire,
+            (imports, token) => _session.AddClipsAsync(imports, placement, token),
+            StudioClipStrip.GetClipAddedMessage,
+            cancellationToken);
+
+    /// <summary>
+    /// Makes the videos that <paramref name="acquire"/> chooses or records the newest take of a
+    /// plan segment, as one undo step: it is put on the timeline where the segment's clips are, or
+    /// where its place in the plan says. Otherwise like <see cref="AddClipsAsync(Func{CancellationToken, Task{IReadOnlyList{StudioTimelineImport}}}, StudioClipPlacement, CancellationToken)"/>.
+    /// </summary>
+    public async Task<StudioTimelineChangeOutcome> LandTakeAsync(
+        Func<StudioSegmentRecordingRequest, CancellationToken, Task<IReadOnlyList<StudioTimelineImport>>> acquire,
+        string segmentId,
+        StudioTakeOrigin origin,
         CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(segmentId);
+        ArgumentNullException.ThrowIfNull(acquire);
+        return await AcquireAndAddAsync(
+            token =>
+            {
+                // The plan-only Project projection has no plan; segment actions need the manifest.
+                var segments = Plan?.Segments ?? throw new InvalidOperationException("The project no longer has a plan.");
+                var index = Array.FindIndex(segments, segment => segment.Id == segmentId);
+                if (index < 0)
+                {
+                    throw new InvalidOperationException("The segment is no longer in the plan.");
+                }
+
+                return acquire(new StudioSegmentRecordingRequest(segments[index], index + 1, segments.Length), token);
+            },
+            (imports, token) => _session.LandTakeAsync(segmentId, imports, origin, token),
+            _ => origin == StudioTakeOrigin.Recorded ? "Take recorded." : "Take added.",
+            cancellationToken);
+    }
+
+    private async Task<StudioTimelineChangeOutcome> AcquireAndAddAsync(
+        Func<CancellationToken, Task<IReadOnlyList<StudioTimelineImport>>> acquire,
+        Func<IReadOnlyList<StudioTimelineImport>, CancellationToken, Task<StudioTimelineChangeOutcome>> add,
+        Func<int, string> announcement,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(acquire);
         if (_isAddingClips)
@@ -257,11 +307,11 @@ public sealed partial class StudioViewModel
                 return new StudioTimelineChangeOutcome(StudioTimelineChangeFailure.Canceled, "Nothing was chosen.", null);
             }
 
-            var outcome = await _session.AddClipsAsync(imports, placement, cancellationToken);
+            var outcome = await add(imports, cancellationToken);
             if (outcome.Succeeded)
             {
                 Announce(
-                    StudioClipStrip.GetClipAddedMessage(imports.Count),
+                    announcement(imports.Count),
                     "StudioClipEdited",
                     StudioAnnouncementKind.Completed);
             }

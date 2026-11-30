@@ -123,6 +123,8 @@ struct StudioProject: Codable, Equatable, Sendable {
     var sources: StudioSources
     var mediaSources: [StudioMediaSource]?
     var timeline: StudioTimeline?
+    /// The segments of a planned project (section 17). Nil for an unplanned one.
+    var plan: StudioPlan?
     var canvas: StudioCanvas
     var screen: StudioScreenStyle
     var camera: StudioCameraStyle
@@ -168,6 +170,7 @@ struct StudioProject: Codable, Equatable, Sendable {
         self.sources = sources
         self.mediaSources = nil
         self.timeline = nil
+        self.plan = nil
         self.canvas = canvas
         self.screen = screen
         self.camera = camera
@@ -197,16 +200,36 @@ struct StudioProject: Codable, Equatable, Sendable {
         lastOpenedAt = try container.decodeDate("lastOpenedAt")
         app = try container.decodeIfPresent(StudioAppInfo.self, forKey: StudioJSONKey("app")) ?? StudioAppInfo()
         keepSources = try container.decodeBool("keepSources", default: false)
-        guard let decodedSources = try container.decodeIfPresent(StudioSources.self, forKey: StudioJSONKey("sources")) else {
-            throw StudioProjectError.invalidProject("Missing required property sources.screen")
+        let planKey = StudioJSONKey("plan")
+        if container.contains(planKey), try !container.decodeNil(forKey: planKey) {
+            guard case .object = try container.decode(StudioJSONValue.self, forKey: planKey) else {
+                throw StudioProjectError.invalidProject("Property plan must be an object.")
+            }
+            guard schemaVersion >= 2 else {
+                throw StudioProjectError.invalidProject("A plan requires schema version 2.")
+            }
+            plan = try container.decode(StudioPlan.self, forKey: planKey)
+        } else {
+            plan = nil
         }
-        sources = decodedSources
+        timeline = try container.decodeIfPresent(StudioTimeline.self, forKey: StudioJSONKey("timeline"))
+        if plan != nil, timeline?.clips.isEmpty ?? true {
+            // An empty plan need not have root source metadata yet (section 17.3).
+            sources = (try? container.decodeIfPresent(StudioSources.self, forKey: StudioJSONKey("sources"))) ?? StudioSources()
+        } else {
+            guard let decodedSources = try container.decodeIfPresent(StudioSources.self, forKey: StudioJSONKey("sources")) else {
+                throw StudioProjectError.invalidProject("Missing required property sources.screen")
+            }
+            sources = decodedSources
+        }
         if container.contains(StudioJSONKey("mediaSources")) {
             mediaSources = try container.decodeCompactArray("mediaSources", default: [])
         } else {
-            mediaSources = nil
+            mediaSources = plan == nil ? nil : []
         }
-        timeline = try container.decodeIfPresent(StudioTimeline.self, forKey: StudioJSONKey("timeline"))
+        if plan != nil, timeline == nil {
+            timeline = StudioTimeline()
+        }
         canvas = try container.decodeIfPresent(StudioCanvas.self, forKey: StudioJSONKey("canvas")) ?? StudioCanvas()
         screen = try container.decodeIfPresent(StudioScreenStyle.self, forKey: StudioJSONKey("screen")) ?? StudioScreenStyle()
         camera = try container.decodeIfPresent(StudioCameraStyle.self, forKey: StudioJSONKey("camera")) ?? StudioCameraStyle()
@@ -220,46 +243,94 @@ struct StudioProject: Codable, Equatable, Sendable {
         exports = try container.decodeCompactArray("exports", default: [])
         extra = try StudioJSON.decodeExtra(from: container, excluding: Self.knownKeys)
         try validateTimeline()
+        if plan != nil {
+            self = StudioPlanReconciler.reconcile(self)
+        }
     }
 
     func encode(to encoder: Encoder) throws {
-        try validateTimeline()
+        let value = plan == nil ? self : StudioPlanReconciler.reconcile(self)
+        try value.validateTimeline()
         var container = encoder.container(keyedBy: StudioJSONKey.self)
-        try StudioJSON.encodeExtra(extra, to: &container)
-        try container.encode(schemaVersion, forKey: StudioJSONKey("schemaVersion"))
-        try container.encode(id, forKey: StudioJSONKey("id"))
-        try container.encode(name, forKey: StudioJSONKey("name"))
-        try container.encodeDate(createdAt, forKey: "createdAt")
-        try container.encodeDate(modifiedAt, forKey: "modifiedAt")
-        try container.encodeDate(lastOpenedAt, forKey: "lastOpenedAt")
-        try container.encode(app, forKey: StudioJSONKey("app"))
-        try container.encode(keepSources, forKey: StudioJSONKey("keepSources"))
-        try container.encode(sources, forKey: StudioJSONKey("sources"))
-        try container.encodeIfPresent(mediaSources, forKey: StudioJSONKey("mediaSources"))
-        try container.encodeIfPresent(timeline, forKey: StudioJSONKey("timeline"))
-        try container.encode(canvas, forKey: StudioJSONKey("canvas"))
-        try container.encode(screen, forKey: StudioJSONKey("screen"))
-        try container.encode(camera, forKey: StudioJSONKey("camera"))
-        try container.encode(scenes, forKey: StudioJSONKey("scenes"))
-        try container.encode(zooms, forKey: StudioJSONKey("zooms"))
-        try container.encode(edits, forKey: StudioJSONKey("edits"))
-        try container.encode(audio, forKey: StudioJSONKey("audio"))
-        try container.encode(overlays, forKey: StudioJSONKey("overlays"))
-        try container.encode(captions, forKey: StudioJSONKey("captions"))
-        try container.encode(exports, forKey: StudioJSONKey("exports"))
+        try StudioJSON.encodeExtra(value.extra, to: &container)
+        try container.encode(value.schemaVersion, forKey: StudioJSONKey("schemaVersion"))
+        try container.encode(value.id, forKey: StudioJSONKey("id"))
+        try container.encode(value.name, forKey: StudioJSONKey("name"))
+        try container.encodeDate(value.createdAt, forKey: "createdAt")
+        try container.encodeDate(value.modifiedAt, forKey: "modifiedAt")
+        try container.encodeDate(value.lastOpenedAt, forKey: "lastOpenedAt")
+        try container.encode(value.app, forKey: StudioJSONKey("app"))
+        try container.encode(value.keepSources, forKey: StudioJSONKey("keepSources"))
+        try container.encode(value.sources, forKey: StudioJSONKey("sources"))
+        try container.encodeIfPresent(value.mediaSources, forKey: StudioJSONKey("mediaSources"))
+        try container.encodeIfPresent(value.timeline, forKey: StudioJSONKey("timeline"))
+        try container.encodeIfPresent(value.plan, forKey: StudioJSONKey("plan"))
+        try container.encode(value.canvas, forKey: StudioJSONKey("canvas"))
+        try container.encode(value.screen, forKey: StudioJSONKey("screen"))
+        try container.encode(value.camera, forKey: StudioJSONKey("camera"))
+        try container.encode(value.scenes, forKey: StudioJSONKey("scenes"))
+        try container.encode(value.zooms, forKey: StudioJSONKey("zooms"))
+        try container.encode(value.edits, forKey: StudioJSONKey("edits"))
+        try container.encode(value.audio, forKey: StudioJSONKey("audio"))
+        try container.encode(value.overlays, forKey: StudioJSONKey("overlays"))
+        try container.encode(value.captions, forKey: StudioJSONKey("captions"))
+        try container.encode(value.exports, forKey: StudioJSONKey("exports"))
     }
 
     private func validateTimeline() throws {
-        guard schemaVersion >= 2 else { return }
-        guard let mediaSources, let timeline else {
-            throw StudioProjectError.invalidProject("Schema version 2 requires mediaSources and timeline.clips")
+        guard schemaVersion >= 2 else {
+            if plan != nil {
+                throw StudioProjectError.invalidProject("A plan requires schema version 2.")
+            }
+            return
         }
-        _ = try StudioTimelineMap(timeline: timeline, sources: mediaSources)
+        guard let plan else {
+            guard let mediaSources, let timeline else {
+                throw StudioProjectError.invalidProject("Schema version 2 requires mediaSources and timeline.clips")
+            }
+            _ = try StudioTimelineMap(timeline: timeline, sources: mediaSources)
+            return
+        }
+        let sources = mediaSources ?? []
+        let clips = timeline?.clips ?? []
+        if clips.isEmpty {
+            // Relaxed for a plan (section 17.3): no clips and no media are allowed, but the media must still be sound.
+            let ids = sources.map(\.id)
+            guard Set(ids).count == ids.count,
+                  ids.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
+                  sources.allSatisfy({ $0.kind != .flatVideo || ($0.sources.camera == nil && $0.sources.events == nil) }) else {
+                throw StudioProjectError.invalidProject("Media sources require distinct IDs and valid source layers.")
+            }
+        } else {
+            _ = try StudioTimelineMap(timeline: timeline ?? StudioTimeline(), sources: sources)
+        }
+        try Self.validatePlan(plan, sourceIDs: Set(sources.map(\.id)), clipIDs: Set(clips.map(\.id)))
+    }
+
+    /// The plan errors that reconciliation cannot repair (section 17.2).
+    private static func validatePlan(_ plan: StudioPlan, sourceIDs: Set<String>, clipIDs: Set<String>) throws {
+        var planIDs = Set<String>()
+        var stashIDs = Set<String>()
+        for segment in plan.segments {
+            guard planIDs.insert(segment.id).inserted else {
+                throw StudioProjectError.invalidProject("Plan segment and take IDs must be unique across the project.")
+            }
+            for take in segment.takes {
+                guard planIDs.insert(take.id).inserted else {
+                    throw StudioProjectError.invalidProject("Plan segment and take IDs must be unique across the project.")
+                }
+                for clip in take.clips ?? [] {
+                    guard !clipIDs.contains(clip.id), !sourceIDs.contains(clip.id), stashIDs.insert(clip.id).inserted else {
+                        throw StudioProjectError.invalidProject("Stashed clip IDs must be unique across the project.")
+                    }
+                }
+            }
+        }
     }
 
     private static let knownKeys: Set<String> = [
         "schemaVersion", "id", "name", "createdAt", "modifiedAt", "lastOpenedAt", "app",
-        "keepSources", "sources", "mediaSources", "timeline", "canvas", "screen", "camera", "scenes", "zooms",
+        "keepSources", "sources", "mediaSources", "timeline", "plan", "canvas", "screen", "camera", "scenes", "zooms",
         "edits", "audio", "overlays", "captions", "exports"
     ]
 }
@@ -363,6 +434,9 @@ struct StudioTimelineClip: Codable, Equatable, Sendable {
     var audio: StudioAudio?
     var overlays: StudioOverlays?
     var captions: StudioCaptions?
+    /// The plan segment and take this clip belongs to (section 17.1). Nil when the project has no plan.
+    var segmentId: String?
+    var takeId: String?
     var extra: [String: StudioJSONValue]
 
     init(
@@ -380,6 +454,8 @@ struct StudioTimelineClip: Codable, Equatable, Sendable {
         audio: StudioAudio? = nil,
         overlays: StudioOverlays? = nil,
         captions: StudioCaptions? = nil,
+        segmentId: String? = nil,
+        takeId: String? = nil,
         extra: [String: StudioJSONValue] = [:]
     ) {
         self.id = id
@@ -396,17 +472,30 @@ struct StudioTimelineClip: Codable, Equatable, Sendable {
         self.audio = audio
         self.overlays = overlays
         self.captions = captions
+        self.segmentId = segmentId
+        self.takeId = takeId
         self.extra = extra
     }
 
     init(from decoder: Decoder) throws {
+        try self.init(decoder: decoder, stashed: false)
+    }
+
+    /// A stashed clip (a take's clip that is off the timeline) needs only its ID; reconciling drops it
+    /// when its source is gone.
+    init(decoder: Decoder, stashed: Bool) throws {
         let container = try decoder.container(keyedBy: StudioJSONKey.self)
-        guard let id = try container.decodeIfPresent(String.self, forKey: StudioJSONKey("id")),
-              let sourceId = try container.decodeIfPresent(String.self, forKey: StudioJSONKey("sourceId")) else {
-            throw StudioProjectError.invalidProject("Timeline clips require id and sourceId")
+        if stashed {
+            id = try container.decodeRequiredID("id", path: "plan.segments[].takes[].clips[].id")
+            sourceId = (try? container.decodeIfPresent(String.self, forKey: StudioJSONKey("sourceId"))) ?? ""
+        } else {
+            guard let id = try container.decodeIfPresent(String.self, forKey: StudioJSONKey("id")),
+                  let sourceId = try container.decodeIfPresent(String.self, forKey: StudioJSONKey("sourceId")) else {
+                throw StudioProjectError.invalidProject("Timeline clips require id and sourceId")
+            }
+            self.id = id
+            self.sourceId = sourceId
         }
-        self.id = id
-        self.sourceId = sourceId
         name = try container.decodeString("name", default: "")
         sourceStart = try container.decodeDouble("sourceStart", default: 0)
         sourceEnd = try container.decodeDouble("sourceEnd", default: 0)
@@ -419,9 +508,13 @@ struct StudioTimelineClip: Codable, Equatable, Sendable {
         audio = try container.decodeIfPresent(StudioAudio.self, forKey: StudioJSONKey("audio"))
         overlays = try container.decodeIfPresent(StudioOverlays.self, forKey: StudioJSONKey("overlays"))
         captions = try container.decodeIfPresent(StudioCaptions.self, forKey: StudioJSONKey("captions"))
+        let segment = try container.decodeIfPresent(String.self, forKey: StudioJSONKey("segmentId"))
+        segmentId = segment?.isEmpty == false ? segment : nil
+        let take = try container.decodeIfPresent(String.self, forKey: StudioJSONKey("takeId"))
+        takeId = take?.isEmpty == false ? take : nil
         extra = try StudioJSON.decodeExtra(from: container, excluding: [
             "id", "sourceId", "name", "sourceStart", "sourceEnd", "transitionIn", "edits",
-            "screen", "camera", "scenes", "zooms", "audio", "overlays", "captions"
+            "screen", "camera", "scenes", "zooms", "audio", "overlays", "captions", "segmentId", "takeId"
         ])
     }
 
@@ -444,6 +537,8 @@ struct StudioTimelineClip: Codable, Equatable, Sendable {
         try container.encodeIfPresent(audio, forKey: StudioJSONKey("audio"))
         try container.encodeIfPresent(overlays, forKey: StudioJSONKey("overlays"))
         try container.encodeIfPresent(captions, forKey: StudioJSONKey("captions"))
+        try container.encodeIfPresent(segmentId, forKey: StudioJSONKey("segmentId"))
+        try container.encodeIfPresent(takeId, forKey: StudioJSONKey("takeId"))
     }
 }
 
@@ -643,18 +738,57 @@ struct StudioCameraSource: Codable, Equatable, Sendable {
 
 // MARK: - Styling
 
+struct StudioCanvasSize: Codable, Equatable, Sendable {
+    let width: Int
+    let height: Int
+    var extra: [String: StudioJSONValue] = [:]
+
+    static let fullHD = StudioCanvasSize(width: 1920, height: 1080)!
+
+    init?(width: Int, height: Int) {
+        guard Self.validDimension(width), Self.validDimension(height) else { return nil }
+        self.width = width
+        self.height = height
+    }
+
+    private static func validDimension(_ value: Int) -> Bool {
+        (2...8192).contains(value) && value.isMultiple(of: 2)
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: StudioJSONKey.self)
+        let width = try container.decodeRequiredInt("width")
+        let height = try container.decodeRequiredInt("height")
+        guard let size = Self(width: width, height: height) else {
+            throw StudioProjectError.invalidProject("Canvas width and height must be even integers from 2 to 8192.")
+        }
+        self = size
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["width", "height"])
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: StudioJSONKey.self)
+        try StudioJSON.encodeExtra(extra, to: &container)
+        try container.encode(width, forKey: StudioJSONKey("width"))
+        try container.encode(height, forKey: StudioJSONKey("height"))
+    }
+}
+
 struct StudioCanvas: Codable, Equatable, Sendable {
+    var size: StudioCanvasSize?
     var aspect: StudioCanvasAspect
     var padding: Double
     var background: StudioBackground
     var extra: [String: StudioJSONValue]
 
     init(
+        size: StudioCanvasSize? = nil,
         aspect: StudioCanvasAspect = .auto,
         padding: Double = 0.06,
         background: StudioBackground = StudioBackground(),
         extra: [String: StudioJSONValue] = [:]
     ) {
+        self.size = size
         self.aspect = aspect
         self.padding = padding
         self.background = background
@@ -663,15 +797,17 @@ struct StudioCanvas: Codable, Equatable, Sendable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: StudioJSONKey.self)
+        size = try container.decodeIfPresent(StudioCanvasSize.self, forKey: StudioJSONKey("size"))
         aspect = try container.decodeEnum("aspect", default: .auto)
         padding = try container.decodeDouble("padding", default: 0.06)
         background = try container.decodeIfPresent(StudioBackground.self, forKey: StudioJSONKey("background")) ?? StudioBackground()
-        extra = try StudioJSON.decodeExtra(from: container, excluding: ["aspect", "padding", "background"])
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["size", "aspect", "padding", "background"])
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: StudioJSONKey.self)
         try StudioJSON.encodeExtra(extra, to: &container)
+        try container.encodeIfPresent(size, forKey: StudioJSONKey("size"))
         try container.encode(aspect, forKey: StudioJSONKey("aspect"))
         try container.encode(padding, forKey: StudioJSONKey("padding"))
         try container.encode(background, forKey: StudioJSONKey("background"))

@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using TinyClips.Core.Capture;
@@ -22,8 +24,8 @@ public sealed partial class TeleprompterWindow : Window
     private const int WidthDip = 600;
     private const int TopOffsetDip = 24;
 
-    /// <summary>Current panel height preset, in DIPs (Settings → Teleprompter → Panel height).</summary>
-    private int HeightDip => (int)Math.Round(_settings.TeleprompterPanelHeight.PanelHeight());
+    // Keep the selected transcript viewport height when adding the transport row.
+    private int HeightDip => (int)Math.Round(_settings.TeleprompterPanelHeight.PanelHeight()) + 44;
 
     // The capture-exclusion style makes the window read back as fully transparent to XAML
     // hit-testing; a ~1% alpha background keeps the panel draggable without showing a fill.
@@ -33,35 +35,43 @@ public sealed partial class TeleprompterWindow : Window
 
     private readonly ICaptureSettings _settings;
     private readonly IMonitorService _monitorService;
-    private readonly double _scrollSpeedDipPerSecond;
     private readonly DispatcherTimer _scrollTimer;
+    private readonly Stopwatch _tickClock = new();
+    private double _offset;
 
     private bool _closed;
-    private bool _scrollingPaused;
+    private bool _shown;
+    private bool _readerPaused;
+    private bool _recordingPaused;
 
     private bool _dragging;
     private POINT _dragCursorStart;
     private PointInt32 _dragWindowStart;
 
+    /// <param name="transcript">What to scroll instead of the saved transcript: a plan segment's script.</param>
     public TeleprompterWindow(
         ICaptureSettings settings,
         IMonitorService monitorService,
-        MonitorInfo? monitor)
+        MonitorInfo? monitor,
+        string? transcript = null)
     {
         InitializeComponent();
         WindowCaptureVisibility.Register(this, alwaysExcluded: true);
 
         _settings = settings;
         _monitorService = monitorService;
-        TranscriptText.Text = settings.TeleprompterTranscript;
+        var text = string.IsNullOrWhiteSpace(transcript) ? settings.TeleprompterTranscript : transcript;
+        TranscriptText.Text = RecordingTeleprompter.DisplayText(text);
         TranscriptText.FontSize = settings.TeleprompterFontSize.FontSize();
-        _scrollSpeedDipPerSecond = Math.Max(1.0, settings.TeleprompterScrollSpeed);
+        SpeedSlider.Value = Math.Clamp(settings.TeleprompterScrollSpeed, SpeedSlider.Minimum, SpeedSlider.Maximum);
+        UpdateSpeedLabel();
+        SpeedSlider.ValueChanged += (_, _) => UpdateSpeedLabel();
 
         RootGrid.Background = SizingSurfaceBrush;
-        SizeChanged += OnSizeChanged;
 
         _scrollTimer = new DispatcherTimer { Interval = ScrollInterval };
         _scrollTimer.Tick += OnScrollTick;
+        Scroller.RegisterPropertyChangedCallback(ScrollViewer.ScrollableHeightProperty, (_, _) => UpdatePlayback());
 
         ConfigurePresenter();
         PositionWindow(monitor);
@@ -80,19 +90,21 @@ public sealed partial class TeleprompterWindow : Window
         }
 
         AppWindow.Show(false);
+        _shown = true;
+        UpdatePlayback();
         return true;
     }
 
     public void PauseScrolling()
     {
-        _scrollingPaused = true;
-        _scrollTimer.Stop();
+        _recordingPaused = true;
+        UpdatePlayback();
     }
 
     public void ResumeScrolling()
     {
-        _scrollingPaused = false;
-        StartScrollingIfPossible();
+        _recordingPaused = false;
+        UpdatePlayback();
     }
 
     public void ClosePanel()
@@ -128,62 +140,69 @@ public sealed partial class TeleprompterWindow : Window
         {
             AppWindow.Resize(new SizeInt32(AppWindow.Size.Width, height));
         }
-
-        // ExtentHeight/ViewportHeight still reflect the previous font and window size until layout
-        // has run, so defer the clamp/restart to a low-priority pass after the resize and
-        // re-measure have been processed. Otherwise a font-only change that turns fitting text
-        // into overflowing text would be evaluated against the stale extent and never start.
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-        {
-            if (_closed)
-            {
-                return;
-            }
-
-            var maxOffset = Math.Max(0, Scroller.ExtentHeight - Scroller.ViewportHeight);
-            if (Scroller.VerticalOffset > maxOffset)
-            {
-                Scroller.ChangeView(null, maxOffset, null, disableAnimation: true);
-            }
-
-            StartScrollingIfPossible();
-        });
     }
 
-    private void OnSizeChanged(object sender, WindowSizeChangedEventArgs args)
+    private void OnTogglePlayback(object sender, RoutedEventArgs args)
     {
-        if (_scrollTimer.IsEnabled || _scrollingPaused || Scroller.ExtentHeight <= 0)
+        if (_offset >= Scroller.ScrollableHeight)
         {
+            OnRestart(sender, args);
             return;
         }
 
-        // Text starts at the top edge (offset 0) and scrolls down from there.
-        Scroller.ChangeView(null, 0, null, disableAnimation: true);
-        StartScrollingIfPossible();
+        _readerPaused = !_readerPaused;
+        UpdatePlayback();
     }
+
+    private void OnRestart(object sender, RoutedEventArgs args)
+    {
+        _offset = 0;
+        _readerPaused = false;
+        _tickClock.Restart();
+        Scroller.ChangeView(null, 0, null, disableAnimation: true);
+        UpdatePlayback();
+    }
+
+    private void UpdateSpeedLabel() => SpeedLabel.Text = $"{SpeedSlider.Value:N0} DIPs/s";
 
     private void OnScrollTick(object? sender, object e)
     {
-        var maxOffset = Scroller.ExtentHeight - Scroller.ViewportHeight;
-        if (Scroller.VerticalOffset >= maxOffset)
+        var maxOffset = Scroller.ScrollableHeight;
+        // ChangeView can round to a device pixel. Keep our own fractional reading position.
+        _offset = Math.Min(maxOffset, _offset + SpeedSlider.Value * _tickClock.Elapsed.TotalSeconds);
+        _tickClock.Restart();
+        Scroller.ChangeView(null, _offset, null, disableAnimation: true);
+        if (_offset >= maxOffset)
         {
-            _scrollTimer.Stop();
+            UpdatePlayback();
+        }
+    }
+
+    private void UpdatePlayback()
+    {
+        if (_closed)
+        {
             return;
         }
 
-        var next = Scroller.VerticalOffset +
-            (_scrollSpeedDipPerSecond * ScrollInterval.TotalSeconds);
-        Scroller.ChangeView(null, Math.Min(next, maxOffset), null, disableAnimation: true);
-    }
-
-    private void StartScrollingIfPossible()
-    {
-        if (!_closed &&
-            !_scrollingPaused &&
-            Scroller.ExtentHeight - Scroller.ViewportHeight > Scroller.VerticalOffset)
+        var maxOffset = Scroller.ScrollableHeight;
+        _offset = Math.Min(_offset, maxOffset);
+        bool play = _shown && !_recordingPaused && !_readerPaused && _offset < maxOffset;
+        if (play && !_scrollTimer.IsEnabled)
         {
+            _tickClock.Restart();
             _scrollTimer.Start();
         }
+        else if (!play)
+        {
+            _scrollTimer.Stop();
+        }
+
+        PlaybackButton.IsEnabled = RestartButton.IsEnabled = !_recordingPaused && maxOffset > 0;
+        PlaybackIcon.Symbol = play ? Symbol.Pause : Symbol.Play;
+        var label = play ? "Pause scrolling" : "Play scrolling";
+        AutomationProperties.SetName(PlaybackButton, label);
+        ToolTipService.SetToolTip(PlaybackButton, label);
     }
 
     // Drag-anywhere support, anchored to the absolute cursor position to avoid feedback
@@ -218,6 +237,8 @@ public sealed partial class TeleprompterWindow : Window
 
         AppWindow.Move(new PointInt32(_dragWindowStart.X + dx, _dragWindowStart.Y + dy));
     }
+
+    private void OnPointerCaptureLost(object sender, PointerRoutedEventArgs e) => _dragging = false;
 
     private void OnPointerReleased(object sender, PointerRoutedEventArgs e)
     {

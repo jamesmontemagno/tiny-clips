@@ -1,0 +1,6 @@
+{
+  "format": "tinyclips-plan-template",
+  "version": 1,
+  "name": "Missing title",
+  "segments": [{ "title": "One" }, { "title": "   ", "notes": "No title here." }]
+}

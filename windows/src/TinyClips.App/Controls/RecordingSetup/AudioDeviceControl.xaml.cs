@@ -83,6 +83,12 @@ public sealed partial class AudioDeviceControl : UserControl
         MicrophoneDeviceButton.Visibility = visibility;
     }
 
+    /// <summary>Hides the system audio toggle for a recording that has no screen to take sound from.</summary>
+    public void SetSystemAudioVisible(bool visible)
+    {
+        SystemAudioToggle.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     /// <summary>Seeds the initial state from persisted settings. Must be called once, before the
     /// window is shown.</summary>
     public void Initialize(bool recordSystemAudio, bool recordMicrophone, string? selectedMicrophoneId)

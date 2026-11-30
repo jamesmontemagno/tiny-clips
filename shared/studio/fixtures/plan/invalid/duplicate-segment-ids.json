@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 2,
+  "id": "a1000000-0000-4000-8000-000000000010",
+  "name": "Duplicate segment IDs",
+  "sources": { "screen": { "file": "a.mp4", "width": 1920, "height": 1080, "duration": 4 } },
+  "mediaSources": [
+    { "id": "a-source", "kind": "flatVideo", "sources": { "screen": { "file": "a.mp4", "width": 1920, "height": 1080, "duration": 4 } } }
+  ],
+  "timeline": {
+    "clips": [
+      { "id": "a-clip", "sourceId": "a-source", "name": "A", "segmentId": "one", "takeId": "take-a", "sourceStart": 0, "sourceEnd": 4 }
+    ]
+  },
+  "plan": {
+    "segments": [
+      { "id": "one", "title": "One", "status": "recorded", "activeTakeId": "take-a", "takes": [{ "id": "take-a", "name": "Take 1", "origin": "imported", "sourceIds": ["a-source"] }] },
+      { "id": "one", "title": "Also one", "status": "notRecorded", "takes": [] }
+    ]
+  }
+}

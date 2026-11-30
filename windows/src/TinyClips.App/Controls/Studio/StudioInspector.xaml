@@ -251,33 +251,52 @@
             Grid.Column="1"
             BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
             BorderThickness="1,0,0,0">
-            <ScrollViewer
-                HorizontalScrollBarVisibility="Disabled"
-                HorizontalScrollMode="Disabled"
-                IsTabStop="False"
-                VerticalScrollBarVisibility="Auto">
-                <Grid Padding="0,4,0,4">
-                    <ListView
-                        x:Name="RailList"
-                        AutomationProperties.AutomationId="StudioInspectorRail"
-                        AutomationProperties.Name="Inspector panels"
-                        GettingFocus="OnRailGettingFocus"
-                        IsItemClickEnabled="False"
-                        ScrollViewer.VerticalScrollBarVisibility="Hidden"
-                        ScrollViewer.VerticalScrollMode="Disabled"
-                        SelectionChanged="OnRailSelectionChanged"
-                        SelectionMode="Single"
-                        SizeChanged="OnRailSizeChanged">
-                        <ListView.ItemContainerTransitions>
-                            <TransitionCollection />
-                        </ListView.ItemContainerTransitions>
-                    </ListView>
-                    <Canvas IsHitTestVisible="False">
-                        <Rectangle x:Name="RailLineOne" Style="{StaticResource StudioRailLineStyle}" />
-                        <Rectangle x:Name="RailLineTwo" Style="{StaticResource StudioRailLineStyle}" />
-                    </Canvas>
-                </Grid>
-            </ScrollViewer>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <Button
+                    x:Name="InspectorToggleButton"
+                    Margin="4,8"
+                    HorizontalAlignment="Center"
+                    AutomationProperties.AutomationId="StudioInspectorToggleButton"
+                    AutomationProperties.Name="{x:Bind ViewModel.InspectorToggleLabel, Mode=OneWay}"
+                    Click="OnInspectorToggleClick"
+                    ToolTipService.ToolTip="{x:Bind ViewModel.InspectorToggleLabel, Mode=OneWay}">
+                    <FontIcon FontSize="16" Glyph="{x:Bind ViewModel.InspectorToggleGlyph, Mode=OneWay}" />
+                </Button>
+                <ScrollViewer
+                    Grid.Row="1"
+                    HorizontalScrollBarVisibility="Disabled"
+                    HorizontalScrollMode="Disabled"
+                    IsTabStop="False"
+                    VerticalScrollBarVisibility="Auto">
+                    <Grid Padding="0,4,0,4">
+                        <ListView
+                            x:Name="RailList"
+                            AutomationProperties.AutomationId="StudioInspectorRail"
+                            AutomationProperties.Name="Inspector panels"
+                            GettingFocus="OnRailGettingFocus"
+                            IsItemClickEnabled="True"
+                            ItemClick="OnRailItemClick"
+                            PreviewKeyDown="OnRailPreviewKeyDown"
+                            ScrollViewer.VerticalScrollBarVisibility="Hidden"
+                            ScrollViewer.VerticalScrollMode="Disabled"
+                            SelectionChanged="OnRailSelectionChanged"
+                            SelectionMode="Single"
+                            SizeChanged="OnRailSizeChanged">
+                            <ListView.ItemContainerTransitions>
+                                <TransitionCollection />
+                            </ListView.ItemContainerTransitions>
+                        </ListView>
+                        <Canvas IsHitTestVisible="False">
+                            <Rectangle x:Name="RailLineOne" Style="{StaticResource StudioRailLineStyle}" />
+                            <Rectangle x:Name="RailLineTwo" Style="{StaticResource StudioRailLineStyle}" />
+                        </Canvas>
+                    </Grid>
+                </ScrollViewer>
+            </Grid>
         </Border>
 
         <!--
@@ -285,7 +304,10 @@
             it. The code behind shows one of the nine and collapses the others, which takes
             their controls out of the order of the Tab key and out of what a screen reader walks.
         -->
-        <Grid Grid.Column="0">
+        <Grid
+            x:Name="InspectorPanelContent"
+            Grid.Column="0"
+            Visibility="{x:Bind ViewModel.IsInspectorExpanded, Mode=OneWay}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
@@ -1633,7 +1655,8 @@
                                 FontSize="12"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Text="{x:Bind ViewModel.AnnotationClipboardStatus, Mode=OneWay}"
-                                TextWrapping="Wrap" />
+                                TextWrapping="Wrap"
+                                Visibility="{x:Bind ViewModel.HasAnnotationClipboardStatus, Mode=OneWay}" />
                         </StackPanel>
                         <Grid
                             AutomationProperties.AutomationId="StudioAnnotationTools"

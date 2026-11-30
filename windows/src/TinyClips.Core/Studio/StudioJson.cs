@@ -53,10 +53,16 @@ public static class StudioProjectJson
                 LastOpenedAt = defaults.HasLastOpenedAt ? project.LastOpenedAt : DateTimeOffset.UnixEpoch,
             };
             project = ApplyDefaults(project, json);
-            if (project.SchemaVersion >= 2)
+            if (project.SchemaVersion >= 2 && project.Timeline is { Clips.Length: > 0 } timeline)
             {
-                _ = new StudioTimelineMap(project.Timeline!, project.MediaSources!);
+                _ = new StudioTimelineMap(timeline, project.MediaSources!);
             }
+
+            if (project.Plan is not null)
+            {
+                project = StudioPlanReconciler.Reconcile(project);
+            }
+
             return project;
         }
         catch (JsonException ex)
@@ -68,6 +74,11 @@ public static class StudioProjectJson
     public static string WriteProject(StudioProject project)
     {
         ArgumentNullException.ThrowIfNull(project);
+        if (project.Plan is not null)
+        {
+            project = StudioPlanReconciler.Reconcile(project);
+        }
+
         var json = JsonSerializer.Serialize(project, StudioJsonContext.Default.StudioProject);
         if (project.SchemaVersion >= 2)
         {
@@ -110,6 +121,50 @@ public static class StudioProjectJson
         var hasSchemaVersion = HasNonNull(root, "schemaVersion");
         ValidateSchemaVersion(root, allowMissingSchemaVersion: true, StudioProject.SupportedSchemaVersion);
         RequireString(root, "id", "id");
+        var schemaVersion = hasSchemaVersion && root.GetProperty("schemaVersion").ValueKind == JsonValueKind.Number
+            ? root.GetProperty("schemaVersion").GetInt32()
+            : StudioProject.CurrentSchemaVersion;
+        var hasPlan = HasNonNull(root, "plan");
+        if (hasPlan)
+        {
+            if (root.GetProperty("plan").ValueKind != JsonValueKind.Object)
+            {
+                throw new StudioProjectInvalidException("Property plan must be an object.");
+            }
+
+            if (schemaVersion < 2)
+            {
+                throw new StudioProjectInvalidException("A plan requires schema version 2.");
+            }
+        }
+
+        // A planned project with no clips has no source track yet (section 17.3).
+        if (!hasPlan || HasTimelineClip(root))
+        {
+            ValidateRootSources(root);
+        }
+
+        if (schemaVersion >= 2)
+        {
+            ValidateV2Timeline(root, hasPlan);
+        }
+
+        return new ProjectJsonDefaults(
+            hasSchemaVersion,
+            HasNonNull(root, "createdAt"),
+            HasNonNull(root, "modifiedAt"),
+            HasNonNull(root, "lastOpenedAt"));
+    }
+
+    private static bool HasTimelineClip(JsonElement root) =>
+        root.TryGetProperty("timeline", out var timeline)
+        && timeline.ValueKind == JsonValueKind.Object
+        && timeline.TryGetProperty("clips", out var clips)
+        && clips.ValueKind == JsonValueKind.Array
+        && clips.EnumerateArray().Any(static clip => clip.ValueKind != JsonValueKind.Null);
+
+    private static void ValidateRootSources(JsonElement root)
+    {
         RequireObject(root, "sources", "sources");
         var sources = root.GetProperty("sources");
         RequireObject(sources, "screen", "sources.screen");
@@ -129,31 +184,24 @@ public static class StudioProjectJson
             RequirePositiveInt(camera, "height", "sources.camera.height");
             RequireNonNegativeFiniteNumber(camera, "duration", "sources.camera.duration");
         }
-
-        if (hasSchemaVersion && root.GetProperty("schemaVersion").ValueKind == JsonValueKind.Number
-            && root.GetProperty("schemaVersion").GetInt32() >= 2)
-        {
-            ValidateV2Timeline(root);
-        }
-
-        return new ProjectJsonDefaults(
-            hasSchemaVersion,
-            HasNonNull(root, "createdAt"),
-            HasNonNull(root, "modifiedAt"),
-            HasNonNull(root, "lastOpenedAt"));
     }
 
-    private static void ValidateV2Timeline(JsonElement root)
+    private static void ValidateV2Timeline(JsonElement root, bool planned)
     {
-        if (!root.TryGetProperty("mediaSources", out var mediaSources)
-            || mediaSources.ValueKind != JsonValueKind.Array
-            || mediaSources.GetArrayLength() == 0)
+        const string NonEmptySources = "Schema version 2 requires a non-empty mediaSources array.";
+        var hasMediaSources = root.TryGetProperty("mediaSources", out var mediaSources) && mediaSources.ValueKind != JsonValueKind.Null;
+        if (hasMediaSources ? mediaSources.ValueKind != JsonValueKind.Array : !planned)
         {
-            throw new StudioProjectInvalidException("Schema version 2 requires a non-empty mediaSources array.");
+            throw new StudioProjectInvalidException(planned ? "Property mediaSources must be an array." : NonEmptySources);
+        }
+
+        if (!planned && mediaSources.GetArrayLength() == 0)
+        {
+            throw new StudioProjectInvalidException(NonEmptySources);
         }
 
         var sourceDurations = new Dictionary<string, double>(StringComparer.Ordinal);
-        foreach (var source in mediaSources.EnumerateArray())
+        foreach (var source in hasMediaSources ? mediaSources.EnumerateArray().ToArray() : [])
         {
             if (source.ValueKind == JsonValueKind.Null)
             {
@@ -219,20 +267,38 @@ public static class StudioProjectJson
 
             sourceDurations[id] = screen.GetProperty("duration").GetDouble();
         }
-        if (sourceDurations.Count == 0)
+        if (sourceDurations.Count == 0 && !planned)
         {
             throw new StudioProjectInvalidException("Schema version 2 requires at least one non-null media source.");
         }
 
-        if (!root.TryGetProperty("timeline", out var timeline) || timeline.ValueKind != JsonValueKind.Object
-            || !timeline.TryGetProperty("clips", out var clips) || clips.ValueKind != JsonValueKind.Array
-            || clips.GetArrayLength() == 0)
+        const string NonEmptyClips = "Schema version 2 requires a non-empty timeline.clips array.";
+        var clipElements = Array.Empty<JsonElement>();
+        if (root.TryGetProperty("timeline", out var timeline) && timeline.ValueKind != JsonValueKind.Null)
         {
-            throw new StudioProjectInvalidException("Schema version 2 requires a non-empty timeline.clips array.");
+            if (timeline.ValueKind != JsonValueKind.Object)
+            {
+                throw new StudioProjectInvalidException(planned ? "Property timeline must be an object." : NonEmptyClips);
+            }
+
+            if (timeline.TryGetProperty("clips", out var clips) && clips.ValueKind != JsonValueKind.Null)
+            {
+                if (clips.ValueKind != JsonValueKind.Array)
+                {
+                    throw new StudioProjectInvalidException(planned ? "Property timeline.clips must be an array." : NonEmptyClips);
+                }
+
+                clipElements = clips.EnumerateArray().ToArray();
+            }
+        }
+
+        if (!planned && clipElements.Length == 0)
+        {
+            throw new StudioProjectInvalidException(NonEmptyClips);
         }
 
         var clipIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var clip in clips.EnumerateArray())
+        foreach (var clip in clipElements)
         {
             if (clip.ValueKind == JsonValueKind.Null)
             {
@@ -267,10 +333,94 @@ public static class StudioProjectJson
                 throw new StudioProjectInvalidException("Timeline clip source range must be non-empty and within its media source.");
             }
         }
-        if (clipIds.Count == 0)
+        if (clipIds.Count == 0 && !planned)
         {
             throw new StudioProjectInvalidException("Schema version 2 requires at least one non-null timeline clip.");
         }
+
+        if (planned)
+        {
+            ValidatePlan(root.GetProperty("plan"), sourceDurations, clipIds);
+        }
+    }
+
+    /// <summary>
+    /// The plan errors that reconciliation cannot repair (section 17.2). Everything else, such as a stashed
+    /// clip of an unknown source, is repaired when the project is reconciled.
+    /// </summary>
+    private static void ValidatePlan(JsonElement plan, IReadOnlyDictionary<string, double> sourceIds, IReadOnlySet<string> timelineClipIds)
+    {
+        if (!plan.TryGetProperty("segments", out var segments) || segments.ValueKind == JsonValueKind.Null)
+        {
+            return;
+        }
+
+        if (segments.ValueKind != JsonValueKind.Array)
+        {
+            throw new StudioProjectInvalidException("Property plan.segments must be an array.");
+        }
+
+        var planIds = new HashSet<string>(StringComparer.Ordinal);
+        var stashClipIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var segment in segments.EnumerateArray())
+        {
+            if (segment.ValueKind == JsonValueKind.Null)
+            {
+                continue;
+            }
+
+            if (segment.ValueKind != JsonValueKind.Object)
+            {
+                throw new StudioProjectInvalidException("Each plan.segments[] item must be an object.");
+            }
+
+            RequireString(segment, "id", "plan.segments[].id");
+            if (!planIds.Add(segment.GetProperty("id").GetString()!))
+            {
+                throw new StudioProjectInvalidException("Plan segment and take IDs must be unique across the project.");
+            }
+
+            foreach (var take in OptionalArray(segment, "takes", "plan.segments[].takes"))
+            {
+                RequireString(take, "id", "plan.segments[].takes[].id");
+                if (!planIds.Add(take.GetProperty("id").GetString()!))
+                {
+                    throw new StudioProjectInvalidException("Plan segment and take IDs must be unique across the project.");
+                }
+
+                foreach (var clip in OptionalArray(take, "clips", "plan.segments[].takes[].clips"))
+                {
+                    RequireString(clip, "id", "plan.segments[].takes[].clips[].id");
+                    var clipId = clip.GetProperty("id").GetString()!;
+                    if (timelineClipIds.Contains(clipId) || sourceIds.ContainsKey(clipId) || !stashClipIds.Add(clipId))
+                    {
+                        throw new StudioProjectInvalidException("Stashed clip IDs must be unique across the project.");
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>The non-null objects of an optional array property. Missing or null reads as empty.</summary>
+    private static JsonElement[] OptionalArray(JsonElement element, string propertyName, string path)
+    {
+        if (!element.TryGetProperty(propertyName, out var array) || array.ValueKind == JsonValueKind.Null)
+        {
+            return [];
+        }
+
+        if (array.ValueKind != JsonValueKind.Array)
+        {
+            throw new StudioProjectInvalidException($"Property {path} must be an array.");
+        }
+
+        var items = NonNullArrayElements(array);
+        if (items.Any(static item => item.ValueKind != JsonValueKind.Object))
+        {
+            throw new StudioProjectInvalidException($"Each {path}[] item must be an object.");
+        }
+
+        return items;
     }
 
     private static void ValidateSchemaVersion(string json, bool allowMissingSchemaVersion, int supportedVersion)
@@ -361,6 +511,7 @@ public static class StudioProjectJson
         var screenStyle = project.Screen ?? new StudioScreenStyle();
         var cameraStyle = project.Camera ?? new StudioCameraStyle();
         var canvas = project.Canvas ?? new StudioCanvas();
+        canvas.Size?.Validate();
         var background = canvas.Background ?? new StudioBackground();
         var app = project.App ?? new StudioAppInfo();
 
@@ -436,6 +587,7 @@ public static class StudioProjectJson
             },
         };
 
+        var plan = NormalizePlan(project.Plan, root);
         return project with
         {
             Name = HasNonNull(root, "name") ? project.Name : defaultProject.Name,
@@ -445,8 +597,9 @@ public static class StudioProjectJson
                 Version = HasNonNull(root, "app", "version") ? app.Version : defaultProject.App.Version,
             },
             Sources = sources with { Screen = screenSource, Camera = cameraSource, Events = eventsFile },
-            MediaSources = HasNonNull(root, "mediaSources") ? NonNullItems(project.MediaSources) : null,
-            Timeline = NormalizeTimeline(project.Timeline, root),
+            MediaSources = HasNonNull(root, "mediaSources") ? NonNullItems(project.MediaSources) : plan is null ? null : [],
+            Timeline = NormalizeTimeline(project.Timeline, root) ?? (plan is null ? null : new StudioTimeline()),
+            Plan = plan,
             Canvas = canvas,
             Screen = screenStyle,
             Camera = cameraStyle,
@@ -467,19 +620,26 @@ public static class StudioProjectJson
             return null;
         }
 
-        var clips = NonNullItems(timeline.Clips);
         if (!root.TryGetProperty("timeline", out var timelineElement)
             || timelineElement.ValueKind != JsonValueKind.Object
-            || !timelineElement.TryGetProperty("clips", out var clipsElement)
-            || clipsElement.ValueKind != JsonValueKind.Array)
+            || !timelineElement.TryGetProperty("clips", out var clipsElement))
         {
-            return timeline with { Clips = clips };
+            return timeline with { Clips = NonNullItems(timeline.Clips) };
+        }
+
+        return timeline with { Clips = NormalizeClips(timeline.Clips, clipsElement) };
+    }
+
+    private static StudioTimelineClip[] NormalizeClips(StudioTimelineClip[]? values, JsonElement clipsElement)
+    {
+        var clips = NonNullItems(values);
+        if (clipsElement.ValueKind != JsonValueKind.Array)
+        {
+            return clips;
         }
 
         var elements = NonNullArrayElements(clipsElement);
-        return timeline with
-        {
-            Clips = clips.Select((clip, index) =>
+        return clips.Select((clip, index) =>
             {
                 var element = elements[index];
                 // Clip payloads use v1 shapes, including defaults inside present optional fields.
@@ -497,6 +657,8 @@ public static class StudioProjectJson
                 }, element.GetRawText());
                 return clip with
                 {
+                    SegmentId = string.IsNullOrEmpty(clip.SegmentId) ? null : clip.SegmentId,
+                    TakeId = string.IsNullOrEmpty(clip.TakeId) ? null : clip.TakeId,
                     Edits = local.Edits,
                     Screen = HasNonNull(element, "screen") ? local.Screen : null,
                     Camera = HasNonNull(element, "camera") ? local.Camera : null,
@@ -505,6 +667,47 @@ public static class StudioProjectJson
                     Audio = HasNonNull(element, "audio") ? local.Audio : null,
                     Overlays = HasNonNull(element, "overlays") ? local.Overlays : null,
                     Captions = HasNonNull(element, "captions") ? local.Captions : null,
+                };
+            }).ToArray();
+    }
+
+    private static StudioPlan? NormalizePlan(StudioPlan? plan, JsonElement root)
+    {
+        if (plan is null)
+        {
+            return null;
+        }
+
+        var segmentElements = root.TryGetProperty("plan", out var planElement) && planElement.ValueKind == JsonValueKind.Object
+            && planElement.TryGetProperty("segments", out var segmentsElement)
+                ? NonNullArrayElements(segmentsElement)
+                : [];
+        return plan with
+        {
+            Segments = NonNullItems(plan.Segments).Select((segment, segmentIndex) =>
+            {
+                var takeElements = segmentIndex < segmentElements.Length
+                    && segmentElements[segmentIndex].ValueKind == JsonValueKind.Object
+                    && segmentElements[segmentIndex].TryGetProperty("takes", out var takesElement)
+                        ? NonNullArrayElements(takesElement)
+                        : [];
+                return segment with
+                {
+                    Title = segment.Title ?? string.Empty,
+                    Capture = segment.Capture is { Region: { IsValid: false } } capture ? capture with { Region = null } : segment.Capture,
+                    Takes = NonNullItems(segment.Takes).Select((take, takeIndex) => take with
+                    {
+                        Name = take.Name ?? string.Empty,
+                        SourceIds = take.SourceIds?.Where(static id => !string.IsNullOrEmpty(id)).ToArray() ?? [],
+                        Clips = take.Clips is null
+                            ? null
+                            : NormalizeClips(
+                                take.Clips,
+                                takeIndex < takeElements.Length && takeElements[takeIndex].TryGetProperty("clips", out var clipsElement)
+                                    ? clipsElement
+                                    : default),
+                    }).ToArray(),
+                    ActiveTakeId = string.IsNullOrEmpty(segment.ActiveTakeId) ? null : segment.ActiveTakeId,
                 };
             }).ToArray(),
         };

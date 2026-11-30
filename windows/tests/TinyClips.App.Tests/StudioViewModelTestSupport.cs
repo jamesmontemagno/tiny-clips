@@ -30,7 +30,8 @@ public abstract class StudioViewModelTestBase : IDisposable
 
     protected StudioViewModelTestBase()
     {
-        Projects = new StudioProjectStore(Path.Combine(_directory, "Projects"), _time);
+        // Timeline imports take a test's stand-in file for a six-second video, as it cannot be probed.
+        Projects = new StudioProjectStore(Path.Combine(_directory, "Projects"), _time, _ => new StudioRecordingSourceInfo(1280, 720, 6, 30));
         _store = DispatchProxy.Create<IStudioProjectStore, CountingStore>();
         ((CountingStore)_store).Inner = Projects;
     }
@@ -96,11 +97,11 @@ public abstract class StudioViewModelTestBase : IDisposable
     /// are bound to it while it still says it is loading, and then the project is read. A test
     /// that opens a project which cannot be shown says so.
     /// </summary>
-    protected async Task<StudioViewModel> OpenAsync(string projectId, StudioBoundControls? controls = null, bool expectReady = true, CaptureSettings? settings = null)
+    protected async Task<StudioViewModel> OpenAsync(string projectId, StudioBoundControls? controls = null, bool expectReady = true, CaptureSettings? settings = null, bool enableTimelineImports = false)
     {
         var viewModel = new StudioViewModel(
             projectId,
-            _store,
+            enableTimelineImports ? Projects : _store,
             _previews,
             new StudioTestExporter(),
             settings ?? Settings,

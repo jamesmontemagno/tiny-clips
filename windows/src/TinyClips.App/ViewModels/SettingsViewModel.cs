@@ -760,6 +760,10 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private bool _studioRevealAfterFirstSave;
 
+    /// <summary>Whether Studio from the tray menu or its hotkey first asks how to start.</summary>
+    [ObservableProperty]
+    private bool _studioAskHowToStart = true;
+
     /// <summary>What the speech models for captions take up, such as "1 model downloaded, using 141 MB."</summary>
     [ObservableProperty]
     private string _studioCaptionModelsDisplay = string.Empty;
@@ -934,7 +938,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TeleprompterScrollSpeedDisplay))]
-    private double _teleprompterScrollSpeed = 50;
+    private double _teleprompterScrollSpeed = CaptureSettings.DefaultTeleprompterScrollSpeed;
 
     public string TeleprompterScrollSpeedDisplay => $"{TeleprompterScrollSpeed:N0} DIPs/s";
 
@@ -1456,6 +1460,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 StudioStorageCapGigabytes = _settings.StudioStorageCapGigabytes;
                 StudioProjectFolder = _settings.StudioProjectFolder;
                 StudioRevealAfterFirstSave = _settings.StudioRevealAfterFirstSave;
+                StudioAskHowToStart = _settings.StudioAskHowToStart;
             }
 
             if (kind is null or SettingsSectionKind.Uploadcare)
@@ -2115,6 +2120,9 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     partial void OnStudioRevealAfterFirstSaveChanged(bool value) =>
         Persist(SettingsSectionKind.Studio, () => _settings.StudioRevealAfterFirstSave = value);
+
+    partial void OnStudioAskHowToStartChanged(bool value) =>
+        Persist(SettingsSectionKind.Studio, () => _settings.StudioAskHowToStart = value);
 
     partial void OnStudioStorageCapGigabytesChanged(double value)
     {

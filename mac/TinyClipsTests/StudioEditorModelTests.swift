@@ -375,23 +375,27 @@ final class StudioEditorModelTests: XCTestCase {
 
     // MARK: - Looks
 
-    func testLooksNeverCarryCrops() {
+    func testLooksNeverCarryCropsOrCanvasSize() {
         var project = makeProject()
+        project.canvas.size = .fullHD
         project.screen.crop = StudioRect(x: 0.1, y: 0.2, width: 0.5, height: 0.5)
         project.camera.crop = StudioRect(x: 0.2, y: 0.1, width: 0.4, height: 0.4)
         var model = StudioEditorModel(project: project)
 
         var look = model.currentLook
+        XCTAssertNil(look.canvas.size)
         XCTAssertNil(look.screen.crop)
         XCTAssertNil(look.camera.crop)
         look.screen.crop = StudioRect(x: 0, y: 0, width: 0.1, height: 0.1)
         look.camera.crop = StudioRect(x: 0, y: 0, width: 0.1, height: 0.1)
         look.canvas.padding = 0.25
+        look.canvas.size = StudioCanvasSize(width: 1080, height: 1080)
         look.screen.cornerRadius = 0.1
         look.camera.shape = .squircle
         model.applyLook(look)
 
         XCTAssertEqual(model.project.canvas.padding, 0.25, accuracy: 1e-9)
+        XCTAssertEqual(model.project.canvas.size, .fullHD)
         XCTAssertEqual(model.project.screen.cornerRadius, 0.1, accuracy: 1e-9)
         XCTAssertEqual(model.project.camera.shape, .squircle)
         XCTAssertEqual(model.project.screen.crop, project.screen.crop)
