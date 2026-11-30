@@ -85,31 +85,19 @@ private struct StudioEditorView: View {
             StudioHeaderView(viewModel: viewModel)
             Divider()
             HStack(spacing: 0) {
-                StudioPreviewView(viewModel: viewModel)
-                    .frame(minWidth: 520, maxWidth: .infinity, maxHeight: .infinity)
-                    .overlay {
-                        if isDroppingVideo {
-                            Label("Append to timeline", systemImage: "plus")
-                                .padding(10)
-                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
-                                .allowsHitTesting(false)
-                        }
+                if showsPlanSidebar {
+                    StudioPlanSidebar(viewModel: viewModel)
+                    Divider()
+                }
+                if viewModel.isPlanOnly {
+                    StudioPlanOnlyCanvas(viewModel: viewModel)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    VStack(spacing: 0) {
+                        editingArea
                     }
-                    .onDrop(of: [.fileURL], isTargeted: $isDroppingVideo) { providers in
-                        guard viewModel.canAssemble else { return false }
-                        return StudioClipDrop.receiveFiles(providers) { viewModel.addClip(.dropped($0), at: nil) }
-                    }
-                    .overlay(alignment: .bottom) {
-                        if let notice = viewModel.takeNotice {
-                            StudioTakeNoticeView(notice: notice, viewModel: viewModel)
-                                .padding(12)
-                        }
-                    }
-                Divider()
-                StudioInspectorView(viewModel: viewModel)
+                }
             }
-            Divider()
-            StudioTimelineView(viewModel: viewModel)
         }
         .disabled(viewModel.isExporting || viewModel.isBusy)
         .overlay { overlayContent }
@@ -117,6 +105,38 @@ private struct StudioEditorView: View {
             get: { viewModel.assemblyError != nil },
             set: { if !$0 { viewModel.assemblyError = nil } }
         )) { Button("OK", role: .cancel) {} } message: { Text(viewModel.assemblyError ?? "") }
+    }
+
+    private var showsPlanSidebar: Bool { viewModel.isPlanned && viewModel.isPlanSidebarVisible }
+
+    @ViewBuilder private var editingArea: some View {
+        HStack(spacing: 0) {
+            StudioPreviewView(viewModel: viewModel)
+                // The window keeps its minimum width, so the preview gives up room to the plan.
+                .frame(minWidth: showsPlanSidebar ? 300 : 520, maxWidth: .infinity, maxHeight: .infinity)
+                .overlay {
+                    if isDroppingVideo {
+                        Label("Append to timeline", systemImage: "plus")
+                            .padding(10)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+                            .allowsHitTesting(false)
+                    }
+                }
+                .onDrop(of: [.fileURL], isTargeted: $isDroppingVideo) { providers in
+                    guard viewModel.canAssemble else { return false }
+                    return StudioClipDrop.receiveFiles(providers) { viewModel.addClip(.dropped($0), at: nil) }
+                }
+                .overlay(alignment: .bottom) {
+                    if let notice = viewModel.takeNotice {
+                        StudioTakeNoticeView(notice: notice, viewModel: viewModel)
+                            .padding(12)
+                    }
+                }
+            Divider()
+            StudioInspectorView(viewModel: viewModel)
+        }
+        Divider()
+        StudioTimelineView(viewModel: viewModel)
     }
 
     @ViewBuilder private var overlayContent: some View {
@@ -188,6 +208,16 @@ private struct StudioHeaderView: View {
 
             Spacer(minLength: 12)
 
+            if viewModel.isPlanned {
+                Toggle(isOn: $viewModel.isPlanSidebarVisible) {
+                    Label("Plan", systemImage: "sidebar.left")
+                }
+                .toggleStyle(.button)
+                .help(viewModel.isPlanSidebarVisible ? "Hide the plan" : "Show the plan")
+                .accessibilityLabel("Plan")
+                .accessibilityValue(viewModel.isPlanSidebarVisible ? "Shown" : "Hidden")
+            }
+
             projectMenu
 
             Button {
@@ -224,7 +254,7 @@ private struct StudioHeaderView: View {
             }
             .buttonStyle(.borderedProminent)
             .disabled(!viewModel.canExport)
-            .help("Choose a resolution and quality, and export the video (Command-E)")
+            .help(viewModel.exportHelp)
             .popover(isPresented: exportOptionsBinding, arrowEdge: .bottom) {
                 if let options = viewModel.makeExportOptions() {
                     StudioExportOptionsView(options: options, onCancel: viewModel.cancelExportOptions) { answered in
@@ -269,6 +299,16 @@ private struct StudioHeaderView: View {
             }
             .disabled(!viewModel.canSaveProjectFolder)
             .help(viewModel.projectFolderHelp)
+            if !viewModel.isPlanned {
+                Divider()
+                Button {
+                    viewModel.createPlanFromTimeline()
+                } label: {
+                    Label("Create Plan from Timeline", systemImage: "list.bullet.rectangle")
+                }
+                .disabled(!viewModel.canCreatePlan)
+                .help("Turn each run of clips from one recording into a segment of a plan")
+            }
             Divider()
             Button(role: .destructive) {
                 viewModel.deleteProject()
@@ -1635,6 +1675,7 @@ private struct StudioClipStrip: View {
                      start: pair.1.projectStart, end: pair.1.projectEnd, transitionIn: pair.0.transitionIn)
             }
         }
+        if viewModel.isPlanOnly { return [] }
         return [Item(id: viewModel.projectID, name: viewModel.clipName, start: 0,
                      end: viewModel.editor?.outputDuration ?? 0)]
     }
@@ -1710,10 +1751,13 @@ private struct StudioClipStrip: View {
                     }
                 }.frame(height: 36)
                 Menu {
-                    let index = clips.firstIndex { $0.id == viewModel.selectedClipID } ?? 0
-                    clipCommands(id: clips[index].id, index: index, count: clips.count)
+                    if !clips.isEmpty {
+                        let index = clips.firstIndex { $0.id == viewModel.selectedClipID } ?? 0
+                        clipCommands(id: clips[index].id, index: index, count: clips.count)
+                    }
                 } label: { Image(systemName: "ellipsis.circle") }
                 .fixedSize()
+                .disabled(clips.isEmpty)
                 .accessibilityLabel("Selected clip actions")
             }
             if viewModel.timelineMap != nil, total > 0 {
@@ -1768,7 +1812,7 @@ private struct StudioClipStrip: View {
         Divider()
         Button("Move Earlier") { viewModel.moveTimelineClip(id, to: index - 1) }.disabled(index == 0)
         Button("Move Later") { viewModel.moveTimelineClip(id, to: index + 1) }.disabled(index + 1 >= count)
-        Button("Remove from Timeline") { viewModel.removeTimelineClip(id) }.disabled(count == 1)
+        Button("Remove from Timeline") { viewModel.removeTimelineClip(id) }.disabled(count == 1 && !viewModel.isPlanned)
         let takeID = viewModel.originalTakeID(forClip: id)
         Button("Show Original Take") { if let takeID { viewModel.showOriginalTake(takeID) } }
             .disabled(takeID == nil)
@@ -1796,7 +1840,7 @@ private extension StudioClipTransition {
     }
 }
 
-private struct StudioClipDrop: DropDelegate {
+struct StudioClipDrop: DropDelegate {
     static let clipType = UTType(exportedAs: "app.tinyclips.studio.timeline-clip")
     let index: Int
     let width: CGFloat

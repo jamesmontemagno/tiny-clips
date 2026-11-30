@@ -232,7 +232,8 @@ private struct GuideWindowView: View {
             sectionCard(title: "Start with separate layers", icon: "square.stack.3d.up") {
                 feature("Studio", "Record once, then change the composition and refine your video with editable layers and a timeline.")
                 steps([
-                    "Choose Studio Recording… in the menu bar, select a target, and confirm screen, camera, and audio options.",
+                    "Choose Studio Recording… in the menu bar, then Record now, Plan a video, Start from a template, or Continue a planned project. Don't ask again or Settings → Studio makes it always record now.",
+                    "Select a target, and confirm screen, camera, and audio options. In a plan, choose Record in a segment to record it; segments can be recorded in any order.",
                     "Stop the recording to open Studio. You can also open an existing MP4 or MOV with Tiny Clips or from Clips Library to edit it in Studio.",
                     "Choose a background, padding, and screen corners. Pick screen only, camera bubble, side by side, or camera only; crop layers and position the bubble.",
                     "Preview your edits, save the project, and export a new MP4 when it is ready."

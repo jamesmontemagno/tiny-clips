@@ -75,7 +75,7 @@ final class StudioWindowRegistry {
         windows[id]?.automationViewModel
     }
 
-    func recordSegment(forProjectID id: String) async throws -> StudioProject? {
+    func recordSegment(forProjectID id: String, segment: StudioSegmentRecordingRequest? = nil) async throws -> StudioProject? {
         try Task.checkCancellation()
         guard let window = windows[id], let manager = CaptureManager.current else {
             throw StudioEditorInputError("Open the destination Studio project before recording a segment.")
@@ -92,7 +92,7 @@ final class StudioWindowRegistry {
             editorHiddenForRecording = nil
             if windows[id] === window { WindowPresenter.shared.present(window) }
         }
-        let take = try await manager.recordStudioSegment()
+        let take = try await manager.recordStudioSegment(segment)
         try Task.checkCancellation()
         guard windows[id] === window else { throw CancellationError() }
         return take
@@ -429,6 +429,7 @@ enum StudioMenuCommands {
         menu.addItem(.separator())
         menu.addItem(menuItem("Add Video…", action: "studioAddVideo:"))
         menu.addItem(menuItem("Split Clip", action: "studioSplitClip:"))
+        menu.addItem(planMenuItem())
         menu.addItem(.separator())
         menu.addItem(menuItem("Play/Pause", action: "studioTogglePlayback:"))
         menu.addItem(menuItem("Previous Frame", action: "studioPreviousFrame:"))
@@ -493,6 +494,28 @@ enum StudioMenuCommands {
 
     private static func menuItem(_ title: String, action: String) -> NSMenuItem {
         NSMenuItem(title: title, action: NSSelectorFromString(action), keyEquivalent: "")
+    }
+
+    /// Option-Command and an arrow move the chosen segment; `StudioWindow` handles them itself too.
+    private static func planMenuItem() -> NSMenuItem {
+        let menu = NSMenu(title: "Plan")
+        menu.addItem(menuItem("Show Plan", action: "studioTogglePlan:"))
+        menu.addItem(menuItem("Create Plan from Timeline", action: "studioCreatePlan:"))
+        menu.addItem(.separator())
+        menu.addItem(menuItem("Add Segment", action: "studioAddSegment:"))
+        menu.addItem(menuItem("Record Segment…", action: "studioRecordSegment:"))
+        menu.addItem(menuItem("Next Segment to Record", action: "studioNextSegment:"))
+        let upItem = menuItem("Move Segment Up", action: "studioMoveSegmentUp:")
+        upItem.keyEquivalent = String(utf16CodeUnits: [unichar(NSUpArrowFunctionKey)], count: 1)
+        upItem.keyEquivalentModifierMask = [.command, .option]
+        menu.addItem(upItem)
+        let downItem = menuItem("Move Segment Down", action: "studioMoveSegmentDown:")
+        downItem.keyEquivalent = String(utf16CodeUnits: [unichar(NSDownArrowFunctionKey)], count: 1)
+        downItem.keyEquivalentModifierMask = [.command, .option]
+        menu.addItem(downItem)
+        let item = NSMenuItem(title: "Plan", action: nil, keyEquivalent: "")
+        item.submenu = menu
+        return item
     }
 }
 
@@ -616,6 +639,15 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
     @objc func studioRedo(_ sender: Any?) { viewModel.redo() }
     @objc func studioAddVideo(_ sender: Any?) { viewModel.addClip(.file, at: nil) }
     @objc func studioSplitClip(_ sender: Any?) { viewModel.splitTimelineClip() }
+    @objc func studioTogglePlan(_ sender: Any?) { viewModel.togglePlanSidebar() }
+    @objc func studioCreatePlan(_ sender: Any?) { viewModel.createPlanFromTimeline() }
+    @objc func studioAddSegment(_ sender: Any?) { viewModel.addSegment() }
+    @objc func studioRecordSegment(_ sender: Any?) {
+        if let segmentID = recordableSegmentID { viewModel.recordSegment(segmentID) }
+    }
+    @objc func studioNextSegment(_ sender: Any?) { viewModel.focusNextOpenSegment() }
+    @objc func studioMoveSegmentUp(_ sender: Any?) { moveSelectedSegment(by: -1) }
+    @objc func studioMoveSegmentDown(_ sender: Any?) { moveSelectedSegment(by: 1) }
     @objc func studioTogglePlayback(_ sender: Any?) { viewModel.togglePlayback() }
     @objc func studioPreviousFrame(_ sender: Any?) { viewModel.stepFrame(by: -1) }
     @objc func studioNextFrame(_ sender: Any?) { viewModel.stepFrame(by: 1) }
@@ -696,6 +728,21 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
             return viewModel.canAssemble
         case #selector(studioSplitClip(_:)):
             return viewModel.canSplitTimelineClip
+        case #selector(studioTogglePlan(_:)):
+            menuItem.title = viewModel.isPlanned && viewModel.isPlanSidebarVisible ? "Hide Plan" : "Show Plan"
+            return viewModel.isPlanned
+        case #selector(studioCreatePlan(_:)):
+            return viewModel.canCreatePlan
+        case #selector(studioAddSegment(_:)):
+            return viewModel.canEditPlan && viewModel.planSegments.count < StudioPlanTemplate.maxSegments
+        case #selector(studioRecordSegment(_:)):
+            return viewModel.isPlanned && viewModel.canAssemble && recordableSegmentID != nil
+        case #selector(studioNextSegment(_:)):
+            return viewModel.isPlanned && viewModel.isReady && viewModel.hasOpenSegment
+        case #selector(studioMoveSegmentUp(_:)):
+            return canMoveSelectedSegment(by: -1)
+        case #selector(studioMoveSegmentDown(_:)):
+            return canMoveSelectedSegment(by: 1)
         case #selector(studioTogglePlayback(_:)),
             #selector(studioPreviousFrame(_:)),
             #selector(studioNextFrame(_:)),
@@ -776,6 +823,22 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
         default:
             return nil
         }
+    }
+
+    /// The segment Record Segment is for: the chosen one, or else the next one to record.
+    private var recordableSegmentID: String? {
+        viewModel.selectedSegmentID ?? viewModel.planTargetSegment?.id
+    }
+
+    /// Not while text is being typed, where the arrows move the insertion point.
+    private func canMoveSelectedSegment(by offset: Int) -> Bool {
+        guard let segmentID = viewModel.selectedSegmentID, !(firstResponder is NSText) else { return false }
+        return viewModel.canMoveSegment(segmentID, by: offset)
+    }
+
+    private func moveSelectedSegment(by offset: Int) {
+        guard canMoveSelectedSegment(by: offset), let segmentID = viewModel.selectedSegmentID else { return }
+        viewModel.moveSegment(segmentID, by: offset)
     }
 
     // MARK: Keys
@@ -864,6 +927,12 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
         }
         if key == "d", modifiers == [.command], viewModel.canDuplicateSelectedAnnotation {
             if !isMouseButtonHeld && !event.isARepeat { viewModel.duplicateSelectedAnnotation() }
+            return true
+        }
+        let keyCode = Int(event.keyCode)
+        if modifiers == [.command, .option], keyCode == kVK_UpArrow || keyCode == kVK_DownArrow,
+           viewModel.isPlanned, viewModel.selectedSegmentID != nil {
+            if !isMouseButtonHeld && !event.isARepeat { moveSelectedSegment(by: keyCode == kVK_UpArrow ? -1 : 1) }
             return true
         }
         return false

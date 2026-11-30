@@ -81,6 +81,7 @@ struct StudioEditableState: Equatable, Sendable {
     var timelineSources: StudioSources?
     var mediaSources: [StudioMediaSource]?
     var timeline: StudioTimeline?
+    var plan: StudioPlan?
     var canvas: StudioCanvas
     var screen: StudioScreenStyle
     var camera: StudioCameraStyle
@@ -96,6 +97,7 @@ struct StudioEditableState: Equatable, Sendable {
         timelineSources = project.schemaVersion >= 2 ? project.sources : nil
         mediaSources = project.mediaSources
         timeline = project.timeline
+        plan = project.plan
         canvas = project.canvas
         screen = project.screen
         camera = project.camera
@@ -113,6 +115,7 @@ struct StudioEditableState: Equatable, Sendable {
         if let timelineSources { copy.sources = timelineSources }
         copy.mediaSources = mediaSources
         copy.timeline = timeline
+        copy.plan = plan
         copy.canvas = canvas
         copy.screen = screen
         copy.camera = camera
@@ -469,10 +472,21 @@ struct StudioEditorModel: Equatable, Sendable {
     var hasNeverExported: Bool { project.exports.isEmpty }
 
     /// True when the composition differs from what was last exported, or nothing was exported yet.
-    /// A project reopened after an export counts as unchanged until it is edited.
+    /// A project reopened after an export counts as unchanged until it is edited. Editing the plan's
+    /// notes and titles changes nothing a video shows, so it does not count.
     var hasUnexportedChanges: Bool {
         guard let exportedState else { return true }
-        return exportedState != editableState
+        var current = editableState
+        current.plan = exportedState.plan
+        return exportedState != current
+    }
+
+    /// Forgets every undo and redo step, after a change that cannot be undone such as deleting a
+    /// take's media, so no step can bring back a project whose files are gone.
+    mutating func clearHistory() {
+        undoStack.removeAll()
+        redoStack.removeAll()
+        groupedSnapshot = nil
     }
 
     /// The scene the playhead is in.

@@ -268,6 +268,15 @@ private struct StopRecordingView: View {
                 .accessibilityLabel("Elapsed recording time")
                 .accessibilityValue(formattedTime)
 
+            if let segmentCue = captureManager.activeStudioSegment?.cue {
+                Text(segmentCue)
+                    .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: 180)
+                    .help(segmentCue)
+                    .accessibilityLabel("Recording \(segmentCue)")
+            }
             if captureManager.recordingSystemAudioEnabled {
                 audioControlButton(
                     title: captureManager.isRecordingSystemAudioMuted ? "Unmute system audio" : "Mute system audio",

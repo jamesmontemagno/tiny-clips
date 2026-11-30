@@ -1573,21 +1573,37 @@ private struct ClipsManagerContentView: View {
             } else {
                 List {
                     ForEach(projects, id: \.id) { project in
+                        let date = project.lastUsedAt.formatted(date: .abbreviated, time: .shortened)
+                        let continues = project.isPlanned && project.openSegmentCount > 0
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(project.libraryName)
-                                Text("\(project.libraryKind) · \(project.lastUsedAt.formatted(date: .abbreviated, time: .shortened))")
+                                HStack(spacing: 6) {
+                                    Text(project.libraryName)
+                                    if project.isPlanned {
+                                        Text("Planned")
+                                            .font(.caption2.weight(.semibold))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 1)
+                                            .background(Color.accentColor.opacity(0.15), in: Capsule())
+                                            .foregroundStyle(Color.accentColor)
+                                    }
+                                }
+                                .accessibilityElement(children: .combine)
+                                Text(project.libraryDetail(date: date))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                                if !project.sourceExists {
+                                if !project.sourceExists && !project.isPlanOnly {
                                     Text("Recording is missing.").font(.caption).foregroundStyle(.secondary)
                                 }
                             }
                             Spacer()
-                            Button("Open in Studio") {
+                            Button(continues ? "Continue" : "Open in Studio") {
                                 StudioWindowRegistry.shared.open(projectID: project.id)
                             }
-                            .accessibilityLabel("Open \(project.libraryName), \(project.lastUsedAt.formatted(date: .abbreviated, time: .shortened)), in Studio")
+                            .help(continues ? "Open the plan on its next segment to record" : "Open the project in Studio")
+                            .accessibilityLabel(continues
+                                ? "Continue \(project.libraryName), \(date), in Studio"
+                                : "Open \(project.libraryName), \(date), in Studio")
                             studioRowActions(id: project.id, name: project.libraryName, date: project.lastUsedAt,
                                              deletionNote: project.takeDeletionNote)
                         }

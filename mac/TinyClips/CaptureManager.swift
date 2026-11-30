@@ -613,6 +613,13 @@ private enum StudioSegmentReceiver {
     }
 }
 
+/// The displays and windows a plan segment was matched against, kept to record the one it matched.
+private struct StudioSegmentLiveEnvironment {
+    var displays: [AutomationDisplayGeometry]
+    var windows: [SCWindow]
+    var candidates: StudioSegmentEnvironment
+}
+
 @MainActor
 class CaptureManager: ObservableObject {
     static weak var current: CaptureManager?
@@ -755,6 +762,7 @@ class CaptureManager: ObservableObject {
     private var recordingPickerPosition: NSPoint?
     private var shouldReturnToPickerAfterRecording = false
     @Published private var startPanel: StartRecordingPanel?
+    private var studioStartPanel: StudioStartPanel?
     private var stopPanel: StopRecordingPanel?
     private var teleprompterPanel: TeleprompterPanel?
     private var webcamPreviewPanel: WebcamPreviewPanel?
@@ -804,6 +812,10 @@ class CaptureManager: ObservableObject {
     /// replace this request while a panel is handing off to the next step.
     @Published private var studioSegmentReceiver: StudioSegmentReceiver?
     private var studioSegmentInputError: Error?
+    /// The plan segment being recorded, from choosing its target until the take is returned.
+    @Published private(set) var activeStudioSegment: StudioSegmentRecordingRequest?
+    /// What the segment's intent matched on this Mac. Its device choices last for this recording only.
+    private var studioSegmentResolution: StudioSegmentResolution?
     private var activeWebcamOverlaySelection: StartRecordingPanel.WebcamSelection?
     private var webcamPositionEvents: [BrandingOverlayProcessor.WebcamPositionEvent] = []
     private let hotKeyManager = HotKeyManager()
@@ -953,7 +965,7 @@ class CaptureManager: ObservableObject {
                     case .recordVideo:
                         self.startVideoRecording()
                     case .studioRecording:
-                        self.startVideoRecording(forStudio: true)
+                        self.startStudio()
                     case .recordGif:
                         self.startGifRecording()
                     case .copyTextFromRegion:
@@ -2177,13 +2189,88 @@ class CaptureManager: ObservableObject {
         setUpVideoRecording(forStudio: forStudio)
     }
 
+    /// Studio Recording…, from the menu bar or its hotkey. Unless the user said not to ask, it
+    /// first asks how to start: record now, plan a video, start a plan from a template, or
+    /// continue a planned project. Agent commands start recordings directly and never ask.
+    func startStudio() {
+        guard !isRecording, !isCaptureActionInProgress else { return }
+        guard CaptureSettings.shared.studioAskHowToStart else {
+            startVideoRecording(forStudio: true)
+            return
+        }
+        if let open = studioStartPanel {
+            open.present()
+            return
+        }
+        let panel = StudioStartPanel { [weak self] result in
+            // The chooser closes once this returns; act on the choice after that.
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.studioStartPanel = nil
+                guard let result else { return }
+                if result.dontAskAgain {
+                    CaptureSettings.shared.studioAskHowToStart = false
+                }
+                self.startStudio(result.choice)
+            }
+        }
+        studioStartPanel = panel
+        panel.present()
+    }
+
+    private func startStudio(_ choice: StudioStartChoice) {
+        let templateID: String?
+        let notice: String?
+        switch choice {
+        case .recordNow:
+            // A recording may have started while the chooser was open.
+            guard !isRecording, !isCaptureActionInProgress else { return }
+            startVideoRecording(forStudio: true)
+            return
+        case .continuePlan(let projectID):
+            StudioWindowRegistry.shared.open(projectID: projectID)
+            return
+        case .planBlank:
+            (templateID, notice) = (nil, nil)
+        case .template(let id, let templateNotice):
+            (templateID, notice) = (id, templateNotice)
+        }
+        let look = CaptureSettings.shared.studioDefaultLook
+        let version = Self.appVersionString()
+        Task { @MainActor in
+            let result: Result<(String, String?), Error> = await Task.detached(priority: .userInitiated) {
+                Result {
+                    let read = try templateID.map { try StudioPlanTemplateStore.makeDefault().get($0) }
+                    let project = try StudioProjectStore.shared.createPlannedProject(
+                        name: "", template: read?.template, look: look, appVersion: version)
+                    return (project.id, notice ?? read?.warningMessage)
+                }
+            }.value
+            switch result {
+            case .success(let (projectID, message)):
+                StudioWindowRegistry.shared.open(projectID: projectID)
+                if let message {
+                    SaveService.shared.showNotice(message, studioProjectID: projectID)
+                }
+            case .failure(let error):
+                SaveService.shared.showError(templateID == nil
+                    ? "Tiny Clips couldn't create the plan. \(error.localizedDescription)"
+                    : "Tiny Clips couldn't start a plan from this template. \(error.localizedDescription)")
+            }
+        }
+    }
+
     /// Uses the interactive Studio setup, but returns the take instead of opening another editor.
-    func recordStudioSegment() async throws -> StudioProject? {
+    /// With a plan segment, its capture intent picks the target when it matches exactly one, its
+    /// script feeds the teleprompter, and its device choices apply to this recording only.
+    func recordStudioSegment(_ segment: StudioSegmentRecordingRequest? = nil) async throws -> StudioProject? {
         guard !isAnyCaptureInProgress, !isCaptureWorkActive else {
             throw StudioEditorInputError("Finish the current capture before recording another segment.")
         }
         return try await withCheckedThrowingContinuation { continuation in
             studioSegmentReceiver = .editor(continuation)
+            activeStudioSegment = segment
+            studioSegmentResolution = nil
             setUpVideoRecording(forStudio: true)
         }
     }
@@ -2192,6 +2279,8 @@ class CaptureManager: ObservableObject {
         guard let receiver = studioSegmentReceiver else { return }
         studioSegmentReceiver = nil
         studioSegmentInputError = nil
+        activeStudioSegment = nil
+        studioSegmentResolution = nil
         switch receiver {
         case .editor(let continuation):
             continuation.resume(with: result)
@@ -2223,6 +2312,15 @@ class CaptureManager: ObservableObject {
                 return
             }
             let settings = CaptureSettings.shared
+            if let segment = activeStudioSegment, studioSegmentReceiver != nil {
+                let environment = await studioSegmentEnvironment(for: segment.segment)
+                let resolution = StudioSegmentIntentResolver.resolve(segment.segment, in: environment.candidates)
+                studioSegmentResolution = resolution
+                if resolution.mode != .ask {
+                    await performStudioSegmentSetup(resolution, environment: environment, cursorScreen: cursorScreen)
+                    return
+                }
+            }
             if settings.shouldShowCapturePicker(for: .video) {
                 showRecordingPicker(for: .video, cursorScreen: cursorScreen, forSegment: studioSegmentReceiver != nil)
             } else {
@@ -3866,6 +3964,7 @@ class CaptureManager: ObservableObject {
             windowAreaSummary: pendingRecordingTarget?.windowAreaSelection.map {
                 $0.wasClipped ? "Window area · fixed · clipped to display" : "Window area · fixed"
             },
+            segment: pendingVideoIsForStudio ? studioSegmentSetup : nil,
             onStart: { [weak self] systemAudio, microphoneSelection, webcamSelection, mouseClicksEnabled, _ in
                 guard
                     let self,
@@ -3961,7 +4060,9 @@ class CaptureManager: ObservableObject {
 
     private func prepareTeleprompterIfNeeded(region: CaptureRegion, sessionID: UInt64) async -> SCWindow? {
         let settings = CaptureSettings.shared
-        let transcript = settings.teleprompterTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A plan segment's script replaces the saved transcript for the recording of that segment.
+        let script = activeStudioSegment?.script ?? settings.teleprompterTranscript
+        let transcript = script.trimmingCharacters(in: .whitespacesAndNewlines)
         guard settings.teleprompterEnabled, !transcript.isEmpty else { return nil }
 
         dismissTeleprompter()
@@ -4314,7 +4415,8 @@ class CaptureManager: ObservableObject {
         countdownDuration: Int,
         videoTimeLimitMinutes: Int,
         shouldReturnToPicker: Bool,
-        cursorScreen: NSScreen? = nil
+        cursorScreen: NSScreen? = nil,
+        chooseTarget: (() async -> CaptureTarget?)? = nil
     ) async {
         let ownsPreparationState = !isCapturePreparationInProgress
         if ownsPreparationState {
@@ -4326,7 +4428,13 @@ class CaptureManager: ObservableObject {
             }
         }
 
-        guard let target = await chooseCaptureTarget(for: mode, cursorScreen: cursorScreen) else {
+        let chosenTarget: CaptureTarget?
+        if let chooseTarget {
+            chosenTarget = await chooseTarget()
+        } else {
+            chosenTarget = await chooseCaptureTarget(for: mode, cursorScreen: cursorScreen)
+        }
+        guard let target = chosenTarget else {
             if studioSegmentReceiver != nil {
                 finishStudioSegment(.success(nil))
             } else if shouldReturnToPicker {
@@ -4384,6 +4492,161 @@ class CaptureManager: ObservableObject {
         case .scrolling:
             return nil
         }
+    }
+
+    // MARK: - Plan Segments
+
+    private func studioSegmentEnvironment(for segment: StudioPlanSegment) async -> StudioSegmentLiveEnvironment {
+        let displays = AutomationCaptureEnvironment.displays()
+        let windows: [SCWindow] = segment.capture?.mode == .window
+            ? ((try? await AutomationCaptureEnvironment.windows()) ?? [])
+            : []
+        func named(_ hint: String?) -> Bool {
+            !(hint?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        }
+        let microphones = named(segment.recording?.microphoneDevice)
+            ? MicrophoneDeviceCatalog.availableOptions().map { StudioDeviceCandidate(id: $0.id, name: $0.name) }
+            : []
+        let cameras = named(segment.recording?.cameraDevice)
+            ? WebcamDeviceCatalog.availableOptions().map { StudioDeviceCandidate(id: $0.id, name: $0.name) }
+            : []
+        let candidates = StudioSegmentEnvironment(
+            displays: displays.enumerated().map { index, display in
+                StudioDisplayCandidate(
+                    names: StudioDisplayCandidate.names(
+                        index: index,
+                        localizedName: display.name,
+                        isBuiltIn: CGDisplayIsBuiltin(display.displayID) != 0
+                    ),
+                    width: display.pixelWidth,
+                    height: display.pixelHeight
+                )
+            },
+            windows: windows.map {
+                StudioWindowCandidate(title: $0.title ?? "", appName: $0.owningApplication?.applicationName ?? "")
+            },
+            microphones: microphones,
+            cameras: cameras
+        )
+        return StudioSegmentLiveEnvironment(displays: displays, windows: windows, candidates: candidates)
+    }
+
+    /// Records the target the segment names, or asks for one. What the segment named and is not
+    /// here is said first, so another display or window is never used without the user choosing it.
+    private func performStudioSegmentSetup(
+        _ resolution: StudioSegmentResolution,
+        environment: StudioSegmentLiveEnvironment,
+        cursorScreen: NSScreen?
+    ) async {
+        if let notice = resolution.targetNotice {
+            SaveService.shared.showNotice(notice)
+        }
+        let settings = CaptureSettings.shared
+        let pickerMode: CapturePickerMode
+        switch resolution.mode {
+        case .window: pickerMode = .window
+        case .region: pickerMode = .region
+        case .screen, .ask: pickerMode = .screen
+        }
+        await performRecordingSetup(
+            type: .video,
+            mode: pickerMode,
+            countdownEnabled: settings.videoCountdownEnabled,
+            countdownDuration: settings.videoCountdownDuration,
+            videoTimeLimitMinutes: settings.videoRecordingTimeLimitMinutes,
+            shouldReturnToPicker: false,
+            cursorScreen: cursorScreen,
+            chooseTarget: { [weak self] in
+                await self?.studioSegmentTarget(for: resolution, environment: environment, cursorScreen: cursorScreen)
+            }
+        )
+    }
+
+    private func studioSegmentTarget(
+        for resolution: StudioSegmentResolution,
+        environment: StudioSegmentLiveEnvironment,
+        cursorScreen: NSScreen?
+    ) async -> CaptureTarget? {
+        switch resolution.mode {
+        case .screen:
+            if let index = resolution.displayIndex {
+                let display = environment.displays[index]
+                return CaptureTarget(
+                    region: CaptureRegion(
+                        sourceRect: CGRect(origin: .zero, size: display.pointSize),
+                        displayID: display.displayID,
+                        scaleFactor: display.scaleFactor
+                    ),
+                    studioCaptureKind: .display
+                )
+            }
+            guard resolution.targetUnavailable else {
+                return await chooseCaptureTarget(for: .screen, cursorScreen: cursorScreen)
+            }
+            guard let screen = await askForStudioSegmentScreen(),
+                  let region = CaptureRegion.fullScreen(for: screen) else { return nil }
+            return CaptureTarget(region: region, studioCaptureKind: .display)
+        case .window:
+            if let index = resolution.windowIndex, let region = captureRegion(for: environment.windows[index]) {
+                return CaptureTarget(region: region, studioCaptureKind: .window)
+            }
+            return await chooseCaptureTarget(for: .window, cursorScreen: cursorScreen)
+        case .region:
+            if let index = resolution.displayIndex, let pixels = resolution.region,
+               let target = studioSegmentRegionTarget(pixels, on: environment.displays[index]) {
+                return target
+            }
+            // A planned region on a display that was not named or is not here: the user picks the
+            // display, and the region is placed on it.
+            guard resolution.displayIndex == nil,
+                  let planned = activeStudioSegment?.segment.capture?.region, planned.isValid else {
+                return await chooseCaptureTarget(for: .region, cursorScreen: cursorScreen)
+            }
+            guard let screen = await askForStudioSegmentScreen() else { return nil }
+            let screenID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+            if let display = AutomationCaptureEnvironment.displays().first(where: { $0.displayID == screenID }),
+               let pixels = StudioSegmentIntentResolver.pixels(of: planned, width: display.pixelWidth, height: display.pixelHeight),
+               let target = studioSegmentRegionTarget(pixels, on: display) {
+                return target
+            }
+            return await chooseCaptureTarget(for: .region, cursorScreen: cursorScreen)
+        case .ask:
+            return await chooseCaptureTarget(for: .region, cursorScreen: cursorScreen)
+        }
+    }
+
+    private func askForStudioSegmentScreen() async -> NSScreen? {
+        NSScreen.screens.count > 1 ? await pickScreen() : mainScreen()
+    }
+
+    private func studioSegmentRegionTarget(_ pixels: StudioPixelRect, on display: AutomationDisplayGeometry) -> CaptureTarget? {
+        let pixelRect = CGRect(x: pixels.x, y: pixels.y, width: pixels.width, height: pixels.height)
+        guard let sourceRect = try? AutomationCaptureTargets.sourceRect(forPixelRect: pixelRect, on: display) else {
+            return nil
+        }
+        return CaptureTarget(
+            region: CaptureRegion(
+                sourceRect: sourceRect,
+                displayID: display.displayID,
+                scaleFactor: display.scaleFactor
+            ).pixelAligned(),
+            studioCaptureKind: .region
+        )
+    }
+
+    /// The session-only overrides and notices the start panel shows for a plan segment.
+    private var studioSegmentSetup: StartRecordingPanel.SegmentSetup? {
+        guard let segment = activeStudioSegment, studioSegmentReceiver != nil else { return nil }
+        let resolution = studioSegmentResolution
+        return StartRecordingPanel.SegmentSetup(
+            cue: segment.cue,
+            systemAudio: resolution?.recordSystemAudio,
+            microphone: resolution?.recordMicrophone,
+            microphoneDeviceID: resolution?.microphoneDeviceID,
+            webcam: resolution?.webcamEnabled,
+            webcamDeviceID: resolution?.webcamDeviceID,
+            notices: resolution?.deviceNotices ?? []
+        )
     }
 
     private func captureRegion(for window: SCWindow) -> CaptureRegion? {

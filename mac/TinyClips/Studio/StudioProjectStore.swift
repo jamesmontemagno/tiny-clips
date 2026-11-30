@@ -234,6 +234,15 @@ struct StudioProjectSummary: Equatable, Sendable {
     /// How many of this project's recorded takes are still in the Library as their own drafts.
     var takeCount: Int = 0
 
+    /// Whether the project has a plan of segments to record.
+    var isPlanned: Bool = false
+
+    /// Whether the project is a plan with nothing on its timeline yet, so there is nothing to play or export.
+    var isPlanOnly: Bool = false
+
+    /// How many of the plan's segments are still to record. 0 for a project without a plan.
+    var openSegmentCount: Int = 0
+
     /// Whether cleanup may remove the project: a video exported from it is still where it was
     /// saved, the project is not pinned, it is not built around a video kept elsewhere, and it
     /// says when it was last opened. A project file without that time reads as the start of
@@ -286,8 +295,27 @@ extension StudioProjectSummary {
     var libraryKind: String {
         if exportMissing { return "Export missing" }
         guard isDraft else { return "Project" }
+        if isPlanned { return "Planned" }
         if let takeOf { return "Take for “\(takeOf.libraryName)”" }
         return "Draft"
+    }
+
+    /// How far the plan has come, for the Library. Nil for a project without a plan.
+    var libraryPlanProgress: String? {
+        guard isPlanned else { return nil }
+        switch openSegmentCount {
+        case 0: return "Nothing left to record"
+        case 1: return "1 segment to record"
+        default: return "\(openSegmentCount) segments to record"
+        }
+    }
+
+    /// The line under the project's name in the Library. A plan's badge already says it is planned.
+    func libraryDetail(date: String) -> String {
+        var parts: [String] = isPlanned && libraryKind == "Planned" ? [] : [libraryKind]
+        parts.append(date)
+        if let libraryPlanProgress { parts.append(libraryPlanProgress) }
+        return parts.joined(separator: " · ")
     }
 
     /// Added to a delete confirmation, so that deleting either side of a take is understood.
@@ -328,7 +356,15 @@ extension StudioProjectSummary {
     /// the only copy of a recording that is still there to open. A project with an exported
     /// video is in that menu already, as the video, which opens its project.
     static func menuDrafts(from summaries: [StudioProjectSummary]) -> [StudioProjectSummary] {
-        summaries.filter { $0.isDraftOrLostItsExport && !$0.isFlat && $0.sourceExists }
+        summaries.filter { $0.isDraftOrLostItsExport && !$0.isFlat && !$0.isPlanOnly && $0.sourceExists }
+    }
+
+    /// The planned projects the Studio start chooser offers to continue: those with a segment still
+    /// to record whose recordings are there to open, the one worked on last first.
+    static func continuablePlans(from summaries: [StudioProjectSummary]) -> [StudioProjectSummary] {
+        summaries
+            .filter { $0.isPlanned && $0.openSegmentCount > 0 && $0.sourceExists }
+            .sorted { $0.lastUsedAt == $1.lastUsedAt ? $0.id < $1.id : $0.lastUsedAt > $1.lastUsedAt }
     }
 
     /// The projects an Open Recent menu lists: those that still have their recording, the one
@@ -521,6 +557,79 @@ final class StudioProjectStore {
             let live = try loadUnlocked(id: id)
             guard StudioEditableState(project: live) == expected else { throw StudioProjectFolderError.staleEdit }
             return try saveUnlocked(state.applied(to: live), updatingModifiedAt: true)
+        }
+    }
+
+    static let untitledPlanName = "Untitled plan"
+
+    /// Starts a planned project with nothing recorded (section 17 of the format): a blank plan with one
+    /// segment to fill in, or the segments of a template. The root sources are a placeholder until
+    /// the first take lands.
+    func createPlannedProject(name: String, template: StudioPlanTemplate? = nil, look: StudioLook? = nil,
+                              appVersion: String) throws -> StudioProject {
+        try withLock {
+            let date = now()
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let look = look?.withoutCrops ?? StudioLook()
+            var canvas = look.canvas
+            canvas.background.image = validBackgroundImage(canvas.background.image)
+            var project = StudioProject(
+                schemaVersion: StudioJSON.supportedSchemaVersion,
+                id: UUID().uuidString.lowercased(),
+                name: trimmed.isEmpty ? (template?.name ?? Self.untitledPlanName) : trimmed,
+                createdAt: date,
+                modifiedAt: date,
+                lastOpenedAt: date,
+                app: StudioAppInfo(platform: "macos", version: appVersion),
+                sources: StudioSources(),
+                canvas: canvas,
+                screen: look.screen,
+                camera: look.camera,
+                scenes: [StudioScene(layout: .screen)]
+            )
+            project.mediaSources = []
+            project.timeline = StudioTimeline(clips: [])
+            project.plan = StudioPlan(segments: [])
+            if let template {
+                project = try StudioPlanEditing.applyTemplate(project, template: template).project
+            } else {
+                project = try StudioPlanEditing.addSegments(project, details: [StudioSegmentDetails()]).project
+            }
+            return try saveUnlocked(project, updatingModifiedAt: false)
+        }
+    }
+
+    /// Publishes an edit that takes media out of a project, such as deleting a take, and deletes the
+    /// files nothing names any more. Unlike `saveEdits`, it cannot add or change the media that stays.
+    func commitMediaRemoval(_ state: StudioEditableState, id: String, expected: StudioEditableState) throws -> StudioProject {
+        try withLock {
+            let live = try loadUnlocked(id: id)
+            guard StudioEditableState(project: live) == expected else { throw StudioProjectFolderError.staleEdit }
+            let proposal = state.applied(to: live)
+            guard live.schemaVersion >= 2, proposal.schemaVersion >= 2 else {
+                throw StudioProjectError.invalidProject("Media can only be removed from the timeline project it belongs to.")
+            }
+            let kept = Dictionary((live.mediaSources ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            guard (proposal.mediaSources ?? []).allSatisfy({ kept[$0.id] == $0 }) else {
+                throw StudioProjectError.invalidProject("Removing media cannot add or change the recordings that stay.")
+            }
+            let allowed = Set(ownedFiles(live).map { $0.lowercased() })
+            let remaining = ownedFiles(proposal)
+            guard remaining.allSatisfy({ allowed.contains($0.lowercased()) }) else {
+                throw StudioProjectError.invalidProject("The proposal names media that is not in the project.")
+            }
+
+            let saved = try saveUnlocked(proposal, updatingModifiedAt: true)
+            // The manifest no longer names them, so a file that cannot be deleted now is only left over.
+            let directory = try pathsUnlocked(forID: id).projectDirectory
+            let stillOwned = Set(remaining.map { $0.lowercased() })
+            for name in ownedFiles(live) where !stillOwned.contains(name.lowercased()) {
+                guard (try? Self.validateAssetName(name)) != nil else { continue }
+                let file = directory.appendingPathComponent(name)
+                guard (try? isPlainFile(file)) == true else { continue }
+                try? fileManager.removeItem(at: file)
+            }
+            return saved
         }
     }
 
@@ -1056,7 +1165,8 @@ final class StudioProjectStore {
 
         let base = try await upgradedTimelineBase(destination, staging: staging)
         guard let timeline = base.timeline, let registry = base.mediaSources else { throw StudioProjectFolderError.notAProjectFile }
-        _ = try StudioTimelineMap(timeline: timeline, sources: registry)
+        // A plan with nothing recorded yet has an empty timeline to add its first take to.
+        if !base.isPlanOnly { _ = try StudioTimelineMap(timeline: timeline, sources: registry) }
         _ = try folderAssets(for: base, in: directory, staging: staging)
         let value = try await prepare(base, staging)
         let names = try fileManager.contentsOfDirectory(atPath: staging.path)
@@ -1424,9 +1534,14 @@ final class StudioProjectStore {
     /// One inventory for Save As, linked Save, opening a portable folder, and ownership checks.
     /// Include the entire registry, not just today's clips: another edit can reuse a source.
     private func assetNames(_ project: StudioProject) -> (required: Set<String>, optional: Set<String>) {
-        var required: Set<String> = [project.sources.screen.file]
-        var optional: Set<String> = [project.sources.events ?? "events.json", "poster.jpg"]
-        if let camera = project.sources.camera { required.insert(camera.file) }
+        var required: Set<String> = []
+        var optional: Set<String> = ["poster.jpg"]
+        // A plan with nothing recorded yet has placeholder root sources that name no file.
+        if !project.hasNoRootRecording {
+            required.insert(project.sources.screen.file)
+            optional.insert(project.sources.events ?? "events.json")
+            if let camera = project.sources.camera { required.insert(camera.file) }
+        }
         if let image = validBackgroundImage(project.canvas.background.image) {
             if project.schemaVersion == 1 { optional.insert(image) } else { required.insert(image) }
         }
@@ -1988,7 +2103,10 @@ final class StudioProjectStore {
     private func summary(for project: StudioProject, directory: URL) -> StudioProjectSummary {
         let isFlat = project.sources.screen.external
         let sourceExists: Bool
-        if isFlat {
+        if project.hasNoRootRecording {
+            // A plan with nothing recorded has no recording to be missing.
+            sourceExists = true
+        } else if isFlat {
             sourceExists = fileManager.fileExists(atPath: URL(fileURLWithPath: project.sources.screen.file).standardizedFileURL.path)
         } else {
             sourceExists = fileManager.fileExists(atPath: directory.appendingPathComponent(project.sources.screen.file).path)
@@ -2007,7 +2125,10 @@ final class StudioProjectStore {
             keepSources: project.keepSources,
             sizeOnDisk: sizeOnDisk(at: directory),
             sourceExists: sourceExists,
-            exportMissing: exportMissing
+            exportMissing: exportMissing,
+            isPlanned: project.schemaVersion >= 2 && project.plan != nil,
+            isPlanOnly: project.isPlanOnly,
+            openSegmentCount: project.schemaVersion >= 2 ? project.openPlanSegments.count : 0
         )
     }
 

@@ -16,6 +16,18 @@ class StartRecordingPanel: NSPanel {
         let size: String
     }
 
+    /// What a plan segment asks of this recording. Its choices replace the saved ones in the panel
+    /// for this recording only; the saved settings are not changed.
+    struct SegmentSetup {
+        var cue: String
+        var systemAudio: Bool?
+        var microphone: Bool?
+        var microphoneDeviceID: String?
+        var webcam: Bool?
+        var webcamDeviceID: String?
+        var notices: [String]
+    }
+
     /// The arguments are: output audio, microphone, webcam, mouse click visuals, and the video
     /// time limit in minutes.
     private var onStart: ((Bool, MicrophoneSelection, WebcamSelection, Bool, Int) -> Void)?
@@ -27,6 +39,7 @@ class StartRecordingPanel: NSPanel {
         captureType: CaptureType,
         forStudio: Bool = false,
         windowAreaSummary: String? = nil,
+        segment: SegmentSetup? = nil,
         onStart: @escaping (Bool, MicrophoneSelection, WebcamSelection, Bool, Int) -> Void,
         onCancel: @escaping () -> Void
     ) {
@@ -74,14 +87,20 @@ class StartRecordingPanel: NSPanel {
         
         allowsMouseClickToggle = true
         defaultMouseClicksEnabled = settings.shouldShowMouseClickVisuals(for: captureType)
+        let segmentMicrophoneID = segment?.microphoneDeviceID.flatMap { id in
+            availableMicrophones.contains { $0.id == id } ? id : nil
+        }
+        let segmentWebcamID = segment?.webcamDeviceID.flatMap { id in
+            availableWebcams.contains { $0.id == id } ? id : nil
+        }
         let hostingView = NSHostingView(rootView: StartRecordingView(
             captureType: captureType,
-            systemAudio: settings.recordAudio,
-            microphone: settings.recordMicrophone,
-            selectedMicrophoneID: resolvedMicrophoneID,
+            systemAudio: segment?.systemAudio ?? settings.recordAudio,
+            microphone: segment?.microphone ?? settings.recordMicrophone,
+            selectedMicrophoneID: segmentMicrophoneID ?? resolvedMicrophoneID,
             availableMicrophones: availableMicrophones,
-            webcamEnabled: settings.webcamEnabled,
-            selectedWebcamID: resolvedWebcamID,
+            webcamEnabled: segment?.webcam ?? settings.webcamEnabled,
+            selectedWebcamID: segmentWebcamID ?? resolvedWebcamID,
             webcamShape: settings.webcamShape,
             webcamCorner: settings.webcamCorner,
             webcamSize: settings.webcamSize,
@@ -90,6 +109,8 @@ class StartRecordingPanel: NSPanel {
             allowsMouseClickToggle: allowsMouseClickToggle,
             windowAreaSummary: windowAreaSummary,
             isStudioRecording: captureType == .video && forStudio,
+            segmentCue: segment?.cue,
+            segmentNotices: segment?.notices ?? [],
             onStart: { [weak self] systemAudio, microphone, webcam, mouseClicksEnabled, videoTimeLimitMinutes in
                 guard let panel = self, let onStart = panel.onStart else { return }
                 panel.onStart = nil
@@ -144,6 +165,10 @@ private struct StartRecordingView: View {
     /// The recording was started with Studio Recording and opens in Tiny Clips Studio. Chosen
     /// in the menu, not here: the panel only says so.
     let isStudioRecording: Bool
+    /// "Segment N of M — Title" when this records a segment of a Studio plan.
+    let segmentCue: String?
+    /// What the segment asked for that is not here, so it is not used silently.
+    let segmentNotices: [String]
     let onStart: (Bool, StartRecordingPanel.MicrophoneSelection, StartRecordingPanel.WebcamSelection, Bool, Int) -> Void
     let onCancel: () -> Void
 
@@ -189,6 +214,58 @@ private struct StartRecordingView: View {
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let segmentCue {
+                Text(segmentCue)
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(width: 440, alignment: .leading)
+                    .help(segmentCue)
+                    .accessibilityLabel("Recording \(segmentCue)")
+                    .accessibilityAddTraits(.isHeader)
+            }
+            ForEach(segmentNotices, id: \.self) { notice in
+                Label(notice, systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.orange)
+                    .lineLimit(2)
+                    .frame(width: 440, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Unavailable: \(notice)")
+            }
+            controls
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .fixedSize()
+        .onAppear {
+            // Pre-warm permissions for any inputs that are already enabled (e.g. from
+            // saved settings) so the system prompt doesn't interrupt the countdown.
+            if microphone {
+                prewarmMicrophonePermission()
+            }
+            if webcamEnabled {
+                prewarmCameraPermission()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            // The user may have flipped a permission in System Settings; re-apply any
+            // toggle they intended to enable once access has been granted.
+            reapplyPendingPermissionsOnReturn()
+        }
+        .background {
+            RoundedRectangle(cornerRadius: 10)
+                .fill(colorScheme == .dark ? Color.black.opacity(0.8) : Color.white.opacity(0.9))
+                .shadow(color: .black.opacity(0.15), radius: 8, x: 0, y: 2)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(.primary.opacity(0.15), lineWidth: 0.5)
+                }
+        }
+    }
+
+    private var controls: some View {
         HStack(spacing: 8) {
             if captureType != .gif {
                 // System audio toggle
@@ -393,7 +470,9 @@ private struct StartRecordingView: View {
             .buttonStyle(.plain)
             .keyboardShortcut(.defaultAction)
             .accessibilityHint(
-                isStudioRecording
+                segmentCue != nil
+                    ? "Records this segment of the Studio plan. The recording becomes the segment's active take."
+                    : isStudioRecording
                     ? "Starts a Studio recording with the selected audio options. Tiny Clips Studio opens when it ends."
                     : "Starts recording with the selected audio options."
             )
@@ -414,33 +493,6 @@ private struct StartRecordingView: View {
             .keyboardShortcut(.cancelAction)
             .accessibilityLabel("Cancel recording setup")
             .accessibilityHint("Closes this panel without recording.")
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .fixedSize()
-        .onAppear {
-            // Pre-warm permissions for any inputs that are already enabled (e.g. from
-            // saved settings) so the system prompt doesn't interrupt the countdown.
-            if microphone {
-                prewarmMicrophonePermission()
-            }
-            if webcamEnabled {
-                prewarmCameraPermission()
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            // The user may have flipped a permission in System Settings; re-apply any
-            // toggle they intended to enable once access has been granted.
-            reapplyPendingPermissionsOnReturn()
-        }
-        .background {
-            RoundedRectangle(cornerRadius: 10)
-                .fill(colorScheme == .dark ? Color.black.opacity(0.8) : Color.white.opacity(0.9))
-                .shadow(color: .black.opacity(0.15), radius: 8, x: 0, y: 2)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(.primary.opacity(0.15), lineWidth: 0.5)
-                }
         }
     }
 
