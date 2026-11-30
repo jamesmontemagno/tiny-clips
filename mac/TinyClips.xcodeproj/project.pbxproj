@@ -7,6 +7,29 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		35E34FA47F6022E5F9B4888E /* feature-announcement.tinyclips-plan.json in Resources */ = {isa = PBXBuildFile; fileRef = A0A09AD6E018A1230DB89324 /* feature-announcement.tinyclips-plan.json */; };
+		76B7C5D9354C1B3B55DBD3C6 /* feature-announcement.tinyclips-plan.json in Resources */ = {isa = PBXBuildFile; fileRef = A0A09AD6E018A1230DB89324 /* feature-announcement.tinyclips-plan.json */; };
+		1F2FD2E985FEE27C129096CF /* pull-request-walkthrough.tinyclips-plan.json in Resources */ = {isa = PBXBuildFile; fileRef = 68D4A9416AF5ED5AFC90F713 /* pull-request-walkthrough.tinyclips-plan.json */; };
+		03DCF0F9A8FE1E9338E7F06F /* pull-request-walkthrough.tinyclips-plan.json in Resources */ = {isa = PBXBuildFile; fileRef = 68D4A9416AF5ED5AFC90F713 /* pull-request-walkthrough.tinyclips-plan.json */; };
+		0CF5CFAA07D5D5454810FD1E /* bug-report.tinyclips-plan.json in Resources */ = {isa = PBXBuildFile; fileRef = D98524CE120FBF8B1F45CC29 /* bug-report.tinyclips-plan.json */; };
+		7068E51F491C616169BE9021 /* bug-report.tinyclips-plan.json in Resources */ = {isa = PBXBuildFile; fileRef = D98524CE120FBF8B1F45CC29 /* bug-report.tinyclips-plan.json */; };
+		810CE2A92E49E1CA32FC5AFF /* tutorial.tinyclips-plan.json in Resources */ = {isa = PBXBuildFile; fileRef = D06AFCBC3EE4E2EE3B9465BE /* tutorial.tinyclips-plan.json */; };
+		D120151F56F0AC8ABBD4F348 /* tutorial.tinyclips-plan.json in Resources */ = {isa = PBXBuildFile; fileRef = D06AFCBC3EE4E2EE3B9465BE /* tutorial.tinyclips-plan.json */; };
+		235F3D6ADCBABC7B6EE35BE7 /* product-demo.tinyclips-plan.json in Resources */ = {isa = PBXBuildFile; fileRef = 51EA302FEACB15F00774F301 /* product-demo.tinyclips-plan.json */; };
+		BFB235822D6F16066CBE6B53 /* product-demo.tinyclips-plan.json in Resources */ = {isa = PBXBuildFile; fileRef = 51EA302FEACB15F00774F301 /* product-demo.tinyclips-plan.json */; };
+		3264DDB0DA5AC8895B3B0DCE /* StudioPlanEditingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34570410FEAB92B36842EF33 /* StudioPlanEditingTests.swift */; };
+		8C1BE6D2A777DCD232C5749C /* StudioPlanTemplateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7D67AF7D5BA0C64D638E889 /* StudioPlanTemplateTests.swift */; };
+		BCE2A76D917215661AC0366D /* StudioPlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1D649900DA86462884BC9E /* StudioPlanTests.swift */; };
+		B9009D53EB4B42907851EECE /* StudioPlanEditing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E6DB757A649FDDE56CB366C /* StudioPlanEditing.swift */; };
+		BC618181C8D65977D3F32C63 /* StudioPlanEditing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E6DB757A649FDDE56CB366C /* StudioPlanEditing.swift */; };
+		E3DD7D0A81B29770B313A1CE /* StudioPlanTemplateStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B49A3D3E822FC2AA66BEB73F /* StudioPlanTemplateStore.swift */; };
+		BF233514969CA29923965819 /* StudioPlanTemplateStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B49A3D3E822FC2AA66BEB73F /* StudioPlanTemplateStore.swift */; };
+		5F1E1E027477A8487B3ECDB0 /* StudioPlanTemplate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B7747D2F5F884D98B45BDD5 /* StudioPlanTemplate.swift */; };
+		377DB3A49DEB1CE1E39E78C7 /* StudioPlanTemplate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B7747D2F5F884D98B45BDD5 /* StudioPlanTemplate.swift */; };
+		0D5AA99EF32A6CC351BEFCC5 /* StudioPlanReconciler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76DEC5FFA2F217D515B580A8 /* StudioPlanReconciler.swift */; };
+		8B44333C4CD9152676C94EA6 /* StudioPlanReconciler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76DEC5FFA2F217D515B580A8 /* StudioPlanReconciler.swift */; };
+		158D579FC6F184473B5183F9 /* StudioPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 175261A63DF1605546F37FEC /* StudioPlan.swift */; };
+		EE3ADEBCAB1716EE44A26E8D /* StudioPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 175261A63DF1605546F37FEC /* StudioPlan.swift */; };
 		AB7000000000000000000001 /* AutomationContract.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7000000000000000000001 /* AutomationContract.swift */; };
 		AC7000000000000000000001 /* AutomationContract.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7000000000000000000001 /* AutomationContract.swift */; };
 		AB7000000000000000000002 /* AutomationPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7000000000000000000002 /* AutomationPolicy.swift */; };
@@ -297,6 +320,19 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		A0A09AD6E018A1230DB89324 /* feature-announcement.tinyclips-plan.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = feature-announcement.tinyclips-plan.json; path = ../shared/studio/templates/feature-announcement.tinyclips-plan.json; sourceTree = SOURCE_ROOT; };
+		68D4A9416AF5ED5AFC90F713 /* pull-request-walkthrough.tinyclips-plan.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = pull-request-walkthrough.tinyclips-plan.json; path = ../shared/studio/templates/pull-request-walkthrough.tinyclips-plan.json; sourceTree = SOURCE_ROOT; };
+		D98524CE120FBF8B1F45CC29 /* bug-report.tinyclips-plan.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = bug-report.tinyclips-plan.json; path = ../shared/studio/templates/bug-report.tinyclips-plan.json; sourceTree = SOURCE_ROOT; };
+		D06AFCBC3EE4E2EE3B9465BE /* tutorial.tinyclips-plan.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = tutorial.tinyclips-plan.json; path = ../shared/studio/templates/tutorial.tinyclips-plan.json; sourceTree = SOURCE_ROOT; };
+		51EA302FEACB15F00774F301 /* product-demo.tinyclips-plan.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = product-demo.tinyclips-plan.json; path = ../shared/studio/templates/product-demo.tinyclips-plan.json; sourceTree = SOURCE_ROOT; };
+		34570410FEAB92B36842EF33 /* StudioPlanEditingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPlanEditingTests.swift; sourceTree = "<group>"; };
+		E7D67AF7D5BA0C64D638E889 /* StudioPlanTemplateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPlanTemplateTests.swift; sourceTree = "<group>"; };
+		7D1D649900DA86462884BC9E /* StudioPlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPlanTests.swift; sourceTree = "<group>"; };
+		5E6DB757A649FDDE56CB366C /* StudioPlanEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPlanEditing.swift; sourceTree = "<group>"; };
+		B49A3D3E822FC2AA66BEB73F /* StudioPlanTemplateStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPlanTemplateStore.swift; sourceTree = "<group>"; };
+		4B7747D2F5F884D98B45BDD5 /* StudioPlanTemplate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPlanTemplate.swift; sourceTree = "<group>"; };
+		76DEC5FFA2F217D515B580A8 /* StudioPlanReconciler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPlanReconciler.swift; sourceTree = "<group>"; };
+		175261A63DF1605546F37FEC /* StudioPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPlan.swift; sourceTree = "<group>"; };
 		AA7000000000000000000001 /* AutomationContract.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationContract.swift; sourceTree = "<group>"; };
 		AA7000000000000000000002 /* AutomationPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationPolicy.swift; sourceTree = "<group>"; };
 		AA7000000000000000000032 /* AutomationRecordingDevices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationRecordingDevices.swift; sourceTree = "<group>"; };
@@ -665,6 +701,16 @@
 				536FC4823D4E273D9E5841E6 /* Rendering */,
 				A9480C5581B78FF4DF1C4F5A /* StudioEditorModel.swift */,
 				6F1D43C6895A623165EE4D54 /* StudioSound.swift */,
+				175261A63DF1605546F37FEC /* StudioPlan.swift */,
+				76DEC5FFA2F217D515B580A8 /* StudioPlanReconciler.swift */,
+				4B7747D2F5F884D98B45BDD5 /* StudioPlanTemplate.swift */,
+				B49A3D3E822FC2AA66BEB73F /* StudioPlanTemplateStore.swift */,
+				5E6DB757A649FDDE56CB366C /* StudioPlanEditing.swift */,
+				51EA302FEACB15F00774F301 /* product-demo.tinyclips-plan.json */,
+				D06AFCBC3EE4E2EE3B9465BE /* tutorial.tinyclips-plan.json */,
+				D98524CE120FBF8B1F45CC29 /* bug-report.tinyclips-plan.json */,
+				68D4A9416AF5ED5AFC90F713 /* pull-request-walkthrough.tinyclips-plan.json */,
+				A0A09AD6E018A1230DB89324 /* feature-announcement.tinyclips-plan.json */,
 			);
 			path = Studio;
 			sourceTree = "<group>";
@@ -716,6 +762,9 @@
 				F3F398D2F36A0A31E3BB060B /* StudioRenderGeometryTests.swift */,
 				C575E8A9C0896B153E9401C5 /* StudioCaptureEventsTests.swift */,
 				9F676443B16E6FDA9590DD77 /* StudioEditorModelTests.swift */,
+				7D1D649900DA86462884BC9E /* StudioPlanTests.swift */,
+				E7D67AF7D5BA0C64D638E889 /* StudioPlanTemplateTests.swift */,
+				34570410FEAB92B36842EF33 /* StudioPlanEditingTests.swift */,
 			);
 			path = TinyClipsTests;
 			sourceTree = "<group>";
@@ -864,6 +913,11 @@
 			files = (
 				AB700000000000000000001E /* commands.json in Resources */,
 				B1000000000000000000000B /* Assets.xcassets in Resources */,
+				BFB235822D6F16066CBE6B53 /* product-demo.tinyclips-plan.json in Resources */,
+				D120151F56F0AC8ABBD4F348 /* tutorial.tinyclips-plan.json in Resources */,
+				7068E51F491C616169BE9021 /* bug-report.tinyclips-plan.json in Resources */,
+				03DCF0F9A8FE1E9338E7F06F /* pull-request-walkthrough.tinyclips-plan.json in Resources */,
+				76B7C5D9354C1B3B55DBD3C6 /* feature-announcement.tinyclips-plan.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -873,6 +927,11 @@
 			files = (
 				AC700000000000000000001E /* commands.json in Resources */,
 				B2000000000000000000000B /* Assets.xcassets in Resources */,
+				235F3D6ADCBABC7B6EE35BE7 /* product-demo.tinyclips-plan.json in Resources */,
+				810CE2A92E49E1CA32FC5AFF /* tutorial.tinyclips-plan.json in Resources */,
+				0CF5CFAA07D5D5454810FD1E /* bug-report.tinyclips-plan.json in Resources */,
+				1F2FD2E985FEE27C129096CF /* pull-request-walkthrough.tinyclips-plan.json in Resources */,
+				35E34FA47F6022E5F9B4888E /* feature-announcement.tinyclips-plan.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1001,6 +1060,11 @@
 				A1D0A0000000000000000007 /* StudioAnnotationViews.swift in Sources */,
 				B498BE861B086F56A256FE42 /* StudioSpeedViews.swift in Sources */,
 				02B5EC1033DC7E2DD7C22A90 /* StudioSound.swift in Sources */,
+				EE3ADEBCAB1716EE44A26E8D /* StudioPlan.swift in Sources */,
+				8B44333C4CD9152676C94EA6 /* StudioPlanReconciler.swift in Sources */,
+				377DB3A49DEB1CE1E39E78C7 /* StudioPlanTemplate.swift in Sources */,
+				BF233514969CA29923965819 /* StudioPlanTemplateStore.swift in Sources */,
+				BC618181C8D65977D3F32C63 /* StudioPlanEditing.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1126,6 +1190,11 @@
 				A1D0A0000000000000000008 /* StudioAnnotationViews.swift in Sources */,
 				A8E91A2021FEB4B9749B5459 /* StudioSpeedViews.swift in Sources */,
 				8C20216D11F60EF4FC95141B /* StudioSound.swift in Sources */,
+				158D579FC6F184473B5183F9 /* StudioPlan.swift in Sources */,
+				0D5AA99EF32A6CC351BEFCC5 /* StudioPlanReconciler.swift in Sources */,
+				5F1E1E027477A8487B3ECDB0 /* StudioPlanTemplate.swift in Sources */,
+				E3DD7D0A81B29770B313A1CE /* StudioPlanTemplateStore.swift in Sources */,
+				B9009D53EB4B42907851EECE /* StudioPlanEditing.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1167,6 +1236,9 @@
 				FA0BE82E7B443BF2C65E796B /* StudioRenderGeometryTests.swift in Sources */,
 				2919C387E06C78C948A7CC3A /* StudioCaptureEventsTests.swift in Sources */,
 				310BEF95C98A3DB925F6340B /* StudioEditorModelTests.swift in Sources */,
+				BCE2A76D917215661AC0366D /* StudioPlanTests.swift in Sources */,
+				8C1BE6D2A777DCD232C5749C /* StudioPlanTemplateTests.swift in Sources */,
+				3264DDB0DA5AC8895B3B0DCE /* StudioPlanEditingTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

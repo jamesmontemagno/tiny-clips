@@ -7,6 +7,7 @@ extension StudioTimelineClip {
         local.schemaVersion = 1
         local.timeline = nil
         local.mediaSources = nil
+        local.plan = nil
         local.sources = source.sources
         local.edits = boundedEdits
         local.screen = screen ?? project.screen
