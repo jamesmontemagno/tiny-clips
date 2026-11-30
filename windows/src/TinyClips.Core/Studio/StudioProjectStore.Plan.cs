@@ -22,6 +22,7 @@ public sealed partial class StudioProjectStore
                 ModifiedAt = now,
                 LastOpenedAt = now,
                 App = new StudioAppInfo { Platform = "windows", Version = appVersion ?? string.Empty },
+                Canvas = new StudioCanvas { Size = StudioCanvasDimensions.FullHD },
                 // Nothing is recorded yet: the root sources are a placeholder until the first take lands.
                 Sources = new StudioSources { Camera = null, Events = null },
                 MediaSources = [],

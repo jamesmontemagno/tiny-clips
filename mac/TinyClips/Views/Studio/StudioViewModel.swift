@@ -1649,6 +1649,10 @@ final class StudioViewModel: ObservableObject {
         edit { $0.setCanvasAspect(aspect) }
     }
 
+    func setCanvasSize(_ size: StudioCanvasSize?) {
+        edit { $0.setCanvasSize(size) }
+    }
+
     func setCanvasPadding(_ value: Double) {
         edit { $0.setCanvasPadding(value) }
     }

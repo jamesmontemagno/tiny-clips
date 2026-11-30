@@ -586,7 +586,7 @@ public sealed partial class StudioEditorModel
 
     /// <summary>The styling to save as a default. A look never carries a crop.</summary>
     public StudioLook CurrentLook => new(
-        Project.Canvas,
+        Project.Canvas with { Size = null },
         Project.Screen with { Crop = null },
         Project.Camera with { Crop = null });
 
@@ -790,6 +790,12 @@ public sealed partial class StudioEditorModel
 
     public void SetCanvasAspect(StudioCanvasAspect aspect) =>
         Mutate(project => project with { Canvas = project.Canvas with { Aspect = aspect } });
+
+    public void SetCanvasSize(StudioCanvasDimensions? size)
+    {
+        size?.Validate();
+        Mutate(project => project with { Canvas = project.Canvas with { Size = size, Aspect = StudioCanvasAspect.Auto } });
+    }
 
     public void SetCanvasPadding(double padding)
     {
@@ -1505,7 +1511,7 @@ public sealed partial class StudioEditorModel
         ArgumentNullException.ThrowIfNull(look);
         Mutate(project => project with
         {
-            Canvas = look.Canvas ?? new StudioCanvas(),
+            Canvas = (look.Canvas ?? new StudioCanvas()) with { Size = project.Canvas.Size },
             Screen = (look.Screen ?? new StudioScreenStyle()) with { Crop = project.Screen.Crop },
             Camera = (look.Camera ?? new StudioCameraStyle()) with { Crop = project.Camera.Crop },
         });

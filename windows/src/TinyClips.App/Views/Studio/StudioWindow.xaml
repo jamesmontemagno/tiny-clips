@@ -334,17 +334,38 @@
                         </Button>
                     </StackPanel>
 
-                    <TextBlock
+                    <DropDownButton
                         Grid.Column="2"
-                        VerticalAlignment="Center"
-                        AutomationProperties.AccessibilityView="Raw"
-                        Text="Canvas" />
+                        AutomationProperties.Name="Canvas size"
+                        AutomationProperties.AutomationId="StudioCanvasSizeButton"
+                        Content="Canvas size"
+                        IsEnabled="{x:Bind ViewModel.IsEditable, Mode=OneWay}"
+                        ToolTipService.ToolTip="Set the base resolution for the whole project">
+                        <DropDownButton.Flyout>
+                            <Flyout x:Name="CanvasSizeFlyout" Opening="OnCanvasSizeOpening">
+                                <StackPanel Width="260" Spacing="8">
+                                    <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Project canvas size" />
+                                    <TextBlock Text="Clips fit inside this frame. Original recordings are unchanged." TextWrapping="Wrap" />
+                                    <ComboBox x:Name="CanvasSizePreset" Header="Base resolution" HorizontalAlignment="Stretch"
+                                              SelectionChanged="OnCanvasSizePresetChanged" />
+                                    <StackPanel x:Name="CustomCanvasFields" Spacing="8">
+                                        <StackPanel Orientation="Horizontal" Spacing="12">
+                                            <TextBox x:Name="CustomCanvasWidth" Header="Width (px)" Width="120" TextChanged="OnCanvasDimensionChanged" />
+                                            <TextBox x:Name="CustomCanvasHeight" Header="Height (px)" Width="120" TextChanged="OnCanvasDimensionChanged" />
+                                        </StackPanel>
+                                        <TextBlock Text="Use even numbers from 2 to 8192." Style="{StaticResource CaptionTextBlockStyle}" />
+                                    </StackPanel>
+                                    <Button x:Name="ApplyCanvasSize" Content="Apply" Click="OnApplyCanvasSize" Style="{StaticResource AccentButtonStyle}" />
+                                </StackPanel>
+                            </Flyout>
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
                     <ComboBox
                         x:Name="CanvasChoice"
                         Grid.Column="3"
                         MinWidth="104"
                         AutomationProperties.AutomationId="StudioCanvasComboBox"
-                        AutomationProperties.Name="Canvas"
+                        AutomationProperties.Name="Canvas aspect ratio"
                         SelectedIndex="{x:Bind ViewModel.CanvasAspectIndex, Mode=TwoWay}"
                         ToolTipService.ToolTip="The shape of the exported video" />
 

@@ -297,6 +297,7 @@ not the package version, when replacing the highlights.
 - **The editor** has a live preview, an inspector, a scene lane, a zoom lane, a cut lane, and a
   speed lane above a trim bar, a Project menu, undo and redo, and Export. A recording without a
   camera has no scenes.
+  **Canvas size** sets the project's base frame (1920 × 1080 by default). Choose a preset, enter a custom width and height, or match the source. For an older camera-first project, choose **Full HD** and export again to keep a later HD screen take at HD output. The original recordings and previous exports are not changed.
   The inspector shows one panel at a time, chosen on the rail down its outer edge: **Scene**,
   **Background**, **Screen**, **Camera**, **Zoom**, **Cut**, **Speed**, **Audio**,
   **Captions**, and **Project** (no Scene and no Camera without a camera). The rail is one stop for `Tab`, and

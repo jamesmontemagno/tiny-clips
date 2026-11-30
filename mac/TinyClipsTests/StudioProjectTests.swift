@@ -166,6 +166,35 @@ final class StudioProjectTests: XCTestCase {
         XCTAssertEqual(restored.canvas.background.gradientDirectionDegrees, 123)
     }
 
+    func testCanvasSizeValidatesBothDimensionsAndPreservesLegacyOmission() throws {
+        func read(_ canvas: String) throws -> StudioProject {
+            try decodeProject("""
+            {"id":"\(validID)","sources":{"screen":{"width":640,"height":480,"duration":2}},
+             "canvas":{\(canvas)}}
+            """)
+        }
+        func writtenCanvas(_ project: StudioProject) throws -> [String: Any] {
+            let object = try JSONSerialization.jsonObject(with: StudioJSON.makeEncoder().encode(project))
+            return try XCTUnwrap((object as? [String: Any])?["canvas"] as? [String: Any])
+        }
+        for legacy in ["", #""size":null"#] {
+            let project = try read(legacy)
+            XCTAssertNil(project.canvas.size)
+            XCTAssertNil(try writtenCanvas(project)["size"])
+            XCTAssertEqual(StudioCanvasMath.naturalCanvas(project: project), StudioRect(x: 0, y: 0, width: 640, height: 480))
+        }
+        let project = try read(#""size":{"width":2,"height":8192,"future":"kept"}"#)
+        let size = try XCTUnwrap(try writtenCanvas(project)["size"] as? [String: Any])
+        XCTAssertEqual(size["width"] as? Int, 2)
+        XCTAssertEqual(size["height"] as? Int, 8192)
+        XCTAssertEqual(size["future"] as? String, "kept")
+        for pair in ["{}", "false", #"{"width":1280}"#, #"{"width":null,"height":720}"#,
+                     #"{"width":"1280","height":720}"#, #"{"width":1279,"height":720}"#,
+                     #"{"width":1280,"height":720.5}"#, #"{"width":8194,"height":720}"#, #"{"width":1280,"height":0}"#] {
+            XCTAssertThrowsError(try read("\"size\":\(pair)"), pair)
+        }
+    }
+
     func testImportedGradientDirectionIsSafeToDisplayWithoutChangingStoredValue() throws {
         for degrees in [1e20, -1e20] {
             let project = try decodeProject("""
@@ -729,10 +758,13 @@ final class StudioProjectTests: XCTestCase {
         let videoURL = directoryURL.appendingPathComponent("external.mp4")
         XCTAssertTrue(FileManager.default.createFile(atPath: videoURL.path, contents: Data()))
 
-        let first = try store.getOrCreateFlatProject(request: flatRequest(videoURL: videoURL))
+        let request = StudioFlatProjectRequest(videoURL: videoURL, width: 640, height: 480, duration: 5, appVersion: "1.0")
+        let first = try store.getOrCreateFlatProject(request: request)
         let second = try store.getOrCreateFlatProject(request: flatRequest(videoURL: URL(fileURLWithPath: videoURL.path.uppercased())))
 
         XCTAssertEqual(first.id, second.id)
+        XCTAssertEqual(first.sources.screen.width, 640)
+        XCTAssertEqual(first.canvas.size, .fullHD)
         XCTAssertTrue(first.sources.screen.external)
         XCTAssertNil(first.sources.camera)
         XCTAssertNil(first.sources.events)
@@ -1761,13 +1793,14 @@ final class StudioProjectTests: XCTestCase {
     func testSavedLookAppliesStylesAndResetsCrops() throws {
         let store = StudioProjectStore(rootURL: directoryURL, now: { self.fixedDate })
         let look = StudioLook(
-            canvas: StudioCanvas(aspect: .square, padding: 0.2, background: StudioBackground(style: .solid, preset: "custom", primary: "#000000", secondary: "#111111", image: "bad/path.png")),
+            canvas: StudioCanvas(size: StudioCanvasSize(width: 720, height: 1280), aspect: .square, padding: 0.2, background: StudioBackground(style: .solid, preset: "custom", primary: "#000000", secondary: "#111111", image: "bad/path.png")),
             screen: StudioScreenStyle(cornerRadius: 0.08, shadow: 0.1, crop: StudioRect(x: 0.1, y: 0.1, width: 0.5, height: 0.5)),
             camera: StudioCameraStyle(shape: .rectangle, mirror: false, shadow: 0.2, crop: StudioRect(x: 0.2, y: 0.2, width: 0.5, height: 0.5))
         )
         let project = try store.completeRecording(id: validID, request: creationRequest(look: look))
 
         XCTAssertEqual(project.canvas.aspect, .square)
+        XCTAssertEqual(project.canvas.size, .fullHD)
         XCTAssertEqual(project.canvas.padding, 0.2)
         XCTAssertNil(project.canvas.background.image)
         XCTAssertEqual(project.screen.cornerRadius, 0.08)
@@ -1780,7 +1813,7 @@ final class StudioProjectTests: XCTestCase {
 
     func testLookSettingsTextRoundTripsWithoutCrops() throws {
         let look = StudioLook(
-            canvas: StudioCanvas(aspect: .portrait9x16, padding: 0.1, background: StudioBackground(style: .solid, preset: "ink", primary: "#141719", secondary: nil)),
+            canvas: StudioCanvas(size: .fullHD, aspect: .portrait9x16, padding: 0.1, background: StudioBackground(style: .solid, preset: "ink", primary: "#141719", secondary: nil)),
             screen: StudioScreenStyle(cornerRadius: 0.05, shadow: 0.8, crop: StudioRect(x: 0.1, y: 0.1, width: 0.5, height: 0.5)),
             camera: StudioCameraStyle(shape: .squircle, mirror: false, borderWidth: 0.01, shadow: 0.6, crop: StudioRect(x: 0.2, y: 0.2, width: 0.5, height: 0.5))
         )
@@ -1788,7 +1821,8 @@ final class StudioProjectTests: XCTestCase {
         let text = try XCTUnwrap(look.settingsText())
         let restored = try XCTUnwrap(StudioLook(settingsText: text))
 
-        XCTAssertEqual(restored, look.withoutCrops)
+        XCTAssertEqual(restored, look.stylingOnly)
+        XCTAssertNil(restored.canvas.size)
         XCTAssertNil(restored.screen.crop)
         XCTAssertNil(restored.camera.crop)
         XCTAssertEqual(restored.canvas.aspect, .portrait9x16)

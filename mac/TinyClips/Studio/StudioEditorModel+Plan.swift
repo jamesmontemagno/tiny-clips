@@ -112,8 +112,7 @@ extension StudioPlanEditing {
         return StudioPlanReconciler.reconcile(result)
     }
 
-    /// A plan that had nothing recorded takes its root sources, and with them its canvas size and
-    /// frame rate, from the first recording that lands (section 17.3 of the project format).
+    /// The first take sets the root sources and frame rate, not an explicit project canvas size.
     static func anchoringRootSources(_ project: StudioProject, basis: StudioProject) -> StudioProject {
         guard basis.hasNoRootRecording else { return project }
         let existing = Set((basis.mediaSources ?? []).map(\.id))

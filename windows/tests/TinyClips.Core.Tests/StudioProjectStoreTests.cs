@@ -78,6 +78,7 @@ public sealed class StudioProjectStoreTests : IDisposable
         Assert.True(File.Exists(paths.ProjectJsonPath));
         Assert.Equal(paths.ProjectId, project.Id);
         Assert.Equal(StudioLayout.Bubble, project.Scenes[0].Layout);
+        Assert.Equal(StudioCanvasDimensions.FullHD, store.Load(project.Id).Canvas.Size);
         Assert.Equal(0.25, project.Edits.TrimStart);
         Assert.True(project.Overlays.Branding);
     }
@@ -244,6 +245,7 @@ public sealed class StudioProjectStoreTests : IDisposable
         Assert.True(first.Sources.Screen.External);
         Assert.Equal(Path.GetFullPath(videoPath.ToUpperInvariant()), first.Sources.Screen.File);
         Assert.Equal(640, first.Sources.Screen.Width);
+        Assert.Equal(new StudioSize(1920, 1080), StudioCanvasMath.NaturalSize(second));
         Assert.Equal(360, first.Sources.Screen.Height);
         Assert.Equal(12, first.Sources.Screen.Duration);
         Assert.Equal(24, first.Sources.Screen.FrameRate);

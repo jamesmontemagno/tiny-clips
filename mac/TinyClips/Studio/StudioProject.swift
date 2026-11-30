@@ -214,7 +214,7 @@ struct StudioProject: Codable, Equatable, Sendable {
         }
         timeline = try container.decodeIfPresent(StudioTimeline.self, forKey: StudioJSONKey("timeline"))
         if plan != nil, timeline?.clips.isEmpty ?? true {
-            // A planned project whose timeline is empty has no canvas yet (section 17.3).
+            // An empty plan need not have root source metadata yet (section 17.3).
             sources = (try? container.decodeIfPresent(StudioSources.self, forKey: StudioJSONKey("sources"))) ?? StudioSources()
         } else {
             guard let decodedSources = try container.decodeIfPresent(StudioSources.self, forKey: StudioJSONKey("sources")) else {
@@ -738,18 +738,57 @@ struct StudioCameraSource: Codable, Equatable, Sendable {
 
 // MARK: - Styling
 
+struct StudioCanvasSize: Codable, Equatable, Sendable {
+    let width: Int
+    let height: Int
+    var extra: [String: StudioJSONValue] = [:]
+
+    static let fullHD = StudioCanvasSize(width: 1920, height: 1080)!
+
+    init?(width: Int, height: Int) {
+        guard Self.validDimension(width), Self.validDimension(height) else { return nil }
+        self.width = width
+        self.height = height
+    }
+
+    private static func validDimension(_ value: Int) -> Bool {
+        (2...8192).contains(value) && value.isMultiple(of: 2)
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: StudioJSONKey.self)
+        let width = try container.decodeRequiredInt("width")
+        let height = try container.decodeRequiredInt("height")
+        guard let size = Self(width: width, height: height) else {
+            throw StudioProjectError.invalidProject("Canvas width and height must be even integers from 2 to 8192.")
+        }
+        self = size
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["width", "height"])
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: StudioJSONKey.self)
+        try StudioJSON.encodeExtra(extra, to: &container)
+        try container.encode(width, forKey: StudioJSONKey("width"))
+        try container.encode(height, forKey: StudioJSONKey("height"))
+    }
+}
+
 struct StudioCanvas: Codable, Equatable, Sendable {
+    var size: StudioCanvasSize?
     var aspect: StudioCanvasAspect
     var padding: Double
     var background: StudioBackground
     var extra: [String: StudioJSONValue]
 
     init(
+        size: StudioCanvasSize? = nil,
         aspect: StudioCanvasAspect = .auto,
         padding: Double = 0.06,
         background: StudioBackground = StudioBackground(),
         extra: [String: StudioJSONValue] = [:]
     ) {
+        self.size = size
         self.aspect = aspect
         self.padding = padding
         self.background = background
@@ -758,15 +797,17 @@ struct StudioCanvas: Codable, Equatable, Sendable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: StudioJSONKey.self)
+        size = try container.decodeIfPresent(StudioCanvasSize.self, forKey: StudioJSONKey("size"))
         aspect = try container.decodeEnum("aspect", default: .auto)
         padding = try container.decodeDouble("padding", default: 0.06)
         background = try container.decodeIfPresent(StudioBackground.self, forKey: StudioJSONKey("background")) ?? StudioBackground()
-        extra = try StudioJSON.decodeExtra(from: container, excluding: ["aspect", "padding", "background"])
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["size", "aspect", "padding", "background"])
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: StudioJSONKey.self)
         try StudioJSON.encodeExtra(extra, to: &container)
+        try container.encodeIfPresent(size, forKey: StudioJSONKey("size"))
         try container.encode(aspect, forKey: StudioJSONKey("aspect"))
         try container.encode(padding, forKey: StudioJSONKey("padding"))
         try container.encode(background, forKey: StudioJSONKey("background"))

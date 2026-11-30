@@ -105,6 +105,22 @@ public sealed class StudioEditorSessionPlanTests : StudioEditorSessionTestBase
     }
 
     [Fact]
+    public async Task CanvasChosenBeforeFirstTakeSurvivesItsArrivalAndUndo()
+    {
+        var (session, id) = await OpenPlanAsync(Walkthrough);
+        session.SetCanvasSize(new(1080, 1920));
+        await LandAsync(session, session.Plan!.Segments[0].Id, "Intro camera");
+
+        Assert.Equal(new StudioSize(1080, 1920), session.CanvasSize);
+        Assert.Equal(new StudioCanvasDimensions(1080, 1920), Projects.Load(id).Canvas.Size);
+        session.Undo();
+        Assert.True(session.IsPlanOnly);
+        Assert.Equal(new StudioSize(1080, 1920), session.CanvasSize);
+        session.Undo();
+        Assert.Equal(new StudioSize(1920, 1080), session.CanvasSize);
+    }
+
+    [Fact]
     public async Task TheFirstTakeLandsAsTheRecordingThePlanPlays()
     {
         var (session, id) = await OpenPlanAsync(Walkthrough);
@@ -117,6 +133,7 @@ public sealed class StudioEditorSessionPlanTests : StudioEditorSessionTestBase
         Assert.Single(Previews.Opened);
         Assert.False(Preview.IsDisposed);
         Assert.Equal(1280, session.Manifest!.Sources.Screen.Width);
+        Assert.Equal(new StudioSize(1920, 1080), session.CanvasSize);
         var segment = session.GetSegment(demo)!;
         Assert.Equal(["Hello", "Demo", "Wrap"], session.Plan!.Segments.Select(item => item.Title));
         Assert.Equal(StudioSegmentStatus.Recorded, segment.Status);

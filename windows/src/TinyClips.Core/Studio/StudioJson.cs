@@ -138,7 +138,7 @@ public static class StudioProjectJson
             }
         }
 
-        // A planned project whose timeline is empty has no canvas yet (section 17.3).
+        // A planned project with no clips has no source track yet (section 17.3).
         if (!hasPlan || HasTimelineClip(root))
         {
             ValidateRootSources(root);
@@ -511,6 +511,7 @@ public static class StudioProjectJson
         var screenStyle = project.Screen ?? new StudioScreenStyle();
         var cameraStyle = project.Camera ?? new StudioCameraStyle();
         var canvas = project.Canvas ?? new StudioCanvas();
+        canvas.Size?.Validate();
         var background = canvas.Background ?? new StudioBackground();
         var app = project.App ?? new StudioAppInfo();
 

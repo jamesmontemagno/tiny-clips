@@ -502,7 +502,7 @@ struct StudioEditorModel: Equatable, Sendable {
     var effectiveLayout: StudioLayout { hasCamera ? currentScene.layout : .screen }
 
     var currentLook: StudioLook {
-        StudioLook(canvas: project.canvas, screen: project.screen, camera: project.camera).withoutCrops
+        StudioLook(canvas: project.canvas, screen: project.screen, camera: project.camera).stylingOnly
     }
 
     // MARK: - Time
@@ -657,6 +657,15 @@ struct StudioEditorModel: Equatable, Sendable {
 
     mutating func setCanvasAspect(_ aspect: StudioCanvasAspect) {
         mutate { $0.canvas.aspect = aspect }
+    }
+
+    mutating func setCanvasSize(_ size: StudioCanvasSize?) {
+        mutate {
+            var updated = size
+            updated?.extra = $0.canvas.size?.extra ?? [:]
+            $0.canvas.size = updated
+            $0.canvas.aspect = .auto
+        }
     }
 
     mutating func setCanvasPadding(_ padding: Double) {
@@ -1845,12 +1854,14 @@ struct StudioEditorModel: Equatable, Sendable {
 
     // MARK: - Looks
 
-    /// Applies a saved look. Crops belong to one recording, so the project's own crops stay.
+    /// Applying a look changes styling, not the project resolution or source crops.
     mutating func applyLook(_ look: StudioLook) {
         mutate {
+            let size = $0.canvas.size
             let screenCrop = $0.screen.crop
             let cameraCrop = $0.camera.crop
             $0.canvas = look.canvas
+            $0.canvas.size = size
             $0.screen = look.screen
             $0.camera = look.camera
             $0.screen.crop = screenCrop

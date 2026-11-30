@@ -20,7 +20,7 @@ struct StudioCameraCreationInfo: Equatable, Sendable {
 }
 
 /// The styling a new project starts with: the `canvas`, `screen`, and `camera` objects of
-/// project.json. A look is shared by every new project, so it never keeps a crop.
+/// project.json, without the project resolution or recording-specific crops.
 struct StudioLook: Codable, Equatable, Sendable {
     var canvas: StudioCanvas
     var screen: StudioScreenStyle
@@ -49,8 +49,9 @@ struct StudioLook: Codable, Equatable, Sendable {
         case camera
     }
 
-    var withoutCrops: StudioLook {
+    var stylingOnly: StudioLook {
         var copy = self
+        copy.canvas.size = nil
         copy.screen.crop = nil
         copy.camera.crop = nil
         return copy
@@ -58,7 +59,7 @@ struct StudioLook: Codable, Equatable, Sendable {
 
     /// The look as JSON text, for keeping in app settings.
     func settingsText() -> String? {
-        guard let data = try? JSONEncoder().encode(withoutCrops) else { return nil }
+        guard let data = try? JSONEncoder().encode(stylingOnly) else { return nil }
         return String(data: data, encoding: .utf8)
     }
 
@@ -69,7 +70,7 @@ struct StudioLook: Codable, Equatable, Sendable {
         else {
             return nil
         }
-        self = look.withoutCrops
+        self = look.stylingOnly
     }
 }
 
@@ -570,8 +571,9 @@ final class StudioProjectStore {
         try withLock {
             let date = now()
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            let look = look?.withoutCrops ?? StudioLook()
+            let look = look?.stylingOnly ?? StudioLook()
             var canvas = look.canvas
+            canvas.size = .fullHD
             canvas.background.image = validBackgroundImage(canvas.background.image)
             var project = StudioProject(
                 schemaVersion: StudioJSON.supportedSchemaVersion,
@@ -1014,6 +1016,7 @@ final class StudioProjectStore {
                     camera: nil,
                     events: nil
                 ),
+                canvas: StudioCanvas(size: .fullHD),
                 scenes: [StudioScene(start: 0, layout: .screen)]
             )
             if let staging = prepared.staging {
@@ -1912,6 +1915,7 @@ final class StudioProjectStore {
         let trimStart = max(0, request.camera?.startOffset ?? 0)
 
         var canvas = request.look?.canvas ?? StudioCanvas()
+        canvas.size = .fullHD
         var screen = request.look?.screen ?? StudioScreenStyle()
         var camera = request.look?.camera ?? StudioCameraStyle()
         screen.crop = nil

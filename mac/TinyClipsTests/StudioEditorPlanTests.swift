@@ -67,6 +67,29 @@ final class StudioEditorPlanTests: XCTestCase {
         XCTAssertFalse(model.canUndo)
     }
 
+    func testCanvasResizeSurvivesTakeSelectionSaveAndUndoAsAProjectEdit() throws {
+        var basis = try stashFixture()
+        basis.canvas.aspect = .square
+        var model = StudioEditorModel(project: basis)
+        let size = try XCTUnwrap(StudioCanvasSize(width: 900, height: 1600))
+        model.setCanvasSize(size)
+        XCTAssertEqual(model.manifest.canvas.aspect, .auto)
+        XCTAssertEqual(model.manifest.timeline, basis.timeline)
+        XCTAssertEqual(model.manifest.plan, basis.plan)
+        XCTAssertTrue(try model.selectTake("intro", takeID: "take-intro-1"))
+        XCTAssertEqual(model.project.canvas.size, size)
+        let restored = try StudioPlanFixtures.read(StudioPlanFixtures.write(model.manifest))
+        XCTAssertEqual(restored.canvas.size, size)
+        model.undo()
+        XCTAssertEqual(model.manifest.timeline, basis.timeline)
+        XCTAssertEqual(model.manifest.canvas.size, size)
+        model.undo()
+        XCTAssertEqual(model.manifest, basis)
+        model.redo()
+        XCTAssertEqual(model.manifest.canvas.size, size)
+        XCTAssertEqual(model.manifest.canvas.aspect, .auto)
+    }
+
     func testPlanEditsAreNotUnexportedChanges() throws {
         var model = StudioEditorModel(project: try stashFixture())
         model.markExported(model.editableState)
@@ -129,13 +152,15 @@ final class StudioEditorPlanTests: XCTestCase {
     }
 
     func testFirstLandedTakeAnchorsRootSources() throws {
-        let basis = try StudioPlanFixtures.project("plan-only.json")
+        var basis = try StudioPlanFixtures.project("plan-only.json")
+        basis.canvas.size = StudioCanvasSize(width: 800, height: 1200)
         XCTAssertTrue(basis.hasNoRootRecording)
         let take = try XCTUnwrap(try stashFixture().mediaSources?.first { $0.id == "intro-2-source" })
         var landed = basis
         landed.mediaSources = [take]
         let anchored = StudioPlanEditing.anchoringRootSources(landed, basis: basis)
         XCTAssertEqual(anchored.sources, take.sources)
+        XCTAssertEqual(StudioCanvasMath.naturalCanvas(project: anchored), StudioRect(x: 0, y: 0, width: 800, height: 1200))
         XCTAssertFalse(anchored.hasNoRootRecording)
 
         let stash = try stashFixture()
@@ -181,6 +206,7 @@ final class StudioEditorPlanTests: XCTestCase {
         XCTAssertEqual(project.name, StudioProjectStore.untitledPlanName)
         XCTAssertTrue(project.isPlanOnly)
         XCTAssertTrue(project.hasNoRootRecording)
+        XCTAssertEqual(try store.load(id: project.id).canvas.size, .fullHD)
         XCTAssertEqual(project.plan?.segments.count, 1)
         XCTAssertEqual(try store.load(id: project.id).plan, project.plan)
 

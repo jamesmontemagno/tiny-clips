@@ -230,10 +230,6 @@ private struct StudioHeaderView: View {
     @AppStorage(CaptureSettings.studioExportResolutionKey)
     private var exportResolution = StudioExportChoice.default.resolution.rawValue
 
-    private static let aspects: [StudioCanvasAspect] = [
-        .auto, .square, .landscape4x3, .landscape16x9, .portrait3x4, .portrait9x16
-    ]
-
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
@@ -278,14 +274,7 @@ private struct StudioHeaderView: View {
             .accessibilityLabel("Redo")
             .help("Redo (Shift-Command-Z)")
 
-            Picker("Canvas", selection: aspectBinding) {
-                ForEach(Self.aspects, id: \.self) { aspect in
-                    Text(StudioEditorModel.aspectName(aspect)).tag(aspect)
-                }
-            }
-            .pickerStyle(.menu)
-            .frame(width: 150)
-            .help("The shape of the exported video")
+            StudioCanvasMenu(viewModel: viewModel)
 
             Button {
                 viewModel.export()
@@ -379,12 +368,113 @@ private struct StudioHeaderView: View {
             }
         )
     }
+}
 
-    private var aspectBinding: Binding<StudioCanvasAspect> {
-        Binding(
-            get: { viewModel.project?.canvas.aspect ?? .auto },
-            set: { viewModel.setCanvasAspect($0) }
-        )
+private struct StudioCanvasMenu: View {
+    @ObservedObject var viewModel: StudioViewModel
+    @State private var showsCustomSize = false
+
+    private static let presets: [StudioCanvasSize] = [
+        .fullHD, StudioCanvasSize(width: 1280, height: 720)!, StudioCanvasSize(width: 3840, height: 2160)!,
+        StudioCanvasSize(width: 1080, height: 1920)!, StudioCanvasSize(width: 1080, height: 1080)!
+    ]
+    private static let aspects: [StudioCanvasAspect] = [
+        .auto, .square, .landscape4x3, .landscape16x9, .portrait3x4, .portrait9x16
+    ]
+    private var size: StudioCanvasSize? { viewModel.manifest?.canvas.size }
+    private var aspect: StudioCanvasAspect { viewModel.manifest?.canvas.aspect ?? .auto }
+    private var sizeLabel: String { size.map { "\($0.width) × \($0.height)" } ?? "Match source" }
+    private var hasCustomSize: Bool {
+        guard let size else { return false }
+        return !Self.presets.contains { $0.width == size.width && $0.height == size.height }
+    }
+
+    var body: some View {
+        Menu {
+            Section("Project canvas size") {
+                ForEach(Self.presets.indices, id: \.self) { index in
+                    let preset = Self.presets[index]
+                    Button { viewModel.setCanvasSize(preset) } label: {
+                        sizeChoice("\(preset.width) × \(preset.height)",
+                                   selected: size?.width == preset.width && size?.height == preset.height)
+                    }
+                }
+                Button { showsCustomSize = true } label: {
+                    sizeChoice(hasCustomSize ? "Custom: \(sizeLabel)…" : "Custom Size…", selected: hasCustomSize)
+                }
+                Button { viewModel.setCanvasSize(nil) } label: {
+                    sizeChoice("Match source", selected: size == nil)
+                }
+            }
+            Divider()
+            Picker("Aspect ratio", selection: Binding(get: { aspect }, set: viewModel.setCanvasAspect)) {
+                ForEach(Self.aspects, id: \.self) { aspect in
+                    Text(StudioEditorModel.aspectName(aspect)).tag(aspect)
+                }
+            }
+        } label: {
+            Label("Canvas", systemImage: "aspectratio")
+        }
+        .menuStyle(.button)
+        .fixedSize()
+        .help("Change the canvas size and aspect ratio for the entire project. Base size: \(sizeLabel).")
+        .accessibilityLabel("Project canvas")
+        .accessibilityValue("\(sizeLabel), \(StudioEditorModel.aspectName(aspect)) aspect ratio")
+        .sheet(isPresented: $showsCustomSize) {
+            StudioCustomCanvasSizeView(size: size ?? .fullHD) { viewModel.setCanvasSize($0) }
+        }
+    }
+
+    @ViewBuilder private func sizeChoice(_ title: String, selected: Bool) -> some View {
+        if selected {
+            Label(title, systemImage: "checkmark")
+        } else {
+            Text(title)
+        }
+    }
+}
+
+private struct StudioCustomCanvasSizeView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var width: String
+    @State private var height: String
+    let apply: (StudioCanvasSize) -> Void
+
+    init(size: StudioCanvasSize, apply: @escaping (StudioCanvasSize) -> Void) {
+        _width = State(initialValue: String(size.width))
+        _height = State(initialValue: String(size.height))
+        self.apply = apply
+    }
+
+    private var enteredSize: StudioCanvasSize? {
+        guard let width = Int(width), let height = Int(height) else { return nil }
+        return StudioCanvasSize(width: width, height: height)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Custom canvas size").font(.headline)
+            Form {
+                TextField("Width (pixels)", text: $width)
+                TextField("Height (pixels)", text: $height)
+            }
+            Text("Enter even numbers from 2 to 8192 pixels. This size applies to every clip.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Apply") {
+                    guard let enteredSize else { return }
+                    apply(enteredSize)
+                    dismiss()
+                }
+                .disabled(enteredSize == nil)
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 340)
     }
 }
 

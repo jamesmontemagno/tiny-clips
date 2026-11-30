@@ -4,6 +4,31 @@ namespace TinyClips.Core.Tests;
 
 public sealed class StudioLayoutEngineTests
 {
+    [Fact]
+    public void CameraFirstLegacyProjectCanAdoptAFullHdCanvasWithoutChangingItsRecording()
+    {
+        var legacy = StudioProjectJson.ReadProject("""{"id":"p","sources":{"screen":{"width":640,"height":480,"duration":2}},"canvas":{"padding":0}}""");
+        var model = new StudioEditorModel(legacy);
+        Assert.Equal(new StudioSize(640, 480), StudioCanvasMath.NaturalSize(model.Manifest));
+        model.SetCanvasSize(StudioCanvasDimensions.FullHD);
+        var stored = StudioProjectJson.ReadProject(StudioProjectJson.WriteProject(model.Manifest));
+        Assert.Equal(new StudioSize(1920, 1080), StudioCanvasMath.NaturalSize(stored));
+        Assert.Equal(new StudioFrameRect(240, 0, 1440, 1080), StudioLayoutResolver.Resolve(stored, 0, 1920, 1080).Screen!.Value.Rect);
+        Assert.Equal(640, stored.Sources.Screen.Width);
+        model.Undo();
+        Assert.Null(model.Manifest.Canvas.Size);
+    }
+
+    [Theory]
+    [InlineData("""{"width":1919,"height":1080}""")]
+    [InlineData("""{"width":1920}""")]
+    [InlineData("""{"width":1920,"height":8194}""")]
+    public void InvalidRequestedCanvasIsNotSilentlyApplied(string size)
+    {
+        var json = """{"id":"p","sources":{"screen":{"width":640,"height":480,"duration":2}},"canvas":{"size":SIZE}}""".Replace("SIZE", size);
+        Assert.Throws<StudioProjectInvalidException>(() => StudioProjectJson.ReadProject(json));
+    }
+
     [Theory]
     [InlineData(StudioCanvasAspect.Auto, 1920, 1080)]
     [InlineData(StudioCanvasAspect.Square, 1920, 1920)]

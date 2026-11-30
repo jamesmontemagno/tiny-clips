@@ -129,8 +129,7 @@ internal sealed class Contract
     private static string? ValidateValue(JsonNode value, JsonObject schema, string path)
     {
         var kind = value.GetValueKind();
-        var type = schema["type"]?.GetValue<string>();
-        var matchesType = type switch
+        bool MatchesType(string? type) => type switch
         {
             "string" => kind == JsonValueKind.String,
             "integer" => kind == JsonValueKind.Number && value.AsValue().TryGetValue<long>(out _),
@@ -138,8 +137,16 @@ internal sealed class Contract
             "boolean" => kind is JsonValueKind.True or JsonValueKind.False,
             "object" => kind == JsonValueKind.Object,
             "array" => kind == JsonValueKind.Array,
+            "null" => kind == JsonValueKind.Null,
             _ => true,
         };
+        var typeNode = schema["type"];
+        var type = typeNode is JsonArray choices
+            ? string.Join(" or ", choices.Select(c => c!.GetValue<string>()))
+            : typeNode?.GetValue<string>();
+        var matchesType = typeNode is JsonArray types
+            ? types.Any(t => MatchesType(t!.GetValue<string>()))
+            : MatchesType(type);
         if (!matchesType)
             return $"\"{path}\" must be {(type == "boolean" ? "true or false" : type)}.";
 
@@ -156,6 +163,8 @@ internal sealed class Contract
                 return $"\"{path}\" must be at least {minimum}.";
             if (schema["maximum"]?.GetValue<double>() is { } maximum && numericValue > maximum)
                 return $"\"{path}\" must be at most {maximum}.";
+            if (schema["multipleOf"]?.GetValue<double>() is { } multiple && numericValue % multiple != 0)
+                return $"\"{path}\" must be a multiple of {multiple}.";
         }
 
         if (value is JsonArray array)
@@ -194,7 +203,12 @@ internal sealed class Contract
                         return $"Unknown parameter \"{path}.{key}\".";
                     continue;
                 }
-                if (child is null) return $"\"{path}.{key}\" cannot be null.";
+                if (child is null)
+                {
+                    if (propertySchema?["type"] is JsonArray allowed && allowed.Any(t => t?.GetValue<string>() == "null"))
+                        continue;
+                    return $"\"{path}.{key}\" cannot be null.";
+                }
                 if (propertySchema is JsonObject childSchema &&
                     ValidateValue(child, childSchema, $"{path}.{key}") is { } error)
                     return error;

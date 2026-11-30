@@ -287,6 +287,8 @@ The read-only `studioProjectFolder` setting (`settings.get key=studioProjectFold
 
 `studio.project.edit` accepts a partial `patch` with any of `canvas`, `screen`, `camera`, `scenes`, `zooms`, `edits`, `audio`, `overlays`, and `captions`. Object values merge recursively; arrays replace their whole field. Send both the current project's `modifiedAt` as `expectedModifiedAt` and the opaque `revision` returned by `studio.project.get` as `expectedRevision`. Identity, name, source recordings, cleanup pinning, and export bookkeeping are protected. Edits to an open Studio window use its undo history; edits to a closed project are saved directly. A stale revision is rejected, so fetch the project again before retrying.
 
+For example, `{"canvas":{"size":{"width":1920,"height":1080},"aspect":"auto"}}` sets the whole project's base frame to Full HD without modifying any take. Each dimension must be an even integer from 2 to 8192. Set `size` to `null` to return to source-based sizing. New projects start at Full HD; older projects keep their existing frame until edited. Export resolution can still downscale this canvas.
+
 Arrows, callouts, text boxes, emoji, rectangles, ellipses, and redactions are in `overlays.annotations`, bottom first, on both platforms. They are drawn in the preview and the export, over the camera and under the badge. The array replaces the whole list, so read the current one and send it back with your change:
 
 ```json

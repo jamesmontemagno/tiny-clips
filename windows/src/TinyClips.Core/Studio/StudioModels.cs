@@ -320,12 +320,30 @@ public sealed record StudioCameraSource
 
 public sealed record StudioCanvas
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioCanvasDimensions? Size { get; init; }
     public StudioCanvasAspect Aspect { get; init; } = StudioCanvasAspect.Auto;
     public double Padding { get; init; } = 0.06;
     public StudioBackground Background { get; init; } = new();
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+}
+
+public sealed record StudioCanvasDimensions(int Width, int Height)
+{
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+
+    public static StudioCanvasDimensions FullHD => new(1920, 1080);
+
+    public static bool IsValidDimension(int value) => value is >= 2 and <= 8192 && value % 2 == 0;
+
+    internal void Validate()
+    {
+        if (!IsValidDimension(Width) || !IsValidDimension(Height))
+            throw new StudioProjectInvalidException("Canvas width and height must each be even numbers from 2 to 8192 pixels.");
+    }
 }
 
 public sealed record StudioBackground

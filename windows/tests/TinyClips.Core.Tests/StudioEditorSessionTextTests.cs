@@ -49,7 +49,7 @@ public sealed class StudioEditorSessionTextTests : StudioEditorSessionTestBase
         Assert.Equal(new StudioSize(1920, 1920), session.CanvasSize);
 
         session.SetCanvasAspect(StudioCanvasAspect.Portrait9X16);
-        Assert.Equal(new StudioSize(1920, 3414), session.CanvasSize);
+        Assert.Equal(new StudioSize(1080, 1920), session.CanvasSize);
         Assert.Equal(StudioExportLimits.GetExportSize(session.Project!), session.CanvasSize);
     }
 

@@ -90,6 +90,7 @@ A recording's frames are not always evenly spaced. The macOS recorder writes a f
 | Property | Type | Default | Clamp | Notes |
 |---|---|---|---|---|
 | `aspect` | enum | `auto` | | `auto`, `square`, `landscape4x3`, `landscape16x9`, `portrait3x4`, `portrait9x16` |
+| `size` | object or null | absent | | Project base frame `{ "width": 1920, "height": 1080 }` in pixels. Both dimensions must be even integers from 2 through 8192. Absent or null uses the source-based sizing below. |
 | `padding` | number | 0.06 | 0 to 0.4 | Fraction of the canvas short side |
 | `background.style` | enum | `gradient` | | `none`, `solid`, `gradient`, `image` |
 | `background.preset` | string or null | `"ocean"` | | Informational; the colors below are what is drawn |
@@ -254,6 +255,10 @@ Paste preserves normalized geometry and screen/frame attachment exactly, generat
 ## 5. Canvas size
 
 The **natural canvas size** is the output size before any export scaling.
+
+New Studio projects, including empty plans and projects started from a video, have a `canvas.size` of 1920 × 1080. This belongs to the project, not the first take or a saved look. With `aspect: "auto"`, the natural size is exactly `canvas.size`; cropping or changing clips does not resize it. For an explicit aspect, keep the base frame's long edge and compute the other dimension from the requested ratio, rounding to an even pixel. Picking a canvas size in the editor sets the aspect to Auto. Source videos keep their recorded resolution, and the screen layer aspect-fits within the frame.
+
+Existing projects with no `canvas.size` keep this source-based calculation:
 
 ```
 sw = screen.width  * (crop.width  if the screen crop is valid, else 1)
@@ -1412,7 +1417,7 @@ Duplicate segment IDs, duplicate take IDs, a take ID equal to a segment ID, a st
 
 ### 17.3 Relaxed v2 rules
 
-When `plan` is present, `mediaSources` and `timeline.clips` may be empty or omitted, and root `sources` may be omitted or have zero size while the timeline has no clips. Writers write `mediaSources: []` and `timeline: { "clips": [] }`. Such a project has no preview and cannot be exported; it is listed as **Planned**. When the first take lands in a project that had no media, the root `sources` become that take's first source's `sources`, which fixes the canvas size and frame rate as for any v2 project.
+When `plan` is present, `mediaSources` and `timeline.clips` may be empty or omitted, and root `sources` may be omitted or have zero size while the timeline has no clips. Writers write `mediaSources: []` and `timeline: { "clips": [] }`. Such a project has no preview and cannot be exported; it is listed as **Planned**. When the first take lands, the root `sources` become that take's first source's `sources`, setting the frame rate but not replacing the project's canvas size. Only a source-sized project takes its frame dimensions from that first source.
 
 A project can have media but no timeline clips, for example when every recorded segment is excluded. Editors treat "the timeline is empty" as a state of its own, not only as "nothing recorded yet", so that undo can cross it.
 

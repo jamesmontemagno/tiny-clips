@@ -711,6 +711,7 @@ public sealed partial class StudioEditorSession
     public void SetLayout(StudioLayout layout) => EditCurrentScene(model => model.SetLayout(layout));
 
     public void SetCanvasAspect(StudioCanvasAspect aspect) => Edit(model => model.SetCanvasAspect(aspect));
+    public void SetCanvasSize(StudioCanvasDimensions? size) => Edit(model => model.SetCanvasSize(size));
 
     public void SetCanvasPadding(double value) => Edit(model => model.SetCanvasPadding(value));
 

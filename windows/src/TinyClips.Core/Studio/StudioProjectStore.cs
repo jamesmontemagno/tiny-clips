@@ -628,6 +628,7 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
                 ModifiedAt = now,
                 LastOpenedAt = now,
                 App = new StudioAppInfo { Platform = "windows", Version = appVersion ?? string.Empty },
+                Canvas = new StudioCanvas { Size = StudioCanvasDimensions.FullHD },
                 Sources = new StudioSources
                 {
                     Screen = new StudioScreenSource
@@ -797,7 +798,7 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
                     },
                 Events = EventsFileName,
             },
-            Canvas = look?.Canvas ?? new StudioCanvas(),
+            Canvas = (look?.Canvas ?? new StudioCanvas()) with { Size = StudioCanvasDimensions.FullHD },
             Screen = screen,
             Camera = camera,
             // With a camera, what was changed while recording becomes scenes (section 9.1).

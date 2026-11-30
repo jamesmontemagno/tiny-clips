@@ -598,7 +598,7 @@ enum StudioPlanEditing {
         return result
     }
 
-    /// The root sources anchor the canvas and own their files, so move them off media that is going away.
+    /// The root sources own their files and size a legacy canvas, so move them off media that is going away.
     private static func reanchor(
         _ project: StudioProject,
         removed: [StudioMediaSource],

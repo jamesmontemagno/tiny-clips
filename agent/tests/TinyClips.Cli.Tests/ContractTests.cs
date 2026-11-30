@@ -5,6 +5,18 @@ namespace TinyClips.Cli.Tests;
 
 public class ContractTests
 {
+    [Theory]
+    [InlineData("""{"width":1080,"height":1920}""", true)]
+    [InlineData("null", true)]
+    [InlineData("""{"width":641,"height":480}""", false)]
+    [InlineData("""{"width":16384}""", false)]
+    [InlineData("\"1080p\"", false)]
+    public void CanvasSizePatchesAllowEvenDimensionsOrSourceSizing(string size, bool valid)
+    {
+        var args = JsonNode.Parse("""{"projectId":"p","expectedRevision":"rev","expectedModifiedAt":"now","patch":{"canvas":{"size":SIZE}}}""".Replace("SIZE", size))!.AsObject();
+        Assert.Equal(valid, Contract.Validate(Contract.Current.Find("studio.project.edit")!, args) is null);
+    }
+
     [Fact]
     public void EveryCommandUsesADeclaredScopeAndAUniqueName()
     {

@@ -58,6 +58,18 @@ public static class StudioCanvasMath
     public static StudioSize NaturalSize(StudioProject project)
     {
         ArgumentNullException.ThrowIfNull(project);
+        if (project.Canvas.Size is { } size)
+        {
+            if (project.Canvas.Aspect == StudioCanvasAspect.Auto)
+                return new StudioSize(size.Width, size.Height);
+
+            var ratio = AspectRatio(project.Canvas.Aspect, size.Width, size.Height);
+            var edge = Math.Max(size.Width, size.Height);
+            return ratio >= 1
+                ? new StudioSize(edge, Even(edge / ratio))
+                : new StudioSize(Even(edge * ratio), edge);
+        }
+
         var screenCrop = ValidCropOrNull(project.Screen.Crop);
         var sw = project.Sources.Screen.Width * (screenCrop?.Width ?? 1);
         var sh = project.Sources.Screen.Height * (screenCrop?.Height ?? 1);

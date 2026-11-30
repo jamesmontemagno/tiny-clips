@@ -48,6 +48,7 @@ On macOS or Windows, check `session.hello.commands` for `studio.timeline.get`. R
 - Use `studio.timeline.transition` with the **incoming** `clipId` (not the first clip), `kind`, and the current tokens. `cut`, `fadeThroughBlack`, and `fadeThroughWhite` preserve timing; `crossDissolve` blends picture and sound and shortens the project. Re-read the effective bounds with `studio.timeline.get` before positioning later edits. Annotations are timed on individual clips, not on the project clock.
 - To record directly into the project, use `studio.timeline.record` with both `record` and `edit`, the same revision tokens, and optional `projectTime`. Follow the recording Skill for device permissions, status and stop. Check the final status and timeline; a changed destination does not lose the separate finished take.
 - On a v2 project, patch only `canvas` with `studio.project.edit`. Legacy whole-recording caption commands and zoom suggestions do not target individual clips. Export the assembled movie with `studio.export`.
+- For a fixed output frame independent of the first take, patch `{"canvas":{"size":{"width":1920,"height":1080},"aspect":"auto"}}`. Both dimensions must be even and between 2 and 8192. `canvas.size: null` restores source sizing. An export preset can reduce the output below the base canvas size.
 
 ### Plan a video
 

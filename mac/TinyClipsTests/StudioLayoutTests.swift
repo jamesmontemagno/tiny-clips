@@ -25,6 +25,38 @@ final class StudioLayoutTests: XCTestCase {
         XCTAssertEqual(natural.height, 1002)
     }
 
+    func testCameraOnlyTakeFitsTheProjectCanvasInPreviewAndExport() {
+        // A camera-only take is a flat MP4: the primary layer holds the upright camera frame.
+        var project = makeProject(width: 640, height: 480, camera: nil)
+        project.canvas = StudioCanvas(size: .fullHD, padding: 0)
+        let preview = StudioCanvasMath.exportSize(project: project, longSideLimit: 1280)
+        let output = StudioExportPresets.size(project: project, resolution: .source)
+        XCTAssertEqual(preview, StudioRect(x: 0, y: 0, width: 1280, height: 720))
+        XCTAssertEqual(output, StudioRect(x: 0, y: 0, width: 1920, height: 1080))
+        for canvas in [preview, output] {
+            let frame = StudioLayoutResolver.resolve(project: project, time: 0, canvasWidth: canvas.width, canvasHeight: canvas.height)
+            XCTAssertEqual(frame.screen?.source, StudioRect(x: 0, y: 0, width: 1, height: 1))
+            let width = canvas.height * 4 / 3
+            XCTAssertEqual(frame.screen?.rect, StudioRect(x: (canvas.width - width) / 2, y: 0, width: width, height: canvas.height))
+        }
+        project.screen.crop = StudioRect(x: 0.25, y: 0, width: 0.5, height: 1)
+        XCTAssertEqual(StudioCanvasMath.naturalCanvas(project: project), output)
+        let cropped = StudioLayoutResolver.resolve(project: project, time: 0, canvasWidth: output.width, canvasHeight: output.height)
+        XCTAssertEqual(cropped.screen?.source, project.screen.crop)
+        XCTAssertEqual(cropped.screen?.rect, StudioRect(x: 600, y: 0, width: 720, height: 1080))
+    }
+
+    func testExplicitAspectUsesProjectLongEdgeInsteadOfTheSourceOrCrop() {
+        var project = makeProject(width: 320, height: 240)
+        project.canvas.size = StudioCanvasSize(width: 750, height: 1000)
+        project.canvas.aspect = .portrait9x16
+        XCTAssertEqual(StudioCanvasMath.naturalCanvas(project: project), StudioRect(x: 0, y: 0, width: 562, height: 1000))
+        project.canvas.aspect = .landscape4x3
+        XCTAssertEqual(StudioCanvasMath.naturalCanvas(project: project), StudioRect(x: 0, y: 0, width: 1000, height: 750))
+        project.canvas.aspect = .square
+        XCTAssertEqual(StudioExportPresets.size(project: project, resolution: .p720), StudioRect(x: 0, y: 0, width: 720, height: 720))
+    }
+
     func testScreenLayoutFitsScreenInsideContentArea() {
         var project = makeProject(camera: nil)
         project.canvas.padding = 0.1

@@ -4,6 +4,17 @@ import Foundation
 
 enum StudioCanvasMath {
     static func naturalCanvas(project: StudioProject) -> StudioRect {
+        if let size = project.canvas.size {
+            let width = Double(size.width), height = Double(size.height)
+            guard project.canvas.aspect != .auto else {
+                return StudioRect(x: 0, y: 0, width: width, height: height)
+            }
+            let aspect = targetAspect(project.canvas.aspect, screenWidth: width, screenHeight: height)
+            let longEdge = max(width, height)
+            return StudioRect(x: 0, y: 0,
+                              width: aspect >= 1 ? longEdge : even(longEdge * aspect),
+                              height: aspect >= 1 ? even(longEdge / aspect) : longEdge)
+        }
         let screenCrop = validCrop(project.screen.crop)
         let sw = Double(project.sources.screen.width) * (screenCrop?.width ?? 1)
         let sh = Double(project.sources.screen.height) * (screenCrop?.height ?? 1)
