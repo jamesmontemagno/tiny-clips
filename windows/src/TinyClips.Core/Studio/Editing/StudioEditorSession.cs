@@ -61,6 +61,10 @@ public sealed partial class StudioEditorSession
     private bool _previewIsTimeline;
     private int _previewGeneration;
 
+    // Whether a preview is being opened to replace one that was let go of. A plan with nothing on
+    // its timeline has no preview at all, and the first take that lands opens one.
+    private bool _isPreviewOpening;
+
     // The clip the events belong to: null before they are read, empty for a single recording.
     private string? _eventsClipId;
 
@@ -228,7 +232,7 @@ public sealed partial class StudioEditorSession
 
     // Not while captions are being made: they are put in the project when they are done, and a
     // running export would refuse the edit.
-    public bool CanExport => IsEditable && !IsGeneratingCaptions && Model is { ProjectDuration: > 0 };
+    public bool CanExport => IsEditable && !IsGeneratingCaptions && Model is { IsPlanOnly: false, ProjectDuration: > 0 };
 
     /// <summary>
     /// Whether adding a zoom at the playhead has a zoom to answer with: one fits there, or one is
@@ -335,6 +339,13 @@ public sealed partial class StudioEditorSession
 
         _events = LoadEvents(model);
         global::TinyClips.Core.Capture.CaptureFlowTrace.Mark("studio load: events read");
+
+        if (model.IsPlanOnly)
+        {
+            // Nothing is recorded yet, so there is nothing to preview.
+            await PostAsync(() => AttachWithoutPreview(model)).ConfigureAwait(false);
+            return;
+        }
 
         IStudioPreview preview;
         try
@@ -446,6 +457,40 @@ public sealed partial class StudioEditorSession
         global::TinyClips.Core.Capture.CaptureFlowTrace.Mark("studio load: editor ready on UI thread");
     }
 
+    private void AttachWithoutPreview(StudioEditorModel model)
+    {
+        if (_isClosed)
+        {
+            return;
+        }
+
+        _previewIsTimeline = true;
+        _inspectorPanel = StudioInspectorPanels.GetInitial(model.HasCamera);
+        State = StudioEditorLoadState.Ready;
+        Playhead = 0;
+        RaiseChanged(StudioEditorChanges.All);
+    }
+
+    // A plan whose timeline has emptied, by removing or skipping its last recorded segment or
+    // deleting its last take, lets go of the preview and of one that is being opened.
+    private void ReleasePreviewForPlan()
+    {
+        if (_preview is null && !_isPreviewOpening)
+        {
+            return;
+        }
+
+        var old = DetachPreview();
+        ++_previewGeneration;
+        _isPreviewOpening = false;
+        if (old is not null)
+        {
+            _ = DisposeQuietlyAsync(old);
+        }
+
+        RaiseChanged(StudioEditorChanges.Preview | StudioEditorChanges.Playback);
+    }
+
     // Hands the project to the preview after an edit. A preview is of one kind of project: its
     // clock is the recording's for a single recording and the project's for a timeline, and it
     // draws the one or the other. An edit, an undo or an adopted change that makes a single
@@ -453,8 +498,25 @@ public sealed partial class StudioEditorSession
     // that shows it is told to bind its surface to the new one (StudioEditorChanges.Preview).
     private void SyncPreview()
     {
-        if (_preview is not { } preview || Model is not { } model)
+        if (Model is not { } model)
         {
+            return;
+        }
+
+        if (model.IsPlanOnly)
+        {
+            ReleasePreviewForPlan();
+            return;
+        }
+
+        if (_preview is not { } preview)
+        {
+            // The first take of a plan has landed, or the plan's timeline has clips again.
+            if (IsReady && !_isPreviewOpening && !_isClosed)
+            {
+                ReopenPreview(model);
+            }
+
             return;
         }
 
@@ -488,6 +550,7 @@ public sealed partial class StudioEditorSession
         RaiseChanged(StudioEditorChanges.Preview | StudioEditorChanges.Playback);
         if (_paths is { } paths)
         {
+            _isPreviewOpening = true;
             _ = ReopenPreviewAsync(old, model.Manifest, _events, paths, model.IsTimeline, generation);
         }
         else if (old is not null)
@@ -526,6 +589,7 @@ public sealed partial class StudioEditorSession
             {
                 if (!_isClosed && generation == _previewGeneration)
                 {
+                    _isPreviewOpening = false;
                     SetUnavailable(ex.Message);
                 }
             }).ConfigureAwait(false);
@@ -540,6 +604,14 @@ public sealed partial class StudioEditorSession
         if (_isClosed || generation != _previewGeneration || Model is not { } model)
         {
             _ = DisposeQuietlyAsync(preview);
+            return;
+        }
+
+        _isPreviewOpening = false;
+        if (model.IsPlanOnly)
+        {
+            _ = DisposeQuietlyAsync(preview);
+            RaiseChanged(StudioEditorChanges.Preview | StudioEditorChanges.Playback);
             return;
         }
 
@@ -2137,7 +2209,7 @@ public sealed partial class StudioEditorSession
             return;
         }
 
-        if (wasReady && project is not null && paths is not null)
+        if (wasReady && project is not null && paths is not null && !StudioEditorModel.IsPlanOnlyProject(project))
         {
             await WritePosterQuietlyAsync(project, events, paths, CancellationToken.None).ConfigureAwait(false);
         }

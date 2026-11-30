@@ -201,6 +201,96 @@ public sealed partial class StudioEditorSession
         StudioClipPlacement placement,
         CancellationToken cancellationToken = default)
     {
+        var now = _timeProvider.GetUtcNow();
+        return await ImportAsync(imports, prepared => Place(prepared, placement, now), cancellationToken);
+    }
+
+    /// <summary>
+    /// Records a new take for a segment of the plan: the recordings are copied in and become the
+    /// segment's clips, in its place on the timeline, as one undo step. Its earlier take stays with
+    /// the segment, so it can be chosen again.
+    /// </summary>
+    public async Task<StudioTimelineChangeOutcome> LandTakeAsync(
+        string segmentId,
+        IReadOnlyList<StudioTimelineImport> imports,
+        StudioTakeOrigin origin,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(segmentId);
+        var now = _timeProvider.GetUtcNow();
+        return await ImportAsync(imports, prepared =>
+        {
+            var imported = prepared.ImportedClips;
+            var basis = WithoutImportedClips(prepared);
+            var landed = StudioPlanEditing.LandTake(basis, segmentId, imported, origin, now, out _);
+            var first = StudioPlanEditing.FirstRunClipId(landed, segmentId)
+                ?? throw new StudioProjectInvalidException("The take has nothing to add to the timeline.");
+            return (landed, first);
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Deletes a take of a segment, and the recordings only it used. The segment's next newest take
+    /// takes its place on the timeline. Deleted recordings cannot be brought back, so this clears the
+    /// undo history.
+    /// </summary>
+    public StudioTimelineChangeOutcome DeleteTake(string segmentId, string takeId)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(segmentId);
+        ArgumentException.ThrowIfNullOrEmpty(takeId);
+        if (_timelineStore is not { } store)
+        {
+            return Report(StudioTimelineChangeOutcome.Refused(
+                StudioTimelineChangeFailure.NotReady,
+                "This project cannot change its recordings."));
+        }
+
+        var start = BeginTimelineChange();
+        if (start.Lease is not { } lease)
+        {
+            return Report(StudioTimelineChangeOutcome.Refused(start.Failure, start.Message));
+        }
+
+        try
+        {
+            var basis = lease.BaseProject;
+            var proposal = StudioPlanEditing.DeleteTake(basis, segmentId, takeId, out _);
+            var outcome = CommitTimelineChange(
+                lease,
+                proposal,
+                proposed => store.CommitMediaRemoval(basis, proposed),
+                StudioPlanEditing.FirstRunClipId(proposal, segmentId));
+            if (outcome.Manifest is not null && Model is { } model)
+            {
+                model.ClearHistory();
+                RaiseChanged(StudioEditorChanges.Project);
+            }
+
+            return outcome.Succeeded ? outcome : Report(outcome);
+        }
+        catch (StudioProjectStaleException)
+        {
+            return Report(StudioTimelineChangeOutcome.Refused(StudioTimelineChangeFailure.StaleDisk, ChangedOutsideMessage));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+            or StudioProjectInvalidException or ArgumentException or InvalidOperationException)
+        {
+            return Report(StudioTimelineChangeOutcome.Refused(
+                StudioTimelineChangeFailure.MediaFailed,
+                $"Studio could not delete this take: {ex.Message}"));
+        }
+        finally
+        {
+            lease.Dispose();
+        }
+    }
+
+    // Copies recordings in, places them with place, and publishes the result as one undo step.
+    private async Task<StudioTimelineChangeOutcome> ImportAsync(
+        IReadOnlyList<StudioTimelineImport> imports,
+        Func<StudioPreparedTimelineEdit, (StudioProject Proposal, string FirstClipId)> place,
+        CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(imports);
         if (imports.Count == 0 || _timelineStore is not { } store)
         {
@@ -219,7 +309,7 @@ public sealed partial class StudioEditorSession
         try
         {
             prepared = await store.StageTimelineAsync(lease.BaseProject, imports, cancellationToken);
-            var (proposal, firstClipId) = Place(prepared, placement);
+            var (proposal, firstClipId) = place(prepared);
             var edit = prepared;
             var outcome = CommitTimelineChange(
                 lease,
@@ -299,7 +389,11 @@ public sealed partial class StudioEditorSession
                 throw new StudioProjectInvalidException("A change to the timeline is a project of clips.");
             }
 
-            _ = StudioTimelineProjection.Map(project);
+            if (!StudioEditorModel.IsPlanOnlyProject(project))
+            {
+                _ = StudioTimelineProjection.Map(project);
+            }
+
             if (selectClipId is not null && !project.Timeline!.Clips.Any(clip => string.Equals(clip.Id, selectClipId, StringComparison.Ordinal)))
             {
                 throw new StudioProjectInvalidException("The clip to select is not in the timeline.");
@@ -383,9 +477,36 @@ public sealed partial class StudioEditorSession
         StudioProjectJson.ReadProject(StudioProjectJson.WriteProject(project));
 
     // The proposal for a batch, with the clips where they were asked to go, and the clip to select.
+    // In a plan each recording becomes a recorded segment of its own, at a boundary between
+    // segments so that none is split.
+    // The staged project with its imported clips taken off again, so a plan can put them where they go.
+    // Staging reads the proposal back through the format, which reconciles a plan, so each run of new
+    // clips arrives in a segment of its own; those segments go too, or their takes would keep the
+    // recordings referenced after the clips moved.
+    private static StudioProject WithoutImportedClips(StudioPreparedTimelineEdit prepared)
+    {
+        var proposed = prepared.ProposedProject;
+        var timeline = proposed.Timeline ?? throw new StudioProjectInvalidException("Nothing was added to the timeline.");
+        var ids = prepared.ImportedClips.Select(clip => clip.Id).ToHashSet(StringComparer.Ordinal);
+        var staged = timeline.Clips
+            .Where(clip => ids.Contains(clip.Id) && clip.SegmentId is not null)
+            .Select(clip => clip.SegmentId!)
+            .ToHashSet(StringComparer.Ordinal);
+        var kept = timeline.Clips
+            .Where(clip => !ids.Contains(clip.Id) && clip.SegmentId is not null)
+            .Select(clip => clip.SegmentId!)
+            .ToHashSet(StringComparer.Ordinal);
+        staged.ExceptWith(kept);
+        var basis = proposed with { Timeline = timeline with { Clips = timeline.Clips.Where(clip => !ids.Contains(clip.Id)).ToArray() } };
+        return basis.Plan is { } plan && staged.Count > 0
+            ? basis with { Plan = plan with { Segments = plan.Segments.Where(segment => !staged.Contains(segment.Id)).ToArray() } }
+            : basis;
+    }
+
     private static (StudioProject Proposal, string FirstClipId) Place(
         StudioPreparedTimelineEdit prepared,
-        StudioClipPlacement placement)
+        StudioClipPlacement placement,
+        DateTimeOffset now)
     {
         var proposed = prepared.ProposedProject;
         var imported = prepared.ImportedClips;
@@ -396,6 +517,18 @@ public sealed partial class StudioEditorSession
 
         var ids = imported.Select(clip => clip.Id).ToHashSet(StringComparer.Ordinal);
         var result = timeline with { Clips = timeline.Clips.Where(clip => !ids.Contains(clip.Id)).ToArray() };
+        if (proposed.Plan is not null)
+        {
+            var basis = WithoutImportedClips(prepared);
+            var index = placement.Kind switch
+            {
+                StudioClipPlacementKind.End => result.Clips.Length,
+                StudioClipPlacementKind.Index => placement.Index,
+                _ => StudioPlanEditing.InsertionIndexAtProjectTime(basis, placement.ProjectTime),
+            };
+            return (StudioPlanEditing.PlaceImports(basis, imported, index, now), imported[0].Id);
+        }
+
         switch (placement.Kind)
         {
             case StudioClipPlacementKind.End:

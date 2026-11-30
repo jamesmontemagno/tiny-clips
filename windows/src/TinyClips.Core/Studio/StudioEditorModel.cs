@@ -19,6 +19,7 @@ public sealed class StudioEditableState
         Sources = project.SchemaVersion >= 2 ? project.Sources : null;
         MediaSources = project.MediaSources;
         Timeline = project.Timeline;
+        Plan = project.Plan;
         Canvas = project.Canvas;
         Screen = project.Screen;
         Camera = project.Camera;
@@ -38,6 +39,9 @@ public sealed class StudioEditableState
     public StudioMediaSource[]? MediaSources { get; }
 
     public StudioTimeline? Timeline { get; }
+
+    /// <summary>The project's plan, or null for an unplanned project.</summary>
+    public StudioPlan? Plan { get; }
 
     public StudioCanvas Canvas { get; }
 
@@ -73,6 +77,7 @@ public sealed class StudioEditableState
             Sources = Sources ?? project.Sources,
             MediaSources = MediaSources,
             Timeline = Timeline,
+            Plan = Plan,
             Canvas = Canvas,
             Screen = Screen,
             Camera = Camera,
@@ -110,6 +115,7 @@ public sealed class StudioEditableState
         if (Sources == other.Sources
             && ReferenceEquals(MediaSources, other.MediaSources)
             && Timeline == other.Timeline
+            && ReferenceEquals(Plan, other.Plan)
             && Canvas == other.Canvas
             && Screen == other.Screen
             && Camera == other.Camera
@@ -319,8 +325,12 @@ public sealed partial class StudioEditorModel
         Manifest = project;
         if (project.SchemaVersion >= 2)
         {
-            // Fail here, once, so every later read of the timeline can rely on a valid one.
-            _ = TimelineMap;
+            // Fail here, once, so every later read of the timeline can rely on a valid one. A
+            // plan with nothing recorded yet has no timeline to read.
+            if (!IsPlanOnlyProject(project))
+            {
+                _ = TimelineMap;
+            }
         }
         else
         {
@@ -372,6 +382,18 @@ public sealed partial class StudioEditorModel
                 return Manifest;
             }
 
+            if (IsPlanOnly)
+            {
+                if (!ReferenceEquals(_projectionOf, Manifest) || _projectionClipId is not null)
+                {
+                    _projection = PlanOnlyProjection(Manifest);
+                    _projectionOf = Manifest;
+                    _projectionClipId = null;
+                }
+
+                return _projection!;
+            }
+
             var id = SelectedClip!.Id;
             if (!ReferenceEquals(_projectionOf, Manifest) || _projectionClipId != id)
             {
@@ -390,6 +412,32 @@ public sealed partial class StudioEditorModel
 
     public bool IsTimeline => Manifest.SchemaVersion >= 2;
 
+    /// <summary>Whether the project has a plan of segments to record.</summary>
+    public bool IsPlanned => Manifest.Plan is not null;
+
+    /// <summary>
+    /// A plan with nothing on its timeline yet. It has no preview, lanes or export until a take
+    /// lands, and <see cref="Project"/> is then an empty stand-in that only carries the canvas.
+    /// </summary>
+    public bool IsPlanOnly => IsPlanOnlyProject(Manifest);
+
+    internal static bool IsPlanOnlyProject(StudioProject project) =>
+        project.SchemaVersion >= 2 && project.Plan is not null && project.Timeline is not { Clips.Length: > 0 };
+
+    private static StudioProject PlanOnlyProjection(StudioProject manifest) => manifest with
+    {
+        SchemaVersion = 1,
+        MediaSources = null,
+        Timeline = null,
+        Plan = null,
+        Scenes = [new StudioScene { Start = 0, Layout = StudioLayout.Screen }],
+        Zooms = [],
+        Edits = new StudioEdits(),
+        Audio = new StudioAudio(),
+        Overlays = new StudioOverlays(),
+        Captions = new StudioCaptions(),
+    };
+
     /// <summary>The clip the inspectors are editing. Null for a single recording.</summary>
     public StudioTimelineClip? SelectedClip =>
         IsTimeline && Manifest.Timeline is { Clips.Length: > 0 } timeline
@@ -403,7 +451,7 @@ public sealed partial class StudioEditorModel
     {
         get
         {
-            if (!IsTimeline)
+            if (!IsTimeline || IsPlanOnly)
             {
                 return null;
             }
@@ -434,7 +482,7 @@ public sealed partial class StudioEditorModel
     {
         if (!IsTimeline
             || string.Equals(SelectedClipId, clipId, StringComparison.Ordinal)
-            || Manifest.Timeline!.Clips.All(clip => clip.Id != clipId))
+            || Manifest.Timeline?.Clips.All(clip => clip.Id != clipId) != false)
         {
             return false;
         }
@@ -468,6 +516,11 @@ public sealed partial class StudioEditorModel
             return Manifest;
         }
 
+        if (IsPlanOnly)
+        {
+            return local.Canvas == current.Canvas ? Manifest : Manifest with { Canvas = local.Canvas };
+        }
+
         var clip = SelectedClip!;
         var updated = clip with
         {
@@ -496,6 +549,17 @@ public sealed partial class StudioEditorModel
 
     public bool CanRedo => _redoStack.Count > 0;
 
+    /// <summary>
+    /// Forgets every undo and redo step. Used after a change that cannot be undone, such as deleting a
+    /// take's media, so no step can bring back a project whose files are gone.
+    /// </summary>
+    public void ClearHistory()
+    {
+        _undoStack.Clear();
+        _redoStack.Clear();
+        _groupedSnapshot = null;
+    }
+
     public bool IsGroupingEdits => _groupedSnapshot is not null;
 
     public bool HasCamera => Project.Sources.Camera is not null;
@@ -504,9 +568,12 @@ public sealed partial class StudioEditorModel
 
     /// <summary>
     /// True when the composition differs from what was last exported, or nothing was exported yet.
-    /// A project reopened after an export counts as unchanged until it is edited.
+    /// A project reopened after an export counts as unchanged until it is edited. Editing the plan's
+    /// notes and titles changes nothing a video shows, so it does not count.
     /// </summary>
-    public bool HasUnexportedChanges => _exportedState is null || !_exportedState.ContentEquals(EditableState);
+    public bool HasUnexportedChanges =>
+        _exportedState is null
+        || !_exportedState.ContentEquals(StudioEditableState.From(Manifest with { Plan = _exportedState.Plan }));
 
     /// <summary>The scene the playhead is in.</summary>
     public StudioScene CurrentScene => Project.Scenes[CurrentSceneIndex];
@@ -1500,7 +1567,10 @@ public sealed partial class StudioEditorModel
 
         if (updated.SchemaVersion >= 2)
         {
-            _ = StudioTimelineProjection.Map(updated);
+            if (!IsPlanOnlyProject(updated))
+            {
+                _ = StudioTimelineProjection.Map(updated);
+            }
         }
         else if (IsTimeline)
         {
@@ -1776,6 +1846,11 @@ public sealed partial class StudioEditorModel
 
     private static bool HasValidTimeline(StudioProject project)
     {
+        if (IsPlanOnlyProject(project))
+        {
+            return true;
+        }
+
         try
         {
             _ = StudioTimelineProjection.Map(project);

@@ -56,6 +56,12 @@ public interface IStudioProjectStore
     bool UpdateExportPath(string oldPath, string newPath);
     bool RemoveExportPath(string exportedPath);
     StudioProject GetOrCreateFlatProject(string videoPath, StudioRecordingSourceInfo video, string appVersion);
+
+    /// <summary>
+    /// Creates a planned project with nothing recorded yet (format section 17.3): the template's
+    /// segments, or one blank segment without a template. A blank name takes the template's name.
+    /// </summary>
+    StudioProject CreatePlannedProject(string name, StudioPlanTemplate? template, string appVersion);
     StudioEvents LoadEvents(string projectId);
     void SaveEvents(string projectId, StudioEvents events);
 

@@ -1,0 +1,265 @@
+using TinyClips.Core.Studio;
+using TinyClips.Core.Studio.Editing;
+
+namespace TinyClips.Core.Tests;
+
+/// <summary>A planned project in the editor: a plan with nothing recorded, takes landing and being deleted, and plan edits.</summary>
+public sealed class StudioEditorSessionPlanTests : StudioEditorSessionTestBase
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static readonly StudioPlanTemplate Walkthrough = new()
+    {
+        Name = "Walkthrough",
+        Segments = [new() { Title = "Hello", Script = "Say hello." }, new() { Title = "Demo" }, new() { Title = "Wrap" }],
+    };
+
+    private async Task<(StudioEditorSession Session, string ProjectId)> OpenPlanAsync(StudioPlanTemplate? template = null)
+    {
+        var project = Projects.CreatePlannedProject("", template, "1.9.0");
+        return (await OpenAsync(project.Id), project.Id);
+    }
+
+    private async Task<StudioTimelineChangeOutcome> LandAsync(StudioEditorSession session, string segmentId, string name)
+    {
+        var outcome = await session.LandTakeAsync(segmentId, [new(CreateVideoFile(name))], StudioTakeOrigin.Recorded, Token);
+        Pump();
+        Assert.True(outcome.Succeeded, outcome.Message);
+        return outcome;
+    }
+
+    private string ScreenFileOfTake(StudioEditorSession session, string projectId, string segmentId, string takeId)
+    {
+        var take = session.GetSegment(segmentId)!.Takes.Single(item => item.Id == takeId);
+        var source = session.Manifest!.MediaSources!.Single(item => item.Id == take.SourceIds.Single());
+        return Path.Combine(Projects.GetPaths(projectId).ProjectDirectory, source.Sources.Screen.File);
+    }
+
+    [Fact]
+    public void CreatePlannedProject_StartsWithSomethingToWriteAndNoMedia()
+    {
+        var blank = Projects.CreatePlannedProject("  ", null, "1.9.0");
+        var templated = Projects.CreatePlannedProject("", Walkthrough, "1.9.0");
+        var named = Projects.CreatePlannedProject(" Launch video ", Walkthrough, "1.9.0");
+
+        Assert.Equal((StudioProjectStore.UntitledPlanName, 1), (blank.Name, blank.Plan!.Segments.Length));
+        Assert.Equal("Walkthrough", templated.Name);
+        Assert.Equal(["Hello", "Demo", "Wrap"], templated.Plan!.Segments.Select(segment => segment.Title));
+        Assert.Equal("Say hello.", templated.Plan.Segments[0].Script);
+        Assert.Equal("Launch video", named.Name);
+        Assert.All(templated.Plan.Segments, segment => Assert.Equal(StudioSegmentStatus.NotRecorded, segment.Status));
+        Assert.Equal(["poster.jpg"], StudioProjectDestination.OwnedFiles(templated));
+        var loaded = Projects.Load(templated.Id);
+        Assert.Equal(StudioProjectJson.WriteProject(templated), StudioProjectJson.WriteProject(loaded));
+        Assert.True(StudioEditorModel.IsPlanOnlyProject(loaded));
+    }
+
+    [Fact]
+    public async Task APlanWithNothingRecordedOpensWithoutAPreviewAndCannotExport()
+    {
+        var (session, _) = await OpenPlanAsync(Walkthrough);
+
+        Assert.True(session.IsEditable);
+        Assert.True(session.IsPlanned);
+        Assert.True(session.IsPlanOnly);
+        Assert.False(session.CanExport);
+        Assert.Empty(Previews.Opened);
+        Assert.Empty(Errors);
+        Assert.Equal(3, session.Plan!.Segments.Length);
+        Assert.Null(session.SelectedClipId);
+    }
+
+    [Fact]
+    public async Task TheFirstTakeLandsAsTheRecordingThePlanPlays()
+    {
+        var (session, id) = await OpenPlanAsync(Walkthrough);
+        var demo = session.Plan!.Segments[1].Id;
+
+        var outcome = await LandAsync(session, demo, "Demo take");
+
+        Assert.False(session.IsPlanOnly);
+        Assert.True(session.CanExport);
+        Assert.Single(Previews.Opened);
+        Assert.False(Preview.IsDisposed);
+        Assert.Equal(1280, session.Manifest!.Sources.Screen.Width);
+        var segment = session.GetSegment(demo)!;
+        Assert.Equal(["Hello", "Demo", "Wrap"], session.Plan!.Segments.Select(item => item.Title));
+        Assert.Equal(StudioSegmentStatus.Recorded, segment.Status);
+        Assert.Equal(segment.ActiveTakeId, Assert.Single(session.Manifest.Timeline!.Clips).TakeId);
+        Assert.Equal(session.Manifest.Timeline.Clips[0].Id, session.SelectedClipId);
+        Assert.Equal(demo, session.SelectedSegmentId);
+        Assert.Equal(StudioProjectJson.WriteProject(outcome.Manifest!), StudioProjectJson.WriteProject(Projects.Load(id)));
+        Assert.Empty(Errors);
+
+        session.Undo();
+        Pump();
+        Assert.True(session.IsPlanOnly);
+        Assert.False(session.CanExport);
+        Assert.True(Preview.IsDisposed);
+
+        session.Redo();
+        Pump();
+        Assert.False(session.IsPlanOnly);
+        Assert.Equal(2, Previews.Opened.Count);
+        Assert.False(Preview.IsDisposed);
+    }
+
+    [Fact]
+    public async Task DeletingATakeDeletesItsRecordingAndPutsTheOneBeforeBack()
+    {
+        var (session, id) = await OpenPlanAsync();
+        var segment = session.Plan!.Segments[0].Id;
+        await LandAsync(session, segment, "First");
+        var first = session.GetSegment(segment)!.ActiveTakeId!;
+        var firstFile = ScreenFileOfTake(session, id, segment, first);
+        await LandAsync(session, segment, "Second");
+        var second = session.GetSegment(segment)!.ActiveTakeId!;
+        var secondFile = ScreenFileOfTake(session, id, segment, second);
+        Assert.NotEqual(first, second);
+        Assert.True(File.Exists(secondFile));
+
+        var outcome = session.DeleteTake(segment, second);
+        Pump();
+
+        Assert.True(outcome.Succeeded, outcome.Message);
+        Assert.Contains("store.removeMedia", Log);
+        Assert.False(File.Exists(secondFile));
+        Assert.True(File.Exists(firstFile));
+        var after = session.GetSegment(segment)!;
+        Assert.Equal([first], after.Takes.Select(take => take.Id));
+        Assert.Equal(first, after.ActiveTakeId);
+        Assert.Equal(first, Assert.Single(session.Manifest!.Timeline!.Clips).TakeId);
+        Assert.False(session.CanUndo);
+        Assert.False(session.IsPlanOnly);
+        Assert.Equal(StudioProjectJson.WriteProject(session.Manifest), StudioProjectJson.WriteProject(Projects.Load(id)));
+        Assert.Empty(Errors);
+
+        Assert.True(session.DeleteTake(segment, first).Succeeded);
+        Pump();
+        Assert.True(session.IsPlanOnly);
+        Assert.False(File.Exists(firstFile));
+        Assert.True(Preview.IsDisposed);
+        Assert.True(StudioProjectMedia.HasNoRootRecording(Projects.Load(id)));
+    }
+
+    [Fact]
+    public async Task CommitMediaRemoval_IsRefusedWhenTheFileChangedOrTheProposalAddsMedia()
+    {
+        var (session, id) = await OpenPlanAsync();
+        var segment = session.Plan!.Segments[0].Id;
+        await LandAsync(session, segment, "Only");
+        var expected = Projects.Load(id);
+        var take = session.GetSegment(segment)!.ActiveTakeId!;
+        var proposal = StudioPlanEditing.DeleteTake(expected, segment, take, out _);
+        var added = expected.MediaSources![0] with { Id = "extra-source" };
+
+        var changed = expected.MediaSources![0] with { Kind = StudioMediaSourceKind.NativeRecording };
+        Assert.Throws<StudioProjectInvalidException>(() =>
+            Projects.CommitMediaRemoval(expected, expected with { MediaSources = [changed] }));
+        Assert.Throws<StudioProjectInvalidException>(() =>
+            Projects.CommitMediaRemoval(expected, expected with { MediaSources = [.. expected.MediaSources, added] }));
+        Projects.Save(expected with { Name = "Changed elsewhere" });
+        Assert.Throws<StudioProjectStaleException>(() => Projects.CommitMediaRemoval(expected, proposal));
+        Assert.Single(Projects.Load(id).MediaSources!);
+    }
+
+    [Fact]
+    public async Task AMistakeInAPlanEditIsSaidAndChangesNothing()
+    {
+        var (session, id) = await OpenPlanAsync(Walkthrough);
+        var before = StudioProjectJson.WriteProject(session.Manifest!);
+
+        Assert.Empty(session.AddSegments(Enumerable.Repeat(new StudioSegmentDetails(), StudioPlanTemplate.MaxSegments).ToArray()));
+        Assert.False(session.UpdateSegment("missing", new() { Title = "Nope" }));
+        Assert.False(session.SelectTake(session.Plan!.Segments[0].Id, "take-missing"));
+
+        Assert.Equal([StudioEditorErrorKind.Plan, StudioEditorErrorKind.Plan, StudioEditorErrorKind.Plan], ErrorKinds);
+        Assert.Equal(before, StudioProjectJson.WriteProject(session.Manifest!));
+        Assert.False(session.CanUndo);
+        Advance(600);
+        Assert.Equal(before, StudioProjectJson.WriteProject(Projects.Load(id) with { ModifiedAt = session.Manifest!.ModifiedAt }));
+    }
+
+    [Fact]
+    public async Task PlanEditsAreUndoStepsThatAreSaved()
+    {
+        var (session, id) = await OpenPlanAsync(Walkthrough);
+        var hello = session.Plan!.Segments[0].Id;
+
+        var added = session.AddSegments([new() { Title = "Bonus" }], 1);
+        Assert.True(session.UpdateSegment(hello, StudioSegmentDetails.From(session.GetSegment(hello)!) with { Title = "Hi" }));
+        Assert.True(session.MoveSegment(hello, 3));
+        Assert.True(session.SetSegmentInclusion(added[0], StudioSegmentInclusion.Skip));
+        Advance(600);
+
+        var onDisk = Projects.Load(id).Plan!;
+        Assert.Equal(["Bonus", "Demo", "Wrap", "Hi"], onDisk.Segments.Select(segment => segment.Title));
+        Assert.Equal(StudioSegmentStatus.Skipped, onDisk.Segments[0].Status);
+        Assert.False(session.HasUnsavedEdits);
+        Assert.Empty(Errors);
+
+        session.Undo();
+        session.Undo();
+        Assert.Equal(["Hi", "Bonus", "Demo", "Wrap"], session.Plan!.Segments.Select(segment => segment.Title));
+        session.Undo();
+        session.Undo();
+        Assert.Equal(["Hello", "Demo", "Wrap"], session.Plan!.Segments.Select(segment => segment.Title));
+        Assert.False(session.CanUndo);
+    }
+
+    [Fact]
+    public async Task ChoosingASegmentIsASelectionChange()
+    {
+        var (session, _) = await OpenPlanAsync(Walkthrough);
+        var wrap = session.Plan!.Segments[2].Id;
+        Changes.Clear();
+
+        Assert.True(session.SelectSegment(wrap));
+
+        Assert.Equal(wrap, session.SelectedSegmentId);
+        Assert.Contains(Changes, change => change.HasFlag(StudioEditorChanges.Selection));
+        Assert.False(session.SelectSegment("missing"));
+        Assert.False(session.CanUndo);
+    }
+
+    [Fact]
+    public async Task CreatePlan_TurnsARecordingIntoAPlanAsOneUndoStep()
+    {
+        var id = CreateProject();
+        var session = await OpenAsync(id);
+        Assert.True(session.CanCreatePlan);
+
+        Assert.True(session.CreatePlan());
+
+        var segment = Assert.Single(session.Plan!.Segments);
+        Assert.Equal(StudioSegmentStatus.Recorded, segment.Status);
+        Assert.Equal(segment.Id, session.Manifest!.Timeline!.Clips.Single().SegmentId);
+        Assert.False(session.CanCreatePlan);
+        Assert.True(session.CanExport);
+        Advance(600);
+        Assert.NotNull(Projects.Load(id).Plan);
+
+        session.Undo();
+        Assert.False(session.IsPlanned);
+        Assert.True(session.CanCreatePlan);
+    }
+
+    [Fact]
+    public async Task AddingClipsToAPlanGivesEachItsOwnRecordedSegment()
+    {
+        var (session, _) = await OpenPlanAsync(Walkthrough);
+
+        var outcome = await session.AddClipsAsync(
+            [new(CreateVideoFile("Extra A")), new(CreateVideoFile("Extra B"))], StudioClipPlacement.End, Token);
+        Pump();
+
+        Assert.True(outcome.Succeeded, outcome.Message);
+        Assert.Equal(["Hello", "Demo", "Wrap", "Extra A", "Extra B"], session.Plan!.Segments.Select(segment => segment.Title));
+        Assert.All(session.Plan.Segments.Skip(3), segment => Assert.Equal(StudioSegmentStatus.Recorded, segment.Status));
+        Assert.Equal(
+            session.Plan.Segments.Skip(3).Select(segment => segment.Id),
+            session.Manifest!.Timeline!.Clips.Select(clip => clip.SegmentId));
+        Assert.Single(Previews.Opened);
+        Assert.True(session.CanExport);
+    }
+}

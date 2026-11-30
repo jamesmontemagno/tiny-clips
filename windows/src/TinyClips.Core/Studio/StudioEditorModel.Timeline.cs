@@ -17,8 +17,13 @@ public sealed partial class StudioEditorModel
     public bool SplitClip(double sourceTime) =>
         double.IsFinite(sourceTime) && EditTimeline(timeline => SplitTimeline(timeline, sourceTime));
 
-    private (StudioTimeline Timeline, string SelectClipId)? SplitTimeline(StudioTimeline timeline, double sourceTime)
+    private (StudioTimeline Timeline, string? SelectClipId)? SplitTimeline(StudioTimeline timeline, double sourceTime)
     {
+        if (timeline.Clips.Length == 0)
+        {
+            return null;
+        }
+
         var clipId = SelectedClipId ?? timeline.Clips[0].Id;
         var index = Array.FindIndex(timeline.Clips, clip => clip.Id == clipId);
         return index >= 0 && StudioTimelineEditing.Split(timeline, clipId, sourceTime) is { } split
@@ -26,11 +31,20 @@ public sealed partial class StudioEditorModel
             : null;
     }
 
-    /// <summary>Moves a clip to <paramref name="index"/> in the order that results, and selects it.</summary>
+    /// <summary>
+    /// Moves a clip to <paramref name="index"/> in the order that results, and selects it. In a plan a clip
+    /// stays inside its segment's run, so the index is kept to the run; segments move with MoveSegment.
+    /// </summary>
     public bool MoveClip(string clipId, int index) =>
         EditTimeline(timeline =>
         {
             var from = Array.FindIndex(timeline.Clips, clip => clip.Id == clipId);
+            if (from >= 0 && IsPlanned && timeline.Clips[from].SegmentId is { } segmentId
+                && StudioPlanEditing.RunRange(timeline, segmentId) is { } run)
+            {
+                index = Math.Clamp(index, run.Start, run.End);
+            }
+
             if (from < 0 || index < 0 || index >= timeline.Clips.Length || index == from)
             {
                 return null;
@@ -39,12 +53,20 @@ public sealed partial class StudioEditorModel
             return StudioTimelineEditing.Move(timeline, clipId, index) is { } moved ? (moved, clipId) : null;
         });
 
-    /// <summary>Takes a clip out of the timeline. Its recording stays in the project. The last clip stays.</summary>
+    /// <summary>
+    /// Takes a clip out of the timeline. Its recording stays in the project. The last clip stays, except
+    /// in a plan, where the timeline can go back to having nothing recorded.
+    /// </summary>
     public bool RemoveClip(string clipId) =>
         EditTimeline(timeline =>
         {
             var index = Array.FindIndex(timeline.Clips, clip => clip.Id == clipId);
-            if (index < 0 || StudioTimelineEditing.Remove(timeline, clipId) is not { } removed)
+            var removed = index < 0
+                ? null
+                : IsPlanned
+                    ? timeline with { Clips = timeline.Clips.Where(clip => clip.Id != clipId).ToArray() }
+                    : StudioTimelineEditing.Remove(timeline, clipId);
+            if (removed is null)
             {
                 return null;
             }
@@ -52,7 +74,7 @@ public sealed partial class StudioEditorModel
             var keeping = SelectedClipId;
             var next = keeping is not null && keeping != clipId && removed.Clips.Any(clip => clip.Id == keeping)
                 ? keeping
-                : removed.Clips[Math.Min(index, removed.Clips.Length - 1)].Id;
+                : removed.Clips.Length == 0 ? null : removed.Clips[Math.Min(index, removed.Clips.Length - 1)].Id;
             return (removed, next);
         });
 
@@ -78,7 +100,7 @@ public sealed partial class StudioEditorModel
         return index > 0 ? clips![index].TransitionIn : null;
     }
 
-    private bool EditTimeline(Func<StudioTimeline, (StudioTimeline Timeline, string SelectClipId)?> change)
+    private bool EditTimeline(Func<StudioTimeline, (StudioTimeline Timeline, string? SelectClipId)?> change)
     {
         var project = StudioTimelineEditing.ToTimelineProject(Manifest);
         if (project.Timeline is not { } timeline || change(timeline) is not { } result)
@@ -88,7 +110,8 @@ public sealed partial class StudioEditorModel
 
         try
         {
-            return AdoptManifest(project with { Timeline = result.Timeline }, result.SelectClipId);
+            var updated = project with { Timeline = result.Timeline };
+            return AdoptManifest(IsPlanned ? StudioPlanReconciler.Reconcile(updated) : updated, result.SelectClipId);
         }
         catch (StudioProjectInvalidException)
         {

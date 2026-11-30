@@ -64,7 +64,7 @@ public sealed record StudioPlanTemplate
 
     internal static int Length(string value) => new StringInfo(value).LengthInTextElements;
 
-    private static string Shorten(string value, int maximum)
+    internal static string Shorten(string value, int maximum)
     {
         var info = new StringInfo(value);
         return info.LengthInTextElements <= maximum ? value : info.SubstringByTextElements(0, maximum).TrimEnd();

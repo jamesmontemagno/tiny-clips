@@ -204,13 +204,13 @@ public static class StudioProjectDestination
 
     public static HashSet<string> OwnedFiles(StudioProject project)
     {
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { StudioProjectStore.PosterFileName };
+        if (!StudioProjectMedia.HasNoRootRecording(project))
         {
-            project.Sources.Screen.File,
-            project.Sources.Events ?? StudioProjectStore.EventsFileName,
-            StudioProjectStore.PosterFileName,
-        };
-        if (project.Sources.Camera is { } camera) names.Add(camera.File);
+            names.Add(project.Sources.Screen.File);
+            names.Add(project.Sources.Events ?? StudioProjectStore.EventsFileName);
+            if (project.Sources.Camera is { } camera) names.Add(camera.File);
+        }
         if (project.Canvas.Background.Image is { } image) names.Add(image);
         foreach (var source in project.MediaSources ?? [])
         {

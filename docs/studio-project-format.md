@@ -1440,7 +1440,7 @@ Readers reconcile a planned project after reading it and after every timeline ed
 - Skipping or excluding a recorded segment stashes the active take's clips; including it again restores them.
 - Selecting another take stashes the active take's clips and restores the selected take's stash, or creates one full-length clip.
 - A finished recording becomes a new take that is the segment's active take, and the previous active take is stashed. A cancelled or failed recording writes no take and changes nothing.
-- Removing a segment keeps every media source. Deleting a take's media is a separate action that asks for confirmation; it removes the take, and its media sources when nothing else references them.
-- Each of these is one undo step.
+- Removing a segment keeps every media source. Deleting a take's media is a separate action that asks for confirmation; it removes the take, and its media sources when nothing else references them. Their files are deleted, so this cannot be undone and it clears the editor's undo history.
+- Each of the others is one undo step.
 
 `shared/studio/fixtures/plan/` holds cross-platform examples: a planned project with stashed takes, a plan-only project, reconciliation cases (each a `project` and the `expected` segments and clip tags), invalid projects, and template files.

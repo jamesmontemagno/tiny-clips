@@ -6,6 +6,15 @@ internal static class StudioProjectMedia
 {
     internal const string RecordingBackgroundImageKey = "recordingBackgroundImage";
 
+    /// <summary>
+    /// Whether a planned project has nothing recorded to anchor its root sources yet (section 17.3).
+    /// Its root sources are then a placeholder that names no file of the project.
+    /// </summary>
+    internal static bool HasNoRootRecording(StudioProject project) =>
+        project.SchemaVersion >= 2
+        && project.Plan is not null
+        && (project.Sources.Screen.Width <= 0 || project.Sources.Screen.Height <= 0);
+
     internal static string? RecordingBackgroundImage(StudioMediaSource source)
     {
         if (!source.ExtensionData.TryGetValue(RecordingBackgroundImageKey, out var image)
@@ -50,7 +59,7 @@ internal static class StudioProjectMedia
             else if (!registry) Add(StudioProjectStore.EventsFileName, false, "sources.events");
         }
 
-        Sources(project.Sources, registry: false);
+        if (!HasNoRootRecording(project)) Sources(project.Sources, registry: false);
         foreach (var source in project.MediaSources ?? [])
         {
             Sources(source.Sources, registry: true);
