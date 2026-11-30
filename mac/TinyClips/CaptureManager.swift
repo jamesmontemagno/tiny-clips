@@ -717,6 +717,16 @@ class CaptureManager: ObservableObject {
     /// destination project received its own copy of it.
     private(set) var automationStudioTake: (takeProjectID: String, inserted: Bool)?
 
+    /// The plan segment a studio.plan.segment.record recording is for, and the take it became once inserted.
+    private(set) var automationStudioTakeSegment: (segmentID: String, takeID: String?)?
+
+    /// The segment script an agent's plan recording shows in the teleprompter instead of the saved transcript.
+    private var automationSegmentScript: String?
+
+    func noteAutomationStudioTakeSegment(segmentID: String, takeID: String?) {
+        automationStudioTakeSegment = (segmentID, takeID)
+    }
+
     var automationRecordingDevices: AutomationRecordingDevices {
         AutomationRecordingDevices(
             microphone: isRecording && videoRecorder?.isMicrophoneCaptureRunning == true,
@@ -2281,6 +2291,7 @@ class CaptureManager: ObservableObject {
         studioSegmentInputError = nil
         activeStudioSegment = nil
         studioSegmentResolution = nil
+        automationSegmentScript = nil
         switch receiver {
         case .editor(let continuation):
             continuation.resume(with: result)
@@ -2342,6 +2353,8 @@ class CaptureManager: ObservableObject {
         target: CaptureTarget,
         devices: AutomationRecordingDevices,
         validateStart: @escaping @MainActor () throws -> Void = {},
+        segmentID: String? = nil,
+        segmentScript: String? = nil,
         onStudioSegment: (@MainActor (String) async throws -> Void)? = nil
     ) async throws {
         guard !isCaptureActionInProgress, onStudioSegment == nil || !isAnyCaptureInProgress else {
@@ -2362,6 +2375,9 @@ class CaptureManager: ObservableObject {
         try devices.requireCurrentAuthorization()
         automationRecordingError = nil
         automationStudioTake = nil
+        automationStudioTakeSegment = nil
+        if let segmentID { automationStudioTakeSegment = (segmentID: segmentID, takeID: nil) }
+        automationSegmentScript = onStudioSegment == nil ? nil : segmentScript
 
         let settings = CaptureSettings.shared
         pendingVideoIsForStudio = forStudio
@@ -3010,6 +3026,9 @@ class CaptureManager: ObservableObject {
         case let .video(target, systemAudio, microphone, selectedMicrophoneID, webcamSelection, mouseClicksEnabled, timeLimitMinutes, studioModeEnabled, _):
             automationRecordingError = nil
             automationStudioTake = nil
+            if let segment = automationStudioTakeSegment {
+                automationStudioTakeSegment = (segmentID: segment.segmentID, takeID: nil)
+            }
             beginVideoRecording(
                 target: target,
                 systemAudio: systemAudio,
@@ -3714,6 +3733,8 @@ class CaptureManager: ObservableObject {
         activeRecordingWasStartedByAutomation = false
         automationRecordingError = nil
         automationStudioTake = nil
+        automationStudioTakeSegment = nil
+        automationSegmentScript = nil
 
         _ = stopMouseClickMonitoring()
 
@@ -4061,7 +4082,7 @@ class CaptureManager: ObservableObject {
     private func prepareTeleprompterIfNeeded(region: CaptureRegion, sessionID: UInt64) async -> SCWindow? {
         let settings = CaptureSettings.shared
         // A plan segment's script replaces the saved transcript for the recording of that segment.
-        let script = activeStudioSegment?.script ?? settings.teleprompterTranscript
+        let script = activeStudioSegment?.script ?? automationSegmentScript ?? settings.teleprompterTranscript
         let transcript = script.trimmingCharacters(in: .whitespacesAndNewlines)
         guard settings.teleprompterEnabled, !transcript.isEmpty else { return nil }
 

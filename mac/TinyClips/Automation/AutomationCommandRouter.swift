@@ -21,14 +21,28 @@ final class AutomationCommandRouter {
         "studio.timeline.get", "studio.timeline.import", "studio.timeline.insert", "studio.timeline.move",
         "studio.timeline.split", "studio.timeline.trim", "studio.timeline.transition", "studio.timeline.remove", "studio.timeline.record",
         "studio.captions.check", "studio.captions.import", "studio.captions.fix", "studio.captions.export",
-    ]).union(StudioAppleSpeech.isAvailable ? ["studio.captions.models", "studio.captions.generate"] : [])
+    ]).union(planCommands)
+        .union(StudioAppleSpeech.isAvailable ? ["studio.captions.models", "studio.captions.generate"] : [])
+
+    static let planCommands: Set<String> = [
+        "studio.plan.get", "studio.plan.next", "studio.plan.create", "studio.plan.edit",
+        "studio.plan.take.select", "studio.plan.take.delete", "studio.plan.segment.record", "studio.plan.segment.import",
+        "studio.plan.template.list", "studio.plan.template.get", "studio.plan.template.save",
+        "studio.plan.template.import", "studio.plan.template.export", "studio.plan.template.delete",
+    ]
 
     private unowned let controller: AutomationController
     private let studioStore: StudioProjectStore
+    private let templateStore: StudioPlanTemplateStore
 
-    init(controller: AutomationController, studioStore: StudioProjectStore = .shared) {
+    init(
+        controller: AutomationController,
+        studioStore: StudioProjectStore = .shared,
+        templateStore: StudioPlanTemplateStore = .makeDefault()
+    ) {
         self.controller = controller
         self.studioStore = studioStore
+        self.templateStore = templateStore
     }
 
     private func captureManager() throws -> CaptureManager {
@@ -113,6 +127,20 @@ final class AutomationCommandRouter {
             } catch StudioProjectFolderError.missingFile(let name) {
                 throw AutomationError(.notFound, "Studio source file \(name) is missing.")
             }
+        case _ where Self.planCommands.contains(command):
+            do {
+                return try await studioPlan(command, params, clientName: clientName, validateAccess: validateAccess)
+            } catch StudioProjectError.invalidProject(let message) {
+                throw AutomationError(.invalidParams, message)
+            } catch StudioProjectFolderError.missingFile(let name) {
+                throw AutomationError(.notFound, "Studio source file \(name) is missing.")
+            } catch StudioProjectFolderError.staleEdit {
+                throw AutomationError(.conflict, Self.staleProjectMessage)
+            } catch let error as StudioPlanTemplateStoreError {
+                throw Self.automationError(for: error)
+            } catch let error as StudioPlanTemplateInvalid {
+                throw AutomationError(.invalidParams, error.field.isEmpty ? error.message : "\(error.field): \(error.message)")
+            }
         case "studio.project.edit": return try editStudioProject(params)
         case "studio.project.saveCopy":
             try validateAccess()
@@ -174,7 +202,12 @@ final class AutomationCommandRouter {
             result["error"] = ["code": error.code.rawValue, "message": error.message]
         }
         if let take = manager.automationStudioTake {
-            result["studioTake"] = ["takeProjectId": take.takeProjectID, "inserted": take.inserted]
+            var studioTake: [String: Any] = ["takeProjectId": take.takeProjectID, "inserted": take.inserted]
+            if let segment = manager.automationStudioTakeSegment {
+                studioTake["segmentId"] = segment.segmentID
+                studioTake["takeId"] = take.inserted ? (segment.takeID ?? NSNull()) : NSNull()
+            }
+            result["studioTake"] = studioTake
         }
         if let type = manager.activeRecordingType {
             result["kind"] = type == .gif ? "gif" : "video"
@@ -510,6 +543,8 @@ final class AutomationCommandRouter {
     private func startVideo(
         _ params: [String: Any],
         validateStart: @escaping @MainActor () throws -> Void = {},
+        segmentID: String? = nil,
+        segmentScript: String? = nil,
         onStudioSegment: (@MainActor (String) async throws -> Void)? = nil
     ) async throws -> [String: Any] {
         var studio = false
@@ -537,7 +572,8 @@ final class AutomationCommandRouter {
         let target = try await manager.resolveAutomationCaptureTarget(targetRequest)
         try validateStart()
         try await manager.startAutomationVideoRecording(forStudio: studio, target: target, devices: devices,
-                                                        validateStart: validateStart, onStudioSegment: onStudioSegment)
+                                                        validateStart: validateStart, segmentID: segmentID,
+                                                        segmentScript: segmentScript, onStudioSegment: onStudioSegment)
         var result: [String: Any] = ["started": true, "studio": studio]
         if let selection = target.windowAreaSelection {
             result["windowArea"] = AutomationCaptureTargets.windowAreaJSON(selection)
@@ -748,6 +784,8 @@ final class AutomationCommandRouter {
                 "isFlat": summary.isFlat,
                 "keepSources": summary.keepSources,
                 "sourceExists": summary.sourceExists,
+                "isPlanned": summary.isPlanned,
+                "isPlanOnly": summary.isPlanOnly,
                 "isReadable": true
             ]
             if let takeOf = summary.takeOf {
@@ -900,10 +938,12 @@ final class AutomationCommandRouter {
         guard StudioJSON.timestampString(from: current.modifiedAt) == expectedModifiedAt,
               try studioProjectRevision(current) == expectedRevision
         else {
-            throw AutomationError(.conflict, "The Studio project changed since it was read. Get it again before editing.")
+            throw AutomationError(.conflict, Self.staleProjectMessage)
         }
         return current
     }
+
+    static let staleProjectMessage = "The Studio project changed since it was read. Get it again before editing."
 
     private static func captionFindingsObject(_ findings: [StudioCaptionFinding]) -> [String: Any] {
         [
@@ -1152,6 +1192,8 @@ final class AutomationCommandRouter {
 
     private func exportStudioProject(_ params: [String: Any]) async throws -> [String: Any] {
         let id = try Self.requiredString(params, "projectId")
+        let planOnlyMessage = "This plan has nothing recorded yet. Record a segment of the plan before exporting."
+        if (try? currentStudioProject(id))?.isPlanOnly == true { throw AutomationError(.invalidParams, planOnlyMessage) }
         let choice = try Self.studioExportChoice(params)
         let rawPath = try Self.requiredString(params, "outputPath")
         let outputURL = URL(fileURLWithPath: (rawPath as NSString).expandingTildeInPath).standardizedFileURL
@@ -1180,6 +1222,7 @@ final class AutomationCommandRouter {
             project = try studioProject(id)
             events = try StudioProjectStore.shared.loadEvents(id: id)
         }
+        guard !project.isPlanOnly else { throw AutomationError(.invalidParams, planOnlyMessage) }
         let store = StudioProjectStore.shared
         let paths = try store.paths(for: project)
         let resolvedOutput = outputURL.resolvingSymlinksInPath()
@@ -1371,37 +1414,11 @@ extension AutomationCommandRouter {
             return result
 
         case "studio.timeline.import":
-            let path = try Self.requiredString(params, "path")
-            guard let mode = (params["mode"] ?? "library") as? String, ["library", "file"].contains(mode) else {
-                throw AutomationError(.invalidParams, "Import mode must be library or file.")
-            }
-            func importURL() throws -> URL {
-                try Self.studioImportURL(path: path, directories: libraryDirectories(),
-                                         recentPaths: RecentCaptureStore.shared.items.map(\.path))
-            }
-            let url = try importURL()
-            let store = studioStore
-            let identity = try store.videoSourceIdentity(at: url)
-            guard try importURL() == url else { throw AutomationError(.conflict, "The import path changed.") }
-            func sourceID() throws -> String? {
-                guard mode == "library" else { return nil }
-                let libraryPath = URL(fileURLWithPath: path).standardizedFileURL.path
-                // A user's configured Library folder may itself be a symlink. Keep the path
-                // used for the export link, but copy only from the authorized canonical URL.
-                if libraryPath != url.path, let linked = try store.findProjectID(exportedPath: libraryPath) { return linked }
-                return try store.findProjectID(exportedPath: url.path)
-            }
-            let linkedID = try sourceID()
-            let linked = try linkedID.map { try currentStudioTimelineImportSource($0) }
-            if let linked, linked.schemaVersion != 1 {
-                throw AutomationError(.notSupported, "A linked multi-clip project cannot be merged. Use mode=file only to import the rendered video.")
-            }
-            let saved = try await insertStudioMedia(url, recording: linked, into: current, at: time, expectedVideo: identity) {
+            let source = try studioImportSource(params)
+            let saved = try await insertStudioMedia(source.url, recording: source.linked, into: current, at: time,
+                                                    expectedVideo: source.identity) {
                 try revalidate()
-                guard try importURL() == url, try store.videoSourceIdentity(at: url) == identity, try sourceID() == linkedID,
-                      try linkedID.map({ try self.currentStudioTimelineImportSource($0) }) == linked else {
-                    throw AutomationError(.conflict, "The Library source changed while importing. Read it again.")
-                }
+                try source.recheck()
             }
             return try timelineEditResult(saved)
 
@@ -1421,6 +1438,43 @@ extension AutomationCommandRouter {
             migrated?.finalize()
             return try timelineEditResult(saved)
         }
+    }
+
+    /// Resolves an import path the way studio.timeline.import does, with a check that it still names the same media.
+    private func studioImportSource(_ params: [String: Any]) throws
+        -> (url: URL, linked: StudioProject?, identity: StudioVideoSourceIdentity, recheck: () throws -> Void) {
+        let path = try Self.requiredString(params, "path")
+        guard let mode = (params["mode"] ?? "library") as? String, ["library", "file"].contains(mode) else {
+            throw AutomationError(.invalidParams, "Import mode must be library or file.")
+        }
+        func importURL() throws -> URL {
+            try Self.studioImportURL(path: path, directories: self.libraryDirectories(),
+                                     recentPaths: RecentCaptureStore.shared.items.map(\.path))
+        }
+        let url = try importURL()
+        let store = studioStore
+        let identity = try store.videoSourceIdentity(at: url)
+        guard try importURL() == url else { throw AutomationError(.conflict, "The import path changed.") }
+        func sourceID() throws -> String? {
+            guard mode == "library" else { return nil }
+            let libraryPath = URL(fileURLWithPath: path).standardizedFileURL.path
+            // A user's configured Library folder may itself be a symlink. Keep the path
+            // used for the export link, but copy only from the authorized canonical URL.
+            if libraryPath != url.path, let linked = try store.findProjectID(exportedPath: libraryPath) { return linked }
+            return try store.findProjectID(exportedPath: url.path)
+        }
+        let linkedID = try sourceID()
+        let linked = try linkedID.map { try currentStudioTimelineImportSource($0) }
+        if let linked, linked.schemaVersion != 1 {
+            throw AutomationError(.notSupported, "A linked multi-clip project cannot be merged. Use mode=file only to import the rendered video.")
+        }
+        let recheck: () throws -> Void = {
+            guard try importURL() == url, try store.videoSourceIdentity(at: url) == identity, try sourceID() == linkedID,
+                  try linkedID.map({ try self.currentStudioTimelineImportSource($0) }) == linked else {
+                throw AutomationError(.conflict, "The Library source changed while importing. Read it again.")
+            }
+        }
+        return (url, linked, identity, recheck)
     }
 
     /// The capture may finish long after the caller's start request returned. Both checks use
@@ -1455,9 +1509,11 @@ extension AutomationCommandRouter {
                 base.mediaSources?[0].sources.events = FileManager.default.fileExists(atPath: url.path) ? url.lastPathComponent : nil
             }
         }
-        guard let lane = base.timeline, let sources = base.mediaSources else { throw AutomationError(.invalidParams) }
-        let map = try StudioTimelineMap(timeline: lane, sources: sources)
-        let clips: [[String: Any]] = zip(lane.clips, map.clips).map { clip, range in
+        let lane = base.timeline ?? StudioTimeline()
+        let sources = base.mediaSources ?? []
+        // A plan-only project has nothing on its lane yet.
+        let map = lane.clips.isEmpty ? nil : try StudioTimelineMap(timeline: lane, sources: sources)
+        let clips: [[String: Any]] = zip(lane.clips, map?.clips ?? []).map { clip, range in
             var item: [String: Any] = ["clipId": clip.id, "sourceId": clip.sourceId, "name": clip.name,
                                        "sourceStart": clip.sourceStart, "sourceEnd": clip.sourceEnd,
                                        "projectStart": range.projectStart, "projectEnd": range.projectEnd,
@@ -1466,6 +1522,8 @@ extension AutomationCommandRouter {
                 item["transitionStart"] = entry.start
                 item["transitionEnd"] = entry.end
             }
+            item["segmentId"] = clip.segmentId
+            item["takeId"] = clip.takeId
             return item
         }
         let media: [[String: Any]] = sources.map { source in
@@ -1477,7 +1535,7 @@ extension AutomationCommandRouter {
             return item
         }
         return ["projectId": project.id, "modifiedAt": StudioJSON.timestampString(from: project.modifiedAt),
-                "revision": try studioProjectRevision(project), "clips": clips, "sources": media, "duration": map.duration]
+                "revision": try studioProjectRevision(project), "clips": clips, "sources": media, "duration": map?.duration ?? 0]
     }
 
     static func studioImportURL(path: String, directories: [URL], recentPaths: [String]) throws -> URL {
@@ -1500,9 +1558,10 @@ extension AutomationCommandRouter {
     private static func requestedProjectTime(_ params: [String: Any], in project: StudioProject) throws -> Double? {
         guard params["projectTime"] != nil else { return nil }
         let base = StudioTimelineEditing.timelineProject(from: project)
-        guard let lane = base.timeline, let sources = base.mediaSources,
-              let time = AutomationValue.double(params["projectTime"]), time.isFinite, time >= 0,
-              time <= (try StudioTimelineMap(timeline: lane, sources: sources)).duration else {
+        let lane = base.timeline ?? StudioTimeline()
+        let sources = base.mediaSources ?? []
+        let duration = lane.clips.isEmpty ? 0 : try StudioTimelineMap(timeline: lane, sources: sources).duration
+        guard let time = AutomationValue.double(params["projectTime"]), time.isFinite, time >= 0, time <= duration else {
             throw AutomationError(.invalidParams, "projectTime must be a position in the edited project, in seconds.")
         }
         return time
@@ -1511,18 +1570,46 @@ extension AutomationCommandRouter {
     private func insertStudioMedia(_ url: URL, recording: StudioProject?, into current: StudioProject, at time: Double?,
                                    expectedVideo: StudioVideoSourceIdentity? = nil, isRecordedTake: Bool = false,
                                    revalidate: () throws -> Void) async throws -> StudioProject {
+        try await landStudioMedia(url, recording: recording, into: current, at: time, expectedVideo: expectedVideo,
+                                  isRecordedTake: isRecordedTake, segmentID: nil, revalidate: revalidate).project
+    }
+
+    /// In a planned project the media lands as a segment's take: `segmentID`'s new active take, or else
+    /// a new recorded segment at the run boundary nearest `time`.
+    private func landStudioMedia(_ url: URL, recording: StudioProject?, into current: StudioProject, at time: Double?,
+                                 expectedVideo: StudioVideoSourceIdentity? = nil, isRecordedTake: Bool = false,
+                                 segmentID: String?,
+                                 revalidate: () throws -> Void) async throws -> (project: StudioProject, takeID: String?) {
+        let planned = current.schemaVersion >= 2 && current.plan != nil
+        if segmentID != nil && !planned { throw AutomationError(.invalidParams, "This project doesn't have a plan.") }
         let prepared = try await studioStore.prepareTimelineImport(destination: current, videoURL: url,
                                                                    recording: recording, expectedVideo: expectedVideo,
                                                                    isRecordedTake: isRecordedTake)
         var updated = prepared.base
-        guard let lane = updated.timeline, var sources = updated.mediaSources else { throw AutomationError(.invalidParams) }
+        let lane = updated.timeline ?? StudioTimeline()
+        var sources = updated.mediaSources ?? []
         sources.append(prepared.source)
         updated.mediaSources = sources
-        updated.timeline = try Self.inserting(prepared.clip, into: lane, sources: sources, at: time)
+        var takeID: String?
+        if planned {
+            updated.timeline = lane
+            if let segmentID {
+                let landed = try StudioPlanEditing.landTake(updated, segmentID: segmentID, clips: [prepared.clip],
+                                                            origin: isRecordedTake ? .recorded : .imported, createdAt: Date())
+                updated = landed.project
+                takeID = landed.takeID
+            } else {
+                let index = try time.map { try StudioPlanEditing.insertionIndex(atProjectTime: $0, in: updated) } ?? lane.clips.count
+                updated = try StudioPlanEditing.placeImports(updated, imported: [prepared.clip], at: index, createdAt: Date())
+            }
+            updated = StudioPlanEditing.anchoringRootSources(updated, basis: prepared.base)
+        } else {
+            updated.timeline = try Self.inserting(prepared.clip, into: lane, sources: sources, at: time)
+        }
         try revalidate()
         let saved = try saveStudioEdit(updated, replacing: current)
         prepared.finalize()
-        return saved
+        return (saved, takeID)
     }
 
     private static func inserting(_ clip: StudioTimelineClip, into lane: StudioTimeline, sources: [StudioMediaSource],
@@ -1539,16 +1626,37 @@ extension AutomationCommandRouter {
               let clip = lane.clips.first(where: { $0.id == id }) else {
             throw AutomationError(.notFound, "No timeline clip with ID \(id).")
         }
+        let planned = project.schemaVersion >= 2 && project.plan != nil
+        let run = planned ? clip.segmentId.flatMap { StudioPlanEditing.runRange(lane, segmentID: $0) } : nil
         let updated: StudioTimeline?
         switch command {
         case "studio.timeline.insert":
             var copy = clip
             copy.id = UUID().uuidString.lowercased()
             copy.transitionIn = .cut
-            updated = try inserting(copy, into: lane, sources: sources, at: time)
+            if let run {
+                if let time {
+                    let map = try StudioTimelineMap(timeline: lane, sources: sources)
+                    guard time >= map.clips[run.lowerBound].projectStart, time <= map.clips[run.upperBound].projectEnd else {
+                        throw AutomationError(.invalidParams, "In a planned project, choose a projectTime inside the clip's segment.")
+                    }
+                    updated = try inserting(copy, into: lane, sources: sources, at: time)
+                } else {
+                    updated = StudioTimelineEditing.insert(copy, at: run.upperBound + 1, into: lane)
+                }
+            } else {
+                updated = try inserting(copy, into: lane, sources: sources, at: time)
+            }
+            if planned, let updated, segmentRunCount(updated) != segmentRunCount(lane) {
+                throw AutomationError(.invalidParams, "In a planned project, the copy must stay inside its segment.")
+            }
         case "studio.timeline.move":
             guard let index = AutomationValue.int(params["index"]), lane.clips.indices.contains(index) else {
                 throw AutomationError(.invalidParams, "index must be the clip's zero-based final position.")
+            }
+            if let run, !run.contains(index) {
+                throw AutomationError(.invalidParams,
+                                      "In a planned project, a clip moves only among its segment's clips. Use studio.plan.edit to move the segment.")
             }
             updated = StudioTimelineEditing.moveClip(id: id, to: index, in: lane)
         case "studio.timeline.split":
@@ -1570,19 +1678,680 @@ extension AutomationCommandRouter {
             }
             updated = changed
         case "studio.timeline.remove":
-            guard lane.clips.count > 1 else { throw AutomationError(.invalidParams, "The final clip cannot be removed.") }
-            updated = StudioTimelineEditing.removeClip(id: id, from: lane)
+            if planned {
+                // A segment left without clips goes back to not recorded and keeps its takes.
+                var remaining = lane
+                remaining.clips.removeAll { $0.id == id }
+                updated = remaining
+            } else {
+                guard lane.clips.count > 1 else { throw AutomationError(.invalidParams, "The final clip cannot be removed.") }
+                updated = StudioTimelineEditing.removeClip(id: id, from: lane)
+            }
         default: throw AutomationError(.notSupported)
         }
         guard let updated else { throw AutomationError(.invalidParams, "The edit must leave playable clips inside their source ranges.") }
-        _ = try StudioTimelineMap(timeline: updated, sources: sources)
+        if !updated.clips.isEmpty { _ = try StudioTimelineMap(timeline: updated, sources: sources) }
         var result = project
         result.timeline = updated
-        return result
+        return planned ? StudioPlanReconciler.reconcile(result) : result
+    }
+
+    private static func segmentRunCount(_ lane: StudioTimeline) -> Int {
+        lane.clips.indices.filter { $0 == 0 || lane.clips[$0].segmentId != lane.clips[$0 - 1].segmentId }.count
     }
 
     private func timelineEditResult(_ project: StudioProject) throws -> [String: Any] {
         ["project": try studioProjectObject(project), "revision": try studioProjectRevision(project)]
+    }
+}
+
+// MARK: - Studio plan
+
+extension AutomationCommandRouter {
+    private static let planOpKeys: Set<String> = [
+        "op", "segmentId", "index", "title", "notes", "script", "layout", "capture", "recording", "clear", "inclusion", "templateId",
+    ]
+    private static let planOpFields: [String: Set<String>] = [
+        "add": ["index", "title", "notes", "script", "layout", "capture", "recording"],
+        "update": ["segmentId", "title", "notes", "script", "layout", "capture", "recording", "clear"],
+        "move": ["segmentId", "index"],
+        "remove": ["segmentId"],
+        "setInclusion": ["segmentId", "inclusion"],
+        "applyTemplate": ["templateId", "index"],
+    ]
+    private static let clearableSegmentFields = ["notes", "script", "capture", "recording", "layout"]
+
+    static func automationError(for error: StudioPlanTemplateStoreError) -> AutomationError {
+        switch error {
+        case .notFound: return AutomationError(.notFound, "No plan template with that ID.")
+        case .exists: return AutomationError(.conflict, "A template with that name already exists. Pass replace true to replace it.")
+        case .builtInReadOnly: return AutomationError(.invalidParams, "Built-in templates can't be deleted.")
+        }
+    }
+
+    private func studioPlan(
+        _ command: String, _ rawParams: [String: Any], clientName: String?,
+        validateAccess: @escaping @MainActor () throws -> Void
+    ) async throws -> [String: Any] {
+        guard let spec = AutomationContract.bundled?.command(named: command) else {
+            throw AutomationError(.notSupported)
+        }
+        // An explicit null means the parameter was left out, as it does for the Windows handlers.
+        let params = rawParams.filter { !($0.value is NSNull) }
+        if let unknown = params.keys.sorted().first(where: { spec.params[$0] == nil }) {
+            throw AutomationError(.invalidParams, "Unknown parameter \(unknown).")
+        }
+
+        switch command {
+        case "studio.plan.get":
+            return try planPayload(currentStudioProject(Self.requiredString(params, "projectId")))
+        case "studio.plan.next":
+            return try nextSegmentPayload(currentStudioProject(Self.requiredString(params, "projectId")))
+        case "studio.plan.create":
+            return try await createStudioPlan(params, validateAccess: validateAccess)
+        case "studio.plan.edit":
+            let id = try Self.requiredString(params, "projectId")
+            let current = try checkedStudioProject(params, id: id)
+            _ = try Self.requirePlanned(current)
+            let edited = try applyPlanOps(current, ops: params["ops"])
+            let saved = try commitPlanEdit(edited.project, replacing: current, params: params, validateAccess: validateAccess)
+            var result = try planPayload(saved)
+            result["addedSegmentIds"] = edited.addedSegmentIDs
+            return result
+        case "studio.plan.take.select":
+            let id = try Self.requiredString(params, "projectId")
+            let segmentID = try Self.requiredString(params, "segmentId")
+            let takeID = try Self.requiredString(params, "takeId")
+            let current = try checkedStudioProject(params, id: id)
+            _ = try Self.requireTake(Self.requireSegment(current, segmentID), takeID)
+            let updated = try StudioPlanEditing.selectTake(current, segmentID: segmentID, takeID: takeID)
+            return try planPayload(commitPlanEdit(updated, replacing: current, params: params, validateAccess: validateAccess))
+        case "studio.plan.take.delete":
+            return try deleteStudioPlanTake(params, validateAccess: validateAccess)
+        case "studio.plan.segment.record":
+            return try await recordStudioPlanSegment(params, clientName: clientName, validateAccess: validateAccess)
+        case "studio.plan.segment.import":
+            let id = try Self.requiredString(params, "projectId")
+            let segmentID = try Self.requiredString(params, "segmentId")
+            let current = try checkedStudioProject(params, id: id)
+            _ = try Self.requireSegment(current, segmentID)
+            let source = try studioImportSource(params)
+            let landed = try await landStudioMedia(source.url, recording: source.linked, into: current, at: nil,
+                                                   expectedVideo: source.identity, segmentID: segmentID) {
+                try validateAccess()
+                _ = try Self.requireSegment(self.checkedStudioProject(params, id: id), segmentID)
+                try source.recheck()
+            }
+            var result = try planPayload(landed.project)
+            result["takeId"] = Self.jsonValue(landed.takeID)
+            return result
+        case "studio.plan.template.list":
+            return ["templates": templateStore.list().map { info -> [String: Any] in
+                var item: [String: Any] = ["templateId": info.id, "name": info.name,
+                                           "segmentCount": info.segmentCount, "builtIn": info.isBuiltIn]
+                item["description"] = info.description
+                item["error"] = info.error
+                return item
+            }]
+        case "studio.plan.template.get":
+            let templateID = try Self.requiredString(params, "templateId")
+            let read = try planTemplate(templateID)
+            let template = try JSONSerialization.jsonObject(with: Data(StudioPlanTemplateJSON.write(read.template).utf8))
+            return ["templateId": templateID, "builtIn": StudioPlanTemplateStore.isBuiltIn(templateID),
+                    "template": template, "warnings": read.warnings]
+        case "studio.plan.template.save":
+            let project = try currentStudioProject(Self.requiredString(params, "projectId"))
+            let template = try Self.templateFromPlan(project, name: Self.requiredString(params, "name"),
+                                                     description: Self.optionalPlanString(params, "description"))
+            let replace = try Self.optionalPlanBool(params, "replace") ?? false
+            try validateAccess()
+            let templateID = try templateStore.save(template, replace: replace)
+            return ["templateId": templateID, "name": template.name]
+        case "studio.plan.template.import":
+            let text = try Self.requiredString(params, "text")
+            let replace = try Self.optionalPlanBool(params, "replace") ?? false
+            guard text.utf8.count <= StudioPlanTemplate.maxFileBytes else {
+                throw AutomationError(.invalidParams, "text can be at most 1 MB.")
+            }
+            let read = try StudioPlanTemplateJSON.read(text)
+            try validateAccess()
+            let templateID = try templateStore.save(read.template, replace: replace)
+            return ["templateId": templateID, "name": read.template.name, "warnings": read.warnings]
+        case "studio.plan.template.export":
+            return try exportStudioPlanTemplate(params, validateAccess: validateAccess)
+        case "studio.plan.template.delete":
+            let templateID = try Self.requiredString(params, "templateId")
+            guard !StudioPlanTemplateStore.isBuiltIn(templateID) else {
+                throw AutomationError(.invalidParams, "Built-in templates can't be deleted.")
+            }
+            try validateAccess()
+            try templateStore.delete(templateID)
+            return ["templateId": templateID, "deleted": true]
+        default:
+            throw AutomationError(.notSupported)
+        }
+    }
+
+    // MARK: Plan payloads
+
+    private func planPayload(_ project: StudioProject) throws -> [String: Any] {
+        let planned = project.schemaVersion >= 2 && project.plan != nil
+        let segments = planned ? project.plan?.segments ?? [] : []
+        let clips = project.timeline?.clips ?? []
+        return [
+            "projectId": project.id,
+            "modifiedAt": StudioJSON.timestampString(from: project.modifiedAt),
+            "revision": try studioProjectRevision(project),
+            "planned": planned,
+            "planOnly": planned && project.isPlanOnly,
+            "nextSegmentId": Self.jsonValue(segments.first(where: { $0.status == .notRecorded })?.id),
+            "openSegmentCount": segments.filter { $0.status == .notRecorded }.count,
+            "segments": segments.map { Self.segmentPayload($0, clips: clips) },
+        ]
+    }
+
+    private func nextSegmentPayload(_ project: StudioProject) throws -> [String: Any] {
+        let segments = project.schemaVersion >= 2 ? project.plan?.segments ?? [] : []
+        let clips = project.timeline?.clips ?? []
+        let next = segments.first { $0.status == .notRecorded }
+        return [
+            "projectId": project.id,
+            "modifiedAt": StudioJSON.timestampString(from: project.modifiedAt),
+            "revision": try studioProjectRevision(project),
+            "segment": Self.jsonValue(next.map { Self.segmentPayload($0, clips: clips) }),
+            "openSegmentCount": segments.filter { $0.status == .notRecorded }.count,
+        ]
+    }
+
+    private static func segmentPayload(_ segment: StudioPlanSegment, clips: [StudioTimelineClip]) -> [String: Any] {
+        var item: [String: Any] = [
+            "segmentId": segment.id,
+            "title": segment.title,
+            "status": segment.status.rawValue,
+            "takes": segment.takes.map { take -> [String: Any] in
+                [
+                    "takeId": take.id,
+                    "name": take.name,
+                    "createdAt": StudioJSON.timestampString(from: take.createdAt),
+                    "origin": take.origin.rawValue,
+                    "sourceIds": take.sourceIds,
+                    "stashed": !(segment.status == .recorded && take.id == segment.activeTakeId),
+                ]
+            },
+            "clipIds": clips.filter { $0.segmentId == segment.id }.map(\.id),
+        ]
+        item["notes"] = segment.notes
+        item["script"] = segment.script
+        item["layout"] = segment.layout?.rawValue
+        item["activeTakeId"] = segment.activeTakeId
+        item["capture"] = segment.capture.map(captureObject)
+        if let recording = segment.recording, !recording.isEmpty {
+            item["recording"] = recordingObject(recording)
+        }
+        return item
+    }
+
+    private static func jsonValue(_ value: Any?) -> Any {
+        value ?? NSNull()
+    }
+
+    private static func captureObject(_ capture: StudioPlanCapture) -> [String: Any] {
+        var item: [String: Any] = ["mode": capture.mode.rawValue]
+        if let display = capture.display {
+            var value: [String: Any] = [:]
+            value["name"] = display.name
+            value["index"] = display.index
+            item["display"] = value
+        }
+        if let window = capture.window {
+            var value: [String: Any] = [:]
+            value["appName"] = window.appName
+            value["titleContains"] = window.titleContains
+            item["window"] = value
+        }
+        if let region = capture.region {
+            item["region"] = ["x": region.x, "y": region.y, "width": region.width, "height": region.height]
+        }
+        return item
+    }
+
+    private static func recordingObject(_ recording: StudioPlanRecording) -> [String: Any] {
+        var item: [String: Any] = [:]
+        item["microphone"] = recording.microphone
+        item["microphoneDevice"] = recording.microphoneDevice
+        item["systemAudio"] = recording.systemAudio
+        item["camera"] = recording.camera
+        item["cameraDevice"] = recording.cameraDevice
+        return item
+    }
+
+    @discardableResult
+    private static func requirePlanned(_ project: StudioProject) throws -> StudioPlan {
+        guard project.schemaVersion >= 2, let plan = project.plan else {
+            throw AutomationError(.invalidParams, "This project doesn't have a plan.")
+        }
+        return plan
+    }
+
+    private static func requireSegment(_ project: StudioProject, _ segmentID: String) throws -> StudioPlanSegment {
+        guard let segment = try requirePlanned(project).segments.first(where: { $0.id == segmentID }) else {
+            throw AutomationError(.notFound, "No segment with that ID in this plan.")
+        }
+        return segment
+    }
+
+    @discardableResult
+    private static func requireTake(_ segment: StudioPlanSegment, _ takeID: String) throws -> StudioPlanTake {
+        guard let take = segment.takes.first(where: { $0.id == takeID }) else {
+            throw AutomationError(.notFound, "No take with that ID in this segment.")
+        }
+        return take
+    }
+
+    // MARK: Plan commands
+
+    /// Saves a plan edit through an open editor's undo history, or directly. A no-op edit saves nothing.
+    private func commitPlanEdit(_ updated: StudioProject, replacing current: StudioProject, params: [String: Any],
+                                validateAccess: () throws -> Void) throws -> StudioProject {
+        guard updated != current else { return current }
+        try validateAccess()
+        _ = try checkedStudioProject(params, id: current.id)
+        return try saveStudioEdit(updated, replacing: current)
+    }
+
+    private func createStudioPlan(_ params: [String: Any], validateAccess: () throws -> Void) async throws -> [String: Any] {
+        guard let rawID = params["projectId"] else {
+            guard params["expectedModifiedAt"] == nil, params["expectedRevision"] == nil else {
+                throw AutomationError(.invalidParams, "expectedModifiedAt and expectedRevision are only used with projectId.")
+            }
+            let name = try Self.optionalPlanString(params, "name") ?? ""
+            let template = try Self.optionalPlanString(params, "templateId").map { try planTemplate($0).template }
+            try validateAccess()
+            let project = try studioStore.createPlannedProject(name: name, template: template,
+                                                               look: CaptureSettings.shared.studioDefaultLook,
+                                                               appVersion: AutomationController.appVersion)
+            var result = try planPayload(project)
+            result["created"] = true
+            return result
+        }
+        guard let id = rawID as? String, !id.isEmpty else { throw AutomationError(.invalidParams, "projectId is required.") }
+        guard params["expectedModifiedAt"] != nil, params["expectedRevision"] != nil else {
+            throw AutomationError(.invalidParams, "expectedModifiedAt and expectedRevision are required with projectId.")
+        }
+        guard params["name"] == nil, params["templateId"] == nil else {
+            throw AutomationError(.invalidParams, "name and templateId can't be used with projectId.")
+        }
+        let current = try checkedStudioProject(params, id: id)
+        guard current.plan == nil else { throw AutomationError(.invalidParams, "This project already has a plan.") }
+        var base = current
+        var migrated: StudioPreparedTimelineBase?
+        if current.schemaVersion < 2 {
+            let prepared = try await studioStore.prepareTimelineBase(destination: current)
+            base = prepared.base
+            migrated = prepared
+        }
+        let updated = try StudioPlanEditing.createPlan(base)
+        try validateAccess()
+        _ = try checkedStudioProject(params, id: id)
+        let saved = try saveStudioEdit(updated, replacing: current)
+        migrated?.finalize()
+        var result = try planPayload(saved)
+        result["created"] = false
+        return result
+    }
+
+    private func deleteStudioPlanTake(_ params: [String: Any], validateAccess: () throws -> Void) throws -> [String: Any] {
+        let id = try Self.requiredString(params, "projectId")
+        let segmentID = try Self.requiredString(params, "segmentId")
+        let takeID = try Self.requiredString(params, "takeId")
+        let current = try checkedStudioProject(params, id: id)
+        try Self.requireTake(Self.requireSegment(current, segmentID), takeID)
+        let removal = try StudioPlanEditing.deleteTake(current, segmentID: segmentID, takeID: takeID)
+        try validateAccess()
+        _ = try checkedStudioProject(params, id: id)
+        let saved: StudioProject
+        if let viewModel = StudioWindowRegistry.shared.automationViewModel(forProjectID: id) {
+            guard let applied = viewModel.applyAutomationTakeDeletion(removal.project, expectedModifiedAt: current.modifiedAt) else {
+                throw AutomationError(.conflict, "The Studio project changed before the take could be deleted.")
+            }
+            saved = applied
+        } else {
+            saved = try studioStore.commitMediaRemoval(StudioEditableState(project: removal.project), id: id,
+                                                       expected: StudioEditableState(project: current))
+        }
+        var result = try planPayload(saved)
+        result["removedSourceIds"] = removal.removedSourceIDs
+        return result
+    }
+
+    private func recordStudioPlanSegment(
+        _ params: [String: Any], clientName: String?,
+        validateAccess: @escaping @MainActor () throws -> Void
+    ) async throws -> [String: Any] {
+        let command = "studio.plan.segment.record"
+        let id = try Self.requiredString(params, "projectId")
+        let segmentID = try Self.requiredString(params, "segmentId")
+        let current = try checkedStudioProject(params, id: id)
+        let segment = try Self.requireSegment(current, segmentID)
+        var capture = params.filter { !["projectId", "expectedModifiedAt", "expectedRevision", "segmentId"].contains($0.key) }
+        capture["studio"] = true
+        // The segment's recording intent stands in for an omitted choice; it still needs the same grants.
+        if capture["microphone"] == nil, let microphone = segment.recording?.microphone {
+            capture["microphone"] = NSNumber(value: microphone)
+        }
+        if capture["camera"] == nil, let camera = segment.recording?.camera {
+            capture["camera"] = NSNumber(value: camera)
+        }
+        let revalidate: @MainActor () throws -> Void = {
+            try validateAccess()
+            _ = try Self.requireSegment(self.checkedStudioProject(params, id: id), segmentID)
+        }
+        let audit = controller.auditLog
+        var result = try await startVideo(capture, validateStart: revalidate, segmentID: segmentID,
+                                          segmentScript: segment.script) { recordingID in
+            do {
+                let landed = try await self.attachStudioSegmentTake(recordingID, params: params, segmentID: segmentID,
+                                                                    validateAccess: validateAccess)
+                (try? self.captureManager())?.noteAutomationStudioTakeSegment(segmentID: segmentID, takeID: landed.takeID)
+                audit.record(client: clientName, command: command, outcome: "ok",
+                             detail: "Recorded a take of segment \(segmentID) into \(id)")
+            } catch {
+                let code = (error as? AutomationError)?.code ?? .internal
+                audit.record(client: clientName, command: command, outcome: code.rawValue,
+                             detail: "Take \(recordingID) was not added to segment \(segmentID) of \(id)")
+                throw AutomationError(code, "\(error.localizedDescription) The finished take was kept as Studio draft \(recordingID).")
+            }
+        }
+        result["projectId"] = id
+        result["segmentId"] = segmentID
+        return result
+    }
+
+    /// Lands a finished recording as a segment's new active take, after the same checks a timeline take gets.
+    func attachStudioSegmentTake(_ recordingID: String, params: [String: Any], segmentID: String,
+                                 validateAccess: () throws -> Void) async throws -> (project: StudioProject, takeID: String?) {
+        let id = try Self.requiredString(params, "projectId")
+        func checked() throws -> StudioProject {
+            try validateAccess()
+            let project = try checkedStudioProject(params, id: id)
+            _ = try Self.requireSegment(project, segmentID)
+            return project
+        }
+        let current = try checked()
+        let recording = try currentStudioProject(recordingID)
+        return try await landStudioMedia(studioStore.paths(for: recording).screenURL, recording: recording,
+                                         into: current, at: nil, isRecordedTake: true, segmentID: segmentID) {
+            _ = try checked()
+        }
+    }
+
+    private func exportStudioPlanTemplate(_ params: [String: Any], validateAccess: () throws -> Void) throws -> [String: Any] {
+        let templateID = try Self.requiredString(params, "templateId")
+        let rawPath = try Self.requiredString(params, "outputPath")
+        let outputURL = URL(fileURLWithPath: (rawPath as NSString).expandingTildeInPath).standardizedFileURL
+        let outputDirectory = SaveService.shared.outputDirectoryURL(for: .video).resolvingSymlinksInPath()
+        let fileName = outputURL.lastPathComponent.lowercased()
+        guard ((rawPath as NSString).expandingTildeInPath as NSString).isAbsolutePath,
+              fileName.hasSuffix(StudioPlanTemplate.fileExtension),
+              fileName.count > StudioPlanTemplate.fileExtension.count,
+              outputURL.deletingLastPathComponent().resolvingSymlinksInPath() == outputDirectory
+        else {
+            throw AutomationError(.invalidParams, "outputPath must be a .tinyclips-plan.json file directly inside the configured video folder.")
+        }
+        guard FileManager.default.fileExists(atPath: outputDirectory.path) else {
+            throw AutomationError(.internal, "The configured video-save folder does not exist.")
+        }
+        let exists = AutomationError(.conflict, "The export destination already exists; choose a new filename.")
+        guard !FileManager.default.fileExists(atPath: outputURL.path) else { throw exists }
+        _ = try planTemplate(templateID)
+        try validateAccess()
+        do {
+            try templateStore.export(templateID, to: outputURL, replace: false)
+        } catch {
+            if FileManager.default.fileExists(atPath: outputURL.path) { throw exists }
+            throw error
+        }
+        return ["templateId": templateID, "path": outputURL.path]
+    }
+
+    private func planTemplate(_ id: String) throws -> StudioPlanTemplateReadResult {
+        do {
+            return try templateStore.get(id)
+        } catch let error as StudioPlanTemplateStoreError {
+            throw Self.automationError(for: error)
+        } catch let error as StudioPlanTemplateInvalid {
+            throw AutomationError(.invalidParams, error.field.isEmpty ? error.message : "\(error.field): \(error.message)")
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            throw AutomationError(.notFound, "No plan template with that ID.")
+        }
+    }
+
+    // MARK: Plan params
+
+    static func optionalPlanString(_ params: [String: Any], _ key: String) throws -> String? {
+        guard let value = params[key], !(value is NSNull) else { return nil }
+        guard let text = value as? String else { throw AutomationError(.invalidParams, "\(key) must be a string.") }
+        return text
+    }
+
+    static func optionalPlanBool(_ params: [String: Any], _ key: String) throws -> Bool? {
+        guard let value = params[key], !(value is NSNull) else { return nil }
+        guard let flag = AutomationValue.bool(value) else { throw AutomationError(.invalidParams, "\(key) must be true or false.") }
+        return flag
+    }
+
+    /// Applies every op to a copy; the caller saves only if all of them succeed.
+    private func applyPlanOps(_ project: StudioProject, ops rawOps: Any?) throws
+        -> (project: StudioProject, addedSegmentIDs: [String]) {
+        guard let ops = rawOps as? [Any], !ops.isEmpty else {
+            throw AutomationError(.invalidParams, "ops must be an array with at least one operation.")
+        }
+        var updated = project
+        var added: [String] = []
+        for (offset, raw) in ops.enumerated() {
+            func invalid(_ message: String) -> AutomationError { AutomationError(.invalidParams, "ops[\(offset)] \(message)") }
+            guard let op = raw as? [String: Any] else { throw invalid("must be an object.") }
+            do {
+                updated = try applyPlanOp(op, to: updated, added: &added)
+            } catch StudioProjectError.invalidProject(let message) {
+                throw invalid(message)
+            } catch let error as AutomationError where error.code == .invalidParams {
+                throw invalid(error.message)
+            }
+        }
+        return (updated, added)
+    }
+
+    private func applyPlanOp(_ op: [String: Any], to project: StudioProject, added: inout [String]) throws -> StudioProject {
+        if let key = op.keys.sorted().first(where: { !Self.planOpKeys.contains($0) || op[$0] is NSNull }) {
+            throw AutomationError(.invalidParams, "has an unknown or null field: \(key).")
+        }
+        guard let name = op["op"] as? String, let fields = Self.planOpFields[name] else {
+            throw AutomationError(.invalidParams, "op must be add, update, move, remove, setInclusion, or applyTemplate.")
+        }
+        if let key = op.keys.sorted().first(where: { $0 != "op" && !fields.contains($0) }) {
+            throw AutomationError(.invalidParams, "\(key) doesn't apply to \(name).")
+        }
+        var index: Int?
+        if let raw = op["index"] {
+            guard let value = AutomationValue.int(raw), value >= 0 else {
+                throw AutomationError(.invalidParams, "index must be a whole number of at least 0.")
+            }
+            index = value
+        }
+        func segment() throws -> StudioPlanSegment {
+            guard let id = op["segmentId"] as? String, !id.isEmpty else {
+                throw AutomationError(.invalidParams, "needs a segmentId.")
+            }
+            return try Self.requireSegment(project, id)
+        }
+        switch name {
+        case "add":
+            let details = try Self.planOpDetails(op, base: StudioSegmentDetails(), clear: [])
+            let result = try StudioPlanEditing.addSegment(project, details: details, at: index)
+            added.append(result.1)
+            return result.0
+        case "update":
+            let existing = try segment()
+            let details = try Self.planOpDetails(op, base: StudioSegmentDetails(existing), clear: Self.planOpClear(op))
+            return try StudioPlanEditing.updateSegment(project, segmentID: existing.id, details: details)
+        case "move":
+            let existing = try segment()
+            guard let index else { throw AutomationError(.invalidParams, "needs an index.") }
+            return try StudioPlanEditing.moveSegment(project, segmentID: existing.id, to: index)
+        case "remove":
+            return try StudioPlanEditing.removeSegment(project, segmentID: segment().id)
+        case "setInclusion":
+            let existing = try segment()
+            let inclusion: StudioSegmentInclusion
+            switch op["inclusion"] as? String {
+            case "include": inclusion = .include
+            case "skip": inclusion = .skip
+            case "exclude": inclusion = .exclude
+            case nil where op["inclusion"] == nil: throw AutomationError(.invalidParams, "needs an inclusion.")
+            default: throw AutomationError(.invalidParams, "inclusion must be include, skip, or exclude.")
+            }
+            return try StudioPlanEditing.setSegmentInclusion(project, segmentID: existing.id, inclusion: inclusion)
+        default:
+            guard let templateID = op["templateId"] as? String, !templateID.isEmpty else {
+                throw AutomationError(.invalidParams, "needs a templateId.")
+            }
+            let template = try planTemplate(templateID).template
+            let result = try StudioPlanEditing.applyTemplate(project, template: template, at: index)
+            added.append(contentsOf: result.1)
+            return result.0
+        }
+    }
+
+    private static func planOpClear(_ op: [String: Any]) throws -> Set<String> {
+        guard let raw = op["clear"] else { return [] }
+        guard let names = raw as? [Any], names.allSatisfy({ $0 is String }) else {
+            throw AutomationError(.invalidParams, "clear must be an array of field names.")
+        }
+        var result = Set<String>()
+        for case let name as String in names {
+            guard clearableSegmentFields.contains(name) else {
+                throw AutomationError(.invalidParams, "clear can name notes, script, capture, recording, or layout.")
+            }
+            guard op[name] == nil else { throw AutomationError(.invalidParams, "can't both set and clear \(name).") }
+            result.insert(name)
+        }
+        return result
+    }
+
+    private static func planOpDetails(_ op: [String: Any], base: StudioSegmentDetails, clear: Set<String>) throws -> StudioSegmentDetails {
+        var details = base
+        if let raw = op["title"] {
+            guard let title = raw as? String else { throw AutomationError(.invalidParams, "title must be a string.") }
+            details.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let raw = op["notes"] { details.notes = try planText(raw, "notes") }
+        if let raw = op["script"] { details.script = try planText(raw, "script") }
+        if let raw = op["layout"] {
+            guard let name = raw as? String, let layout = StudioLayout(rawValue: name) else {
+                throw AutomationError(.invalidParams, "layout must be screen, bubble, sideBySide, or camera.")
+            }
+            details.layout = layout
+        }
+        if let raw = op["capture"] { details.capture = try planCapture(raw) }
+        if let raw = op["recording"] { details.recording = try planRecording(raw) }
+        if clear.contains("notes") { details.notes = nil }
+        if clear.contains("script") { details.script = nil }
+        if clear.contains("capture") { details.capture = nil }
+        if clear.contains("recording") { details.recording = nil }
+        if clear.contains("layout") { details.layout = nil }
+        return details
+    }
+
+    /// Whitespace-only notes or script mean none.
+    private static func planText(_ raw: Any, _ key: String) throws -> String? {
+        guard let text = raw as? String else { throw AutomationError(.invalidParams, "\(key) must be a string.") }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+    }
+
+    private static func planObject(_ raw: Any, _ path: String, keys: Set<String>) throws -> [String: Any] {
+        guard let object = raw as? [String: Any] else { throw AutomationError(.invalidParams, "\(path) must be an object.") }
+        if let key = object.keys.sorted().first(where: { !keys.contains($0) || object[$0] is NSNull }) {
+            throw AutomationError(.invalidParams, "\(path) has an unknown or null field: \(key).")
+        }
+        return object
+    }
+
+    private static func planString(_ object: [String: Any], _ key: String, _ path: String) throws -> String? {
+        guard let raw = object[key] else { return nil }
+        guard let text = raw as? String else { throw AutomationError(.invalidParams, "\(path).\(key) must be a string.") }
+        return text
+    }
+
+    private static func planBool(_ object: [String: Any], _ key: String, _ path: String) throws -> Bool? {
+        guard let raw = object[key] else { return nil }
+        guard let flag = AutomationValue.bool(raw) else { throw AutomationError(.invalidParams, "\(path).\(key) must be true or false.") }
+        return flag
+    }
+
+    private static func planCapture(_ raw: Any) throws -> StudioPlanCapture {
+        let object = try planObject(raw, "capture", keys: ["mode", "display", "window", "region"])
+        guard let name = object["mode"] as? String, let mode = StudioCaptureMode(rawValue: name) else {
+            throw AutomationError(.invalidParams, "capture.mode must be ask, screen, window, or region.")
+        }
+        var capture = StudioPlanCapture(mode: mode)
+        if let raw = object["display"] {
+            let display = try planObject(raw, "capture.display", keys: ["name", "index"])
+            var value = StudioPlanDisplay(name: try planString(display, "name", "capture.display"))
+            if let rawIndex = display["index"] {
+                guard let index = AutomationValue.int(rawIndex), index >= 0 else {
+                    throw AutomationError(.invalidParams, "capture.display.index must be a whole number of at least 0.")
+                }
+                value.index = index
+            }
+            capture.display = value
+        }
+        if let raw = object["window"] {
+            let window = try planObject(raw, "capture.window", keys: ["appName", "titleContains"])
+            capture.window = StudioPlanWindow(appName: try planString(window, "appName", "capture.window"),
+                                              titleContains: try planString(window, "titleContains", "capture.window"))
+        }
+        if let raw = object["region"] {
+            let region = try planObject(raw, "capture.region", keys: ["x", "y", "width", "height"])
+            func edge(_ key: String) throws -> Double {
+                guard let value = AutomationValue.double(region[key]), value.isFinite, value >= 0, value <= 1 else {
+                    throw AutomationError(.invalidParams, "capture.region.\(key) must be a number from 0 to 1.")
+                }
+                return value
+            }
+            let (x, y, width, height) = (try edge("x"), try edge("y"), try edge("width"), try edge("height"))
+            guard width > 0, height > 0 else {
+                throw AutomationError(.invalidParams, "capture.region width and height must be greater than 0.")
+            }
+            capture.region = StudioPlanRegion(x: x, y: y, width: width, height: height)
+        }
+        return capture
+    }
+
+    private static func planRecording(_ raw: Any) throws -> StudioPlanRecording {
+        let path = "recording"
+        let object = try planObject(raw, path, keys: ["microphone", "microphoneDevice", "systemAudio", "camera", "cameraDevice"])
+        return StudioPlanRecording(
+            microphone: try planBool(object, "microphone", path),
+            microphoneDevice: try planString(object, "microphoneDevice", path),
+            systemAudio: try planBool(object, "systemAudio", path),
+            camera: try planBool(object, "camera", path),
+            cameraDevice: try planString(object, "cameraDevice", path)
+        )
+    }
+
+    /// The same checks the editor's Save as Template makes.
+    static func templateFromPlan(_ project: StudioProject, name: String, description: String?) throws -> StudioPlanTemplate {
+        let plan = try requirePlanned(project)
+        guard !plan.segments.isEmpty else {
+            throw AutomationError(.invalidParams, "Add a segment to the plan before saving it as a template.")
+        }
+        let trimmed = description?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let description = trimmed?.isEmpty == false ? trimmed : nil
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let problem = StudioPlanTemplateStore.nameProblem(name) { throw AutomationError(.invalidParams, problem) }
+        if let problem = StudioPlanTemplateStore.descriptionProblem(description) { throw AutomationError(.invalidParams, problem) }
+        return StudioPlanTemplate.fromPlan(name: name, description: description, plan: plan)
     }
 }
 
