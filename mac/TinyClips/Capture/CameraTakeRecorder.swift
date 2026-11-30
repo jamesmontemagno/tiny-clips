@@ -113,6 +113,41 @@ enum CameraTakeTime {
     }
 }
 
+/// Both tracks use the same host clock. A pause drops samples without turning off the live preview.
+struct CameraTakePauseClock {
+    private(set) var pauseStartedAt: CMTime?
+    private(set) var pausedDuration = CMTime.zero
+
+    mutating func setPaused(_ paused: Bool, at time: CMTime) {
+        if paused {
+            pauseStartedAt = pauseStartedAt ?? time
+        } else if let start = pauseStartedAt {
+            pausedDuration = RecordingTimelineMath.accumulatedPauseDuration(pausedDuration, pauseStartedAt: start, resumedAt: time)
+            pauseStartedAt = nil
+        }
+    }
+
+    func recordingSample(_ sample: CMSampleBuffer) -> CMSampleBuffer? {
+        guard pauseStartedAt == nil else { return nil }
+        guard pausedDuration > .zero else { return sample }
+        var count = 0
+        guard CMSampleBufferGetSampleTimingInfoArray(sample, entryCount: 0, arrayToFill: nil, entriesNeededOut: &count) == noErr,
+              count > 0 else { return nil }
+        var timing = Array(repeating: CMSampleTimingInfo(), count: count)
+        guard CMSampleBufferGetSampleTimingInfoArray(sample, entryCount: timing.count, arrayToFill: &timing, entriesNeededOut: &count) == noErr else {
+            return nil
+        }
+        for index in timing.indices {
+            timing[index].presentationTimeStamp = RecordingTimelineMath.adjustedTimestamp(timing[index].presentationTimeStamp, totalPausedDuration: pausedDuration)
+            timing[index].decodeTimeStamp = RecordingTimelineMath.adjustedTimestamp(timing[index].decodeTimeStamp, totalPausedDuration: pausedDuration)
+        }
+        var shifted: CMSampleBuffer?
+        guard CMSampleBufferCreateCopyWithNewTiming(allocator: kCFAllocatorDefault, sampleBuffer: sample,
+            sampleTimingEntryCount: count, sampleTimingArray: timing, sampleBufferOut: &shifted) == noErr else { return nil }
+        return shifted
+    }
+}
+
 /// What the camera take's setup panel starts with.
 struct CameraTakeSetupChoice: Equatable {
     /// A camera's unique ID, or "" for the system default.
@@ -125,6 +160,12 @@ struct CameraTakeSetupChoice: Equatable {
 enum CameraTakeSetupDefaults {
     /// Remembers the microphone toggle between camera takes. A device the plan names is not remembered.
     static let rememberedMicrophoneKey = "studioCameraTakeMicrophoneEnabled"
+
+    static func transcript(script: String?, globalEnabled: Bool, saved: String) -> String? {
+        if let text = script?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty { return text }
+        let fallback = saved.trimmingCharacters(in: .whitespacesAndNewlines)
+        return globalEnabled && !fallback.isEmpty ? fallback : nil
+    }
 
     /// A device the plan names and is here wins, then the saved one if it is here, then the system default.
     /// The microphone is on unless the plan or an earlier camera take turned it off.
@@ -160,7 +201,7 @@ final class CameraTakeRecorder: NSObject, @unchecked Sendable {
     private let observerLock = NSLock()
     private var observers: [NSObjectProtocol] = []
 
-    private var session: AVCaptureSession?
+    private(set) var session: AVCaptureSession?
     private var videoOutput: AVCaptureVideoDataOutput?
     private var audioOutput: AVCaptureAudioDataOutput?
     private var writer: AVAssetWriter?
@@ -170,6 +211,7 @@ final class CameraTakeRecorder: NSObject, @unchecked Sendable {
     private var recordsAudio = false
     private var hasStartedWriting = false
     private var hasWrittenVideoFrame = false
+    private var pauseClock = CameraTakePauseClock()
     private var sessionStartTime: CMTime?
     private var lastVideoTime: CMTime?
     private var lastAudioTime: CMTime?
@@ -266,6 +308,12 @@ final class CameraTakeRecorder: NSObject, @unchecked Sendable {
         guard session.isRunning else {
             await cancel()
             throw CaptureError.webcamConnectionFailed
+        }
+    }
+
+    func setPaused(_ paused: Bool) {
+        writingQueue.async {
+            self.pauseClock.setPaused(paused, at: CMClockGetTime(CMClockGetHostTimeClock()))
         }
     }
 
@@ -396,6 +444,7 @@ final class CameraTakeRecorder: NSObject, @unchecked Sendable {
         recordsAudio = false
         hasStartedWriting = false
         hasWrittenVideoFrame = false
+        pauseClock = CameraTakePauseClock()
         sessionStartTime = nil
         lastVideoTime = nil
         lastAudioTime = nil
@@ -487,10 +536,14 @@ extension CameraTakeRecorder: AVCaptureVideoDataOutputSampleBufferDelegate, AVCa
         from connection: AVCaptureConnection
     ) {
         guard sampleBuffer.isValid else { return }
+        guard let sample = pauseClock.recordingSample(sampleBuffer) else {
+            if pauseClock.pauseStartedAt == nil { fail(CaptureError.saveFailed) }
+            return
+        }
         if output === audioOutput {
-            append(audio: sampleBuffer)
+            append(audio: sample)
         } else if output === videoOutput {
-            append(video: sampleBuffer)
+            append(video: sample)
         }
     }
 }

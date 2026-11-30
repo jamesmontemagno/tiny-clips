@@ -1,0 +1,43 @@
+<UserControl
+    x:Class="TinyClips.App.RecordingSetup.CameraTakeMonitor"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:app="using:TinyClips.App">
+    <Grid Height="202">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition x:Name="ScriptColumn" Width="0" />
+        </Grid.ColumnDefinitions>
+        <Border Background="{ThemeResource LayerFillColorDefaultBrush}" CornerRadius="6">
+            <Grid>
+                <TextBlock x:Name="PreviewStatus" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Text="Waiting for camera…" TextWrapping="Wrap" />
+                <app:WebcamPreviewSurface x:Name="Preview" Visibility="Collapsed" />
+            </Grid>
+        </Border>
+        <Grid x:Name="ScriptPane" Grid.Column="1" Margin="12,0,0,0" RowSpacing="4" Visibility="Collapsed"
+              PointerPressed="OnReaderPointerPressed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Grid ColumnSpacing="4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="Teleprompter" Style="{StaticResource BodyStrongTextBlockStyle}"
+                           AutomationProperties.HeadingLevel="Level2" VerticalAlignment="Center" />
+                <ToggleButton x:Name="AutoScroll" Grid.Column="1" MinWidth="0" Content="Auto-scroll"
+                              AutomationProperties.Name="Auto-scroll script" Click="OnAutoScrollClick"
+                              Visibility="Collapsed" />
+            </Grid>
+            <ScrollViewer x:Name="Reader" Grid.Row="1" IsTabStop="True"
+                          AutomationProperties.Name="Teleprompter script"
+                          AutomationProperties.HelpText="Scroll to read. This text is not recorded."
+                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <TextBlock x:Name="ScriptText" TextWrapping="Wrap" />
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</UserControl>

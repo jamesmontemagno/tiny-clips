@@ -8,11 +8,13 @@ import SwiftUI
 final class CameraTakeSetupPanel: NSPanel {
     private var onRecord: ((CameraTakeSetupChoice) -> Void)?
     private var onCancel: (() -> Void)?
+    private var livePreview: WebcamSetupPreviewView?
 
     override var canBecomeKey: Bool { true }
 
     convenience init(
         cue: String,
+        transcript: String?,
         notices: [String],
         cameras: [WebcamDeviceOption],
         microphones: [MicrophoneDeviceOption],
@@ -36,13 +38,19 @@ final class CameraTakeSetupPanel: NSPanel {
         self.hasShadow = true
         self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         self.isMovableByWindowBackground = true
+        self.sharingType = .none
 
         let hostingView = NSHostingView(rootView: CameraTakeSetupView(
             cue: cue,
+            transcript: transcript,
             notices: notices,
             cameras: cameras,
             microphones: microphones,
             initial: initial,
+            onPreview: { [weak self] view in
+                self?.livePreview?.stop()
+                self?.livePreview = view
+            },
             onRecord: { [weak self] choice in
                 guard let panel = self, let onRecord = panel.onRecord else { return }
                 panel.onRecord = nil
@@ -61,25 +69,23 @@ final class CameraTakeSetupPanel: NSPanel {
     }
 
     func show(at position: NSPoint? = nil) {
-        if let position {
-            setFrameOrigin(position)
-        } else if let screen = NSScreen.main {
-            let x = screen.frame.midX - frame.width / 2
-            let y = screen.visibleFrame.maxY - frame.height - 120
-            setFrameOrigin(NSPoint(x: x, y: y))
-        }
+        CameraTakePanelPlacement.position(self, near: position)
         makeKeyAndOrderFront(nil)
         NSApp.activate()
     }
 
-    func dismiss() {
+    func dismiss() async {
         onRecord = nil
         onCancel = nil
         orderOut(nil)
-        // Releases the live preview, which stops its camera session. Deferred because this can run
-        // inside one of the panel's own button actions.
-        DispatchQueue.main.async { [weak self] in
-            self?.contentView = NSView(frame: .zero)
+        let preview = livePreview
+        livePreview = nil
+        contentView = nil
+        // The countdown may be off. Wait for device release, not just for the panel to disappear.
+        if let preview {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                preview.stop { continuation.resume() }
+            }
         }
     }
 }
@@ -97,7 +103,9 @@ private struct CameraTakeSetupView: View {
     private static let microphoneDeniedNotice = "Microphone access is off for TinyClips, so this take records without sound."
 
     let cue: String
+    let transcript: String?
     let notices: [String]
+    let onPreview: (WebcamSetupPreviewView) -> Void
     let onRecord: (CameraTakeSetupChoice) -> Void
     let onCancel: () -> Void
 
@@ -115,15 +123,19 @@ private struct CameraTakeSetupView: View {
 
     init(
         cue: String,
+        transcript: String?,
         notices: [String],
         cameras: [WebcamDeviceOption],
         microphones: [MicrophoneDeviceOption],
         initial: CameraTakeSetupChoice,
+        onPreview: @escaping (WebcamSetupPreviewView) -> Void,
         onRecord: @escaping (CameraTakeSetupChoice) -> Void,
         onCancel: @escaping () -> Void
     ) {
         self.cue = cue
+        self.transcript = transcript
         self.notices = notices
+        self.onPreview = onPreview
         self.onRecord = onRecord
         self.onCancel = onCancel
         _cameras = State(initialValue: cameras)
@@ -155,14 +167,15 @@ private struct CameraTakeSetupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            Label("Camera only", systemImage: "video")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
             Text(cue)
-                .font(.system(size: 13, weight: .semibold))
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(width: Self.contentWidth, alignment: .leading)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
                 .help(cue)
                 .accessibilityLabel("Camera take for \(cue)")
-                .accessibilityAddTraits(.isHeader)
 
             ForEach(notices, id: \.self) { notice in
                 Label(notice, systemImage: "exclamationmark.triangle.fill")
@@ -174,9 +187,17 @@ private struct CameraTakeSetupView: View {
                     .accessibilityLabel("Unavailable: \(notice)")
             }
 
-            preview
-            cameraRow
-            microphoneRow
+            HStack(alignment: .top, spacing: 14) {
+                VStack(alignment: .leading, spacing: 8) {
+                    preview
+                    cameraRow
+                    microphoneRow
+                }
+                if let transcript {
+                    CameraTakePrompter(transcript: transcript, recording: false)
+                        .frame(width: Self.contentWidth, height: 236)
+                }
+            }
 
             if let microphoneNotice {
                 VStack(alignment: .leading, spacing: 4) {
@@ -194,10 +215,12 @@ private struct CameraTakeSetupView: View {
                 .frame(width: Self.contentWidth, alignment: .leading)
             }
 
+            Divider()
             buttons
         }
         .padding(14)
-        .fixedSize()
+        .frame(width: (transcript == nil ? Self.contentWidth : Self.contentWidth * 2 + 14) + 28)
+        .fixedSize(horizontal: false, vertical: true)
         .background {
             RoundedRectangle(cornerRadius: 12)
                 .fill(colorScheme == .dark ? Color.black.opacity(0.85) : Color.white.opacity(0.95))
@@ -230,8 +253,9 @@ private struct CameraTakeSetupView: View {
     @ViewBuilder
     private var preview: some View {
         if cameraAccess == .granted && hasCamera {
-            WebcamSetupPreview(deviceID: selectedCameraID)
+            WebcamSetupPreview(deviceID: selectedCameraID, videoGravity: .resizeAspect, onCreate: onPreview)
                 .frame(width: Self.contentWidth, height: 180)
+                .background(.black)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .accessibilityLabel("Camera preview")
         } else {
@@ -324,44 +348,19 @@ private struct CameraTakeSetupView: View {
         HStack(spacing: 8) {
             Spacer(minLength: 0)
 
-            Button {
-                onCancel()
-            } label: {
-                Text("Cancel")
-                    .font(.system(size: 13, weight: .medium))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(.primary.opacity(0.1))
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-            }
-            .buttonStyle(.plain)
-            .keyboardShortcut(.cancelAction)
-            .help("Cancel")
-            .accessibilityHint("Closes this panel without recording.")
+            Button("Cancel", action: onCancel)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityHint("Closes this panel without recording.")
 
-            Button {
-                record()
-            } label: {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(.red)
-                        .frame(width: 10, height: 10)
-                    Text("Record")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.white)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(.red.opacity(0.8))
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+            Button(action: record) {
+                Label("Record", systemImage: "record.circle")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.borderedProminent)
             .keyboardShortcut(.defaultAction)
             .disabled(!canRecord)
-            .opacity(canRecord ? 1 : 0.4)
             .accessibilityHint("Records the camera for this segment. The recording becomes the segment's active take.")
         }
-        .frame(width: Self.contentWidth)
+        .controlSize(.large)
     }
 
     private var microphoneBinding: Binding<Bool> {
@@ -392,6 +391,7 @@ private struct CameraTakeSetupView: View {
     private func prepareInputs() async {
         if cameraAccess == .unknown {
             let granted = await PermissionManager.shared.requestCameraPermission()
+            guard !Task.isCancelled else { return }
             cameraAccess = granted ? .granted : .denied
         }
         if microphoneEnabled {
@@ -440,6 +440,128 @@ private struct CameraTakeSetupView: View {
         }
         if !selectedMicrophoneID.isEmpty, !microphones.contains(where: { $0.id == selectedMicrophoneID }) {
             selectedMicrophoneID = ""
+        }
+    }
+}
+
+@MainActor
+enum CameraTakePanelPlacement {
+    static func position(_ panel: NSPanel, near saved: NSPoint?) {
+        let screen = saved.flatMap { point in NSScreen.screens.first { $0.frame.contains(point) } } ?? NSScreen.main
+        guard let work = screen?.visibleFrame else { return }
+        let size = panel.frame.size
+        let preferred = saved ?? NSPoint(x: work.midX - size.width / 2, y: work.maxY - size.height - 60)
+        panel.setFrameOrigin(NSPoint(
+            x: max(work.minX, min(preferred.x, work.maxX - size.width)),
+            y: max(work.minY, min(preferred.y, work.maxY - size.height))
+        ))
+    }
+}
+
+/// A local reader, never an input or a layer in the camera recording.
+struct CameraTakePrompter: View {
+    @ObservedObject private var settings = CaptureSettings.shared
+    @State private var autoScroll = true
+    let transcript: String
+    let recording: Bool
+    let paused: Bool
+
+    init(transcript: String, recording: Bool, paused: Bool = false) {
+        self.transcript = transcript
+        self.recording = recording
+        self.paused = paused
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Teleprompter")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                if recording && settings.teleprompterScrollSpeed > 0 {
+                    Toggle("Auto-scroll", isOn: $autoScroll)
+                        .toggleStyle(.checkbox)
+                        .accessibilityLabel("Auto-scroll script")
+                }
+            }
+            CameraTakeScriptReader(
+                transcript: transcript,
+                fontSize: (TeleprompterDisplaySize(rawValue: settings.teleprompterFontSize) ?? .medium).fontSize,
+                speed: recording && autoScroll && !paused ? settings.teleprompterScrollSpeed : 0
+            )
+        }
+        .padding(10)
+        .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+private struct CameraTakeScriptReader: NSViewRepresentable {
+    let transcript: String
+    let fontSize: CGFloat
+    let speed: Double
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSTextView.scrollableTextView()
+        scroll.drawsBackground = false
+        scroll.autohidesScrollers = false
+        if let text = scroll.documentView as? NSTextView {
+            text.isEditable = false
+            text.isSelectable = true
+            text.drawsBackground = false
+            text.textColor = .labelColor
+            text.string = transcript
+            text.setAccessibilityLabel("Teleprompter script")
+            text.setAccessibilityHelp("Scroll to read. This text is not recorded.")
+        }
+        context.coordinator.scroll = scroll
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        if let text = scroll.documentView as? NSTextView, text.font?.pointSize != fontSize {
+            text.font = .systemFont(ofSize: fontSize)
+        }
+        context.coordinator.setSpeed(speed)
+    }
+
+    static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
+        coordinator.setSpeed(0)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        weak var scroll: NSScrollView?
+        private var timer: Timer?
+        private var speed: Double = 0
+        private var fractionalOffset: CGFloat = 0
+
+        func setSpeed(_ value: Double) {
+            guard value != speed else { return }
+            speed = value
+            fractionalOffset = 0
+            timer?.invalidate()
+            timer = nil
+            if speed > 0 {
+                let timer = Timer(timeInterval: 1.0 / 30, target: self, selector: #selector(advance(_:)), userInfo: nil, repeats: true)
+                RunLoop.main.add(timer, forMode: .common)
+                self.timer = timer
+            }
+        }
+
+        @objc private func advance(_ timer: Timer) {
+            guard let scroll, let document = scroll.documentView else { return }
+            let clip = scroll.contentView
+            let offset = clip.bounds.minY
+            fractionalOffset += speed / 30
+            let step = floor(fractionalOffset)
+            fractionalOffset -= step
+            let next = min(document.bounds.height - clip.bounds.height, offset + step)
+            guard next > offset else { return }
+            clip.scroll(to: NSPoint(x: 0, y: next))
+            scroll.reflectScrolledClipView(clip)
         }
     }
 }

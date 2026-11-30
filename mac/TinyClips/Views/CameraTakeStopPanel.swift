@@ -1,8 +1,9 @@
 import AppKit
+import AVFoundation
 import Combine
 import SwiftUI
 
-/// The small floating panel shown while a camera-only take records: elapsed time, the segment, Discard and Stop.
+/// The camera-only recording monitor. Its preview layer uses the recorder's own session.
 final class CameraTakeStopPanel: NSPanel {
     private var onStop: (() -> Void)?
     private var onDiscard: (() -> Void)?
@@ -11,8 +12,11 @@ final class CameraTakeStopPanel: NSPanel {
 
     convenience init(
         cue: String?,
+        transcript: String?,
+        previewSession: AVCaptureSession,
         startedAt: Date,
         recordsMicrophone: Bool,
+        onSetPaused: @escaping (Bool) -> Void,
         onDiscard: @escaping () -> Void,
         onStop: @escaping () -> Void
     ) {
@@ -32,11 +36,18 @@ final class CameraTakeStopPanel: NSPanel {
         self.hasShadow = true
         self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         self.isMovableByWindowBackground = true
+        self.sharingType = .none
 
         let hostingView = NSHostingView(rootView: CameraTakeStopView(
             cue: cue,
+            transcript: transcript,
+            previewSession: previewSession,
             startedAt: startedAt,
             recordsMicrophone: recordsMicrophone,
+            onSetPaused: { [weak self] paused in
+                guard self?.onStop != nil else { return }
+                onSetPaused(paused)
+            },
             onDiscard: { [weak self] in
                 guard let panel = self, let onDiscard = panel.onDiscard else { return }
                 panel.onStop = nil
@@ -55,13 +66,7 @@ final class CameraTakeStopPanel: NSPanel {
     }
 
     func show(at position: NSPoint? = nil) {
-        if let position {
-            setFrameOrigin(position)
-        } else if let screen = NSScreen.main {
-            let x = screen.frame.midX - frame.width / 2
-            let y = screen.frame.maxY - frame.height - 60
-            setFrameOrigin(NSPoint(x: x, y: y))
-        }
+        CameraTakePanelPlacement.position(self, near: position)
         makeKeyAndOrderFront(nil)
         NSApp.activate()
     }
@@ -70,6 +75,7 @@ final class CameraTakeStopPanel: NSPanel {
         onStop = nil
         onDiscard = nil
         orderOut(nil)
+        contentView = nil
     }
 }
 
@@ -78,18 +84,56 @@ private struct CameraTakeStopView: View {
     @ObservedObject private var settings = CaptureSettings.shared
 
     let cue: String?
+    let transcript: String?
+    let previewSession: AVCaptureSession
     let startedAt: Date
     let recordsMicrophone: Bool
+    let onSetPaused: (Bool) -> Void
     let onDiscard: () -> Void
     let onStop: () -> Void
     @State private var elapsed: TimeInterval = 0
+    @State private var pausedAt: Date?
+    @State private var pausedDuration: TimeInterval = 0
 
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 14) {
+                CameraTakeRecordingPreview(session: previewSession)
+                    .frame(width: 320, height: 180)
+                    .background(.black)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .accessibilityLabel("Live camera preview")
+                if let transcript {
+                    CameraTakePrompter(transcript: transcript, recording: true, paused: pausedAt != nil)
+                        .frame(width: 320, height: 180)
+                }
+            }
+            controls
+        }
+        .padding(14)
+        .fixedSize()
+        .background {
+            RoundedRectangle(cornerRadius: 10)
+                .fill(colorScheme == .dark ? Color.black.opacity(0.9) : Color.white.opacity(0.95))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(.primary.opacity(0.15), lineWidth: 0.5)
+                }
+        }
+        .onAppear {
+            elapsed = (pausedAt ?? Date()).timeIntervalSince(startedAt) - pausedDuration
+        }
+        .onReceive(timer) { _ in
+            elapsed = (pausedAt ?? Date()).timeIntervalSince(startedAt) - pausedDuration
+        }
+    }
+
+    private var controls: some View {
         HStack(spacing: 10) {
             Circle()
-                .fill(.red)
+                .fill(pausedAt == nil ? Color.red : Color.secondary)
                 .frame(width: 10, height: 10)
                 .accessibilityHidden(true)
 
@@ -105,7 +149,7 @@ private struct CameraTakeStopView: View {
                     .font(.system(size: 12, weight: .medium))
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .frame(maxWidth: 180)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .help(cue)
                     .accessibilityLabel("Recording \(cue)")
             }
@@ -115,6 +159,20 @@ private struct CameraTakeStopView: View {
                 .foregroundStyle(.primary.opacity(recordsMicrophone ? 0.8 : 0.45))
                 .help(recordsMicrophone ? "Recording the microphone" : "Not recording the microphone")
                 .accessibilityLabel(recordsMicrophone ? "Microphone is recording" : "Microphone is off")
+
+            Button(pausedAt == nil ? "Pause" : "Resume") {
+                let now = Date()
+                if let pausedAt {
+                    pausedDuration += now.timeIntervalSince(pausedAt)
+                    self.pausedAt = nil
+                    onSetPaused(false)
+                } else {
+                    pausedAt = now
+                    onSetPaused(true)
+                }
+                elapsed = now.timeIntervalSince(startedAt) - pausedDuration
+            }
+            .accessibilityLabel(pausedAt == nil ? "Pause recording" : "Resume recording")
 
             controlButton(title: "Discard", systemName: "trash.fill", tint: .gray, action: onDiscard)
                 .keyboardShortcut(.delete, modifiers: [])
@@ -136,22 +194,25 @@ private struct CameraTakeStopView: View {
             .accessibilityLabel("Stop recording")
             .accessibilityHint("Stops recording and adds the take to the segment.")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background {
-            RoundedRectangle(cornerRadius: 10)
-                .fill(colorScheme == .dark ? Color.black.opacity(0.8) : Color.white.opacity(0.9))
-                .shadow(color: .black.opacity(0.15), radius: 8, x: 0, y: 2)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(.primary.opacity(0.15), lineWidth: 0.5)
-                }
+        .frame(width: transcript == nil ? 320 : 654)
+    }
+
+    private struct CameraTakeRecordingPreview: NSViewRepresentable {
+        let session: AVCaptureSession
+
+        func makeNSView(context: Context) -> NSView {
+            let view = NSView(frame: .zero)
+            view.wantsLayer = true
+            let layer = AVCaptureVideoPreviewLayer(session: session)
+            layer.videoGravity = .resizeAspect
+            view.layer = layer
+            return view
         }
-        .onAppear {
-            elapsed = Date().timeIntervalSince(startedAt)
-        }
-        .onReceive(timer) { _ in
-            elapsed = Date().timeIntervalSince(startedAt)
+
+        func updateNSView(_ view: NSView, context: Context) {}
+
+        static func dismantleNSView(_ view: NSView, coordinator: ()) {
+            (view.layer as? AVCaptureVideoPreviewLayer)?.session = nil
         }
     }
 

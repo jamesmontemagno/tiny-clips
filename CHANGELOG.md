@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 ### Added
+- New Studio projects start on a 1920 × 1080 canvas, independent of the first take. Choose a preset or enter custom dimensions in the editor. Older projects retain their original framing until changed.
+- Camera-only plan recording shows the segment script beside the camera preview in setup and during the take, even when the global teleprompter is off. The prompt is not recorded.
 - macOS Studio can plan a video before you record it. **Studio Recording…** in the menu bar and its hotkey now ask **How do you want to start?**: **Record now** (the existing flow), **Plan a video**, **Start from a template**, or **Continue a planned project**. **Don't ask again, always record now** skips the question; turn it back on with **Ask how to start Studio** in Settings → Studio.
   - A plan is a storyboard of segments in the Studio editor's **Plan** sidebar. Each segment has a title, notes, a script, what to capture, recording choices and a layout; add, move and remove segments, and every change is one Undo step. A plan with nothing recorded yet has no preview or export until its first take, and the Clips Library marks it **Planned**.
   - **Record Segment** starts a guided recording only when you choose it, in any order: Tiny Clips looks for the planned display, window and devices, asks you to choose when one isn't found, shows the segment while recording and reads its script in the teleprompter. **Import** fills a segment from a video file or the Clips Library. Settings for one segment never change your recording defaults.

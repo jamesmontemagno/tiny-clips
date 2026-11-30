@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using TinyClips.App.RecordingSetup;
 using TinyClips.Core.Capture;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
@@ -74,6 +75,7 @@ public sealed partial class RecordingSetupWindow : Window
     private readonly bool _isStudioRecording;
     private readonly RecordingSetupSegment? _segment;
     private readonly bool _cameraOnly;
+    private readonly CameraTakeMonitor? _cameraMonitor;
     private bool _cameraDenied;
     private bool _microphonePermissionPending;
     private bool _webcamPermissionPending;
@@ -89,10 +91,11 @@ public sealed partial class RecordingSetupWindow : Window
         bool isStudioRecording,
         string? windowAreaSummary,
         RecordingSetupSegment? segment,
-        bool cameraOnly = false)
+        bool cameraOnly = false,
+        string? transcript = null)
     {
         InitializeComponent();
-        WindowCaptureVisibility.Register(this);
+        WindowCaptureVisibility.Register(this, alwaysExcluded: cameraOnly);
 
         _captureType = captureType;
         _audioDevices = audioDevices;
@@ -111,6 +114,21 @@ public sealed partial class RecordingSetupWindow : Window
 
         if (_cameraOnly)
         {
+            CameraCard.Visibility = Visibility.Visible;
+            CameraCard.Width = transcript is null ? 460 : 680;
+            CameraCue.Text = segment?.Cue ?? "Camera take";
+            _cameraMonitor = new CameraTakeMonitor(settings, transcript, recording: false);
+            CameraMonitorHost.Content = _cameraMonitor;
+            Toolbar.Children.Remove(WebcamOptions);
+            CameraDeviceHost.Content = WebcamOptions;
+            Toolbar.Children.Remove(AudioDevices);
+            CameraMicHost.Content = AudioDevices;
+            ToolbarDivider.Visibility = Visibility.Collapsed;
+            Toolbar.HorizontalAlignment = HorizontalAlignment.Right;
+            CancelButton.Width = double.NaN;
+            CancelButton.Padding = new Thickness(12, 0, 12, 0);
+            CancelButton.Content = "Cancel";
+
             // The camera and microphone are switched on once access is confirmed, so nothing
             // starts (or fails) before the person has agreed to it.
             AudioDevices.Initialize(false, false, _segment?.MicrophoneId ?? settings.SelectedMicrophoneId);
@@ -202,6 +220,7 @@ public sealed partial class RecordingSetupWindow : Window
         IMediaDevicePermissionService mediaPermissions,
         MonitorInfo? monitor,
         RecordingSetupSegment segment,
+        string? transcript,
         CancellationToken cancellationToken)
     {
         var window = new RecordingSetupWindow(
@@ -213,7 +232,8 @@ public sealed partial class RecordingSetupWindow : Window
             isStudioRecording: true,
             windowAreaSummary: null,
             segment,
-            cameraOnly: true);
+            cameraOnly: true,
+            transcript: transcript);
         window.ShowNear(monitor, null);
         CaptureFlowTrace.Mark("setup: camera take panel shown");
         _ = window.LoadMicrophonesAsync();
@@ -259,6 +279,7 @@ public sealed partial class RecordingSetupWindow : Window
             string? notice = null;
             if (!cameraAllowed)
             {
+                _cameraMonitor?.HidePreview("Camera access is off");
                 notice = "Camera access is off for Tiny Clips. Turn it on in Windows Settings > Privacy & security > Camera, then record again.";
             }
             else if (wantMicrophone && !microphoneAllowed)
@@ -294,10 +315,6 @@ public sealed partial class RecordingSetupWindow : Window
             AudioDevices.SetSystemAudioVisible(false);
             WebcamOptions.ConfigureCameraOnly();
             MouseClicksToggle.Visibility = Visibility.Collapsed;
-            StudioRecordingLabel.Visibility = Visibility.Visible;
-            StudioRecordingText.Text = "Camera only";
-            AutomationProperties.SetName(StudioRecordingText, "Camera only recording");
-            ToolTipService.SetToolTip(StudioRecordingLabel, "A camera-only recording. The take goes to the plan in Tiny Clips Studio.");
             AutomationProperties.SetHelpText(StartButton, "Records the camera and microphone for the Studio plan.");
         }
         else if (_isStudioRecording)
@@ -406,6 +423,10 @@ public sealed partial class RecordingSetupWindow : Window
         var target = AppWindowPlacement.PrepareForTargetMonitor(AppWindow, hwnd, monitor);
         var work = target.WorkArea;
         var scale = target.Scale;
+        if (_cameraOnly)
+        {
+            CameraCard.Width = Math.Min(CameraCard.Width, Math.Max(1, work.Width / scale - 28));
+        }
         RootGrid.UpdateLayout();
         RootGrid.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
 
@@ -535,6 +556,10 @@ public sealed partial class RecordingSetupWindow : Window
 
     private async Task RefreshSetupPreviewAsync()
     {
+        if (_cameraMonitor is not null && !_cameraDenied)
+        {
+            _cameraMonitor.HidePreview("Waiting for camera…");
+        }
         var cancellation = new CancellationTokenSource();
         var previous = Interlocked.Exchange(ref _previewCts, cancellation);
         previous.Cancel();
@@ -562,6 +587,7 @@ public sealed partial class RecordingSetupWindow : Window
 
             // Avoid starting MediaCapture after a setup panel that was immediately dismissed.
             await Task.Delay(150, cancellation.Token);
+            _previewCapture.SetPreserveSourceAspect(_cameraOnly);
             await _previewCapture.StartAsync(
                 WebcamOptions.SelectedWebcamId,
                 ResolvePreviewSize(WebcamOptions.WebcamSizePreset),
@@ -573,7 +599,14 @@ public sealed partial class RecordingSetupWindow : Window
                 return;
             }
 
-            WebcamOptions.ShowPreview(_previewCapture);
+            if (_cameraMonitor is { } cameraMonitor)
+            {
+                cameraMonitor.ShowPreview(_previewCapture);
+            }
+            else
+            {
+                WebcamOptions.ShowPreview(_previewCapture);
+            }
             ResizeToContent();
         }
         catch (OperationCanceledException)
@@ -585,6 +618,7 @@ public sealed partial class RecordingSetupWindow : Window
             Debug.WriteLine($"Webcam setup preview failed: {ex}");
             if (!_closed)
             {
+                _cameraMonitor?.HidePreview("Camera preview unavailable");
                 WebcamOptions.HidePreview();
                 ResizeToContent();
             }
@@ -681,7 +715,7 @@ public sealed partial class RecordingSetupWindow : Window
     {
         switch (e.Key)
         {
-            case VirtualKey.Enter:
+            case VirtualKey.Enter when !_cameraOnly || ReferenceEquals(e.OriginalSource, RootGrid):
                 OnStart(sender, e);
                 e.Handled = true;
                 break;
@@ -724,6 +758,7 @@ public sealed partial class RecordingSetupWindow : Window
         AudioDevices.ReadinessChanged -= OnSelectionReadinessChanged;
         WebcamOptions.ReadinessChanged -= OnSelectionReadinessChanged;
         _previewCts.Cancel();
+        _cameraMonitor?.Disconnect();
         WebcamOptions.HidePreview();
         if (!_completed)
         {

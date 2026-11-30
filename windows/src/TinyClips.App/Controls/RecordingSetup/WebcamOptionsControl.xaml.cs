@@ -30,8 +30,6 @@ public sealed partial class WebcamOptionsControl : UserControl
     private static readonly double[] CornerRadiusOptions = { -1d, 8d, 12d, 16d, 24d, 32d, 48d };
     private const double SetupPreviewHeight = 54;
     private const double SetupPreviewWideWidth = 96;
-    private const double CameraOnlyPreviewHeight = 90;
-    private const double CameraOnlyPreviewWidth = 160;
 
     private readonly List<WebcamDeviceInfo> _webcams = new();
     private readonly List<ToggleMenuFlyoutItem> _cameraItems = new();
@@ -112,8 +110,7 @@ public sealed partial class WebcamOptionsControl : UserControl
     }
 
     /// <summary>
-    /// Shows the camera as the thing being recorded rather than a layer over a screen: a larger
-    /// preview, and one button that picks the camera. The on/off toggle, shape, corner and size
+    /// Shows one button to pick the camera below the camera take monitor. The on/off toggle, shape, corner and size
     /// have no meaning without a screen to put the camera on. Call once, before the window is shown.
     /// </summary>
     public void ConfigureCameraOnly()
@@ -139,8 +136,8 @@ public sealed partial class WebcamOptionsControl : UserControl
 
         // The camera choices are the whole menu, not a submenu of it.
         WebcamSettingsFlyout.Items.Clear();
+        _cameraMenu.Items.Clear();
         RenderCameraMenu();
-        UpdateSetupPreviewShape();
         UpdateWebcamSettingsSummary();
     }
 
@@ -413,14 +410,6 @@ public sealed partial class WebcamOptionsControl : UserControl
     /// the 16:9 thumbnail footprint.</summary>
     private void UpdateSetupPreviewShape()
     {
-        if (_cameraOnly)
-        {
-            SetupPreview.Width = CameraOnlyPreviewWidth;
-            SetupPreview.Height = CameraOnlyPreviewHeight;
-            SetupPreview.ConfigureShape(WebcamShape.Rectangle, null);
-            return;
-        }
-
         SetupPreview.Width = _webcamShape == WebcamShape.Circle ? SetupPreviewHeight : SetupPreviewWideWidth;
         SetupPreview.Height = SetupPreviewHeight;
         SetupPreview.ConfigureShape(_webcamShape, WebcamCornerRadiusOrNull);

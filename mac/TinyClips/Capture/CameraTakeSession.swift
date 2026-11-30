@@ -21,6 +21,7 @@ final class CameraTakeSession {
     private static var stopPanelOrigin: NSPoint?
 
     private let request: StudioSegmentRecordingRequest
+    private let transcript: String?
     private var isAborted = false
     private var failure: Error?
     /// What the plan says about the microphone. The toggle is only remembered when it says nothing.
@@ -29,7 +30,6 @@ final class CameraTakeSession {
     private var setupPanel: CameraTakeSetupPanel?
     private var countdownWindow: CountdownWindow?
     private var stopPanel: CameraTakeStopPanel?
-    private var teleprompterPanel: TeleprompterPanel?
 
     private var pendingSetup: CheckedContinuation<SetupOutcome, Never>?
     private var pendingCountdown: CheckedContinuation<Bool, Never>?
@@ -37,6 +37,12 @@ final class CameraTakeSession {
 
     init(request: StudioSegmentRecordingRequest) {
         self.request = request
+        let settings = CaptureSettings.shared
+        transcript = CameraTakeSetupDefaults.transcript(
+            script: request.script,
+            globalEnabled: settings.teleprompterEnabled,
+            saved: settings.teleprompterTranscript
+        )
     }
 
     /// The finished .mp4, or nil when the take was cancelled or discarded. The caller owns the file.
@@ -54,7 +60,7 @@ final class CameraTakeSession {
         let outputURL = try CameraTakeFiles.prepareNewTakeURL()
 
         let setup = await askForSetup()
-        dismissSetupPanel()
+        await dismissSetupPanel()
         guard case .record(let choice) = setup, !isAborted else { return nil }
 
         let microphoneAllowed = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
@@ -82,11 +88,16 @@ final class CameraTakeSession {
             await recorder.cancel()
             return nil
         }
+        guard let previewSession = recorder.session else {
+            await recorder.cancel()
+            throw CaptureError.webcamConnectionFailed
+        }
 
-        showTeleprompterIfNeeded()
-        let outcome = await waitForStop(startedAt: Date(), recordsMicrophone: microphoneID != nil)
+        let outcome = await waitForStop(
+            startedAt: Date(), recordsMicrophone: microphoneID != nil,
+            previewSession: previewSession, onSetPaused: recorder.setPaused
+        )
         dismissStopPanel()
-        dismissTeleprompter()
 
         switch outcome {
         case .stop:
@@ -141,6 +152,7 @@ final class CameraTakeSession {
             pendingSetup = continuation
             let panel = CameraTakeSetupPanel(
                 cue: request.cue,
+                transcript: transcript,
                 notices: resolution.deviceNotices,
                 cameras: cameras,
                 microphones: microphones,
@@ -163,10 +175,10 @@ final class CameraTakeSession {
         continuation.resume(returning: outcome)
     }
 
-    private func dismissSetupPanel() {
+    private func dismissSetupPanel() async {
         guard let panel = setupPanel else { return }
         Self.setupPanelOrigin = panel.frame.origin
-        panel.dismiss()
+        await panel.dismiss()
         setupPanel = nil
     }
 
@@ -209,7 +221,8 @@ final class CameraTakeSession {
 
     // MARK: - Recording
 
-    private func waitForStop(startedAt: Date, recordsMicrophone: Bool) async -> RecordingOutcome {
+    private func waitForStop(startedAt: Date, recordsMicrophone: Bool, previewSession: AVCaptureSession,
+                             onSetPaused: @escaping (Bool) -> Void) async -> RecordingOutcome {
         await withCheckedContinuation { (continuation: CheckedContinuation<RecordingOutcome, Never>) in
             if let failure {
                 continuation.resume(returning: .failed(failure))
@@ -222,8 +235,11 @@ final class CameraTakeSession {
             pendingRecording = continuation
             let panel = CameraTakeStopPanel(
                 cue: request.cue,
+                transcript: transcript,
+                previewSession: previewSession,
                 startedAt: startedAt,
                 recordsMicrophone: recordsMicrophone,
+                onSetPaused: onSetPaused,
                 onDiscard: { [weak self] in
                     self?.resolveRecording(.discard)
                 },
@@ -252,38 +268,6 @@ final class CameraTakeSession {
         Self.stopPanelOrigin = panel.frame.origin
         panel.dismiss()
         stopPanel = nil
-    }
-
-    // MARK: - Teleprompter
-
-    /// Shown the way the screen recording shows it: the segment's script, or the saved transcript.
-    private func showTeleprompterIfNeeded() {
-        let settings = CaptureSettings.shared
-        let script = request.script ?? settings.teleprompterTranscript
-        let transcript = script.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard settings.teleprompterEnabled, !transcript.isEmpty else { return }
-
-        dismissTeleprompter()
-        let panel = TeleprompterPanel(
-            transcript: transcript,
-            scrollSpeed: settings.teleprompterScrollSpeed,
-            fontSize: TeleprompterDisplaySize(rawValue: settings.teleprompterFontSize) ?? .medium,
-            panelHeight: TeleprompterDisplaySize(rawValue: settings.teleprompterPanelHeight) ?? .medium
-        )
-        teleprompterPanel = panel
-        panel.prepareHidden(relativeTo: nil)
-        panel.reveal()
-        panel.resume()
-    }
-
-    private func dismissTeleprompter() {
-        let panel = teleprompterPanel
-        teleprompterPanel = nil
-        panel?.orderOut(nil)
-        // Defer the final release so the panel isn't deallocated mid-callback.
-        DispatchQueue.main.async {
-            panel?.close()
-        }
     }
 
     // MARK: - Cancellation

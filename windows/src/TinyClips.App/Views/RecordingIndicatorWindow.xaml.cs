@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
+using TinyClips.App.RecordingSetup;
 using TinyClips.Core.Capture;
 using Windows.Foundation;
 using Windows.Graphics;
@@ -28,10 +29,17 @@ public sealed partial class RecordingIndicatorWindow : Window
     private bool _hasSegmentCue;
     private readonly FloatingWindowDragger _dragger;
 
-    public RecordingIndicatorWindow(string stopHint)
+    public RecordingIndicatorWindow(string stopHint, CameraTakeMonitor? cameraMonitor = null)
     {
         InitializeComponent();
-        WindowCaptureVisibility.Register(this);
+        WindowCaptureVisibility.Register(this, alwaysExcluded: cameraMonitor is not null);
+        if (cameraMonitor is not null)
+        {
+            CameraMonitorHost.Content = cameraMonitor;
+            CameraMonitorHost.Visibility = Visibility.Visible;
+            Grid.SetRowSpan(ControlsBar, 1);
+            Grid.SetRow(ControlsBar, 1);
+        }
 
         UpdateStopHint(stopHint);
 
@@ -80,6 +88,10 @@ public sealed partial class RecordingIndicatorWindow : Window
     public void SetStopEnabled(bool enabled)
     {
         SetControlsEnabled(enabled && !_finishRequested);
+        if (!enabled && CameraMonitorHost.Content is CameraTakeMonitor monitor)
+        {
+            monitor.PauseScrolling(true);
+        }
     }
 
     /// <summary>Says which plan segment is being recorded, such as "Segment 2 of 5 — Demo". Set before it is shown.</summary>
@@ -101,6 +113,7 @@ public sealed partial class RecordingIndicatorWindow : Window
     public void SetPaused(bool paused)
     {
         _paused = paused;
+        (CameraMonitorHost.Content as CameraTakeMonitor)?.PauseScrolling(paused);
         PauseButton.Visibility = paused ? Visibility.Collapsed : Visibility.Visible;
         ResumeButton.Visibility = paused ? Visibility.Visible : Visibility.Collapsed;
         HotKeyText.Text = paused ? "Paused" : _stopHintText;
@@ -257,8 +270,9 @@ public sealed partial class RecordingIndicatorWindow : Window
         var hwnd = WindowNative.GetWindowHandle(this);
         var target = AppWindowPlacement.PrepareForTargetMonitor(AppWindow, hwnd, monitor);
         var work = target.WorkArea;
-        var width = AppWindowPlacement.DipToPixels(_hasSegmentCue ? SegmentWidthDip : WidthDip, target.Scale);
-        var height = AppWindowPlacement.DipToPixels(HeightDip, target.Scale);
+        var cameraTake = CameraMonitorHost.Content is CameraTakeMonitor;
+        var width = AppWindowPlacement.DipToPixels(cameraTake ? 704 : _hasSegmentCue ? SegmentWidthDip : WidthDip, target.Scale);
+        var height = AppWindowPlacement.DipToPixels(HeightDip + (cameraTake ? 210 : 0), target.Scale);
         var topOffset = AppWindowPlacement.DipToPixels(TopOffsetDip, target.Scale);
         var regionOutsideOffset = AppWindowPlacement.DipToPixels(RegionOutsideOffsetDip, target.Scale);
         var x = work.X + Math.Max(0, (work.Width - width) / 2);
@@ -289,6 +303,7 @@ public sealed partial class RecordingIndicatorWindow : Window
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _closed = true;
+        (CameraMonitorHost.Content as CameraTakeMonitor)?.Disconnect();
         StopRequested = null;
         PauseRequested = null;
         ResumeRequested = null;

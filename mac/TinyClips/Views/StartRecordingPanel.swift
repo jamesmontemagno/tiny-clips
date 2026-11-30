@@ -587,9 +587,13 @@ private struct StartRecordingView: View {
 
 struct WebcamSetupPreview: NSViewRepresentable {
     let deviceID: String
+    var videoGravity: AVLayerVideoGravity = .resizeAspectFill
+    var onCreate: ((WebcamSetupPreviewView) -> Void)? = nil
 
     func makeNSView(context: Context) -> WebcamSetupPreviewView {
-        WebcamSetupPreviewView(deviceID: deviceID)
+        let view = WebcamSetupPreviewView(deviceID: deviceID, videoGravity: videoGravity)
+        onCreate?(view)
+        return view
     }
 
     func updateNSView(_ view: WebcamSetupPreviewView, context: Context) {
@@ -602,16 +606,14 @@ struct WebcamSetupPreview: NSViewRepresentable {
 }
 
 final class WebcamSetupPreviewView: NSView {
-    private let session = AVCaptureSession()
-    private let captureQueue = DispatchQueue(label: "com.tinyclips.webcam-setup-preview")
-    private var requestedDeviceID: String?
+    private let capture = WebcamSetupCapture()
     private var isStopped = false
 
-    init(deviceID: String) {
+    init(deviceID: String, videoGravity: AVLayerVideoGravity) {
         super.init(frame: .zero)
         wantsLayer = true
-        let previewLayer = AVCaptureVideoPreviewLayer(session: session)
-        previewLayer.videoGravity = .resizeAspectFill
+        let previewLayer = AVCaptureVideoPreviewLayer(session: capture.session)
+        previewLayer.videoGravity = videoGravity
         layer = previewLayer
         useCamera(deviceID: deviceID)
     }
@@ -630,33 +632,48 @@ final class WebcamSetupPreviewView: NSView {
         Task { @MainActor [weak self] in
             guard let self, !self.isStopped else { return }
             guard await PermissionManager.shared.requestCameraPermission(), !self.isStopped else { return }
-            captureQueue.async { [weak self] in
-                guard let self else { return }
-                guard self.requestedDeviceID != deviceID else { return }
-                self.requestedDeviceID = deviceID
-                let device = WebcamDeviceCatalog.device(for: deviceID) ?? AVCaptureDevice.default(for: .video)
-                guard let device, let input = try? AVCaptureDeviceInput(device: device) else { return }
-                self.session.beginConfiguration()
-                self.session.inputs.forEach(self.session.removeInput)
-                if self.session.canAddInput(input) {
-                    self.session.addInput(input)
-                }
-                self.session.commitConfiguration()
-                if !self.session.isRunning {
-                    self.session.startRunning()
-                }
+            capture.useCamera(deviceID)
+        }
+    }
+
+    func stop(onStopped: (@Sendable () -> Void)? = nil) {
+        isStopped = true
+        capture.stop(onStopped: onStopped)
+    }
+}
+
+/// Serializes preview reconfiguration and release, including when SwiftUI replaces the preview view.
+private final class WebcamSetupCapture: @unchecked Sendable {
+    let session = AVCaptureSession()
+    private static let queue = DispatchQueue(label: "com.tinyclips.webcam-setup-preview")
+    private var requestedDeviceID: String?
+
+    func useCamera(_ deviceID: String) {
+        Self.queue.async {
+            guard self.requestedDeviceID != deviceID else { return }
+            self.requestedDeviceID = deviceID
+            let device = WebcamDeviceCatalog.device(for: deviceID) ?? AVCaptureDevice.default(for: .video)
+            guard let device, let input = try? AVCaptureDeviceInput(device: device) else { return }
+            self.session.beginConfiguration()
+            self.session.inputs.forEach(self.session.removeInput)
+            if self.session.canAddInput(input) {
+                self.session.addInput(input)
+            }
+            self.session.commitConfiguration()
+            if !self.session.isRunning {
+                self.session.startRunning()
             }
         }
     }
 
-    func stop() {
-        isStopped = true
-        captureQueue.async { [weak self] in
-            guard let self else { return }
+    func stop(onStopped: (@Sendable () -> Void)?) {
+        Self.queue.async {
             self.requestedDeviceID = nil
             if self.session.isRunning {
                 self.session.stopRunning()
             }
+            self.session.inputs.forEach(self.session.removeInput)
+            onStopped?()
         }
     }
 }

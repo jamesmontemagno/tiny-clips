@@ -12,7 +12,7 @@ namespace TinyClips.App;
 public sealed partial class WebcamPreviewSurface : UserControl
 {
     private readonly DispatcherTimer _timer;
-    private IWebcamCaptureService? _capture;
+    private IWebcamFrameSource? _capture;
     private WriteableBitmap? _bitmap;
     private TimeSpan _lastTimestamp = TimeSpan.MinValue;
     private WebcamShape _shape;
@@ -27,7 +27,7 @@ public sealed partial class WebcamPreviewSurface : UserControl
         Unloaded += (_, _) => Detach();
     }
 
-    public void Attach(IWebcamCaptureService capture)
+    public void Attach(IWebcamFrameSource capture)
     {
         _capture = capture;
         _timer.Start();
@@ -73,6 +73,8 @@ public sealed partial class WebcamPreviewSurface : UserControl
     }
 
     private ImageBrush PreviewBrush => (ImageBrush)Resources["PreviewBrush"];
+
+    public void FitEntireFrame() => PreviewBrush.Stretch = Stretch.Uniform;
 
     private void OnTick(object? sender, object e)
     {

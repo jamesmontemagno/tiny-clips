@@ -41,10 +41,14 @@ public sealed class WebcamFrame
     public TimeSpan Timestamp { get; }
 }
 
-/// <summary>
-/// Provides lifecycle management and frame access for webcam capture.
-/// </summary>
-public interface IWebcamCaptureService : IAsyncDisposable
+/// <summary>A preview can read existing frames without opening, stopping or otherwise owning the camera.</summary>
+public interface IWebcamFrameSource
+{
+    bool TryGetLatestFrame(out WebcamFrame? frame);
+}
+
+/// <summary>Provides lifecycle management and frame access for webcam capture.</summary>
+public interface IWebcamCaptureService : IWebcamFrameSource, IAsyncDisposable
 {
     bool IsRunning { get; }
 
@@ -59,8 +63,6 @@ public interface IWebcamCaptureService : IAsyncDisposable
     Task StartAsync(string? deviceId, BitmapSize bitmapSize, CancellationToken cancellationToken = default);
 
     Task StopAsync();
-
-    bool TryGetLatestFrame(out WebcamFrame? frame);
 
     /// <summary>
     /// Asks the next <see cref="StartAsync"/> to deliver frames as GPU surfaces on <paramref name="device"/>

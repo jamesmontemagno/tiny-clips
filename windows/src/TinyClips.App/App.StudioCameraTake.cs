@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml.Automation.Peers;
+using TinyClips.App.RecordingSetup;
 using TinyClips.Core.Automation;
 using TinyClips.Core.Capture;
 using TinyClips.Core.Models;
@@ -60,6 +61,7 @@ public partial class App
             _ = Task.Run(StudioCameraTakeFiles.CleanStale);
 
             var settings = Services.GetRequiredService<ICaptureSettings>();
+            var transcript = CameraTakeTranscript.Resolve(request.Script, settings.TeleprompterEnabled, settings.TeleprompterTranscript);
             var segment = await ResolveStudioSegmentAsync(request);
             flow.Token.ThrowIfCancellationRequested();
 
@@ -74,6 +76,7 @@ public partial class App
                 Services.GetRequiredService<IMediaDevicePermissionService>(),
                 monitor,
                 segment.Setup,
+                transcript,
                 flow.Token);
             flow.Token.ThrowIfCancellationRequested();
             if (setup is null || !setup.WebcamEnabled)
@@ -125,7 +128,7 @@ public partial class App
             recording = true;
             UpdateRecordingState();
             AcquireDisplaySleepAssertionIfEnabled();
-            ShowCameraTakeIndicator(run, request, monitor, settings);
+            ShowCameraTakeIndicator(run, request, monitor, settings, transcript);
             Announce(
                 AutomationNotificationKind.Other,
                 AutomationNotificationProcessing.MostRecent,
@@ -176,12 +179,15 @@ public partial class App
         CameraTakeRun run,
         StudioSegmentRecordingRequest request,
         MonitorInfo? monitor,
-        ICaptureSettings settings)
+        ICaptureSettings settings,
+        string? transcript)
     {
         HideRecordingIndicator();
 
         var hotKeys = Services.GetRequiredService<IHotKeyService>();
-        var window = new RecordingIndicatorWindow(hotKeys.StopRecordingDisplayString);
+        var cameraMonitor = new CameraTakeMonitor(settings, transcript, recording: true);
+        var window = new RecordingIndicatorWindow(hotKeys.StopRecordingDisplayString, cameraMonitor);
+        cameraMonitor.ShowPreview(run.Recorder.PreviewFrames);
         window.StopRequested = () => _ = StopActiveRecordingAsync();
         window.PauseRequested = () => _ = PauseActiveRecordingAsync();
         window.ResumeRequested = () => _ = ResumeActiveRecordingAsync();
@@ -193,6 +199,8 @@ public partial class App
             {
                 StopRecordingTimer();
                 _recordingIndicator = null;
+                // Closing the camera monitor must not leave the camera recording out of sight.
+                _ = FinishCameraTakeAsync(discard: false);
             }
         };
 
@@ -207,39 +215,6 @@ public partial class App
         _recordingStartedUtc = DateTime.UtcNow;
         _recordingElapsedBeforePause = TimeSpan.Zero;
         StartRecordingTimer();
-
-        ShowCameraTakeTeleprompter(request, monitor, settings);
-    }
-
-    private void ShowCameraTakeTeleprompter(
-        StudioSegmentRecordingRequest request,
-        MonitorInfo? monitor,
-        ICaptureSettings settings)
-    {
-        HideTeleprompter();
-
-        var script = request.Script;
-        if (!settings.TeleprompterEnabled ||
-            (string.IsNullOrWhiteSpace(script) && string.IsNullOrWhiteSpace(settings.TeleprompterTranscript)))
-        {
-            return;
-        }
-
-        var window = new TeleprompterWindow(settings, Services.GetRequiredService<IMonitorService>(), monitor, script);
-        window.Closed += (_, _) =>
-        {
-            if (ReferenceEquals(_teleprompter, window))
-            {
-                _teleprompter = null;
-            }
-        };
-        if (!window.TryShow())
-        {
-            ShowTeleprompterFailureNotification();
-            return;
-        }
-
-        _teleprompter = window;
     }
 
     /// <summary>
@@ -261,7 +236,6 @@ public partial class App
 
         StopRecordingTimer();
         _recordingIndicator?.SetStopEnabled(false);
-        _teleprompter?.PauseScrolling();
 
         var path = await run.Recorder.StopAsync(discard);
         if (!discard)
@@ -297,7 +271,6 @@ public partial class App
         StopRecordingTimer();
         _recordingIndicator?.UpdateElapsed(_recordingElapsedBeforePause);
         _recordingIndicator?.SetPaused(true);
-        _teleprompter?.PauseScrolling();
         await Task.CompletedTask;
     }
 
@@ -311,7 +284,6 @@ public partial class App
         run.Recorder.Resume();
         _recordingStartedUtc = DateTime.UtcNow;
         _recordingIndicator?.SetPaused(false);
-        _teleprompter?.ResumeScrolling();
         StartRecordingTimer();
         await Task.CompletedTask;
     }

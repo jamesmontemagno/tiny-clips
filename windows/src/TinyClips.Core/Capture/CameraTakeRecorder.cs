@@ -4,6 +4,15 @@ using Windows.Graphics.Imaging;
 
 namespace TinyClips.Core.Capture;
 
+public static class CameraTakeTranscript
+{
+    public static string? Resolve(string? script, bool globalEnabled, string? savedTranscript)
+    {
+        var text = !string.IsNullOrWhiteSpace(script) ? script : globalEnabled ? savedTranscript : null;
+        return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+    }
+}
+
 /// <summary>What a camera-only take records.</summary>
 public sealed record CameraTakeOptions
 {
@@ -91,6 +100,8 @@ public sealed class CameraTakeRecorder : IAsyncDisposable
     public bool IsPaused => _paused;
 
     public bool HasAudio => _audio is not null;
+
+    public IWebcamFrameSource PreviewFrames => _webcam;
 
     public bool CanMuteMicrophone => _audio?.CanMuteMicrophone == true;
 
