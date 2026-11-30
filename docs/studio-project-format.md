@@ -205,6 +205,16 @@ A crop is **valid** when `x >= 0`, `y >= 0`, `width >= 0.05`, `height >= 0.05`, 
 | `textColor` | string | `""` | | `#RRGGBB` in place of the style's text color, in the same way. An arrow does not use it |
 | `scale` | number | 1 | 0.5 to 3 | What `size` is multiplied by |
 
+### Studio annotation clipboard interchange
+
+Studio's **Copy Annotation** / **Paste Annotation** controls (Command-C/V on macOS, Ctrl-C/V on Windows outside text fields) transfer one selected annotation between clips, projects, and open windows. This does not change the project schema or convert v1 projects to v2. The custom clipboard type on both platforms is `com.tinyclips.studio.annotation.v1`; plain text is not treated as annotation JSON.
+
+The UTF-8 JSON envelope is `{ "version": 1, "annotation": <Annotation>, "outputDurationSeconds": <number> }`, bounded to 1 MiB. It contains the complete Annotation fields above, preserving extension properties but no source paths/media. Version 1 accepts known annotation kinds and enum values, finite numeric values, `end > start`, and positive finite `outputDurationSeconds`. It preserves values outside the renderer's documented clamps, including a negative start, just as project files do. Missing required fields, unsupported types, and malformed custom data fail explicitly without editing a project.
+
+Copy computes the remaining playback duration through the selected clip's section 7 time map: `sourceToOutput(end) - sourceToOutput(start)`. Paste starts on the destination playhead's displayed kept frame and preserves that duration in destination output time, clamping to the clip's edited end before converting back to source seconds. A range ending exactly at a cut keeps the preceding kept edge. If the minimum editable annotation duration cannot fit, Paste reports no room instead of moving earlier. Joins retain their normal clip-local blending behavior.
+
+Paste preserves normalized geometry and screen/frame attachment exactly, generates a fresh ID, and appends on top as one undoable edit. It never nudges or converts screen attachment when the destination lacks a visible screen. Existing not-drawn rules still apply. Duplicate remains a separate operation with its original timing and positional nudge. Clipboard access is UI-only; cross-device clipboard synchronization is not guaranteed.
+
 ### Captions
 
 | Property | Type | Default | Notes |
@@ -1338,6 +1348,8 @@ Project time is the clip's project start plus its section-7 time map. At the inc
 The project canvas and default look stay stable across all clips. A source of a different size or orientation is fitted into that canvas; it must not stretch the picture or change export dimensions at a clip boundary. Per-clip style/layer values override defaults only for that clip. Export and preview must use the same mapping and cut/speed rules.
 
 When converting a flat v1 destination, preserve the root `sources.screen` display dimensions and output frame rate used for its canvas. The registry entry describes the actual file (coded dimensions and rotation); both can point to the same owned copy. Both apps record `mediaSources[].recordingBackgroundImage` as a plain project-relative filename when they snapshot a recording with a custom background asset. Include that asset in portable saves without replacing the destination's project-wide background. Keep media referenced by the registry even if its last clip is removed: undo or a later insertion may still need it.
+
+`mediaSources[].takeProjectId` is an optional project ID string. Both apps write it only on a source added by recording a take for this project (Record Another Segment, or `studio.timeline.record`), naming the separate Studio draft that recording was saved as. The source still owns its own copy of the media; the referenced draft is never modified, and it may be deleted, renamed, or missing without affecting this project. Readers ignore an invalid or self-referencing value. Imported files, Library videos and dropped videos never get one. Library listings use it in reverse to label that draft as a take for this project (the most recently used referencing project when several do) and to explain on delete that each side keeps its own copy. Deleting either project never deletes the other.
 
 `shared/studio/fixtures/timeline/` contains cross-platform v2 examples. v1 fixtures and behavior remain unchanged; events files continue to use their existing event schema version independently of the project version.
 

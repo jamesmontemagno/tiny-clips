@@ -6,7 +6,7 @@ namespace TinyClips.Core.Studio.Rendering;
 /// <summary>Decodes only the current clip (both during a dissolve), composing each before joining them.</summary>
 internal sealed class StudioTimelineRenderer : IDisposable
 {
-    private readonly StudioProject _project;
+    private StudioProject _project;
     private readonly StudioProjectPaths _paths;
     private readonly StudioGraphicsDevice _graphics;
     private readonly IMFDXGIDeviceManager? _manager;
@@ -41,6 +41,53 @@ internal sealed class StudioTimelineRenderer : IDisposable
     }
 
     public StudioTimelineMap Map { get; }
+
+    // Called on the render worker. Annotation edits need a new draw, not new decoders, a
+    // new audio reader or a new time map. Anything else takes the normal rebuild path.
+    public bool TryUpdateAnnotations(StudioProject project)
+    {
+        if (!OnlyClipAnnotationsChanged(_project, project))
+        {
+            return false;
+        }
+        foreach (var item in project.Timeline!.Clips)
+        {
+            if (_clips.TryGetValue(item.Id, out var clip))
+            {
+                var overlays = item.Overlays ?? project.Overlays;
+                if (!ReferenceEquals(clip.Project.Overlays, overlays))
+                {
+                    _clips[item.Id] = clip with { Project = clip.Project with { Overlays = overlays } };
+                }
+            }
+        }
+        _project = project;
+        return true;
+    }
+
+    internal static bool OnlyClipAnnotationsChanged(StudioProject previous, StudioProject next)
+    {
+        if (previous.Timeline is not { } oldLane || next.Timeline is not { } lane
+            || next with { Timeline = oldLane } != previous
+            || lane with { Clips = oldLane.Clips } != oldLane || lane.Clips.Length != oldLane.Clips.Length)
+        {
+            return false;
+        }
+        for (var i = 0; i < lane.Clips.Length; i++)
+        {
+            var old = oldLane.Clips[i];
+            var clip = lane.Clips[i];
+            if (ReferenceEquals(old, clip)) continue;
+            var oldOverlays = old.Overlays ?? previous.Overlays;
+            var overlays = clip.Overlays ?? next.Overlays;
+            if (clip with { Overlays = old.Overlays } != old
+                || overlays with { Annotations = oldOverlays.Annotations } != oldOverlays)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
 
     public void Render(double projectTime, ID3D11Texture2D target, int width, int height,
         StudioRenderQuality quality, CancellationToken cancellationToken)

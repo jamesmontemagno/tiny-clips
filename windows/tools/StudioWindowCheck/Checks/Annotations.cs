@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using TinyClips.App.Views.Studio;
 using TinyClips.Core.Studio;
@@ -42,6 +44,56 @@ internal sealed partial class WindowChecks
         AddingAnnotations();
         AnnotationTransformControls();
         AnnotationsAProjectAlreadyHolds();
+        AnnotationClipboardActions();
+    }
+
+    private void AnnotationDrag()
+    {
+        CheckDrag("Single recording", null);
+        CheckDrag("Two-clip timeline", project =>
+        {
+            var root = StudioTimelineEditing.ToTimelineProject(project);
+            var lane = root.Timeline!;
+            return root with { Timeline = StudioTimelineEditing.Split(lane, lane.Clips[0].Id, 2)! };
+        });
+    }
+
+    private void CheckDrag(string label, Func<StudioProject, StudioProject>? setup)
+    {
+        if (OpenReady(NewScreenProject(label, setup), label) is not { } editor) return;
+        try
+        {
+            OnUi(() =>
+            {
+                var vm = editor.Window.ViewModel;
+                vm.AddArrowAtPlayhead();
+                editor.Window.Content.UpdateLayout();
+                var grip = Descendant<FrameworkElement>(editor.Window.Content, "StudioAnnotationTipHandle");
+                var start = vm.BeginAnnotationDrag(0)!;
+                var left = grip is null ? double.NaN : Canvas.GetLeft(grip);
+                var samples = new List<double>();
+                vm.BeginGesture();
+                for (var i = 1; i <= 60; i++)
+                {
+                    var tick = Stopwatch.GetTimestamp();
+                    vm.DragAnnotation(0, start, StudioAnnotationPart.Body, i * 2, i, null);
+                    editor.Window.Content.UpdateLayout();
+                    samples.Add(Stopwatch.GetElapsedTime(tick).TotalMilliseconds);
+                }
+                var sameGrip = grip is not null && ReferenceEquals(grip,
+                    Descendant<FrameworkElement>(editor.Window.Content, "StudioAnnotationTipHandle"));
+                _report.Check("the same selection handle follows the annotation during drag",
+                    sameGrip && Canvas.GetLeft(grip!) > left,
+                    $"{label}; retained handle: {sameGrip}; 60 UI updates including layout: median {samples.Order().ElementAt(30):F2} ms, p95 {samples.Order().ElementAt(56):F2} ms");
+                vm.EndGesture();
+                vm.Undo();
+                _report.Check("one undo returns the annotation to its original position", vm.Annotations[0] == start, "60 drag samples");
+            });
+        }
+        finally
+        {
+            CloseQuietly(editor);
+        }
     }
 
     private void AnnotationTransformControls()

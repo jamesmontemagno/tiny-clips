@@ -602,6 +602,7 @@ public sealed partial class StudioEditorSession
     {
         if (IsEditable)
         {
+            _annotationPasteGeneration++;
             Model?.BeginEditingGroup();
         }
     }
@@ -616,7 +617,16 @@ public sealed partial class StudioEditorSession
         var couldUndo = model.CanUndo;
         var couldRedo = model.CanRedo;
         model.CommitEditingGroup();
-        if (model.CanUndo != couldUndo || model.CanRedo != couldRedo)
+        var annotationDragChanged = _annotationDragChanged;
+        if (annotationDragChanged)
+        {
+            _annotationDragChanged = false;
+            if (!_isClosed && _hasUnsavedEdits)
+            {
+                ScheduleSave();
+            }
+        }
+        if (annotationDragChanged || model.CanUndo != couldUndo || model.CanRedo != couldRedo)
         {
             RaiseChanged(StudioEditorChanges.Project);
         }
@@ -2245,6 +2255,11 @@ public sealed partial class StudioEditorSession
 
     private void RaiseChanged(StudioEditorChanges changes)
     {
+        if ((changes & (StudioEditorChanges.Project | StudioEditorChanges.Playback | StudioEditorChanges.State
+            | StudioEditorChanges.Export | StudioEditorChanges.ProjectFolder | StudioEditorChanges.Captions)) != 0)
+        {
+            _annotationPasteGeneration++;
+        }
         // Whatever moved the playhead or changed the scenes, a different current scene is said once.
         var sceneIndex = CurrentSceneIndex;
         if (sceneIndex != _raisedSceneIndex)

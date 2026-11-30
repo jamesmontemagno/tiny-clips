@@ -204,7 +204,9 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
                 if (wanted != revision)
                 {
                     StopSound();
-                    if (!ReferenceEquals(applied, project))
+                    var updatedAnnotations = !playing && !lastPlaying && !ReferenceEquals(applied, project)
+                        && _renderer?.TryUpdateAnnotations(project) == true;
+                    if (!updatedAnnotations && !ReferenceEquals(applied, project))
                     {
                         StudioSourceFiles.RequireTimeline(project, _paths);
                         audio?.Dispose();
@@ -215,13 +217,17 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
                             _renderer?.Dispose();
                             _renderer = new StudioTimelineRenderer(project, _paths, graphics, _options.PersonFinderFactory);
                         }
-                        applied = project;
                     }
-                    audio!.Seek(StudioRenderingMath.SecondsToSamples(position, audio.Format.SampleRate));
+                    applied = project;
+                    // Play always issues its own seek before starting sound.
+                    if (!updatedAnnotations)
+                    {
+                        audio!.Seek(StudioRenderingMath.SecondsToSamples(position, audio.Format.SampleRate));
+                    }
                     lock (_commands)
                     {
                         if (wanted != _revision) continue;
-                        if (playing && audio.HasAudio && !_options.ForceMuted)
+                        if (playing && audio!.HasAudio && !_options.ForceMuted)
                             StartSound(audio);
                     }
                     origin = position;

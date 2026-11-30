@@ -99,7 +99,10 @@ It exits with 0 when every check passed and with 1 when one did not, after print
 | `--as-before` | judge the three checks that failed on 5 October 2026 as they did then, and say what the tool's way would have read: see "Three checks on a smaller preview". (`--as-prepared`, which asked for the tool's way before it was that, is taken and does nothing) |
 | `--memory` | run none of the groups: open and close windows with one thing done to each, and say which are still in memory afterwards: see "A closed window that stays in memory" |
 
-Groups: `open transport inspector trim export close windows accessibility themes zoom crop scene cut speed project annotation`.
+Groups: `open transport inspector trim export close windows accessibility themes zoom crop scene cut speed project annotation annotation-drag captions`.
+
+`--only annotation-drag` measures 60 annotation moves through the real editor, checks that
+the selection handle follows without being replaced, and checks one-step undo. It does not use the clipboard.
 
 The `annotation` group (`Checks\Annotations.cs`) adds arrows, callouts, text, shapes, redactions and
 emoji with the keys and the header's tools; follows the lane that comes with the first and goes with the last; types, styles, moves
@@ -228,6 +231,8 @@ Someone may be working on the machine while the tool runs, so:
 ## What is not the app
 
 - `Host\StandIns.cs` has what the tool leaves out of the app:
+  - `App`: supplies the app-shell type referenced by take-to-Library navigation. The tool runs
+    `CheckApp` instead and does not host or test the Clips Library navigation.
   - `WindowCaptureVisibility`: registration is a no-op so the tool can capture its own Studio
     window through Windows.Graphics.Capture, independent of the app's capture inclusion setting.
   - `WindowIcon`: the app's class writes to the app's crash log when the icon cannot be set. The

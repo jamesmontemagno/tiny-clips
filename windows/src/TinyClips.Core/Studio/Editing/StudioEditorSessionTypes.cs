@@ -147,7 +147,10 @@ public enum StudioEditorChanges
     /// <summary>The preview was replaced, because the project became a timeline or stopped being one. The view binds its surface to the new one.</summary>
     Preview = 1024,
 
-    All = State | Project | Playback | Export | Selection | Scene | ScreenRecording | Inspector | ProjectFolder | Captions | Preview,
+    /// <summary>Only the geometry of the annotation being dragged in the preview changed.</summary>
+    AnnotationGeometry = 2048,
+
+    All = State | Project | Playback | Export | Selection | Scene | ScreenRecording | Inspector | ProjectFolder | Captions | Preview | AnnotationGeometry,
 }
 
 public sealed class StudioEditorChangedEventArgs(StudioEditorChanges changes) : EventArgs

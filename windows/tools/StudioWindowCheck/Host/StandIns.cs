@@ -7,6 +7,12 @@ using TinyClips.Core.Studio;
 // The stand-ins for what the tool leaves out of the app. Each is listed in README.md.
 namespace TinyClips.App
 {
+    internal sealed class App : Microsoft.UI.Xaml.Application
+    {
+        public void ShowStudioProjectInLibrary(string projectId, string name) =>
+            throw new NotSupportedException("StudioWindowCheck does not host the Clips Library.");
+    }
+
     // The tool reads its own Studio window through WGC, so it must remain capturable.
     internal static class WindowCaptureVisibility
     {

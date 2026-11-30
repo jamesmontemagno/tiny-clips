@@ -6,9 +6,13 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- Studio's Annotate panel has **Copy** / **Paste** (`Ctrl+C` / `Ctrl+V`) for one annotation across clips, projects, and open Studio windows. Paste preserves geometry, attachment, styles, and edited playback duration, starts at the displayed playhead, clamps to the target clip's edited end, selects a fresh top-layer annotation, and is one undo step. Native text copy/paste and Duplicate are unchanged. Invalid clipboard data, clipboard failures, and stale asynchronous paste destinations are reported without editing.
 - The screenshot editor has a **Pointer** tool (**P**) for arrow, hand, and I-beam pointers. New pointers are 50 px; use **Size** before placement or on a selected pointer; resizing with the slider keeps the tip on its target. Fill and stroke have separate opacity controls, and a drop shadow is optional. Click to place a pointer or choose **Place pointer at center**. The four-arrow **Select / Move** tool (**V**) lets you drag it on the canvas. Pointer can also be the default editor tool.
+- A take recorded with Studio's **Record another segment** now explains the separate draft it leaves in the Library: a notice with **Show in Library** appears after the take is added, the Library labels it "Take for “Project”" and Settings drafts note where it was recorded, delete confirmations in the Library, Settings and the Studio editor say what each side keeps, and the clip menu has **Show original take**. Nothing is deleted automatically. Agents can read the link as `takeProjectId` in `studio.timeline.get`, `takeOf` in `studio.projects.list`, and `studioTake` in `recording.status` after a recorded take.
 
 ### Fixed
+- Moving or resizing an annotation in the Studio preview updates the picture and selection outline without refreshing the entire editor on each move. Repeated annotation pastes no longer close the clipboard stream needed for the next paste.
+- Overlapping Studio annotations no longer draw their labels on top of each other in the timeline. One block in each overlap shows its label and a count; click where annotations overlap, or press Enter or the context-menu key on the lane, to choose one from a list.
 - Multi-track Studio audio applies clip volume and dissolve gains before clamping samples, preventing premature distortion in preview and export.
 - Multi-clip Studio reserves the tallest actual detail-lane stack across clips, keeping the preview size stable when selection or playback moves between clips.
 - Multi-clip Studio files apply the same defaults to clip-local captions, scenes, audio and overlays as single-recording projects. Rotated videos are no longer rotated twice by the export decoder and compositor.

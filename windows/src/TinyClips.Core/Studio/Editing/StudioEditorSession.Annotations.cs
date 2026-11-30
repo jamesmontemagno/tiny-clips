@@ -10,6 +10,7 @@ namespace TinyClips.Core.Studio.Editing;
 public sealed partial class StudioEditorSession
 {
     private int? _selectedAnnotationIndex;
+    private bool _annotationDragChanged;
 
     /// <summary>The annotation the inspector shows, as its place in the list, or null.</summary>
     public int? SelectedAnnotationIndex =>
@@ -178,7 +179,7 @@ public sealed partial class StudioEditorSession
     {
         if (IsEditable && StudioAnnotationGeometry.Transform(start, part, anchor, pressed, current) is { } move)
         {
-            EditAnnotation(index, model => model.MoveAnnotation(index, move));
+            ApplyAnnotationDrag(index, move);
         }
     }
 
@@ -266,8 +267,29 @@ public sealed partial class StudioEditorSession
             return null;
         }
 
-        EditAnnotation(index, editor => editor.MoveAnnotation(index, move));
+        ApplyAnnotationDrag(index, move);
         return move;
+    }
+
+    private void ApplyAnnotationDrag(int index, StudioAnnotationMove move)
+    {
+        if (Model is not { IsGroupingEdits: true } model || SelectedAnnotationIndex != index)
+        {
+            EditAnnotation(index, editor => editor.MoveAnnotation(index, move));
+            return;
+        }
+        if (!model.MoveAnnotation(index, move).Changed)
+        {
+            return;
+        }
+        if (!_annotationDragChanged)
+        {
+            CancelScheduledSave();
+            _annotationDragChanged = true;
+        }
+        _hasUnsavedEdits = true;
+        SyncPreview();
+        RaiseChanged(StudioEditorChanges.AnnotationGeometry);
     }
 
     public StudioAnnotationEditResult SetAnnotationText(int index, string text) =>

@@ -104,6 +104,20 @@ public sealed class StudioTimelineProjectionTests
     }
 
     [Fact]
+    public void PausedRendererReusesMediaOnlyWhenClipAnnotationsAreTheOnlyEdit()
+    {
+        var project = Project(StudioClipTransition.CrossDissolve);
+        var lane = project.Timeline!;
+        var clip = lane.Clips[1];
+        var changed = clip with { Overlays = project.Overlays with { Annotations = [new StudioAnnotation { X = 0.25 }] } };
+        StudioProject Replace(StudioTimelineClip c) => project with { Timeline = lane with { Clips = [lane.Clips[0], c] } };
+        Assert.True(StudioTimelineRenderer.OnlyClipAnnotationsChanged(project, Replace(changed)));
+        Assert.False(StudioTimelineRenderer.OnlyClipAnnotationsChanged(project, Replace(changed with { SourceStart = 0.5 })));
+        Assert.False(StudioTimelineRenderer.OnlyClipAnnotationsChanged(project, Replace(changed with { Audio = new StudioAudio { Muted = true } })));
+        Assert.False(StudioTimelineRenderer.OnlyClipAnnotationsChanged(project, Replace(changed) with { MediaSources = [] }));
+    }
+
+    [Fact]
     public void RegistryOwnedPathsCannotEscapeProjectFolder()
     {
         var project = Project();
