@@ -427,7 +427,7 @@ final class CaptureMathTests: XCTestCase {
             blockBufferOut: &retainedBlockBuffer
         )
         XCTAssertEqual(status, noErr)
-        return withExtendedLifetime(retainedBlockBuffer) {
+        return try withExtendedLifetime(retainedBlockBuffer) {
             return try UnsafeMutableAudioBufferListPointer(audioBufferList).map { audioBuffer in
                 let data = try XCTUnwrap(audioBuffer.mData)
                 let sampleCount = Int(audioBuffer.mDataByteSize) / MemoryLayout<Float>.stride
