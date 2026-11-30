@@ -300,6 +300,24 @@ extension StudioProjectSummary {
         return "Draft"
     }
 
+    /// How far the plan has come, for the Library. Nil for a project without a plan.
+    var libraryPlanProgress: String? {
+        guard isPlanned else { return nil }
+        switch openSegmentCount {
+        case 0: return "Nothing left to record"
+        case 1: return "1 segment to record"
+        default: return "\(openSegmentCount) segments to record"
+        }
+    }
+
+    /// The line under the project's name in the Library. A plan's badge already says it is planned.
+    func libraryDetail(date: String) -> String {
+        var parts: [String] = isPlanned && libraryKind == "Planned" ? [] : [libraryKind]
+        parts.append(date)
+        if let libraryPlanProgress { parts.append(libraryPlanProgress) }
+        return parts.joined(separator: " · ")
+    }
+
     /// Added to a delete confirmation, so that deleting either side of a take is understood.
     var takeDeletionNote: String? {
         var notes: [String] = []

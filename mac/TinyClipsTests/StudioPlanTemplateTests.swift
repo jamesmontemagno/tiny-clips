@@ -361,6 +361,53 @@ final class StudioPlanTemplateTests: XCTestCase {
         XCTAssertEqual(Set(store.list().filter { !$0.isBuiltIn }.map(\.id)), ["Tutorial copy", "My walkthrough"])
     }
 
+    func testTheEditorsTemplateActionsSayWhatHappened() throws {
+        let store = newStore()
+        let plan = StudioPlan(segments: [StudioPlanSegment(id: "a", title: "Intro")])
+
+        XCTAssertEqual(store.saveAsTemplate(StudioPlan(), name: "Mine", description: nil, replace: false),
+                       .failed("Add a segment to the plan before saving it as a template."))
+        XCTAssertEqual(store.saveAsTemplate(plan, name: " - _ ", description: nil, replace: false),
+                       .failed("Give the template a name with at least one letter or number."))
+        XCTAssertEqual(store.saveAsTemplate(plan, name: "Mine", description: nil, replace: false),
+                       .done("Saved “Mine” as a template.", id: "Mine"))
+        XCTAssertEqual(store.saveAsTemplate(plan, name: "Mine", description: nil, replace: false),
+                       .exists("You already have a template named “Mine”. Replace it?"))
+        XCTAssertEqual(store.saveAsTemplate(plan, name: "Mine", description: "Short", replace: true),
+                       .done("Saved “Mine” as a template.", id: "Mine"))
+        XCTAssertEqual(try store.get("Mine").template.description, "Short")
+
+        XCTAssertEqual(store.deleteTemplate("builtin:tutorial", name: "Tutorial"),
+                       .failed("Built-in templates can't be deleted."))
+        XCTAssertEqual(store.renameTemplate("builtin:tutorial", to: "Mine 2"),
+                       .failed("Built-in templates can't be renamed. Duplicate one to change it."))
+        XCTAssertEqual(store.duplicateTemplate("builtin:tutorial"), .done("Duplicated as “Tutorial copy”.", id: "Tutorial copy"))
+        XCTAssertEqual(store.renameTemplate("Tutorial copy", to: "Mine"),
+                       .failed("You already have a template named “Mine”. Choose another name."))
+        XCTAssertEqual(store.renameTemplate("Mine", to: "MINE"), .done("Renamed the template to “MINE”.", id: "MINE"))
+        XCTAssertEqual(store.list().filter { !$0.isBuiltIn }.map(\.id), ["MINE", "Tutorial copy"])
+        XCTAssertEqual(store.deleteTemplate("MINE", name: "MINE"), .done("Deleted the template “MINE”.", id: "MINE"))
+        XCTAssertEqual(store.list().filter { !$0.isBuiltIn }.map(\.id), ["Tutorial copy"])
+    }
+
+    func testExportingAPlanNamesTheTemplateAfterItsFile() throws {
+        let plan = StudioPlan(segments: [StudioPlanSegment(id: "a", title: "Intro")])
+        let named = root.appendingPathComponent("Launch video.tinyclips-plan.json")
+        let unnamed = root.appendingPathComponent(" .tinyclips-plan.json")
+
+        XCTAssertEqual(StudioPlanTemplateStore.exportPlan(StudioPlan(), to: named, fallbackName: "Demo"),
+                       .failed("Add a segment to the plan before exporting it."))
+        XCTAssertEqual(StudioPlanTemplateStore.exportPlan(plan, to: named, fallbackName: "Demo"),
+                       .done("Exported the plan as “Launch video.tinyclips-plan.json”.", id: nil))
+        XCTAssertEqual(StudioPlanTemplateStore.exportPlan(plan, to: unnamed, fallbackName: "Demo"),
+                       .done("Exported the plan as “ .tinyclips-plan.json”.", id: nil))
+
+        let launch = try StudioPlanTemplateJSON.read(data: Data(contentsOf: named)).template
+        XCTAssertEqual(launch.name, "Launch video")
+        XCTAssertEqual(launch.segments.map(\.title), ["Intro"])
+        XCTAssertEqual(try StudioPlanTemplateJSON.read(data: Data(contentsOf: unnamed)).template.name, "Demo")
+    }
+
     private func builtInFiles(in directory: URL) throws -> [URL] {
         try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
             .filter { $0.lastPathComponent.hasSuffix(StudioPlanTemplate.fileExtension) }

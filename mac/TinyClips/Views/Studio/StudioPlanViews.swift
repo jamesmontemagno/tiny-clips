@@ -1,35 +1,1103 @@
+import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+
+/// The words the plan shows and says, so the sidebar, the canvas and VoiceOver agree.
+enum StudioPlanText {
+    static func count(_ value: Int, _ noun: String) -> String {
+        value == 1 ? "1 \(noun)" : "\(value) \(noun)s"
+    }
+
+    static func summary(_ segments: [StudioPlanSegment]) -> String {
+        guard !segments.isEmpty else { return "No segments yet" }
+        let open = segments.filter { $0.status == .notRecorded }.count
+        let total = count(segments.count, "segment")
+        return open == 0 ? "\(total) · nothing left to record" : "\(total) · \(open) to record"
+    }
+
+    static func status(_ status: StudioSegmentStatus) -> String {
+        switch status {
+        case .notRecorded: return "To record"
+        case .recorded: return "Recorded"
+        case .skipped: return "Skipped"
+        case .excluded: return "Excluded"
+        }
+    }
+
+    static func statusSymbol(_ status: StudioSegmentStatus) -> String {
+        switch status {
+        case .notRecorded: return "circle.dashed"
+        case .recorded: return "checkmark.circle.fill"
+        case .skipped: return "arrow.uturn.forward.circle"
+        case .excluded: return "minus.circle"
+        }
+    }
+
+    static func takes(_ value: Int) -> String {
+        value == 0 ? "No takes" : count(value, "take")
+    }
+
+    static func detail(_ segment: StudioPlanSegment) -> String {
+        "\(status(segment.status)) · \(takes(segment.takes.count))"
+    }
+
+    static func rowLabel(_ segment: StudioPlanSegment, number: Int, total: Int) -> String {
+        "Segment \(number) of \(total): \(segment.displayTitle), \(status(segment.status).lowercased()), "
+            + takes(segment.takes.count).lowercased()
+    }
+
+    /// A segment's takes, the newest first. Takes made at the same moment keep their order.
+    static func takesNewestFirst(_ segment: StudioPlanSegment) -> [StudioPlanTake] {
+        segment.takes.enumerated().sorted { lhs, rhs in
+            lhs.element.createdAt == rhs.element.createdAt
+                ? lhs.offset < rhs.offset
+                : lhs.element.createdAt > rhs.element.createdAt
+        }.map(\.element)
+    }
+
+    static func takeDetail(_ take: StudioPlanTake) -> String {
+        let when = take.createdAt.formatted(date: .numeric, time: .shortened)
+        return take.origin == .recorded ? "Recorded \(when)" : "Imported \(when)"
+    }
+
+    static func takeLabel(_ take: StudioPlanTake, isActive: Bool) -> String {
+        let when = take.createdAt.formatted(date: .numeric, time: .shortened)
+        let label = "\(take.name), \(take.origin == .recorded ? "recorded" : "imported") \(when)"
+        return isActive ? label + ", playing" : label
+    }
+
+    static func inclusionMessage(_ inclusion: StudioSegmentInclusion, status: StudioSegmentStatus?) -> String {
+        switch inclusion {
+        case .skip: return "Segment skipped."
+        case .exclude: return "Segment left out of the video."
+        case .include:
+            return status == .recorded ? "Segment included again." : "Segment included again, and still to record."
+        }
+    }
+
+    static func canvasHeading(number: Int?, hasSegments: Bool) -> String {
+        if let number { return "Record or import Segment \(number)" }
+        return hasSegments ? "Nothing left to record" : "Add a segment to start"
+    }
+
+    static func canvasMessage(target: StudioPlanSegment?, hasSegments: Bool) -> String {
+        if let target { return target.displayTitle }
+        return hasSegments
+            ? "Every segment is skipped or excluded. Include one, or add another, to record it."
+            : "Add segments to the plan, or add them from a template, then record or import each one."
+    }
+
+    /// Whether recording the segment adds another take rather than its first.
+    static func isRecordAgain(_ segment: StudioPlanSegment) -> Bool {
+        !segment.takes.isEmpty || segment.status == .recorded
+    }
+}
+
+// MARK: - Templates
+
+/// The templates the plan's Templates menu offers, and what it does with them.
+@MainActor
+final class StudioPlanTemplatesModel: ObservableObject {
+    @Published private(set) var templates: [StudioPlanTemplateInfo] = []
+    @Published var message: String?
+
+    private let store: StudioPlanTemplateStore
+
+    init(store: StudioPlanTemplateStore = .makeDefault()) {
+        self.store = store
+    }
+
+    var builtIns: [StudioPlanTemplateInfo] { templates.filter(\.isBuiltIn) }
+    var localTemplates: [StudioPlanTemplateInfo] { templates.filter { !$0.isBuiltIn } }
+
+    func refresh() {
+        let store = store
+        Task { [weak self] in
+            let list = await Task.detached(priority: .userInitiated) { store.list() }.value
+            self?.templates = list
+        }
+    }
+
+    /// Adds a template's segments to the plan, after the chosen segment.
+    func apply(_ info: StudioPlanTemplateInfo, to viewModel: StudioViewModel) {
+        let store = store
+        let id = info.id
+        Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                Result(catching: { try store.get(id) })
+            }.value
+            guard let self else { return }
+            switch result {
+            case .success(let read):
+                if let message = viewModel.applyTemplate(read) { self.message = message }
+            case .failure(let error):
+                self.report(.failed("Tiny Clips couldn't read the template. \(error.localizedDescription)"))
+            }
+        }
+    }
+
+    /// Saves the plan as a template of the user's own, asking first before replacing one of the same name.
+    func save(name: String, description: String, plan: StudioPlan?) async -> StudioPlanTemplateOutcome {
+        let trimmed = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        let detail: String? = trimmed.isEmpty ? nil : trimmed
+        var outcome = await run { $0.saveAsTemplate(plan, name: name, description: detail, replace: false) }
+        if case .exists(let question) = outcome {
+            guard confirm(question, button: "Replace") else { return outcome }
+            outcome = await run { $0.saveAsTemplate(plan, name: name, description: detail, replace: true) }
+        }
+        report(outcome)
+        return outcome
+    }
+
+    func importFile() {
+        let panel = NSOpenPanel()
+        panel.title = "Import Template"
+        panel.message = "Choose a Tiny Clips plan template file to add to your templates."
+        panel.prompt = "Import"
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { [weak self] in await self?.importTemplate(url, replace: false) }
+    }
+
+    private func importTemplate(_ url: URL, replace: Bool) async {
+        let outcome = await run { $0.importTemplateFile(url, replace: replace) }
+        if case .exists(let question) = outcome {
+            if confirm(question, button: "Replace") { await importTemplate(url, replace: true) }
+            return
+        }
+        report(outcome)
+    }
+
+    /// Writes the plan as a template file, named after the file the user chooses.
+    func exportPlan(_ plan: StudioPlan?, clipName: String) {
+        let stem = StudioPlanTemplateStore.keptStem(clipName)
+        let fallback = stem.isEmpty ? "Plan" : stem
+        guard let url = chooseExportFile(title: "Export Plan", stem: fallback) else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            let outcome = await self.run { _ in StudioPlanTemplateStore.exportPlan(plan, to: url, fallbackName: fallback) }
+            self.report(outcome)
+        }
+    }
+
+    func exportTemplate(_ info: StudioPlanTemplateInfo) {
+        guard let url = chooseExportFile(title: "Export Template", stem: StudioPlanTemplateStore.fileStem(info.name)) else {
+            return
+        }
+        let id = info.id
+        Task { [weak self] in
+            guard let self else { return }
+            let outcome = await self.run { $0.exportTemplate(id, to: url) }
+            self.report(outcome)
+        }
+    }
+
+    func delete(_ info: StudioPlanTemplateInfo) {
+        guard confirm(
+            "Delete the template “\(info.name)”?",
+            informative: "This can't be undone. Plans made from it keep their segments.",
+            button: "Delete Template",
+            destructive: true
+        ) else { return }
+        let id = info.id
+        let name = info.name
+        Task { [weak self] in
+            guard let self else { return }
+            let outcome = await self.run { $0.deleteTemplate(id, name: name) }
+            self.report(outcome)
+        }
+    }
+
+    func duplicate(_ info: StudioPlanTemplateInfo) {
+        let id = info.id
+        Task { [weak self] in
+            guard let self else { return }
+            let outcome = await self.run { $0.duplicateTemplate(id) }
+            self.report(outcome)
+        }
+    }
+
+    func rename(_ info: StudioPlanTemplateInfo) {
+        let alert = NSAlert()
+        alert.messageText = "Rename “\(info.name)”"
+        alert.informativeText = "Plans made from it keep their segments."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.stringValue = info.name
+        field.setAccessibilityLabel("Template name")
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Rename")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let name = field.stringValue
+        guard name.trimmingCharacters(in: .whitespacesAndNewlines) != info.name else { return }
+        let id = info.id
+        Task { [weak self] in
+            guard let self else { return }
+            let outcome = await self.run { $0.renameTemplate(id, to: name) }
+            self.report(outcome)
+        }
+    }
+
+    /// Does a store action away from the main thread, then lists the templates again.
+    private func run(
+        _ work: @escaping @Sendable (StudioPlanTemplateStore) -> StudioPlanTemplateOutcome
+    ) async -> StudioPlanTemplateOutcome {
+        let store = store
+        let (outcome, list) = await Task.detached(priority: .userInitiated) { (work(store), store.list()) }.value
+        templates = list
+        return outcome
+    }
+
+    private func report(_ outcome: StudioPlanTemplateOutcome) {
+        message = outcome.message
+        var isFailure = false
+        if case .failed = outcome { isFailure = true }
+        AccessibilityAnnouncementService.shared.announce(outcome.message, priority: isFailure ? .high : .medium)
+    }
+
+    private func confirm(_ message: String, informative: String? = nil, button: String, destructive: Bool = false) -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = message
+        if let informative { alert.informativeText = informative }
+        alert.addButton(withTitle: "Cancel")
+        let action = alert.addButton(withTitle: button)
+        action.hasDestructiveAction = destructive
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
+    private func chooseExportFile(title: String, stem: String) -> URL? {
+        let panel = NSSavePanel()
+        panel.title = title
+        panel.prompt = "Export"
+        panel.allowedContentTypes = [.json]
+        panel.canCreateDirectories = true
+        panel.isExtensionHidden = false
+        panel.nameFieldStringValue = stem + StudioPlanTemplate.fileExtension
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+}
+
+// MARK: - Sidebar
+
+/// The plan beside the editor: its segments in order, and the chosen one's details.
+struct StudioPlanSidebar: View {
+    @ObservedObject var viewModel: StudioViewModel
+    @StateObject private var templates = StudioPlanTemplatesModel()
+    @State private var isSavingTemplate = false
+
+    static let width: CGFloat = 260
+
+    var body: some View {
+        let segments = viewModel.planSegments
+        VStack(alignment: .leading, spacing: 0) {
+            header(segments)
+            if let message = templates.message {
+                messageLine(message)
+            }
+            Divider()
+            if segments.isEmpty {
+                Text("No segments yet. Add one, or add a template's segments from Templates.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(12)
+                Spacer(minLength: 0)
+            } else {
+                segmentList(segments)
+                Divider()
+                if let segment = viewModel.selectedSegment {
+                    ScrollView {
+                        StudioPlanSegmentDetail(viewModel: viewModel, segment: segment)
+                            .id(segment.id)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } else {
+                    Text("Choose a segment to see its notes, script and capture.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(12)
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .frame(width: Self.width)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Plan")
+        .onAppear { templates.refresh() }
+        .sheet(isPresented: $isSavingTemplate) {
+            StudioPlanSaveTemplateSheet(
+                templates: templates,
+                plan: viewModel.plan,
+                suggestedName: StudioPlanTemplate.shorten(viewModel.clipName, StudioPlanTemplate.maxNameLength)
+            )
+        }
+    }
+
+    private func header(_ segments: [StudioPlanSegment]) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Plan")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Text(StudioPlanText.summary(segments))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 4)
+            Button {
+                viewModel.addSegment()
+            } label: {
+                Image(systemName: "plus")
+            }
+            .buttonStyle(.borderless)
+            .help("Add Segment")
+            .accessibilityLabel("Add Segment")
+            .disabled(!viewModel.canEditPlan || segments.count >= StudioPlanTemplate.maxSegments)
+            templatesMenu
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+    }
+
+    private func messageLine(_ message: String) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Text(message)
+                .font(.caption)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button {
+                templates.message = nil
+            } label: {
+                Image(systemName: "xmark")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Dismiss")
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+    }
+
+    private var templatesMenu: some View {
+        Menu {
+            Menu("Add from Template") {
+                Section("Built-in") {
+                    templateButtons(templates.builtIns)
+                }
+                Section("Your Templates") {
+                    templateButtons(templates.localTemplates)
+                }
+            }
+            .disabled(!viewModel.canEditPlan)
+            Divider()
+            Button("Save Plan as Template…") { isSavingTemplate = true }
+                .disabled(viewModel.planSegments.isEmpty)
+            Button("Export Plan as File…") { templates.exportPlan(viewModel.plan, clipName: viewModel.clipName) }
+                .disabled(viewModel.planSegments.isEmpty)
+            Button("Import Template File…") { templates.importFile() }
+            Divider()
+            Menu("Manage Templates") {
+                ForEach(templates.templates) { info in
+                    Menu(info.isBuiltIn ? "\(info.name) (Built-in)" : info.name) {
+                        Button("Duplicate") { templates.duplicate(info) }
+                            .disabled(info.error != nil)
+                        Button("Export…") { templates.exportTemplate(info) }
+                            .disabled(info.error != nil)
+                        if !info.isBuiltIn {
+                            Button("Rename…") { templates.rename(info) }
+                                .disabled(info.error != nil)
+                            Button("Delete…", role: .destructive) { templates.delete(info) }
+                        }
+                    }
+                }
+            }
+            .disabled(templates.templates.isEmpty)
+        } label: {
+            Image(systemName: "doc.on.doc")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Templates")
+        .accessibilityLabel("Templates")
+    }
+
+    @ViewBuilder
+    private func templateButtons(_ list: [StudioPlanTemplateInfo]) -> some View {
+        if list.isEmpty {
+            Text("No Templates")
+        } else {
+            ForEach(list) { info in
+                if info.error != nil {
+                    Button("\(info.name) (Can't Be Read)") {}
+                        .disabled(true)
+                } else {
+                    Button("\(info.name) — \(StudioPlanText.count(info.segmentCount, "segment"))") {
+                        templates.apply(info, to: viewModel)
+                    }
+                }
+            }
+        }
+    }
+
+    private func segmentList(_ segments: [StudioPlanSegment]) -> some View {
+        List(selection: Binding(
+            get: { viewModel.selectedSegmentID },
+            set: { id in if let id { viewModel.focusSegment(id) } }
+        )) {
+            ForEach(Array(segments.enumerated()), id: \.element.id) { offset, segment in
+                StudioPlanSegmentRow(segment: segment, number: offset + 1, total: segments.count)
+                    .tag(segment.id)
+                    .contextMenu {
+                        StudioPlanSegmentActions(viewModel: viewModel, segment: segment, includesRecording: true)
+                    }
+            }
+            .onMove(perform: viewModel.canEditPlan ? moveRows : nil)
+        }
+        .listStyle(.sidebar)
+        .onDeleteCommand {
+            if viewModel.canEditPlan, let id = viewModel.selectedSegmentID { viewModel.removeSegment(id) }
+        }
+        .frame(height: min(max(CGFloat(segments.count) * 44, 88), 240))
+        .accessibilityLabel("Segments")
+    }
+
+    private func moveRows(_ source: IndexSet, _ destination: Int) {
+        guard let from = source.first else { return }
+        let segments = viewModel.planSegments
+        let target = destination > from ? destination - 1 : destination
+        guard segments.indices.contains(from), target != from else { return }
+        viewModel.moveSegment(segments[from].id, by: target - from)
+    }
+}
+
+private struct StudioPlanSegmentRow: View {
+    let segment: StudioPlanSegment
+    let number: Int
+    let total: Int
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text("\(number)")
+                .font(.callout.monospacedDigit().weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 18, alignment: .trailing)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(segment.displayTitle)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                HStack(spacing: 6) {
+                    StudioPlanStatusChip(status: segment.status)
+                    Text(StudioPlanText.takes(segment.takes.count))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(StudioPlanText.rowLabel(segment, number: number, total: total))
+    }
+}
+
+private struct StudioPlanStatusChip: View {
+    let status: StudioSegmentStatus
+
+    var body: some View {
+        Label(StudioPlanText.status(status), systemImage: StudioPlanText.statusSymbol(status))
+            .labelStyle(.titleAndIcon)
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(color)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(color.opacity(0.14), in: Capsule())
+    }
+
+    private var color: Color {
+        switch status {
+        case .notRecorded: return .orange
+        case .recorded: return .green
+        case .skipped: return .secondary
+        case .excluded: return .gray
+        }
+    }
+}
+
+/// What can be done to a segment, for its context menu and its More menu.
+private struct StudioPlanSegmentActions: View {
+    @ObservedObject var viewModel: StudioViewModel
+    let segment: StudioPlanSegment
+    var includesRecording = false
+
+    var body: some View {
+        if includesRecording {
+            Button(StudioPlanText.isRecordAgain(segment) ? "Record Again…" : "Record…") {
+                viewModel.recordSegment(segment.id)
+            }
+            .disabled(!viewModel.canAssemble)
+            Button("Import Video File…") { viewModel.importIntoSegment(segment.id, from: .file) }
+                .disabled(!viewModel.canAssemble)
+            Button("Import from Clips Library…") { viewModel.importIntoSegment(segment.id, from: .library) }
+                .disabled(!viewModel.canAssemble)
+            Divider()
+        }
+        Group {
+            switch segment.status {
+            case .skipped:
+                Button("Include") { viewModel.setSegmentInclusion(segment.id, .include) }
+                Button("Leave Out of Video") { viewModel.setSegmentInclusion(segment.id, .exclude) }
+            case .excluded:
+                Button("Include") { viewModel.setSegmentInclusion(segment.id, .include) }
+                Button("Skip") { viewModel.setSegmentInclusion(segment.id, .skip) }
+            case .notRecorded, .recorded:
+                Button("Skip") { viewModel.setSegmentInclusion(segment.id, .skip) }
+                Button("Leave Out of Video") { viewModel.setSegmentInclusion(segment.id, .exclude) }
+            }
+            if segment.takes.count > 1 {
+                Menu("Use Take") {
+                    ForEach(StudioPlanText.takesNewestFirst(segment)) { take in
+                        Toggle(take.name, isOn: Binding(
+                            get: { segment.activeTakeId == take.id },
+                            set: { isOn in if isOn { viewModel.selectTake(segment.id, takeID: take.id) } }
+                        ))
+                    }
+                }
+                Menu("Delete Take") {
+                    ForEach(StudioPlanText.takesNewestFirst(segment)) { take in
+                        Button("\(take.name)…", role: .destructive) { confirmDelete(take) }
+                    }
+                }
+            } else if let take = segment.takes.first {
+                Button("Delete “\(take.name)”…", role: .destructive) { confirmDelete(take) }
+            }
+            Divider()
+            Button("Move Up") { viewModel.moveSegment(segment.id, by: -1) }
+                .disabled(!viewModel.canMoveSegment(segment.id, by: -1))
+            Button("Move Down") { viewModel.moveSegment(segment.id, by: 1) }
+                .disabled(!viewModel.canMoveSegment(segment.id, by: 1))
+            Divider()
+            Button("Remove Segment", role: .destructive) { viewModel.removeSegment(segment.id) }
+        }
+        .disabled(!viewModel.canEditPlan)
+    }
+
+    private func confirmDelete(_ take: StudioPlanTake) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Delete “\(take.name)”?"
+        alert.informativeText = "Its recordings are deleted for good. This can't be undone, "
+            + "and earlier edits can no longer be undone either."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Delete Take").hasDestructiveAction = true
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        viewModel.deleteTakeMedia(segment.id, takeID: take.id)
+    }
+}
+
+// MARK: - Segment details
+
+private struct StudioPlanSegmentDetail: View {
+    @ObservedObject var viewModel: StudioViewModel
+    let segment: StudioPlanSegment
+    @State private var showsMore: Bool
+
+    private static let layouts: [StudioLayout] = [.screen, .bubble, .sideBySide, .camera]
+
+    init(viewModel: StudioViewModel, segment: StudioPlanSegment) {
+        _viewModel = ObservedObject(wrappedValue: viewModel)
+        self.segment = segment
+        _showsMore = State(initialValue: segment.script != nil || segment.capture != nil
+            || segment.recording != nil || segment.layout != nil)
+    }
+
+    private var captureMode: StudioCaptureMode { segment.capture?.mode ?? .ask }
+
+    var body: some View {
+        let number = viewModel.segmentNumber(segment.id) ?? 1
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Segment \(number) of \(viewModel.planSegments.count)")
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Text(StudioPlanText.detail(segment))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            controls
+            if !segment.takes.isEmpty {
+                takePicker
+            }
+            labeled("Title") {
+                StudioPlanTextBox(
+                    label: "Title", prompt: StudioPlanTemplate.untitledSegment, value: segment.title,
+                    limit: StudioPlanTemplate.maxTitleLength,
+                    onType: { text in viewModel.typeSegmentDetails(segment.id) { $0.title = text } },
+                    onCommit: viewModel.commitSegmentText
+                )
+            }
+            labeled("Notes") {
+                StudioPlanTextBox(
+                    label: "Notes", prompt: "What to show or say", value: segment.notes ?? "",
+                    limit: StudioPlanTemplate.maxNotesLength, isMultiline: true, height: 60,
+                    onType: { text in viewModel.typeSegmentDetails(segment.id) { $0.notes = text } },
+                    onCommit: viewModel.commitSegmentText
+                )
+            }
+            DisclosureGroup("Script, capture and layout", isExpanded: $showsMore) {
+                VStack(alignment: .leading, spacing: 10) {
+                    labeled("Script") {
+                        StudioPlanTextBox(
+                            label: "Script", prompt: "Words to read while recording", value: segment.script ?? "",
+                            limit: StudioPlanTemplate.maxScriptLength, isMultiline: true, height: 100,
+                            onType: { text in viewModel.typeSegmentDetails(segment.id) { $0.script = text } },
+                            onCommit: viewModel.commitSegmentText
+                        )
+                    }
+                    captureSection
+                    recordingSection
+                    Picker("Layout", selection: Binding<StudioLayout?>(
+                        get: { segment.layout },
+                        set: { layout in viewModel.changeSegment(segment.id) { $0.layout = layout } }
+                    )) {
+                        Text("Project Default").tag(StudioLayout?.none)
+                        ForEach(Self.layouts, id: \.self) { layout in
+                            Text(StudioEditorModel.layoutName(layout)).tag(StudioLayout?.some(layout))
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+                .padding(.top, 6)
+            }
+        }
+        .padding(12)
+        .disabled(!viewModel.canEditPlan)
+        .onDisappear { viewModel.commitSegmentText() }
+    }
+
+    private var controls: some View {
+        HStack(spacing: 6) {
+            Button(
+                StudioPlanText.isRecordAgain(segment) ? "Record Again" : "Record",
+                systemImage: "record.circle"
+            ) {
+                viewModel.recordSegment(segment.id)
+            }
+            .accessibilityLabel(StudioPlanText.isRecordAgain(segment) ? "Record this segment again" : "Record this segment")
+            .disabled(!viewModel.canAssemble)
+            Menu {
+                Button("From Files…") { viewModel.importIntoSegment(segment.id, from: .file) }
+                Button("From Clips Library…") { viewModel.importIntoSegment(segment.id, from: .library) }
+            } label: {
+                Label("Import", systemImage: "square.and.arrow.down")
+            }
+            .fixedSize()
+            .accessibilityLabel("Import a take")
+            .disabled(!viewModel.canAssemble)
+            Spacer(minLength: 0)
+            Button {
+                viewModel.focusNextOpenSegment()
+            } label: {
+                Image(systemName: "arrow.down.to.line")
+            }
+            .buttonStyle(.borderless)
+            .help("Next segment to record")
+            .accessibilityLabel("Next segment to record")
+            .disabled(!viewModel.hasOpenSegment)
+            Menu {
+                StudioPlanSegmentActions(viewModel: viewModel, segment: segment)
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("More segment actions")
+            .accessibilityLabel("More segment actions")
+        }
+        .controlSize(.small)
+    }
+
+    private var takePicker: some View {
+        Picker("Take", selection: Binding(
+            get: { segment.activeTakeId ?? "" },
+            set: { id in
+                if !id.isEmpty, id != segment.activeTakeId { viewModel.selectTake(segment.id, takeID: id) }
+            }
+        )) {
+            if segment.activeTakeId == nil {
+                Text("None").tag("")
+            }
+            ForEach(StudioPlanText.takesNewestFirst(segment)) { take in
+                Text("\(take.name) · \(StudioPlanText.takeDetail(take))").tag(take.id)
+            }
+        }
+        .pickerStyle(.menu)
+        .help("The take that plays for this segment")
+        .accessibilityLabel("Take that plays for this segment")
+    }
+
+    @ViewBuilder
+    private var captureSection: some View {
+        let mode = captureMode
+        Picker("Capture", selection: Binding(
+            get: { mode },
+            set: { new in
+                viewModel.changeSegment(segment.id) { details in
+                    if details.capture != nil {
+                        details.capture?.mode = new
+                    } else if new != .ask {
+                        details.capture = StudioPlanCapture(mode: new)
+                    }
+                }
+            }
+        )) {
+            Text("Ask When Recording").tag(StudioCaptureMode.ask)
+            Text("Screen").tag(StudioCaptureMode.screen)
+            Text("Window").tag(StudioCaptureMode.window)
+            if mode == .region {
+                Text("Region").tag(StudioCaptureMode.region)
+            }
+        }
+        .pickerStyle(.menu)
+        if mode == .screen || mode == .region {
+            labeled("Display") {
+                StudioPlanTextBox(
+                    label: "Display name", prompt: "Any display", value: segment.capture?.display?.name ?? "",
+                    limit: StudioPlanTemplate.maxDeviceLength,
+                    onType: { text in
+                        viewModel.typeSegmentDetails(segment.id) { details in
+                            var capture = details.capture ?? StudioPlanCapture(mode: mode)
+                            var display = capture.display ?? StudioPlanDisplay()
+                            display.name = text
+                            capture.display = display
+                            details.capture = capture
+                        }
+                    },
+                    onCommit: viewModel.commitSegmentText
+                )
+            }
+        }
+        if mode == .region, let region = segment.capture?.region {
+            Text(Self.regionText(region))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if mode == .window {
+            labeled("App") {
+                StudioPlanTextBox(
+                    label: "App name", prompt: "Any app", value: segment.capture?.window?.appName ?? "",
+                    limit: StudioPlanTemplate.maxDeviceLength,
+                    onType: { text in typeWindow { $0.appName = text } },
+                    onCommit: viewModel.commitSegmentText
+                )
+            }
+            labeled("Window title contains") {
+                StudioPlanTextBox(
+                    label: "Window title contains", prompt: "Any window",
+                    value: segment.capture?.window?.titleContains ?? "",
+                    limit: StudioPlanTemplate.maxDeviceLength,
+                    onType: { text in typeWindow { $0.titleContains = text } },
+                    onCommit: viewModel.commitSegmentText
+                )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var recordingSection: some View {
+        let recording = segment.recording
+        overridePicker("Microphone", value: recording?.microphone) { $0.microphone = $1 }
+        if recording?.microphone != false {
+            labeled("Microphone name") {
+                StudioPlanTextBox(
+                    label: "Microphone name", prompt: "As in Settings", value: recording?.microphoneDevice ?? "",
+                    limit: StudioPlanTemplate.maxDeviceLength,
+                    onType: { text in typeRecording { $0.microphoneDevice = text } },
+                    onCommit: viewModel.commitSegmentText
+                )
+            }
+        }
+        overridePicker("System Audio", value: recording?.systemAudio) { $0.systemAudio = $1 }
+        overridePicker("Camera", value: recording?.camera) { $0.camera = $1 }
+        if recording?.camera != false {
+            labeled("Camera name") {
+                StudioPlanTextBox(
+                    label: "Camera name", prompt: "As in Settings", value: recording?.cameraDevice ?? "",
+                    limit: StudioPlanTemplate.maxDeviceLength,
+                    onType: { text in typeRecording { $0.cameraDevice = text } },
+                    onCommit: viewModel.commitSegmentText
+                )
+            }
+        }
+    }
+
+    private func overridePicker(
+        _ title: String,
+        value: Bool?,
+        _ apply: @escaping (inout StudioPlanRecording, Bool?) -> Void
+    ) -> some View {
+        Picker(title, selection: Binding<Bool?>(
+            get: { value },
+            set: { new in
+                viewModel.changeSegment(segment.id) { details in
+                    var recording = details.recording ?? StudioPlanRecording()
+                    apply(&recording, new)
+                    details.recording = recording.isEmpty && recording.extra.isEmpty ? nil : recording
+                }
+            }
+        )) {
+            Text("As in Settings").tag(Bool?.none)
+            Text("On").tag(Bool?.some(true))
+            Text("Off").tag(Bool?.some(false))
+        }
+        .pickerStyle(.menu)
+        .help("For this segment only. Settings stay as they are.")
+    }
+
+    private func typeWindow(_ change: @escaping (inout StudioPlanWindow) -> Void) {
+        viewModel.typeSegmentDetails(segment.id) { details in
+            var capture = details.capture ?? StudioPlanCapture(mode: .window)
+            var window = capture.window ?? StudioPlanWindow()
+            change(&window)
+            capture.window = window
+            details.capture = capture
+        }
+    }
+
+    private func typeRecording(_ change: @escaping (inout StudioPlanRecording) -> Void) {
+        viewModel.typeSegmentDetails(segment.id) { details in
+            var recording = details.recording ?? StudioPlanRecording()
+            change(&recording)
+            details.recording = recording
+        }
+    }
+
+    private func labeled<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            content()
+        }
+    }
+
+    private static func regionText(_ region: StudioPlanRegion) -> String {
+        let percent: (Double) -> String = { "\(Int(($0 * 100).rounded()))%" }
+        return "Region from \(percent(region.x)) across and \(percent(region.y)) down, "
+            + "\(percent(region.width)) wide and \(percent(region.height)) high"
+    }
+}
+
+/// A box for a segment's text. What is typed is kept as it is typed and goes into the project, as
+/// one undo step, when the box is left; a change from elsewhere shows unless it is only spacing.
+private struct StudioPlanTextBox: View {
+    let label: String
+    let prompt: String
+    let value: String
+    let limit: Int
+    let isMultiline: Bool
+    let height: CGFloat
+    let onType: (String) -> Void
+    let onCommit: () -> Void
+
+    @State private var draft: String
+    @State private var lastSynced: String
+    @State private var isTyped = false
+    @FocusState private var isFocused: Bool
+
+    init(
+        label: String,
+        prompt: String,
+        value: String,
+        limit: Int,
+        isMultiline: Bool = false,
+        height: CGFloat = 60,
+        onType: @escaping (String) -> Void,
+        onCommit: @escaping () -> Void
+    ) {
+        self.label = label
+        self.prompt = prompt
+        self.value = value
+        self.limit = limit
+        self.isMultiline = isMultiline
+        self.height = height
+        self.onType = onType
+        self.onCommit = onCommit
+        _draft = State(initialValue: value)
+        _lastSynced = State(initialValue: value)
+    }
+
+    var body: some View {
+        Group {
+            if isMultiline {
+                editor
+            } else {
+                field
+            }
+        }
+        .focused($isFocused)
+        .onChange(of: draft) { _, new in
+            if new == lastSynced && !isTyped { return }
+            let allowed = max(limit, StudioPlanTemplate.length(lastSynced))
+            if StudioPlanTemplate.length(new) > allowed {
+                draft = String(new.prefix(allowed))
+                return
+            }
+            isTyped = true
+            onType(new)
+        }
+        .onChange(of: value) { _, new in
+            lastSynced = new
+            if isFocused && Self.trimmed(new) == Self.trimmed(draft) { return }
+            isTyped = false
+            draft = new
+        }
+        .onChange(of: isFocused) { _, focused in
+            if !focused { onCommit() }
+        }
+    }
+
+    private var field: some View {
+        TextField(label, text: $draft, prompt: Text(prompt))
+            .textFieldStyle(.roundedBorder)
+            .labelsHidden()
+            .onSubmit(onCommit)
+    }
+
+    private var editor: some View {
+        TextEditor(text: $draft)
+            .font(.body)
+            .scrollContentBackground(.hidden)
+            .padding(4)
+            .frame(height: height)
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 5))
+            .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color(nsColor: .separatorColor)))
+            .overlay(alignment: .topLeading) {
+                if draft.isEmpty {
+                    Text(prompt)
+                        .foregroundStyle(.tertiary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .accessibilityLabel(label)
+    }
+
+    private static func trimmed(_ text: String) -> String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+// MARK: - Save as template
+
+private struct StudioPlanSaveTemplateSheet: View {
+    @ObservedObject var templates: StudioPlanTemplatesModel
+    let plan: StudioPlan?
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String
+    @State private var description = ""
+    @State private var failure: String?
+    @State private var isSaving = false
+
+    init(templates: StudioPlanTemplatesModel, plan: StudioPlan?, suggestedName: String) {
+        _templates = ObservedObject(wrappedValue: templates)
+        self.plan = plan
+        _name = State(initialValue: suggestedName)
+    }
+
+    private var nameProblem: String? { StudioPlanTemplateStore.nameProblem(name) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Save Plan as Template")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            Text("Keeps the segments with their notes, scripts, capture and layout, without any recordings.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Form {
+                TextField("Name", text: $name)
+                TextField("Description", text: $description, prompt: Text("Optional"))
+            }
+            if let problem = failure ?? (name.isEmpty ? nil : nameProblem) {
+                Text(problem)
+                    .font(.callout)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Save") { save() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(isSaving || nameProblem != nil)
+            }
+        }
+        .padding(20)
+        .frame(width: 380)
+        .onChange(of: name) { _, _ in failure = nil }
+    }
+
+    private func save() {
+        isSaving = true
+        failure = nil
+        Task {
+            let outcome = await templates.save(name: name, description: description, plan: plan)
+            isSaving = false
+            switch outcome {
+            case .done: dismiss()
+            case .failed(let message): failure = message
+            case .exists: break
+            }
+        }
+    }
+}
+
+// MARK: - Plan-only canvas
 
 /// What a plan with nothing recorded shows in place of the preview and the timeline.
 struct StudioPlanOnlyCanvas: View {
     @ObservedObject var viewModel: StudioViewModel
     @State private var isDropping = false
 
-    private var segmentID: String? { viewModel.selectedSegmentID ?? viewModel.planSegments.first?.id }
-
     var body: some View {
+        let target = viewModel.planTargetSegment
+        let number = target.flatMap { viewModel.segmentNumber($0.id) }
+        let hasSegments = !viewModel.planSegments.isEmpty
         VStack(spacing: 14) {
             Image(systemName: "list.bullet.rectangle")
                 .font(.system(size: 40))
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            if let segmentID, let number = viewModel.segmentNumber(segmentID),
-               let segment = viewModel.planSegments.first(where: { $0.id == segmentID }) {
-                Text("Record or import Segment \(number)")
-                    .font(.title2.weight(.semibold))
-                    .accessibilityAddTraits(.isHeader)
-                Text(segment.displayTitle)
-                    .foregroundStyle(.secondary)
+            Text(StudioPlanText.canvasHeading(number: number, hasSegments: hasSegments))
+                .font(.title2.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            Text(StudioPlanText.canvasMessage(target: target, hasSegments: hasSegments))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 420)
+            if let target, let number {
                 HStack(spacing: 10) {
                     Button("Record Segment \(number)…", systemImage: "record.circle") {
-                        viewModel.recordSegment(segmentID)
+                        viewModel.recordSegment(target.id)
                     }
                     .keyboardShortcut(.defaultAction)
                     Menu("Import") {
-                        Button("Video File…", systemImage: "film") { viewModel.importIntoSegment(segmentID, from: .file) }
+                        Button("Video File…", systemImage: "film") { viewModel.importIntoSegment(target.id, from: .file) }
                         Button("From Clips Library…", systemImage: "photo.on.rectangle") {
-                            viewModel.importIntoSegment(segmentID, from: .library)
+                            viewModel.importIntoSegment(target.id, from: .library)
                         }
                     }
                     .fixedSize()
@@ -40,18 +1108,15 @@ struct StudioPlanOnlyCanvas: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             } else {
-                Text("Add a segment to the plan")
-                    .font(.title2.weight(.semibold))
-                    .accessibilityAddTraits(.isHeader)
                 Button("Add Segment", systemImage: "plus") { viewModel.addSegment() }
-                    .disabled(!viewModel.canEditPlan)
+                    .disabled(!viewModel.canEditPlan || viewModel.planSegments.count >= StudioPlanTemplate.maxSegments)
             }
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .underPageBackgroundColor))
         .overlay {
-            if isDropping, let number = segmentID.flatMap(viewModel.segmentNumber) {
+            if isDropping, let number {
                 Label("Use as Segment \(number)", systemImage: "plus")
                     .padding(10)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
@@ -59,7 +1124,7 @@ struct StudioPlanOnlyCanvas: View {
             }
         }
         .onDrop(of: [.fileURL], isTargeted: $isDropping) { providers in
-            guard viewModel.canAssemble, let segmentID else { return false }
+            guard viewModel.canAssemble, let segmentID = viewModel.planTargetSegment?.id else { return false }
             return StudioClipDrop.receiveFiles(providers) { viewModel.importIntoSegment(segmentID, from: .dropped($0)) }
         }
     }

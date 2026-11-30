@@ -84,11 +84,19 @@ private struct StudioEditorView: View {
         VStack(spacing: 0) {
             StudioHeaderView(viewModel: viewModel)
             Divider()
-            if viewModel.isPlanOnly {
-                StudioPlanOnlyCanvas(viewModel: viewModel)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                editingArea
+            HStack(spacing: 0) {
+                if showsPlanSidebar {
+                    StudioPlanSidebar(viewModel: viewModel)
+                    Divider()
+                }
+                if viewModel.isPlanOnly {
+                    StudioPlanOnlyCanvas(viewModel: viewModel)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    VStack(spacing: 0) {
+                        editingArea
+                    }
+                }
             }
         }
         .disabled(viewModel.isExporting || viewModel.isBusy)
@@ -99,10 +107,13 @@ private struct StudioEditorView: View {
         )) { Button("OK", role: .cancel) {} } message: { Text(viewModel.assemblyError ?? "") }
     }
 
+    private var showsPlanSidebar: Bool { viewModel.isPlanned && viewModel.isPlanSidebarVisible }
+
     @ViewBuilder private var editingArea: some View {
         HStack(spacing: 0) {
             StudioPreviewView(viewModel: viewModel)
-                .frame(minWidth: 520, maxWidth: .infinity, maxHeight: .infinity)
+                // The window keeps its minimum width, so the preview gives up room to the plan.
+                .frame(minWidth: showsPlanSidebar ? 300 : 520, maxWidth: .infinity, maxHeight: .infinity)
                 .overlay {
                     if isDroppingVideo {
                         Label("Append to timeline", systemImage: "plus")
@@ -197,6 +208,16 @@ private struct StudioHeaderView: View {
 
             Spacer(minLength: 12)
 
+            if viewModel.isPlanned {
+                Toggle(isOn: $viewModel.isPlanSidebarVisible) {
+                    Label("Plan", systemImage: "sidebar.left")
+                }
+                .toggleStyle(.button)
+                .help(viewModel.isPlanSidebarVisible ? "Hide the plan" : "Show the plan")
+                .accessibilityLabel("Plan")
+                .accessibilityValue(viewModel.isPlanSidebarVisible ? "Shown" : "Hidden")
+            }
+
             projectMenu
 
             Button {
@@ -278,6 +299,16 @@ private struct StudioHeaderView: View {
             }
             .disabled(!viewModel.canSaveProjectFolder)
             .help(viewModel.projectFolderHelp)
+            if !viewModel.isPlanned {
+                Divider()
+                Button {
+                    viewModel.createPlanFromTimeline()
+                } label: {
+                    Label("Create Plan from Timeline", systemImage: "list.bullet.rectangle")
+                }
+                .disabled(!viewModel.canCreatePlan)
+                .help("Turn each run of clips from one recording into a segment of a plan")
+            }
             Divider()
             Button(role: .destructive) {
                 viewModel.deleteProject()

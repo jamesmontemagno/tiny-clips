@@ -153,6 +153,25 @@ struct StudioPlanTemplateStore: Sendable {
         if newID == id {
             return try save(template, replace: true)
         }
+        // A name that differs only in case is the same file on a case-insensitive volume, so it is
+        // moved aside first and then to its new name.
+        if newID.compare(id, options: .caseInsensitive) == .orderedSame {
+            let fileManager = FileManager.default
+            let destination = localDirectory.appendingPathComponent(newID + StudioPlanTemplate.fileExtension)
+            let staging = localDirectory.appendingPathComponent(".\(UUID().uuidString).tmp")
+            try fileManager.moveItem(at: source, to: staging)
+            do {
+                guard !fileManager.fileExists(atPath: destination.path) else {
+                    throw StudioPlanTemplateStoreError.exists(newID)
+                }
+                try Self.writeFile(staging, StudioPlanTemplateJSON.write(template), replace: true)
+                try fileManager.moveItem(at: staging, to: destination)
+            } catch {
+                try? fileManager.moveItem(at: staging, to: source)
+                throw error
+            }
+            return newID
+        }
         let saved = try save(template)
         try? FileManager.default.removeItem(at: source)
         return saved
@@ -160,6 +179,14 @@ struct StudioPlanTemplateStore: Sendable {
 
     /// The file name for a template name: letters, digits, spaces, '-' and '_', trimmed, at most 80 characters.
     static func fileStem(_ name: String) -> String {
+        let stem = keptStem(name)
+        guard !stem.isEmpty else { return "Template" }
+        // Windows reserves device names even with an extension, and templates move between platforms.
+        return reservedNames.contains(stem.uppercased()) ? stem + "_" : stem
+    }
+
+    /// What of a name can be part of a file name, which may be nothing.
+    static func keptStem(_ name: String) -> String {
         var kept = String.UnicodeScalarView()
         for scalar in name.precomposedStringWithCanonicalMapping.unicodeScalars {
             switch scalar.properties.generalCategory {
@@ -173,9 +200,7 @@ struct StudioPlanTemplateStore: Sendable {
         if stem.unicodeScalars.count > maxStemLength {
             stem = String(String.UnicodeScalarView(stem.unicodeScalars.prefix(maxStemLength))).trimmingTrailingWhitespace()
         }
-        guard !stem.isEmpty else { return "Template" }
-        // Windows reserves device names even with an extension, and templates move between platforms.
-        return reservedNames.contains(stem.uppercased()) ? stem + "_" : stem
+        return stem
     }
 
     private func describe(_ id: String, stem: String, isBuiltIn: Bool) -> StudioPlanTemplateInfo {
@@ -239,5 +264,139 @@ struct StudioPlanTemplateStore: Sendable {
     private static func writeFile(_ url: URL, _ text: String, replace: Bool) throws {
         let data = Data(text.utf8)
         try data.write(to: url, options: replace ? .atomic : .withoutOverwriting)
+    }
+}
+
+/// What a template action in the Studio editor came to, with what to tell the user.
+enum StudioPlanTemplateOutcome: Equatable, Sendable {
+    case done(String, id: String?)
+    /// A template of that name is there already. The message asks whether to replace it.
+    case exists(String)
+    case failed(String)
+
+    var message: String {
+        switch self {
+        case .done(let message, _), .exists(let message), .failed(let message): return message
+        }
+    }
+}
+
+/// The template actions of the Studio editor's plan, with the messages Windows gives for them.
+extension StudioPlanTemplateStore {
+    /// Saves a plan's segments, without their recordings, as a template of the user's own.
+    func saveAsTemplate(_ plan: StudioPlan?, name: String, description: String?, replace: Bool) -> StudioPlanTemplateOutcome {
+        guard let plan, !plan.segments.isEmpty else {
+            return .failed("Add a segment to the plan before saving it as a template.")
+        }
+        if let problem = Self.nameProblem(name) ?? Self.descriptionProblem(description) { return .failed(problem) }
+        let template = StudioPlanTemplate.fromPlan(name: name, description: description, plan: plan)
+        do {
+            let id = try save(template, replace: replace)
+            return .done("Saved “\(template.name)” as a template.", id: id)
+        } catch StudioPlanTemplateStoreError.exists {
+            return .exists("You already have a template named “\(template.name)”. Replace it?")
+        } catch {
+            return .failed("Tiny Clips couldn't save the template. \(error.localizedDescription)")
+        }
+    }
+
+    /// Reads a template file the user chose and keeps it as a template of the user's own.
+    func importTemplateFile(_ url: URL, replace: Bool) -> StudioPlanTemplateOutcome {
+        switch StudioStartImportOutcome.importing(url, replace: replace, into: self) {
+        case .imported(let id, let notice):
+            let name = (try? get(id).template.name) ?? id
+            let message = "Imported “\(name)”."
+            return .done(notice.map { "\(message) \($0)" } ?? message, id: id)
+        case .exists(let message): return .exists(message)
+        case .failed(let message): return .failed(message)
+        }
+    }
+
+    /// Writes a plan as a template file named after the file, to a place the user chose. The save
+    /// panel has already asked whether to replace a file that is there.
+    static func exportPlan(_ plan: StudioPlan?, to url: URL, fallbackName: String) -> StudioPlanTemplateOutcome {
+        guard let plan, !plan.segments.isEmpty else {
+            return .failed("Add a segment to the plan before exporting it.")
+        }
+        let fileName = url.lastPathComponent
+        var name = fileName.lowercased().hasSuffix(StudioPlanTemplate.fileExtension)
+            ? String(fileName.dropLast(StudioPlanTemplate.fileExtension.count))
+            : url.deletingPathExtension().lastPathComponent
+        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { name = fallbackName }
+        let template = StudioPlanTemplate.fromPlan(
+            name: StudioPlanTemplate.shorten(name.trimmingCharacters(in: .whitespacesAndNewlines), StudioPlanTemplate.maxNameLength),
+            description: nil, plan: plan
+        )
+        do {
+            let json = try StudioPlanTemplateJSON.write(template)
+            try Data(json.utf8).write(to: url, options: .atomic)
+            return .done("Exported the plan as “\(fileName)”.", id: nil)
+        } catch {
+            return .failed("Tiny Clips couldn't export the plan. \(error.localizedDescription)")
+        }
+    }
+
+    /// Writes a template to a file the user chose, which the save panel has already asked about.
+    func exportTemplate(_ id: String, to url: URL) -> StudioPlanTemplateOutcome {
+        do {
+            try export(id, to: url, replace: true)
+            return .done("Exported the template as “\(url.lastPathComponent)”.", id: id)
+        } catch {
+            return .failed("Tiny Clips couldn't export the template. \(error.localizedDescription)")
+        }
+    }
+
+    /// Deletes a template of the user's own. Built-in templates stay.
+    func deleteTemplate(_ id: String, name: String) -> StudioPlanTemplateOutcome {
+        guard !Self.isBuiltIn(id) else { return .failed("Built-in templates can't be deleted.") }
+        do {
+            try delete(id)
+            return .done("Deleted the template “\(name)”.", id: id)
+        } catch {
+            return .failed("Tiny Clips couldn't delete the template. \(error.localizedDescription)")
+        }
+    }
+
+    /// Copies a template, built-in or not, as a template of the user's own named "… copy".
+    func duplicateTemplate(_ id: String) -> StudioPlanTemplateOutcome {
+        do {
+            let copy = try duplicate(id)
+            let name = (try? get(copy).template.name) ?? copy
+            return .done("Duplicated as “\(name)”.", id: copy)
+        } catch {
+            return .failed("Tiny Clips couldn't duplicate the template. \(error.localizedDescription)")
+        }
+    }
+
+    /// Renames a template of the user's own. A name another template has is refused, not replaced.
+    func renameTemplate(_ id: String, to name: String) -> StudioPlanTemplateOutcome {
+        guard !Self.isBuiltIn(id) else { return .failed("Built-in templates can't be renamed. Duplicate one to change it.") }
+        if let problem = Self.nameProblem(name) { return .failed(problem) }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            let renamed = try rename(id, to: trimmed)
+            return .done("Renamed the template to “\(trimmed)”.", id: renamed)
+        } catch StudioPlanTemplateStoreError.exists {
+            return .failed("You already have a template named “\(trimmed)”. Choose another name.")
+        } catch {
+            return .failed("Tiny Clips couldn't rename the template. \(error.localizedDescription)")
+        }
+    }
+
+    static func nameProblem(_ name: String) -> String? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasLetterOrNumber = keptStem(trimmed).unicodeScalars.contains { $0 != " " && $0 != "-" && $0 != "_" }
+        guard hasLetterOrNumber else { return "Give the template a name with at least one letter or number." }
+        guard StudioPlanTemplate.length(trimmed) <= StudioPlanTemplate.maxNameLength else {
+            return "A template name can be at most \(StudioPlanTemplate.maxNameLength) characters."
+        }
+        return nil
+    }
+
+    private static func descriptionProblem(_ description: String?) -> String? {
+        guard let description,
+              StudioPlanTemplate.length(description.trimmingCharacters(in: .whitespacesAndNewlines))
+                > StudioPlanTemplate.maxDescriptionLength else { return nil }
+        return "A template description can be at most \(StudioPlanTemplate.maxDescriptionLength) characters."
     }
 }

@@ -199,6 +199,50 @@ final class StudioEditorPlanTests: XCTestCase {
         XCTAssertEqual(listed.map(\.id), ["new", "old"])
     }
 
+    func testLibraryShowsAPlansProgressBesideItsBadge() {
+        func summary(open: Int, planned: Bool, draft: Bool = true) -> StudioProjectSummary {
+            StudioProjectSummary(id: "p", name: "Demo", createdAt: Date(timeIntervalSince1970: 0),
+                                 lastOpenedAt: Date(timeIntervalSince1970: 1), isDraft: draft, isFlat: false,
+                                 keepSources: false, sizeOnDisk: 0, sourceExists: true, isPlanned: planned,
+                                 openSegmentCount: open)
+        }
+        XCTAssertEqual(summary(open: 2, planned: true).libraryDetail(date: "Today"), "Today · 2 segments to record")
+        XCTAssertEqual(summary(open: 1, planned: true).libraryPlanProgress, "1 segment to record")
+        XCTAssertEqual(summary(open: 0, planned: true, draft: false).libraryDetail(date: "Today"),
+                       "Project · Today · Nothing left to record")
+        XCTAssertNil(summary(open: 0, planned: false).libraryPlanProgress)
+        XCTAssertEqual(summary(open: 0, planned: false).libraryDetail(date: "Today"), "Draft · Today")
+    }
+
+    func testPlanTextDescribesSegmentsForTheSidebarAndVoiceOver() {
+        let takes = [
+            StudioPlanTake(id: "a", name: "Take 1", createdAt: Date(timeIntervalSince1970: 10)),
+            StudioPlanTake(id: "b", name: "Take 2", createdAt: Date(timeIntervalSince1970: 20)),
+            StudioPlanTake(id: "c", name: "Take 3", createdAt: Date(timeIntervalSince1970: 20)),
+        ]
+        let recorded = StudioPlanSegment(id: "s1", title: "Intro", status: .recorded, takes: takes, activeTakeId: "b")
+        let open = StudioPlanSegment(id: "s2", title: "  ")
+        let skipped = StudioPlanSegment(id: "s3", title: "Outro", status: .skipped)
+
+        XCTAssertEqual(StudioPlanText.summary([]), "No segments yet")
+        XCTAssertEqual(StudioPlanText.summary([recorded, open, skipped]), "3 segments · 1 to record")
+        XCTAssertEqual(StudioPlanText.summary([recorded]), "1 segment · nothing left to record")
+        XCTAssertEqual(StudioPlanText.detail(open), "To record · No takes")
+        XCTAssertEqual(StudioPlanText.rowLabel(recorded, number: 1, total: 3), "Segment 1 of 3: Intro, recorded, 3 takes")
+        XCTAssertEqual(StudioPlanText.rowLabel(open, number: 2, total: 3),
+                       "Segment 2 of 3: \(StudioPlanTemplate.untitledSegment), to record, no takes")
+        XCTAssertEqual(StudioPlanText.takesNewestFirst(recorded).map(\.id), ["b", "c", "a"])
+        XCTAssertTrue(StudioPlanText.isRecordAgain(recorded))
+        XCTAssertFalse(StudioPlanText.isRecordAgain(open))
+        XCTAssertEqual(StudioPlanText.inclusionMessage(.include, status: .recorded), "Segment included again.")
+        XCTAssertEqual(StudioPlanText.inclusionMessage(.include, status: .notRecorded),
+                       "Segment included again, and still to record.")
+        XCTAssertEqual(StudioPlanText.canvasHeading(number: 2, hasSegments: true), "Record or import Segment 2")
+        XCTAssertEqual(StudioPlanText.canvasHeading(number: nil, hasSegments: true), "Nothing left to record")
+        XCTAssertEqual(StudioPlanText.canvasHeading(number: nil, hasSegments: false), "Add a segment to start")
+        XCTAssertEqual(StudioPlanText.canvasMessage(target: skipped, hasSegments: true), "Outro")
+    }
+
     func testStartChooserListsReadableTemplatesAndAtMostTenPlans() {
         let templates = StudioStartTemplateItem.items(from: [
             StudioPlanTemplateInfo(id: "builtin:demo", name: "Demo", segmentCount: 4, isBuiltIn: true),

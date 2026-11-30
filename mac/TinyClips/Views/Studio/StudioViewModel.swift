@@ -117,6 +117,8 @@ final class StudioViewModel: ObservableObject {
     @Published private var focusedSegmentID: String?
     private var focusedWithClipID: String?
     @Published var isPlanSidebarVisible = true
+    /// What is typed into a segment's details, until the box is left. So typing is one undo step.
+    private var pendingSegmentDetails: (id: String, details: StudioSegmentDetails)?
     private var isStartingPlayback = false
     /// The other projects in the store, the one opened last first, for Open Recent.
     @Published private(set) var recentProjects: [StudioProjectSummary] = []
@@ -695,6 +697,7 @@ final class StudioViewModel: ObservableObject {
     /// Chooses a segment. When it has clips the first of them is selected, as choosing it on the
     /// timeline would; a segment with nothing recorded is chosen without moving the playhead.
     func focusSegment(_ segmentID: String) {
+        commitSegmentText()
         guard isReady, let model = editor, model.segment(id: segmentID) != nil else { return }
         if canAssemble, let clipID = StudioPlanEditing.firstRunClipID(model.manifest, segmentID: segmentID),
            model.selectedClip?.id != clipID {
@@ -711,21 +714,35 @@ final class StudioViewModel: ObservableObject {
     /// The next segment after the chosen one that is not recorded yet, from the top when there is none after it.
     func focusNextOpenSegment() {
         guard let manifest, let next = manifest.nextOpenSegmentID(after: selectedSegmentID) else {
-            announce("Every segment of the plan is recorded or left out.")
+            announce("Every segment is recorded, skipped or excluded.")
             return
         }
         focusSegment(next)
-        if let progress = segmentProgress(next) { announce(progress) }
+        if let index = planSegments.firstIndex(where: { $0.id == next }) {
+            announce("Segment \(index + 1) of \(planSegments.count): \(planSegments[index].displayTitle).")
+        }
     }
 
     var hasOpenSegment: Bool { manifest?.nextOpenSegmentID(after: nil) != nil }
+
+    /// The segment Record and Import on an empty canvas are for: the chosen one while it is still to
+    /// record, and otherwise the next one that is.
+    var planTargetSegment: StudioPlanSegment? {
+        if let selected = selectedSegment, selected.status == .notRecorded { return selected }
+        return manifest?.nextOpenSegmentID(after: selectedSegmentID).flatMap { editor?.segment(id: $0) }
+    }
+
+    func canMoveSegment(_ segmentID: String, by offset: Int) -> Bool {
+        guard canEditPlan, let index = planSegments.firstIndex(where: { $0.id == segmentID }) else { return false }
+        return planSegments.indices.contains(index + offset)
+    }
 
     /// Turns the timeline into a plan, with a recorded segment for each run of clips from one recording.
     /// A single recording becomes a timeline project first, as adding a clip to it would.
     func createPlanFromTimeline() {
         guard canCreatePlan else { return }
         let keeping = selectedClipID
-        runAssembly(message: "Creating plan…") { [self] destination in
+        let task = runAssembly(message: "Creating plan…") { [self] destination in
             let prepared = try await store.prepareTimelineBase(destination: destination)
             let planned = try StudioPlanEditing.createPlan(prepared.base)
             guard let selection = keeping.flatMap({ id in planned.timeline?.clips.first { $0.id == id }?.id })
@@ -733,6 +750,13 @@ final class StudioViewModel: ObservableObject {
                 throw StudioProjectError.invalidProject("The timeline has no clips to plan.")
             }
             return (planned, selection, [prepared])
+        }
+        guard let task else { return }
+        Task { [weak self] in
+            await task.value
+            guard let self, self.isPlanned else { return }
+            self.isPlanSidebarVisible = true
+            self.announce("Plan created with \(StudioPlanText.count(self.planSegments.count, "segment")).")
         }
     }
 
@@ -746,21 +770,61 @@ final class StudioViewModel: ObservableObject {
         }
         if let id = added.first {
             rememberFocus(id)
-            if let progress = segmentProgress(id) { announce("Added \(progress)") }
+            if let number = segmentNumber(id) { announce("Segment \(number) added.") }
         }
     }
 
-    func applyTemplate(_ template: StudioPlanTemplate) {
+    /// Adds a template's segments after the chosen segment, or at the end, and chooses the first of
+    /// them. Returns what to tell the user, or nil when nothing was added.
+    @discardableResult
+    func applyTemplate(_ read: StudioPlanTemplateReadResult) -> String? {
+        let index = selectedSegmentID.flatMap(segmentNumber)
         var added: [String] = []
         commitPlanEdit { model in
-            added = try model.applyTemplate(template)
+            added = try model.applyTemplate(read.template, at: index)
             return !added.isEmpty
         }
-        if let id = added.first { rememberFocus(id) }
+        guard let id = added.first else { return nil }
+        rememberFocus(id)
+        let message = "Added \(StudioPlanText.count(added.count, "segment")) from “\(read.template.name)”."
+        announce(message)
+        return read.warningMessage.map { "\(message) \($0)" } ?? message
     }
 
     func updateSegment(_ segmentID: String, details: StudioSegmentDetails) {
         if commitPlanEdit({ try $0.updateSegment(segmentID, details: details) }) { rememberFocus(segmentID) }
+    }
+
+    /// Changes a segment's details at once, as a picker or a switch does, after what is being typed.
+    /// A title is trimmed, and notes or a script of only spaces are none.
+    func changeSegment(_ segmentID: String, _ change: (inout StudioSegmentDetails) -> Void) {
+        commitSegmentText()
+        guard let segment = editor?.segment(id: segmentID) else { return }
+        let current = StudioSegmentDetails(segment)
+        var details = current
+        change(&details)
+        details.title = details.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if details.notes?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true { details.notes = nil }
+        if details.script?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true { details.script = nil }
+        guard details != current else { return }
+        updateSegment(segmentID, details: details)
+    }
+
+    /// Keeps what is typed into one of a segment's boxes, to be put in when the box is left.
+    func typeSegmentDetails(_ segmentID: String, _ change: (inout StudioSegmentDetails) -> Void) {
+        if let pending = pendingSegmentDetails, pending.id != segmentID { commitSegmentText() }
+        guard canEditPlan, let segment = editor?.segment(id: segmentID) else { return }
+        if timelineMap != nil, isPlaying { pause() }
+        var details = pendingSegmentDetails?.details ?? StudioSegmentDetails(segment)
+        change(&details)
+        pendingSegmentDetails = (segmentID, details)
+    }
+
+    /// Puts what was typed into a segment's details into the project, as one undo step.
+    func commitSegmentText() {
+        guard let pending = pendingSegmentDetails else { return }
+        pendingSegmentDetails = nil
+        changeSegment(pending.id) { $0 = pending.details }
     }
 
     func moveSegment(_ segmentID: String, by offset: Int) {
@@ -769,24 +833,37 @@ final class StudioViewModel: ObservableObject {
         guard planSegments.indices.contains(target) else { return }
         if commitPlanEdit({ try $0.moveSegment(segmentID, to: target) }) {
             rememberFocus(segmentID)
-            if let progress = segmentProgress(segmentID) { announce("Moved to \(progress)") }
+            announce("Segment moved to position \(target + 1) of \(planSegments.count).")
         }
     }
 
+    /// Takes a segment and its clips out of the plan and chooses the one after it, or before it. Its
+    /// recordings stay in the project, so Undo brings it back.
     func removeSegment(_ segmentID: String) {
         let index = planSegments.firstIndex { $0.id == segmentID } ?? 0
+        let title = editor?.segment(id: segmentID)?.displayTitle ?? StudioPlanTemplate.untitledSegment
         guard commitPlanEdit({ try $0.removeSegment(segmentID) }) else { return }
         let segments = planSegments
         rememberFocus(segments.isEmpty ? nil : segments[min(index, segments.count - 1)].id)
-        announce("Segment removed.")
+        announce("Removed “\(title)” from the plan.")
     }
 
     func setSegmentInclusion(_ segmentID: String, _ inclusion: StudioSegmentInclusion) {
-        if commitPlanEdit({ try $0.setSegmentInclusion(segmentID, inclusion) }) { rememberFocus(segmentID) }
+        guard commitPlanEdit({ try $0.setSegmentInclusion(segmentID, inclusion) }) else { return }
+        rememberFocus(segmentID)
+        announce(StudioPlanText.inclusionMessage(inclusion, status: editor?.segment(id: segmentID)?.status))
     }
 
     func selectTake(_ segmentID: String, takeID: String) {
-        if commitPlanEdit({ try $0.selectTake(segmentID, takeID: takeID) }) { rememberFocus(segmentID) }
+        let name = editor?.segment(id: segmentID)?.takes.first { $0.id == takeID }?.name
+        guard commitPlanEdit({ try $0.selectTake(segmentID, takeID: takeID) }) else { return }
+        rememberFocus(segmentID)
+        announce("\(name ?? "The take") plays for this segment.")
+    }
+
+    func togglePlanSidebar() {
+        guard isPlanned else { return }
+        isPlanSidebarVisible.toggle()
     }
 
     /// Records a new take of a segment. Recording starts only when asked, and never moves on by itself.
@@ -805,8 +882,10 @@ final class StudioViewModel: ObservableObject {
     func deleteTakeMedia(_ segmentID: String, takeID: String) {
         commitCaptionText()
         guard canEditPlan, var model = editor, let diskState else { return }
+        let name = model.segment(id: segmentID)?.takes.first { $0.id == takeID }?.name
         do {
             let removal = try StudioPlanEditing.deleteTake(model.manifest, segmentID: segmentID, takeID: takeID)
+            _ = try StudioTimelineMap(project: removal.project)
             let saved = try store.commitMediaRemoval(StudioEditableState(project: removal.project), id: projectID,
                                                      expected: diskState)
             let map = try StudioTimelineMap(project: saved)
@@ -826,7 +905,7 @@ final class StudioViewModel: ObservableObject {
             seek(to: model.playbackStart)
             refreshPreview()
             rememberFocus(segmentID)
-            announce("Take deleted.")
+            announce("\(name ?? "The take") deleted.")
         } catch {
             SaveService.shared.showError("Studio could not delete the take: \(error.localizedDescription)")
         }
@@ -1032,12 +1111,14 @@ final class StudioViewModel: ObservableObject {
     }
 
     func undo() {
+        commitSegmentText()
         selectedCaptionIndex = nil
         pendingCaptionText = nil
         edit { $0.undo() }
     }
 
     func redo() {
+        commitSegmentText()
         selectedCaptionIndex = nil
         pendingCaptionText = nil
         edit { $0.redo() }
@@ -1294,8 +1375,9 @@ final class StudioViewModel: ObservableObject {
         pendingCaptionText = text
     }
 
-    /// Puts what was typed for the selected cue into the project.
+    /// Puts what was typed for the selected cue into the project, and what was typed for a segment.
     func commitCaptionText() {
+        commitSegmentText()
         guard let text = pendingCaptionText else { return }
         pendingCaptionText = nil
         guard let index = selectedCaptionIndex else { return }
