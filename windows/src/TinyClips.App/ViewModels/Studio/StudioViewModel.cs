@@ -741,6 +741,7 @@ public sealed partial class StudioViewModel : ObservableObject
             RememberAnnotationStateAtPlayhead();
             RememberSceneStateAtPlayhead();
             RememberCaptionStateAtPlayhead();
+            UpdatePanelsForEmptyPlan();
             OnPropertyChanged(string.Empty);
         }
         else

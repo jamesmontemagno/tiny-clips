@@ -131,6 +131,7 @@ public sealed partial class StudioWindow : Window
         ViewModel.StateChanged += OnStateChanged;
         ViewModel.Announced += OnAnnounced;
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+        ViewModel.TimelineToggled += OnTimelineToggled;
         ViewModel.OpenProjectRequested += OnOpenProjectRequested;
         ViewModel.SaveProjectRequested += OnSaveProjectRequested;
         ViewModel.SaveProjectAsRequested += OnSaveProjectAsRequested;
@@ -344,7 +345,7 @@ public sealed partial class StudioWindow : Window
 
     // The button that put the timeline away or brought it back has gone with what it was in. The
     // keyboard goes to the one that is there now, so it does not fall out of the window.
-    private void KeepFocusOnTimelineToggle() =>
+    private void OnTimelineToggled(object? sender, EventArgs e) =>
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
             if (_isClosed || !_isActive || _isPromptOpen)
@@ -430,11 +431,6 @@ public sealed partial class StudioWindow : Window
         }
 
         OnPlanPropertyChanged(e.PropertyName);
-
-        if (e.PropertyName == nameof(StudioViewModel.IsTimelineExpanded))
-        {
-            KeepFocusOnTimelineToggle();
-        }
 
         // The project crossed between a single recording and a timeline, which replaces the
         // preview: the view that drew the old one is taken out first, as it is not disposed
@@ -993,6 +989,7 @@ public sealed partial class StudioWindow : Window
         ViewModel.StateChanged -= OnStateChanged;
         ViewModel.Announced -= OnAnnounced;
         ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        ViewModel.TimelineToggled -= OnTimelineToggled;
         ViewModel.OpenProjectRequested -= OnOpenProjectRequested;
         ViewModel.SaveProjectRequested -= OnSaveProjectRequested;
         ViewModel.SaveProjectAsRequested -= OnSaveProjectAsRequested;

@@ -37,6 +37,7 @@ own `CHANGELOG.md` at the repository root.
 
 ### Changed
 - Studio's timeline can collapse to a slim bar with play/pause and the current time, leaving more room for the plan and preview; **Show timeline** brings it back. The **Plan** pane now opens wider and can be resized by dragging its divider (or with the arrow keys, Page Up/Down, Home and End when it has focus); the width is remembered. Both are UI-only and leave the project and undo history unchanged.
+- A Studio plan with nothing recorded yet, whether blank, from a template, or continued later, opens with the timeline and the right-hand editor controls collapsed, giving the plan the room. Both expand automatically when the first take lands, and either can be shown by hand before then.
 - Studio's right-hand editor controls can collapse to the panel rail, leaving more room for the preview. Choose a panel or **Show editor controls** to reopen them. Collapsing is per-window UI state and leaves the project and undo history unchanged.
 - The screenshot editor selects each new annotation without switching tools. Adjust it right away, or draw elsewhere to add the next one. Right-click the canvas to deselect and change tool defaults; styling a selected annotation leaves those defaults unchanged.
 - Screenshot editor lines and arrows now have **Start** and **End** controls for flat, round, or square ends (arrows have a start control; their other end is the head), and rectangles have a **Corners** option under **Advanced** for sharp, round, or beveled corners. New rectangles now default to round corners.

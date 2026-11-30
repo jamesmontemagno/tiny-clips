@@ -165,6 +165,47 @@ public sealed class StudioViewModelPlanTests : StudioViewModelTestBase
     }
 
     [Fact]
+    public async Task APlanWithNothingRecorded_OpensWithThePanelsPutAway_AndBringsThemBackWithItsFirstTake()
+    {
+        var viewModel = await OpenAsync(Projects.CreatePlannedProject("", Plan("Intro", "Demo"), "1.9.0").Id, enableTimelineImports: true);
+        var toggled = 0;
+        viewModel.TimelineToggled += (_, _) => toggled++;
+        Assert.True(viewModel.IsPlanOnly);
+        Assert.False(viewModel.IsTimelineExpanded);
+        Assert.False(viewModel.IsInspectorExpanded);
+
+        // Shown by hand and put away again, it still comes back with the first take.
+        viewModel.ToggleInspector();
+        Assert.True(viewModel.IsInspectorExpanded);
+        viewModel.ToggleInspector();
+
+        var folder = Path.Combine(Path.GetDirectoryName(VideosFolder)!, "Incoming");
+        Directory.CreateDirectory(folder);
+        var video = Path.Combine(folder, "Intro take.mp4");
+        File.WriteAllText(video, "Intro take");
+        var outcome = await viewModel.LandTakeAsync(
+            (_, _) => Task.FromResult<IReadOnlyList<StudioTimelineImport>>([new(video)]),
+            SegmentIds(viewModel)[0],
+            StudioTakeOrigin.Recorded,
+            TestContext.Current.CancellationToken);
+        Pump();
+
+        Assert.True(outcome.Succeeded, outcome.Message);
+        Assert.False(viewModel.IsPlanOnly);
+        Assert.True(viewModel.IsTimelineExpanded);
+        Assert.True(viewModel.IsInspectorExpanded);
+        Assert.Equal(0, toggled);
+
+        // Back to nothing recorded, they stay as they are.
+        viewModel.Undo();
+        Pump();
+        Assert.True(viewModel.IsPlanOnly);
+        Assert.True(viewModel.IsTimelineExpanded);
+        Assert.True(viewModel.IsInspectorExpanded);
+        await CloseAsync(viewModel);
+    }
+
+    [Fact]
     public async Task UpdatingASegment_TidiesWhatWasTyped_AndChangesNothingWhenNothingChanged()
     {
         var viewModel = await OpenAsync(Projects.CreatePlannedProject("", Plan("One"), "1.9.0").Id);

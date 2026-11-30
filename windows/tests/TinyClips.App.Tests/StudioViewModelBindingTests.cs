@@ -129,6 +129,8 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         var undo = viewModel.CanUndo;
         var changed = new List<string?>();
         viewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        var toggled = 0;
+        viewModel.TimelineToggled += (_, _) => toggled++;
 
         Assert.True(viewModel.IsTimelineExpanded);
         Assert.False(viewModel.IsTimelineCollapsed);
@@ -139,6 +141,7 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         Assert.False(viewModel.IsTimelineExpanded);
         Assert.True(viewModel.IsTimelineCollapsed);
         Assert.Equal("Show timeline", viewModel.TimelineToggleLabel);
+        Assert.Equal(1, toggled);
         Assert.Contains(nameof(StudioViewModel.IsTimelineCollapsed), changed);
         Assert.Contains(nameof(StudioViewModel.TimelineToggleLabel), changed);
         Assert.Contains(nameof(StudioViewModel.TimelineToggleGlyph), changed);

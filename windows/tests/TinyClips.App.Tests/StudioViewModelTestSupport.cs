@@ -30,7 +30,8 @@ public abstract class StudioViewModelTestBase : IDisposable
 
     protected StudioViewModelTestBase()
     {
-        Projects = new StudioProjectStore(Path.Combine(_directory, "Projects"), _time);
+        // Timeline imports take a test's stand-in file for a six-second video, as it cannot be probed.
+        Projects = new StudioProjectStore(Path.Combine(_directory, "Projects"), _time, _ => new StudioRecordingSourceInfo(1280, 720, 6, 30));
         _store = DispatchProxy.Create<IStudioProjectStore, CountingStore>();
         ((CountingStore)_store).Inner = Projects;
     }

@@ -30,6 +30,8 @@ public sealed partial class StudioViewModel
     private IReadOnlyList<StudioPlanTemplateInfo> _planTemplates = [];
     private bool _hasSelectedOpeningSegment;
     private bool _isCommittingPlanText;
+    private bool _hasLaidOutOpeningPanels;
+    private bool _arePanelsPutAwayForEmptyPlan;
 
     /// <summary>Where plan templates are kept. Without it, the plan has no templates to offer.</summary>
     public StudioPlanTemplateStore? Templates { get; set; }
@@ -154,6 +156,34 @@ public sealed partial class StudioViewModel
         if (opening is not null && CanEditPlan)
         {
             _ = _session.SelectSegment(opening.Id);
+        }
+    }
+
+    // A plan with nothing recorded opens with the timeline and the editor controls put away, to
+    // give the plan the room, and they come back when its first take lands. Either can still be
+    // shown by hand meanwhile, and going back to nothing recorded by Undo leaves them be.
+    private void UpdatePanelsForEmptyPlan()
+    {
+        if (!IsReady)
+        {
+            return;
+        }
+
+        if (!_hasLaidOutOpeningPanels)
+        {
+            _hasLaidOutOpeningPanels = true;
+            if (IsPlanOnly)
+            {
+                _arePanelsPutAwayForEmptyPlan = true;
+                SetTimelineExpanded(false);
+                SetInspectorExpanded(false);
+            }
+        }
+        else if (_arePanelsPutAwayForEmptyPlan && !IsPlanOnly)
+        {
+            _arePanelsPutAwayForEmptyPlan = false;
+            SetTimelineExpanded(true);
+            SetInspectorExpanded(true);
         }
     }
 
