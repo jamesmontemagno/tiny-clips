@@ -738,7 +738,7 @@ private class RegionSelectionView: NSView {
             dashedPath.stroke()
 
             // Draw dimensions label
-            drawDimensionsLabel(for: selectionRect)
+            drawDimensionsLabel(for: rawRect)
         }
         drawHint()
         if magnifierVisible {
