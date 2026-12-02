@@ -5,6 +5,118 @@ import XCTest
 @testable import TinyClips
 
 final class CaptureMathTests: XCTestCase {
+    func testRegionMagnifierUsesCropBoundariesAfterFlippingY() {
+        let geometry = RegionMagnifierGeometry(
+            screenFrame: CGRect(x: -1920, y: 300, width: 100, height: 50),
+            contentRect: CGRect(x: 10, y: 5, width: 100, height: 50),
+            scale: 2
+        )
+        let start = CGPoint(x: 12.25, y: 30.75)
+        let end = CGPoint(x: 40.25, y: 10.75)
+        let viewRect = CGRect(
+            x: min(start.x, end.x), y: min(start.y, end.y),
+            width: abs(end.x - start.x), height: abs(end.y - start.y)
+        )
+        let source = geometry.sourceRect(forViewRect: viewRect)
+        let crop = CaptureCoordinateMath.cropPixelRect(
+            forSourceRect: source, contentOrigin: geometry.contentRect.origin,
+            scaleFactor: geometry.scale,
+            imagePixelSize: CGSize(width: geometry.pixelWidth, height: geometry.pixelHeight)
+        )
+
+        XCTAssertEqual(geometry.imageBoundary(forViewPoint: start), CGPoint(x: crop.minX, y: crop.minY))
+        XCTAssertEqual(geometry.imageBoundary(forViewPoint: end), CGPoint(x: crop.maxX, y: crop.maxY))
+        let reversed = CGRect(
+            x: end.x, y: end.y, width: start.x - end.x, height: start.y - end.y
+        ).standardized
+        XCTAssertEqual(source, geometry.sourceRect(forViewRect: reversed))
+    }
+
+    func testRegionMagnifierCanMarkLastPixelAndOuterEdge() {
+        let geometry = RegionMagnifierGeometry(
+            screenFrame: CGRect(x: 100, y: -50, width: 100, height: 50),
+            contentRect: CGRect(x: 0, y: 0, width: 100, height: 50),
+            scale: 2
+        )
+        let point = CGPoint(x: 99.5, y: 0.5)
+
+        XCTAssertEqual(geometry.imagePixel(forViewPoint: CGPoint(x: 0, y: 50)), .zero)
+        XCTAssertEqual(geometry.imageBoundary(forViewPoint: CGPoint(x: 0, y: 50)), .zero)
+        XCTAssertEqual(geometry.imagePixel(forViewPoint: point), CGPoint(x: 199, y: 99))
+        XCTAssertEqual(geometry.imageBoundary(forViewPoint: point), CGPoint(x: 200, y: 100))
+        XCTAssertEqual(geometry.sampleBounds(forViewPoint: point), CGRect(x: 184, y: 84, width: 16, height: 16))
+    }
+
+    func testRegionMagnifierStaysOnScreenAtEveryCorner() {
+        let size = CGSize(width: 1000, height: 800)
+        let loupe = CGSize(width: 180, height: 204)
+        for point in [
+            CGPoint(x: 1, y: 1), CGPoint(x: 999, y: 1),
+            CGPoint(x: 1, y: 799), CGPoint(x: 999, y: 799),
+        ] {
+            let origin = RegionMagnifierGeometry.placeMagnifier(at: point, in: size, magnifier: loupe, gap: 20)
+            let rect = CGRect(origin: origin, size: loupe)
+            XCTAssertGreaterThanOrEqual(rect.minX, 0)
+            XCTAssertGreaterThanOrEqual(rect.minY, 0)
+            XCTAssertLessThanOrEqual(rect.maxX, size.width)
+            XCTAssertLessThanOrEqual(rect.maxY, size.height)
+            XCTAssertFalse(rect.contains(point))
+        }
+    }
+
+    func testRegionMagnifierTogglesWithoutRepeatingAndRejectsLateFrames() {
+        var state = RegionMagnifierState()
+        var next = state.activeAfterKeyDown(isRepeat: false)
+        state.setActive(next)
+        XCTAssertTrue(state.isActive)
+        let first = state.nextRequest()
+        XCTAssertTrue(state.accepts(first))
+        next = state.activeAfterKeyDown(isRepeat: true)
+        state.setActive(next)
+        XCTAssertTrue(state.accepts(first))
+        let latest = state.nextRequest()
+        XCTAssertFalse(state.accepts(first))
+        XCTAssertTrue(state.accepts(latest))
+        next = state.activeAfterKeyDown(isRepeat: false)
+        state.setActive(next)
+        XCTAssertFalse(state.isActive)
+        XCTAssertFalse(state.accepts(latest))
+        next = state.activeAfterKeyDown(isRepeat: true)
+        state.setActive(next)
+        XCTAssertFalse(state.isActive)
+        next = state.activeAfterKeyDown(isRepeat: false)
+        state.setActive(next)
+        XCTAssertTrue(state.isActive)
+        XCTAssertFalse(state.accepts(latest))
+    }
+
+    func testRegionMagnifierExcludesPickersAndScreenshotAppsWhenIncludingTinyClips() {
+        let policy = RegionMagnifierFilterPolicy(
+            ownIdentifier: "tinyclips",
+            excludedBundleIdentifiers: ["private-app"],
+            includeTinyClips: true,
+            overlayWindowIDs: [10, 11]
+        )
+        XCTAssertTrue(policy.excludesApplication("tinyclips"))
+        XCTAssertTrue(policy.excludesApplication("private-app"))
+        XCTAssertFalse(policy.excludesApplication("other-app"))
+        XCTAssertFalse(policy.includesWindow(10, owner: "tinyclips"))
+        XCTAssertTrue(policy.includesWindow(12, owner: "tinyclips"))
+        XCTAssertFalse(policy.includesWindow(13, owner: "private-app"))
+
+        let excludedTinyClips = RegionMagnifierFilterPolicy(
+            ownIdentifier: "tinyclips", excludedBundleIdentifiers: ["tinyclips"],
+            includeTinyClips: true, overlayWindowIDs: [10]
+        )
+        XCTAssertFalse(excludedTinyClips.includesWindow(12, owner: "tinyclips"))
+
+        let hiddenTinyClips = RegionMagnifierFilterPolicy(
+            ownIdentifier: "tinyclips", excludedBundleIdentifiers: [],
+            includeTinyClips: false, overlayWindowIDs: [10]
+        )
+        XCTAssertFalse(hiddenTinyClips.includesWindow(12, owner: "tinyclips"))
+    }
+
     func testScreenshotGradientMathSupportsFullCircleDirections() {
         let cases: [(Double, UnitPoint, UnitPoint)] = [
             (0, UnitPoint(x: 0, y: 0.5), UnitPoint(x: 1, y: 0.5)),

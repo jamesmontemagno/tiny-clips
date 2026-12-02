@@ -37,11 +37,16 @@ to a sub-rectangle. The pipeline:
 
 1. The region-select overlay covers the monitor using its **physical** `OuterBounds`.
 2. The user's drag (in DIPs, from pointer events) is converted to **physical pixels** using the
-   overlay's `RasterizationScale`, yielding a monitor-relative `PixelRect`.
+   overlay's `RasterizationScale`. Both edges are rounded independently, yielding a half-open,
+   monitor-relative `PixelRect`; the release position is the final edge.
 3. `ContinuousCaptureSession` / `ScreenCaptureService` crop the BGRA frame to that `PixelRect`
    honouring the frame's `RowPitch` (stride ≥ width × 4; never assume they're equal).
 
 Because the crop is computed in pixels against a pixel frame, no rounding drift accumulates.
+Pressing **M** toggles a pixel-grid magnifier sampled from the undimmed frozen monitor frame, with
+the snapped crop edge and selected pixels marked. The last display pixel can be included by
+placing the edge at the outer boundary. The overlay never samples itself. A countdown, live
+screenshot, or recording can capture content that changed after that frozen preview.
 
 Video/GIF sessions first intersect the requested rectangle with the initial WGC item in physical
 pixels, then crop the resulting width/height down to even encoder dimensions. Negative origins

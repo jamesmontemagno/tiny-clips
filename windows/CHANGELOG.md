@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- Press **M** while selecting a region to toggle a pixel-grid magnifier and the snapped crop edge. This picker-only aid works for screenshots, scrolling capture, text recognition, and recording.
 - The recording teleprompter starts scrolling as soon as the script is ready. Use the controls below the script to pause, play, restart, or change speed for this take without pausing the recording or changing Settings.
 - New Studio projects start on a 1920 × 1080 canvas, even when the first take is a lower-resolution webcam. Use **Canvas size** in the editor to choose a preset, enter custom dimensions or match the source. Existing projects keep their original framing until changed.
 - Plan recordings, including camera-only takes, show the segment script in the standard teleprompter with its usual controls, even when the Teleprompter setting is off; settings are not changed. Camera-only takes keep the live camera preview, moved clear of the teleprompter. The teleprompter is not recorded.
@@ -21,6 +22,7 @@ own `CHANGELOG.md` at the repository root.
 - A take recorded with Studio's **Record another segment** now explains the separate draft it leaves in the Library: a notice with **Show in Library** appears after the take is added, the Library labels it "Take for “Project”" and Settings drafts note where it was recorded, delete confirmations in the Library, Settings and the Studio editor say what each side keeps, and the clip menu has **Show original take**. Nothing is deleted automatically. Agents can read the link as `takeProjectId` in `studio.timeline.get`, `takeOf` in `studio.projects.list`, and `studioTake` in `recording.status` after a recorded take.
 
 ### Fixed
+- Region selection rounds both physical-pixel edges independently at scaled display sizes, and uses the pointer's release position for the final crop.
 - Studio keeps unfinished plans during cleanup after a partial export, and prevents deleting takes while another operation is using their media.
 - Creating a Studio plan from an imported video copies the source into the project before building its timeline. Deleting an original take no longer leaves its legacy events attached to a surviving take.
 - Planned recordings stop with an actionable error if a requested camera or audio device cannot start, instead of replacing a take with an incomplete recording.
