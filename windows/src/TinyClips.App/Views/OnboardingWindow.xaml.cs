@@ -65,18 +65,28 @@ public sealed partial class OnboardingWindow : Window
         RefreshShortcuts();
 
         // A change can still finish after the wizard closes; it no longer has a toggle to update.
-        Closed += (_, _) => Bindings.StopTracking();
-        Activated += (_, args) =>
-        {
-            if (args.WindowActivationState != WindowActivationState.Deactivated)
-            {
-                RefreshLaunchAtLoginOnItsStep();
-                RefreshShortcuts();
-            }
-        };
+        Closed += OnWindowClosed;
+        Activated += OnWindowActivated;
 
         _ = ViewModel.RefreshAsync();
         UpdateStep();
+    }
+
+    private void OnWindowActivated(object sender, WindowActivatedEventArgs args)
+    {
+        if (args.WindowActivationState != WindowActivationState.Deactivated)
+        {
+            RefreshLaunchAtLoginOnItsStep();
+            RefreshShortcuts();
+        }
+    }
+
+    private void OnWindowClosed(object sender, WindowEventArgs args)
+    {
+        Closed -= OnWindowClosed;
+        Activated -= OnWindowActivated;
+        Bindings.StopTracking();
+        WindowBindingsRelease.LetGo(this, Bindings);
     }
 
     private void OnScreenshotOutputToggled(object sender, RoutedEventArgs e)

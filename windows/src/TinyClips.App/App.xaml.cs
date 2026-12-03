@@ -5175,14 +5175,17 @@ public partial class App : Application
         {
             var window = create();
             createdWindow = window;
-            window.Closed += (_, _) =>
+            // Removes itself: the native window holds its Closed handlers, and this one holds the window.
+            void OnEditorClosed(object sender, WindowEventArgs args)
             {
+                window.Closed -= OnEditorClosed;
                 if (_editorWindows.Remove(window))
                 {
                     if (onClosed is not null) onClosed(window);
                     else FinishScreenshotCaptureFlow(reopenPickerAfterClose);
                 }
-            };
+            }
+            window.Closed += OnEditorClosed;
             _editorWindows.Add(window);
             ActivateWindowToForeground(window);
             return window;

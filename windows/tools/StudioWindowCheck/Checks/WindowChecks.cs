@@ -23,7 +23,7 @@ namespace TinyClips.Tools.StudioWindowCheck.Checks;
 /// </summary>
 internal sealed partial class WindowChecks
 {
-    public static readonly string[] Groups = ["open", "transport", "inspector", "trim", "export", "close", "windows", "accessibility", "themes", "zoom", "crop", "scene", "cut", "speed", "project", "annotation", "annotation-drag", "captions"];
+    public static readonly string[] Groups = ["open", "transport", "inspector", "trim", "export", "close", "windows", "accessibility", "themes", "zoom", "crop", "scene", "cut", "speed", "project", "annotation", "annotation-drag", "captions", "window-memory"];
 
     private const int Fps = TestMedia.Fps;
 
@@ -126,6 +126,7 @@ internal sealed partial class WindowChecks
             Group("annotation", "16. Annotations", Annotations);
             Group("annotation-drag", "Annotation drag and selection outline", AnnotationDrag);
             Group("captions", "17. Caption warnings: a mark on each row, Next problem and Auto fix over the list", Captions);
+            Group("window-memory", "Closed screenshot editor, region selector and Library windows", AppWindowsMemoryProbe);
 
             // Last of all: after this the window service opens nothing.
             Group("windows", "7, at the end. The app exits while editors are open", ExitingWithWindowsOpen);

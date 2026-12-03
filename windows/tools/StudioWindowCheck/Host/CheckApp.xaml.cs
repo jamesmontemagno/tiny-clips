@@ -40,7 +40,11 @@ public sealed partial class CheckApp : Application
         try
         {
             var services = new ToolServices(TestFolder.Root);
-            _checks = new WindowChecks(_report, _options, _media, _output, services, _foreground, DispatcherQueue.GetForCurrentThread(), Exit);
+            _checks = new WindowChecks(_report, _options, _media, _output, services, _foreground, DispatcherQueue.GetForCurrentThread(), () =>
+            {
+                services.Dispose();
+                Exit();
+            });
             _checks.Start();
         }
         catch (Exception ex)

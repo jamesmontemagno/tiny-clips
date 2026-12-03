@@ -277,6 +277,13 @@ public sealed partial class ScreenshotEditorWindow : Window
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _isClosed = true;
+        // The native window holds its Activated, Closed and Closing handlers, and they hold this
+        // window: left on, every closed editor stayed in memory and slowed each later full GC.
+        Activated -= OnActivated;
+        Closed -= OnClosed;
+        AppWindow.Closing -= OnAppWindowClosing;
+        RootGrid.KeyDown -= OnRootKeyDown;
+        RootGrid.KeyUp -= OnRootKeyUp;
         _initialLoad.TrySetResult(ScreenshotEditorLoadOutcome.Closed);
         _temporaryLease?.Dispose();
         ClearSensitiveTextReview();

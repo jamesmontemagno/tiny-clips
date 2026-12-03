@@ -23,6 +23,7 @@ own `CHANGELOG.md` at the repository root.
 
 ### Fixed
 - Region selection rounds both physical-pixel edges independently at scaled display sizes, and uses the pointer's release position for the final crop.
+- Reduced camera-related garbage-collection pressure during Studio recording and fixed closed Clips Library, screenshot editor, and region-selection windows retaining memory. These issues could combine into long pauses that interrupted microphone audio and video capture during extended app sessions.
 - Studio keeps unfinished plans during cleanup after a partial export, and prevents deleting takes while another operation is using their media.
 - Creating a Studio plan from an imported video copies the source into the project before building its timeline. Deleting an original take no longer leaves its legacy events attached to a surviving take.
 - Planned recordings stop with an actionable error if a requested camera or audio device cannot start, instead of replacing a take with an incomplete recording.

@@ -88,17 +88,17 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
 
         _autoRefreshTimer = dispatcher.CreateTimer();
         _autoRefreshTimer.IsRepeating = true;
-        _autoRefreshTimer.Tick += (_, _) => QueueRefresh();
+        _autoRefreshTimer.Tick += OnAutoRefreshTick;
 
         _searchDebounce = dispatcher.CreateTimer();
         _searchDebounce.Interval = TimeSpan.FromMilliseconds(180);
         _searchDebounce.IsRepeating = false;
-        _searchDebounce.Tick += (_, _) => ApplyQuery();
+        _searchDebounce.Tick += OnSearchDebounceTick;
 
         _statusTimer = dispatcher.CreateTimer();
         _statusTimer.Interval = TimeSpan.FromSeconds(6);
         _statusTimer.IsRepeating = false;
-        _statusTimer.Tick += (_, _) => StatusMessage = null;
+        _statusTimer.Tick += OnStatusTimerTick;
 
         _watcher.Changed += OnWatcherChanged;
         _metadata.Changed += OnMetadataChanged;
@@ -272,12 +272,23 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
         _watcher.Changed -= OnWatcherChanged;
         _metadata.Changed -= OnMetadataChanged;
         _watcher.Stop();
+        // A timer's Tick handler is held by the native timer and holds this view model, and
+        // through it the Library window; stopping the timer does not let either go.
         _autoRefreshTimer.Stop();
+        _autoRefreshTimer.Tick -= OnAutoRefreshTick;
         _searchDebounce.Stop();
+        _searchDebounce.Tick -= OnSearchDebounceTick;
         _statusTimer.Stop();
+        _statusTimer.Tick -= OnStatusTimerTick;
         _metadata.Flush();
         PersistState();
     }
+
+    private void OnAutoRefreshTick(DispatcherQueueTimer sender, object args) => QueueRefresh();
+
+    private void OnSearchDebounceTick(DispatcherQueueTimer sender, object args) => ApplyQuery();
+
+    private void OnStatusTimerTick(DispatcherQueueTimer sender, object args) => StatusMessage = null;
 
     private void ConfigureAutoRefresh()
     {
