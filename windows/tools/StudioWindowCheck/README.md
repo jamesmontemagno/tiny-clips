@@ -99,7 +99,32 @@ It exits with 0 when every check passed and with 1 when one did not, after print
 | `--as-before` | judge the three checks that failed on 5 October 2026 as they did then, and say what the tool's way would have read: see "Three checks on a smaller preview". (`--as-prepared`, which asked for the tool's way before it was that, is taken and does nothing) |
 | `--memory` | run none of the groups: open and close windows with one thing done to each, and say which are still in memory afterwards: see "A closed window that stays in memory" |
 
-Groups: `open transport inspector trim export close windows accessibility themes zoom crop scene cut speed project annotation annotation-drag captions`.
+Groups: `open transport inspector trim export close windows accessibility themes zoom crop scene cut speed project annotation annotation-drag captions window-memory`.
+
+### Closed app-window regression checks
+
+`--only window-memory` runs the screenshot editor, Clips Library and region selector lifecycle
+checks alone. They also run at the start of `--memory` and in a full run. These compile the
+shipping windows and controls, not simplified substitutes. Each is opened and closed three
+times; a second region-selector case closes through its controller before its backdrop arrives.
+Readiness and native closure are asserted before testing collection. Weak references track each
+window, its content, and its editor controller, Library view model, or captured backdrop.
+After an extra plain window releases last-window framework state, the tool allows up to ten
+seconds of GC/finalizer/dispatcher turns, then **fails** if any tracked object remains.
+
+Only a generated PNG and synthetic region backdrops are used. The Library uses real scanning,
+metadata, watchers and thumbnails rooted under the tool's temporary folder, with in-memory
+settings. No desktop capture, mic, camera, clipboard, upload, or live app is involved. Region
+overlays have their topmost flag cleared before showing through the foreground guard.
+App-shell navigation and screenshot output routing are not exercised by these probes.
+
+On 2 December 2026, the probes caught all six region selectors retaining their content and
+backdrops; detaching their lifecycle handlers on close made them collectible. A negative-control
+run with the Library and screenshot editor event cleanup removed retained all three of each;
+restoring the cleanup released them. Heap snapshots are supporting evidence, not the pass/fail
+criterion for these checks.
+The region selector's magnifier must also detach its Win2D `Draw` handler on close;
+`RemoveFromVisualTree` alone releases rendering resources but left these windows retained.
 
 `--only annotation-drag` measures 60 annotation moves through the real editor, checks that
 the selection handle follows without being replaced, and checks one-step undo. It does not use the clipboard.
@@ -231,8 +256,10 @@ Someone may be working on the machine while the tool runs, so:
 ## What is not the app
 
 - `Host\StandIns.cs` has what the tool leaves out of the app:
-  - `App`: supplies the app-shell type referenced by take-to-Library navigation. The tool runs
-    `CheckApp` instead and does not host or test the Clips Library navigation.
+  - `App`: supplies isolated services to the screenshot editor and Clips Library. The tool runs
+    `CheckApp` instead; app-shell navigation and notification requests throw.
+  - `ClipboardService`, `ShareService`, `NoUpload`: throw rather than publish data or contact a service.
+  - `CaptureFlowTrace`: sends region lifecycle marks to the tool's timeline, never the app's log.
   - `WindowCaptureVisibility`: registration is a no-op so the tool can capture its own Studio
     window through Windows.Graphics.Capture, independent of the app's capture inclusion setting.
   - `WindowIcon`: the app's class writes to the app's crash log when the icon cannot be set. The
@@ -1943,7 +1970,8 @@ collector's pauses grew to two seconds over a full run of the tool:
 - **Every window.** The code the XAML compiler writes for a window that uses `x:Bind` adds a
   handler to the window's `Activated` event and never takes it off. The handler holds the
   window and the window holds the handler, which the garbage collector cannot undo. The window
-  now takes the handler off when it closes (`StudioWindow.LetGoOfBindings`). The handler is a
+  now takes the handler off when it closes (`WindowBindingsRelease.LetGo`, which the Clips
+  Library, Studio start and onboarding windows use as well). The handler is a
   method of a class the compiler writes, which the window's own code cannot name, so it is found
   by its name, `Activated`. If a later compiler calls it something else, this check fails.
 - **A window in which a screen reader had read a slider of the inspector.** The slider hands out

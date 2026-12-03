@@ -7,10 +7,38 @@ using TinyClips.Core.Studio;
 // The stand-ins for what the tool leaves out of the app. Each is listed in README.md.
 namespace TinyClips.App
 {
+    // The region overlay must not write the real app's capture-flow log in Debug builds.
+    internal static class CaptureFlowTrace
+    {
+        public static void Mark(string label) => TinyClips.Tools.StudioWindowCheck.Host.Timeline.Mark(label);
+    }
+
     internal sealed class App : Microsoft.UI.Xaml.Application
     {
+        public static IServiceProvider Services { get; set; } = null!;
+
         public void ShowStudioProjectInLibrary(string projectId, string name) =>
-            throw new NotSupportedException("StudioWindowCheck does not host the Clips Library.");
+            throw new NotSupportedException("StudioWindowCheck does not test app-shell navigation.");
+        public Microsoft.UI.Xaml.Window? OpenStudioWindow(string projectId) => throw new NotSupportedException("No app-shell navigation.");
+        public void OpenRecentCaptureFromLibrary(RecentCapture capture) => throw new NotSupportedException("No app-shell navigation.");
+        public Task OpenVideoInStudioAsync(string path) => throw new NotSupportedException("No app-shell navigation.");
+        public void OpenSettingsWindow(Settings.SettingsSectionKind section) => throw new NotSupportedException("No app-shell navigation.");
+
+        public static void ShowMessageNotification(string message) => throw new InvalidOperationException(message);
+        public static void ShowImageLoadFailureNotification(string name) => throw new InvalidOperationException($"Image load failed: {name}");
+        public static void ShowSaveNotification(string path) => throw new NotSupportedException("No save notifications in this tool.");
+        public static void ShowClipboardFailureNotification(string name) => throw new InvalidOperationException($"Clipboard requested: {name}");
+    }
+
+    internal static class ClipboardService
+    {
+        public static Task CopySavedClipAsync(string path, CaptureType type) => throw NotHere();
+        public static Task CopyFilesAsync(IReadOnlyList<string> paths) => throw NotHere();
+        public static Task CopyTextAsync(string text) => throw NotHere();
+        public static Task<Windows.Storage.Streams.InMemoryRandomAccessStream> EncodeBitmapAsync(
+            Windows.Graphics.Imaging.SoftwareBitmap bitmap, CancellationToken cancellationToken = default) => throw NotHere();
+        public static void SetBitmapContent(Windows.Storage.Streams.InMemoryRandomAccessStream stream) => throw NotHere();
+        private static NotSupportedException NotHere() => new("StudioWindowCheck must not touch the clipboard.");
     }
 
     // The tool reads its own Studio window through WGC, so it must remain capturable.
@@ -35,8 +63,25 @@ namespace TinyClips.App
     }
 }
 
+namespace TinyClips.App.Services.ClipsLibrary
+{
+    internal static class ShareService
+    {
+        public static void PopulateDragPackage(Windows.ApplicationModel.DataTransfer.DataPackage data, IReadOnlyList<string> paths) =>
+            throw new NotSupportedException("StudioWindowCheck does not drag files.");
+        public static void Share(nint hwnd, IReadOnlyList<string> paths, string title) =>
+            throw new NotSupportedException("StudioWindowCheck does not share files.");
+    }
+}
+
 namespace TinyClips.Tools.StudioWindowCheck.Host
 {
+    internal sealed class NoUpload : IUploadcareUploadService
+    {
+        public Task<UploadcareUploadResult> UploadAsync(string filePath, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("StudioWindowCheck never uploads.");
+    }
+
     /// <summary>Settings that live as long as the object does. Nothing is read from or written to the machine.</summary>
     internal sealed class MemorySettings : ISettingsService
     {

@@ -21,7 +21,7 @@ namespace TinyClips.Tools.StudioWindowCheck.Checks;
 // preview, read through UI Automation or not, while the window with a button did not. The code
 // the XAML compiler writes for a window that uses x:Bind listens to the window's Activated
 // event and never stops, and its handler holds the window. The window now takes that handler
-// off when it closes (StudioWindow.LetGoOfBindings).
+// off when it closes (WindowBindingsRelease.LetGo).
 //
 // One thing that is done here is the framework's and not the editor's, and is kept apart for
 // that: a window that is closed while the framework waits to show a tooltip. See ToolTipWait.
@@ -40,6 +40,7 @@ internal sealed partial class WindowChecks
 
     private void MemoryProbe()
     {
+        AppWindowsMemoryProbe();
         Timeline.Mark("memory: windows opened and closed");
         var plain = new List<PlainWindow>();
         foreach (var ownTitleBar in new[] { false, true })

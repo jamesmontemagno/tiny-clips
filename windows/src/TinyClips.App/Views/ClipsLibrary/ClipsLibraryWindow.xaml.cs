@@ -158,6 +158,7 @@ public sealed partial class ClipsLibraryWindow : Window, IClipsLibraryInteractio
         ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
         DetailPane.ReleaseMedia();
         ViewModel.Dispose();
+        WindowBindingsRelease.LetGo(this, Bindings);
     }
 
     private void ApplyTheme()

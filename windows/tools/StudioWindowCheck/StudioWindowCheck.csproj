@@ -31,6 +31,9 @@
     <!-- Program.Main decides what runs, so the XAML compiler must not emit an entry point. -->
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <SatelliteResourceLanguages>en-US</SatelliteResourceLanguages>
+    <!-- This diagnostic tool is explicitly non-AOT (classic COM and runtime method patching).
+         Keep the app's field-based observable properties; AOT-only diagnostics do not apply. -->
+    <NoWarn>$(NoWarn);MVVMTK0045;CsWinRT1032</NoWarn>
   </PropertyGroup>
 
   <!-- WinUI 3 has no AnyCPU. -->
@@ -93,15 +96,34 @@
     <Page Include="$(AppSource)\Controls\SwatchColorPicker.xaml" Link="Controls\SwatchColorPicker.xaml" />
     <Compile Include="$(AppSource)\Controls\SwatchColorPicker.xaml.cs" Link="Controls\SwatchColorPicker.xaml.cs" />
     <Compile Include="$(AppSource)\Infrastructure\WindowChromeController.cs" Link="Infrastructure\WindowChromeController.cs" />
+    <Compile Include="$(AppSource)\Infrastructure\WindowBindingsRelease.cs" Link="Infrastructure\WindowBindingsRelease.cs" />
     <Compile Include="$(AppSource)\Infrastructure\AppWindowPlacement.cs" Link="Infrastructure\AppWindowPlacement.cs" />
     <Compile Include="$(AppSource)\Infrastructure\AppVersionInfo.cs" Link="Infrastructure\AppVersionInfo.cs" />
     <!-- Which dropped or picked files the Studio can take. -->
     <Compile Include="$(AppSource)\Infrastructure\ActivatedFile.cs" Link="Infrastructure\ActivatedFile.cs" />
     <!-- The question the other editors ask before Esc closes them. The Studio window asks it too. -->
     <Compile Include="$(AppSource)\Views\EditorEscapeConfirmation.cs" Link="Views\EditorEscapeConfirmation.cs" />
-    <Compile Include="$(AppSource)\Controls\ScreenshotEditor\EditorController.cs" Link="Controls\ScreenshotEditor\EditorController.cs" />
-    <Compile Include="$(AppSource)\Controls\ScreenshotEditor\EditorModels.cs" Link="Controls\ScreenshotEditor\EditorModels.cs" />
-    <Compile Include="$(AppSource)\Controls\ScreenshotEditor\EditorRenderSnapshot.cs" Link="Controls\ScreenshotEditor\EditorRenderSnapshot.cs" />
+    <Page Include="$(AppSource)\Views\ScreenshotEditorWindow.xaml" Link="Views\ScreenshotEditorWindow.xaml" />
+    <Compile Include="$(AppSource)\Views\ScreenshotEditorWindow*.cs" Link="Views\%(Filename)%(Extension)" />
+    <Page Include="$(AppSource)\Controls\ScreenshotEditor\*.xaml" Link="Controls\ScreenshotEditor\%(Filename)%(Extension)" />
+    <Compile Include="$(AppSource)\Controls\ScreenshotEditor\*.cs" Link="Controls\ScreenshotEditor\%(Filename)%(Extension)" />
+    <Page Include="$(AppSource)\Views\RegionSelectWindow.xaml" Link="Views\RegionSelectWindow.xaml" />
+    <Compile Include="$(AppSource)\Controls\FocusableOverlaySurface.cs" Link="Controls\FocusableOverlaySurface.cs" />
+    <Compile Include="$(AppSource)\Views\RegionSelectWindow.xaml.cs" Link="Views\RegionSelectWindow.xaml.cs" />
+    <Compile Include="$(AppSource)\Infrastructure\RegionSelectController.cs" Link="Infrastructure\RegionSelectController.cs" />
+    <Compile Include="$(AppSource)\Infrastructure\WindowOpenDiagnostics.cs" Link="Infrastructure\WindowOpenDiagnostics.cs" />
+    <Compile Include="$(AppSource)\Infrastructure\WindowOpenTrace.cs" Link="Infrastructure\WindowOpenTrace.cs" />
+    <Compile Include="$(AppSource)\Infrastructure\CoalescedAction.cs" Link="Infrastructure\CoalescedAction.cs" />
+    <Compile Include="$(AppSource)\Infrastructure\CoalescedRefresh.cs" Link="Infrastructure\CoalescedRefresh.cs" />
+    <Compile Include="$(AppSource)\Settings\SettingsSectionKind.cs" Link="Settings\SettingsSectionKind.cs" />
+    <Page Include="$(AppSource)\Views\TextEntryDialog.xaml" Link="Views\TextEntryDialog.xaml" />
+    <Compile Include="$(AppSource)\Views\TextEntryDialog.xaml.cs" Link="Views\TextEntryDialog.xaml.cs" />
+    <Page Include="$(AppSource)\Views\ClipsLibrary\*.xaml" Link="Views\ClipsLibrary\%(Filename)%(Extension)" />
+    <Compile Include="$(AppSource)\Views\ClipsLibrary\*.cs" Link="Views\ClipsLibrary\%(Filename)%(Extension)" />
+    <Page Include="$(AppSource)\Controls\ClipsLibrary\*.xaml" Link="Controls\ClipsLibrary\%(Filename)%(Extension)" />
+    <Compile Include="$(AppSource)\Controls\ClipsLibrary\*.cs" Link="Controls\ClipsLibrary\%(Filename)%(Extension)" />
+    <Compile Include="$(AppSource)\ViewModels\ClipsLibrary\*.cs" Link="ViewModels\ClipsLibrary\%(Filename)%(Extension)" />
+    <Compile Include="$(AppSource)\Services\ClipsLibrary\ThumbnailCacheService.cs" Link="Services\ClipsLibrary\ThumbnailCacheService.cs" />
 
     <!-- The title bar's icon. -->
     <Content Include="$(AppSource)\Assets\AppIcon.ico" Link="Assets\AppIcon.ico" />

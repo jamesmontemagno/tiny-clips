@@ -40,6 +40,7 @@ public sealed partial class WebcamCaptureService : IWebcamCaptureService
     private Windows.Storage.Streams.Buffer? _fallbackCopyBuffer;
     private int _directAccessUnavailable =
         string.Equals(Environment.GetEnvironmentVariable("TINYCLIPS_WEBCAM_DIRECT_COPY"), "0", StringComparison.Ordinal) ? 1 : 0;
+    private int _unprojectedAccessUnavailable;
 
     // GPU delivery: frames are copied by Media Foundation (VideoFrame.CopyToAsync) straight from
     // the camera pipeline's device into BGRA surfaces on the recorder's device. Nothing touches
@@ -292,7 +293,13 @@ public sealed partial class WebcamCaptureService : IWebcamCaptureService
                 Interlocked.Exchange(ref _gpuDeliveryFailed, 1);
             }
 
-            var softwareBitmap = videoFrame.SoftwareBitmap;
+            if (TryDeliverUnprojectedFrame(videoFrame, frameReference!.SystemRelativeTime ?? TimeSpan.Zero))
+            {
+                return;
+            }
+
+            using var sourceBitmap = videoFrame.SoftwareBitmap;
+            var softwareBitmap = sourceBitmap;
             SoftwareBitmap? surfaceCopy = null;
             if (softwareBitmap is null && videoFrame.Direct3DSurface is { } d3dSurface)
             {
@@ -331,17 +338,7 @@ public sealed partial class WebcamCaptureService : IWebcamCaptureService
             {
                 // Keep the source's absolute system-relative timestamp. The recorder
                 // normalizes it against the same QPC origin used by screen and audio.
-                var frame = CopyFrame(preparedBitmap, timestamp);
-                lock (_latestFrameGate)
-                {
-                    _latestFrame = frame;
-                }
-                FrameArrived?.Invoke(this, new WebcamFrameArrivedEventArgs(frame));
-
-                if (Interlocked.Exchange(ref _firstCacheLogged, 1) == 0)
-                {
-                    WebcamDiagnostics.Log($"First webcam frame cached for compositing: {frame.Width}x{frame.Height} (converted={(convertedBitmap is not null)})");
-                }
+                PublishCpuFrame(CopyFrame(preparedBitmap, timestamp), converted: convertedBitmap is not null);
             }
             finally
             {
@@ -355,6 +352,70 @@ public sealed partial class WebcamCaptureService : IWebcamCaptureService
                 WebcamDiagnostics.Log($"OnFrameArrived FAILED (frame not cached): 0x{(uint)ex.HResult:X8} {ex.GetType().Name}: {ex.Message}");
             }
             // A single failed frame should not stop webcam capture.
+        }
+    }
+
+    /// <summary>
+    /// Copies a Bgra8 frame without creating a projected SoftwareBitmap, whose GC memory pressure
+    /// forced frequent full collections (see <see cref="SoftwareBitmapAbi"/>). Returns false to let
+    /// the projected path handle the frame: no bitmap, another pixel format, or direct access off.
+    /// </summary>
+    private bool TryDeliverUnprojectedFrame(VideoMediaFrame videoFrame, TimeSpan timestamp)
+    {
+        if (Volatile.Read(ref _unprojectedAccessUnavailable) != 0 || Volatile.Read(ref _directAccessUnavailable) != 0)
+        {
+            return false;
+        }
+
+        var bitmap = SoftwareBitmapAbi.GetSoftwareBitmap(videoFrame);
+        if (bitmap == 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (!SoftwareBitmapAbi.TryDescribe(bitmap, out var format, out var alphaMode, out var width, out var height)
+                || format != BitmapPixelFormat.Bgra8)
+            {
+                return false;
+            }
+
+            var pixelBytes = checked(width * 4 * height);
+            var destination = RentRingBuffer(pixelBytes);
+            if (!SoftwareBitmapAbi.TryCopyBgra(bitmap, destination, width, height))
+            {
+                Interlocked.Exchange(ref _unprojectedAccessUnavailable, 1);
+                WebcamDiagnostics.Log("Unprojected webcam frame copy failed; using SoftwareBitmap from now on.");
+                return false;
+            }
+
+            Interlocked.Increment(ref _framesArrived);
+            if (Interlocked.Exchange(ref _firstFrameLogged, 1) == 0)
+            {
+                WebcamDiagnostics.Log($"First frame arrived: {width}x{height} format={format} alpha={alphaMode} (unprojected)");
+            }
+
+            PublishCpuFrame(new WebcamFrame(new ReadOnlyMemory<byte>(destination, 0, pixelBytes), width, height, timestamp), converted: false);
+            return true;
+        }
+        finally
+        {
+            Marshal.Release(bitmap);
+        }
+    }
+
+    private void PublishCpuFrame(WebcamFrame frame, bool converted)
+    {
+        lock (_latestFrameGate)
+        {
+            _latestFrame = frame;
+        }
+        FrameArrived?.Invoke(this, new WebcamFrameArrivedEventArgs(frame));
+
+        if (Interlocked.Exchange(ref _firstCacheLogged, 1) == 0)
+        {
+            WebcamDiagnostics.Log($"First webcam frame cached for compositing: {frame.Width}x{frame.Height} (converted={converted})");
         }
     }
 

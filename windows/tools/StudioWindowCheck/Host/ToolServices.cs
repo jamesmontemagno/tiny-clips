@@ -1,8 +1,11 @@
 using System.Collections.Concurrent;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
+using TinyClips.App.Services.ClipsLibrary;
 using TinyClips.App.Services.Studio;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
+using TinyClips.Core.Services.ClipsLibrary;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 using TinyClips.Core.Studio.Preview;
@@ -18,8 +21,9 @@ namespace TinyClips.Tools.StudioWindowCheck.Host;
 /// window service, with the settings in memory and exports going into that folder. Whether
 /// people can be found in a camera picture is the tool's to say. UI thread.
 /// </summary>
-internal sealed class ToolServices
+internal sealed class ToolServices : IDisposable
 {
+    private readonly ServiceProvider _appServices;
     private readonly object _gate = new();
     private readonly Dictionary<nint, int> _activations = [];
     private readonly List<string> _errors = [];
@@ -91,7 +95,28 @@ internal sealed class ToolServices
                 _errors.Add($"{e.Kind}: {e.Message}");
             }
         };
+
+        _appServices = new ServiceCollection()
+            .AddSingleton<ICaptureSettings>(Settings)
+            .AddSingleton<IClipStorageService>(Storage)
+            .AddSingleton<IStudioProjectStore>(Store)
+            .AddSingleton(Tracker)
+            .AddSingleton(Windows)
+            .AddSingleton(TimeProvider.System)
+            .AddSingleton<IFileSystem, FileSystem>()
+            .AddSingleton<IClipFileOperations, ClipFileOperations>()
+            .AddSingleton<IClipLibraryService, ClipLibraryService>()
+            .AddSingleton<IClipsLibrarySettings>(new ClipsLibrarySettings(RawSettings))
+            .AddSingleton<IClipMetadataStore>(_ => new JsonClipMetadataStore(Path.Combine(root, "clip-metadata.json")))
+            .AddSingleton<IClipLibraryWatcher>(_ => new ClipLibraryWatcher())
+            .AddSingleton<IClipArchiveService, ClipArchiveService>()
+            .AddSingleton<IUploadcareUploadService, NoUpload>()
+            .AddSingleton<IThumbnailCache>(new ThumbnailCacheService(Path.Combine(root, "thumbnails")))
+            .BuildServiceProvider();
+        TinyClips.App.App.Services = _appServices;
     }
+
+    public void Dispose() => _appServices.Dispose();
 
     public string Root { get; }
 

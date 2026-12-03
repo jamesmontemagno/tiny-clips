@@ -298,6 +298,7 @@ public sealed partial class StudioStartWindow : Window
         RootGrid.KeyDown -= OnRootKeyDown;
         RootGrid.Loaded -= OnRootLoaded;
         Closed -= OnWindowClosed;
+        WindowBindingsRelease.LetGo(this, Bindings);
         _result.TrySetResult(_choice is null
             ? StudioStartResult.Cancelled
             : new StudioStartResult(_choice, DontAskAgainCheckBox.IsChecked == true));
