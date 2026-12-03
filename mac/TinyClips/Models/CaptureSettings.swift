@@ -333,6 +333,7 @@ extension MouseClickOverlayStyle {
 private enum CaptureSettingsDefaultsKey {
     static let videoCodec = "videoCodec"
     static let confirmEditorEscape = "confirmEditorEscape"
+    static let warnAboutCloudSyncedFolders = "warnAboutCloudSyncedFolders"
     static let studioExportResolution = "studioExportResolution"
     static let studioExportQuality = "studioExportQuality"
 }
@@ -439,6 +440,8 @@ class CaptureSettings: ObservableObject {
 
     static let videoCodecKey = CaptureSettingsDefaultsKey.videoCodec
     static let confirmEditorEscapeKey = CaptureSettingsDefaultsKey.confirmEditorEscape
+    /// Whether choosing a save location inside a cloud-synced folder shows a warning first.
+    static let warnAboutCloudSyncedFoldersKey = CaptureSettingsDefaultsKey.warnAboutCloudSyncedFolders
     static let studioExportResolutionKey = CaptureSettingsDefaultsKey.studioExportResolution
     static let screenshotEditorNativeSizeKey = "screenshotEditorNativeSize"
     /// The editor tool a new screenshot editor starts with, as an `EditTool.settingID`.
@@ -475,6 +478,7 @@ class CaptureSettings: ObservableObject {
     @CapturePreference("copyVideoToClipboard") var copyVideoToClipboard: Bool = false
     @CapturePreference("copyGifToClipboard") var copyGifToClipboard: Bool = false
     @CapturePreference("showInFinder") var showInFinder: Bool = false
+    @CapturePreference(CaptureSettingsDefaultsKey.warnAboutCloudSyncedFolders) var warnAboutCloudSyncedFolders: Bool = true
     @CapturePreference("showSaveNotifications") var showSaveNotifications: Bool = false
     @CapturePreference("showInDock") var showInDock: Bool = false
     @CapturePreference("fileNameTemplate") var fileNameTemplate: String = "TinyClips {date} at {time}"
@@ -1041,7 +1045,7 @@ class CaptureSettings: ObservableObject {
         "saveDirectory", "screenshotSaveDirectory", "videoSaveDirectory", "gifSaveDirectory",
         "videoGifSaveDirectory", "useDefaultSaveDirectories",
         "copyToClipboard", "copyScreenshotToClipboard", "copyVideoToClipboard", "copyGifToClipboard",
-        "showInFinder", "showSaveNotifications", "showInDock",
+        "showInFinder", "showSaveNotifications", "showInDock", warnAboutCloudSyncedFoldersKey,
         "autoUpdateEnabled",
         "fileNameTemplate",
         "clipsManagerShowAutoTags", "clipsManagerShowNotesPreview", "clipsManagerShowQuickActions",

@@ -43,6 +43,10 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   Save locations remain freely configurable. Save-on captures write directly to their destination;
   video and GIF saving are unchanged. Analytics count a screenshot only after an output succeeds,
   once even if recovery is needed.
+- **Clipboard reliability** — copies automatically retry brief Windows clipboard-busy errors
+  with short, non-blocking waits (50, 100, 200, and 400 ms). If the clipboard stays busy,
+  Tiny Clips still reports the failure; use **Copy** again or save the screenshot.
+  Delayed retries stop if a newer copy replaces the content.
 - **Editor & trimmers** — an optional post-capture **screenshot editor** (crop, copy, save / save-a-copy),
   a **video trimmer**, and a **GIF trimmer**, each openable automatically after capture. `Esc`
   closes each of them, asking first unless **Confirm before closing editors with Esc** is turned

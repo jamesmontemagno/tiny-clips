@@ -1618,7 +1618,7 @@ final class StudioViewModel: ObservableObject {
         panel.directoryURL = savedFolder.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
             ?? SaveService.shared.outputDirectoryURL(for: .video)
         panel.nameFieldStringValue = StudioProjectStore.folderName(for: clipName) + "." + format.fileExtension
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let url = CloudFolderWarning.runPanel(panel, action: .export) else { return }
 
         let hasAccess = url.startAccessingSecurityScopedResource()
         defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
@@ -3178,7 +3178,7 @@ final class StudioViewModel: ObservableObject {
             panel.canCreateDirectories = true
             panel.directoryURL = folder
             panel.nameFieldStringValue = StudioProjectStore.folderName(for: clipName) + ".mp4"
-            guard panel.runModal() == .OK, let chosen = panel.url else {
+            guard let chosen = CloudFolderWarning.runPanel(panel, action: .export) else {
                 isChoosingDestination = false
                 return
             }
@@ -3376,7 +3376,8 @@ final class StudioViewModel: ObservableObject {
                 panel.canCreateDirectories = true
                 panel.isExtensionHidden = false
                 panel.directoryURL = Self.projectSaveStartFolder()
-                guard panel.runModal() == .OK, let chosen = panel.url else { return }
+                // The chosen URL is the project folder to create, so its parent is checked.
+                guard let chosen = CloudFolderWarning.runPanel(panel, action: .save) else { return }
                 folder = chosen
             }
         } catch {

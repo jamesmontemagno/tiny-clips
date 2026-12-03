@@ -133,6 +133,12 @@ public sealed class CaptureSettings : ICaptureSettings
         set => _settings.Set("showSaveNotifications", value);
     }
 
+    public bool WarnAboutCloudSyncedFolders
+    {
+        get => _settings.Get("warnAboutCloudSyncedFolders", true);
+        set => _settings.Set("warnAboutCloudSyncedFolders", value);
+    }
+
     public bool LegacyUploadcareCredentialsRemoved
     {
         get => _settings.Get("legacyUploadcareCredentialsRemoved", false);
@@ -991,6 +997,7 @@ public sealed class CaptureSettings : ICaptureSettings
         CopyGifToClipboard = false;
         ShowInExplorer = false;
         ShowSaveNotifications = false;
+        WarnAboutCloudSyncedFolders = true;
         LaunchAtLogin = false;
         ReopenPickerAfterCapture = false;
         FileNameTemplate = "TinyClips {date} at {time}";

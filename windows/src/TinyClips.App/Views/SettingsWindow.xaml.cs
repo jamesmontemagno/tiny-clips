@@ -120,6 +120,7 @@ public sealed partial class SettingsWindow : Window
         if (args.WindowActivationState != WindowActivationState.Deactivated)
         {
             ViewModel.RefreshHotKeyDisplays();
+            ViewModel.RefreshWarnAboutCloudSyncedFolders();
         }
     }
 
@@ -264,15 +265,58 @@ public sealed partial class SettingsWindow : Window
 
     private async void OnChooseStudioProjectFolderRequested(object? sender, EventArgs e)
     {
-        var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.VideosLibrary };
-        picker.FileTypeFilter.Add("*");
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
-
-        StorageFolder? folder = await picker.PickSingleFolderAsync();
-        if (!_closed && folder is not null)
+        while (!_closed)
         {
-            ViewModel.StudioProjectFolder = folder.Path;
+            var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.VideosLibrary };
+            picker.FileTypeFilter.Add("*");
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+
+            StorageFolder? folder = await picker.PickSingleFolderAsync();
+            if (_closed || folder is null)
+            {
+                return;
+            }
+
+            var confirmed = await ConfirmCloudFolderAsync(folder.Path, CloudFolderSaveKind.Project);
+            if (confirmed is null)
+            {
+                return;
+            }
+
+            if (confirmed == true)
+            {
+                ViewModel.StudioProjectFolder = folder.Path;
+                return;
+            }
         }
+    }
+
+    /// <summary>
+    /// True when <paramref name="folder"/> may be used, false when another is to be chosen, and
+    /// null when the warning could not be shown (Settings closed or another dialog is open).
+    /// </summary>
+    private async Task<bool?> ConfirmCloudFolderAsync(string folder, CloudFolderSaveKind kind)
+    {
+        // Studio may have turned the warning off while Settings stayed open.
+        ViewModel.RefreshWarnAboutCloudSyncedFolders();
+        var confirmed = await CloudFolderWarning.ConfirmAsync(
+            ViewModel.WarnAboutCloudSyncedFolders,
+            () => ViewModel.WarnAboutCloudSyncedFolders = false,
+            folder,
+            kind,
+            dialog =>
+            {
+                // The folder is checked off the UI thread, so Settings may have closed or
+                // opened another dialog meanwhile. The callers are async void: never throw.
+                if (_closed)
+                {
+                    return Task.FromResult<ContentDialogResult?>(null);
+                }
+
+                dialog.RequestedTheme = (Content as FrameworkElement)?.ActualTheme ?? ElementTheme.Default;
+                return SettingsDialog.TryShowAsync(dialog, RootGrid.XamlRoot);
+            });
+        return _closed ? null : confirmed;
     }
 
     private TeleprompterSettingsSection CreateTeleprompterSection()
@@ -287,20 +331,36 @@ public sealed partial class SettingsWindow : Window
     // shell shows the picker on its behalf.
     private async void OnBrowseSaveDirectoryRequested(CaptureType type)
     {
-        var picker = new FolderPicker
+        while (!_closed)
         {
-            SuggestedStartLocation = type == CaptureType.Screenshot
-                ? PickerLocationId.PicturesLibrary
-                : PickerLocationId.VideosLibrary,
-        };
-        picker.FileTypeFilter.Add("*");
+            var picker = new FolderPicker
+            {
+                SuggestedStartLocation = type == CaptureType.Screenshot
+                    ? PickerLocationId.PicturesLibrary
+                    : PickerLocationId.VideosLibrary,
+            };
+            picker.FileTypeFilter.Add("*");
 
-        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
 
-        StorageFolder? folder = await picker.PickSingleFolderAsync();
-        if (!_closed && folder is not null)
-        {
+            StorageFolder? folder = await picker.PickSingleFolderAsync();
+            if (_closed || folder is null)
+            {
+                return;
+            }
+
+            var confirmed = await ConfirmCloudFolderAsync(folder.Path, CloudFolderSaveKind.Captures);
+            if (confirmed is null)
+            {
+                return;
+            }
+
+            if (confirmed == false)
+            {
+                continue;
+            }
+
             switch (type)
             {
                 case CaptureType.Screenshot:
@@ -313,6 +373,8 @@ public sealed partial class SettingsWindow : Window
                     ViewModel.GifSaveDirectory = folder.Path;
                     break;
             }
+
+            return;
         }
     }
 

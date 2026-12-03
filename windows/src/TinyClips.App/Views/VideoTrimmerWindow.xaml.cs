@@ -472,11 +472,12 @@ public sealed partial class VideoTrimmerWindow : Window
         SetFrameCopyStatus("Copying frame\u2026");
         try
         {
+            var request = ClipboardService.BeginCopy();
             var copied = await _frameCopy.CopyAsync(
                 position,
                 CaptureFrameAsync,
                 (bitmap, token) => ClipboardService.EncodeBitmapAsync(bitmap, token),
-                stream => ClipboardService.SetBitmapContent(stream));
+                (stream, token) => ClipboardService.SetBitmapContentAsync(stream, token, request: request));
             if (!_isClosed)
             {
                 SetFrameCopyStatus(copied ? "Frame copied to clipboard." : "Frame copy canceled.");

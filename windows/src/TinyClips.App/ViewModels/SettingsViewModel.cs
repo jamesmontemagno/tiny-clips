@@ -481,6 +481,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     private bool _showSaveNotifications;
 
     [ObservableProperty]
+    private bool _warnAboutCloudSyncedFolders;
+
+    [ObservableProperty]
     private bool _confirmEditorEscape;
 
     [ObservableProperty]
@@ -1050,6 +1053,29 @@ public sealed partial class SettingsViewModel : ObservableObject
         RefreshHotKeyDisplays();
     }
 
+    /// <summary>
+    /// Rereads the cloud-folder warning, which Studio turns off through its own "Don't warn me
+    /// again" while Settings may be open.
+    /// </summary>
+    internal void RefreshWarnAboutCloudSyncedFolders()
+    {
+        if (_closed)
+        {
+            return;
+        }
+
+        var wasLoading = _loading;
+        _loading = true;
+        try
+        {
+            WarnAboutCloudSyncedFolders = _settings.WarnAboutCloudSyncedFolders;
+        }
+        finally
+        {
+            _loading = wasLoading;
+        }
+    }
+
     internal void RefreshHotKeyDisplays()
     {
         OnPropertyChanged(nameof(ScreenshotHotKeyDisplay));
@@ -1410,6 +1436,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                     : _settings.FileNameTemplate;
                 ShowInExplorer = _settings.ShowInExplorer;
                 ShowSaveNotifications = _settings.ShowSaveNotifications;
+                WarnAboutCloudSyncedFolders = _settings.WarnAboutCloudSyncedFolders;
                 ConfirmEditorEscape = _settings.ConfirmEditorEscape;
                 RecentCapturesLimit = _settings.RecentCapturesLimit;
                 LaunchAtLogin = _settings.LaunchAtLogin;
@@ -1768,6 +1795,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     partial void OnShowInExplorerChanged(bool value) => Persist(SettingsSectionKind.General, () => _settings.ShowInExplorer = value);
 
     partial void OnShowSaveNotificationsChanged(bool value) => Persist(SettingsSectionKind.General, () => _settings.ShowSaveNotifications = value);
+
+    partial void OnWarnAboutCloudSyncedFoldersChanged(bool value) => Persist(SettingsSectionKind.General, () => _settings.WarnAboutCloudSyncedFolders = value);
 
     partial void OnConfirmEditorEscapeChanged(bool value) => Persist(SettingsSectionKind.General, () => _settings.ConfirmEditorEscape = value);
 

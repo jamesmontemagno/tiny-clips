@@ -15,6 +15,7 @@ struct GeneralSettingsSection: View {
     @State private var isRequestingNotifications = false
     // Read here, not through `settings`, so the row follows every writer of the key.
     @AppStorage(StudioProjectSaveLocation.settingsKey) private var studioProjectFolder = ""
+    @AppStorage(CaptureSettings.warnAboutCloudSyncedFoldersKey) private var warnAboutCloudSyncedFolders = true
 
     var body: some View {
         SettingsFormSection("Save Location", icon: "folder") {
@@ -35,6 +36,13 @@ struct GeneralSettingsSection: View {
             SettingsToggleRow(
                 title: "Show in Finder after save",
                 isOn: $settings.showInFinder
+            )
+
+            SettingsToggleRow(
+                title: "Warn when saving to cloud-synced folders",
+                isOn: $warnAboutCloudSyncedFolders,
+                help: "When you choose a folder synced by OneDrive, Dropbox, Google Drive, iCloud Drive, or Box, TinyClips warns first. Syncing can lock files while TinyClips is writing and cause a save or export to fail.",
+                accessibilityHint: "Warn before saving or exporting into a folder a cloud service syncs."
             )
         }
 
@@ -296,7 +304,7 @@ struct GeneralSettingsSection: View {
             configured: studioProjectFolder,
             videoFolder: SaveService.shared.outputDirectoryURL(for: .video)
         )
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let url = CloudFolderWarning.runPanel(panel, action: .save, checking: .chosen) else { return }
         studioProjectFolder = url.path
     }
 

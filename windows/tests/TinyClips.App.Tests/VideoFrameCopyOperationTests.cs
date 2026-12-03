@@ -122,7 +122,7 @@ public sealed class VideoFrameCopyOperationTests
             TimeSpan.Zero,
             _ => Task.FromResult(frame),
             (_, _) => throw new OperationCanceledException(),
-            _ => Assert.Fail("Must not publish.")));
+            (_, _) => throw new InvalidOperationException("Must not publish.")));
         Assert.True(frame.Disposed);
         Assert.False(operation.IsBusy);
     }
@@ -150,6 +150,28 @@ public sealed class VideoFrameCopyOperationTests
         Assert.Equal(0, probe.Publications);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CloseOrDeleteDuringPublicationRetainsResourcesUntilCancellationSettles(bool close)
+    {
+        var probe = new CopyProbe { PublishGate = new() };
+        var copy = probe.CopyAsync();
+        Assert.True(probe.Operation.IsBusy);
+        if (close) probe.Operation.Close();
+        else probe.Operation.Cancel();
+
+        Assert.True(probe.PublicationToken.IsCancellationRequested);
+        Assert.False(probe.Frame.Disposed);
+        Assert.False(probe.Image.Disposed);
+        Assert.False(probe.Operation.WhenIdle.IsCompleted);
+        probe.PublishGate.SetResult();
+
+        Assert.False(await copy);
+        Assert.Equal(0, probe.Publications);
+        AssertDisposedAndIdle(probe);
+    }
+
     private static void AssertDisposedAndIdle(CopyProbe probe)
     {
         Assert.True(probe.Frame.Disposed);
@@ -173,8 +195,10 @@ public sealed class VideoFrameCopyOperationTests
         public Resource Image { get; } = new();
         public TaskCompletionSource<Resource>? CaptureGate { get; set; }
         public TaskCompletionSource<Resource>? EncodeGate { get; set; }
+        public TaskCompletionSource? PublishGate { get; set; }
         public List<TimeSpan> CapturedPositions { get; } = [];
         public CancellationToken EncodingToken { get; private set; }
+        public CancellationToken PublicationToken { get; private set; }
         public int Encodes { get; private set; }
         public int Publications { get; private set; }
         public int[]? PublishedPixels { get; private set; }
@@ -198,8 +222,11 @@ public sealed class VideoFrameCopyOperationTests
                 if (FailAt == "encode") throw Failure;
                 return EncodeGate?.Task ?? Task.FromResult(Image);
             },
-            image =>
+            async (image, token) =>
             {
+                PublicationToken = token;
+                if (PublishGate is not null) await PublishGate.Task;
+                token.ThrowIfCancellationRequested();
                 Assert.False(Frame.Disposed);
                 Assert.False(image.Disposed);
                 if (FailAt == "publish") throw Failure;

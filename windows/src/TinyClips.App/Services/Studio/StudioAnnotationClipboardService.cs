@@ -27,10 +27,11 @@ public sealed class StudioAnnotationClipboardService : IStudioAnnotationClipboar
     public async Task WriteAsync(byte[] payload)
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
+        var request = ClipboardService.BeginCopy();
         var package = await CreatePackageAsync(payload);
         ObjectDisposedException.ThrowIf(_isDisposed, this);
-        Clipboard.SetContent(package);
-        Clipboard.Flush();
+        await ClipboardService.SetContentAsync(package, request,
+            ensureCurrent: () => ObjectDisposedException.ThrowIf(_isDisposed, this));
     }
 
     internal static async Task<DataPackage> CreatePackageAsync(byte[] payload)

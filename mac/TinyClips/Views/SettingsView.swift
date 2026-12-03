@@ -209,7 +209,7 @@ struct SettingsView: View {
                 ? FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
                 : FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first
 #endif
-            guard panel.runModal() == .OK, let url = panel.url else { return }
+            guard let url = CloudFolderWarning.runPanel(panel, action: .save, checking: .chosen) else { return }
 #if APPSTORE
             do {
                 let bookmark = try url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)

@@ -29,6 +29,22 @@ public sealed class SettingsViewModelTests
         Assert.True(fixture.Settings.UseDefaultSaveDirectories);
     }
 
+    [Fact]
+    public void CloudFolderWarning_RefreshPicksUpChangesMadeOutsideSettings()
+    {
+        var fixture = new Fixture();
+        var vm = fixture.CreateViewModel();
+        Realize(vm, SettingsSectionKind.General);
+        Assert.True(vm.WarnAboutCloudSyncedFolders);
+
+        fixture.Settings.WarnAboutCloudSyncedFolders = false;
+        vm.RefreshWarnAboutCloudSyncedFolders();
+
+        Assert.False(vm.WarnAboutCloudSyncedFolders);
+        vm.WarnAboutCloudSyncedFolders = true;
+        Assert.True(fixture.Settings.WarnAboutCloudSyncedFolders);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
