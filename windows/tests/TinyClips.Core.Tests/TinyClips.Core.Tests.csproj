@@ -4,6 +4,8 @@
     <IsPackable>false</IsPackable>
     <!-- xUnit.net v3 test projects are executables. -->
     <OutputType>Exe</OutputType>
+    <!-- Compile the Store-only coordinator against the UI-free window stand-in. -->
+    <DefineConstants>$(DefineConstants);TINYCLIPS_STORE_BUILD</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
@@ -18,6 +20,7 @@
     <EmbeddedResource Include="..\..\src\TinyClips.App\Controls\RecentCapturesFlyout.cs" LogicalName="Tray.RecentCapturesFlyout.cs" />
     <Compile Include="..\..\src\TinyClips.App\Infrastructure\WindowOpenTrace.cs" Link="AppInfrastructure\WindowOpenTrace.cs" />
     <Compile Include="..\..\src\TinyClips.App\Services\Automation\AgentControlService.cs" Link="AppServices\AgentControlService.cs" />
+    <Compile Include="..\..\src\TinyClips.App\Services\StoreReviewPromptCoordinator.cs" Link="AppServices\StoreReviewPromptCoordinator.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -100,9 +100,50 @@ public sealed class StoreReviewPromptStateTests
             isCaptureInProgress: false,
             hasOpenCaptureEditor: false));
 
+        state.MarkPromptClaimed();
         state.RecordCompletedCapture();
         Assert.Equal(StoreReviewPromptState.Threshold, state.CompletedCaptureCount);
         Assert.Equal(1, settings.SetCount(StoreReviewPromptState.PromptClaimedKey));
+    }
+
+    [Fact]
+    public void MarkPromptClaimed_PersistsBeforeThresholdAndIsIdempotent()
+    {
+        var settings = new TestSettingsService();
+        var state = new StoreReviewPromptState(settings);
+        state.RecordCompletedCapture();
+
+        state.MarkPromptClaimed();
+        state.MarkPromptClaimed();
+
+        Assert.True(state.HasClaimedPrompt);
+        Assert.Equal(1, settings.SetCount(StoreReviewPromptState.PromptClaimedKey));
+        for (var index = 0; index < StoreReviewPromptState.Threshold; index++)
+        {
+            state.RecordCompletedCapture();
+        }
+
+        Assert.Equal(1, state.CompletedCaptureCount);
+        Assert.False(state.IsEligible);
+        Assert.False(state.TryClaimPromptAfterEditorWindowClosed(
+            isCaptureInProgress: false,
+            hasOpenCaptureEditor: false));
+        Assert.True(new StoreReviewPromptState(settings).HasClaimedPrompt);
+    }
+
+    [Fact]
+    public void MarkPromptClaimed_CanRetryAfterPersistenceFails()
+    {
+        var settings = new TestSettingsService { FailClaimWrite = true };
+        var state = new StoreReviewPromptState(settings);
+
+        Assert.Throws<InvalidOperationException>(state.MarkPromptClaimed);
+        Assert.False(state.HasClaimedPrompt);
+
+        settings.FailClaimWrite = false;
+        state.MarkPromptClaimed();
+        Assert.True(state.HasClaimedPrompt);
+        Assert.True(new StoreReviewPromptState(settings).HasClaimedPrompt);
     }
 
     [Fact]
@@ -167,6 +208,7 @@ public sealed class StoreReviewPromptStateTests
 
         public AppTheme Theme { get; set; }
         public string SaveDirectory { get; set; } = string.Empty;
+        public bool FailClaimWrite { get; set; }
 
         public T Get<T>(string key, T defaultValue) =>
             _values.TryGetValue(key, out var value) && value is T typedValue
@@ -175,6 +217,11 @@ public sealed class StoreReviewPromptStateTests
 
         public void Set<T>(string key, T value)
         {
+            if (FailClaimWrite && key == StoreReviewPromptState.PromptClaimedKey)
+            {
+                throw new InvalidOperationException("Cannot persist the review claim.");
+            }
+
             _values[key] = value is null ? string.Empty : value;
             _setCounts[key] = _setCounts.GetValueOrDefault(key) + 1;
         }

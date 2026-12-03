@@ -111,6 +111,9 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   camera is unchanged. This is independent of the branding watermark. Windows window-level
   exclusion also affects capture by other apps.
 - **System-tray** Fluent menu (rounded/acrylic), light/dark/system theming, full **Settings** window.
+  Store builds include **Rate Tiny Clips**, which opens the review and feedback window on demand.
+  A completed Store review suppresses the later automatic prompt; dismissing the window or sending
+  feedback does not. This interactive action is not exposed to Agent Control.
 - **Local capture analytics** in Settings: full-width daily, weekday, and hourly charts that resize
   with the window. Choose 7 or 30 days and toggle capture types in the daily chart. Select a bar
   to keep its details visible, hover for a tooltip, or focus a chart and use Left/Right, Home/End

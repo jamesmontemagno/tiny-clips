@@ -13,7 +13,7 @@ using WinRT.Interop;
 
 namespace TinyClips.App;
 
-/// <summary>One-time Store review and feedback prompt with a stable HWND for the native Store flow.</summary>
+/// <summary>Store review and feedback prompt with a stable HWND for the native Store flow.</summary>
 public sealed partial class StoreReviewPromptWindow : Window
 {
     private const int MinimumWidthDip = 440;
@@ -22,16 +22,29 @@ public sealed partial class StoreReviewPromptWindow : Window
     private const int WindowHeightDip = 370;
 
     private readonly Action<bool> _onClosed;
+    private readonly Action? _onReviewSucceeded;
     private readonly WindowChromeController _chromeController;
+    private bool _isManualPrompt;
     private bool _reviewAttempted;
     private bool _reviewInProgress;
+    private bool _reviewCompleted;
     private bool _isClosed;
     private bool _feedbackRequested;
+    private string? _lastReviewFailureMessage;
 
-    public StoreReviewPromptWindow(Action<bool> onClosed)
+    public StoreReviewPromptWindow(
+        Action<bool> onClosed,
+        bool isManualPrompt = false,
+        Action? onReviewSucceeded = null)
     {
         _onClosed = onClosed;
+        _onReviewSucceeded = onReviewSucceeded;
         InitializeComponent();
+
+        if (isManualPrompt)
+        {
+            EnableManualMode();
+        }
 
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         WindowCaptureVisibility.Register(this, alwaysExcluded: true);
@@ -72,7 +85,39 @@ public sealed partial class StoreReviewPromptWindow : Window
     private void OnRootLoaded(object sender, RoutedEventArgs e)
     {
         RootGrid.Loaded -= OnRootLoaded;
-        NotNowButton.Focus(FocusState.Programmatic);
+        (_isManualPrompt ? ReviewButton : NotNowButton).Focus(FocusState.Programmatic);
+    }
+
+    internal void EnableManualMode()
+    {
+        if (_isClosed)
+        {
+            return;
+        }
+
+        _isManualPrompt = true;
+        NotNowButton.Content = "Close";
+        AutomationProperties.SetName(NotNowButton, "Close review prompt");
+        AutomationProperties.SetHelpText(
+            NotNowButton,
+            "Close this window without opening the Microsoft Store or feedback.");
+
+        if (!_reviewInProgress && !_reviewCompleted)
+        {
+            _reviewAttempted = false;
+            ReviewButton.IsEnabled = true;
+            if (_lastReviewFailureMessage is not null)
+            {
+                ReviewStatusBar.Message = FormatFailureMessage(_lastReviewFailureMessage);
+                RootGrid.UpdateLayout();
+                ReviewStatusBar.StartBringIntoView();
+            }
+
+            if (RootGrid.IsLoaded)
+            {
+                ReviewButton.Focus(FocusState.Programmatic);
+            }
+        }
     }
 
     private void OnRootKeyDown(object sender, KeyRoutedEventArgs e)
@@ -133,8 +178,7 @@ public sealed partial class StoreReviewPromptWindow : Window
         ReviewBusyPanel.Visibility = Visibility.Visible;
         ReviewStatusBar.IsOpen = false;
 
-        ReportReviewFailure(
-            "This review flow is available only in the Microsoft Store build. Tiny Clips won't ask again.");
+        ReportReviewFailure("This review flow is available only in the Microsoft Store build.");
     }
 #endif
 
@@ -159,8 +203,7 @@ public sealed partial class StoreReviewPromptWindow : Window
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
             if (hwnd == 0 || _isClosed)
             {
-                ReportReviewFailure(
-                    "Tiny Clips no longer has a valid window for the Microsoft Store. Tiny Clips won't ask again.");
+                ReportReviewFailure("Tiny Clips no longer has a valid window for the Microsoft Store.");
                 return;
             }
 
@@ -178,6 +221,23 @@ public sealed partial class StoreReviewPromptWindow : Window
             switch (result.Status)
             {
                 case StoreRateAndReviewStatus.Succeeded:
+                    _reviewCompleted = true;
+                    try
+                    {
+                        _onReviewSucceeded?.Invoke();
+                    }
+                    catch (Exception ex)
+                    {
+                        ReportReviewFailure(
+                            "Your review was submitted, but Tiny Clips couldn't remember it. It may ask again.",
+                            ex,
+                            reviewCompleted: true);
+                        return;
+                    }
+
+                    _reviewInProgress = false;
+                    Close();
+                    return;
                 case StoreRateAndReviewStatus.CanceledByUser:
                     _reviewInProgress = false;
                     Close();
@@ -187,32 +247,52 @@ public sealed partial class StoreReviewPromptWindow : Window
                     ReportReviewFailure(GetReviewFailureMessage(result.Status));
                     return;
                 default:
-                    ReportReviewFailure(
-                        "The Microsoft Store did not complete the review request. Tiny Clips won't ask again.");
+                    ReportReviewFailure("The Microsoft Store did not complete the review request.");
                     return;
             }
         }
         catch (Exception ex)
         {
             ReportReviewFailure(
-                "The Microsoft Store couldn't open the review flow. Tiny Clips won't ask again.",
-                ex);
+                _reviewCompleted
+                    ? "Your review was submitted, but Tiny Clips couldn't close the prompt."
+                    : "The Microsoft Store couldn't open the review flow.",
+                ex,
+                reviewCompleted: _reviewCompleted);
         }
     }
 
     private static string GetReviewFailureMessage(StoreRateAndReviewStatus status) =>
         status == StoreRateAndReviewStatus.NetworkError
-            ? "The Microsoft Store could not be reached. Tiny Clips won't ask again."
-            : "The Microsoft Store could not complete the review request. Tiny Clips won't ask again.";
+            ? "The Microsoft Store could not be reached."
+            : "The Microsoft Store could not complete the review request.";
 #endif
 
-    private void ReportReviewFailure(string message, Exception? exception = null)
+    private string FormatFailureMessage(string message) =>
+        _isManualPrompt
+            ? $"{message} You can try again."
+            : $"{message} Tiny Clips won't ask again.";
+
+    private void ReportReviewFailure(
+        string message,
+        Exception? exception = null,
+        bool reviewCompleted = false)
     {
         _reviewInProgress = false;
+        _reviewCompleted = reviewCompleted;
         ReviewBusyPanel.Visibility = Visibility.Collapsed;
-        ReviewStatusBar.Message = message;
+        _lastReviewFailureMessage = reviewCompleted ? null : message;
+        ReviewStatusBar.Title = reviewCompleted ? "Review submitted" : "Review couldn't be opened";
+        ReviewStatusBar.Message = reviewCompleted ? message : FormatFailureMessage(message);
         ReviewStatusBar.IsOpen = true;
-        ReviewButton.IsEnabled = false;
+        RootGrid.UpdateLayout();
+        ReviewStatusBar.StartBringIntoView();
+        ReviewButton.IsEnabled = _isManualPrompt && !reviewCompleted;
+        if (ReviewButton.IsEnabled)
+        {
+            _reviewAttempted = false;
+        }
+
         FeedbackButton.IsEnabled = true;
         NotNowButton.IsEnabled = true;
         NotNowButton.Content = "Close";
@@ -224,7 +304,7 @@ public sealed partial class StoreReviewPromptWindow : Window
             Debug.WriteLine($"Store review request failed: {exception}");
         }
 
-        NotNowButton.Focus(FocusState.Programmatic);
+        (ReviewButton.IsEnabled ? ReviewButton : NotNowButton).Focus(FocusState.Programmatic);
     }
 
     private void OnWindowClosed(object sender, WindowEventArgs args)

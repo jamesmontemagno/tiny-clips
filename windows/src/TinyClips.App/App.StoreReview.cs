@@ -19,15 +19,7 @@ public partial class App
 #if TINYCLIPS_STORE_BUILD
         if (!_isExiting)
         {
-            _storeReviewPromptCoordinator ??= new StoreReviewPromptCoordinator(
-                Services.GetRequiredService<StoreReviewPromptState>(),
-                HasOpenCaptureEditor,
-                HasActiveCaptureWork,
-                () => _isExiting,
-                ActivateWindowToForeground,
-                OpenQuickBugReportWindow,
-                ShowMessageNotification);
-            _storeReviewPromptCoordinator.EditorWindowClosed(continuation);
+            GetStoreReviewPromptCoordinator().EditorWindowClosed(continuation);
             return;
         }
 #endif
@@ -36,6 +28,24 @@ public partial class App
     }
 
 #if TINYCLIPS_STORE_BUILD
+    private StoreReviewPromptCoordinator GetStoreReviewPromptCoordinator() =>
+        _storeReviewPromptCoordinator ??= new StoreReviewPromptCoordinator(
+            Services.GetRequiredService<StoreReviewPromptState>(),
+            HasOpenCaptureEditor,
+            HasActiveCaptureWork,
+            () => _isExiting,
+            ActivateWindowToForeground,
+            OpenQuickBugReportWindow,
+            ShowMessageNotification);
+
+    private void OpenStoreReviewPromptFromTray()
+    {
+        if (!_isExiting)
+        {
+            GetStoreReviewPromptCoordinator().ShowManualPrompt();
+        }
+    }
+
     private bool HasOpenCaptureEditor() =>
         _editorWindows.Count > 0
         || _trimmerWindow is not null

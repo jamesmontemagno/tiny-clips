@@ -2,7 +2,8 @@ namespace TinyClips.Core.Services;
 
 /// <summary>
 /// Persistent progress for the Microsoft Store review prompt. The count intentionally starts
-/// independently of the lifetime analytics history and is claimed before the prompt is shown.
+/// independently of lifetime analytics. Automatic prompts are claimed before they are shown;
+/// a successful user-initiated review also claims the prompt.
 /// </summary>
 public sealed class StoreReviewPromptState
 {
@@ -90,6 +91,21 @@ public sealed class StoreReviewPromptState
             _hasClaimedPrompt = true;
             _settings.Set(PromptClaimedKey, true);
             return true;
+        }
+    }
+
+    /// <summary>Suppresses the automatic prompt after a user-initiated review succeeds.</summary>
+    public void MarkPromptClaimed()
+    {
+        lock (_gate)
+        {
+            if (_hasClaimedPrompt)
+            {
+                return;
+            }
+
+            _settings.Set(PromptClaimedKey, true);
+            _hasClaimedPrompt = true;
         }
     }
 }
