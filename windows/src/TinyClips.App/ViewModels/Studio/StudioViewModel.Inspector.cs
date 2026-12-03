@@ -20,7 +20,7 @@ public sealed partial class StudioViewModel
 
     public bool IsInspectorExpanded => _isInspectorExpanded;
 
-    public double InspectorWidth => IsInspectorExpanded ? 480 : double.NaN;
+    public double InspectorWidth => IsInspectorExpanded ? 400 : double.NaN;
 
     public string InspectorToggleLabel => IsInspectorExpanded ? "Hide editor controls" : "Show editor controls";
 
