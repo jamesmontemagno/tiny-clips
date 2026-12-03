@@ -1,0 +1,293 @@
+{
+  "description": "Callout attachment in source-image pixels; base points follow the clockwise body outline.",
+  "cases": [
+    {
+      "description": "top",
+      "body": {
+        "x": 100,
+        "y": 100,
+        "width": 120,
+        "height": 80
+      },
+      "tip": {
+        "x": 150,
+        "y": 40
+      },
+      "cornerRadius": 10,
+      "pointerWidth": 30,
+      "expected": {
+        "edge": "top",
+        "first": {
+          "x": 135.0,
+          "y": 100
+        },
+        "second": {
+          "x": 165.0,
+          "y": 100
+        }
+      }
+    },
+    {
+      "description": "right",
+      "body": {
+        "x": 100,
+        "y": 100,
+        "width": 120,
+        "height": 80
+      },
+      "tip": {
+        "x": 260,
+        "y": 145
+      },
+      "cornerRadius": 10,
+      "pointerWidth": 30,
+      "expected": {
+        "edge": "right",
+        "first": {
+          "x": 220,
+          "y": 130.0
+        },
+        "second": {
+          "x": 220,
+          "y": 160.0
+        }
+      }
+    },
+    {
+      "description": "bottom",
+      "body": {
+        "x": 100,
+        "y": 100,
+        "width": 120,
+        "height": 80
+      },
+      "tip": {
+        "x": 150,
+        "y": 240
+      },
+      "cornerRadius": 10,
+      "pointerWidth": 30,
+      "expected": {
+        "edge": "bottom",
+        "first": {
+          "x": 165.0,
+          "y": 180
+        },
+        "second": {
+          "x": 135.0,
+          "y": 180
+        }
+      }
+    },
+    {
+      "description": "left",
+      "body": {
+        "x": 100,
+        "y": 100,
+        "width": 120,
+        "height": 80
+      },
+      "tip": {
+        "x": 40,
+        "y": 145
+      },
+      "cornerRadius": 10,
+      "pointerWidth": 30,
+      "expected": {
+        "edge": "left",
+        "first": {
+          "x": 100,
+          "y": 160.0
+        },
+        "second": {
+          "x": 100,
+          "y": 130.0
+        }
+      }
+    },
+    {
+      "description": "diagonal tie chooses vertical",
+      "body": {
+        "x": 100,
+        "y": 100,
+        "width": 120,
+        "height": 80
+      },
+      "tip": {
+        "x": 80,
+        "y": 80
+      },
+      "cornerRadius": 10,
+      "pointerWidth": 30,
+      "expected": {
+        "edge": "top",
+        "first": {
+          "x": 110.0,
+          "y": 100
+        },
+        "second": {
+          "x": 140.0,
+          "y": 100
+        }
+      }
+    },
+    {
+      "description": "base clamped away from corner",
+      "body": {
+        "x": 100,
+        "y": 100,
+        "width": 120,
+        "height": 80
+      },
+      "tip": {
+        "x": 100,
+        "y": 40
+      },
+      "cornerRadius": 15,
+      "pointerWidth": 30,
+      "expected": {
+        "edge": "top",
+        "first": {
+          "x": 115.0,
+          "y": 100
+        },
+        "second": {
+          "x": 145.0,
+          "y": 100
+        }
+      }
+    },
+    {
+      "description": "width clamped to straight edge",
+      "body": {
+        "x": 100,
+        "y": 100,
+        "width": 120,
+        "height": 80
+      },
+      "tip": {
+        "x": 150,
+        "y": 40
+      },
+      "cornerRadius": 25,
+      "pointerWidth": 300,
+      "expected": {
+        "edge": "top",
+        "first": {
+          "x": 125.0,
+          "y": 100
+        },
+        "second": {
+          "x": 195.0,
+          "y": 100
+        }
+      }
+    },
+    {
+      "description": "radius clamped to half height",
+      "body": {
+        "x": 100,
+        "y": 100,
+        "width": 120,
+        "height": 80
+      },
+      "tip": {
+        "x": 150,
+        "y": 40
+      },
+      "cornerRadius": 300,
+      "pointerWidth": 30,
+      "expected": {
+        "edge": "top",
+        "first": {
+          "x": 140.0,
+          "y": 100
+        },
+        "second": {
+          "x": 170.0,
+          "y": 100
+        }
+      }
+    },
+    {
+      "description": "no straight edge",
+      "body": {
+        "x": 100,
+        "y": 100,
+        "width": 80,
+        "height": 80
+      },
+      "tip": {
+        "x": 140,
+        "y": 40
+      },
+      "cornerRadius": 80,
+      "pointerWidth": 20,
+      "expected": null
+    },
+    {
+      "description": "tip inside",
+      "body": {
+        "x": 100,
+        "y": 100,
+        "width": 120,
+        "height": 80
+      },
+      "tip": {
+        "x": 150,
+        "y": 140
+      },
+      "cornerRadius": 10,
+      "pointerWidth": 30,
+      "expected": null
+    },
+    {
+      "description": "tip on boundary",
+      "body": {
+        "x": 100,
+        "y": 100,
+        "width": 120,
+        "height": 80
+      },
+      "tip": {
+        "x": 150,
+        "y": 100
+      },
+      "cornerRadius": 10,
+      "pointerWidth": 30,
+      "expected": null
+    },
+    {
+      "description": "zero pointer width",
+      "body": {
+        "x": 100,
+        "y": 100,
+        "width": 120,
+        "height": 80
+      },
+      "tip": {
+        "x": 150,
+        "y": 40
+      },
+      "cornerRadius": 10,
+      "pointerWidth": 0,
+      "expected": null
+    },
+    {
+      "description": "empty body",
+      "body": {
+        "x": 100,
+        "y": 100,
+        "width": 0,
+        "height": 80
+      },
+      "tip": {
+        "x": 150,
+        "y": 40
+      },
+      "cornerRadius": 10,
+      "pointerWidth": 30,
+      "expected": null
+    }
+  ]
+}

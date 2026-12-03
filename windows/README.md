@@ -51,6 +51,31 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   a **video trimmer**, and a **GIF trimmer**, each openable automatically after capture. `Esc`
   closes each of them, asking first unless **Confirm before closing editors with Esc** is turned
   off in General settings; in the editor it clears a crop selection first.
+  In **Text** (`T`), click the image or choose **Add text at center**. Type above the live preview:
+  `Enter` starts a line; `Ctrl+Enter` applies. **Callout** offers **None** (ordinary text),
+  **Rectangle**, **Oval**, and **Thought bubble**. The inspector and dialog have the same shape
+  and style choices. **Solid** uses the current annotation color; **Outline** uses it around a
+  white fill. **Dark** and **Light** are neutral alternatives. Plain text also offers **Plain**,
+  without a box. Expand **Fill and outline** to adjust the fill, opacity, outline, padding,
+  corner radius (up to 100 px on rectangular boxes), or pointer size (0–120 px on callouts).
+  New bubbles wrap at about 60% of the image width, then fit their widest line and center the text.
+  Their padding, corners and initial pointer are sized for the font. Picking a style or adjusting
+  its details keeps the box metrics fixed when you change the font size. Drag a corner
+  to set a fixed width and wrap sooner. Select text or a bubble with **Text** or **Select**
+  to edit it in place. **None** removes the bubble and tip, not the text. Changing the shape
+  keeps the tip aimed at the same spot; if the body cannot fit, the original stays intact.
+  Changes made together in the dialog are one undo step. Editing a selection doesn’t change
+  the next label’s defaults; right-click the canvas to return to those defaults.
+  Drag a bubble’s body to move it, a corner to change its width, the rotation grip to turn it,
+  or the tip to aim its tail or thought dots.
+  With canvas focus, `Ctrl+Tab` selects the next text or callout, and `Enter` edits it. Arrow keys
+  move a selected callout, `Shift+Left/Right` changes its width, and `Alt` plus arrows moves its tip.
+  Use `Ctrl+Z` to undo or `Ctrl+Y` / `Ctrl+Shift+Z` to redo edits and deletions.
+  For `editor.annotate`, use `type: "text"` for ordinary text or `type: "callout"` with an optional
+  `calloutShape` of `rectangle` (default), `oval`, or `thought`. Bounds and tip use source-image
+  pixels. Agent callouts keep the supplied width and minimum height, with a fixed red (`#E5342E`)
+  as their style key unless colors are supplied. A legacy `screenshotEditorDefaultTool` of
+  `callout` opens **Text** with **Rectangle**.
   The video trimmer's **Copy frame** copies the selected frame at source resolution without
   saving a file; **Export frame** still saves a PNG.
 - **Tiny Clips Studio** — records the screen and the camera as

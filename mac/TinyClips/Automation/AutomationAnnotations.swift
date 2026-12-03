@@ -7,11 +7,13 @@ enum AutomationAnnotations {
     static let maximumCount = 500
     /// Editor text sizes are relative to an 800-pixel-wide image. Stroke widths are image pixels.
     static let editorTextReferenceWidth: CGFloat = 800
+    /// #E5342E, the same default the Windows agent uses.
+    static let calloutKeyColor = Color(nsColor: NSColor(srgbRed: 229 / 255, green: 52 / 255, blue: 46 / 255, alpha: 1))
 
     private static let allowedKeys: Set<String> = [
         "type", "bounds", "points", "text", "color", "textColor", "fillColor",
         "lineWidth", "fontSize", "redactionLevel", "redactionStyle", "emoji",
-        "pointerStyle", "opacity", "shadow",
+        "pointerStyle", "opacity", "shadow", "calloutShape", "pointerWidth", "cornerRadius", "padding",
     ]
 
     /// Validates every annotation against `imagePixelSize` and returns editor annotations in
@@ -58,12 +60,13 @@ enum AutomationAnnotations {
         case "line": tool = .line
         case "pen": tool = .pencil
         case "text": tool = .text
+        case "callout": tool = .callout
         case "number": tool = .number
         case "emoji": tool = .emoji
         case "redact": tool = .blur
         case "pointer": tool = .pointer
         default:
-            throw fail("type must be rectangle, ellipse, arrow, line, pen, text, number, emoji, redact, or pointer.")
+            throw fail("type must be rectangle, ellipse, arrow, line, pen, text, callout, number, emoji, redact, or pointer.")
         }
 
         let bounds = try parseBounds(object["bounds"], imagePixelSize: size, label: label)
@@ -74,6 +77,8 @@ enum AutomationAnnotations {
 
         var points = try parsePoints(object["points"], imagePixelSize: size, label: label)
         switch tool {
+        case .callout:
+            guard points.count == 1 else { throw fail("points must contain exactly one pointer tip for callout.") }
         case .pencil:
             guard points.count >= 2 else { throw fail("points needs at least 2 points for pen.") }
         case .arrow, .line:
@@ -89,18 +94,29 @@ enum AutomationAnnotations {
             }
         default:
             if object["points"] != nil {
-                throw fail("points is only used by pen, arrow, and line.")
+                throw fail("points is only used by pen, arrow, line, and callout.")
             }
         }
 
-        let color = try parseColor(object["color"], key: "color", label: label) ?? .red
-        let textColor = try parseColor(object["textColor"], key: "textColor", label: label) ?? .white
-        let fillColor = try parseColor(object["fillColor"], key: "fillColor", label: label) ?? .clear
+        var calloutShape = CalloutShape.rectangle
+        if let value = object["calloutShape"] {
+            guard tool == .callout else { throw fail("calloutShape is only used by callout.") }
+            guard let name = value as? String, let shape = CalloutShape(rawValue: name) else {
+                throw fail("calloutShape must be rectangle, oval, or thought.")
+            }
+            calloutShape = shape
+        }
+        // Agents have no editor color, so callouts start from one fixed red on both platforms.
+        let theme = tool == .callout ? calloutShape.theme(key: calloutKeyColor) : nil
+        let color = try parseColor(object["color"], key: "color", label: label) ?? theme?.style.borderColor ?? .red
+        let textColor = try parseColor(object["textColor"], key: "textColor", label: label) ?? theme?.textColor ?? .white
+        let fillColor = try parseColor(object["fillColor"], key: "fillColor", label: label) ?? theme?.style.backgroundColor ?? .clear
 
-        var lineWidth = AnnotationStrokeMath.defaultWidth(forImagePixelWidth: size.width)
+        var lineWidth = theme?.style.borderWidth ?? AnnotationStrokeMath.defaultWidth(forImagePixelWidth: size.width)
         if object["lineWidth"] != nil {
-            guard let pixels = AutomationValue.double(object["lineWidth"]), pixels.isFinite, pixels >= 0, pixels <= 500 else {
-                throw fail("lineWidth must be a number from 0 to 500.")
+            let maximum = tool == .callout ? 200.0 : 500.0
+            guard let pixels = AutomationValue.double(object["lineWidth"]), pixels.isFinite, pixels >= 0, pixels <= maximum else {
+                throw fail("lineWidth must be a number from 0 to \(Int(maximum)).")
             }
             lineWidth = CGFloat(pixels)
         }
@@ -123,19 +139,19 @@ enum AutomationAnnotations {
 
         let text = try optionalString(object["text"], key: "text", label: label)
         switch tool {
-        case .text:
+        case .text, .callout:
             guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                throw fail("text is required for text annotations.")
+                throw fail("text is required for text and callout annotations.")
             }
             annotation.text = text
             if object["fontSize"] != nil {
-                guard let pixels = AutomationValue.double(object["fontSize"]), pixels.isFinite, pixels >= 1, pixels <= 2000 else {
-                    throw fail("fontSize must be a number from 1 to 2000.")
+                let maximum = tool == .callout ? 1000.0 : 2000.0
+                guard let pixels = AutomationValue.double(object["fontSize"]), pixels.isFinite, pixels >= 1, pixels <= maximum else {
+                    throw fail("fontSize must be a number from 1 to \(Int(maximum)).")
                 }
                 annotation.fontSize = CGFloat(pixels) * editorTextReferenceWidth / size.width
             } else {
-                // Fill most of the box height when no size is given.
-                annotation.fontSize = max(1, bounds.height * 0.7) * editorTextReferenceWidth / size.width
+                annotation.fontSize = (tool == .callout ? 28 : max(1, bounds.height * 0.7)) * editorTextReferenceWidth / size.width
             }
         case .number:
             if let text {
@@ -155,7 +171,49 @@ enum AutomationAnnotations {
             if text != nil { throw fail("text is only used by text and number.") }
         }
         if tool != .emoji, object["emoji"] != nil { throw fail("emoji is only used by emoji.") }
-        if tool != .text, object["fontSize"] != nil { throw fail("fontSize is only used by text.") }
+        if tool != .text && tool != .callout, object["fontSize"] != nil { throw fail("fontSize is only used by text and callout.") }
+
+        if let theme {
+            func metric(_ key: String, default defaultValue: CGFloat) throws -> CGFloat {
+                guard object[key] != nil else { return defaultValue }
+                guard let value = AutomationValue.double(object[key]), value.isFinite, value >= 0, value <= 500 else {
+                    throw fail("\(key) must be a number from 0 to 500.")
+                }
+                return CGFloat(value)
+            }
+            let scale = editorTextReferenceWidth / size.width
+            annotation.color = textColor
+            annotation.calloutShape = calloutShape
+            if object["textColor"] != nil { annotation.textThemeOverrides.insert(.foreground) }
+            if ["fillColor", "color", "lineWidth", "padding", "cornerRadius"].contains(where: { object[$0] != nil }) {
+                annotation.textThemeOverrides = [.box, .foreground]
+            }
+            annotation.textBoxStyle = TextBoxStyle(
+                preset: annotation.textThemeOverrides.isEmpty ? theme.style.preset : .custom,
+                backgroundColor: fillColor,
+                borderColor: color,
+                borderWidth: lineWidth * scale,
+                padding: try metric("padding", default: 8) * scale,
+                cornerRadius: try metric("cornerRadius", default: 6) * scale
+            )
+            annotation.calloutPointerWidth = try metric("pointerWidth", default: 24) * scale
+            annotation.calloutMinimumHeight = bounds.height / size.height
+            guard let reflowed = CalloutTextLayout.reflow(annotation, imageSize: size) else {
+                throw fail("callout text does not fit in the image; increase its width or reduce text, font size, or padding.")
+            }
+            annotation.rect = reflowed
+            let body = RotatableAnnotationGeometry.scaledRect(reflowed, in: size)
+            let outline = CalloutGeometry.path(body: body, tip: points[0],
+                                               cornerRadius: annotation.textBoxStyle.cornerRadius / scale,
+                                               pointerWidth: annotation.calloutPointerWidth / scale, shape: calloutShape).boundingBoxOfPath
+                .insetBy(dx: -lineWidth / 2, dy: -lineWidth / 2)
+            guard outline.minX >= -0.001, outline.minY >= -0.001,
+                  outline.maxX <= size.width + 0.001, outline.maxY <= size.height + 0.001 else {
+                throw fail("callout outline must fit inside the image.")
+            }
+        } else if object["pointerWidth"] != nil || object["cornerRadius"] != nil || object["padding"] != nil {
+            throw fail("pointerWidth, cornerRadius, and padding are only used by callout.")
+        }
 
         let level = try optionalString(object["redactionLevel"], key: "redactionLevel", label: label)
         let style = try optionalString(object["redactionStyle"], key: "redactionStyle", label: label)

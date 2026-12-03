@@ -10,7 +10,7 @@ public static class ScreenshotAnnotationHitTest
         where T : ScreenshotAnnotation
     {
         if (tool is EditTool.Crop or EditTool.Background) return null;
-        if (tool != EditTool.Select)
+        if (tool is not (EditTool.Select or EditTool.Text))
         {
             // A drawing tool can adjust its selection, never pick another item underneath.
             return selected is not null && Contains(selected, pixel, useLineOutline: true) ? selected : null;
@@ -18,7 +18,9 @@ public static class ScreenshotAnnotationHitTest
 
         for (var i = annotations.Count - 1; i >= 0; i--)
         {
-            if (Contains(annotations[i], pixel, useLineOutline: false)) return annotations[i];
+            var annotation = annotations[i];
+            if (tool == EditTool.Text && annotation.Tool is not (EditTool.Text or EditTool.Callout)) continue;
+            if (Contains(annotation, pixel, useLineOutline: false)) return annotation;
         }
         return null;
     }
@@ -27,6 +29,13 @@ public static class ScreenshotAnnotationHitTest
     {
         var b = InteractionBounds(ann);
         var point = new PointD(pixel.X, pixel.Y);
+        if (ann.Tool == EditTool.Callout && ann.Points.Count == 1)
+        {
+            point = RotatableAnnotationGeometry.Rotate(point, new RectD(b.X, b.Y, b.Width, b.Height).Center, -ann.Rotation);
+            var tip = new PointD(ann.Points[0].X, ann.Points[0].Y);
+            return CalloutGeometry.Contains(new RectD(b.X, b.Y, b.Width, b.Height), tip,
+                ann.TextBoxStyle.CornerRadius, ann.PointerWidth, ann.CalloutShape, point, ann.TextBoxStyle.BorderWidth / 2 + 6);
+        }
         if (ann.Tool is EditTool.Emoji or EditTool.Pointer || ann.IsRotated)
         {
             return RotatableAnnotationGeometry.Contains(point, new RectD(b.X, b.Y, b.Width, b.Height),

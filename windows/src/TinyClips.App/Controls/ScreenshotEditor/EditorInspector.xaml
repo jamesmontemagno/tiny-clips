@@ -5,6 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:editor="using:TinyClips.App.ScreenshotEditor"
     xmlns:local="using:TinyClips.App"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:studio="using:TinyClips.App.Controls.Studio"
@@ -32,14 +33,15 @@
     </UserControl.Resources>
 
     <Border
-        Width="252"
+        Width="268"
         VerticalAlignment="Stretch"
         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
         BorderThickness="1"
         CornerRadius="{ThemeResource ControlCornerRadius}">
         <ScrollViewer HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
-            <StackPanel Padding="14" Spacing="14">
+            <!--  Reserve 16px for the overlay scrollbar without narrowing the controls.  -->
+            <StackPanel Padding="12,14,28,14" Spacing="14">
                 <TextBlock
                     x:Name="InspectorTitle"
                     Style="{StaticResource BodyStrongTextBlockStyle}"
@@ -220,10 +222,8 @@
                     HorizontalAlignment="Stretch"
                     HorizontalContentAlignment="Stretch"
                     AutomationProperties.AutomationId="EditorStrokeAdvancedExpander"
-                    Header="Advanced">
-                    <Expander.Resources>
-                        <Thickness x:Key="ExpanderContentPadding">12,8,12,12</Thickness>
-                    </Expander.Resources>
+                    Header="Advanced"
+                    Padding="8,8,8,10">
                     <StackPanel Spacing="8">
                         <StackPanel x:Name="ArrowAdvancedPanel" Spacing="8">
                             <Slider
@@ -308,34 +308,14 @@
                 </StackPanel>
 
                 <!--  Text  -->
-                <StackPanel x:Name="TextSection" Spacing="10">
-                    <StackPanel Spacing="4">
-                        <Grid>
-                            <TextBlock
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Style="{StaticResource CaptionTextBlockStyle}"
-                                Text="Style" />
-                            <TextBlock
-                                x:Name="TextStyleCustomLabel"
-                                HorizontalAlignment="Right"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Style="{StaticResource CaptionTextBlockStyle}"
-                                Text="Custom"
-                                Visibility="Collapsed" />
-                        </Grid>
-                        <studio:StudioSegmented
-                            x:Name="TextStyleChoice"
-                            HorizontalAlignment="Stretch"
-                            studio:StudioSegmentedChoice.KeepsLatestChoice="True"
-                            AutomationProperties.AutomationId="EditorTextStyleChoice"
-                            AutomationProperties.Name="Text style"
-                            SelectionChanged="OnTextPresetChanged">
-                            <controls:SegmentedItem Content="Plain" />
-                            <controls:SegmentedItem Content="Light" />
-                            <controls:SegmentedItem Content="Dark" />
-                            <controls:SegmentedItem Content="Accent" />
-                        </studio:StudioSegmented>
-                    </StackPanel>
+                <StackPanel x:Name="TextSection" Spacing="12">
+                    <Button
+                        x:Name="TextActionButton"
+                        HorizontalAlignment="Stretch"
+                        AutomationProperties.AutomationId="EditorTextAction"
+                        Click="OnTextActionClick"
+                        Content="Add text at center" />
+                    <editor:TextAppearancePicker x:Name="AppearancePicker" AutomationProperties.AutomationId="EditorTextAppearance" />
                     <ComboBox
                         x:Name="FontFamilyCombo"
                         HorizontalAlignment="Stretch"
@@ -352,72 +332,49 @@
                         Minimum="10"
                         StepFrequency="1"
                         ValueChanged="OnFontSizeChanged" />
-                    <TextBlock
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="Box" />
-                    <local:SwatchColorPicker
-                        x:Name="TextBackgroundColorPicker"
-                        AutomationProperties.AutomationId="EditorTextBackgroundColorButton"
-                        AutomationProperties.Name="Text box background color"
-                        AllowTransparent="True"
-                        ColorChanged="OnTextBackgroundColorChanged"
-                        IsAlphaEnabled="True" />
-                    <Slider
-                        x:Name="TextBackgroundOpacitySlider"
-                        AutomationProperties.AutomationId="EditorTextBackgroundOpacitySlider"
-                        AutomationProperties.Name="Text box background opacity"
-                        Header="Background opacity"
-                        Maximum="100"
-                        Minimum="0"
-                        PointerCaptureLost="OnTextStyleSliderPointerCaptureLost"
-                        PointerPressed="OnTextStyleSliderPointerPressed"
-                        PointerReleased="OnTextStyleSliderPointerReleased"
-                        StepFrequency="1"
-                        ValueChanged="OnTextBackgroundOpacityChanged" />
-                    <local:SwatchColorPicker
-                        x:Name="TextBorderColorPicker"
-                        AutomationProperties.AutomationId="EditorTextBorderColorButton"
-                        AutomationProperties.Name="Text box border color"
-                        AllowTransparent="True"
-                        ColorChanged="OnTextBorderColorChanged"
-                        IsAlphaEnabled="True" />
-                    <Slider
-                        x:Name="TextBorderWidthSlider"
-                        AutomationProperties.AutomationId="EditorTextBorderWidthSlider"
-                        AutomationProperties.Name="Text box border width"
-                        Header="Border width"
-                        Maximum="12"
-                        Minimum="0"
-                        PointerCaptureLost="OnTextStyleSliderPointerCaptureLost"
-                        PointerPressed="OnTextStyleSliderPointerPressed"
-                        PointerReleased="OnTextStyleSliderPointerReleased"
-                        StepFrequency="1"
-                        ValueChanged="OnTextBorderWidthChanged" />
-                    <Slider
-                        x:Name="TextPaddingSlider"
-                        AutomationProperties.AutomationId="EditorTextPaddingSlider"
-                        AutomationProperties.Name="Text box padding"
-                        Header="Padding"
-                        Maximum="48"
-                        Minimum="0"
-                        PointerCaptureLost="OnTextStyleSliderPointerCaptureLost"
-                        PointerPressed="OnTextStyleSliderPointerPressed"
-                        PointerReleased="OnTextStyleSliderPointerReleased"
-                        StepFrequency="1"
-                        ValueChanged="OnTextPaddingChanged" />
-                    <Slider
-                        x:Name="TextCornerRadiusSlider"
-                        AutomationProperties.AutomationId="EditorTextCornerRadiusSlider"
-                        AutomationProperties.Name="Text box corner radius"
-                        Header="Corner radius"
-                        Maximum="32"
-                        Minimum="0"
-                        PointerCaptureLost="OnTextStyleSliderPointerCaptureLost"
-                        PointerPressed="OnTextStyleSliderPointerPressed"
-                        PointerReleased="OnTextStyleSliderPointerReleased"
-                        StepFrequency="1"
-                        ValueChanged="OnTextCornerRadiusChanged" />
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="Text color" />
+                        <local:SwatchColorPicker x:Name="TextInkPicker" IsAlphaEnabled="True"
+                            AutomationProperties.AutomationId="EditorTextInk" AutomationProperties.Name="Text color" ColorChanged="OnColorChanged" />
+                    </StackPanel>
+                    <Expander x:Name="TextDetailsExpander" Header="Fill and outline" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                              AutomationProperties.AutomationId="EditorTextDetails" AutomationProperties.Name="Fill and outline"
+                              Padding="8,8,8,10">
+                        <StackPanel Spacing="12">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="Fill color" />
+                                <local:SwatchColorPicker x:Name="TextBackgroundColorPicker" AllowTransparent="True" IsAlphaEnabled="True"
+                                    AutomationProperties.AutomationId="EditorTextBackgroundColorButton" AutomationProperties.Name="Fill color"
+                                    ColorChanged="OnTextBackgroundColorChanged" />
+                            </StackPanel>
+                            <Slider x:Name="TextBackgroundOpacitySlider" Header="Fill opacity" Minimum="0" Maximum="100" StepFrequency="1"
+                                AutomationProperties.AutomationId="EditorTextBackgroundOpacitySlider" AutomationProperties.Name="Fill opacity"
+                                PointerCaptureLost="OnTextStyleSliderPointerCaptureLost" PointerPressed="OnTextStyleSliderPointerPressed"
+                                PointerReleased="OnTextStyleSliderPointerReleased" ValueChanged="OnTextBackgroundOpacityChanged" />
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="Outline color" />
+                                <local:SwatchColorPicker x:Name="TextBorderColorPicker" AllowTransparent="True" IsAlphaEnabled="True"
+                                    AutomationProperties.AutomationId="EditorTextBorderColorButton" AutomationProperties.Name="Outline color"
+                                    ColorChanged="OnTextBorderColorChanged" />
+                            </StackPanel>
+                            <Slider x:Name="TextBorderWidthSlider" Header="Outline width" Minimum="0" Maximum="12" StepFrequency="1"
+                                AutomationProperties.AutomationId="EditorTextBorderWidthSlider" AutomationProperties.Name="Outline width"
+                                PointerCaptureLost="OnTextStyleSliderPointerCaptureLost" PointerPressed="OnTextStyleSliderPointerPressed"
+                                PointerReleased="OnTextStyleSliderPointerReleased" ValueChanged="OnTextBorderWidthChanged" />
+                            <Slider x:Name="TextPaddingSlider" Header="Padding" Minimum="0" Maximum="48" StepFrequency="1"
+                                AutomationProperties.AutomationId="EditorTextPaddingSlider" AutomationProperties.Name="Padding"
+                                PointerCaptureLost="OnTextStyleSliderPointerCaptureLost" PointerPressed="OnTextStyleSliderPointerPressed"
+                                PointerReleased="OnTextStyleSliderPointerReleased" ValueChanged="OnTextPaddingChanged" />
+                            <Slider x:Name="TextCornerRadiusSlider" Header="Corner radius" Minimum="0" Maximum="100" StepFrequency="1"
+                                AutomationProperties.AutomationId="EditorTextCornerRadiusSlider" AutomationProperties.Name="Corner radius"
+                                PointerCaptureLost="OnTextStyleSliderPointerCaptureLost" PointerPressed="OnTextStyleSliderPointerPressed"
+                                PointerReleased="OnTextStyleSliderPointerReleased" ValueChanged="OnTextCornerRadiusChanged" />
+                            <Slider x:Name="CalloutPointerWidthSlider" Header="Pointer size" Minimum="0" Maximum="120" StepFrequency="1"
+                                AutomationProperties.AutomationId="EditorCalloutPointerSize" AutomationProperties.Name="Pointer size"
+                                PointerCaptureLost="OnTextStyleSliderPointerCaptureLost" PointerPressed="OnTextStyleSliderPointerPressed"
+                                PointerReleased="OnTextStyleSliderPointerReleased" ValueChanged="OnCalloutPointerWidthChanged" />
+                        </StackPanel>
+                    </Expander>
                 </StackPanel>
 
                 <!--  Number badge  -->
@@ -564,6 +521,9 @@
                         Header="Rotation"
                         Maximum="180"
                         Minimum="-180"
+                        PointerCaptureLost="OnTextStyleSliderPointerCaptureLost"
+                        PointerPressed="OnTextStyleSliderPointerPressed"
+                        PointerReleased="OnTextStyleSliderPointerReleased"
                         StepFrequency="1"
                         ValueChanged="OnRotationChanged" />
                 </StackPanel>

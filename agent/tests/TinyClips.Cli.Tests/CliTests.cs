@@ -10,6 +10,25 @@ public class CliTests
 {
     private static JsonNode Json(StringWriter writer) => JsonNode.Parse(writer.ToString())!;
 
+    [Fact]
+    public async Task ScreenshotCalloutIsForwardedOnlyWithEditScope()
+    {
+        await using var app = new FakeApp();
+        const string parameters = """
+            {"path":"shot.png","annotations":[{"type":"callout","calloutShape":"oval","text":"Click here","bounds":{"x":10,"y":20,"width":200,"height":40},"points":[{"x":50,"y":100}],"pointerWidth":24,"padding":8}]}
+            """;
+        app.Clients["t"] = ["read"];
+        var error = new StringWriter();
+        Assert.Equal(2, await Cli.RunAsync(["call", "editor.annotate", "--params", parameters],
+            app.Environment(new StringWriter(), error, token: "t"), TestContext.Current.CancellationToken));
+        Assert.Equal("missing_scope", Json(error)["error"]!["code"]!.GetValue<string>());
+
+        app.Clients["t"] = ["edit"];
+        Assert.Equal(0, await Cli.RunAsync(["call", "editor.annotate", "--params", parameters],
+            app.Environment(new StringWriter(), new StringWriter(), token: "t"), TestContext.Current.CancellationToken));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(parameters), app.Received[^1]["params"]));
+    }
+
     [Theory]
     [InlineData("capture")]
     [InlineData("editor")]

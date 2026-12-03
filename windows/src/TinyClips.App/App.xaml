@@ -19,6 +19,18 @@
                 <Setter Property="Padding" Value="16,12" />
                 <Setter Property="HorizontalAlignment" Value="Stretch" />
             </Style>
+            <Style x:Key="TrayPopupContentBorderStyle" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource LayerOnAcrylicFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="0,0,0,1" />
+            </Style>
+            <Style x:Key="TrayRecentThumbnailStyle" TargetType="Grid">
+                <Setter Property="Background" Value="{ThemeResource ControlFillColorSecondaryBrush}" />
+            </Style>
+            <Style x:Key="TrayRecentCardStyle" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

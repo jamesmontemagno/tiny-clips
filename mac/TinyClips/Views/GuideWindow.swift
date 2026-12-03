@@ -188,10 +188,11 @@ private struct GuideWindowView: View {
             sectionCard(title: "From capture to explanation", icon: "pencil.tip.crop.circle") {
                 steps([
                     "Enable the screenshot editor in Settings, or reopen an image from Recent Captures or Clips Library. You can also open a PNG, JPEG, or WebP file with Tiny Clips.",
-                    "Add an arrow, shape, line, freehand stroke, text, numbered badge, or emoji. Drag the new annotation or its handles to adjust it. Click or drag elsewhere to add another with the same tool. Right-click the canvas to deselect and change tool defaults. Use Move to select an older annotation.",
+                    "Add an arrow, shape, line, freehand stroke, text, callout, numbered badge, or emoji. Drag the new annotation or its handles to adjust it. Click or drag elsewhere to add another with the same tool. Right-click the canvas to deselect and change tool defaults. Use Move to select an older annotation.",
                     "Crop away distractions. Use Undo to step back, and zoom or pan to work on small details.",
                     "Review the finished image, then copy or save it. Save a separate copy when you want to keep the original."
                 ])
+                feature("Text and callouts", "Choose Text, then use Callout to pick None, Rectangle, Oval, or Thought bubble. Click the image or choose Add text at center to type. A callout starts in your annotation color and fits its text; pick Solid, Outline, Dark, or Light to restyle it, or open Fill and outline for colors, padding, corner radius, and pointer size. You can change the shape of selected text without retyping. Drag a corner to wrap the text at a new width, or drag the round handle to aim the tail or dots. The same adjustments are in the sidebar under Position and size. C selects Text with a rectangle callout.")
             }
             sectionCard(title: "Hide sensitive details", icon: "eye.slash") {
                 feature("Solid means covered", "Redact offers blur, pixelate, and solid styles. Use solid for passwords, keys, and other secrets: blur and pixelation can leave the underlying text readable.")

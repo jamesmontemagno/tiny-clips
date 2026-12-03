@@ -88,8 +88,9 @@ struct ScreenshotSettingsSection: View {
                 accessibilityHint: "Save screenshots to the selected folder. At least one screenshot output must stay on."
             )
 
-            Picker("Default editor tool", selection: $settings.screenshotEditorDefaultEditTool) {
-                ForEach(EditTool.allCases, id: \.self) { tool in
+            Picker("Default editor tool", selection: Binding(get: { settings.screenshotEditorDefaultEditTool.toolbarTool },
+                                                             set: { settings.screenshotEditorDefaultEditTool = $0 })) {
+                ForEach(EditTool.toolbarTools, id: \.self) { tool in
                     Text(tool.label).tag(tool)
                 }
             }

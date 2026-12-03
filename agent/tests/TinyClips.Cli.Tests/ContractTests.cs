@@ -161,6 +161,28 @@ public class ContractTests
     }
 
     [Fact]
+    public void ScreenshotCalloutIsExposedInCliAndMcpSchemas()
+    {
+        var command = Contract.Current.Find("editor.annotate")!;
+        Assert.Equal("edit", command.Scope);
+        var schema = Contract.InputSchema(command);
+        var properties = schema["properties"]!["annotations"]!["items"]!["properties"]!;
+        Assert.Contains("callout", properties["type"]!["enum"]!.AsArray().Select(value => value!.GetValue<string>()));
+        Assert.Equal(["rectangle", "oval", "thought"], properties["calloutShape"]!["enum"]!.AsArray().Select(value => value!.GetValue<string>()));
+        foreach (var name in new[] { "pointerWidth", "cornerRadius", "padding" })
+        {
+            Assert.Equal("number", properties[name]!["type"]!.GetValue<string>());
+            Assert.Equal(0, properties[name]!["minimum"]!.GetValue<int>());
+            Assert.Equal(500, properties[name]!["maximum"]!.GetValue<int>());
+        }
+        foreach (var platform in new[] { "macos", "windows" })
+        {
+            var tool = McpServer.ListTools(platform).Single(item => item.Name == "tinyclips_editor_annotate");
+            Assert.True(JsonNode.DeepEquals(schema, JsonNode.Parse(tool.InputSchema.GetRawText())));
+        }
+    }
+
+    [Fact]
     public void RecordingDeviceChoicesAreOptionalWithoutDefaultsAndNeedOnlyRecordingScope()
     {
         var command = Contract.Current.Find("recording.startVideo")!;
@@ -314,6 +336,10 @@ public class ContractTests
     [InlineData("""{"path":"shot.png","annotations":[{"type":"unknown","bounds":{"x":0,"y":0,"width":5,"height":5}}]}""", "one of")]
     [InlineData("""{"path":"shot.png","annotations":[{"type":"rectangle","bounds":{"x":0,"y":0,"width":0,"height":5}}]}""", null)]
     [InlineData("""{"path":"shot.png","annotations":[{"type":"rectangle","bounds":{"x":0,"width":5,"height":5}}]}""", "Missing required")]
+    [InlineData("""{"path":"shot.png","annotations":[{"type":"callout","bounds":{"x":20,"y":20,"width":100,"height":30},"points":[{"x":10,"y":100}],"text":"Hello","pointerWidth":24,"cornerRadius":6,"padding":8}]}""", null)]
+    [InlineData("""{"path":"shot.png","annotations":[{"type":"callout","bounds":{"x":20,"y":20,"width":100,"height":30},"calloutShape":"star"}]}""", "calloutShape")]
+    [InlineData("""{"path":"shot.png","annotations":[{"type":"callout","bounds":{"x":20,"y":20,"width":100,"height":30},"pointerWidth":-1}]}""", "at least")]
+    [InlineData("""{"path":"shot.png","annotations":[{"type":"callout","bounds":{"x":20,"y":20,"width":100,"height":30},"padding":501}]}""", "at most")]
     public void ValidateChecksNestedSchemas(string json, string? expected)
     {
         var problem = Contract.Validate(

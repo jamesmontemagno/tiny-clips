@@ -26,9 +26,10 @@ enum ScreenshotGradientMath {
 
 enum TextBoxPreset: String, CaseIterable, Identifiable {
     case plain
-    case light
+    case solid
+    case outline
     case dark
-    case accent
+    case light
     case custom
 
     var id: String { rawValue }
@@ -41,7 +42,9 @@ enum TextBoxPreset: String, CaseIterable, Identifiable {
 struct TextBoxStyle {
     static let borderWidthRange: ClosedRange<CGFloat> = 0...12
     static let paddingRange: ClosedRange<CGFloat> = 0...48
-    static let cornerRadiusRange: ClosedRange<CGFloat> = 0...32
+    /// The geometry stops at half the shorter side, so the top of the range is a full pill.
+    static let cornerRadiusRange: ClosedRange<CGFloat> = 0...100
+    static let ink = Color(nsColor: NSColor(srgbRed: 32 / 255, green: 33 / 255, blue: 36 / 255, alpha: 1))
 
     var preset: TextBoxPreset = .plain
     var backgroundColor: Color = .clear
@@ -54,47 +57,35 @@ struct TextBoxStyle {
         TextBoxStyle()
     }
 
-    static func resolved(_ preset: TextBoxPreset, currentTextColor: Color) -> (style: TextBoxStyle, textColor: Color) {
+    /// Room and rounding that suit the text size, for a look that has not been adjusted by hand.
+    static func fittedPadding(fontSize: CGFloat) -> CGFloat {
+        min(paddingRange.upperBound, max(8, (0.4 * fontSize).rounded()))
+    }
+
+    static func fittedCornerRadius(fontSize: CGFloat) -> CGFloat {
+        min(cornerRadiusRange.upperBound, max(6, (0.3 * fontSize).rounded()))
+    }
+
+    /// `key` is the annotation color that arrows and shapes use; Solid and Outline follow it.
+    /// `fontSize` is in editor reference units for an image `imageWidth` pixels wide.
+    static func resolved(_ preset: TextBoxPreset, currentTextColor: Color, key: Color,
+                         fontSize: CGFloat, imageWidth: CGFloat = 800) -> (style: TextBoxStyle, textColor: Color) {
+        func box(_ fill: Color, _ border: Color, _ width: CGFloat) -> TextBoxStyle {
+            TextBoxStyle(preset: preset, backgroundColor: fill, borderColor: border, borderWidth: width,
+                         padding: fittedPadding(fontSize: fontSize), cornerRadius: fittedCornerRadius(fontSize: fontSize))
+        }
         switch preset {
         case .plain:
             return (.plain, currentTextColor)
-        case .light:
-            return (
-                TextBoxStyle(
-                    preset: .light,
-                    backgroundColor: Color(nsColor: NSColor(srgbRed: 0.95, green: 0.95, blue: 0.96, alpha: 0.96)),
-                    borderColor: Color(nsColor: NSColor(srgbRed: 0.12, green: 0.12, blue: 0.14, alpha: 0.18)),
-                    borderWidth: 1,
-                    padding: 8,
-                    cornerRadius: 6
-                ),
-                Color(nsColor: NSColor(srgbRed: 0.08, green: 0.08, blue: 0.09, alpha: 1))
-            )
+        case .solid:
+            let fill = opaque(key)
+            return (box(fill, .white, 0), contrastText(on: fill, fontPixels: fontSize * imageWidth / 800))
+        case .outline:
+            return (box(.white, opaque(key), 3), ink)
         case .dark:
-            return (
-                TextBoxStyle(
-                    preset: .dark,
-                    backgroundColor: Color(nsColor: NSColor(srgbRed: 0.10, green: 0.10, blue: 0.12, alpha: 0.94)),
-                    borderColor: Color(nsColor: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.22)),
-                    borderWidth: 1,
-                    padding: 8,
-                    cornerRadius: 6
-                ),
-                .white
-            )
-        case .accent:
-            let accent = NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? .controlAccentColor
-            return (
-                TextBoxStyle(
-                    preset: .accent,
-                    backgroundColor: Color(nsColor: accent),
-                    borderColor: .clear,
-                    borderWidth: 0,
-                    padding: 8,
-                    cornerRadius: 6
-                ),
-                contrastTextColor(for: accent)
-            )
+            return (box(ink, .white, 0), .white)
+        case .light:
+            return (box(.white, Color(nsColor: NSColor(srgbRed: 138 / 255, green: 143 / 255, blue: 152 / 255, alpha: 1)), 1), ink)
         case .custom:
             return (TextBoxStyle(preset: .custom), currentTextColor)
         }
@@ -149,12 +140,29 @@ struct TextBoxStyle {
         return result
     }
 
-    private static func contrastTextColor(for color: NSColor) -> Color {
-        let converted = color.usingColorSpace(.sRGB) ?? color
-        let luminance = 0.2126 * linearized(converted.redComponent)
-            + 0.7152 * linearized(converted.greenComponent)
-            + 0.0722 * linearized(converted.blueComponent)
-        return luminance > 0.179 ? .black : .white
+    private static func opaque(_ color: Color) -> Color {
+        guard let converted = NSColor(color).usingColorSpace(.sRGB), converted.alphaComponent < 1 else { return color }
+        return Color(nsColor: converted.withAlphaComponent(1))
+    }
+
+    /// WCAG counts text from 24 px as large: it needs 3:1 against its fill, smaller text 4.5:1.
+    static let largeTextPixels: CGFloat = 24
+
+    /// White or ink for text of this size, in source-image pixels, on a Solid fill.
+    static func contrastText(on fill: Color, fontPixels: CGFloat) -> Color {
+        func luminance(_ color: Color) -> CGFloat? {
+            guard let converted = NSColor(color).usingColorSpace(.sRGB) else { return nil }
+            return 0.2126 * linearized(converted.redComponent)
+                + 0.7152 * linearized(converted.greenComponent)
+                + 0.0722 * linearized(converted.blueComponent)
+        }
+        guard let fillLuminance = luminance(fill), let inkLuminance = luminance(ink) else { return .white }
+        let whiteContrast = 1.05 / (fillLuminance + 0.05)
+        let inkContrast = (fillLuminance + 0.05) / (inkLuminance + 0.05)
+        // Large text keeps white while white holds 3:1. Smaller text takes ink as soon as ink
+        // reaches 4.5:1. On the fills just below that neither color can reach 4.5:1, and white
+        // stays: it is still above 3.5:1.
+        return (fontPixels >= largeTextPixels ? whiteContrast < 3 : inkContrast >= 4.5) ? ink : .white
     }
 
     private static func linearized(_ value: CGFloat) -> CGFloat {
@@ -179,10 +187,15 @@ enum EditTool: String, CaseIterable {
     case line = "line.diagonal"
     case pencil = "pencil.tip"
     case text = "textformat"
+    case callout = "text.bubble"
     case number = "number.circle.fill"
     case emoji = "face.smiling"
     case blur = "eye.slash"
     case pointer = "cursorarrow"
+
+    // Callout remains an annotation and a persisted setting, but is a choice inside Text.
+    static let toolbarTools = allCases.filter { $0 != .callout }
+    var toolbarTool: EditTool { self == .callout ? .text : self }
 
     var label: String {
         switch self {
@@ -195,6 +208,7 @@ enum EditTool: String, CaseIterable {
         case .line: return "Line"
         case .pencil: return "Draw"
         case .text: return "Text"
+        case .callout: return "Callout"
         case .number: return "Number"
         case .emoji: return "Emoji"
         case .blur: return "Redact"
@@ -206,7 +220,7 @@ enum EditTool: String, CaseIterable {
     /// points in place, so they don't store an angle; see `storesRotation`.
     var supportsRotation: Bool {
         switch self {
-        case .emoji, .text, .rectangle, .circle, .pencil, .pointer: return true
+        case .emoji, .text, .callout, .rectangle, .circle, .pencil, .pointer: return true
         case .move, .background, .crop, .arrow, .line, .number, .blur: return false
         }
     }
@@ -224,6 +238,7 @@ enum EditTool: String, CaseIterable {
         case .line: return "line"
         case .pencil: return "pen"
         case .text: return "text"
+        case .callout: return "callout"
         case .number: return "number"
         case .emoji: return "emoji"
         case .blur: return "redact"
@@ -492,9 +507,265 @@ enum PointerGeometry {
     }
 }
 
+enum CalloutShape: String, CaseIterable {
+    case rectangle, oval, thought
+
+    var label: String {
+        switch self {
+        case .rectangle: "Rectangle"
+        case .oval: "Oval"
+        case .thought: "Thought bubble"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .rectangle: "rectangle"
+        case .oval: "oval"
+        case .thought: "cloud"
+        }
+    }
+
+    // A centered rectangle that stays inside the silhouette, before text padding.
+    var textFraction: CGFloat {
+        switch self {
+        case .rectangle: 1
+        case .oval: 1 / sqrt(2)
+        case .thought: CalloutGeometry.cloudTextFraction
+        }
+    }
+
+    /// The look a new callout starts with, in the annotation color, until a style or color is chosen.
+    func theme(key: Color, fontSize: CGFloat = 0, imageWidth: CGFloat = 800) -> (style: TextBoxStyle, textColor: Color) {
+        TextBoxStyle.resolved(self == .thought ? .outline : .solid, currentTextColor: key, key: key,
+                              fontSize: fontSize, imageWidth: imageWidth)
+    }
+}
+
+struct TextThemeOverrides: OptionSet, Sendable {
+    let rawValue: Int
+    static let foreground = Self(rawValue: 1)
+    static let box = Self(rawValue: 2)
+}
+
+enum CalloutEdge: String {
+    case top, right, bottom, left
+}
+
+struct CalloutAttachment {
+    let edge: CalloutEdge
+    let first: CGPoint
+    let second: CGPoint
+}
+
+struct CalloutCloudArc {
+    let center: CGPoint
+    let radius: CGFloat
+    let start: CGFloat
+    let sweep: CGFloat
+    let end: CGPoint
+}
+
+enum CalloutGeometry {
+    /// Share of the body, centered, that stays inside every cloud valley.
+    static let cloudTextFraction: CGFloat = 0.56
+    private static let cloudWeights: [CGFloat] = [1.22, 0.82, 1.06, 0.88, 1.26, 0.76, 1.00, 0.84,
+                                                  1.16, 0.94, 0.80, 1.20, 0.90, 1.10, 0.78, 1.02]
+
+    /// A thought bubble's cloud: puffs of uneven size between valleys spaced along a superellipse
+    /// set inside the body, so no puff leaves the body. Shared with Windows through
+    /// `shared/screenshot/fixtures/callout/cloud.json`.
+    static func cloudArcs(body: CGRect) -> [CalloutCloudArc] {
+        guard body.width > 0, body.height > 0, body.width.isFinite, body.height.isFinite else { return [] }
+        let rx = body.width / 2, ry = body.height / 2
+        let cx = body.minX + rx, cy = body.minY + ry
+        let m = min(rx, ry)
+        let depth = 0.2 * m
+        let ax = rx - depth, ay = ry - depth
+        let samples = 720
+        var points: [CGPoint] = []
+        points.reserveCapacity(samples + 1)
+        for i in 0...samples {
+            let t = 2 * CGFloat.pi * CGFloat(i % samples) / CGFloat(samples)
+            let c = cos(t), s = sin(t)
+            points.append(CGPoint(x: cx + ax * (c < 0 ? -1 : 1) * pow(abs(c), 2.0 / 3.0),
+                                  y: cy + ay * (s < 0 ? -1 : 1) * pow(abs(s), 2.0 / 3.0)))
+        }
+        var lengths: [CGFloat] = [0]
+        lengths.reserveCapacity(samples + 1)
+        for i in 0..<samples {
+            lengths.append(lengths[i] + hypot(points[i + 1].x - points[i].x, points[i + 1].y - points[i].y))
+        }
+        let perimeter = lengths[samples]
+        guard perimeter > 0 else { return [] }
+        let count = Int(min(18, max(10, floor(perimeter / (0.62 * m) + 0.5))))
+        let weights = (0..<count).map { cloudWeights[$0 % cloudWeights.count] }
+        let total = weights.reduce(0, +)
+
+        func along(_ distance: CGFloat) -> CGPoint {
+            let distance = distance.truncatingRemainder(dividingBy: perimeter)
+            var i = 0
+            while i < samples - 1, lengths[i + 1] <= distance { i += 1 }
+            let f = (distance - lengths[i]) / (lengths[i + 1] - lengths[i])
+            return CGPoint(x: points[i].x + (points[i + 1].x - points[i].x) * f,
+                           y: points[i].y + (points[i + 1].y - points[i].y) * f)
+        }
+
+        var valleys: [CGPoint] = []
+        var distance = 0.35 * weights[0] / total * perimeter
+        for weight in weights {
+            valleys.append(along(distance))
+            distance += weight / total * perimeter
+        }
+        return (0..<count).map { i in
+            let a = valleys[i], b = valleys[(i + 1) % count]
+            let chord = hypot(b.x - a.x, b.y - a.y)
+            let sagitta = min(depth, 0.4 * chord)
+            let radius = (chord * chord / 4 + sagitta * sagitta) / (2 * sagitta)
+            let mid = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+            var normal = CGPoint(x: (b.y - a.y) / chord, y: -(b.x - a.x) / chord)
+            if normal.x * (mid.x - cx) + normal.y * (mid.y - cy) < 0 {
+                normal = CGPoint(x: -normal.x, y: -normal.y)
+            }
+            let center = CGPoint(x: mid.x - normal.x * (radius - sagitta), y: mid.y - normal.y * (radius - sagitta))
+            return CalloutCloudArc(center: center, radius: radius,
+                                   start: atan2(a.y - center.y, a.x - center.x),
+                                   sweep: 2 * asin(min(1, chord / (2 * radius))), end: b)
+        }
+    }
+
+    /// Returns pointer-base points in clockwise order around the rounded body.
+    static func attachment(body: CGRect, tip: CGPoint, cornerRadius: CGFloat, pointerWidth: CGFloat) -> CalloutAttachment? {
+        guard body.origin.x.isFinite, body.origin.y.isFinite, body.width.isFinite, body.height.isFinite,
+              tip.x.isFinite, tip.y.isFinite, cornerRadius.isFinite, pointerWidth.isFinite,
+              body.width > 0, body.height > 0, pointerWidth > 0,
+              body.maxX.isFinite, body.maxY.isFinite else { return nil }
+        let left = body.minX
+        let top = body.minY
+        let right = body.maxX
+        let bottom = body.maxY
+        guard !(tip.x >= left && tip.x <= right && tip.y >= top && tip.y <= bottom) else { return nil }
+
+        let radius = max(0, min(cornerRadius, min(body.width, body.height) / 2))
+        let dx = max(max(left - tip.x, tip.x - right), 0)
+        let dy = max(max(top - tip.y, tip.y - bottom), 0)
+        if dy >= dx {
+            let half = min(pointerWidth / 2, max(0, body.width / 2 - radius))
+            guard half > 0 else { return nil }
+            let x = max(left + radius + half, min(tip.x, right - radius - half))
+            if tip.y < top {
+                return CalloutAttachment(edge: .top, first: CGPoint(x: x - half, y: top), second: CGPoint(x: x + half, y: top))
+            }
+            return CalloutAttachment(edge: .bottom, first: CGPoint(x: x + half, y: bottom), second: CGPoint(x: x - half, y: bottom))
+        }
+
+        let half = min(pointerWidth / 2, max(0, body.height / 2 - radius))
+        guard half > 0 else { return nil }
+        let y = max(top + radius + half, min(tip.y, bottom - radius - half))
+        if tip.x > right {
+            return CalloutAttachment(edge: .right, first: CGPoint(x: right, y: y - half), second: CGPoint(x: right, y: y + half))
+        }
+        return CalloutAttachment(edge: .left, first: CGPoint(x: left, y: y + half), second: CGPoint(x: left, y: y - half))
+    }
+
+    /// Filled contours in top-left image coordinates. A speech tail replaces part of the body edge.
+    static func path(body: CGRect, tip: CGPoint, cornerRadius: CGFloat, pointerWidth: CGFloat,
+                     shape: CalloutShape = .rectangle) -> CGPath {
+        let path = CGMutablePath()
+        guard body.width > 0, body.height > 0 else { return path }
+        if shape != .rectangle {
+            return curvedPath(body: body, tip: tip, pointerWidth: pointerWidth, shape: shape)
+        }
+        let r = max(0, min(cornerRadius, min(body.width, body.height) / 2))
+        let attachment = attachment(body: body, tip: tip, cornerRadius: r, pointerWidth: pointerWidth)
+        func edge(_ edge: CalloutEdge, end: CGPoint) {
+            if let attachment, attachment.edge == edge {
+                path.addLine(to: attachment.first)
+                path.addLine(to: tip)
+                path.addLine(to: attachment.second)
+            }
+            path.addLine(to: end)
+        }
+        path.move(to: CGPoint(x: body.minX + r, y: body.minY))
+        edge(.top, end: CGPoint(x: body.maxX - r, y: body.minY))
+        path.addQuadCurve(to: CGPoint(x: body.maxX, y: body.minY + r), control: CGPoint(x: body.maxX, y: body.minY))
+        edge(.right, end: CGPoint(x: body.maxX, y: body.maxY - r))
+        path.addQuadCurve(to: CGPoint(x: body.maxX - r, y: body.maxY), control: CGPoint(x: body.maxX, y: body.maxY))
+        edge(.bottom, end: CGPoint(x: body.minX + r, y: body.maxY))
+        path.addQuadCurve(to: CGPoint(x: body.minX, y: body.maxY - r), control: CGPoint(x: body.minX, y: body.maxY))
+        edge(.left, end: CGPoint(x: body.minX, y: body.minY + r))
+        path.addQuadCurve(to: CGPoint(x: body.minX + r, y: body.minY), control: CGPoint(x: body.minX, y: body.minY))
+        path.closeSubpath()
+        return path
+    }
+
+    private static func curvedPath(body: CGRect, tip: CGPoint, pointerWidth: CGFloat, shape: CalloutShape) -> CGPath {
+        let path = CGMutablePath()
+        let rx = body.width / 2, ry = body.height / 2
+        let dx = tip.x - body.midX, dy = tip.y - body.midY
+        let distance = hypot(dx / rx, dy / ry)
+        let angle = atan2(dy / ry, dx / rx)
+        func point(_ angle: CGFloat, radius: CGFloat = 1) -> CGPoint {
+            CGPoint(x: body.midX + rx * radius * cos(angle), y: body.midY + ry * radius * sin(angle))
+        }
+        let hasTail = distance > 1 && pointerWidth > 0
+        if shape == .oval {
+            guard hasTail else { path.addEllipse(in: body); return path }
+            let tangent = hypot(rx * sin(angle), ry * cos(angle))
+            let half = min(.pi / 3, acos(1 / distance), asin(min(1, pointerWidth / (2 * tangent))))
+            let start = angle + half
+            let end = angle + 2 * .pi - half
+            // Replace the short arc under the pointer rather than drawing a triangle over the fill.
+            let transform = CGAffineTransform(translationX: body.midX, y: body.midY).scaledBy(x: rx, y: ry)
+            path.addArc(center: .zero, radius: 1, startAngle: start, endAngle: end, clockwise: false, transform: transform)
+            path.addLine(to: tip)
+            path.closeSubpath()
+            return path
+        }
+
+        let arcs = cloudArcs(body: body)
+        guard let first = arcs.first else { return path }
+        path.move(to: CGPoint(x: first.center.x + first.radius * cos(first.start),
+                              y: first.center.y + first.radius * sin(first.start)))
+        for arc in arcs {
+            // Angles grow clockwise on screen because image coordinates run downward.
+            path.addArc(center: arc.center, radius: arc.radius, startAngle: arc.start,
+                        endAngle: arc.start + arc.sweep, clockwise: false)
+        }
+        path.closeSubpath()
+        if hasTail {
+            let edge = point(angle)
+            let length = hypot(tip.x - edge.x, tip.y - edge.y)
+            guard length > 0 else { return path }
+            let ux = (tip.x - edge.x) / length, uy = (tip.y - edge.y) / length
+            let radius = min(pointerWidth / 2, length * 0.14)
+            func dot(at offset: CGFloat, radius: CGFloat) {
+                path.addEllipse(in: CGRect(x: edge.x + ux * offset - radius, y: edge.y + uy * offset - radius,
+                                           width: 2 * radius, height: 2 * radius))
+            }
+            dot(at: length * 0.22, radius: radius)
+            dot(at: length * 0.55, radius: radius * 0.66)
+            dot(at: length - radius * 0.40, radius: radius * 0.40)
+        }
+        return path
+    }
+
+    /// The stored tip is in image coordinates, not rotated body-local coordinates.
+    static func orientedPath(body: CGRect, tip: CGPoint, cornerRadius: CGFloat,
+                             pointerWidth: CGFloat, rotation: CGFloat, shape: CalloutShape = .rectangle) -> CGPath {
+        let center = CGPoint(x: body.midX, y: body.midY)
+        let localTip = RotatableAnnotationGeometry.rotate(tip, around: center, by: -rotation)
+        let local = path(body: body, tip: localTip, cornerRadius: cornerRadius, pointerWidth: pointerWidth, shape: shape)
+        var transform = CGAffineTransform(translationX: center.x, y: center.y)
+            .rotated(by: rotation)
+            .translatedBy(x: -center.x, y: -center.y)
+        return local.copy(using: &transform) ?? local
+    }
+}
+
 struct ScreenshotAnnotation: Identifiable {
     let id = UUID()
-    let tool: EditTool
+    var tool: EditTool
     var rect: CGRect
     var color: Color
     var textColor: Color = .white
@@ -508,6 +779,16 @@ struct ScreenshotAnnotation: Identifiable {
     var isItalic: Bool = false
     var isUnderlined: Bool = false
     var textBoxStyle: TextBoxStyle = .plain
+    var textThemeOverrides: TextThemeOverrides = []
+    var plainTextColor: Color?
+    var calloutShape: CalloutShape = .rectangle
+    // Keep the text column and its line breaks when a callout is turned back into plain text.
+    var wrapsText = false
+    /// Callout metrics use the editor's 800-pixel reference width; the tip is normalized.
+    var calloutPointerWidth: CGFloat = 24
+    var calloutMinimumHeight: CGFloat = 0
+    /// The body follows its text's width until the user sets a width; then the text wraps inside it.
+    var calloutAutoWidth = false
     var redactionBlurPreset: RedactionBlurPreset = .medium
     var isOpaqueRedaction = false
     var isPixelatedRedaction = false
@@ -539,7 +820,218 @@ struct ScreenshotAnnotation: Identifiable {
     }
 }
 
+enum CalloutTextLayout {
+    static func bodyRect(for annotation: ScreenshotAnnotation, rect: CGRect, scale: CGFloat) -> CGRect {
+        annotation.tool == .text ? TextBoxStyle.decoratedRect(for: rect, scale: scale, style: annotation.textBoxStyle) : rect
+    }
+
+    static func contentRect(for annotation: ScreenshotAnnotation, body: CGRect, scale: CGFloat) -> CGRect {
+        let fraction = annotation.calloutShape.textFraction
+        let inset = (annotation.textBoxStyle.padding + annotation.textBoxStyle.borderWidth / 2) * scale
+        return body.insetBy(dx: body.width * (1 - fraction) / 2 + inset,
+                            dy: body.height * (1 - fraction) / 2 + inset)
+    }
+
+    static func attributes(for annotation: ScreenshotAnnotation, imageWidth: CGFloat) -> [NSAttributedString.Key: Any] {
+        let size = max(1, annotation.fontSize * imageWidth / 800)
+        let base: NSFont
+        if annotation.fontFamily == textSystemFontFamily {
+            base = NSFont.systemFont(ofSize: size, weight: annotation.isBold ? .bold : .regular)
+        } else {
+            base = NSFontManager.shared.font(withFamily: annotation.fontFamily, traits: [], weight: annotation.isBold ? 9 : 5, size: size)
+                ?? NSFont.systemFont(ofSize: size, weight: annotation.isBold ? .bold : .regular)
+        }
+        let font = annotation.isItalic ? NSFontManager.shared.convert(base, toHaveTrait: .italicFontMask) : base
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        paragraph.lineBreakMode = .byWordWrapping
+        return [
+            .font: font,
+            .foregroundColor: NSColor(annotation.color),
+            .underlineStyle: annotation.isUnderlined ? NSUnderlineStyle.single.rawValue : 0,
+            .paragraphStyle: paragraph,
+        ]
+    }
+
+    /// The body width, in image pixels, that holds the widest line without wrapping. Long text
+    /// stops at about 60% of the image width and wraps there.
+    static func fittedWidth(_ annotation: ScreenshotAnnotation, imageSize: CGSize) -> CGFloat {
+        let scale = imageSize.width / 800
+        let style = annotation.textBoxStyle
+        let inset = (style.padding + style.borderWidth / 2) * scale
+        let fraction = annotation.calloutShape.textFraction
+        let textAttributes = attributes(for: annotation, imageWidth: imageSize.width)
+        let text = annotation.text as NSString
+        func lineWidth(within width: CGFloat) -> CGFloat {
+            ceil(text.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                                   options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: textAttributes).width)
+        }
+        let available = imageSize.width - style.borderWidth * scale
+        let maximum = min(available, max(0.6 * imageSize.width, 160))
+        var natural = lineWidth(within: .greatestFiniteMagnitude)
+        let column = maximum * fraction - 2 * inset
+        // Text that wraps at the cap is held by a body no wider than its longest wrapped line.
+        if natural > column, column >= 1 { natural = min(natural, lineWidth(within: column)) }
+        // One spare pixel keeps the last word from wrapping on rounding.
+        return min(max(ceil((natural + 1 + 2 * inset) / fraction), (2 * inset + 1) / fraction), maximum)
+    }
+
+    /// Returns the reflowed body, or nil when its text cannot fit the source image.
+    static func reflow(_ annotation: ScreenshotAnnotation, imageSize: CGSize) -> CGRect? {
+        guard imageSize.width > 0, imageSize.height > 0 else { return nil }
+        let rect = annotation.rect
+        let width = rect.width * imageSize.width
+        let inset = (annotation.textBoxStyle.padding + annotation.textBoxStyle.borderWidth / 2) * imageSize.width / 800
+        let fraction = annotation.calloutShape.textFraction
+        let textWidth = width * fraction - 2 * inset
+        guard rect.width > 0, rect.height > 0, textWidth >= 1 else { return nil }
+        let bounds = (annotation.text as NSString).boundingRect(
+            with: CGSize(width: textWidth, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: attributes(for: annotation, imageWidth: imageSize.width)
+        )
+        let height = max(annotation.calloutMinimumHeight * imageSize.height, (ceil(bounds.height) + 2 * inset) / fraction)
+        guard height.isFinite, bounds.width <= textWidth + 0.5 else { return nil }
+        if abs(annotation.rotation) < 0.0001,
+           (rect.minX < 0 || rect.minY < 0 || rect.maxX > 1 || rect.minY * imageSize.height + height > imageSize.height) {
+            return nil
+        }
+        return CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: height / imageSize.height)
+    }
+
+    /// Preview and export share the same AppKit line layout and source-pixel raster. With a
+    /// cache, an annotation's text is laid out and drawn again only when the raster would differ.
+    static func raster(_ annotation: ScreenshotAnnotation, imageSize: CGSize,
+                       cache: CalloutRasterCache? = nil) -> (image: CGImage, rect: CGRect)? {
+        let body = bodyRect(for: annotation, rect: RotatableAnnotationGeometry.scaledRect(annotation.rect, in: imageSize),
+                            scale: imageSize.width / 800)
+        let content = contentRect(for: annotation, body: body, scale: imageSize.width / 800)
+        guard content.width >= 1, content.height > 0 else { return nil }
+        let rendered: CGImage?
+        if let cache {
+            let key = CalloutRasterCache.Key(annotation, columnWidth: content.width, imageWidth: imageSize.width)
+            rendered = cache.image(for: annotation.id, key: key) {
+                textImage(annotation, columnWidth: content.width, imageWidth: imageSize.width)
+            }
+        } else {
+            rendered = textImage(annotation, columnWidth: content.width, imageWidth: imageSize.width)
+        }
+        guard let image = rendered else { return nil }
+        let height = CGFloat(image.height)
+        return (image, CGRect(x: content.minX, y: content.midY - height / 2, width: CGFloat(image.width), height: height))
+    }
+
+    /// The text alone, wrapped to `columnWidth` source pixels and as tall as its lines.
+    private static func textImage(_ annotation: ScreenshotAnnotation, columnWidth: CGFloat, imageWidth: CGFloat) -> CGImage? {
+        let textAttributes = attributes(for: annotation, imageWidth: imageWidth)
+        let text = annotation.text as NSString
+        let height = ceil(text.boundingRect(
+            with: CGSize(width: columnWidth, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: textAttributes
+        ).height)
+        let width = ceil(columnWidth)
+        guard width >= 1, height >= 1,
+              let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width), pixelsHigh: Int(height),
+                                           bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                           isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let graphics = NSGraphicsContext(bitmapImageRep: bitmap) else { return nil }
+        bitmap.size = NSSize(width: width, height: height)
+        let context = graphics.cgContext
+        context.clear(CGRect(x: 0, y: 0, width: width, height: height))
+        context.translateBy(x: 0, y: height)
+        context.scaleBy(x: 1, y: -1)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+        text.draw(with: CGRect(x: 0, y: 0, width: columnWidth, height: height),
+                  options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: textAttributes)
+        NSGraphicsContext.restoreGraphicsState()
+        return bitmap.cgImage
+    }
+}
+
+/// One text raster per annotation, for the screenshot editor that owns it. A raster depends on
+/// the words, their typography and color, the column they wrap in, and the image scale; not on
+/// where the annotation sits or how the canvas is zoomed or panned.
+final class CalloutRasterCache {
+    struct Key: Equatable {
+        var text: String
+        var fontFamily: String
+        var fontSize: CGFloat
+        var isBold: Bool
+        var isItalic: Bool
+        var isUnderlined: Bool
+        var color: [CGFloat]
+        var columnWidth: CGFloat
+        var imageWidth: CGFloat
+
+        init(_ annotation: ScreenshotAnnotation, columnWidth: CGFloat, imageWidth: CGFloat) {
+            text = annotation.text
+            fontFamily = annotation.fontFamily
+            fontSize = annotation.fontSize
+            isBold = annotation.isBold
+            isItalic = annotation.isItalic
+            isUnderlined = annotation.isUnderlined
+            // Resolved now, so a color that follows the system appearance is not reused across it.
+            let resolved = NSColor(annotation.color).usingColorSpace(.sRGB)
+            color = resolved.map { [$0.redComponent, $0.greenComponent, $0.blueComponent, $0.alphaComponent] } ?? []
+            // Sizes derived from the zoomed canvas differ in their last bits from one zoom to the next.
+            self.columnWidth = (columnWidth * 64).rounded()
+            self.imageWidth = (imageWidth * 64).rounded()
+        }
+    }
+
+    private var entries: [UUID: (key: Key, image: CGImage)] = [:]
+
+    func image(for id: UUID, key: Key, make: () -> CGImage?) -> CGImage? {
+        if let entry = entries[id], entry.key == key { return entry.image }
+        guard let image = make() else {
+            entries[id] = nil
+            return nil
+        }
+        entries[id] = (key: key, image: image)
+        return image
+    }
+
+    /// Forgets rasters of annotations that are gone.
+    func prune(keeping annotations: [ScreenshotAnnotation]) {
+        guard !entries.isEmpty else { return }
+        let ids = Set(annotations.map(\.id))
+        entries = entries.filter { ids.contains($0.key) }
+    }
+}
+
+/// One slice of the annotation preview: a plain text label, or the annotations drawn between two labels.
+struct AnnotationPreviewLayer: Identifiable {
+    /// Position in the stack, bottom first.
+    let id: Int
+    var drawn: [ScreenshotAnnotation] = []
+    var label: ScreenshotAnnotation?
+}
+
 extension Array where Element == ScreenshotAnnotation {
+    /// Splits annotations that are already in draw order into the preview's stack. A plain text
+    /// label is its own view, so the annotations before and after it are drawn in separate
+    /// layers; that keeps the preview in the order the export draws.
+    var previewLayers: [AnnotationPreviewLayer] {
+        var layers: [AnnotationPreviewLayer] = []
+        var run: [ScreenshotAnnotation] = []
+        for annotation in self {
+            guard annotation.tool == .text, !annotation.wrapsText else {
+                run.append(annotation)
+                continue
+            }
+            if !run.isEmpty {
+                layers.append(AnnotationPreviewLayer(id: layers.count, drawn: run))
+                run = []
+            }
+            layers.append(AnnotationPreviewLayer(id: layers.count, label: annotation))
+        }
+        if !run.isEmpty {
+            layers.append(AnnotationPreviewLayer(id: layers.count, drawn: run))
+        }
+        return layers
+    }
+
     /// Stronger redactions occupy later redaction slots; other annotation slots stay unchanged.
     /// Opaque redactions stay on top. Preview, export, and hit-testing share this order.
     var drawOrderIndices: [Int] {

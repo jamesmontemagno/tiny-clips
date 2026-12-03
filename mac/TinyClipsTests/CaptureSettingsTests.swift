@@ -411,7 +411,7 @@ final class CaptureSettingsTests: XCTestCase {
     func testScreenshotEditorDefaultToolStoresSharedNamesAndFallsBackToBackground() {
         // Windows and Agent Control use the same names.
         XCTAssertEqual(EditTool.allCases.map(\.settingID), [
-            "move", "background", "crop", "rectangle", "ellipse", "arrow", "line", "pen", "text", "number", "emoji", "redact", "pointer"
+            "move", "background", "crop", "rectangle", "ellipse", "arrow", "line", "pen", "text", "callout", "number", "emoji", "redact", "pointer"
         ])
         let settings = CaptureSettings(defaults: defaults, performMigrations: false)
         settings.screenshotEditorDefaultEditTool = .pencil
@@ -419,6 +419,9 @@ final class CaptureSettingsTests: XCTestCase {
         settings.screenshotEditorDefaultEditTool = .pointer
         XCTAssertEqual(defaults.string(forKey: CaptureSettings.screenshotEditorDefaultToolKey), "pointer")
         XCTAssertEqual(CaptureSettings(defaults: defaults, performMigrations: false).screenshotEditorDefaultEditTool, .pointer)
+        settings.screenshotEditorDefaultEditTool = .callout
+        XCTAssertEqual(defaults.string(forKey: CaptureSettings.screenshotEditorDefaultToolKey), "callout")
+        XCTAssertEqual(CaptureSettings(defaults: defaults, performMigrations: false).screenshotEditorDefaultEditTool, .callout)
 
         defaults.set("not-a-tool", forKey: CaptureSettings.screenshotEditorDefaultToolKey)
         XCTAssertEqual(CaptureSettings(defaults: defaults, performMigrations: false).screenshotEditorDefaultEditTool, .background)

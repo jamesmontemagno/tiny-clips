@@ -24,6 +24,15 @@ private final class ScreenshotEditorViewportMonitorView: NSView {
     }
 }
 
+enum ScreenshotEditorKeyboardShortcut {
+    static func selectsCallout(characters: String?, modifiers: NSEvent.ModifierFlags,
+                               isRepeat: Bool, isTextInput: Bool, isControl: Bool, hasModal: Bool) -> Bool {
+        !isRepeat && !isTextInput && !isControl && !hasModal
+            && modifiers.isDisjoint(with: [.command, .option, .control, .shift])
+            && characters?.lowercased() == "c"
+    }
+}
+
 struct ScreenshotEditorViewportEventMonitor: NSViewRepresentable {
     let isEnabled: Bool
     let onZoom: (CGFloat, CGPoint) -> Void
@@ -32,6 +41,7 @@ struct ScreenshotEditorViewportEventMonitor: NSViewRepresentable {
     let onReturn: () -> Bool
     /// Called for an unmodified Delete outside text input; returns whether it was handled.
     let onDelete: () -> Bool
+    let onCalloutShortcut: () -> Void
     /// Called for a secondary click inside the viewport; returns whether it cleared a selection.
     let onRightClick: () -> Bool
     /// Called for an unmodified Esc unless a sheet, popover, or input method needs it. The argument
@@ -47,6 +57,7 @@ struct ScreenshotEditorViewportEventMonitor: NSViewRepresentable {
             onPan: onPan,
             onReturn: onReturn,
             onDelete: onDelete,
+            onCalloutShortcut: onCalloutShortcut,
             onRightClick: onRightClick,
             onEscape: onEscape
         )
@@ -68,6 +79,7 @@ struct ScreenshotEditorViewportEventMonitor: NSViewRepresentable {
         context.coordinator.onPan = onPan
         context.coordinator.onReturn = onReturn
         context.coordinator.onDelete = onDelete
+        context.coordinator.onCalloutShortcut = onCalloutShortcut
         context.coordinator.onRightClick = onRightClick
         context.coordinator.onEscape = onEscape
         if let view = nsView as? ScreenshotEditorViewportMonitorView {
@@ -85,6 +97,7 @@ struct ScreenshotEditorViewportEventMonitor: NSViewRepresentable {
         var onPan: (CGSize) -> Void
         var onReturn: () -> Bool
         var onDelete: () -> Bool
+        var onCalloutShortcut: () -> Void
         var onRightClick: () -> Bool
         var onEscape: (Bool) -> Bool
 
@@ -100,6 +113,7 @@ struct ScreenshotEditorViewportEventMonitor: NSViewRepresentable {
             onPan: @escaping (CGSize) -> Void,
             onReturn: @escaping () -> Bool,
             onDelete: @escaping () -> Bool,
+            onCalloutShortcut: @escaping () -> Void,
             onRightClick: @escaping () -> Bool,
             onEscape: @escaping (Bool) -> Bool
         ) {
@@ -108,6 +122,7 @@ struct ScreenshotEditorViewportEventMonitor: NSViewRepresentable {
             self.onPan = onPan
             self.onReturn = onReturn
             self.onDelete = onDelete
+            self.onCalloutShortcut = onCalloutShortcut
             self.onRightClick = onRightClick
             self.onEscape = onEscape
         }
@@ -119,6 +134,7 @@ struct ScreenshotEditorViewportEventMonitor: NSViewRepresentable {
             ) { [weak self] event in
                 guard let self else { return event }
                 if self.handleSecondaryClick(event) { return nil }
+                if self.handleCalloutShortcut(event) { return nil }
                 return self.handle(event) ?? event
             }
             resignActiveObserver = NotificationCenter.default.addObserver(
@@ -216,6 +232,19 @@ struct ScreenshotEditorViewportEventMonitor: NSViewRepresentable {
             default:
                 return event
             }
+        }
+
+        private func handleCalloutShortcut(_ event: NSEvent) -> Bool {
+            guard isEnabled, event.type == .keyDown, let view = monitoredView,
+                  let window = view.window, event.window === window,
+                  ScreenshotEditorKeyboardShortcut.selectsCallout(
+                    characters: event.charactersIgnoringModifiers, modifiers: event.modifierFlags,
+                    isRepeat: event.isARepeat, isTextInput: window.firstResponder is NSTextView,
+                    isControl: window.firstResponder is NSControl,
+                    hasModal: window.attachedSheet != nil || (window.childWindows ?? []).contains(where: \.isVisible)
+                  ) else { return false }
+            onCalloutShortcut()
+            return true
         }
 
         private func handleSecondaryClick(_ event: NSEvent) -> Bool {
@@ -554,6 +583,9 @@ struct ScreenshotEditorView: View {
     @State private var backingScaleFactor: CGFloat = 1
     @State private var isEmojiTextEntryFocused = false
     @State private var isScalePopoverPresented = false
+    @State private var selectedTextDraft = ""
+    @State private var isTextBoxDetailsExpanded = false
+    @FocusState private var isAnnotationTextFocused: Bool
 
     init(
         imageURL: URL,
@@ -587,8 +619,8 @@ struct ScreenshotEditorView: View {
             return "Fill"
         case .rectangle, .circle, .pencil:
             return "Stroke color"
-        case .text:
-            return "Color"
+        case .text, .callout:
+            return "Text color"
         case .number:
             return "Badge"
         default:
@@ -608,8 +640,8 @@ struct ScreenshotEditorView: View {
         Binding(
             get: {
                 switch viewModel.inspectorTool {
-                case .text:
-                    viewModel.selectedTextColor() ?? viewModel.selectedColor
+                case .text, .callout:
+                    viewModel.selectedTextColor() ?? viewModel.defaultTextAppearance.textColor
                 case .number:
                     viewModel.selectedNumberBadgeColor() ?? viewModel.selectedColor
                 default:
@@ -617,7 +649,7 @@ struct ScreenshotEditorView: View {
                 }
             },
             set: { newValue in
-                if viewModel.inspectorTool == .text {
+                if viewModel.inspectorTool == .text || viewModel.inspectorTool == .callout {
                     _ = viewModel.updateTextColor(newValue)
                 } else if viewModel.inspectorTool != .number || !viewModel.updateSelectedNumberBadgeColor(newValue) {
                     if !viewModel.updateSelectedShapeColor(newValue) {
@@ -1005,61 +1037,75 @@ struct ScreenshotEditorView: View {
         )
     }
 
+    /// The canvas and export bar. Kept out of `body`, whose modifier chain is already near what
+    /// the compiler can type-check in one expression.
+    private var canvasPane: some View {
+        VStack(spacing: 0) {
+            GeometryReader { geo in
+                ZStack {
+                    ScreenshotEditorCanvasView(
+                        viewModel: viewModel,
+                        containerSize: geo.size,
+                        zoomScale: zoomScale,
+                        backingScale: backingScaleFactor,
+                        panOffset: panOffset
+                    )
+
+                    ScreenshotEditorViewportEventMonitor(
+                        isEnabled: !isTextInputActive,
+                        onZoom: { multiplier, focalPoint in
+                            setZoom(zoomScale * multiplier, focalPoint: focalPoint)
+                        },
+                        onPan: panCanvas,
+                        onReturn: applyCropFromKeyboard,
+                        onDelete: viewModel.deleteSelectedAnnotation,
+                        onCalloutShortcut: viewModel.chooseRectangleCallout,
+                        onRightClick: viewModel.clearAnnotationSelection,
+                        onEscape: handleEscape,
+                        onBackingScaleChange: updateBackingScaleFactor
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .allowsHitTesting(false)
+
+                    ScreenshotEditorScrollBars(
+                        contentSize: zoomContentSize(in: geo.size),
+                        viewportSize: geo.size,
+                        panOffset: panOffset,
+                        onSetHorizontalPan: { panOffset.width = $0 },
+                        onSetVerticalPan: { panOffset.height = $0 }
+                    )
+                }
+                .onAppear {
+                    updateViewportSize(geo.size)
+                }
+                .onChange(of: geo.size) { _, newSize in
+                    updateViewportSize(newSize)
+                }
+            }
+            .background(Color(nsColor: .windowBackgroundColor).opacity(0.5))
+            .clipped()
+
+            Divider()
+
+            exportControls
+                .padding(14)
+                .background(.regularMaterial)
+        }
+        // The sidebar can be collapsed, so the text draft is kept in step from here.
+        .onChange(of: viewModel.selectedTextAnnotation?.id) { syncSelectedTextDraft() }
+        .onChange(of: viewModel.selectedTextAnnotation?.text) { syncSelectedTextDraft() }
+    }
+
+    private func syncSelectedTextDraft() {
+        selectedTextDraft = viewModel.selectedTextAnnotation?.text ?? ""
+    }
+
     var body: some View {
         NavigationSplitView(columnVisibility: $splitVisibility) {
             sidebar
                 .navigationSplitViewColumnWidth(min: 200, ideal: 280, max: 380)
         } detail: {
-            VStack(spacing: 0) {
-                GeometryReader { geo in
-                    ZStack {
-                        ScreenshotEditorCanvasView(
-                            viewModel: viewModel,
-                            containerSize: geo.size,
-                            zoomScale: zoomScale,
-                            backingScale: backingScaleFactor,
-                            panOffset: panOffset
-                        )
-
-                        ScreenshotEditorViewportEventMonitor(
-                            isEnabled: !isTextInputActive,
-                            onZoom: { multiplier, focalPoint in
-                                setZoom(zoomScale * multiplier, focalPoint: focalPoint)
-                            },
-                            onPan: panCanvas,
-                            onReturn: applyCropFromKeyboard,
-                            onDelete: viewModel.deleteSelectedAnnotation,
-                            onRightClick: viewModel.clearAnnotationSelection,
-                            onEscape: handleEscape,
-                            onBackingScaleChange: updateBackingScaleFactor
-                        )
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .allowsHitTesting(false)
-
-                        ScreenshotEditorScrollBars(
-                            contentSize: zoomContentSize(in: geo.size),
-                            viewportSize: geo.size,
-                            panOffset: panOffset,
-                            onSetHorizontalPan: { panOffset.width = $0 },
-                            onSetVerticalPan: { panOffset.height = $0 }
-                        )
-                    }
-                    .onAppear {
-                        updateViewportSize(geo.size)
-                    }
-                    .onChange(of: geo.size) { _, newSize in
-                        updateViewportSize(newSize)
-                    }
-                }
-                .background(Color(nsColor: .windowBackgroundColor).opacity(0.5))
-                .clipped()
-
-                Divider()
-
-                exportControls
-                    .padding(14)
-                    .background(.regularMaterial)
-            }
+            canvasPane
         }
         .navigationSplitViewStyle(.balanced)
         .disabled(lifecycle.isFinishing)
@@ -1349,7 +1395,7 @@ struct ScreenshotEditorView: View {
 
     private var toolGrid: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 3), spacing: 4) {
-            ForEach(EditTool.allCases, id: \.self) { tool in
+            ForEach(EditTool.toolbarTools, id: \.self) { tool in
                 Button {
                     viewModel.selectedTool = tool
                 } label: {
@@ -1505,8 +1551,8 @@ struct ScreenshotEditorView: View {
                 segmentedPicker("Arrow", selection: arrowPresetBinding, options: ArrowPreset.allCases, label: \.label)
             }
 
-            // Stroked shapes show their color beside the stroke width below.
-            if let primaryColorLabel, !viewModel.showsLineWidthControl {
+            // Stroked shapes show their color beside the stroke width below; text shows it with its font.
+            if let primaryColorLabel, !viewModel.showsLineWidthControl, !viewModel.showsTextStyleControls {
                 SwatchColorPicker(label: primaryColorLabel, color: primaryColorBinding, supportsOpacity: true)
             }
 
@@ -1514,7 +1560,51 @@ struct ScreenshotEditorView: View {
                 SwatchColorPicker(label: "Text", color: numberTextColorBinding, supportsOpacity: true)
             }
 
+            // Text: what it says, its shape, its look, its type, then the details.
             if viewModel.showsTextStyleControls {
+                if viewModel.selectedTool.toolbarTool == .text {
+                    if viewModel.selectedTextAnnotation == nil && !viewModel.isEditingText {
+                        Button("Add text at center…", action: viewModel.beginTextAtCenter)
+                    }
+                    let indices = viewModel.annotations.indices.filter { viewModel.annotations[$0].tool.toolbarTool == .text }
+                    if !indices.isEmpty && !viewModel.isEditingText {
+                        Menu("Select text") {
+                            ForEach(indices, id: \.self) { index in
+                                Button("\(index + 1): \(viewModel.annotations[index].text)") { viewModel.selectedAnnotationIndex = index }
+                            }
+                        }
+                    }
+                }
+                if let annotation = viewModel.selectedTextAnnotation {
+                    TextEditor(text: $selectedTextDraft)
+                        .focused($isAnnotationTextFocused)
+                        .frame(minHeight: 55, maxHeight: 100)
+                        .border(Color.secondary.opacity(0.35))
+                        .accessibilityLabel("Annotation text")
+                    Button("Apply text") { viewModel.updateSelectedText(selectedTextDraft) }
+                        .disabled(selectedTextDraft == annotation.text)
+                }
+                if let error = viewModel.calloutError {
+                    Text(error).font(.caption).foregroundStyle(.red)
+                        .accessibilityLabel("Text annotation error: \(error)")
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Callout")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    Picker("Callout", selection: Binding(get: { viewModel.inspectorCalloutShape }, set: viewModel.setCalloutShape)) {
+                        Image(systemName: "textformat").accessibilityLabel("None").help("No callout")
+                            .tag(nil as CalloutShape?)
+                        ForEach(CalloutShape.allCases, id: \.self) { shape in
+                            Image(systemName: shape.symbolName).accessibilityLabel(shape.label).help(shape.label)
+                                .tag(Optional(shape))
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .accessibilityHint("Changes the shape around the text without replacing it.")
+                }
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("Style")
@@ -1528,12 +1618,9 @@ struct ScreenshotEditorView: View {
                         }
                     }
 
-                    HStack(spacing: 6) {
-                        ForEach([TextBoxPreset.plain, .light, .dark, .accent]) { preset in
-                            let resolved = TextBoxStyle.resolved(
-                                preset,
-                                currentTextColor: viewModel.selectedTextColor() ?? viewModel.selectedColor
-                            )
+                    HStack(spacing: 4) {
+                        ForEach(inspectorTool == .callout ? [TextBoxPreset.solid, .outline, .dark, .light] : [.plain, .solid, .outline, .dark, .light]) { preset in
+                            let resolved = viewModel.resolvedTextPreset(preset)
                             let selected = viewModel.textBoxStyleForInspector().preset == preset
                             Button {
                                 viewModel.applyTextBoxPreset(preset)
@@ -1541,23 +1628,26 @@ struct ScreenshotEditorView: View {
                                 Text("Aa")
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(resolved.textColor)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 5)
+                                    .frame(width: 30, height: 22)
                                     .background {
-                                        RoundedRectangle(cornerRadius: max(3, resolved.style.cornerRadius))
-                                            .fill(resolved.style.backgroundColor)
+                                        RoundedRectangle(cornerRadius: 5).fill(resolved.style.backgroundColor)
                                     }
                                     .overlay {
-                                        RoundedRectangle(cornerRadius: max(3, resolved.style.cornerRadius))
-                                            .stroke(
-                                                selected ? Color.accentColor : resolved.style.borderColor,
-                                                lineWidth: selected ? 2 : max(1, resolved.style.borderWidth)
-                                            )
+                                        // A thin neutral edge keeps white and clear chips visible in both appearances.
+                                        RoundedRectangle(cornerRadius: 5).strokeBorder(
+                                            resolved.style.borderWidth > 0 ? resolved.style.borderColor : Color.primary.opacity(0.18),
+                                            lineWidth: resolved.style.borderWidth > 1 ? 2 : 1
+                                        )
+                                    }
+                                    .padding(3)
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 8)
+                                            .strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2)
                                     }
                             }
                             .buttonStyle(.plain)
-                            .help("\(preset.label) text style")
-                            .accessibilityLabel("\(preset.label) text style")
+                            .help("\(preset.label) style")
+                            .accessibilityLabel("\(preset.label) style")
                             .accessibilityValue(selected ? "Selected" : "Not selected")
                         }
                     }
@@ -1583,51 +1673,65 @@ struct ScreenshotEditorView: View {
                     TextStyleToggleButton(title: "Underline", systemImage: "underline", isOn: textUnderlineBinding)
                 }
 
-                Divider()
+                SwatchColorPicker(label: "Text color", color: primaryColorBinding, supportsOpacity: true)
 
-                Text("Box")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                SwatchColorPicker(
-                    label: "Background",
-                    color: textBoxBackgroundBinding,
-                    supportsOpacity: true,
-                    allowsTransparent: true
-                )
-                opacitySlider(
-                    "Background opacity",
-                    value: textBoxBackgroundOpacityBinding,
-                    onEditingChanged: handleTextSliderEditing
-                )
-                SwatchColorPicker(
-                    label: "Border",
-                    color: textBoxBorderColorBinding,
-                    supportsOpacity: true,
-                    allowsTransparent: true
-                )
-
-                annotationSlider(
-                    "Border width",
-                    value: textBoxBorderWidthBinding,
-                    range: TextBoxStyle.borderWidthRange,
-                    displayValue: "\(Int(textBoxBorderWidthBinding.wrappedValue)) px",
-                    onEditingChanged: handleTextSliderEditing
-                )
-                annotationSlider(
-                    "Padding",
-                    value: textBoxPaddingBinding,
-                    range: TextBoxStyle.paddingRange,
-                    displayValue: "\(Int(textBoxPaddingBinding.wrappedValue)) px",
-                    onEditingChanged: handleTextSliderEditing
-                )
-                annotationSlider(
-                    "Corner radius",
-                    value: textBoxCornerRadiusBinding,
-                    range: TextBoxStyle.cornerRadiusRange,
-                    displayValue: "\(Int(textBoxCornerRadiusBinding.wrappedValue)) px",
-                    onEditingChanged: handleTextSliderEditing
-                )
+                DisclosureGroup("Fill and outline", isExpanded: $isTextBoxDetailsExpanded) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        SwatchColorPicker(
+                            label: "Fill",
+                            color: textBoxBackgroundBinding,
+                            supportsOpacity: true,
+                            allowsTransparent: true
+                        )
+                        opacitySlider(
+                            "Fill opacity",
+                            value: textBoxBackgroundOpacityBinding,
+                            onEditingChanged: handleTextSliderEditing
+                        )
+                        SwatchColorPicker(
+                            label: "Outline",
+                            color: textBoxBorderColorBinding,
+                            supportsOpacity: true,
+                            allowsTransparent: true
+                        )
+                        annotationSlider(
+                            "Outline width",
+                            value: textBoxBorderWidthBinding,
+                            range: TextBoxStyle.borderWidthRange,
+                            displayValue: "\(Int(textBoxBorderWidthBinding.wrappedValue)) px",
+                            onEditingChanged: handleTextSliderEditing
+                        )
+                        annotationSlider(
+                            "Padding",
+                            value: textBoxPaddingBinding,
+                            range: TextBoxStyle.paddingRange,
+                            displayValue: "\(Int(textBoxPaddingBinding.wrappedValue)) px",
+                            onEditingChanged: handleTextSliderEditing
+                        )
+                        if viewModel.inspectorCalloutShape == nil || viewModel.inspectorCalloutShape == .rectangle {
+                            annotationSlider(
+                                "Corner radius",
+                                value: textBoxCornerRadiusBinding,
+                                range: TextBoxStyle.cornerRadiusRange,
+                                displayValue: "\(Int(textBoxCornerRadiusBinding.wrappedValue)) px",
+                                onEditingChanged: handleTextSliderEditing
+                            )
+                        }
+                        if inspectorTool == .callout {
+                            annotationSlider(
+                                "Pointer size",
+                                value: Binding(get: { viewModel.calloutPointerWidthForInspector }, set: viewModel.updateCalloutPointerWidth),
+                                range: 0...120,
+                                displayValue: "\(Int(viewModel.calloutPointerWidthForInspector)) px",
+                                onEditingChanged: handleTextSliderEditing
+                            )
+                        }
+                    }
+                    .padding(.top, 6)
+                }
+                if viewModel.selectedCallout != nil {
+                    calloutPositionControls
+                }
             }
 
             if viewModel.showsLineWidthControl, let primaryColorLabel {
@@ -1821,6 +1925,37 @@ struct ScreenshotEditorView: View {
         // A different arrow (or tool) shows its own preset again.
         .onChange(of: viewModel.selectedAnnotationIndex) { isChoosingCustomArrow = false }
         .onChange(of: viewModel.selectedTool) { isChoosingCustomArrow = false }
+    }
+
+    private var calloutPositionControls: some View {
+        DisclosureGroup("Position and size") {
+            Text(viewModel.calloutPositionDescription)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+            HStack {
+                calloutAdjustment("Move left", symbol: "arrow.left") { viewModel.adjustCallout(bodyX: -1) }
+                calloutAdjustment("Move right", symbol: "arrow.right") { viewModel.adjustCallout(bodyX: 1) }
+                calloutAdjustment("Move up", symbol: "arrow.up") { viewModel.adjustCallout(bodyY: -1) }
+                calloutAdjustment("Move down", symbol: "arrow.down") { viewModel.adjustCallout(bodyY: 1) }
+            }
+            HStack {
+                Button("Narrower") { viewModel.adjustCallout(width: -1) }
+                Button("Wider") { viewModel.adjustCallout(width: 1) }
+            }
+            .accessibilityLabel("Callout body width")
+            HStack {
+                calloutAdjustment("Move pointer left", symbol: "arrow.left") { viewModel.adjustCallout(tipX: -1) }
+                calloutAdjustment("Move pointer right", symbol: "arrow.right") { viewModel.adjustCallout(tipX: 1) }
+                calloutAdjustment("Move pointer up", symbol: "arrow.up") { viewModel.adjustCallout(tipY: -1) }
+                calloutAdjustment("Move pointer down", symbol: "arrow.down") { viewModel.adjustCallout(tipY: 1) }
+            }
+        }
+    }
+
+    private func calloutAdjustment(_ label: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol) }
+            .accessibilityLabel(label)
+            .help(label)
     }
 
     private var rotationBinding: Binding<Double> {
@@ -2163,7 +2298,7 @@ struct ScreenshotEditorView: View {
     }
 
     private var isTextInputActive: Bool {
-        viewModel.isEditingText || isEmojiTextEntryFocused
+        viewModel.isEditingText || isAnnotationTextFocused || isEmojiTextEntryFocused
     }
 
     private func fitZoom() {

@@ -206,6 +206,140 @@ public sealed class AutomationCaptureTargetingTests
         Assert.False(custom.Shadow.Enabled);
     }
 
+    [Fact]
+    public void Annotations_MapCalloutDefaultsAndSourcePixelOverrides()
+    {
+        var parsed = Parse("""
+            [
+              {"type":"callout","bounds":{"x":10,"y":10,"width":100,"height":20},"points":[{"x":30,"y":80}],"text":"Hello\nworld"},
+              {"type":"callout","bounds":{"x":10,"y":10,"width":150,"height":40},"points":[{"x":5,"y":80}],"text":"Text","fillColor":"#80010203","textColor":"#FF040506","color":"#FF070809","lineWidth":4,"fontSize":36,"pointerWidth":40,"cornerRadius":12,"padding":10}
+            ]
+            """);
+        var first = parsed[0];
+        Assert.Equal(EditTool.Callout, first.Tool);
+        Assert.Equal(CalloutShape.Rectangle, first.CalloutShape);
+        Assert.Equal("Hello\nworld", first.Text);
+        Assert.Equal(28, first.FontSize);
+        Assert.Equal(24, first.PointerWidth);
+        Assert.Equal(Windows.UI.Color.FromArgb(255, 229, 52, 46), first.TextBoxStyle.BackgroundColor);
+        Assert.Equal(Windows.UI.Color.FromArgb(255, 255, 255, 255), first.Color);
+        Assert.Equal(Windows.UI.Color.FromArgb(255, 255, 255, 255), first.TextBoxStyle.BorderColor);
+        Assert.Equal(0, first.TextBoxStyle.BorderWidth);
+        Assert.Equal(8, first.TextBoxStyle.Padding);
+        Assert.Equal(6, first.TextBoxStyle.CornerRadius);
+        Assert.Equal(20, first.CalloutMinimumHeight);
+        var second = parsed[1];
+        Assert.Equal(Windows.UI.Color.FromArgb(128, 1, 2, 3), second.TextBoxStyle.BackgroundColor);
+        Assert.Equal(Windows.UI.Color.FromArgb(255, 4, 5, 6), second.Color);
+        Assert.Equal(Windows.UI.Color.FromArgb(255, 7, 8, 9), second.TextBoxStyle.BorderColor);
+        Assert.Equal(4, second.TextBoxStyle.BorderWidth);
+        Assert.Equal(36, second.FontSize);
+        Assert.Equal(40, second.PointerWidth);
+        Assert.Equal(12, second.TextBoxStyle.CornerRadius);
+        Assert.Equal(10, second.TextBoxStyle.Padding);
+        var snapshot = second.CaptureSnapshot();
+        second.PointerWidth = 1;
+        Assert.Equal(40, snapshot.PointerWidth);
+        Assert.Single(snapshot.Points);
+    }
+
+    [Fact]
+    public void PlainTextAgentOverridesAreStillExplicitWhenChoosingACallout()
+    {
+        var plain = Assert.Single(Parse("""
+            [{"type":"text","text":"Here","bounds":{"x":10,"y":10,"width":100,"height":40},
+              "textColor":"#FF0000","fillColor":"#00010203"}]
+            """));
+        var (style, textColor) = CalloutAppearance.ForShape(CalloutShape.Thought,
+            plain.TextBoxStyle, plain.Color, AutomationAnnotationParser.DefaultColor, plain.FontSize);
+        Assert.Equal(plain.Color, textColor);
+        Assert.Equal(Windows.UI.Color.FromArgb(0, 1, 2, 3), style.BackgroundColor);
+        Assert.Equal(3, style.BorderWidth);
+    }
+
+    [Theory]
+    [InlineData("rectangle", CalloutShape.Rectangle, "#E5342E", "#FFFFFF", "#FFFFFF", 0, 6)]
+    [InlineData("oval", CalloutShape.Oval, "#E5342E", "#FFFFFF", "#FFFFFF", 0, 6)]
+    [InlineData("thought", CalloutShape.Thought, "#FFFFFF", "#202124", "#E5342E", 3, 6)]
+    public void CalloutShapesUseFixedExportColors(string wire, CalloutShape shape, string fill, string text,
+        string stroke, double width, double radius)
+    {
+        var parsed = Assert.Single(Parse($$"""
+            [{"type":"callout","calloutShape":"{{wire}}","text":"Here","bounds":{"x":10,"y":10,"width":100,"height":40},"points":[{"x":145,"y":70}]}]
+            """));
+        var snapshot = parsed.CaptureSnapshot();
+        Assert.Equal(shape, snapshot.CalloutShape);
+        Assert.False(snapshot.IsCalloutAutoWidth);
+        Assert.Equal(40, snapshot.CalloutMinimumHeight);
+        Assert.Equal(100, snapshot.Bounds.Width);
+        Assert.True(AutomationAnnotationParser.TryParseColor(fill, out var fillColor));
+        Assert.True(AutomationAnnotationParser.TryParseColor(text, out var textColor));
+        Assert.True(AutomationAnnotationParser.TryParseColor(stroke, out var strokeColor));
+        Assert.Equal((fillColor, textColor, strokeColor), (snapshot.TextBoxStyle.BackgroundColor, snapshot.Color, snapshot.TextBoxStyle.BorderColor));
+        Assert.Equal((width, radius, 8d, 24d), (snapshot.TextBoxStyle.BorderWidth, snapshot.TextBoxStyle.CornerRadius,
+            snapshot.TextBoxStyle.Padding, snapshot.PointerWidth));
+    }
+
+    [Theory]
+    [InlineData("callout", "null")]
+    [InlineData("callout", "false")]
+    [InlineData("callout", "1")]
+    [InlineData("callout", "[]")]
+    [InlineData("callout", "{}")]
+    [InlineData("callout", "\"circle\"")]
+    [InlineData("callout", "\"None\"")]
+    [InlineData("callout", "\"Oval\"")]
+    [InlineData("text", "\"rectangle\"")]
+    [InlineData("text", "null")]
+    [InlineData("rectangle", "\"thought\"")]
+    [InlineData("pointer", "\"oval\"")]
+    public void ShapeIsStrictlyTypedAndOnlyValidOnCallouts(string type, string shapeJson)
+    {
+        var annotations = JsonNode.Parse($$"""
+            [{"type":"{{type}}","text":"Here","bounds":{"x":10,"y":10,"width":100,"height":30},"points":[{"x":100,"y":70}],"calloutShape":{{shapeJson}}}]
+            """);
+        AssertInvalid(() => AutomationAnnotationParser.ValidateStructure(annotations));
+        AssertInvalid(() => AutomationAnnotationParser.Parse(annotations, 200, 100));
+    }
+
+    [Fact]
+    public void ShapeSafeWidthIsValidatedAndExplicitOverridesWinIncludingZeroAndTransparency()
+    {
+        var annotations = JsonNode.Parse("""
+            [{"type":"callout","calloutShape":"thought","text":"A","bounds":{"x":10,"y":10,"width":26,"height":40},"points":[{"x":10,"y":80}]}]
+            """)!;
+        // 26 - 19 leaves room in a rectangle, but .56 * 26 - 19 leaves none in a thought bubble.
+        AssertInvalid(() => AutomationAnnotationParser.ValidateStructure(annotations));
+        var item = annotations[0]!.AsObject();
+        item["padding"] = 0;
+        item["lineWidth"] = 0;
+        item["fillColor"] = "#00010203";
+        item["textColor"] = "#445566";
+        item["color"] = "#AABBCC";
+        item["pointerWidth"] = 0;
+        var ann = Assert.Single(Parse(annotations.ToJsonString(), 200, 100));
+        Assert.Equal(0, ann.TextBoxStyle.BackgroundColor.A);
+        Assert.Equal(0, ann.TextBoxStyle.Padding);
+        Assert.Equal(0, ann.TextBoxStyle.BorderWidth);
+        Assert.Equal(0, ann.PointerWidth);
+        Assert.Equal(Windows.UI.Color.FromArgb(255, 0x44, 0x55, 0x66), ann.Color);
+        Assert.Equal(Windows.UI.Color.FromArgb(255, 0xaa, 0xbb, 0xcc), ann.TextBoxStyle.BorderColor);
+    }
+
+    [Fact]
+    public void Annotations_PreserveCalloutAgentStyleLimits()
+    {
+        var callout = Assert.Single(Parse("""
+            [{"type":"callout","bounds":{"x":200,"y":200,"width":1500,"height":1200},"points":[{"x":2000,"y":1500}],"text":"a",
+              "fontSize":1000,"lineWidth":200,"pointerWidth":500,"cornerRadius":500,"padding":500}]
+            """, 2500, 2500));
+        Assert.Equal(1000, callout.FontSize);
+        Assert.Equal(200, callout.TextBoxStyle.BorderWidth);
+        Assert.Equal(500, callout.PointerWidth);
+        Assert.Equal(500, callout.TextBoxStyle.CornerRadius);
+        Assert.Equal(500, callout.TextBoxStyle.Padding);
+    }
+
     [Theory]
     [InlineData("""{"annotations":[]}""")]
     [InlineData("""[]""")]
@@ -244,6 +378,19 @@ public sealed class AutomationCaptureTargetingTests
     [InlineData("""[{"type":"pointer","bounds":{"x":0,"y":0,"width":10,"height":10},"text":"a"}]""")]
     [InlineData("""[{"type":"rectangle","bounds":{"x":0,"y":0,"width":10,"height":10},"pointerStyle":"hand"}]""")]
     [InlineData("""[{"type":"rectangle","bounds":{"x":0,"y":0,"width":10,"height":10},"shadow":true}]""")]
+    [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"points":[{"x":1,"y":1}]}]""")]
+    [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":" ","points":[{"x":1,"y":1}]}]""")]
+    [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a"}]""")]
+    [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1},{"x":2,"y":2}]}]""")]
+    [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1}],"pointerWidth":501}]""")]
+    [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1}],"padding":-1}]""")]
+    [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1}],"cornerRadius":501}]""")]
+    [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1}],"fontSize":1001}]""")]
+    [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1}],"lineWidth":201}]""")]
+    [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":10,"height":10},"text":"a","points":[{"x":1,"y":1}]}]""")]
+    [InlineData("""[{"type":"rectangle","bounds":{"x":0,"y":0,"width":50,"height":10},"padding":1}]""")]
+    [InlineData("""[{"type":"text","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","cornerRadius":1}]""")]
+    [InlineData("""[{"type":"pointer","bounds":{"x":0,"y":0,"width":50,"height":10},"pointerWidth":1}]""")]
     public void Annotations_RejectMalformedInput(string json) =>
         AssertInvalid(() => AutomationAnnotationParser.ValidateStructure(JsonNode.Parse(json)));
 
@@ -253,6 +400,7 @@ public sealed class AutomationCaptureTargetingTests
     [InlineData("""[{"type":"rectangle","bounds":{"x":150,"y":95,"width":10,"height":10}}]""")]
     [InlineData("""[{"type":"pen","bounds":{"x":0,"y":0,"width":10,"height":10},"points":[{"x":0,"y":0},{"x":250,"y":5}]}]""")]
     [InlineData("""[{"type":"arrow","bounds":{"x":0,"y":0,"width":0,"height":0},"points":[{"x":0,"y":-1},{"x":5,"y":5}]}]""")]
+    [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":201,"y":1}]}]""")]
     public void Annotations_RejectOutOfBoundsAgainstImage(string json)
     {
         AutomationAnnotationParser.ValidateStructure(JsonNode.Parse(json));

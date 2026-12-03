@@ -39,6 +39,22 @@ public sealed partial class EditorInspector : UserControl
 
     internal event EventHandler? BackgroundImageRequested;
     internal event EventHandler? ApplyCropRequested;
+    internal event EventHandler? TextActionRequested;
+
+    private void OnTextActionClick(object sender, RoutedEventArgs e) =>
+        TextActionRequested?.Invoke(this, EventArgs.Empty);
+
+    private void ShowTextShape(CalloutShape? shape, double pointerWidth, bool isSelected)
+    {
+        CalloutPointerWidthSlider.Visibility = shape.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        CalloutPointerWidthSlider.Value = pointerWidth;
+        TextActionButton.Content = isSelected ? "Edit text…" : "Add text at center";
+    }
+
+    private void OnCalloutPointerWidthChanged(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (!_inspectorInitializing) _controller.SetCalloutPointerWidth(e.NewValue);
+    }
 
     /// <summary>Raised with the button to anchor the sensitive-text review flyout to.</summary>
     internal event EventHandler<FrameworkElement>? SensitiveTextRequested;
@@ -76,6 +92,9 @@ public sealed partial class EditorInspector : UserControl
     internal void Attach(EditorController controller)
     {
         _controller = controller;
+        AppearancePicker.Configure("EditorText", showNames: false);
+        AppearancePicker.ShapePicked += shape => { if (!_inspectorInitializing) _controller.SetTextShape(shape); };
+        AppearancePicker.StylePicked += OnTextPresetPicked;
 
         AnnotationColorPicker.Color = controller.StrokeColor;
         NumberColorPicker.Color = controller.NumberTextColor;
@@ -192,7 +211,7 @@ public sealed partial class EditorInspector : UserControl
         BadgeOpacitySlider.Header = $"Badge opacity — {Math.Round(BadgeOpacitySlider.Value)}%";
         FillOpacitySlider.Header = $"Fill opacity — {Math.Round(FillOpacitySlider.Value)}%";
         OutlineOpacitySlider.Header = $"Stroke opacity — {Math.Round(OutlineOpacitySlider.Value)}%";
-        TextBackgroundOpacitySlider.Header = $"Background opacity — {Math.Round(TextBackgroundOpacitySlider.Value)}%";
+        TextBackgroundOpacitySlider.Header = $"Fill opacity — {Math.Round(TextBackgroundOpacitySlider.Value)}%";
         NumberSizeSlider.Header = $"Badge size — {(int)Math.Round(NumberSizeSlider.Value * 100)}%";
         FontSizeSlider.Header = $"Font size — {(int)FontSizeSlider.Value} px";
         RotationSlider.Header = $"Rotation — {(int)Math.Round(RotationSlider.Value)}°";
@@ -213,9 +232,8 @@ public sealed partial class EditorInspector : UserControl
         var wasInitializing = _inspectorInitializing;
         _inspectorInitializing = true;
 
-        var primaryColor = _controller.SelectedAnnotation is { } selected
-            ? selected.Color
-            : _controller.StrokeColor;
+        var primaryColor = _controller.SelectedAnnotation?.Color ??
+            (_controller.Tool == EditTool.Text ? _controller.TextColorDefault : _controller.StrokeColor);
         AnnotationColorPicker.Color = primaryColor;
         BadgeOpacitySlider.Value = AnnotationColorMath.Opacity(primaryColor) * 100;
         StrokeOpacitySlider.Value = AnnotationColorMath.Opacity(primaryColor) * 100;
@@ -327,7 +345,7 @@ public sealed partial class EditorInspector : UserControl
             or EditTool.Line or EditTool.Pen;
         var showsFill = tool is EditTool.Rectangle or EditTool.Ellipse;
         var showsColor = tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Arrow
-            or EditTool.Line or EditTool.Pen or EditTool.Text or EditTool.Counter;
+            or EditTool.Line or EditTool.Pen or EditTool.Counter;
         var showsText = tool is EditTool.Text;
         var showsNumber = tool is EditTool.Counter;
         var showsRedact = tool is EditTool.Redact;
@@ -367,20 +385,6 @@ public sealed partial class EditorInspector : UserControl
             SyncPointerControls();
         }
 
-        if (showsColor)
-        {
-            AnnotationColorPicker.Color = _controller.StrokeColor;
-        }
-        if (showsStroke)
-        {
-            StrokeSlider.Value = _controller.StrokeThickness;
-        }
-        if (showsFill)
-        {
-            FillCheck.IsChecked = _controller.FillEnabled;
-            FillColorPicker.Color = _controller.FillEnabled ? _controller.FillColor : Colors.Transparent;
-        }
-
         if (showsEmoji)
         {
             SyncEmojiSelection(_controller.EmojiDefault);
@@ -392,10 +396,6 @@ public sealed partial class EditorInspector : UserControl
         }
 
         // A selection shown earlier left its values in these controls; show what the tool draws.
-        if (showsColor)
-        {
-            AnnotationColorPicker.Color = _controller.StrokeColor;
-        }
         if (showsStroke)
         {
             StrokeSlider.Value = _controller.StrokeThickness;
@@ -418,6 +418,7 @@ public sealed partial class EditorInspector : UserControl
         }
         if (showsText)
         {
+            ShowTextShape(_controller.TextShapeDefault, _controller.CalloutPointerWidthDefault, isSelected: false);
             FontSizeSlider.Value = _controller.TextFontSize;
             SelectFontInCombo(_controller.TextFontFamily);
             SyncTextBoxStyle(_controller.TextBoxStyleDefault);
@@ -455,13 +456,13 @@ public sealed partial class EditorInspector : UserControl
         var isShape = ann.Tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Arrow
             or EditTool.Line or EditTool.Pen;
         var isFillable = ann.Tool is EditTool.Rectangle or EditTool.Ellipse;
-        var isText = ann.Tool is EditTool.Text;
+        var isText = ann.Tool is EditTool.Text or EditTool.Callout;
         var isCounter = ann.Tool is EditTool.Counter;
         var isRedact = ann.Tool is EditTool.Redact;
         var isArrow = ann.Tool is EditTool.Arrow;
         var isEmoji = ann.Tool is EditTool.Emoji;
         var isPointer = ann.Tool is EditTool.Pointer;
-        var hasColor = isShape || isText || isCounter;
+        var hasColor = isShape || isCounter;
 
         SelectHintSection.Visibility = Visibility.Collapsed;
         CropSection.Visibility = Visibility.Collapsed;
@@ -486,7 +487,7 @@ public sealed partial class EditorInspector : UserControl
         BackgroundSection.Visibility = Visibility.Collapsed;
         var isRotatable = ann.Tool.StoresRotation();
         RotationSection.Visibility = isRotatable ? Visibility.Visible : Visibility.Collapsed;
-        InspectorTitle.Text = $"{ann.Tool} (selected)";
+        InspectorTitle.Text = $"{ann.Tool.ToolbarTool()} (selected)";
 
         if (isRotatable)
         {
@@ -518,6 +519,7 @@ public sealed partial class EditorInspector : UserControl
         }
         if (isText)
         {
+            ShowTextShape(ann.TextShape, ann.PointerWidth, isSelected: true);
             FontSizeSlider.Value = ann.FontSize;
             SelectFontInCombo(ann.FontFamily);
             SyncTextBoxStyle(ann.TextBoxStyle);
@@ -659,21 +661,30 @@ public sealed partial class EditorInspector : UserControl
         }
     }
 
+    private bool _isCustomTextStyle;
+    private Annotation? _detailsOwner;
+
     private void SyncTextBoxStyle(TextBoxStyle style)
     {
         var wasInitializing = _inspectorInitializing;
         _inspectorInitializing = true;
-        TextStyleChoice.SelectedIndex = style.Preset == TextBoxPreset.Custom ? -1 : (int)style.Preset;
-        TextStyleCustomLabel.Visibility = style.Preset == TextBoxPreset.Custom
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+        var selected = _controller.SelectedAnnotation;
+        var shape = selected is null ? _controller.TextShapeDefault : selected.TextShape;
+        var color = selected?.Color ?? _controller.TextColorDefault;
+        var custom = AppearancePicker.Show(shape, style, color, _controller.StrokeColor,
+            selected?.FontSize ?? _controller.TextFontSize) == TextBoxPreset.Custom;
+        if (custom != _isCustomTextStyle || selected != _detailsOwner) TextDetailsExpander.IsExpanded = custom;
+        _isCustomTextStyle = custom;
+        _detailsOwner = selected;
+        TextInkPicker.Color = color;
+        TextCornerRadiusSlider.Visibility = CalloutAppearance.ShowsRadius(shape, style) ? Visibility.Visible : Visibility.Collapsed;
         TextBackgroundColorPicker.Color = style.BackgroundColor;
         TextBorderColorPicker.Color = style.BorderColor;
         TextBorderWidthSlider.Value = style.BorderWidth;
         TextPaddingSlider.Value = style.Padding;
         TextCornerRadiusSlider.Value = style.CornerRadius;
         TextBackgroundOpacitySlider.Value = AnnotationColorMath.Opacity(style.BackgroundColor) * 100;
-        TextBorderWidthSlider.Header = $"Border width — {(int)style.BorderWidth} px";
+        TextBorderWidthSlider.Header = $"Outline width — {(int)style.BorderWidth} px";
         TextPaddingSlider.Header = $"Padding — {(int)style.Padding} px";
         TextCornerRadiusSlider.Header = $"Corner radius — {(int)style.CornerRadius} px";
         _inspectorInitializing = wasInitializing;
@@ -686,6 +697,8 @@ public sealed partial class EditorInspector : UserControl
         if (!_inspectorInitializing)
         {
             _controller.SetStrokeColor(color);
+            if (_controller.SelectedAnnotation?.Tool.ToolbarTool() == EditTool.Text || _controller.Tool == EditTool.Text)
+                SyncTextBoxStyle(CurrentTextBoxStyle());
             SyncPrimaryFillOpacity(color);
         }
     }
@@ -979,28 +992,16 @@ public sealed partial class EditorInspector : UserControl
         }
 
         _controller.SetFontSize(e.NewValue);
+        if (_controller.SelectedAnnotation is { Tool: EditTool.Callout } selected)
+            SyncTextBoxStyle(selected.TextBoxStyle);
         UpdateInspectorHeaders();
     }
 
-    private void OnTextPresetChanged(object sender, SelectionChangedEventArgs e)
+    private void OnTextPresetPicked(TextBoxPreset preset)
     {
-        if (_inspectorInitializing || TextStyleChoice.IsApplyingTemplate || TextStyleChoice.SelectedIndex < 0)
-        {
-            return;
-        }
-
-        var preset = (TextBoxPreset)TextStyleChoice.SelectedIndex;
-        var accent = Application.Current.Resources.TryGetValue("SystemAccentColor", out var resource)
-            && resource is Color color
-            ? color
-            : Color.FromArgb(255, 0, 120, 212);
-        _controller.ApplyTextBoxPreset(preset, accent);
-        _inspectorInitializing = true;
-        AnnotationColorPicker.Color = _controller.SelectedAnnotation is { Tool: EditTool.Text } ann
-            ? ann.Color
-            : _controller.StrokeColor;
-        _inspectorInitializing = false;
-        SyncTextBoxStyle(_controller.SelectedAnnotation is { Tool: EditTool.Text } selected
+        if (_inspectorInitializing) return;
+        _controller.ApplyTextBoxPreset(preset);
+        SyncTextBoxStyle(_controller.SelectedAnnotation is { Tool: EditTool.Text or EditTool.Callout } selected
             ? selected.TextBoxStyle
             : _controller.TextBoxStyleDefault);
     }
@@ -1078,7 +1079,7 @@ public sealed partial class EditorInspector : UserControl
         _controller.EndSelectedTextStyleEdit();
 
     private TextBoxStyle CurrentTextBoxStyle() =>
-        _controller.SelectedAnnotation is { Tool: EditTool.Text } ann
+        _controller.SelectedAnnotation is { Tool: EditTool.Text or EditTool.Callout } ann
             ? ann.TextBoxStyle
             : _controller.TextBoxStyleDefault;
 

@@ -5,6 +5,67 @@ import XCTest
 final class ScreenshotFixtureTests: XCTestCase {
     private let tolerance: CGFloat = 1e-6
 
+    func testSharedCalloutAttachmentFixtures() throws {
+        let fixture = try JSONDecoder().decode(
+            CalloutFixture.self,
+            from: Data(contentsOf: fixtureURL("callout", "attachment.json"))
+        )
+        XCTAssertFalse(fixture.cases.isEmpty)
+        for item in fixture.cases {
+            let actual = CalloutGeometry.attachment(
+                body: item.body.rect, tip: item.tip.point,
+                cornerRadius: item.cornerRadius, pointerWidth: item.pointerWidth
+            )
+            guard let expected = item.expected else {
+                XCTAssertNil(actual, item.description)
+                continue
+            }
+            let attachment = try XCTUnwrap(actual, item.description)
+            XCTAssertEqual(attachment.edge.rawValue, expected.edge, item.description)
+            assertPoint(attachment.first, expected.first, "\(item.description) first")
+            assertPoint(attachment.second, expected.second, "\(item.description) second")
+        }
+    }
+
+    func testSharedThoughtCloudFixtures() throws {
+        let fixture = try JSONDecoder().decode(
+            CloudFixture.self,
+            from: Data(contentsOf: fixtureURL("callout", "cloud.json"))
+        )
+        XCTAssertEqual(CalloutGeometry.cloudTextFraction, fixture.textFactor)
+        XCTAssertFalse(fixture.cases.isEmpty)
+        for item in fixture.cases {
+            let arcs = CalloutGeometry.cloudArcs(body: item.body.rect)
+            XCTAssertEqual(arcs.count, item.arcs.count, item.description)
+            for (index, pair) in zip(arcs, item.arcs).enumerated() {
+                let label = "\(item.description) arc \(index)"
+                assertPoint(pair.0.center, pair.1.center, "\(label) center")
+                assertPoint(pair.0.end, pair.1.end, "\(label) end")
+                XCTAssertEqual(pair.0.radius, pair.1.radius, accuracy: tolerance, label)
+                XCTAssertEqual(pair.0.start, pair.1.start, accuracy: tolerance, label)
+                XCTAssertEqual(pair.0.sweep, pair.1.sweep, accuracy: tolerance, label)
+            }
+            guard !arcs.isEmpty else { continue }
+            // Puffs stay on the body, and the promised text area stays inside the cloud.
+            let body = item.body.rect
+            let path = CalloutGeometry.path(body: body, tip: CGPoint(x: body.midX, y: body.midY),
+                                            cornerRadius: 0, pointerWidth: 0, shape: .thought)
+            XCTAssertTrue(body.insetBy(dx: -0.001, dy: -0.001).contains(path.boundingBoxOfPath), item.description)
+            let text = body.insetBy(dx: body.width * (1 - fixture.textFactor) / 2 + 0.01,
+                                    dy: body.height * (1 - fixture.textFactor) / 2 + 0.01)
+            for corner in [CGPoint(x: text.minX, y: text.minY), CGPoint(x: text.maxX, y: text.minY),
+                           CGPoint(x: text.minX, y: text.maxY), CGPoint(x: text.maxX, y: text.maxY)] {
+                XCTAssertTrue(path.contains(corner), "\(item.description) text corner \(corner)")
+            }
+        }
+    }
+
+    func testCalloutAttachmentRejectsNonFiniteGeometry() {
+        let body = CGRect(x: 0, y: 0, width: 100, height: 100)
+        XCTAssertNil(CalloutGeometry.attachment(body: body, tip: CGPoint(x: CGFloat.nan, y: 0), cornerRadius: 5, pointerWidth: 10))
+        XCTAssertNil(CalloutGeometry.attachment(body: body, tip: CGPoint(x: 0, y: -10), cornerRadius: .infinity, pointerWidth: 10))
+    }
+
     func testSharedPointerFixtures() throws {
         let file = fixtureURL("pointer", "pointer.json")
         let fixture = try JSONDecoder().decode(PointerFixture.self, from: Data(contentsOf: file))
@@ -289,6 +350,40 @@ final class ScreenshotFixtureTests: XCTestCase {
         var width: CGFloat
         var height: CGFloat
         var rect: CGRect { CGRect(x: x, y: y, width: width, height: height) }
+    }
+
+    private struct CloudFixture: Decodable {
+        struct Arc: Decodable {
+            var center: FixturePoint
+            var radius: CGFloat
+            var start: CGFloat
+            var sweep: CGFloat
+            var end: FixturePoint
+        }
+        struct Case: Decodable {
+            var description: String
+            var body: FixtureRect
+            var arcs: [Arc]
+        }
+        var textFactor: CGFloat
+        var cases: [Case]
+    }
+
+    private struct CalloutFixture: Decodable {
+        struct Attachment: Decodable {
+            var edge: String
+            var first: FixturePoint
+            var second: FixturePoint
+        }
+        struct Case: Decodable {
+            var description: String
+            var body: FixtureRect
+            var tip: FixturePoint
+            var cornerRadius: CGFloat
+            var pointerWidth: CGFloat
+            var expected: Attachment?
+        }
+        var cases: [Case]
     }
 
     private struct ExpectedRing: Decodable {

@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 ### Added
+- In the screenshot editor, **Text → Callout** turns new or existing text into a rectangle, an oval, or a thought-bubble cloud. Callouts start in your annotation color, and four style chips (**Solid**, **Outline**, **Dark**, **Light**) change the look in one click. A callout sizes itself to its text and wraps only at your line breaks, at about 60% of the image width, or after you drag it narrower. Drag the tail or trail of dots to aim it, round a rectangle all the way to a pill, or choose **None** to remove the callout without retyping. Shape changes support Undo and keep custom colors. Fill, outline, padding, corner radius, and pointer size sit under **Fill and outline**.
+- Added shared screenshot callout pointer-attachment and thought-cloud geometry and fixtures for macOS and Windows.
 - macOS warns before saving or exporting into a folder synced by OneDrive, Dropbox, Google Drive, iCloud Drive, or Box, because syncing can lock files while Tiny Clips writes them and make the save fail. The warning appears only for a location you just chose—Studio video and caption exports, Save Project and Save Project As, and the capture and Studio project folder choosers in Settings. Choose **Choose Another Location** to pick again or **Save Anyway** to continue. Turn it off with **Don't warn me again** or **Warn when saving to cloud-synced folders** in Settings → General. This warning is UI-only and not part of Agent Control.
 - Press **M** while selecting a region to toggle a pixel-grid magnifier and the snapped crop edge. This picker-only aid works for screenshots, scrolling capture, text recognition, and recording. Tiny Clips remembers your choice, so the magnifier stays on for the next region selection until you press **M** again.
 - The recording teleprompter starts scrolling as soon as the script is ready. Use the controls below the script to pause, play, restart, or change speed for this take without pausing the recording or changing Settings.
@@ -34,6 +36,7 @@ All notable changes to this project will be documented in this file.
 - In macOS Studio, a segment recorded with **Record Another Segment** says that it was also saved as its own draft and offers **Show in Library**. The Library and Settings label that draft **Take for “Project”**, delete confirmations in the Library, Settings and the Studio editor explain that each keeps its own copy, and a clip's **Show Original Take** finds the draft. Nothing is deleted automatically. After an agent records a take, `recording.status` reports it as `studioTake`.
 
 ### Fixed
+- The screenshot editor's preview now stacks text labels, callouts, and shapes in the order the saved image uses. A label added before a shape no longer shows on top of it until you save.
 - Region selection's dimensions label no longer rounds the crop edges twice near a display's last pixel.
 - Deleting the first take in a Studio plan no longer reports missing media when the surviving take has no cursor or click events.
 - "Limit microphone peaks" now processes macOS microphone recordings instead of passing every sample through unchanged.

@@ -236,6 +236,24 @@ The corresponding MCP tools are `tinyclips_notifications_status`, `tinyclips_not
 `editor.annotate` accepts a screenshot path and typed annotation objects for rectangles, ellipses, arrows, lines, pen strokes, text, numbered callouts, emoji, redactions, and pointers. Bounds and points use source-image pixels from the top-left. It renders to a new library capture and never overwrites the source. It does not open the interactive editor. Redactions accept `redactionLevel` (`light`, `medium`, or `heavy`) and `redactionStyle` (`blur`, `pixelate`, or `solid`). Blur and pixelate are built from the image, so use `solid` for passwords, keys, and other secrets; `light` can stay readable. A `pointer` draws an editable cursor inside its `bounds`, which need a width and height: `pointerStyle` is `arrow` (default; its tip sits 8% across and 4% down the bounds), `hand` (the fingertip, 36% across and 4% down), or `text` (an I-beam centered in the bounds). Size the bounds so the tip lands on the target. `fillColor` defaults to white, `color` is the stroke and defaults to black, `lineWidth` defaults to 2, `opacity` (0 to 1) defaults to 1, and `shadow` (default `true`) adds a soft drop shadow. `pointerStyle`, `opacity`, and `shadow` are rejected on other types. Pointers never change how screenshots are captured.
 
 Annotation selection and right-click deselection are interactive-editor-only; agents specify annotation styles directly.
+
+The screenshot editor puts callouts under **Text**. For automation, use `type: "text"` for no callout and `type: "callout"` for a bubble. Give a callout nonblank `text`, body `bounds`, and exactly one tip in `points`, in source-image pixels. `bounds.height` is a minimum; wrapped text can grow the body. The resulting body, outline, and pointer must fit inside the image or the command returns `invalid_params`.
+
+Optional `calloutShape` selects `rectangle` (default), `oval`, or `thought`. The rectangle and oval start as a solid red fill (`#E5342E`) with white text and no visible outline, and have a pointed tail. A thought bubble is a white cloud with a trail of dots, dark text (`#202124`), and a 3 px red outline (`#E5342E`). Explicit `fillColor`, `textColor`, outline `color`, and `lineWidth` override these defaults. `pointerWidth`, `cornerRadius` (rectangle only), and `padding` are image pixels from 0 to 500, defaulting to 24, 6, and 8. `lineWidth` accepts 0–200 and `fontSize` accepts 1–1000 (default 28). An agent callout keeps the width you give it and wraps its text inside; only callouts made in the editor size themselves to their text. For example:
+
+```json
+{
+  "path": "/path/to/screenshot.png",
+  "annotations": [{
+    "type": "callout",
+    "calloutShape": "thought",
+    "bounds": { "x": 80, "y": 40, "width": 220, "height": 50 },
+    "points": [{ "x": 180, "y": 260 }],
+    "text": "Start here"
+  }]
+}
+```
+
 Studio annotation Copy/Paste is also UI-only. It transfers one annotation through the system clipboard between clips or editor windows; Agent Control does not read or write that clipboard. Existing direct annotation editing commands are unchanged.
 
 ### Screenshot editor windows on macOS
@@ -252,7 +270,7 @@ For scripts and MCP calls, pass `resultFormat=standard` to get `{"opened":true,"
 
 These commands cover screenshot editors only, not Studio or video/GIF trimmers. They are advertised only on macOS; Windows returns `not_supported`. The macOS **Close All Screenshot Editors** menu action additionally offers normal unsaved-work confirmations, one window at a time, and Cancel stops the operation.
 
-The `screenshotEditorDefaultTool` setting picks the tool selected when the interactive screenshot editor opens: `move`, `background`, `crop`, `rectangle`, `ellipse`, `arrow`, `line`, `pen`, `text`, `number`, `emoji`, `redact`, or `pointer`. Its built-in default is `background` on macOS and Windows; a different choice remains saved. It has no effect on `editor.annotate`.
+The `screenshotEditorDefaultTool` setting picks the tool selected when the interactive screenshot editor opens: `move`, `background`, `crop`, `rectangle`, `ellipse`, `arrow`, `line`, `pen`, `text`, `number`, `emoji`, `redact`, or `pointer`. The existing `callout` value opens **Text** with **Rectangle** selected. The built-in default is `background` on macOS and Windows. This setting has no effect on `editor.annotate`.
 
 ### Trimming and frames
 
