@@ -14,16 +14,20 @@ internal static class CloudFolderWarning
     /// <summary>
     /// True when <paramref name="folder"/> may be used: the warning is off, the folder is not
     /// synced, or the user chose to use it anyway. False when the user wants another folder.
+    /// Null when the warning could not be shown, for example because the window closed while
+    /// the folder was being checked.
     /// </summary>
     /// <param name="isEnabled">Whether the warning is on.</param>
     /// <param name="turnOff">Turns the warning off, when "Don't warn me again" is checked.</param>
-    /// <param name="show">Shows the dialog in the asking window.</param>
-    public static async Task<bool> ConfirmAsync(
+    /// <param name="show">
+    /// Shows the dialog in the asking window; returns null, without throwing, when it cannot.
+    /// </param>
+    public static async Task<bool?> ConfirmAsync(
         bool isEnabled,
         Action turnOff,
         string? folder,
         CloudFolderSaveKind kind,
-        Func<ContentDialog, Task<ContentDialogResult>> show)
+        Func<ContentDialog, Task<ContentDialogResult?>> show)
     {
         if (!isEnabled || string.IsNullOrWhiteSpace(folder)) return true;
 
@@ -58,7 +62,7 @@ internal static class CloudFolderWarning
         };
         AutomationProperties.SetAutomationId(dialog, "CloudFolderWarningDialog");
 
-        var answer = await show(dialog);
+        if (await show(dialog) is not { } answer) return null;
         if (dontWarn.IsChecked == true) turnOff();
         return answer == ContentDialogResult.Primary;
     }

@@ -260,9 +260,10 @@ public sealed partial class StudioWindow
                 return null;
             }
 
-            if (!await ConfirmCloudFolderAsync(Path.GetDirectoryName(target.Folder), CloudFolderSaveKind.Project))
+            switch (await ConfirmCloudFolderAsync(Path.GetDirectoryName(target.Folder), CloudFolderSaveKind.Project))
             {
-                continue;
+                case null: return null;
+                case false: continue;
             }
 
             if (!target.Replaces || await AskWhetherToReplaceAsync(target))
@@ -295,24 +296,60 @@ public sealed partial class StudioWindow
         while (true)
         {
             var path = await PickCaptionExportFileOnceAsync(folder, filename, format);
-            if (path is null || _isClosed || await ConfirmCloudFolderAsync(Path.GetDirectoryName(path), CloudFolderSaveKind.Export))
+            if (path is null || _isClosed)
             {
                 return path;
+            }
+
+            switch (await ConfirmCloudFolderAsync(Path.GetDirectoryName(path), CloudFolderSaveKind.Export))
+            {
+                case true: return path;
+                case null: return null;
             }
         }
     }
 
     /// <summary>
     /// Warns when <paramref name="folder"/> is synced by OneDrive, Dropbox, Google Drive, or
-    /// another cloud service. True when it may be used; false when another is to be chosen.
+    /// another cloud service. True when it may be used; false when another is to be chosen; null
+    /// when Studio closed before it could ask. The prompt guard is held while the folder is
+    /// checked off the UI thread, so no other question or close can slip in under the warning.
     /// </summary>
-    private Task<bool> ConfirmCloudFolderAsync(string? folder, CloudFolderSaveKind kind) =>
-        CloudFolderWarning.ConfirmAsync(
-            _settings.WarnAboutCloudSyncedFolders,
-            () => _settings.WarnAboutCloudSyncedFolders = false,
-            folder,
-            kind,
-            ShowPromptAsync);
+    private async Task<bool?> ConfirmCloudFolderAsync(string? folder, CloudFolderSaveKind kind)
+    {
+        if (_isClosed || _isPromptOpen) return null;
+        _isPromptOpen = true;
+        try
+        {
+            var confirmed = await CloudFolderWarning.ConfirmAsync(
+                _settings.WarnAboutCloudSyncedFolders,
+                () => _settings.WarnAboutCloudSyncedFolders = false,
+                folder,
+                kind,
+                ShowCloudFolderWarningAsync);
+            return _isClosed ? null : confirmed;
+        }
+        finally
+        {
+            OnPromptClosed();
+        }
+    }
+
+    private async Task<ContentDialogResult?> ShowCloudFolderWarningAsync(ContentDialog dialog)
+    {
+        if (_isClosed) return null;
+        try
+        {
+            dialog.XamlRoot = RootGrid.XamlRoot;
+            dialog.RequestedTheme = RootGrid.RequestedTheme;
+            return await dialog.ShowAsync();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"The cloud folder warning could not be shown: {ex}");
+            return null;
+        }
+    }
 
     private async Task<string?> PickCaptionExportFileOnceAsync(string folder, string filename, StudioCaptionFormat format)
     {
@@ -380,9 +417,15 @@ public sealed partial class StudioWindow
         while (true)
         {
             var path = await PickExportFileOnceAsync(folder, filename);
-            if (path is null || _isClosed || await ConfirmCloudFolderAsync(Path.GetDirectoryName(path), CloudFolderSaveKind.Export))
+            if (path is null || _isClosed)
             {
                 return path;
+            }
+
+            switch (await ConfirmCloudFolderAsync(Path.GetDirectoryName(path), CloudFolderSaveKind.Export))
+            {
+                case true: return path;
+                case null: return null;
             }
         }
     }

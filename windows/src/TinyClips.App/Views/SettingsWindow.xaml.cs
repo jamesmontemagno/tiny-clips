@@ -120,6 +120,7 @@ public sealed partial class SettingsWindow : Window
         if (args.WindowActivationState != WindowActivationState.Deactivated)
         {
             ViewModel.RefreshHotKeyDisplays();
+            ViewModel.RefreshWarnAboutCloudSyncedFolders();
         }
     }
 
@@ -276,7 +277,13 @@ public sealed partial class SettingsWindow : Window
                 return;
             }
 
-            if (await ConfirmCloudFolderAsync(folder.Path, CloudFolderSaveKind.Project))
+            var confirmed = await ConfirmCloudFolderAsync(folder.Path, CloudFolderSaveKind.Project);
+            if (confirmed is null)
+            {
+                return;
+            }
+
+            if (confirmed == true)
             {
                 ViewModel.StudioProjectFolder = folder.Path;
                 return;
@@ -284,8 +291,14 @@ public sealed partial class SettingsWindow : Window
         }
     }
 
-    private async Task<bool> ConfirmCloudFolderAsync(string folder, CloudFolderSaveKind kind)
+    /// <summary>
+    /// True when <paramref name="folder"/> may be used, false when another is to be chosen, and
+    /// null when the warning could not be shown (Settings closed or another dialog is open).
+    /// </summary>
+    private async Task<bool?> ConfirmCloudFolderAsync(string folder, CloudFolderSaveKind kind)
     {
+        // Studio may have turned the warning off while Settings stayed open.
+        ViewModel.RefreshWarnAboutCloudSyncedFolders();
         var confirmed = await CloudFolderWarning.ConfirmAsync(
             ViewModel.WarnAboutCloudSyncedFolders,
             () => ViewModel.WarnAboutCloudSyncedFolders = false,
@@ -293,11 +306,17 @@ public sealed partial class SettingsWindow : Window
             kind,
             dialog =>
             {
-                dialog.XamlRoot = Content.XamlRoot;
+                // The folder is checked off the UI thread, so Settings may have closed or
+                // opened another dialog meanwhile. The callers are async void: never throw.
+                if (_closed)
+                {
+                    return Task.FromResult<ContentDialogResult?>(null);
+                }
+
                 dialog.RequestedTheme = (Content as FrameworkElement)?.ActualTheme ?? ElementTheme.Default;
-                return dialog.ShowAsync().AsTask();
+                return SettingsDialog.TryShowAsync(dialog, RootGrid.XamlRoot);
             });
-        return confirmed && !_closed;
+        return _closed ? null : confirmed;
     }
 
     private TeleprompterSettingsSection CreateTeleprompterSection()
@@ -331,7 +350,13 @@ public sealed partial class SettingsWindow : Window
                 return;
             }
 
-            if (!await ConfirmCloudFolderAsync(folder.Path, CloudFolderSaveKind.Captures))
+            var confirmed = await ConfirmCloudFolderAsync(folder.Path, CloudFolderSaveKind.Captures);
+            if (confirmed is null)
+            {
+                return;
+            }
+
+            if (confirmed == false)
             {
                 continue;
             }

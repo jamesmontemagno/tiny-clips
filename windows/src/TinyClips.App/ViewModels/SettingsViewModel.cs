@@ -1053,6 +1053,29 @@ public sealed partial class SettingsViewModel : ObservableObject
         RefreshHotKeyDisplays();
     }
 
+    /// <summary>
+    /// Rereads the cloud-folder warning, which Studio turns off through its own "Don't warn me
+    /// again" while Settings may be open.
+    /// </summary>
+    internal void RefreshWarnAboutCloudSyncedFolders()
+    {
+        if (_closed)
+        {
+            return;
+        }
+
+        var wasLoading = _loading;
+        _loading = true;
+        try
+        {
+            WarnAboutCloudSyncedFolders = _settings.WarnAboutCloudSyncedFolders;
+        }
+        finally
+        {
+            _loading = wasLoading;
+        }
+    }
+
     internal void RefreshHotKeyDisplays()
     {
         OnPropertyChanged(nameof(ScreenshotHotKeyDisplay));
