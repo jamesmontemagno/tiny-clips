@@ -160,7 +160,7 @@ final class AutomationCommandRouter {
         case "library.reveal": return try reveal(params)
         case "library.copy": return try copy(params)
         case "library.delete": return try await delete(params)
-        case "library.export": return try exportLibraryFile(params)
+        case "library.export": return try await exportLibraryFile(params)
         default: throw AutomationError(.notSupported)
         }
     }
@@ -1331,21 +1331,26 @@ final class AutomationCommandRouter {
         }
     }
 
-    private func exportLibraryFile(_ params: [String: Any]) throws -> [String: Any] {
+    private func exportLibraryFile(_ params: [String: Any]) async throws -> [String: Any] {
         let source = try libraryFile(params)
         let rawPath = try Self.requiredString(params, "outputPath")
-        let destination = try Self.libraryExportDestination(
-            source: source,
-            rawOutputPath: rawPath,
-            folders: libraryDirectories()
-        )
-        do {
-            try FileManager.default.copyItem(at: source, to: destination)
-        } catch let error as CocoaError where error.code == .fileWriteFileExists {
-            throw AutomationError(.conflict, "The export destination already exists; choose a new filename.")
-        } catch {
-            throw AutomationError(.internal, "Could not export \(source.lastPathComponent): \(error.localizedDescription)")
-        }
+        let folders = libraryDirectories()
+        // Large recordings or slow capture folders must not block the main actor while copying.
+        let destination = try await Task.detached(priority: .userInitiated) { () throws -> URL in
+            let destination = try Self.libraryExportDestination(
+                source: source,
+                rawOutputPath: rawPath,
+                folders: folders
+            )
+            do {
+                try FileManager.default.copyItem(at: source, to: destination)
+            } catch let error as CocoaError where error.code == .fileWriteFileExists {
+                throw AutomationError(.conflict, "The export destination already exists; choose a new filename.")
+            } catch {
+                throw AutomationError(.internal, "Could not export \(source.lastPathComponent): \(error.localizedDescription)")
+            }
+            return destination
+        }.value
         return ["path": source.path, "outputPath": destination.path]
     }
 
@@ -1370,15 +1375,19 @@ final class AutomationCommandRouter {
         guard !sourceExtension.isEmpty, outputURL.pathExtension.lowercased() == sourceExtension else {
             throw AutomationError(.invalidParams, "outputPath must keep the capture's .\(source.pathExtension) extension.")
         }
-        func folderKey(_ url: URL) -> String {
-            url.resolvingSymlinksInPath().standardizedFileURL.path.lowercased()
+        // Compare directory identities, not lowercased paths: on a case-sensitive volume
+        // `Clips` and `clips` are different folders, while symlinks resolve to the same one.
+        func folderIdentity(_ url: URL) -> NSObject? {
+            let directory = URL(fileURLWithPath: url.path).resolvingSymlinksInPath()
+            return (try? directory.resourceValues(forKeys: [.fileResourceIdentifierKey]))?
+                .fileResourceIdentifier as? NSObject
         }
-        let parentKey = folderKey(outputURL.deletingLastPathComponent())
-        guard folders.contains(where: { folderKey($0) == parentKey }) else {
+        guard let parentIdentity = folderIdentity(outputURL.deletingLastPathComponent()),
+              folders.contains(where: { folderIdentity($0)?.isEqual(parentIdentity) == true }) else {
             throw AutomationError(.invalidParams, "outputPath must be directly inside the configured screenshot, video, or GIF folder.")
         }
-        let sourceParentKey = folderKey(source.deletingLastPathComponent())
-        guard !(sourceParentKey == parentKey && source.lastPathComponent.lowercased() == name.lowercased()) else {
+        let sameFolderAsSource = folderIdentity(source.deletingLastPathComponent())?.isEqual(parentIdentity) == true
+        guard !(sameFolderAsSource && source.lastPathComponent == name) else {
             throw AutomationError(.invalidParams, "outputPath must differ from the capture's path.")
         }
         guard !itemExists(outputURL.path) else {

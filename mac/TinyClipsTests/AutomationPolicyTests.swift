@@ -120,6 +120,20 @@ final class AutomationPolicyTests: XCTestCase {
         XCTAssertEqual(code("Copy.mp4"), .invalidParams)
         XCTAssertEqual(code(source.path), .invalidParams)
         XCTAssertEqual(code(existing.path), .conflict)
+
+        let link = root.appendingPathComponent("ClipsLink")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder)
+        XCTAssertNil(code(link.appendingPathComponent("Linked.mp4").path))
+
+        let differentCase = root.appendingPathComponent("clips")
+        let caseSensitive = try root.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
+            .volumeSupportsCaseSensitiveNames ?? false
+        if caseSensitive {
+            try FileManager.default.createDirectory(at: differentCase, withIntermediateDirectories: true)
+            XCTAssertEqual(code(differentCase.appendingPathComponent("Copy.mp4").path), .invalidParams)
+        } else {
+            XCTAssertNil(code(differentCase.appendingPathComponent("Copy.mp4").path))
+        }
     }
 
     @MainActor
