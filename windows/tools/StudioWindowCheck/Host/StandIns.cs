@@ -38,14 +38,15 @@ namespace TinyClips.App
 
         internal static long BeginCopy() => Publisher.BeginCopy();
 
-        internal static Task SetContentAsync(
+        internal static async Task SetContentAsync(
             Windows.ApplicationModel.DataTransfer.DataPackage package, long request,
             CancellationToken cancellationToken = default, Action? ensureCurrent = null)
         {
             if (!package.GetView().Contains(StudioAnnotationClipboard.Format)) throw NotHere();
-            return Publisher.PublishAsync(request,
+            using var identity = await ClipboardPublicationIdentity.AttachAsync(package);
+            await Publisher.PublishAsync(request,
                 () => Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package),
-                cancellationToken, ensureCurrent);
+                identity.IsCurrentAsync, cancellationToken, ensureCurrent);
         }
 
         public static Task CopySavedClipAsync(string path, CaptureType type) => throw NotHere();

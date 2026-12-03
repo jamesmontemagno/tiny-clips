@@ -117,10 +117,14 @@ internal static class ClipboardService
         return package;
     }
 
-    internal static Task SetContentAsync(
+    internal static async Task SetContentAsync(
         DataPackage package, long request, CancellationToken cancellationToken = default,
-        Action? ensureCurrent = null) =>
-        Publisher.PublishAsync(request, () => Clipboard.SetContent(package), cancellationToken, ensureCurrent);
+        Action? ensureCurrent = null)
+    {
+        using var identity = await ClipboardPublicationIdentity.AttachAsync(package);
+        await Publisher.PublishAsync(request, () => Clipboard.SetContent(package), identity.IsCurrentAsync,
+            cancellationToken, ensureCurrent);
+    }
 
     [DllImport("user32.dll")]
     private static extern uint GetClipboardSequenceNumber();

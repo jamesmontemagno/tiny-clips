@@ -33,7 +33,8 @@ public sealed class ScreenshotClipboardFormatTests
                         File.Delete(path);
                         await AssertBitmapBytesAsync(package);
                     });
-                await publisher.PublishAsync(publisher.BeginCopy(), () => { }, TestContext.Current.CancellationToken);
+                await publisher.PublishAsync(publisher.BeginCopy(), () => { }, () => Task.FromResult(true),
+                    TestContext.Current.CancellationToken);
                 Assert.Equal(2, flushes);
                 await AssertBitmapBytesAsync(package);
             });
@@ -55,7 +56,7 @@ public sealed class ScreenshotClipboardFormatTests
     }
 
     [Fact]
-    public async Task TemporaryPackageContainsOnlyBitmapBytesThatSurviveFileDeletion()
+    public async Task TemporaryPackageContainsBitmapBytesAndIdentityWithoutFileReference()
     {
         var directory = Path.Combine(AppContext.BaseDirectory, "test-artifacts", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -67,12 +68,15 @@ public sealed class ScreenshotClipboardFormatTests
             await File.WriteAllBytesAsync(path, bytes, TestContext.Current.CancellationToken);
             await ClipboardService.CopyTemporaryScreenshotAsync(path, async package =>
             {
+                using var identity = await ClipboardPublicationIdentity.AttachAsync(package);
                 File.Delete(path);
                 var content = package.GetView();
                 Assert.Contains(StandardDataFormats.Bitmap, content.AvailableFormats);
                 Assert.DoesNotContain(StandardDataFormats.StorageItems, content.AvailableFormats);
                 Assert.All(content.AvailableFormats, format =>
-                    Assert.True(format == StandardDataFormats.Bitmap || format == "Preferred DropEffect"));
+                    Assert.True(format == StandardDataFormats.Bitmap || format == "Preferred DropEffect" ||
+                        format == ClipboardPublicationIdentity.Format));
+                Assert.True(await identity.MatchesAsync(content));
                 using var stream = await (await content.GetBitmapAsync()).OpenReadAsync();
                 using var reader = new DataReader(stream);
                 await reader.LoadAsync((uint)bytes.Length);

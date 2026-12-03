@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace TinyClips.App.Tests;
 
@@ -82,7 +83,7 @@ public sealed class ClipboardPublisherTests
             publisher.PublishAsync(publisher.BeginCopy(), () =>
             {
                 if (++sets == 1) throw busy;
-            }, TestContext.Current.CancellationToken)));
+            }, () => Task.FromResult(true), TestContext.Current.CancellationToken)));
         Assert.Equal(2, sets);
         Assert.Equal(4, flushes);
         Assert.Equal(4, waits.Count);
@@ -143,12 +144,115 @@ public sealed class ClipboardPublisherTests
         probe.OnDelay = () =>
         {
             probe.Sequence++;
+            probe.IsCurrent = false;
             return Task.CompletedTask;
         };
         var error = await Assert.ThrowsAsync<InvalidOperationException>(probe.CopyAsync);
         Assert.Contains("content changed", error.Message);
         Assert.Equal(1, probe.Sets);
         Assert.Equal(stage == "Flush" ? 1 : 0, probe.Flushes);
+    }
+
+    [Fact]
+    public async Task RenderingOurClipboardDataDoesNotPreventFlushRetry()
+    {
+        var probe = new Probe { BusyStage = "Flush", FailuresRemaining = 1 };
+        probe.OnDelay = () =>
+        {
+            probe.Sequence++;
+            return Task.CompletedTask;
+        };
+        await probe.CopyAsync();
+        Assert.Equal(1, probe.Sets);
+        Assert.Equal(2, probe.Flushes);
+    }
+
+    [Fact]
+    public async Task ReplacementWithUnchangedSequenceStopsFlushRetry()
+    {
+        var probe = new Probe { BusyStage = "Flush", FailuresRemaining = 1 };
+        probe.OnDelay = () =>
+        {
+            probe.IsCurrent = false;
+            return Task.CompletedTask;
+        };
+        await Assert.ThrowsAsync<InvalidOperationException>(probe.CopyAsync);
+        Assert.Equal(1, probe.Flushes);
+    }
+
+    [Fact]
+    public async Task ClipboardBusyDuringOwnershipCheckUsesTheSameRetryBudget()
+    {
+        var probe = new Probe { BusyStage = "Flush", FailuresRemaining = 1 };
+        var checks = 0;
+        probe.OnCheck = () =>
+        {
+            if (++checks == 1) throw probe.Failure;
+            return Task.FromResult(true);
+        };
+        await probe.CopyAsync();
+        Assert.Equal(2, checks);
+        Assert.Equal(2, probe.Flushes);
+        Assert.Equal(new[] { 50, 100 }.Select(ms => TimeSpan.FromMilliseconds(ms)), probe.Delays);
+    }
+
+    [Fact]
+    public async Task ReplacementDuringOwnershipCheckDoesNotFlush()
+    {
+        var probe = new Probe { BusyStage = "Flush", FailuresRemaining = 1 };
+        probe.OnCheck = () =>
+        {
+            if (!probe.IsCurrent)
+                return Task.FromResult(false);
+            probe.Sequence++;
+            probe.IsCurrent = false;
+            return Task.FromResult(true);
+        };
+        await Assert.ThrowsAsync<InvalidOperationException>(probe.CopyAsync);
+        Assert.Equal(1, probe.Flushes);
+    }
+
+    [Fact]
+    public async Task RenderingDuringOwnershipCheckIsRecheckedBeforeFlush()
+    {
+        var probe = new Probe { BusyStage = "Flush", FailuresRemaining = 1 };
+        var checks = 0;
+        probe.OnCheck = () =>
+        {
+            if (++checks == 1) probe.Sequence++;
+            return Task.FromResult(true);
+        };
+        await probe.CopyAsync();
+        Assert.Equal(2, checks);
+        Assert.Equal(2, probe.Flushes);
+        Assert.Equal(new[] { 50, 100 }.Select(ms => TimeSpan.FromMilliseconds(ms)), probe.Delays);
+    }
+
+    [Fact]
+    public async Task NewCopyDuringOwnershipCheckPreventsOldFlush()
+    {
+        var probe = new Probe { BusyStage = "Flush", FailuresRemaining = 1 };
+        var check = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        probe.OnCheck = () => check.Task;
+        var oldCopy = probe.CopyAsync();
+        Assert.False(oldCopy.IsCompleted);
+        await probe.CopyAsync();
+        check.SetResult(true);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => oldCopy);
+        Assert.Contains("superseded", error.Message);
+        Assert.Equal(2, probe.Flushes);
+    }
+
+    [Fact]
+    public async Task IdentityDistinguishesOurPackageFromOtherPackages()
+    {
+        var first = new DataPackage();
+        var second = new DataPackage();
+        using var firstIdentity = await ClipboardPublicationIdentity.AttachAsync(first);
+        using var secondIdentity = await ClipboardPublicationIdentity.AttachAsync(second);
+        Assert.True(await firstIdentity.MatchesAsync(first.GetView()));
+        Assert.False(await firstIdentity.MatchesAsync(second.GetView()));
+        Assert.False(await firstIdentity.MatchesAsync(new DataPackage().GetView()));
     }
 
     [Theory]
@@ -169,9 +273,11 @@ public sealed class ClipboardPublisherTests
     {
         var publisher = new ClipboardPublisher(() => { }, () => 1);
         var old = publisher.BeginCopy();
-        await publisher.PublishAsync(publisher.BeginCopy(), () => { }, TestContext.Current.CancellationToken);
+        await publisher.PublishAsync(publisher.BeginCopy(), () => { }, () => Task.FromResult(true),
+            TestContext.Current.CancellationToken);
         await Assert.ThrowsAsync<InvalidOperationException>(() => publisher.PublishAsync(old,
-            () => Assert.Fail("Superseded request must not publish."), TestContext.Current.CancellationToken));
+            () => Assert.Fail("Superseded request must not publish."), () => Task.FromResult(true),
+            TestContext.Current.CancellationToken));
     }
 
     private sealed class Probe
@@ -183,9 +289,11 @@ public sealed class ClipboardPublisherTests
         public int Sets { get; private set; }
         public int Flushes { get; private set; }
         public uint Sequence { get; set; } = 1;
+        public bool IsCurrent { get; set; } = true;
         public List<TimeSpan> Delays { get; } = [];
         public List<string> Reports { get; } = [];
         public Func<Task>? OnDelay { get; set; }
+        public Func<Task<bool>>? OnCheck { get; set; }
 
         public Probe()
         {
@@ -213,7 +321,7 @@ public sealed class ClipboardPublisherTests
                 Sets++;
                 FailIfRequested("SetContent");
                 Sequence++;
-            }, token, ensureCurrent);
+            }, () => OnCheck?.Invoke() ?? Task.FromResult(IsCurrent), token, ensureCurrent);
 
         public Task CopyAsync(Action ensureCurrent) => CopyAsync(CancellationToken.None, ensureCurrent);
 
