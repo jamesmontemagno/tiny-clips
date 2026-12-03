@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- Choosing a OneDrive, Dropbox, Google Drive, iCloud Drive, Box, or other cloud-synced folder for a Studio export, a Studio project, or the screenshot, video, or GIF save folder now shows a warning. Syncing can lock files while Tiny Clips writes them and make the save fail. Choose another folder, continue anyway, or check **Don't warn me again**; turn the warning back on with **Warn when saving to cloud-synced folders** in Settings → General. This is UI-only and not exposed to Agent Control.
 - Microsoft Store builds have a **Rate Tiny Clips** star in the tray toolbar. It opens the native review and feedback window; this user-driven action is not exposed to Agent Control.
 - Press **M** while selecting a region to toggle a pixel-grid magnifier and the snapped crop edge. This picker-only aid works for screenshots, scrolling capture, text recognition, and recording. Tiny Clips remembers your choice, so the magnifier stays on for the next region selection until you press **M** again.
 - The recording teleprompter starts scrolling as soon as the script is ready. Use the controls below the script to pause, play, restart, or change speed for this take without pausing the recording or changing Settings.

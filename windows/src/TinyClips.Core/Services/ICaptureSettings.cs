@@ -19,6 +19,8 @@ public interface ICaptureSettings
     bool CopyGifToClipboard { get; set; }
     bool ShowInExplorer { get; set; }
     bool ShowSaveNotifications { get; set; }
+    /// <summary>Whether choosing a OneDrive, Dropbox, Google Drive, or other cloud-synced folder asks first.</summary>
+    bool WarnAboutCloudSyncedFolders { get; set; }
     bool LaunchAtLogin { get; set; }
     bool ReopenPickerAfterCapture { get; set; }
     string FileNameTemplate { get; set; }

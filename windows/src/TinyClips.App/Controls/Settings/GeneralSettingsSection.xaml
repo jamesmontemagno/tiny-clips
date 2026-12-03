@@ -162,6 +162,16 @@
                         AutomationProperties.Name="Show a notification after saving"
                         IsOn="{x:Bind ViewModel.ShowSaveNotifications, Mode=TwoWay}" />
                 </controls:SettingsCard>
+
+                <controls:SettingsCard
+                    Description="Ask before saving to a OneDrive, Dropbox, Google Drive, or other cloud-synced folder. Syncing can lock files while Tiny Clips writes them and cause saves and exports to fail."
+                    Header="Warn when saving to cloud-synced folders"
+                    HeaderIcon="{ui:FontIcon Glyph=&#xE753;}">
+                    <ToggleSwitch
+                        AutomationProperties.AutomationId="WarnAboutCloudSyncedFoldersToggle"
+                        AutomationProperties.Name="Warn when saving to cloud-synced folders"
+                        IsOn="{x:Bind ViewModel.WarnAboutCloudSyncedFolders, Mode=TwoWay}" />
+                </controls:SettingsCard>
             </StackPanel>
 
             <TextBlock

@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using TinyClips.App.Controls.Studio;
 using TinyClips.App.ViewModels.Studio;
+using TinyClips.Core.Services;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 
@@ -252,13 +253,23 @@ public sealed partial class StudioWindow
                 return null;
             }
 
+            name = dialog.FolderName;
+            place = dialog.Place;
+            if (_isClosed)
+            {
+                return null;
+            }
+
+            switch (await ConfirmCloudFolderAsync(Path.GetDirectoryName(target.Folder), CloudFolderSaveKind.Project))
+            {
+                case null: return null;
+                case false: continue;
+            }
+
             if (!target.Replaces || await AskWhetherToReplaceAsync(target))
             {
                 return target;
             }
-
-            name = dialog.FolderName;
-            place = dialog.Place;
         }
 
         return null;
@@ -281,6 +292,66 @@ public sealed partial class StudioWindow
     }
 
     private async Task<string?> ChooseCaptionExportFileAsync(string folder, string filename, StudioCaptionFormat format)
+    {
+        while (true)
+        {
+            var path = await PickCaptionExportFileOnceAsync(folder, filename, format);
+            if (path is null || _isClosed)
+            {
+                return path;
+            }
+
+            switch (await ConfirmCloudFolderAsync(Path.GetDirectoryName(path), CloudFolderSaveKind.Export))
+            {
+                case true: return path;
+                case null: return null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Warns when <paramref name="folder"/> is synced by OneDrive, Dropbox, Google Drive, or
+    /// another cloud service. True when it may be used; false when another is to be chosen; null
+    /// when Studio closed before it could ask. The prompt guard is held while the folder is
+    /// checked off the UI thread, so no other question or close can slip in under the warning.
+    /// </summary>
+    private async Task<bool?> ConfirmCloudFolderAsync(string? folder, CloudFolderSaveKind kind)
+    {
+        if (_isClosed || _isPromptOpen) return null;
+        _isPromptOpen = true;
+        try
+        {
+            var confirmed = await CloudFolderWarning.ConfirmAsync(
+                _settings.WarnAboutCloudSyncedFolders,
+                () => _settings.WarnAboutCloudSyncedFolders = false,
+                folder,
+                kind,
+                ShowCloudFolderWarningAsync);
+            return _isClosed ? null : confirmed;
+        }
+        finally
+        {
+            OnPromptClosed();
+        }
+    }
+
+    private async Task<ContentDialogResult?> ShowCloudFolderWarningAsync(ContentDialog dialog)
+    {
+        if (_isClosed) return null;
+        try
+        {
+            dialog.XamlRoot = RootGrid.XamlRoot;
+            dialog.RequestedTheme = RootGrid.RequestedTheme;
+            return await dialog.ShowAsync();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"The cloud folder warning could not be shown: {ex}");
+            return null;
+        }
+    }
+
+    private async Task<string?> PickCaptionExportFileOnceAsync(string folder, string filename, StudioCaptionFormat format)
     {
         if (_isClosed || _isPromptOpen) return null;
         _isPromptOpen = true;
@@ -342,6 +413,24 @@ public sealed partial class StudioWindow
     }
 
     private async Task<string?> ChooseExportFileAsync(string folder, string filename)
+    {
+        while (true)
+        {
+            var path = await PickExportFileOnceAsync(folder, filename);
+            if (path is null || _isClosed)
+            {
+                return path;
+            }
+
+            switch (await ConfirmCloudFolderAsync(Path.GetDirectoryName(path), CloudFolderSaveKind.Export))
+            {
+                case true: return path;
+                case null: return null;
+            }
+        }
+    }
+
+    private async Task<string?> PickExportFileOnceAsync(string folder, string filename)
     {
         if (_isClosed || _isPromptOpen) return null;
         _isPromptOpen = true;
