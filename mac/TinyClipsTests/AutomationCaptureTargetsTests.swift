@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 @testable import TinyClips
 
@@ -439,6 +440,91 @@ final class AutomationCaptureTargetsTests: XCTestCase {
         XCTAssertFalse(annotations[1].pointer.shadow.enabled)
     }
 
+    func testCalloutDefaultsAndWrappedHeight() throws {
+        let annotation = try XCTUnwrap(AutomationAnnotations.parse([[
+            "type": "callout",
+            "bounds": ["x": 20, "y": 10, "width": 150, "height": 20],
+            "points": [["x": 180, "y": 150]],
+            "text": "First line\nSecond line"
+        ]] as [Any], imagePixelSize: imageSize).first)
+        XCTAssertEqual(annotation.tool, .callout)
+        XCTAssertEqual(annotation.calloutShape, .rectangle)
+        XCTAssertEqual(annotation.points, [CGPoint(x: 0.45, y: 0.75)])
+        XCTAssertGreaterThan(annotation.rect.height * imageSize.height, 20)
+        XCTAssertEqual(annotation.fontSize * imageSize.width / 800, 28, accuracy: 0.001)
+        XCTAssertEqual(annotation.calloutPointerWidth * imageSize.width / 800, 24, accuracy: 0.001)
+        XCTAssertEqual(annotation.textBoxStyle.padding * imageSize.width / 800, 8, accuracy: 0.001)
+        XCTAssertEqual(annotation.textBoxStyle.cornerRadius * imageSize.width / 800, 6, accuracy: 0.001)
+        XCTAssertEqual(annotation.textBoxStyle.borderWidth, 0)
+    }
+
+    func testCalloutShapeAppliesItsThemeInSourcePixelsAndHonorsOverrides() throws {
+        let base: [String: Any] = [
+            "type": "callout", "bounds": ["x": 40, "y": 20, "width": 180, "height": 80],
+            "points": [["x": 260, "y": 130]], "text": "Hi", "fontSize": 12
+        ]
+        let annotations = try AutomationAnnotations.parse([
+            base.merging(["calloutShape": "thought"]) { _, new in new },
+            base.merging(["calloutShape": "oval", "lineWidth": 4, "fillColor": "#FFFFFF"]) { _, new in new }
+        ], imagePixelSize: imageSize)
+        let thought = annotations[0], oval = annotations[1]
+        let solid = try XCTUnwrap(AutomationAnnotations.parse([base], imagePixelSize: imageSize).first)
+        XCTAssertEqual(solid.textBoxStyle.backgroundColor, AutomationAnnotations.calloutKeyColor)
+        XCTAssertEqual(solid.color, .white)
+        XCTAssertFalse(solid.calloutAutoWidth)
+        XCTAssertEqual(thought.textBoxStyle.borderColor, AutomationAnnotations.calloutKeyColor)
+        XCTAssertEqual(thought.color, TextBoxStyle.ink)
+        XCTAssertEqual(thought.calloutShape, .thought)
+        XCTAssertEqual(thought.textBoxStyle.backgroundColor, .white)
+        XCTAssertEqual(thought.textBoxStyle.borderWidth * imageSize.width / 800, 3, accuracy: 0.001)
+        XCTAssertEqual(oval.calloutShape, .oval)
+        XCTAssertEqual(oval.textBoxStyle.borderWidth * imageSize.width / 800, 4, accuracy: 0.001)
+        let fill = try XCTUnwrap(NSColor(oval.textBoxStyle.backgroundColor).usingColorSpace(.sRGB))
+        XCTAssertEqual(fill.redComponent, 1, accuracy: 0.001)
+        XCTAssertEqual(fill.greenComponent, 1, accuracy: 0.001)
+        XCTAssertEqual(fill.blueComponent, 1, accuracy: 0.001)
+    }
+
+    func testCalloutRejectsInvalidOrUnfitValues() {
+        let valid: [String: Any] = [
+            "type": "callout", "bounds": ["x": 10, "y": 10, "width": 160, "height": 20],
+            "points": [["x": 180, "y": 150]], "text": "Hello"
+        ]
+        let changes: [[String: Any]] = [
+            ["text": " \n"], ["points": []], ["points": [["x": 1, "y": 1], ["x": 2, "y": 2]]],
+            ["points": [["x": 401, "y": 1]]], ["pointerWidth": 501], ["cornerRadius": -1],
+            ["padding": 501], ["lineWidth": 201], ["fontSize": 1001],
+            ["bounds": ["x": 10, "y": 190, "width": 160, "height": 10]],
+            ["bounds": ["x": 0, "y": 10, "width": 160, "height": 30], "lineWidth": 2],
+            ["padding": 100], ["calloutShape": "none"], ["calloutShape": 1], ["calloutShape": NSNull()]
+        ]
+        for change in changes {
+            let value = valid.merging(change) { _, new in new }
+            XCTAssertThrowsError(try AutomationAnnotations.parse([value], imagePixelSize: imageSize), "\(change)")
+        }
+        XCTAssertThrowsError(try AutomationAnnotations.parse([[
+            "type": "rectangle", "bounds": ["x": 10, "y": 10, "width": 100, "height": 100],
+            "pointerWidth": 24
+        ]], imagePixelSize: imageSize))
+        XCTAssertThrowsError(try AutomationAnnotations.parse([[
+            "type": "text", "text": "Hi", "bounds": ["x": 10, "y": 10, "width": 100, "height": 50],
+            "calloutShape": "oval"
+        ]], imagePixelSize: imageSize))
+    }
+
+    func testCalloutPreservesAgentMetricsAboveInspectorLimits() throws {
+        let size = CGSize(width: 4000, height: 2000)
+        let annotation = try XCTUnwrap(AutomationAnnotations.parse([[
+            "type": "callout", "bounds": ["x": 100, "y": 100, "width": 1000, "height": 500],
+            "points": [["x": 1200, "y": 700]], "text": "Hi",
+            "lineWidth": 80, "padding": 100, "cornerRadius": 120, "pointerWidth": 150
+        ]] as [Any], imagePixelSize: size).first)
+        XCTAssertEqual(annotation.textBoxStyle.borderWidth * size.width / 800, 80, accuracy: 0.001)
+        XCTAssertEqual(annotation.textBoxStyle.padding * size.width / 800, 100, accuracy: 0.001)
+        XCTAssertEqual(annotation.textBoxStyle.cornerRadius * size.width / 800, 120, accuracy: 0.001)
+        XCTAssertEqual(annotation.calloutPointerWidth * size.width / 800, 150, accuracy: 0.001)
+    }
+
     func testRejectsMalformedAnnotations() {
         let bounds: [String: Any] = ["x": 0, "y": 0, "width": 10, "height": 10]
         let invalid: [Any] = [
@@ -503,6 +589,19 @@ final class AutomationCaptureTargetsTests: XCTestCase {
         context.fill(CGRect(x: 0, y: 0, width: 400, height: 200))
         try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: sourceURL)
         let sourceData = try Data(contentsOf: sourceURL)
+
+        var askedForDestination = false
+        XCTAssertThrowsError(try AutomationAnnotations.render(
+            sourceURL: sourceURL,
+            annotationsJSON: [[
+                "type": "callout", "bounds": ["x": 10, "y": 190, "width": 100, "height": 10],
+                "points": [["x": 100, "y": 100]], "text": "Does not fit"
+            ]] as [Any]
+        ) { _ in
+            askedForDestination = true
+            return directory.appendingPathComponent("invalid.png")
+        })
+        XCTAssertFalse(askedForDestination)
 
         let rendered = try AutomationAnnotations.render(
             sourceURL: sourceURL,

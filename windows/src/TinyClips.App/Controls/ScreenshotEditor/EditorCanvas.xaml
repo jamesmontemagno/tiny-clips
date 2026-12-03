@@ -70,7 +70,7 @@
                 </Canvas>
                 <Canvas
                     x:Name="OverlayCanvas"
-                    AutomationProperties.HelpText="New annotations are selected. Drag the selection or its handles to adjust it. Right-click to deselect and change tool defaults. Start elsewhere to add another, or use Select to pick an older annotation. Hold Space and drag to pan."
+                    AutomationProperties.HelpText="Control Tab selects the next text or callout. Enter edits its text. Arrow keys move a selected callout, Shift Left or Right changes its width, and Alt and arrows move its tip. Right-click deselects. Hold Space and drag to pan."
                     AutomationProperties.Name="Screenshot annotation canvas"
                     Background="Transparent"
                     DoubleTapped="OnOverlayDoubleTapped"

@@ -48,6 +48,8 @@ public sealed class TrayRefreshTests
         Assert.Contains("_trayPopup ??= new TrayPopupWindow(_trayLayout)", body);
         Assert.Single(Regex.Matches(source, @"\bnew TrayPopupWindow\("));
         Assert.Contains("_trayPopup.ShowNearCursor(_trayPopupWidth, TrayPopupHeight)", body);
+        Assert.Contains("ResourceStyle(\"TrayPopupContentBorderStyle\")", source);
+        Assert.DoesNotContain("XamlReader.Load", source);
 
         // Resuming the poll only touches the timer; its catch-up probe is queued, not run inline.
         var resumeStart = source.IndexOf("private void ResumeTrayRefresh()", StringComparison.Ordinal);
@@ -82,6 +84,23 @@ public sealed class TrayRefreshTests
         Assert.Contains("RecentCaptureCardAction.Delete", source);
         Assert.Contains("_copyButton.Visibility = entry.Capture is null ? Visibility.Collapsed : Visibility.Visible;", source);
         Assert.Contains("AccentButtonStyle", source);
+    }
+
+    [Fact]
+    public void RecentFlyoutDoesNotRequireApplicationDictionaryStyles()
+    {
+        using var stream = typeof(TrayRefreshTests).Assembly.GetManifestResourceStream("Tray.RecentCapturesFlyout.cs")!;
+        using var reader = new StreamReader(stream);
+        var source = reader.ReadToEnd();
+
+        foreach (var name in new[] { "BodyStrongTextBlockStyle", "SubtleButtonStyle", "AccentButtonStyle" })
+        {
+            Assert.Contains($"Resources.TryGetValue(\"{name}\"", source);
+            Assert.DoesNotContain($"Application.Current.Resources[\"{name}\"]", source);
+        }
+        Assert.DoesNotContain("Application.Current.Resources[\"ControlFillColorSecondaryBrush\"]", source);
+        Assert.DoesNotContain("Application.Current.Resources[\"CardStrokeColorDefaultBrush\"]", source);
+        Assert.DoesNotContain("Application.Current.Resources[\"CardBackgroundFillColorDefaultBrush\"]", source);
     }
 
     [Fact]

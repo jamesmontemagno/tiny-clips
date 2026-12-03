@@ -92,9 +92,17 @@
     <EmbeddedResource Include="..\..\src\TinyClips.App\Controls\ScreenshotEditor\EditorInspector.xaml"
                       Link="ScreenshotEditorMarkup\EditorInspector.xaml"
                       LogicalName="ScreenshotEditorMarkup.EditorInspector.xaml" />
+    <EmbeddedResource Include="..\..\src\TinyClips.App\Controls\ScreenshotEditor\EditorToolbar.xaml"
+                      LogicalName="ScreenshotEditorMarkup.EditorToolbar.xaml" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Views\TextEntryDialog.xaml"
                       Link="ScreenshotEditorMarkup\TextEntryDialog.xaml"
                       LogicalName="ScreenshotEditorMarkup.TextEntryDialog.xaml" />
+    <EmbeddedResource Include="..\..\src\TinyClips.App\Controls\ScreenshotEditor\TextAppearancePicker.xaml"
+                      LogicalName="ScreenshotEditorMarkup.TextAppearancePicker.xaml" />
+    <Compile Include="..\..\src\TinyClips.App\Controls\ScreenshotEditor\CalloutTextMetrics.cs" Link="ScreenshotEditor\CalloutTextMetrics.cs" />
+    <Compile Include="..\..\src\TinyClips.App\Controls\ScreenshotEditor\CalloutPainter.cs" Link="ScreenshotEditor\CalloutPainter.cs" />
+    <EmbeddedResource Include="..\..\src\TinyClips.App\Services\Automation\AppAutomationCommandHandler.Capture.cs"
+                      LogicalName="ScreenshotEditorMarkup.AutomationCapture.cs" />
     <Content Include="..\..\src\TinyClips.App\Views\ScreenshotEditorWindow.xaml"
              Link="ScreenshotEditorWindow.xaml"
              CopyToOutputDirectory="PreserveNewest" />
@@ -123,6 +131,7 @@
     <PackageReference Include="xunit.v3" Version="4.0.0" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="1.8.260528001" />
+    <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

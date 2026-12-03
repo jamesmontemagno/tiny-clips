@@ -4,7 +4,9 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using TinyClips.App.ScreenshotEditor;
 using Windows.UI;
 using TinyClips.Core.Editing;
 
@@ -19,7 +21,17 @@ namespace TinyClips.App;
 public sealed partial class TextEntryDialog : ContentDialog
 {
     private bool _initializing = true;
-    private bool _isEdit;
+    private readonly bool _isEdit;
+    private CalloutShape? _shape;
+    private double _pointerWidth;
+    private bool _hasExplicitPointerWidth;
+    private readonly double? _placedFontSize;
+    private readonly Color _key;
+    private readonly int _imageWidth;
+    private readonly double? _fixedWidth;
+    private readonly double _minimumHeight;
+    private bool _isCustom;
+    internal bool IsKeyboardConfirmed { get; private set; }
     private TextBoxStyle _textBoxStyle;
 
     public TextEntryDialog(
@@ -33,12 +45,25 @@ public sealed partial class TextEntryDialog : ContentDialog
         bool underline,
         bool strikethrough,
         TextBoxStyle textBoxStyle,
-        bool isEdit)
+        bool isEdit, CalloutShape? shape, double pointerWidth, bool hasExplicitPointerWidth, Color key, int imageWidth,
+        double? fixedWidth = null, double minimumHeight = 0)
     {
         _isEdit = isEdit;
+        _shape = shape;
+        _placedFontSize = isEdit && shape.HasValue ? fontSize : null;
+        _hasExplicitPointerWidth = hasExplicitPointerWidth;
+        _pointerWidth = hasExplicitPointerWidth || _placedFontSize.HasValue ? pointerWidth : CalloutAppearance.InitialPointerWidth(fontSize);
+        _key = key;
+        _imageWidth = imageWidth;
+        _fixedWidth = fixedWidth;
+        _minimumHeight = minimumHeight;
         InitializeComponent();
 
         Title = isEdit ? "Edit text" : "Add text";
+        PrimaryButtonText = isEdit ? "Apply" : "Add text";
+        AppearancePicker.Configure("TextDialog", showNames: true);
+        AppearancePicker.ShapePicked += OnShapePicked;
+        AppearancePicker.StylePicked += OnPresetPicked;
 
         foreach (var font in fonts)
         {
@@ -57,13 +82,12 @@ public sealed partial class TextEntryDialog : ContentDialog
         ResultColor = color;
         TextColorPicker.Color = color;
         SyncTextBoxControls();
-        BoxExpander.IsExpanded = _textBoxStyle.Preset == TextBoxPreset.Custom;
 
         _initializing = false;
-        IsPrimaryButtonEnabled = _isEdit || !string.IsNullOrWhiteSpace(EntryBox.Text);
+        IsPrimaryButtonEnabled = CanConfirm;
         UpdatePreview();
 
-        Opened += (_, _) => EntryBox.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+        Opened += (_, _) => { IsKeyboardConfirmed = false; EntryBox.Focus(FocusState.Programmatic); };
     }
 
     public string ResultText => EntryBox.Text;
@@ -72,6 +96,7 @@ public sealed partial class TextEntryDialog : ContentDialog
         FontCombo.SelectedItem is ComboBoxItem { Tag: string f } ? f : "Segoe UI";
 
     public double ResultSize => SizeBox.Value;
+    private double PreviewFontSize => double.IsFinite(ResultSize) ? ResultSize : 28;
 
     public Color ResultColor { get; private set; }
 
@@ -84,6 +109,21 @@ public sealed partial class TextEntryDialog : ContentDialog
     public bool ResultStrikethrough => StrikeToggle.IsChecked == true;
 
     public TextBoxStyle ResultTextBoxStyle => _textBoxStyle;
+    private bool CanConfirm => double.IsFinite(SizeBox.Value) &&
+        ((_isEdit && !_shape.HasValue) || !string.IsNullOrWhiteSpace(EntryBox.Text));
+    internal AnnotationText Result => new(ResultText, ResultFont, ResultSize, ResultColor,
+        ResultBold, ResultItalic, ResultUnderline, ResultStrikethrough, ResultTextBoxStyle, _shape, _pointerWidth, _hasExplicitPointerWidth);
+
+    private void OnDialogKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != Windows.System.VirtualKey.Enter ||
+            !Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control)
+                .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down)) return;
+        e.Handled = true;
+        if (!IsPrimaryButtonEnabled) return;
+        IsKeyboardConfirmed = true;
+        Hide();
+    }
 
     private void SelectFont(string font)
     {
@@ -120,11 +160,24 @@ public sealed partial class TextEntryDialog : ContentDialog
 
     private void OnFontChanged(object sender, SelectionChangedEventArgs e) => UpdatePreview();
 
-    private void OnSizeChanged(NumberBox sender, NumberBoxValueChangedEventArgs args) => UpdatePreview();
+    private void OnSizeChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (_initializing) return;
+        IsPrimaryButtonEnabled = CanConfirm;
+        if (double.IsFinite(args.NewValue))
+        {
+            _textBoxStyle = _textBoxStyle.AtFontSize(args.NewValue);
+            if (!_hasExplicitPointerWidth && !_placedFontSize.HasValue)
+                _pointerWidth = CalloutAppearance.InitialPointerWidth(args.NewValue);
+            SyncTextBoxControls();
+        }
+        UpdatePreview();
+    }
 
     private void OnTextChanged(object sender, TextChangedEventArgs e)
     {
-        IsPrimaryButtonEnabled = _isEdit || !string.IsNullOrWhiteSpace(EntryBox.Text);
+        if (_initializing) return;
+        IsPrimaryButtonEnabled = CanConfirm;
         UpdatePreview();
     }
 
@@ -135,32 +188,37 @@ public sealed partial class TextEntryDialog : ContentDialog
             return;
         }
         ResultColor = color;
-        if (_textBoxStyle.Preset != TextBoxPreset.Plain)
-        {
-            _textBoxStyle = _textBoxStyle with { Preset = TextBoxPreset.Custom };
-            SyncPresetChoice();
-        }
+        _textBoxStyle = _textBoxStyle.WithExplicitForeground();
+        SyncPresetChoice();
         UpdatePreview();
     }
 
-    private void OnPresetChanged(object sender, SelectionChangedEventArgs e)
+    private void OnShapePicked(CalloutShape? shape)
     {
-        if (_initializing || TextStyleChoice.IsApplyingTemplate || TextStyleChoice.SelectedIndex < 0)
-        {
-            return;
-        }
+        if (_initializing || shape == _shape) return;
+        (_textBoxStyle, ResultColor) = CalloutAppearance.ForShape(shape, _textBoxStyle, ResultColor, _key, PreviewFontSize, _shape);
+        _shape = shape;
+        IsPrimaryButtonEnabled = CanConfirm;
+        SyncTextBoxControls();
+        UpdatePreview();
+    }
 
-        var preset = (TextBoxPreset)TextStyleChoice.SelectedIndex;
-        var accent = Application.Current.Resources.TryGetValue("SystemAccentColor", out var resource)
-            && resource is Color color
-            ? color
-            : Color.FromArgb(255, 0, 120, 212);
-        var resolved = TextBoxStyle.Resolve(preset, ResultColor, accent);
-        _textBoxStyle = resolved.Style;
+    private void OnPresetPicked(TextBoxPreset preset)
+    {
+        var resolved = TextBoxStyle.Resolve(preset, _key, PreviewFontSize);
+        _textBoxStyle = resolved.Style with { Overrides = TextStyleOverrides.All };
         ResultColor = resolved.TextColor;
         BoxExpander.IsExpanded = false;
 
         SyncTextBoxControls();
+        UpdatePreview();
+    }
+
+    private void OnPointerSizeChanged(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (_initializing) return;
+        _pointerWidth = e.NewValue;
+        _hasExplicitPointerWidth = true;
         UpdatePreview();
     }
 
@@ -170,7 +228,7 @@ public sealed partial class TextEntryDialog : ContentDialog
         {
             return;
         }
-        _textBoxStyle = (_textBoxStyle with { BackgroundColor = color }).AsCustom();
+        _textBoxStyle = (_textBoxStyle with { BackgroundColor = color }).AsCustom(TextStyleOverrides.Background);
         SyncTextBoxControls();
         UpdatePreview();
     }
@@ -185,7 +243,7 @@ public sealed partial class TextEntryDialog : ContentDialog
             _textBoxStyle.BackgroundColor,
             e.NewValue / 100,
             Color.FromArgb(255, 245, 245, 248));
-        _textBoxStyle = (_textBoxStyle with { BackgroundColor = background }).AsCustom();
+        _textBoxStyle = (_textBoxStyle with { BackgroundColor = background }).AsCustom(TextStyleOverrides.Background);
         SyncTextBoxControls();
         UpdatePreview();
     }
@@ -196,23 +254,22 @@ public sealed partial class TextEntryDialog : ContentDialog
         {
             return;
         }
-        _textBoxStyle = (_textBoxStyle with { BorderColor = color }).AsCustom();
+        _textBoxStyle = (_textBoxStyle with { BorderColor = color }).AsCustom(TextStyleOverrides.Border);
         SyncTextBoxControls();
         UpdatePreview();
     }
 
     private void OnBoxMetricChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
     {
-        if (_initializing)
+        if (_initializing || !double.IsFinite(args.NewValue))
         {
             return;
         }
-        _textBoxStyle = (_textBoxStyle with
-        {
-            BorderWidth = BorderWidthBox.Value,
-            Padding = PaddingBox.Value,
-            CornerRadius = CornerRadiusBox.Value,
-        }).AsCustom();
+        _textBoxStyle = sender == BorderWidthBox
+            ? (_textBoxStyle with { BorderWidth = args.NewValue }).AsCustom(TextStyleOverrides.BorderWidth)
+            : sender == PaddingBox
+                ? (_textBoxStyle with { Padding = args.NewValue }).AsCustom(TextStyleOverrides.Padding)
+                : (_textBoxStyle with { CornerRadius = args.NewValue }).AsCustom(TextStyleOverrides.Radius);
         SyncPresetChoice();
         UpdatePreview();
     }
@@ -226,6 +283,9 @@ public sealed partial class TextEntryDialog : ContentDialog
         BorderWidthBox.Value = _textBoxStyle.BorderWidth;
         PaddingBox.Value = _textBoxStyle.Padding;
         CornerRadiusBox.Value = _textBoxStyle.CornerRadius;
+        CornerRadiusBox.Visibility = CalloutAppearance.ShowsRadius(_shape, _textBoxStyle) ? Visibility.Visible : Visibility.Collapsed;
+        PointerSizeSlider.Visibility = _shape.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        PointerSizeSlider.Value = _pointerWidth;
         BackgroundOpacitySlider.Value = _textBoxStyle.BackgroundColor.A / 255.0 * 100;
         TextColorPicker.Color = ResultColor;
         SyncPresetChoice();
@@ -236,12 +296,9 @@ public sealed partial class TextEntryDialog : ContentDialog
     {
         var wasInitializing = _initializing;
         _initializing = true;
-        TextStyleChoice.SelectedIndex = _textBoxStyle.Preset == TextBoxPreset.Custom
-            ? -1
-            : (int)_textBoxStyle.Preset;
-        TextStyleCustomLabel.Visibility = _textBoxStyle.Preset == TextBoxPreset.Custom
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+        var custom = AppearancePicker.Show(_shape, _textBoxStyle, ResultColor, _key, PreviewFontSize) == TextBoxPreset.Custom;
+        if (_isCustom != custom) BoxExpander.IsExpanded = custom;
+        _isCustom = custom;
         _initializing = wasInitializing;
     }
 
@@ -255,7 +312,7 @@ public sealed partial class TextEntryDialog : ContentDialog
         var text = EntryBox.Text;
         PreviewText.Text = string.IsNullOrEmpty(text) ? "Preview" : text;
         PreviewText.Foreground = new SolidColorBrush(ResultColor);
-        PreviewText.FontSize = SizeBox.Value > 0 ? Math.Clamp(SizeBox.Value, 14, 36) : 28;
+        PreviewText.FontSize = PreviewFontSize;
         PreviewText.FontFamily = new FontFamily(ResultFont);
         PreviewText.FontWeight = ResultBold ? FontWeights.Bold : FontWeights.Normal;
         PreviewText.FontStyle = ResultItalic
@@ -272,6 +329,50 @@ public sealed partial class TextEntryDialog : ContentDialog
             decorations |= Windows.UI.Text.TextDecorations.Strikethrough;
         }
         PreviewText.TextDecorations = decorations;
+        if (_shape is { } shape)
+        {
+            // Measure in image pixels first; only the outer Viewbox scales the result for this well.
+            var sample = new ScreenshotAnnotation { Tool = EditTool.Callout, CalloutShape = shape, CalloutMinimumHeight = _minimumHeight };
+            Result.ApplyTo(sample);
+            sample.Text = PreviewText.Text;
+            sample.FontSize = PreviewText.FontSize;
+            var w = _fixedWidth ?? CalloutLayout.AutoWidth(sample, _imageWidth, CalloutTextMetrics.NaturalWidth(sample), CalloutTextMetrics.Measure);
+            if (CalloutTextMetrics.Measure(sample, w) is not { } metrics)
+            {
+                PreviewContent.Visibility = Visibility.Collapsed;
+                return;
+            }
+            PreviewContent.Visibility = Visibility.Visible;
+            var half = _textBoxStyle.BorderWidth / 2;
+            var body = new RectD(half, half, w, metrics.Height);
+            var area = metrics.Ink.Apply(CalloutGeometry.TextArea(body, shape, _textBoxStyle));
+            PreviewText.Width = area.Width;
+            PreviewText.TextAlignment = TextAlignment.Center;
+            PreviewText.TextWrapping = metrics.UsesSoftWrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
+            var tip = new PointD(body.Center.X, body.Bottom + (_pointerWidth > 0 ? CalloutAppearance.InitialTailLength(_placedFontSize ?? PreviewFontSize) : 0));
+            PreviewContent.Width = body.Right + half;
+            PreviewContent.Height = tip.Y + half;
+            PreviewContour.Visibility = Visibility.Visible;
+            PreviewContour.Data = CalloutXamlGeometry.Create(body, tip, _textBoxStyle, _pointerWidth, shape);
+            PreviewContour.Fill = new SolidColorBrush(_textBoxStyle.BackgroundColor);
+            PreviewContour.Stroke = new SolidColorBrush(_textBoxStyle.BorderColor);
+            PreviewContour.StrokeThickness = _textBoxStyle.BorderWidth;
+            PreviewBox.HorizontalAlignment = HorizontalAlignment.Left;
+            PreviewBox.VerticalAlignment = VerticalAlignment.Top;
+            PreviewBox.Background = null;
+            PreviewBox.BorderThickness = new Thickness(0);
+            PreviewBox.Padding = new Thickness(0);
+            PreviewBox.Margin = new Thickness(area.X, area.Y, 0, 0);
+            return;
+        }
+        PreviewContent.Visibility = Visibility.Visible;
+        PreviewContent.Width = PreviewContent.Height = PreviewText.Width = double.NaN;
+        PreviewText.ClearValue(TextBlock.TextAlignmentProperty);
+        PreviewText.TextWrapping = TextWrapping.NoWrap;
+        PreviewContour.Visibility = Visibility.Collapsed;
+        PreviewBox.HorizontalAlignment = HorizontalAlignment.Center;
+        PreviewBox.VerticalAlignment = VerticalAlignment.Center;
+        PreviewBox.Margin = new Thickness(0);
         PreviewBox.Background = new SolidColorBrush(_textBoxStyle.BackgroundColor);
         PreviewBox.BorderBrush = new SolidColorBrush(_textBoxStyle.BorderColor);
         PreviewBox.BorderThickness = new Thickness(_textBoxStyle.BorderWidth);

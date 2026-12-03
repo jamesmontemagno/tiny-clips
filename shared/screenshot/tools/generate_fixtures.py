@@ -23,7 +23,8 @@ ALIGNMENT_DIR = FIXTURES / "alignment"
 LINE_DIR = FIXTURES / "line"
 PEN_DIR = FIXTURES / "pen"
 POINTER_DIR = FIXTURES / "pointer"
-FIXTURE_DIRS = [ARROW_DIR, ALIGNMENT_DIR, LINE_DIR, PEN_DIR, POINTER_DIR]
+CALLOUT_DIR = FIXTURES / "callout"
+FIXTURE_DIRS = [ARROW_DIR, ALIGNMENT_DIR, LINE_DIR, PEN_DIR, POINTER_DIR, CALLOUT_DIR]
 
 # Arrow geometry. Points are y-down; widths are in source-image pixels and `scale` is the
 # caller's units per image pixel. An arrow is one filled outline: a tapered shaft along a
@@ -653,6 +654,157 @@ def generate_arrows():
     return fixtures
 
 
+def callout_attachment(bounds, tip, radius, width):
+    x, y, w, h = bounds["x"], bounds["y"], bounds["width"], bounds["height"]
+    right, bottom = x + w, y + h
+    if w <= 0 or h <= 0 or width <= 0 or (x <= tip["x"] <= right and y <= tip["y"] <= bottom):
+        return None
+    radius = clamp(radius, 0, min(w, h) / 2)
+    dx = max(x - tip["x"], tip["x"] - right, 0)
+    dy = max(y - tip["y"], tip["y"] - bottom, 0)
+    if dy >= dx:
+        half = min(width / 2, max(0, w / 2 - radius))
+        if half <= 0:
+            return None
+        along = clamp(tip["x"], x + radius + half, right - radius - half)
+        if tip["y"] < y:
+            return {"edge": "top", "first": point(along - half, y), "second": point(along + half, y)}
+        return {"edge": "bottom", "first": point(along + half, bottom), "second": point(along - half, bottom)}
+    half = min(width / 2, max(0, h / 2 - radius))
+    if half <= 0:
+        return None
+    along = clamp(tip["y"], y + radius + half, bottom - radius - half)
+    if tip["x"] > right:
+        return {"edge": "right", "first": point(right, along - half), "second": point(right, along + half)}
+    return {"edge": "left", "first": point(x, along + half), "second": point(x, along - half)}
+
+
+def generate_callouts():
+    cases = []
+    for name, bounds, tip, radius, width in [
+        ("top", (100, 100, 120, 80), (150, 40), 10, 30),
+        ("right", (100, 100, 120, 80), (260, 145), 10, 30),
+        ("bottom", (100, 100, 120, 80), (150, 240), 10, 30),
+        ("left", (100, 100, 120, 80), (40, 145), 10, 30),
+        ("diagonal tie chooses vertical", (100, 100, 120, 80), (80, 80), 10, 30),
+        ("base clamped away from corner", (100, 100, 120, 80), (100, 40), 15, 30),
+        ("width clamped to straight edge", (100, 100, 120, 80), (150, 40), 25, 300),
+        ("radius clamped to half height", (100, 100, 120, 80), (150, 40), 300, 30),
+        ("no straight edge", (100, 100, 80, 80), (140, 40), 80, 20),
+        ("tip inside", (100, 100, 120, 80), (150, 140), 10, 30),
+        ("tip on boundary", (100, 100, 120, 80), (150, 100), 10, 30),
+        ("zero pointer width", (100, 100, 120, 80), (150, 40), 10, 0),
+        ("empty body", (100, 100, 0, 80), (150, 40), 10, 30),
+    ]:
+        rect = dict(zip(("x", "y", "width", "height"), bounds))
+        target = point(*tip)
+        cases.append({
+            "description": name,
+            "body": rect,
+            "tip": target,
+            "cornerRadius": radius,
+            "pointerWidth": width,
+            "expected": callout_attachment(rect, target, radius, width),
+        })
+    return {"description": "Callout attachment in source-image pixels; base points follow the clockwise body outline.", "cases": cases}
+
+
+# Thought-bubble cloud. Puffs of uneven size are circular arcs between valley points spaced
+# along a superellipse set inside the body, so every puff stays within the body rectangle and
+# a centered rectangle of CLOUD_TEXT_FACTOR times the body stays inside the valleys.
+CLOUD_DEPTH = 0.2
+CLOUD_EXPONENT = 3
+CLOUD_SAMPLES = 720
+CLOUD_CHORD = 0.62
+CLOUD_BULGE = 0.4
+CLOUD_MIN_PUFFS = 10
+CLOUD_MAX_PUFFS = 18
+CLOUD_PHASE = 0.35
+CLOUD_TEXT_FACTOR = 0.56
+CLOUD_WEIGHTS = [1.22, 0.82, 1.06, 0.88, 1.26, 0.76, 1.00, 0.84, 1.16, 0.94, 0.80, 1.20, 0.90, 1.10, 0.78, 1.02]
+
+
+def thought_cloud(bounds):
+    """Clockwise (y-down) arcs as center, radius, start angle and positive sweep in radians."""
+    w, h = bounds["width"], bounds["height"]
+    if w <= 0 or h <= 0:
+        return []
+    rx, ry = w / 2, h / 2
+    cx, cy = bounds["x"] + rx, bounds["y"] + ry
+    m = min(rx, ry)
+    depth = CLOUD_DEPTH * m
+    ax, ay = rx - depth, ry - depth
+
+    def sample(i):
+        t = 2 * math.pi * (i % CLOUD_SAMPLES) / CLOUD_SAMPLES
+        c, s = math.cos(t), math.sin(t)
+        return (cx + ax * math.copysign(abs(c) ** (2 / CLOUD_EXPONENT), c),
+                cy + ay * math.copysign(abs(s) ** (2 / CLOUD_EXPONENT), s))
+
+    points = [sample(i) for i in range(CLOUD_SAMPLES + 1)]
+    lengths = [0.0]
+    for i in range(CLOUD_SAMPLES):
+        lengths.append(lengths[-1] + math.hypot(points[i + 1][0] - points[i][0], points[i + 1][1] - points[i][1]))
+    perimeter = lengths[-1]
+    count = int(clamp(math.floor(perimeter / (CLOUD_CHORD * m) + 0.5), CLOUD_MIN_PUFFS, CLOUD_MAX_PUFFS))
+    weights = [CLOUD_WEIGHTS[i % len(CLOUD_WEIGHTS)] for i in range(count)]
+    total = sum(weights)
+
+    def along(distance):
+        distance = math.fmod(distance, perimeter)
+        i = 0
+        while i < CLOUD_SAMPLES - 1 and lengths[i + 1] <= distance:
+            i += 1
+        f = (distance - lengths[i]) / (lengths[i + 1] - lengths[i])
+        return (points[i][0] + (points[i + 1][0] - points[i][0]) * f,
+                points[i][1] + (points[i + 1][1] - points[i][1]) * f)
+
+    valleys = []
+    distance = CLOUD_PHASE * weights[0] / total * perimeter
+    for weight in weights:
+        valleys.append(along(distance))
+        distance += weight / total * perimeter
+
+    arcs = []
+    for i in range(count):
+        a, b = valleys[i], valleys[(i + 1) % count]
+        chord = math.hypot(b[0] - a[0], b[1] - a[1])
+        sagitta = min(depth, CLOUD_BULGE * chord)
+        radius = (chord * chord / 4 + sagitta * sagitta) / (2 * sagitta)
+        mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+        nx, ny = (b[1] - a[1]) / chord, -(b[0] - a[0]) / chord
+        if nx * (mx - cx) + ny * (my - cy) < 0:
+            nx, ny = -nx, -ny
+        ox, oy = mx - nx * (radius - sagitta), my - ny * (radius - sagitta)
+        arcs.append({
+            "center": point(ox, oy),
+            "radius": radius,
+            "start": math.atan2(a[1] - oy, a[0] - ox),
+            "sweep": 2 * math.asin(min(1, chord / (2 * radius))),
+            "end": point(b[0], b[1]),
+        })
+    return arcs
+
+
+def generate_clouds():
+    cases = []
+    for name, bounds in [
+        ("landscape", (10, 20, 300, 180)),
+        ("square", (0, 0, 240, 240)),
+        ("wide single line", (40, 12, 600, 110)),
+        ("tall", (5, 5, 160, 300)),
+        ("small", (100, 100, 60, 40)),
+        ("empty", (0, 0, 0, 40)),
+    ]:
+        rect = dict(zip(("x", "y", "width", "height"), bounds))
+        cases.append({"description": name, "body": rect, "arcs": thought_cloud(rect)})
+    return {
+        "description": "Thought-bubble cloud in source-image pixels: clockwise circular arcs (y-down) that start at the previous arc's end. Angles are radians.",
+        "textFactor": CLOUD_TEXT_FACTOR,
+        "cases": cases,
+    }
+
+
 def generated_files():
     files = {}
     for filename, fixture in generate_arrows().items():
@@ -663,6 +815,8 @@ def generated_files():
         files[Path("line") / filename] = fixture
     for filename, fixture in generate_alignments().items():
         files[Path("alignment") / filename] = fixture
+    files[Path("callout") / "attachment.json"] = generate_callouts()
+    files[Path("callout") / "cloud.json"] = generate_clouds()
     files[Path("pointer") / "pointer.json"] = {
         "description": "Pointer silhouettes and hotspots in unit-square, top-left image coordinates.",
         "cases": [

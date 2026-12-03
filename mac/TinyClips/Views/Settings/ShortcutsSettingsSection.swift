@@ -48,6 +48,7 @@ struct ShortcutsSettingsSection: View {
             fixedShortcutRow(label: "Save / Save As", iconName: "square.and.arrow.down", keys: "⌘S / ⇧⌘S")
             fixedShortcutRow(label: "Copy / pan", iconName: "doc.on.doc", keys: "⌘C / Hold Space")
             fixedShortcutRow(label: "Undo / Redo", iconName: "arrow.uturn.backward", keys: "⌘Z / ⇧⌘Z")
+            fixedShortcutRow(label: "Text with rectangle callout", iconName: "text.bubble", keys: "C")
             fixedShortcutRow(label: "Zoom in / out / fit", iconName: "magnifyingglass", keys: "⌘+ / ⌘− / ⌘0")
             fixedShortcutRow(label: "Move / resize crop", iconName: "crop", keys: "Arrows / ⌥Arrows; ⇧ for 10 px")
             fixedShortcutRow(label: "Apply crop / delete annotation", iconName: "checkmark", keys: "Return / Delete")

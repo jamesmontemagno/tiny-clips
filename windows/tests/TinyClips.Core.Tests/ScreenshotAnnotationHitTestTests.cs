@@ -12,7 +12,6 @@ public sealed class ScreenshotAnnotationHitTestTests
     [InlineData(EditTool.Pen)]
     [InlineData(EditTool.Line)]
     [InlineData(EditTool.Arrow)]
-    [InlineData(EditTool.Text)]
     [InlineData(EditTool.Counter)]
     [InlineData(EditTool.Emoji)]
     [InlineData(EditTool.Pointer)]
@@ -33,6 +32,21 @@ public sealed class ScreenshotAnnotationHitTestTests
         // Explicit Select can pick old items, and still picks the topmost body in an overlap.
         Assert.Same(old, ScreenshotAnnotationHitTest.FindBody(EditTool.Select, items, selected, new Point(20, 20)));
         Assert.Same(selected, ScreenshotAnnotationHitTest.FindBody(EditTool.Select, items, old, new Point(90, 90)));
+    }
+
+    [Fact]
+    public void TextToolPicksExistingTextAndCalloutsInDocumentOrderButNotOtherShapes()
+    {
+        var text = new ScreenshotAnnotation { Tool = EditTool.Text, Bounds = new(0, 0, 90, 50) };
+        var bubble = new ScreenshotAnnotation { Tool = EditTool.Callout, CalloutShape = CalloutShape.Oval, Bounds = new(70, 0, 80, 50) };
+        bubble.Points.Add(new(110, 75));
+        var rectangle = new ScreenshotAnnotation { Tool = EditTool.Rectangle, Bounds = new(0, 0, 200, 200) };
+        ScreenshotAnnotation[] items = [text, bubble, rectangle];
+        Assert.Same(text, ScreenshotAnnotationHitTest.FindBody(EditTool.Text, items, bubble, new(20, 20)));
+        Assert.Same(bubble, ScreenshotAnnotationHitTest.FindBody(EditTool.Text, items, text, new(85, 25)));
+        Assert.Same(bubble, ScreenshotAnnotationHitTest.FindBody(EditTool.Text, items, null, new(110, 65)));
+        Assert.Null(ScreenshotAnnotationHitTest.FindBody(EditTool.Text, items, null, new(180, 90)));
+        Assert.Same(rectangle, ScreenshotAnnotationHitTest.FindBody(EditTool.Select, items, text, new(85, 25)));
     }
 
     [Fact]

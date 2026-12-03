@@ -135,6 +135,7 @@ public sealed partial class ScreenshotEditorWindow : Window
             Toolbar.Attach(_controller);
             Inspector.Attach(_controller);
             Inspector.ApplyCropRequested += OnApplyCrop;
+            Inspector.TextActionRequested += (_, _) => Canvas.InvokeTextAction();
             Inspector.BackgroundImageRequested += OnChooseBackgroundImage;
             Inspector.SensitiveTextRequested += (_, anchor) => SensitiveTextFlyout.ShowAt(anchor);
             Canvas.Attach(_controller, settings);
@@ -226,6 +227,7 @@ public sealed partial class ScreenshotEditorWindow : Window
     private void UpdateCommandButtonStates()
     {
         UndoButton.IsEnabled = _controller.CanUndo;
+        RedoButton.IsEnabled = _controller.CanRedo;
         ResetButton.IsEnabled = _controller.CanReset;
         DeleteButton.IsEnabled = _controller.CanDeleteSelected;
     }
@@ -585,9 +587,16 @@ public sealed partial class ScreenshotEditorWindow : Window
             return;
         }
 
-        if (ctrl && e.Key == Windows.System.VirtualKey.Z)
+        var shift = Microsoft.UI.Input.InputKeyboardSource
+            .GetKeyStateForCurrentThread(Windows.System.VirtualKey.Shift)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (ctrl && (e.Key == Windows.System.VirtualKey.Z || e.Key == Windows.System.VirtualKey.Y))
         {
-            OnUndo(this, new RoutedEventArgs());
+            if (IsTextInputSource(e.OriginalSource)) return;
+            if (e.Key == Windows.System.VirtualKey.Y || shift)
+                OnRedo(this, new RoutedEventArgs());
+            else
+                OnUndo(this, new RoutedEventArgs());
             e.Handled = true;
             return;
         }
@@ -608,6 +617,15 @@ public sealed partial class ScreenshotEditorWindow : Window
         // single-letter tool hotkeys, Space panning, or Delete-selected-annotation.
         if (IsTextInputSource(e.OriginalSource))
         {
+            return;
+        }
+
+        var alt = Microsoft.UI.Input.InputKeyboardSource
+            .GetKeyStateForCurrentThread(Windows.System.VirtualKey.Menu)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (Canvas.HandleTextKey(e.OriginalSource, e.Key, ctrl, shift, alt))
+        {
+            e.Handled = true;
             return;
         }
 
@@ -722,6 +740,25 @@ public sealed partial class ScreenshotEditorWindow : Window
         // drag/move interaction targeting it must be cancelled first.
         Canvas.CancelActiveInteraction();
         _controller.DeleteSelected();
+    }
+
+    private async void OnRedo(object sender, RoutedEventArgs e)
+    {
+        if (!_controller.CanRedo) return;
+        Canvas.CancelActiveInteraction();
+        RedoButton.IsEnabled = false;
+        try
+        {
+            await _controller.RedoAsync();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Redo failed: {ex}");
+        }
+        finally
+        {
+            UpdateCommandButtonStates();
+        }
     }
 
     private void OnReset(object sender, RoutedEventArgs e)

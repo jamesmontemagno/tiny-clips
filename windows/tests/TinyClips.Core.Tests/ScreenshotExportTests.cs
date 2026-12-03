@@ -219,12 +219,15 @@ public sealed class ScreenshotExportTests
         Assert.Equal(TextBoxStyle.MaximumBorderWidth, clamped.BorderWidth);
         Assert.Equal(0, clamped.Padding);
         Assert.Equal(TextBoxStyle.MaximumCornerRadius, clamped.CornerRadius);
+        Assert.Equal(100, (style with { CornerRadius = 150 }).AsCustom().CornerRadius);
     }
 
     [Theory]
-    [InlineData(255, 255, 255, 0, 0, 0)]
+    [InlineData(255, 255, 255, 32, 33, 36)]
     [InlineData(0, 0, 0, 255, 255, 255)]
-    [InlineData(0, 120, 215, 0, 0, 0)]
+    [InlineData(0, 120, 215, 255, 255, 255)]
+    [InlineData(148, 148, 148, 255, 255, 255)]
+    [InlineData(149, 149, 149, 32, 33, 36)]
     public void TextBoxStyle_ChoosesContrastForeground(
         byte red, byte green, byte blue,
         byte expectedRed, byte expectedGreen, byte expectedBlue)

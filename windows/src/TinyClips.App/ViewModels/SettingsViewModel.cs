@@ -1448,7 +1448,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 ScreenshotCountdownEnabled = _settings.ScreenshotCountdownEnabled;
                 ScreenshotCountdownDuration = _settings.ScreenshotCountdownDuration;
                 ShowScreenshotEditor = _settings.ShowScreenshotEditor;
-                var defaultToolIndex = Array.IndexOf(_screenshotEditorToolChoices, _settings.ScreenshotEditorDefaultTool);
+                var defaultToolIndex = Array.IndexOf(_screenshotEditorToolChoices, _settings.ScreenshotEditorDefaultTool.ToolbarTool());
                 ScreenshotEditorDefaultToolIndex = defaultToolIndex >= 0
                     ? defaultToolIndex
                     : Array.IndexOf(_screenshotEditorToolChoices, EditTool.Background);

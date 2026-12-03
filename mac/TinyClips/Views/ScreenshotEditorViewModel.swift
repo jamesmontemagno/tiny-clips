@@ -20,7 +20,7 @@ private enum AnnotationResizeHandle {
 }
 
 private enum AnnotationDragTarget {
-    case body, rotation, start, end, bend
+    case body, rotation, start, end, bend, calloutTip
     case corner(AnnotationResizeHandle)
 }
 
@@ -75,6 +75,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     @Published var isEditingText = false
     @Published var textEditPosition: CGPoint? // normalized click position
     @Published var textEditValue: String = ""
+    private var centerTextOnAnchor = false
     /// Text sizes offered while typing and in the inspector, in editor reference units.
     static let textFontSizeRange: ClosedRange<CGFloat> = 10...72
     @Published var textFontSize: CGFloat = 16
@@ -83,6 +84,15 @@ class ScreenshotEditorViewModel: ObservableObject {
     @Published var textIsItalic = false
     @Published var textIsUnderlined = false
     @Published var textBoxStyle: TextBoxStyle = .plain
+    @Published private var defaultTextColor: Color?
+    @Published private var defaultTextOverrides: TextThemeOverrides = []
+    @Published private(set) var defaultCalloutShape: CalloutShape?
+    @Published var calloutPointerWidth: CGFloat = 24 {
+        didSet { hasChosenPointerWidth = true }
+    }
+    /// False until a pointer size is set, so new callouts get a pointer in proportion to their text.
+    private var hasChosenPointerWidth = false
+    @Published var calloutError: String?
     @Published var selectedAnnotationIndex: Int?
     @Published var saveFormat: ImageFormat
     @Published var saveScale: Int
@@ -176,6 +186,9 @@ class ScreenshotEditorViewModel: ObservableObject {
             if let rep = image.representations.first {
                 self.imagePixelSize = CGSize(width: rep.pixelsWide, height: rep.pixelsHigh)
                 self.lineWidth = AnnotationStrokeMath.defaultWidth(forImagePixelWidth: CGFloat(rep.pixelsWide))
+                if rep.pixelsWide > 0 {
+                    self.calloutPointerWidth = 24 * 800 / CGFloat(rep.pixelsWide)
+                }
             }
         }
 
@@ -195,7 +208,9 @@ class ScreenshotEditorViewModel: ObservableObject {
         if let lastUsed = recentEmoji.first {
             self.selectedEmoji = lastUsed
         }
-        self.selectedTool = settings.screenshotEditorDefaultEditTool
+        let tool = settings.screenshotEditorDefaultEditTool
+        self.selectedTool = tool.toolbarTool
+        self.defaultCalloutShape = tool == .callout ? .rectangle : nil
     }
 
     private static let recentEmojiDefaultsKey = "screenshotEditor.recentEmoji"
@@ -427,6 +442,16 @@ class ScreenshotEditorViewModel: ObservableObject {
             return distanceToSegment(from: point, start: line.start, end: line.end) <= 0.02 || drawnOutlineContains(ann, point: point)
         }
         let rect = ann.tool == .text ? normalizedTextDecoratedRect(for: ann) : ann.rect
+        if ann.tool == .callout, let tip = ann.points.first {
+            let body = scaledRect(ann.rect, imageSize: size, origin: .zero)
+            let path = CalloutGeometry.orientedPath(body: body, tip: scaledPoint(tip, imageSize: size, origin: .zero),
+                                                   cornerRadius: textBoxMetric(ann.textBoxStyle.cornerRadius, forRenderedImageWidth: size.width),
+                                                   pointerWidth: textBoxMetric(ann.calloutPointerWidth, forRenderedImageWidth: size.width),
+                                                   rotation: ann.rotation, shape: ann.calloutShape)
+            if path.contains(pixelPoint) { return true }
+            let width = textBoxMetric(ann.textBoxStyle.borderWidth, forRenderedImageWidth: size.width)
+            return width > 0 && path.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 1).contains(pixelPoint)
+        }
         if ann.tool == .emoji || ann.tool == .pointer || ann.isRotated {
             let padding: CGFloat
             switch ann.tool {
@@ -583,10 +608,18 @@ class ScreenshotEditorViewModel: ObservableObject {
         guard let index = selectedIndex(using: \.storesRotation) else { return false }
         let radians = RotatableAnnotationGeometry.normalizedAngle(CGFloat(degrees) * .pi / 180)
         guard abs(annotations[index].rotation - radians) > 0.0001 else { return false }
+        var candidate = annotations[index]
+        if candidate.tool == .callout {
+            rotateCallout(&candidate, to: radians)
+            guard calloutFits(candidate) else { return false }
+        } else {
+            candidate.rotation = radians
+        }
         if recordsHistory {
             recordHistory()
         }
-        annotations[index].rotation = radians
+        annotations[index] = candidate
+        if candidate.tool == .callout { calloutError = nil }
         markDirty()
         return true
     }
@@ -709,7 +742,30 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     var inspectorTool: EditTool {
-        editableSelectionIndex.map { annotations[$0].tool } ?? selectedTool
+        editableSelectionIndex.map { annotations[$0].tool } ?? (creationCalloutShape == nil ? selectedTool : .callout)
+    }
+
+    private var creationCalloutShape: CalloutShape? {
+        switch selectedTool {
+        case .text: defaultCalloutShape
+        case .callout: defaultCalloutShape ?? .rectangle
+        default: nil
+        }
+    }
+
+    var inspectorCalloutShape: CalloutShape? {
+        if let index = editableSelectionIndex {
+            return annotations[index].tool == .callout ? annotations[index].calloutShape : nil
+        }
+        return creationCalloutShape
+    }
+
+    var defaultTextAppearance: (style: TextBoxStyle, textColor: Color) {
+        let color = defaultTextColor ?? selectedColor
+        guard let theme = creationCalloutShape?.theme(key: selectedColor, fontSize: textFontSize) else { return (textBoxStyle, color) }
+        var style = defaultTextOverrides.contains(.box) ? textBoxStyle : theme.style
+        if defaultTextOverrides.contains(.foreground), !defaultTextOverrides.contains(.box) { style.preset = .custom }
+        return (style, defaultTextOverrides.contains(.foreground) ? color : theme.textColor)
     }
 
     func applyBackgroundPreset(_ preset: ExportBackgroundPreset) {
@@ -828,12 +884,12 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     var showsTextStyleControls: Bool {
-        inspectorTool == .text
+        inspectorTool == .text || inspectorTool == .callout
     }
 
     private var primaryStyleControlsVisible: Bool {
         switch inspectorTool {
-        case .rectangle, .circle, .arrow, .line, .pencil, .text, .number:
+        case .rectangle, .circle, .arrow, .line, .pencil, .text, .callout, .number:
             return true
         case .move, .background, .crop, .blur, .emoji, .pointer:
             return false
@@ -938,22 +994,39 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     func textBoxStyleForInspector() -> TextBoxStyle {
-        guard selectedAnnotationIsText, let index = selectedAnnotationIndex else { return textBoxStyle }
+        guard selectedAnnotationIsText, let index = selectedAnnotationIndex else {
+            return defaultTextAppearance.style
+        }
         return annotations[index].textBoxStyle
+    }
+
+    func resolvedTextPreset(_ preset: TextBoxPreset) -> (style: TextBoxStyle, textColor: Color) {
+        TextBoxStyle.resolved(preset, currentTextColor: selectedTextColor() ?? defaultTextAppearance.textColor,
+                              key: selectedColor, fontSize: selectedTextFontSize() ?? textFontSize)
+    }
+
+    /// A pointer in proportion to the text, unless a pointer size has been chosen for new callouts.
+    private func startingPointerWidth(fontSize: CGFloat) -> CGFloat {
+        hasChosenPointerWidth ? calloutPointerWidth : max(calloutPointerWidth, min(120, 0.75 * fontSize))
     }
 
     func applyTextBoxPreset(_ preset: TextBoxPreset) {
         guard preset != .custom else { return }
+        let resolved = resolvedTextPreset(preset)
         if selectedAnnotationIsText, let index = selectedAnnotationIndex {
+            var candidate = annotations[index]
+            candidate.textBoxStyle = resolved.style
+            candidate.color = resolved.textColor
+            if preset == .plain { candidate.textThemeOverrides.remove(.box) }
+            else { candidate.textThemeOverrides = [.box, .foreground] }
+            guard calloutFits(candidate) else { return }
             recordHistory()
-            let resolved = TextBoxStyle.resolved(preset, currentTextColor: annotations[index].color)
-            annotations[index].textBoxStyle = resolved.style
-            annotations[index].color = resolved.textColor
-            markDirty()
-        } else if selectedTool == .text {
-            let resolved = TextBoxStyle.resolved(preset, currentTextColor: selectedColor)
+            applyCalloutReflowOrAssign(candidate, at: index)
+        } else if selectedTool.toolbarTool == .text {
             textBoxStyle = resolved.style
-            selectedColor = resolved.textColor
+            defaultTextColor = resolved.textColor
+            if preset == .plain { defaultTextOverrides.remove(.box) }
+            else { defaultTextOverrides = [.box, .foreground] }
         }
     }
 
@@ -962,14 +1035,16 @@ class ScreenshotEditorViewModel: ObservableObject {
         if selectedAnnotationIsText, let index = selectedAnnotationIndex {
             recordHistory()
             annotations[index].color = color
+            annotations[index].textThemeOverrides.insert(.foreground)
             if annotations[index].textBoxStyle.preset != .plain {
                 annotations[index].textBoxStyle.preset = .custom
             }
             markDirty()
             return true
         }
-        guard selectedTool == .text else { return false }
-        selectedColor = color
+        guard selectedTool.toolbarTool == .text else { return false }
+        defaultTextOverrides.insert(.foreground)
+        defaultTextColor = color
         if textBoxStyle.preset != .plain {
             textBoxStyle.preset = .custom
         }
@@ -1031,40 +1106,53 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     private func updateTextBoxStyle(_ mutation: (inout TextBoxStyle) -> Void) {
         if selectedAnnotationIsText, let index = selectedAnnotationIndex {
+            var candidate = annotations[index]
+            mutation(&candidate.textBoxStyle)
+            candidate.textThemeOverrides = [.box, .foreground]
+            guard calloutFits(candidate) else { return }
             if !isGroupingTextStyleEdit {
                 recordHistory()
             }
-            mutation(&annotations[index].textBoxStyle)
-            markDirty()
-        } else if selectedTool == .text {
+            applyCalloutReflowOrAssign(candidate, at: index)
+        } else if selectedTool.toolbarTool == .text {
+            let appearance = defaultTextAppearance
+            textBoxStyle = appearance.style
+            defaultTextColor = appearance.textColor
             mutation(&textBoxStyle)
+            defaultTextOverrides = [.box, .foreground]
         }
     }
 
     @discardableResult
     func updateSelectedTextFontFamily(_ family: String) -> Bool {
         guard selectedAnnotationIsText, let index = selectedAnnotationIndex else { return false }
+        var candidate = annotations[index]
+        candidate.fontFamily = family
+        guard calloutFits(candidate) else { return true }
         recordHistory()
-        annotations[index].fontFamily = family
-        markDirty()
+        applyCalloutReflowOrAssign(candidate, at: index)
         return true
     }
 
     @discardableResult
     func updateSelectedTextBold(_ isBold: Bool) -> Bool {
         guard selectedAnnotationIsText, let index = selectedAnnotationIndex else { return false }
+        var candidate = annotations[index]
+        candidate.isBold = isBold
+        guard calloutFits(candidate) else { return true }
         recordHistory()
-        annotations[index].isBold = isBold
-        markDirty()
+        applyCalloutReflowOrAssign(candidate, at: index)
         return true
     }
 
     @discardableResult
     func updateSelectedTextItalic(_ isItalic: Bool) -> Bool {
         guard selectedAnnotationIsText, let index = selectedAnnotationIndex else { return false }
+        var candidate = annotations[index]
+        candidate.isItalic = isItalic
+        guard calloutFits(candidate) else { return true }
         recordHistory()
-        annotations[index].isItalic = isItalic
-        markDirty()
+        applyCalloutReflowOrAssign(candidate, at: index)
         return true
     }
 
@@ -1084,6 +1172,19 @@ class ScreenshotEditorViewModel: ObservableObject {
         guard selectedAnnotationIsText, let index = selectedAnnotationIndex else { return false }
         let oldSize = annotations[index].fontSize
         guard size != oldSize else { return true }
+        if annotations[index].tool == .callout {
+            var candidate = annotations[index]
+            candidate.fontSize = size
+            if !candidate.textThemeOverrides.contains(.box) {
+                // A look that has not been adjusted keeps its room and rounding in step with the text.
+                candidate.textBoxStyle.padding = TextBoxStyle.fittedPadding(fontSize: size)
+                candidate.textBoxStyle.cornerRadius = TextBoxStyle.fittedCornerRadius(fontSize: size)
+            }
+            guard calloutFits(candidate) else { return true }
+            if !isGroupingTextStyleEdit { recordHistory() }
+            applyCalloutReflowOrAssign(candidate, at: index)
+            return true
+        }
         if !isGroupingTextStyleEdit {
             recordHistory()
         }
@@ -1265,10 +1366,8 @@ class ScreenshotEditorViewModel: ObservableObject {
         }
         guard case .tool(let tool) = canvasDrag else { return }
         switch tool {
-        case .text:
-            textEditPosition = point
-            textEditValue = ""
-            isEditingText = true
+        case .text, .callout:
+            beginText(at: point)
         case .number: placeNumberAnnotation(at: point)
         case .emoji: placeEmojiAnnotation(at: point)
         case .pointer: placePointerAnnotation(at: point)
@@ -1317,6 +1416,14 @@ class ScreenshotEditorViewModel: ObservableObject {
             case .rotation: rotateAnnotation(at: index, toward: current, snaps: isAspectLocked)
             case .corner(let handle): resizeAnnotation(at: index, from: handle, to: current)
             case .bend: bendArrow(at: index, toward: current, displaySize: displaySize)
+            case .calloutTip:
+                var candidate = annotations[index]
+                candidate.points = [CGPoint(x: max(0, min(1, current.x)), y: max(0, min(1, current.y)))]
+                if calloutFits(candidate) {
+                    annotations[index] = candidate
+                    calloutError = nil
+                    markDirty()
+                }
             case .start, .end:
                 var line = originalLinePoints()
                 if case .start = target {
@@ -1355,7 +1462,7 @@ class ScreenshotEditorViewModel: ObservableObject {
                 points: pencilPoints
             )
 
-        case .text, .number, .emoji, .pointer, .background, .move:
+        case .text, .callout, .number, .emoji, .pointer, .background, .move:
             break
 
         default:
@@ -1465,6 +1572,19 @@ class ScreenshotEditorViewModel: ObservableObject {
             )
             ann.points = [moved.start, moved.end]
             ann.rect = directedRect(from: moved)
+        } else if ann.tool == .callout, let tip = dragOriginalPoints.first {
+            var original = ann
+            original.rect = dragOriginalAnnotationRect
+            original.points = dragOriginalPoints
+            let footprint = calloutFootprint(original)
+            let minX = min(tip.x, footprint.minX / imagePixelSize.width)
+            let maxX = max(tip.x, footprint.maxX / imagePixelSize.width)
+            let minY = min(tip.y, footprint.minY / imagePixelSize.height)
+            let maxY = max(tip.y, footprint.maxY / imagePixelSize.height)
+            let x = max(-minX, min(1 - maxX, dx))
+            let y = max(-minY, min(1 - maxY, dy))
+            ann.rect = dragOriginalAnnotationRect.offsetBy(dx: x, dy: y)
+            ann.points = [CGPoint(x: tip.x + x, y: tip.y + y)]
         } else {
             ann.rect = CGRect(
                 x: dragOriginalAnnotationRect.origin.x + dx,
@@ -1482,6 +1602,10 @@ class ScreenshotEditorViewModel: ObservableObject {
         let size = displaySize.width > 0 && displaySize.height > 0 ? displaySize : hitTestImageSize
         let location = scaledPoint(point, imageSize: size, origin: .zero)
         func distance(to p: CGPoint) -> CGFloat { hypot(p.x - location.x, p.y - location.y) }
+        if selected, annotation.tool == .callout, let tip = annotation.points.first,
+           distance(to: scaledPoint(tip, imageSize: size, origin: .zero)) <= 9 {
+            return .calloutTip
+        }
         if annotation.tool == .arrow || annotation.tool == .line {
             let line = scaledLinePoints(for: annotation, imageSize: size, origin: .zero)
             let head = distance(to: line.end), tail = distance(to: line.start)
@@ -1539,6 +1663,14 @@ class ScreenshotEditorViewModel: ObservableObject {
                 let rotated = RotatableAnnotationGeometry.rotate(pixel, around: center, by: snappedAngle)
                 return CGPoint(x: rotated.x / size.width, y: rotated.y / size.height)
             }
+        } else if annotation.tool == .callout {
+            var original = annotation
+            original.rotation = dragOriginalRotation
+            original.points = dragOriginalPoints
+            rotateCallout(&original, to: snappedAngle)
+            guard calloutFits(original) else { return }
+            annotation = original
+            calloutError = nil
         } else {
             annotation.rotation = snappedAngle
         }
@@ -1600,6 +1732,38 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     private func resizeAnnotation(at index: Int, from handle: AnnotationResizeHandle, to point: CGPoint) {
+        if annotations[index].tool == .callout {
+            var annotation = annotations[index]
+            let left = handle == .topLeft || handle == .bottomLeft
+            let anchor = left ? dragOriginalRect.maxX : dragOriginalRect.minX
+            let size = hitTestImageSize
+            let center = RotatableAnnotationGeometry.center(of: dragOriginalRect, in: size)
+            let pixelPoint = CGPoint(x: point.x * size.width, y: point.y * size.height)
+            let local = RotatableAnnotationGeometry.rotate(pixelPoint, around: center, by: -dragOriginalRotation)
+            let minimumWidth = ((annotation.textBoxStyle.padding * 2 + annotation.textBoxStyle.borderWidth) / 800
+                                + 1 / imagePixelSize.width) / annotation.calloutShape.textFraction
+            let x = left
+                ? min(anchor - minimumWidth, local.x / size.width)
+                : max(anchor + minimumWidth, local.x / size.width)
+            annotation.rect.origin.x = left ? x : anchor
+            annotation.rect.size.width = abs(x - anchor)
+            // A dragged width is a choice: the text wraps inside it from now on.
+            annotation.calloutAutoWidth = false
+            guard let reflowed = CalloutTextLayout.reflow(annotation, imageSize: imagePixelSize) else {
+                calloutError = "Callout text does not fit. Widen the body or reduce text, font size, or padding."
+                return
+            }
+            annotation.rect = reflowed
+            let oldAnchor = CGPoint(x: anchor * size.width, y: dragOriginalRect.minY * size.height)
+            let worldAnchor = RotatableAnnotationGeometry.rotate(oldAnchor, around: center, by: dragOriginalRotation)
+            let newCenter = RotatableAnnotationGeometry.center(of: annotation.rect, in: size)
+            let newAnchor = CGPoint(x: anchor * size.width, y: annotation.rect.minY * size.height)
+            let newWorldAnchor = RotatableAnnotationGeometry.rotate(newAnchor, around: newCenter, by: dragOriginalRotation)
+            annotation.rect = annotation.rect.offsetBy(dx: (worldAnchor.x - newWorldAnchor.x) / size.width,
+                                                       dy: (worldAnchor.y - newWorldAnchor.y) / size.height)
+            applyCalloutReflowOrAssign(annotation, at: index)
+            return
+        }
         if annotations[index].tool == .emoji || annotations[index].tool == .pointer || annotations[index].isRotated {
             resizeRotatedAnnotation(at: index, from: handle, to: point)
             return
@@ -1923,9 +2087,11 @@ class ScreenshotEditorViewModel: ObservableObject {
             imagePixelSize = state.imagePixelSize
             originalImage = state.image
         }
+        let selectedTextID = selectedAnnotationIsText ? selectedAnnotationIndex.map { annotations[$0].id } : nil
         annotations = state.annotations
         nextNumberLabel = state.nextNumberLabel
-        selectedAnnotationIndex = nil
+        selectedAnnotationIndex = selectedTextID.flatMap { id in annotations.firstIndex { $0.id == id } }
+        calloutError = nil
         currentAnnotation = nil
         pencilPoints = []
         clearCropSelection()
@@ -2105,19 +2271,37 @@ class ScreenshotEditorViewModel: ObservableObject {
         )
     }
 
+    func beginTextAtCenter() {
+        beginText(at: CGPoint(x: 0.5, y: 0.5), centered: true)
+    }
+
+    private func beginText(at point: CGPoint, centered: Bool = false) {
+        selectedAnnotationIndex = nil
+        centerTextOnAnchor = centered
+        calloutError = nil
+        textEditPosition = point
+        textEditValue = ""
+        isEditingText = true
+    }
+
     func commitTextAnnotation() {
         guard let pos = textEditPosition, !textEditValue.isEmpty else {
             cancelTextAnnotation()
             return
         }
+        if creationCalloutShape != nil {
+            if placeCallout(at: pos, text: textEditValue, centered: centerTextOnAnchor) { cancelTextAnnotation() }
+            return
+        }
         // Size the rect based on the chosen font size (normalized to image)
         let normFontHeight = textFontSize / 500.0 // approximate normalized height
         let textWidth = max(0.05, CGFloat(textEditValue.count) * normFontHeight * 0.6)
-        let rect = CGRect(x: pos.x, y: pos.y - normFontHeight / 2, width: textWidth, height: normFontHeight)
+        let rect = CGRect(x: pos.x - (centerTextOnAnchor ? textWidth / 2 : 0), y: pos.y - normFontHeight / 2,
+                          width: textWidth, height: normFontHeight)
         commitAnnotation(ScreenshotAnnotation(
             tool: .text,
             rect: rect,
-            color: selectedColor,
+            color: defaultTextAppearance.textColor,
             textColor: numberTextColor,
             lineWidth: lineWidth,
             text: textEditValue,
@@ -2128,6 +2312,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             isItalic: textIsItalic,
             isUnderlined: textIsUnderlined,
             textBoxStyle: textBoxStyle,
+            textThemeOverrides: defaultTextOverrides,
             redactionBlurPreset: redactionStrength.blurPreset ?? .medium,
             arrow: arrowShape
         ))
@@ -2135,9 +2320,384 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     func cancelTextAnnotation() {
+        centerTextOnAnchor = false
         textEditPosition = nil
         textEditValue = ""
         isEditingText = false
+    }
+
+    private func rotateCallout(_ annotation: inout ScreenshotAnnotation, to angle: CGFloat) {
+        guard imagePixelSize.width > 0, imagePixelSize.height > 0, let tip = annotation.points.first else { return }
+        let center = RotatableAnnotationGeometry.center(of: annotation.rect, in: imagePixelSize)
+        let pixelTip = scaledPoint(tip, imageSize: imagePixelSize, origin: .zero)
+        let rotated = RotatableAnnotationGeometry.rotate(pixelTip, around: center, by: angle - annotation.rotation)
+        annotation.points = [CGPoint(x: rotated.x / imagePixelSize.width, y: rotated.y / imagePixelSize.height)]
+        annotation.rotation = angle
+    }
+
+    private func calloutFootprint(_ annotation: ScreenshotAnnotation) -> CGRect {
+        guard let tip = annotation.points.first else { return .null }
+        let body = RotatableAnnotationGeometry.scaledRect(annotation.rect, in: imagePixelSize)
+        let scale = imagePixelSize.width / 800
+        let path = CalloutGeometry.orientedPath(body: body, tip: scaledPoint(tip, imageSize: imagePixelSize, origin: .zero),
+                                                cornerRadius: annotation.textBoxStyle.cornerRadius * scale,
+                                                pointerWidth: annotation.calloutPointerWidth * scale,
+                                                rotation: annotation.rotation, shape: annotation.calloutShape)
+        return path.boundingBoxOfPath.insetBy(dx: -annotation.textBoxStyle.borderWidth * scale / 2,
+                                              dy: -annotation.textBoxStyle.borderWidth * scale / 2)
+    }
+
+    /// Fits an auto-width body to its text around the same center, kept on the image.
+    private func autoSized(_ annotation: ScreenshotAnnotation) -> ScreenshotAnnotation {
+        let size = imagePixelSize
+        guard annotation.tool == .callout, annotation.calloutAutoWidth, size.width > 0, size.height > 0 else { return annotation }
+        let width = CalloutTextLayout.fittedWidth(annotation, imageSize: size) / size.width
+        guard abs(width - annotation.rect.width) * size.width > 0.01 else { return annotation }
+        var sized = annotation
+        let margin = annotation.textBoxStyle.borderWidth / 1600
+        let x = annotation.rect.midX - width / 2
+        sized.rect.origin.x = annotation.isRotated ? x : max(margin, min(1 - margin - width, x))
+        sized.rect.size.width = width
+        sized.calloutMinimumHeight = 0
+        return sized
+    }
+
+    private func calloutFits(_ original: ScreenshotAnnotation) -> Bool {
+        guard original.tool == .callout else { return true }
+        let candidate = autoSized(original)
+        guard let rect = CalloutTextLayout.reflow(candidate, imageSize: imagePixelSize),
+              let tip = candidate.points.first, (0...1).contains(tip.x), (0...1).contains(tip.y) else {
+            calloutError = "Callout text does not fit. Widen the body, reduce the text, font size, or padding, or move it upward."
+            return false
+        }
+        var reflowed = candidate
+        reflowed.rect = rect
+        let bounds = calloutFootprint(reflowed)
+        let epsilon: CGFloat = 0.001
+        guard !bounds.isNull, bounds.minX >= -epsilon, bounds.minY >= -epsilon,
+              bounds.maxX <= imagePixelSize.width + epsilon, bounds.maxY <= imagePixelSize.height + epsilon else {
+            calloutError = "The callout or its outline does not fit. Move it inward or reduce its size."
+            return false
+        }
+        return true
+    }
+
+    private func applyCalloutReflowOrAssign(_ value: ScreenshotAnnotation, at index: Int) {
+        var candidate = autoSized(value)
+        if candidate.tool == .callout {
+            guard calloutFits(candidate),
+                  let rect = CalloutTextLayout.reflow(candidate, imageSize: imagePixelSize) else { return }
+            candidate.rect = rect
+            calloutError = nil
+        }
+        annotations[index] = candidate
+        markDirty()
+    }
+
+    func chooseRectangleCallout() {
+        selectedTool = .text
+        selectedAnnotationIndex = nil
+        setCalloutShape(.rectangle)
+    }
+
+    private func hasCalloutTail(_ annotation: ScreenshotAnnotation) -> Bool {
+        guard let point = annotation.points.first, annotation.calloutPointerWidth > 0 else { return false }
+        let body = RotatableAnnotationGeometry.scaledRect(annotation.rect, in: imagePixelSize)
+        let center = CGPoint(x: body.midX, y: body.midY)
+        let tip = RotatableAnnotationGeometry.rotate(scaledPoint(point, imageSize: imagePixelSize, origin: .zero),
+                                                    around: center, by: -annotation.rotation)
+        if annotation.calloutShape == .rectangle {
+            let scale = imagePixelSize.width / 800
+            return CalloutGeometry.attachment(body: body, tip: tip, cornerRadius: annotation.textBoxStyle.cornerRadius * scale,
+                                              pointerWidth: annotation.calloutPointerWidth * scale) != nil
+        }
+        return hypot((tip.x - center.x) / (body.width / 2), (tip.y - center.y) / (body.height / 2)) > 1
+    }
+
+    func setCalloutShape(_ shape: CalloutShape?) {
+        guard shape != inspectorCalloutShape else { return }
+        calloutError = nil
+        guard let index = selectedIndex(using: { $0.toolbarTool == .text }) else {
+            guard selectedTool.toolbarTool == .text else { return }
+            selectedTool = .text
+            defaultCalloutShape = shape
+            return
+        }
+
+        var candidate = annotations[index]
+        let size = imagePixelSize
+        guard size.width > 0, size.height > 0 else {
+            calloutError = "The image is not ready for a callout."
+            return
+        }
+        let oldBody = RotatableAnnotationGeometry.scaledRect(candidate.rect, in: size)
+        let oldContent = candidate.tool == .callout
+            ? CalloutTextLayout.contentRect(for: candidate, body: oldBody, scale: size.width / 800)
+            : oldBody
+        if candidate.tool == .text { candidate.plainTextColor = candidate.color }
+        let theme = shape?.theme(key: selectedColor, fontSize: candidate.fontSize)
+        if !candidate.textThemeOverrides.contains(.box) { candidate.textBoxStyle = theme?.style ?? .plain }
+        if !candidate.textThemeOverrides.contains(.foreground) {
+            candidate.color = theme?.textColor ?? candidate.plainTextColor ?? selectedColor
+        } else if candidate.textBoxStyle.preset != .plain, !candidate.textThemeOverrides.contains(.box) {
+            candidate.textBoxStyle.preset = .custom
+        }
+
+        if let shape {
+            candidate.calloutShape = shape
+            if candidate.tool == .text {
+                candidate.tool = .callout
+                candidate.calloutPointerWidth = startingPointerWidth(fontSize: candidate.fontSize)
+                candidate.calloutAutoWidth = true
+                let center = CGPoint(x: candidate.rect.midX, y: candidate.rect.midY)
+                guard let fitted = fittedCallout(candidate, at: center, centered: true) else { return }
+                candidate = fitted
+            } else {
+                let keepTail = hasCalloutTail(annotations[index])
+                candidate = autoSized(candidate)
+                if let rect = CalloutTextLayout.reflow(candidate, imageSize: size) { candidate.rect = rect }
+                if !calloutFits(candidate) || (keepTail && !hasCalloutTail(candidate)) {
+                    // A narrower text column may grow over the target. Move the body, never the aim.
+                    let center = CGPoint(x: oldBody.midX / size.width, y: oldBody.midY / size.height)
+                    guard let fitted = fittedCallout(candidate, at: center, centered: true,
+                                                     width: candidate.calloutAutoWidth ? nil : oldBody.width,
+                                                     height: candidate.calloutMinimumHeight * size.height,
+                                                     fixedTip: candidate.points.first, requiresTail: keepTail) else { return }
+                    candidate = fitted
+                }
+            }
+        } else {
+            candidate.tool = .text
+            candidate.points = []
+            candidate.wrapsText = true
+            candidate.calloutShape = .rectangle
+            candidate.calloutAutoWidth = false
+            candidate.rect = CGRect(x: oldContent.minX / size.width, y: oldContent.minY / size.height,
+                                    width: oldContent.width / size.width, height: oldContent.height / size.height)
+        }
+        recordHistory()
+        annotations[index] = candidate
+        calloutError = nil
+        markDirty()
+    }
+
+    @discardableResult
+    func placeCallout(at point: CGPoint, text: String = "Callout", centered: Bool = false) -> Bool {
+        let appearance = defaultTextAppearance
+        var annotation = ScreenshotAnnotation(
+            tool: .callout, rect: .zero, color: appearance.textColor, lineWidth: 0, text: text, points: [],
+            fontSize: textFontSize, fontFamily: textFontFamily, isBold: textIsBold,
+            isItalic: textIsItalic, isUnderlined: textIsUnderlined, textBoxStyle: appearance.style,
+            textThemeOverrides: defaultTextOverrides, plainTextColor: defaultTextColor ?? selectedColor,
+            calloutShape: creationCalloutShape ?? .rectangle,
+            calloutPointerWidth: startingPointerWidth(fontSize: textFontSize)
+        )
+        annotation.calloutAutoWidth = true
+        guard let fitted = fittedCallout(annotation, at: point, centered: centered) else { return false }
+        commitAnnotation(fitted)
+        return true
+    }
+
+    private func fittedCallout(_ source: ScreenshotAnnotation, at point: CGPoint, centered: Bool = false,
+                               width preferredWidth: CGFloat? = nil, height preferredHeight: CGFloat? = nil,
+                               fixedTip: CGPoint? = nil, requiresTail: Bool = true) -> ScreenshotAnnotation? {
+        let size = imagePixelSize
+        guard !source.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            calloutError = "Enter text for the callout."
+            return nil
+        }
+        guard size.width > 0, size.height > 0, point.x.isFinite, point.y.isFinite else {
+            calloutError = "The image is not ready for a callout."
+            return nil
+        }
+        let scale = size.width / 800
+        let margin = max(0.001, source.textBoxStyle.borderWidth * scale / 2)
+        let availableWidth = size.width - 2 * margin
+        let availableHeight = size.height - 2 * margin
+        guard availableWidth > 0, availableHeight > 0, !requiresTail || source.calloutPointerWidth > 0 else {
+            calloutError = "Callout cannot fit with a visible pointer. Increase pointer width or reduce the border width."
+            return nil
+        }
+
+        let anchor = CGPoint(x: point.x * size.width, y: point.y * size.height)
+        // Without a requested size the body hugs its text; long text wraps at the usual cap.
+        let fitsText = preferredWidth == nil
+        let defaultWidth = min(availableWidth, preferredWidth ?? CalloutTextLayout.fittedWidth(source, imageSize: size))
+        let defaultHeight = min(availableHeight, preferredHeight ?? 0)
+        // A wider body may fit unusually small images or large text; it then keeps that width.
+        let widths = [defaultWidth, max(1, availableWidth - min(8, availableWidth / 2)),
+                      max(1, availableWidth - min(1, availableWidth / 2)), availableWidth]
+        for width in widths where width <= availableWidth {
+            for minimumHeight in [defaultHeight, CGFloat(0)] {
+                var annotation = source
+                annotation.calloutAutoWidth = false
+                annotation.rect = CGRect(x: margin / size.width, y: margin / size.height,
+                                         width: width / size.width, height: max(1, minimumHeight) / size.height)
+                annotation.calloutMinimumHeight = minimumHeight / size.height
+                guard let rect = CalloutTextLayout.reflow(annotation, imageSize: size) else { continue }
+                let bodyHeight = rect.height * size.height
+                guard bodyHeight <= availableHeight else { continue }
+                let click = centered ? CGPoint(x: anchor.x - width / 2, y: anchor.y - bodyHeight / 2) : anchor
+
+                var best: (annotation: ScreenshotAnnotation, displacement: CGFloat, length: CGFloat)?
+                func consider(_ body: CGRect, tip: CGPoint, length: CGFloat) {
+                    var placed = annotation
+                    placed.rect = CGRect(x: body.minX / size.width, y: body.minY / size.height,
+                                         width: width / size.width, height: bodyHeight / size.height)
+                    placed.points = [tip]
+                    guard (!requiresTail || hasCalloutTail(placed)), calloutFits(placed) else { return }
+                    let displacement = (body.minX - click.x) * (body.minX - click.x) + (body.minY - click.y) * (body.minY - click.y)
+                    if let current = best, displacement > current.displacement ||
+                        (displacement == current.displacement && length <= current.length) { return }
+                    placed.calloutAutoWidth = source.calloutAutoWidth && fitsText && width == defaultWidth
+                    best = (placed, displacement, length)
+                }
+
+                if let fixedTip {
+                    let aim = scaledPoint(fixedTip, imageSize: size, origin: .zero)
+                    let bodySize = CGSize(width: width, height: bodyHeight)
+                    let extent = CGRect(origin: .zero, size: bodySize).applying(CGAffineTransform(rotationAngle: source.rotation))
+                    let xInset = (extent.width - width) / 2, yInset = (extent.height - bodyHeight) / 2
+                    let minX = margin + xInset, maxX = size.width - margin - width - xInset
+                    let minY = margin + yInset, maxY = size.height - margin - bodyHeight - yInset
+                    guard minX <= maxX, minY <= maxY else { continue }
+                    let gap: CGFloat = 8
+                    let origins = [
+                        click, CGPoint(x: click.x, y: aim.y - gap - bodyHeight - yInset),
+                        CGPoint(x: click.x, y: aim.y + gap + yInset),
+                        CGPoint(x: aim.x - gap - width - xInset, y: click.y),
+                        CGPoint(x: aim.x + gap + xInset, y: click.y)
+                    ]
+                    for origin in origins {
+                        let clamped = CGPoint(x: min(maxX, max(minX, origin.x)), y: min(maxY, max(minY, origin.y)))
+                        consider(CGRect(origin: clamped, size: bodySize), tip: fixedTip, length: 0)
+                    }
+                    if let best { calloutError = nil; return best.annotation }
+                    continue
+                }
+
+                for edge in [CalloutEdge.bottom, .top, .right, .left] {
+                    let vertical = edge == .top || edge == .bottom
+                    let spare = vertical ? availableHeight - bodyHeight : availableWidth - width
+                    // The tail starts in proportion to the text, never shorter than before.
+                    let maxLength = min(max(40, min(160 * scale, 1.25 * source.fontSize * scale)), spare)
+                    guard maxLength >= 1 else { continue }
+                    let baseX = max(margin, min(size.width - margin - width, click.x))
+                    let baseY = max(margin, min(size.height - margin - bodyHeight, click.y))
+                    let localSpace: CGFloat
+                    switch edge {
+                    case .top: localSpace = baseY - margin
+                    case .bottom: localSpace = size.height - margin - baseY - bodyHeight
+                    case .left: localSpace = baseX - margin
+                    case .right: localSpace = size.width - margin - baseX - width
+                    }
+                    let localLength = min(maxLength, localSpace)
+                    for length in [maxLength, localLength] where length >= min(8, maxLength) {
+                        let minX = margin + (edge == .left ? length : 0)
+                        let maxX = max(minX, size.width - margin - width - (edge == .right ? length : 0))
+                        let minY = margin + (edge == .top ? length : 0)
+                        let maxY = max(minY, size.height - margin - bodyHeight - (edge == .bottom ? length : 0))
+                        let x = max(minX, min(maxX, click.x))
+                        let y = max(minY, min(maxY, click.y))
+                        let body = CGRect(x: x, y: y, width: width, height: bodyHeight)
+                        let tip: CGPoint
+                        switch edge {
+                        case .top: tip = CGPoint(x: x + width * 0.8, y: y - length)
+                        case .bottom: tip = CGPoint(x: x + width * 0.8, y: y + bodyHeight + length)
+                        case .left: tip = CGPoint(x: x - length, y: y + bodyHeight / 2)
+                        case .right: tip = CGPoint(x: x + width + length, y: y + bodyHeight / 2)
+                        }
+                        let aimed = RotatableAnnotationGeometry.rotate(tip, around: CGPoint(x: body.midX, y: body.midY), by: source.rotation)
+                        consider(body, tip: CGPoint(x: aimed.x / size.width, y: aimed.y / size.height), length: length)
+                    }
+                }
+                if let best {
+                    calloutError = nil
+                    return best.annotation
+                }
+            }
+        }
+        calloutError = "Callout and its pointer do not fit. Reduce font size, padding, border, or corner radius and try again."
+        return nil
+    }
+
+    var selectedCallout: ScreenshotAnnotation? {
+        guard let index = selectedAnnotationIndex, annotations.indices.contains(index),
+              annotations[index].tool == .callout else { return nil }
+        return annotations[index]
+    }
+
+    var selectedTextAnnotation: ScreenshotAnnotation? {
+        selectedIndex(using: { $0.toolbarTool == .text }).map { annotations[$0] }
+    }
+
+    var calloutPositionDescription: String {
+        guard let callout = selectedCallout, let tip = callout.points.first else { return "" }
+        return "Body \(Int((callout.rect.width * imagePixelSize.width).rounded())) pixels wide. Pointer at \(Int((tip.x * imagePixelSize.width).rounded())), \(Int((tip.y * imagePixelSize.height).rounded())) pixels."
+    }
+
+    func updateSelectedText(_ text: String) {
+        guard let index = selectedIndex(using: { $0.toolbarTool == .text }), annotations[index].text != text else { return }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            calloutError = "Enter text before applying."
+            return
+        }
+        var candidate = annotations[index]
+        candidate.text = text
+        if candidate.tool == .text {
+            let body = RotatableAnnotationGeometry.scaledRect(candidate.rect, in: imagePixelSize)
+            let measured = (text as NSString).boundingRect(
+                with: CGSize(width: max(1, body.width), height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: CalloutTextLayout.attributes(for: candidate, imageWidth: imagePixelSize.width)
+            )
+            let height = max(1, ceil(measured.height)) / imagePixelSize.height
+            candidate.rect.origin.y = candidate.rect.midY - height / 2
+            candidate.rect.size.height = height
+            candidate.wrapsText = true
+        }
+        guard calloutFits(candidate) else { return }
+        calloutError = nil
+        recordHistory()
+        applyCalloutReflowOrAssign(candidate, at: index)
+    }
+
+    var calloutPointerWidthForInspector: CGFloat {
+        (selectedCallout?.calloutPointerWidth ?? startingPointerWidth(fontSize: textFontSize)) * imagePixelSize.width / 800
+    }
+
+    func updateCalloutPointerWidth(_ value: CGFloat) {
+        guard imagePixelSize.width > 0 else { return }
+        let referenceValue = value * 800 / imagePixelSize.width
+        guard let index = selectedAnnotationIndex, selectedCallout != nil else {
+            calloutPointerWidth = referenceValue
+            return
+        }
+        var candidate = annotations[index]
+        candidate.calloutPointerWidth = referenceValue
+        guard calloutFits(candidate) else { return }
+        if !isGroupingTextStyleEdit { recordHistory() }
+        annotations[index] = candidate
+        calloutError = nil
+        markDirty()
+    }
+
+    func adjustCallout(bodyX: CGFloat = 0, bodyY: CGFloat = 0, width: CGFloat = 0, tipX: CGFloat = 0, tipY: CGFloat = 0) {
+        guard let index = selectedAnnotationIndex, let existing = selectedCallout,
+              imagePixelSize.width > 0, imagePixelSize.height > 0, let tip = existing.points.first else { return }
+        var candidate = existing
+        let dx = bodyX / imagePixelSize.width, dy = bodyY / imagePixelSize.height
+        candidate.rect = candidate.rect.offsetBy(dx: dx, dy: dy)
+        candidate.rect.size.width += width / imagePixelSize.width
+        if width != 0 { candidate.calloutAutoWidth = false }
+        candidate.points = [CGPoint(x: tip.x + dx + tipX / imagePixelSize.width,
+                                    y: tip.y + dy + tipY / imagePixelSize.height)]
+        guard calloutFits(candidate), let rect = CalloutTextLayout.reflow(candidate, imageSize: imagePixelSize) else { return }
+        candidate.rect = rect
+        recordHistory()
+        annotations[index] = candidate
+        calloutError = nil
+        markDirty()
     }
 
     func placeNumberAnnotation(at position: CGPoint) {
@@ -2482,6 +3042,52 @@ class ScreenshotEditorViewModel: ObservableObject {
         ctx.setLineWidth(strokeWidth)
 
         switch annotation.tool {
+        case .text where annotation.wrapsText, .callout:
+            let style = annotation.textBoxStyle
+            let scale = fullSize.width / 800
+            let body = CalloutTextLayout.bodyRect(for: annotation,
+                rect: RotatableAnnotationGeometry.scaledRect(annotation.rect, in: fullSize), scale: scale)
+            let tip = annotation.points.first.map { CGPoint(x: $0.x * fullSize.width, y: $0.y * fullSize.height) }
+                ?? CGPoint(x: body.midX, y: body.midY)
+            let path = CalloutGeometry.orientedPath(
+                body: body, tip: tip,
+                cornerRadius: style.cornerRadius * scale,
+                pointerWidth: annotation.calloutPointerWidth * scale,
+                rotation: annotation.rotation, shape: annotation.calloutShape
+            )
+            ctx.saveGState()
+            ctx.translateBy(x: contentOffset.x - cropOrigin.x,
+                            y: imageOutputHeight + cropOrigin.y + contentOffset.y)
+            ctx.scaleBy(x: 1, y: -1)
+            ctx.addPath(path)
+            ctx.setFillColor(NSColor(style.backgroundColor).cgColor)
+            ctx.fillPath()
+            if style.borderWidth > 0 {
+                ctx.addPath(path)
+                ctx.setStrokeColor(NSColor(style.borderColor).cgColor)
+                ctx.setLineWidth(style.borderWidth * scale)
+                ctx.setLineJoin(.round)
+                ctx.strokePath()
+            }
+            ctx.translateBy(x: body.midX, y: body.midY)
+            ctx.rotate(by: annotation.rotation)
+            ctx.translateBy(x: -body.midX, y: -body.midY)
+            if let raster = CalloutTextLayout.raster(annotation, imageSize: fullSize) {
+                ctx.saveGState()
+                ctx.translateBy(x: raster.rect.minX, y: raster.rect.maxY)
+                ctx.scaleBy(x: 1, y: -1)
+                ctx.draw(raster.image, in: CGRect(origin: .zero, size: raster.rect.size))
+                ctx.restoreGState()
+            } else {
+                let content = CalloutTextLayout.contentRect(for: annotation, body: body, scale: scale)
+                let attributes = CalloutTextLayout.attributes(for: annotation, imageWidth: fullSize.width)
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+                (annotation.text as NSString).draw(with: content, options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attributes)
+                NSGraphicsContext.restoreGraphicsState()
+            }
+            ctx.restoreGState()
+
         case .rectangle:
             withRotation(annotation, around: pixelRect, in: ctx) { rect in
                 if annotation.fillColor != .clear {
@@ -2836,7 +3442,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     private var selectedAnnotationIsText: Bool {
-        selectedIndex(using: { $0 == .text }) != nil
+        selectedIndex(using: { $0 == .text || $0 == .callout }) != nil
     }
 
     private var selectedAnnotationIsNumber: Bool {

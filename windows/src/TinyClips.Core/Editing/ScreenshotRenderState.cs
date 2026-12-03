@@ -20,6 +20,7 @@ public enum EditTool
     Emoji,
     Redact,
     Pointer,
+    Callout,
 }
 
 public enum RedactionLevel
@@ -77,9 +78,10 @@ public enum ExportVerticalAlignment
 public enum TextBoxPreset
 {
     Plain,
-    Light,
+    Solid,
+    Outline,
     Dark,
-    Accent,
+    Light,
     Custom,
 }
 
@@ -93,7 +95,9 @@ public readonly record struct TextBoxStyle(
 {
     public const double MaximumBorderWidth = 12;
     public const double MaximumPadding = 48;
-    public const double MaximumCornerRadius = 32;
+    public const double MaximumCornerRadius = 100;
+
+    public TextStyleOverrides Overrides { get; init; }
 
     public static TextBoxStyle Plain => new(
         TextBoxPreset.Plain,
@@ -103,46 +107,46 @@ public readonly record struct TextBoxStyle(
         0,
         0);
 
-    public static (TextBoxStyle Style, Color TextColor) Resolve(
-        TextBoxPreset preset,
-        Color currentTextColor,
-        Color accentColor) =>
-        preset switch
-        {
-            TextBoxPreset.Plain => (Plain, currentTextColor),
-            TextBoxPreset.Light => (
-                new TextBoxStyle(
-                    TextBoxPreset.Light,
-                    Color.FromArgb(245, 243, 243, 245),
-                    Color.FromArgb(46, 31, 31, 36),
-                    1,
-                    8,
-                    4),
-                Color.FromArgb(255, 20, 20, 23)),
-            TextBoxPreset.Dark => (
-                new TextBoxStyle(
-                    TextBoxPreset.Dark,
-                    Color.FromArgb(240, 30, 30, 34),
-                    Color.FromArgb(56, 255, 255, 255),
-                    1,
-                    8,
-                    4),
-                Color.FromArgb(255, 255, 255, 255)),
-            TextBoxPreset.Accent => (
-                new TextBoxStyle(
-                    TextBoxPreset.Accent,
-                    accentColor,
-                    Color.FromArgb(0, 0, 0, 0),
-                    0,
-                    8,
-                    4),
-                ContrastTextColor(accentColor)),
-            _ => (Plain with { Preset = TextBoxPreset.Custom }, currentTextColor),
-        };
+    public static Color Ink => Color.FromArgb(255, 32, 33, 36);
 
-    public TextBoxStyle AsCustom() => this with
+    public static (TextBoxStyle Style, Color TextColor) Resolve(TextBoxPreset preset, Color key, double fontSize)
+    {
+        key.A = 255;
+        var white = Color.FromArgb(255, 255, 255, 255);
+        var (padding, radius) = StarterMetrics(fontSize);
+        return preset switch
+        {
+            TextBoxPreset.Plain => (Plain, key),
+            TextBoxPreset.Solid => (new(preset, key, white, 0, padding, radius), ContrastTextColor(key)),
+            TextBoxPreset.Outline => (new(preset, white, key, 3, padding, radius), Ink),
+            TextBoxPreset.Dark => (new(preset, Ink, white, 0, padding, radius), white),
+            TextBoxPreset.Light => (new(preset, white, Color.FromArgb(255, 138, 143, 152), 1, padding, radius), Ink),
+            _ => throw new ArgumentOutOfRangeException(nameof(preset)),
+        };
+    }
+
+    private static (double Padding, double Radius) StarterMetrics(double fontSize) =>
+        (Math.Clamp(Math.Round(.4 * fontSize, MidpointRounding.AwayFromZero), 8, MaximumPadding),
+         Math.Clamp(Math.Round(.3 * fontSize, MidpointRounding.AwayFromZero), 6, MaximumCornerRadius));
+
+    public TextBoxStyle AtFontSize(double size)
+    {
+        if (Overrides != TextStyleOverrides.None || Preset is not (TextBoxPreset.Solid or TextBoxPreset.Outline))
+            return this;
+        var (padding, radius) = StarterMetrics(size);
+        return this with { Padding = padding, CornerRadius = radius };
+    }
+
+    public TextBoxStyle WithExplicitForeground() => this with
+    {
+        Preset = Preset == TextBoxPreset.Plain ? Preset : TextBoxPreset.Custom,
+        Overrides = Overrides | TextStyleOverrides.Foreground,
+    };
+
+    public TextBoxStyle AsCustom(TextStyleOverrides fields = TextStyleOverrides.All) => this with
     {
         Preset = TextBoxPreset.Custom,
+        Overrides = Overrides | fields,
         BorderWidth = Math.Clamp(BorderWidth, 0, MaximumBorderWidth),
         Padding = Math.Clamp(Padding, 0, MaximumPadding),
         CornerRadius = Math.Clamp(CornerRadius, 0, MaximumCornerRadius),
@@ -189,16 +193,18 @@ public readonly record struct TextBoxStyle(
         var luminance = 0.2126 * Linearize(color.R)
             + 0.7152 * Linearize(color.G)
             + 0.0722 * Linearize(color.B);
-        return luminance > 0.179
-            ? Color.FromArgb(255, 0, 0, 0)
+        return luminance > 0.30
+            ? Ink
             : Color.FromArgb(255, 255, 255, 255);
     }
 }
 
 public static class EditToolExtensions
 {
+    public static EditTool ToolbarTool(this EditTool tool) => tool == EditTool.Callout ? EditTool.Text : tool;
+
     public static bool SupportsRotation(this EditTool tool) =>
-        tool is EditTool.Emoji or EditTool.Text or EditTool.Rectangle or EditTool.Ellipse or EditTool.Pen or EditTool.Pointer;
+        tool is EditTool.Emoji or EditTool.Text or EditTool.Callout or EditTool.Rectangle or EditTool.Ellipse or EditTool.Pen or EditTool.Pointer;
 
     public static bool StoresRotation(this EditTool tool) => tool.SupportsRotation() && tool != EditTool.Pen;
 
@@ -263,6 +269,15 @@ public class ScreenshotAnnotation
     public Color OutlineColor { get; set; } = Color.FromArgb(255, 0, 0, 0);
     public double OutlineWidth { get; set; }
     public PointerAppearance Pointer { get; set; } = PointerAppearance.Default;
+    /// <summary>Width of the callout pointer base in source-image pixels.</summary>
+    public double PointerWidth { get; set; } = 24;
+    public bool HasExplicitCalloutPointerWidth { get; set; }
+    public double CalloutMinimumHeight { get; set; }
+    public CalloutShape CalloutShape { get; set; } = CalloutShape.Rectangle;
+    public CalloutInkInsets CalloutInk { get; set; }
+    public bool IsCalloutAutoWidth { get; set; }
+    public bool UsesCalloutSoftWrap { get; set; }
+    public CalloutShape? TextShape => Tool == EditTool.Callout ? CalloutShape : null;
 
     public bool IsRotated => Tool.StoresRotation() && Math.Abs(Rotation) > 0.001;
 
@@ -271,7 +286,48 @@ public class ScreenshotAnnotation
         Redaction, RedactStyle, Arrow, Points.ToImmutableArray(), TextColor,
         FontSize, FontFamily, Bold, Italic, Underline, Strikethrough, TextBoxStyle, Rotation,
         StartCap, EndCap, LineJoin, StrokeAlignment, OutlineColor, OutlineWidth,
-        Tool == EditTool.Pointer ? Pointer : null);
+        Tool == EditTool.Pointer ? Pointer : null, PointerWidth, CalloutMinimumHeight, CalloutShape, CalloutInk,
+        IsCalloutAutoWidth, UsesCalloutSoftWrap, HasExplicitCalloutPointerWidth);
+
+    public void RestoreSnapshot(AnnotationSnapshot snapshot)
+    {
+        Tool = snapshot.Tool;
+        Bounds = snapshot.Bounds;
+        Color = snapshot.Color;
+        FillColor = snapshot.FillColor;
+        Thickness = snapshot.Thickness;
+        Text = snapshot.Text;
+        Number = snapshot.Number;
+        SizeScale = snapshot.SizeScale;
+        Redaction = snapshot.Redaction;
+        RedactStyle = snapshot.RedactStyle;
+        Arrow = snapshot.Arrow;
+        Points.Clear();
+        Points.AddRange(snapshot.Points);
+        TextColor = snapshot.TextColor;
+        FontSize = snapshot.FontSize;
+        FontFamily = snapshot.FontFamily;
+        Bold = snapshot.Bold;
+        Italic = snapshot.Italic;
+        Underline = snapshot.Underline;
+        Strikethrough = snapshot.Strikethrough;
+        TextBoxStyle = snapshot.TextBoxStyle;
+        Rotation = snapshot.Rotation;
+        StartCap = snapshot.StartCap;
+        EndCap = snapshot.EndCap;
+        LineJoin = snapshot.LineJoin;
+        StrokeAlignment = snapshot.StrokeAlignment;
+        OutlineColor = snapshot.OutlineColor;
+        OutlineWidth = snapshot.OutlineWidth;
+        Pointer = snapshot.Pointer ?? PointerAppearance.Default;
+        PointerWidth = snapshot.PointerWidth;
+        HasExplicitCalloutPointerWidth = snapshot.HasExplicitCalloutPointerWidth;
+        CalloutMinimumHeight = snapshot.CalloutMinimumHeight;
+        CalloutShape = snapshot.CalloutShape;
+        CalloutInk = snapshot.CalloutInk;
+        IsCalloutAutoWidth = snapshot.IsCalloutAutoWidth;
+        UsesCalloutSoftWrap = snapshot.UsesCalloutSoftWrap;
+    }
 }
 
 /// <summary>Immutable image-pixel annotation data; deliberately excludes live XAML previews.</summary>
@@ -303,7 +359,14 @@ public sealed record AnnotationSnapshot(
     StrokeAlignment StrokeAlignment = StrokeAlignment.Center,
     Color OutlineColor = default,
     double OutlineWidth = 0,
-    PointerAppearance? Pointer = null)
+    PointerAppearance? Pointer = null,
+    double PointerWidth = 24,
+    double CalloutMinimumHeight = 0,
+    CalloutShape CalloutShape = CalloutShape.Rectangle,
+    CalloutInkInsets CalloutInk = default,
+    bool IsCalloutAutoWidth = false,
+    bool UsesCalloutSoftWrap = false,
+    bool HasExplicitCalloutPointerWidth = false)
 {
     public bool IsRotated => Tool.StoresRotation() && Math.Abs(Rotation) > 0.001;
 }

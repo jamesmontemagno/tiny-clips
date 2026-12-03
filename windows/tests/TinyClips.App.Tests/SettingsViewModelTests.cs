@@ -424,6 +424,12 @@ public sealed class SettingsViewModelTests
         var reopened = fixture.CreateViewModel();
         Realize(reopened, SettingsSectionKind.Screenshot);
         Assert.Equal(5, reopened.ScreenshotEditorDefaultToolIndex);
+        // Legacy stored and agent-set values still open Text with its Rectangle preset.
+        fixture.Settings.ScreenshotEditorDefaultTool = EditTool.Callout;
+        var reopenedCallout = fixture.CreateViewModel();
+        Realize(reopenedCallout, SettingsSectionKind.Screenshot);
+        Assert.Equal(8, reopenedCallout.ScreenshotEditorDefaultToolIndex);
+        Assert.Equal(EditTool.Callout, fixture.Settings.ScreenshotEditorDefaultTool); // Display only; no migration write.
     }
 
     [Fact]
@@ -438,7 +444,7 @@ public sealed class SettingsViewModelTests
             "{x:Bind ViewModel.ScreenshotEditorDefaultToolIndex, Mode=TwoWay}",
             combo.Attr("SelectedIndex"));
         Assert.Equal(
-            ["Move / select", "Background", "Crop", "Rectangle", "Ellipse", "Arrow", "Line", "Pen", "Text", "Counter", "Emoji", "Pointer", "Redact"],
+            new[] { "Move / select", "Background", "Crop", "Rectangle", "Ellipse", "Arrow", "Line", "Pen", "Text", "Counter", "Emoji", "Pointer", "Redact" },
             combo.Elements().Select(item => item.Attr("Content")));
     }
 

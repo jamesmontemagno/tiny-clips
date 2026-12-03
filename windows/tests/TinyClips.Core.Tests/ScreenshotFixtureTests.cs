@@ -8,6 +8,67 @@ public sealed class ScreenshotFixtureTests
     private const double Tolerance = 1e-6;
 
     [Fact]
+    public void SharedThoughtCloudFixturesMatchEveryCircularArc()
+    {
+        var cases = Cases("callout", "cloud.json").ToArray();
+        Assert.Equal(6, cases.Length);
+        foreach (var (label, testCase) in cases)
+        {
+            var body = ReadRect(testCase.GetProperty("body"));
+            var expected = testCase.GetProperty("arcs").EnumerateArray().ToArray();
+            var paths = CalloutGeometry.Contours(body, body.Center, 6, 24, CalloutShape.Thought);
+            if (expected.Length == 0) { Assert.Empty(paths); continue; }
+            var cloud = Assert.Single(paths);
+            Assert.Equal(expected.Length, cloud.Segments.Count);
+            AssertPoint(expected[^1].GetProperty("end"), cloud.Start, label);
+            foreach (var (item, segment) in expected.Zip(cloud.Segments))
+            {
+                var arc = Assert.IsType<CalloutArc>(segment.Arc);
+                AssertPoint(item.GetProperty("center"), arc.Center, label);
+                AssertPoint(item.GetProperty("end"), segment.End, label);
+                AssertPoint(item.GetProperty("end"), arc.At(1), label);
+                Assert.Equal(arc.RadiusX, arc.RadiusY);
+                Assert.InRange(Math.Abs(arc.RadiusX - item.GetProperty("radius").GetDouble()), 0, Tolerance);
+                Assert.InRange(Math.Abs(arc.Start - item.GetProperty("start").GetDouble()), 0, Tolerance);
+                Assert.InRange(Math.Abs(arc.Sweep - item.GetProperty("sweep").GetDouble()), 0, Tolerance);
+            }
+        }
+    }
+
+    [Fact]
+    public void SharedCalloutAttachmentFixturesMatchWindowsImplementation()
+    {
+        var cases = Cases("callout", "attachment.json").ToArray();
+        Assert.NotEmpty(cases);
+        foreach (var (label, testCase) in cases)
+        {
+            var actual = CalloutGeometry.Attachment(
+                ReadRect(testCase.GetProperty("body")),
+                ReadPoint(testCase.GetProperty("tip")),
+                testCase.GetProperty("cornerRadius").GetDouble(),
+                testCase.GetProperty("pointerWidth").GetDouble());
+            var expected = testCase.GetProperty("expected");
+            if (expected.ValueKind == JsonValueKind.Null)
+            {
+                Assert.Null(actual);
+                continue;
+            }
+
+            Assert.True(actual.HasValue, label);
+            Assert.Equal(expected.GetProperty("edge").GetString(), actual.Value.Edge.ToString().ToLowerInvariant());
+            AssertPoint(expected.GetProperty("first"), actual.Value.First, $"{label} first");
+            AssertPoint(expected.GetProperty("second"), actual.Value.Second, $"{label} second");
+        }
+    }
+
+    [Fact]
+    public void CalloutAttachmentRejectsNonFiniteGeometry()
+    {
+        Assert.Null(CalloutGeometry.Attachment(new RectD(0, 0, 100, 100), new PointD(double.NaN, 0), 5, 10));
+        Assert.Null(CalloutGeometry.Attachment(new RectD(0, 0, 100, 100), new PointD(0, -10), double.PositiveInfinity, 10));
+    }
+
+    [Fact]
     public void SharedPointerFixturesMatchWindowsImplementation()
     {
         var cases = Cases("pointer", "pointer.json").ToArray();

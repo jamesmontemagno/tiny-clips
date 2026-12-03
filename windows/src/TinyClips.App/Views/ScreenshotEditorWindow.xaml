@@ -113,6 +113,17 @@
                     </AppBarButton.Icon>
                 </AppBarButton>
                 <AppBarButton
+                    x:Name="RedoButton"
+                    AutomationProperties.AutomationId="EditorRedoButton"
+                    Click="OnRedo"
+                    IsEnabled="False"
+                    Label="Redo"
+                    ToolTipService.ToolTip="Redo (Ctrl+Y or Ctrl+Shift+Z)">
+                    <AppBarButton.Icon>
+                        <FontIcon Glyph="&#xE7A6;" />
+                    </AppBarButton.Icon>
+                </AppBarButton>
+                <AppBarButton
                     x:Name="DeleteButton"
                     AutomationProperties.AutomationId="EditorDeleteButton"
                     Click="OnDeleteSelected"

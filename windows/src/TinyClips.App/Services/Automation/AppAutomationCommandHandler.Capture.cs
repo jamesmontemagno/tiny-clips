@@ -254,6 +254,14 @@ internal sealed partial class AppAutomationCommandHandler
         }
 
         var annotations = AutomationAnnotationParser.Parse(annotationsNode, pixels.Width, pixels.Height);
+        foreach (var annotation in annotations)
+        {
+            if (annotation.Tool == EditTool.Callout
+                && !EditorController.TryLayoutCallout(annotation, pixels.Width, pixels.Height, out var error))
+            {
+                throw new AutomationException(AutomationErrorCodes.InvalidParams, error);
+            }
+        }
         var snapshots = annotations.Select(a => a.CaptureSnapshot()).ToImmutableArray();
 
         var extension = Path.GetExtension(source).ToLowerInvariant() switch

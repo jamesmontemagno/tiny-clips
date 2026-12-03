@@ -30,6 +30,7 @@ public static class AutomationAnnotationParser
     {
         "type", "bounds", "points", "text", "color", "textColor", "fillColor", "lineWidth",
         "fontSize", "redactionLevel", "redactionStyle", "emoji", "pointerStyle", "opacity", "shadow",
+        "pointerWidth", "cornerRadius", "padding", "calloutShape",
     };
 
     private static readonly string[] RectKeys = ["x", "y", "width", "height"];
@@ -125,11 +126,12 @@ public static class AutomationAnnotationParser
             "line" => EditTool.Line,
             "pen" => EditTool.Pen,
             "text" => EditTool.Text,
+            "callout" => EditTool.Callout,
             "number" => EditTool.Counter,
             "emoji" => EditTool.Emoji,
             "redact" => EditTool.Redact,
             "pointer" => EditTool.Pointer,
-            _ => throw Invalid($"{path}.type must be one of rectangle, ellipse, arrow, line, pen, text, number, emoji, redact, pointer."),
+            _ => throw Invalid($"{path}.type must be one of rectangle, ellipse, arrow, line, pen, text, callout, number, emoji, redact, pointer."),
         };
 
         var bounds = ParseBounds(obj["bounds"], $"{path}.bounds");
@@ -139,6 +141,25 @@ public static class AutomationAnnotationParser
         var fillColor = OptionalColor(obj, "fillColor", path);
         var lineWidth = OptionalNumber(obj, "lineWidth", path, 0, MaximumLineWidth) ?? DefaultLineWidth;
         var fontSize = OptionalNumber(obj, "fontSize", path, 1, MaximumFontSize);
+        var pointerWidth = OptionalNumber(obj, "pointerWidth", path, 0, 500);
+        var cornerRadius = OptionalNumber(obj, "cornerRadius", path, 0, 500);
+        var padding = OptionalNumber(obj, "padding", path, 0, 500);
+        var calloutShape = CalloutShape.Rectangle;
+        if (obj.ContainsKey("calloutShape"))
+        {
+            if (tool != EditTool.Callout) throw Invalid($"{path}.calloutShape is only used by callout.");
+            calloutShape = RequiredString(obj, "calloutShape", path) switch
+            {
+                "rectangle" => CalloutShape.Rectangle,
+                "oval" => CalloutShape.Oval,
+                "thought" => CalloutShape.Thought,
+                _ => throw Invalid($"{path}.calloutShape must be rectangle, oval, or thought."),
+            };
+        }
+        if (tool != EditTool.Callout && (obj["pointerWidth"] is not null || obj["cornerRadius"] is not null || obj["padding"] is not null))
+        {
+            throw Invalid($"{path}.pointerWidth, cornerRadius, and padding are only used by callout.");
+        }
         var text = OptionalString(obj, "text", path);
         var emoji = OptionalString(obj, "emoji", path);
         var level = OptionalString(obj, "redactionLevel", path) switch
@@ -254,7 +275,64 @@ public static class AutomationAnnotationParser
                 {
                     annotation.TextBoxStyle = new TextBoxStyle(TextBoxPreset.Custom, background, Color.FromArgb(0, 0, 0, 0), 0, 8, 4);
                 }
+                // A supplied value remains explicit on conversion, even if it matches the
+                // plain-text default (red ink or a transparent background).
+                annotation.TextBoxStyle = annotation.TextBoxStyle with
+                {
+                    BackgroundColor = fillColor ?? annotation.TextBoxStyle.BackgroundColor,
+                    Overrides = (textColor.HasValue || obj["color"] is not null ? TextStyleOverrides.Foreground : 0)
+                        | (fillColor.HasValue ? TextStyleOverrides.Background : 0),
+                };
 
+                break;
+
+            case EditTool.Callout:
+                RequireArea(bounds, path);
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    throw Invalid($"{path}.text is required for callout annotations.");
+                }
+                if (points.Count != 1)
+                {
+                    throw Invalid($"{path}.points must contain exactly one pointer tip.");
+                }
+                foreach (var key in new[] { "emoji", "redactionLevel", "redactionStyle" })
+                {
+                    if (obj[key] is not null)
+                    {
+                        throw Invalid($"{path}.{key} is not used by callout.");
+                    }
+                }
+                annotation.Text = text;
+                annotation.CalloutShape = calloutShape;
+                annotation.FontSize = fontSize ?? DefaultFontSize;
+                var starter = CalloutAppearance.Starter(calloutShape, CalloutAppearance.AgentKey, annotation.FontSize);
+                annotation.Color = textColor ?? starter.TextColor;
+                annotation.PointerWidth = pointerWidth ?? 24;
+                annotation.HasExplicitCalloutPointerWidth = pointerWidth.HasValue;
+                annotation.CalloutMinimumHeight = bounds.Height;
+                var overrides = (textColor.HasValue ? TextStyleOverrides.Foreground : 0)
+                    | (fillColor.HasValue ? TextStyleOverrides.Background : 0)
+                    | (obj["color"] is not null ? TextStyleOverrides.Border : 0)
+                    | (obj["lineWidth"] is not null ? TextStyleOverrides.BorderWidth : 0)
+                    | (padding.HasValue ? TextStyleOverrides.Padding : 0)
+                    | (cornerRadius.HasValue ? TextStyleOverrides.Radius : 0);
+                annotation.TextBoxStyle = starter.Style with
+                {
+                    Preset = overrides == 0 ? starter.Style.Preset : TextBoxPreset.Custom,
+                    BackgroundColor = fillColor ?? starter.Style.BackgroundColor,
+                    BorderColor = obj["color"] is null ? starter.Style.BorderColor : color,
+                    BorderWidth = obj["lineWidth"] is null ? starter.Style.BorderWidth : lineWidth,
+                    // Wire defaults are fixed source pixels, independent of editor starter metrics.
+                    Padding = padding ?? 8,
+                    CornerRadius = cornerRadius ?? 6,
+                    Overrides = overrides,
+                };
+                annotation.Points.Add(points[0]);
+                if (bounds.Width <= CalloutGeometry.BodyExtent(0, calloutShape, annotation.TextBoxStyle))
+                {
+                    throw Invalid($"{path}.bounds is too narrow for the callout padding and outline.");
+                }
                 break;
 
             case EditTool.Counter:
@@ -405,7 +483,13 @@ public static class AutomationAnnotationParser
                 }
             }
 
-            points.Add(new Vector2((float)RequiredNumber(point, "x", itemPath), (float)RequiredNumber(point, "y", itemPath)));
+            var x = RequiredNumber(point, "x", itemPath);
+            var y = RequiredNumber(point, "y", itemPath);
+            if (Math.Abs(x) > float.MaxValue || Math.Abs(y) > float.MaxValue)
+            {
+                throw Invalid($"{itemPath} coordinates are too large.");
+            }
+            points.Add(new Vector2((float)x, (float)y));
         }
 
         return points;

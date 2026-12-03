@@ -1024,10 +1024,11 @@ public partial class App : Application
         _recentCapturesButton = recent;
         content.Children.Add(quickAccess);
 
-        // ThemeResource expressions continue following the theme without replacing the UI.
-        var contentArea = (Border)Microsoft.UI.Xaml.Markup.XamlReader.Load(
-            """<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Background="{ThemeResource LayerOnAcrylicFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,0,1"/>""");
-        contentArea.Child = content;
+        var contentArea = new Border
+        {
+            Style = ResourceStyle("TrayPopupContentBorderStyle"),
+            Child = content,
+        };
 
         var footer = new Grid
         {

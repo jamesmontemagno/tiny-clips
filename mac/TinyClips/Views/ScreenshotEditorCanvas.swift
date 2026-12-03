@@ -204,7 +204,7 @@ struct ScreenshotEditorCanvasView: View {
                     .allowsHitTesting(false)
 
                     // Text annotations
-                    ForEach(viewModel.annotations.filter { $0.tool == .text }) { annotation in
+                    ForEach(viewModel.annotations.filter { $0.tool == .text && !$0.wrapsText }) { annotation in
                         let scaledRect = viewModel.scaledRect(annotation.rect, imageSize: imageSize, origin: .zero)
                         let boxStyle = annotation.textBoxStyle
                         let boxPadding = viewModel.textBoxMetric(boxStyle.padding, forRenderedImageWidth: imageSize.width)
@@ -329,8 +329,8 @@ struct ScreenshotEditorCanvasView: View {
                         isBold: viewModel.textIsBold,
                         isItalic: viewModel.textIsItalic,
                         isUnderlined: viewModel.textIsUnderlined,
-                        color: viewModel.selectedColor,
-                        textBoxStyle: viewModel.textBoxStyle,
+                        color: viewModel.defaultTextAppearance.textColor,
+                        textBoxStyle: viewModel.defaultTextAppearance.style,
                         boxScale: imageSize.width / 800,
                         onCommit: {
                             viewModel.commitTextAnnotation()
@@ -436,6 +436,14 @@ struct ScreenshotEditorCanvasView: View {
                                 .allowsHitTesting(false)
                         }
                     }
+                    if ann.tool == .callout, let tip = ann.points.first {
+                        Circle()
+                            .fill(Color.accentColor)
+                            .overlay(Circle().stroke(Color.white, lineWidth: 2))
+                            .frame(width: 14, height: 14)
+                            .position(viewModel.scaledPoint(tip, imageSize: imageSize, origin: origin))
+                            .allowsHitTesting(false)
+                    }
                 }
 
                 // A rotation grip or corner can extend beyond the image; keep gesture coordinates
@@ -511,7 +519,7 @@ struct ScreenshotEditorCanvasView: View {
         case .crop:
             return "Drag to select the area to keep, or move to the Crop selection element to position it with the arrow keys or VoiceOver actions. Press Return to apply the crop."
         default:
-            let placement = [.emoji, .number, .text, .pointer].contains(viewModel.selectedTool) ? "Click" : "Drag"
+            let placement = [.emoji, .number, .text, .callout, .pointer].contains(viewModel.selectedTool) ? "Click" : "Drag"
             if viewModel.editableSelectionIndex != nil {
                 return "Drag the selected annotation or its handles to adjust it. Right-click to deselect and change tool defaults. \(placement) elsewhere to add another. Use Move to select an older annotation."
             }
@@ -601,6 +609,45 @@ struct ScreenshotEditorCanvasView: View {
         let lineWidth = annotation.lineWidth * pixelScale
 
         switch annotation.tool {
+        case .text where annotation.wrapsText, .callout:
+            let style = annotation.textBoxStyle
+            let scale = imageSize.width / 800
+            let body = CalloutTextLayout.bodyRect(for: annotation, rect: scaledRect, scale: scale)
+            let tip = annotation.points.first.map { viewModel.scaledPoint($0, imageSize: imageSize, origin: origin) }
+                ?? CGPoint(x: body.midX, y: body.midY)
+            let path = Path(CalloutGeometry.orientedPath(
+                body: body, tip: tip,
+                cornerRadius: style.cornerRadius * scale, pointerWidth: annotation.calloutPointerWidth * scale,
+                rotation: annotation.rotation, shape: annotation.calloutShape
+            ))
+            context.fill(path, with: .color(style.backgroundColor))
+            if style.borderWidth > 0 {
+                context.stroke(path, with: .color(style.borderColor),
+                               style: StrokeStyle(lineWidth: style.borderWidth * scale, lineJoin: .round))
+            }
+            let pixelSize = CGSize(width: imageSize.width / pixelScale, height: imageSize.height / pixelScale)
+            if let raster = CalloutTextLayout.raster(annotation, imageSize: pixelSize) {
+                var rotated = context
+                rotated.translateBy(x: scaledRect.midX, y: scaledRect.midY)
+                rotated.rotate(by: .radians(annotation.rotation))
+                rotated.translateBy(x: -scaledRect.midX, y: -scaledRect.midY)
+                let rect = CGRect(x: origin.x + raster.rect.minX * pixelScale,
+                                  y: origin.y + raster.rect.minY * pixelScale,
+                                  width: raster.rect.width * pixelScale, height: raster.rect.height * pixelScale)
+                rotated.draw(Image(decorative: raster.image, scale: 1), in: rect)
+            } else {
+                var rotated = context
+                rotated.translateBy(x: scaledRect.midX, y: scaledRect.midY)
+                rotated.rotate(by: .radians(annotation.rotation))
+                rotated.translateBy(x: -scaledRect.midX, y: -scaledRect.midY)
+                let text = Text(annotation.text)
+                    .font(textPreviewFont(family: annotation.fontFamily, size: annotation.fontSize * scale, isBold: annotation.isBold))
+                    .italic(annotation.isItalic)
+                    .underline(annotation.isUnderlined)
+                    .foregroundColor(annotation.color)
+                rotated.draw(text, in: CalloutTextLayout.contentRect(for: annotation, body: body, scale: scale))
+            }
+
         case .rectangle:
             let (ctx, rect) = rotatedDrawing(context, annotation: annotation, scaledRect: scaledRect)
             if annotation.fillColor != .clear {

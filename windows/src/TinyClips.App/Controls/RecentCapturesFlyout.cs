@@ -113,21 +113,28 @@ internal sealed class RecentCapturesFlyout : Flyout
         var title = new TextBlock
         {
             Text = "Recent captures",
-            Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
         };
+        if (Application.Current.Resources.TryGetValue("BodyStrongTextBlockStyle", out var titleStyle))
+        {
+            title.Style = titleStyle as Style;
+        }
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
 
         const string closeLabel = "Close recent captures";
         var close = new Button
         {
             Content = new FontIcon { Glyph = "\uE711", FontSize = 12 },
-            Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
             Width = 32,
             Height = 32,
             Padding = new Thickness(0),
         };
+        if (Application.Current.Resources.TryGetValue("SubtleButtonStyle", out var closeStyle))
+        {
+            close.Style = closeStyle as Style;
+        }
         AutomationProperties.SetAutomationId(close, "TrayRecentCapturesCloseButton");
         AutomationProperties.SetName(close, closeLabel);
         ToolTipService.SetToolTip(close, closeLabel);
@@ -272,7 +279,7 @@ internal sealed class RecentCaptureCard : UserControl
         {
             Width = 156,
             Height = ThumbnailHeight,
-            Background = Application.Current.Resources["ControlFillColorSecondaryBrush"] as Brush,
+            Style = (Style)Application.Current.Resources["TrayRecentThumbnailStyle"],
         };
         thumbnail.Children.Add(_preview);
         thumbnail.Children.Add(_fallback);
@@ -312,8 +319,7 @@ internal sealed class RecentCaptureCard : UserControl
             Padding = new Thickness(9),
             CornerRadius = new CornerRadius(10),
             BorderThickness = new Thickness(1),
-            BorderBrush = Application.Current.Resources["CardStrokeColorDefaultBrush"] as Brush,
-            Background = Application.Current.Resources["CardBackgroundFillColorDefaultBrush"] as Brush,
+            Style = (Style)Application.Current.Resources["TrayRecentCardStyle"],
             Child = layout,
         };
         _actions.Children.Add(_copyButton);
@@ -432,7 +438,6 @@ internal sealed class RecentCaptureCard : UserControl
         var icon = new FontIcon { FontFamily = FluentIconFont, FontSize = 14, Glyph = glyph };
         var button = new Button
         {
-            Style = (Style)Application.Current.Resources["AccentButtonStyle"],
             Width = ActionDiameter,
             Height = ActionDiameter,
             Padding = new Thickness(0),
@@ -441,6 +446,10 @@ internal sealed class RecentCaptureCard : UserControl
             VerticalContentAlignment = VerticalAlignment.Center,
             Content = icon,
         };
+        if (Application.Current.Resources.TryGetValue("AccentButtonStyle", out var actionStyle))
+        {
+            button.Style = actionStyle as Style;
+        }
         button.RegisterPropertyChangedCallback(Button.IsPointerOverProperty,
             (_, _) => icon.FontSize = button.IsPointerOver ? 17 : 14);
         AutomationProperties.SetAutomationId(button, $"{AutomationId(_entry)}{action}");

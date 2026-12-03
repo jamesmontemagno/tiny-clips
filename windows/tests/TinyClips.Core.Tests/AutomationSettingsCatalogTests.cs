@@ -81,7 +81,7 @@ public sealed class AutomationSettingsCatalogTests
 
         Assert.Equal("background", catalog.Get("screenshotEditorDefaultTool")["value"]!.GetValue<string>());
         Assert.Equal(
-            ["move", "background", "crop", "rectangle", "ellipse", "arrow", "line", "pen", "text", "number", "emoji", "redact", "pointer"],
+            ["move", "background", "crop", "rectangle", "ellipse", "arrow", "line", "pen", "text", "number", "emoji", "redact", "pointer", "callout"],
             EditToolExtensions.SettingIds);
 
         catalog.Set("screenshotEditorDefaultTool", JsonValue.Create("number"));
@@ -94,6 +94,9 @@ public sealed class AutomationSettingsCatalogTests
         Assert.Equal(EditTool.Select, settings.ScreenshotEditorDefaultTool);
         catalog.Set("screenshotEditorDefaultTool", JsonValue.Create("pointer"));
         Assert.Equal(EditTool.Pointer, settings.ScreenshotEditorDefaultTool);
+        catalog.Set("screenshotEditorDefaultTool", JsonValue.Create("callout"));
+        Assert.Equal(EditTool.Callout, settings.ScreenshotEditorDefaultTool);
+        Assert.Equal("callout", catalog.Get("screenshotEditorDefaultTool")["value"]!.GetValue<string>());
     }
 
     [Fact]

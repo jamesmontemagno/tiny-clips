@@ -31,6 +31,26 @@ internal sealed class Annotation : ScreenshotAnnotation
 
 internal sealed record BackgroundPreset(string Id, string Label, ExportBackgroundStyle Style, Color Primary, Color? Secondary);
 
+internal readonly record struct AnnotationText(string Text, string FontFamily, double FontSize, Color Color,
+    bool Bold, bool Italic, bool Underline, bool Strikethrough, TextBoxStyle Style, CalloutShape? Shape,
+    double PointerWidth, bool HasExplicitPointerWidth)
+{
+    public void ApplyTo(ScreenshotAnnotation annotation)
+    {
+        annotation.Text = Text;
+        annotation.FontFamily = FontFamily;
+        annotation.FontSize = FontSize;
+        annotation.Color = Color;
+        annotation.Bold = Bold;
+        annotation.Italic = Italic;
+        annotation.Underline = Underline;
+        annotation.Strikethrough = Strikethrough;
+        annotation.TextBoxStyle = Style;
+        annotation.PointerWidth = PointerWidth;
+        annotation.HasExplicitCalloutPointerWidth = HasExplicitPointerWidth;
+    }
+}
+
 /// <summary>Font choices shared by the text-entry dialog and the inspector's font combo.</summary>
 internal static class EditorFonts
 {

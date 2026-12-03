@@ -38,11 +38,11 @@ public sealed partial class EditorCanvas : UserControl
         new(ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore);
 
     /// <summary>A retained visual for one annotation. The element type is fixed for the
-    /// annotation's lifetime except for Redact (placeholder Rectangle swaps to Image once a
-    /// blurred preview is ready). Brushes are allocated once and mutated in place to avoid
-    /// hot-path allocation.</summary>
+    /// annotation's lifetime except for text/callout conversion and Redact previews.
+    /// Brushes are allocated once and mutated in place to avoid hot-path allocation.</summary>
     private sealed class AnnotationVisual
     {
+        public EditTool Tool;
         public UIElement Primary = null!;
         public UIElement? Secondary;
         public SolidColorBrush? StrokeBrush;
@@ -156,11 +156,13 @@ public sealed partial class EditorCanvas : UserControl
         _controller.SelectionChanged += (_, ann) =>
         {
             PositionMarquee(ann);
+            UpdateCanvasAccessibleName(ann);
             UpdateHint();
         };
         _controller.ToolChanged += OnControllerToolChanged;
         _controller.ActiveAnnotationDiscarded += OnControllerActiveAnnotationDiscarded;
         _controller.BackgroundChanged += OnControllerBackgroundChanged;
+        _controller.CalloutLayoutError += (_, message) => HintText.Text = message;
 
         // Sync the hint text to the controller's initial tool.
         OnControllerToolChanged(this, _controller.Tool);
@@ -223,7 +225,21 @@ public sealed partial class EditorCanvas : UserControl
         if (ReferenceEquals(ann, _controller.SelectedAnnotation))
         {
             PositionMarquee(ann);
+            UpdateCanvasAccessibleName(ann);
         }
+    }
+
+    private void UpdateCanvasAccessibleName(Annotation? ann)
+    {
+        var name = ann?.Tool == EditTool.Text ? $"Text: {ann.Text}" : "Screenshot annotation canvas";
+        if (ann is { Tool: EditTool.Callout } && ann.Points.Count == 1)
+        {
+            var shape = ann.CalloutShape == CalloutShape.Thought ? "Thought bubble" : $"{ann.CalloutShape} callout";
+            var tip = RotatableAnnotationGeometry.Rotate(new(ann.Points[0].X, ann.Points[0].Y),
+                EditorController.ToRectD(ann.Bounds).Center, ann.Rotation);
+            name = $"{shape}: {ann.Text}. Body {ann.Bounds.X:0}, {ann.Bounds.Y:0}, width {ann.Bounds.Width:0}. Tip {tip.X:0}, {tip.Y:0}.";
+        }
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(OverlayCanvas, name);
     }
 
     private void OnControllerActiveAnnotationDiscarded(object? sender, Annotation ann)
@@ -273,9 +289,9 @@ public sealed partial class EditorCanvas : UserControl
         _resizingAnnotation = null;
         _resizeHandle = null;
         _endpointAnnotation = null;
-        if (_bendAnnotation is not null) _controller.EndArrowBend();
         _bendAnnotation = null;
         _rotatingAnnotation = null;
+        _controller.EndAnnotationEdit();
 
         var moved = _movingAnnotation;
         _movingAnnotation = null;
@@ -331,6 +347,7 @@ public sealed partial class EditorCanvas : UserControl
             HintText.Text = tool switch
             {
                 EditTool.Select => "Drag the selection or its handles to adjust it. Right-click to clear the selection.",
+                EditTool.Text when _controller.SelectedAnnotation.Tool == EditTool.Callout => "Drag the body or tip to move it. Double-click to edit text; right-click for tool defaults.",
                 EditTool.Text => "Drag the selection to move it; double-click text to edit. Right-click for tool defaults.",
                 EditTool.Counter or EditTool.Emoji or EditTool.Pointer => "Drag the selection to adjust it. Right-click for defaults, or click elsewhere to add another.",
                 _ => "Drag the selection or its handles to adjust it. Right-click for defaults, or draw elsewhere.",
@@ -343,7 +360,7 @@ public sealed partial class EditorCanvas : UserControl
             EditTool.Crop => "Drag to select an area, then choose Apply crop.",
             EditTool.Select => "Click an annotation to select it; drag inside to move, drag a handle to resize, or drag the grip above it to rotate. Del removes it.",
             EditTool.Background => "Use the Background panel to add padding, a background, and a frame.",
-            EditTool.Text => "Click to add text. Double-click the selected text to edit it.",
+            EditTool.Text => "Click to add text, or select existing text to change its callout.",
             EditTool.Counter => "Click to add a badge. Drag the selected badge to move it, or click elsewhere for the next number.",
             EditTool.Emoji => "Click to place an emoji. Drag it or its handles to adjust it; click elsewhere to place another.",
             EditTool.Pointer => "Click where the pointer should point. Drag it or its handles to adjust it; click elsewhere to place another.",
@@ -662,6 +679,12 @@ public sealed partial class EditorCanvas : UserControl
     private void UpdateVisual(Annotation ann)
     {
         var exists = _visuals.TryGetValue(ann, out var visual);
+        if (exists && visual!.Tool != ann.Tool)
+        {
+            // Conversion and its undo keep the document object and z-order, not the old XAML element type.
+            RemoveVisual(ann);
+            exists = false;
+        }
 
         if (ann.Tool == EditTool.Redact)
         {
@@ -732,6 +755,7 @@ public sealed partial class EditorCanvas : UserControl
     private AnnotationVisual GetOrCreateVisual(Annotation ann)
     {
         var visual = CreateVisual(ann);
+        visual.Tool = ann.Tool;
         _visuals[ann] = visual;
         return visual;
     }
@@ -831,6 +855,22 @@ public sealed partial class EditorCanvas : UserControl
                     FillBrush = fillBrush,
                     StrokeBrush = borderBrush,
                 };
+            }
+            case EditTool.Callout:
+            {
+                var fill = new SolidColorBrush();
+                var stroke = new SolidColorBrush();
+                var textBrush = new SolidColorBrush();
+                var path = new ShapesPath { Fill = fill, Stroke = stroke, StrokeLineJoin = PenLineJoin.Round };
+                var text = new TextBlock { Foreground = textBrush, TextWrapping = TextWrapping.Wrap,
+                    TextAlignment = TextAlignment.Center, IsTextScaleFactorEnabled = false };
+                var group = new Canvas { IsHitTestVisible = false };
+                group.RenderTransform = new RotateTransform();
+                group.Children.Add(path);
+                group.Children.Add(text);
+                OverlayCanvas.Children.Add(group);
+                return new AnnotationVisual { Primary = path, Secondary = text, Group = group,
+                    FillBrush = fill, StrokeBrush = stroke, TextBrush = textBrush };
             }
             case EditTool.Counter:
             {
@@ -1033,6 +1073,9 @@ public sealed partial class EditorCanvas : UserControl
                 break;
             case EditTool.Text:
                 PositionText(ann, visual, scale, offX, offY);
+                break;
+            case EditTool.Callout:
+                PositionCallout(ann, visual, scale, offX, offY);
                 break;
             case EditTool.Counter:
                 PositionCounter(ann, visual, scale, offX, offY);
@@ -1255,6 +1298,7 @@ public sealed partial class EditorCanvas : UserControl
         {
             decorations |= Windows.UI.Text.TextDecorations.Underline;
         }
+
         if (ann.Strikethrough)
         {
             decorations |= Windows.UI.Text.TextDecorations.Strikethrough;
@@ -1269,6 +1313,41 @@ public sealed partial class EditorCanvas : UserControl
 
         Canvas.SetLeft(border, tl.X);
         Canvas.SetTop(border, tl.Y);
+    }
+
+    private static void PositionCallout(Annotation ann, AnnotationVisual visual, double scale, double offX, double offY)
+    {
+        var b = ann.Bounds;
+        var tip = ann.Points.Count == 1 ? ann.Points[0] : new Vector2((float)b.X, (float)b.Y);
+        var body = EditorController.ToRectD(b);
+        var path = (ShapesPath)visual.Primary;
+        path.Data = CalloutXamlGeometry.Create(body, new(tip.X, tip.Y), ann.TextBoxStyle,
+            ann.PointerWidth, ann.CalloutShape, scale, offX, offY);
+        path.StrokeThickness = ann.TextBoxStyle.BorderWidth * scale;
+        visual.FillBrush!.Color = ann.TextBoxStyle.BackgroundColor;
+        visual.StrokeBrush!.Color = ann.TextBoxStyle.BorderColor;
+        var text = (TextBlock)visual.Secondary!;
+        visual.TextBrush!.Color = ann.Color;
+        text.Text = ann.Text;
+        text.FontSize = ann.FontSize * scale;
+        text.FontFamily = new FontFamily(ann.FontFamily);
+        text.FontWeight = ann.Bold ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.Normal;
+        text.FontStyle = ann.Italic ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal;
+        var decorations = Windows.UI.Text.TextDecorations.None;
+        if (ann.Underline) decorations |= Windows.UI.Text.TextDecorations.Underline;
+        if (ann.Strikethrough) decorations |= Windows.UI.Text.TextDecorations.Strikethrough;
+        text.TextDecorations = decorations;
+        var area = ann.CalloutInk.Apply(CalloutGeometry.TextArea(body, ann.CalloutShape, ann.TextBoxStyle));
+        text.TextWrapping = ann.UsesCalloutSoftWrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        text.Width = area.Width * scale;
+        text.Height = area.Height * scale;
+        Canvas.SetLeft(text, area.X * scale + offX);
+        Canvas.SetTop(text, area.Y * scale + offY);
+        var center = ToCanvas(new Point(b.X + b.Width / 2, b.Y + b.Height / 2), scale, offX, offY);
+        var rotation = (RotateTransform)visual.Group!.RenderTransform;
+        rotation.CenterX = center.X;
+        rotation.CenterY = center.Y;
+        rotation.Angle = ann.Rotation;
     }
 
     private static void PositionCounter(Annotation ann, AnnotationVisual visual, double scale, double offX, double offY)
@@ -1323,6 +1402,13 @@ public sealed partial class EditorCanvas : UserControl
         if (EditorController.RotationFrame(ann) is { } frame)
         {
             PositionRotatedMarquee(frame.Bounds, frame.Rotation, scale, offX, offY);
+            if (ann.Tool == EditTool.Callout && ann.Points.Count == 1)
+            {
+                var tip = RotatableAnnotationGeometry.Rotate(new PointD(ann.Points[0].X, ann.Points[0].Y),
+                    new RectD(b.X, b.Y, b.Width, b.Height).Center, ann.Rotation);
+                PositionHandle(EndEndpointHandle, ToCanvas(new Point(tip.X, tip.Y), scale, offX, offY));
+                EndEndpointHandle.Visibility = Visibility.Visible;
+            }
             return;
         }
 
@@ -1340,6 +1426,12 @@ public sealed partial class EditorCanvas : UserControl
         TopRightResizeHandle.Visibility = Visibility.Visible;
         BottomLeftResizeHandle.Visibility = Visibility.Visible;
         BottomRightResizeHandle.Visibility = Visibility.Visible;
+        if (ann.Tool == EditTool.Callout && ann.Points.Count == 1)
+        {
+            var tip = ann.Points[0];
+            PositionHandle(EndEndpointHandle, ToCanvas(new Point(tip.X, tip.Y), scale, offX, offY));
+            EndEndpointHandle.Visibility = Visibility.Visible;
+        }
     }
 
     private void HideSelectionHandles()
@@ -1502,7 +1594,6 @@ public sealed partial class EditorCanvas : UserControl
             if (bendDistance <= 10 && bendDistance < Math.Min(startDistance, endDistance))
             {
                 _bendAnnotation = ann;
-                _controller.BeginArrowBend(ann);
                 return true;
             }
         }
@@ -1551,9 +1642,25 @@ public sealed partial class EditorCanvas : UserControl
     {
         if (_controller.SelectedAnnotation is { } selected)
         {
+            if (selected.Tool == EditTool.Callout && selected.Points.Count == 1)
+            {
+                var (scale, offX, offY) = HostLayout();
+                var b = selected.Bounds;
+                var tip = RotatableAnnotationGeometry.Rotate(new PointD(selected.Points[0].X, selected.Points[0].Y),
+                    new RectD(b.X, b.Y, b.Width, b.Height).Center, selected.Rotation);
+                var location = ToCanvas(new Point(tip.X, tip.Y), scale, offX, offY);
+                if (Math.Abs(p.X - location.X) <= 10 && Math.Abs(p.Y - location.Y) <= 10)
+                {
+                    _endpointAnnotation = selected;
+                    _controller.BeginAnnotationEdit();
+                    return true;
+                }
+
+            }
             if (IsRotationHandleAt(p, selected))
             {
                 _rotatingAnnotation = selected;
+                _controller.BeginAnnotationEdit();
                 _resizeOriginalBounds = EditorController.InteractionBounds(selected);
                 _resizeOriginalPoints = new List<Vector2>(selected.Points);
                 return true;
@@ -1568,19 +1675,82 @@ public sealed partial class EditorCanvas : UserControl
                 _resizeOriginalFontSize = selected.FontSize;
                 _resizeOriginalSizeScale = selected.SizeScale;
                 _resizeOriginalTextBoxStyle = selected.TextBoxStyle;
+                _controller.BeginAnnotationEdit();
                 return true;
             }
-            if (TryBeginEndpointDrag(p, selected, allowBend: true)) return true;
+            if (TryBeginEndpointDrag(p, selected, allowBend: true))
+            {
+                _controller.BeginAnnotationEdit();
+                return true;
+            }
         }
 
         var hit = _controller.HitTest(_controller.Tool, pixel);
-        if (_controller.Tool == EditTool.Select) _controller.Select(hit);
+        if (_controller.Tool == EditTool.Select || (_controller.Tool == EditTool.Text && hit is not null))
+            _controller.Select(hit);
         if (hit is null) return false;
-        if (_controller.Tool == EditTool.Select && TryBeginEndpointDrag(p, hit, allowBend: false)) return true;
+        if (_controller.Tool == EditTool.Select && TryBeginEndpointDrag(p, hit, allowBend: false))
+        {
+            _controller.BeginAnnotationEdit();
+            return true;
+        }
 
         _movingAnnotation = hit;
+        _controller.BeginAnnotationEdit();
         var origin = _controller.PixelToCanvas(new Point(hit.Bounds.X, hit.Bounds.Y), ImageHost.ActualWidth, ImageHost.ActualHeight);
         _moveOffset = new Point(p.X - origin.X, p.Y - origin.Y);
+        return true;
+    }
+
+    internal void InvokeTextAction()
+    {
+        if (_controller.SelectedAnnotation is { Tool: EditTool.Text or EditTool.Callout } selected)
+        {
+            EditTextAnnotation(selected);
+            return;
+        }
+        if (_controller.Bitmap is not { } bitmap) return;
+        BeginTextEntry(_controller.PixelToCanvas(new Point(bitmap.PixelWidth / 2.0, bitmap.PixelHeight / 2.0),
+            ImageHost.ActualWidth, ImageHost.ActualHeight));
+    }
+
+    internal bool HandleTextKey(object source, Windows.System.VirtualKey key, bool ctrl, bool shift, bool alt)
+    {
+        if (!ReferenceEquals(source, OverlayCanvas)) return false;
+        if (ctrl && key == Windows.System.VirtualKey.Tab)
+        {
+            var labels = _controller.Annotations.Where(a => a.Tool is EditTool.Text or EditTool.Callout).ToArray();
+            if (labels.Length == 0) return false;
+            var index = Array.IndexOf(labels, _controller.SelectedAnnotation);
+            _controller.Select(labels[shift ? (Math.Max(0, index) - 1 + labels.Length) % labels.Length : (index + 1) % labels.Length]);
+            return true;
+        }
+        if (_controller.SelectedAnnotation is not { Tool: EditTool.Callout or EditTool.Text } ann || ctrl) return false;
+        if (key == Windows.System.VirtualKey.Enter)
+        {
+            EditTextAnnotation(ann);
+            return true;
+        }
+        if (ann.Tool != EditTool.Callout) return false;
+        var dx = key == Windows.System.VirtualKey.Left ? -1 : key == Windows.System.VirtualKey.Right ? 1 : 0;
+        var dy = key == Windows.System.VirtualKey.Up ? -1 : key == Windows.System.VirtualKey.Down ? 1 : 0;
+        if (dx == 0 && dy == 0) return false;
+        if (alt)
+        {
+            var b = ann.Bounds;
+            var tip = RotatableAnnotationGeometry.Rotate(new PointD(ann.Points[0].X, ann.Points[0].Y),
+                new RectD(b.X, b.Y, b.Width, b.Height).Center, ann.Rotation);
+            _controller.MoveCalloutTip(ann, new Point(tip.X + dx, tip.Y + dy));
+        }
+        else if (shift && dx != 0)
+        {
+            var corner = RotatableAnnotationGeometry.Rotate(new PointD(ann.Bounds.Right + dx, ann.Bounds.Bottom),
+                new RectD(ann.Bounds.X, ann.Bounds.Y, ann.Bounds.Width, ann.Bounds.Height).Center, ann.Rotation);
+            _controller.ResizeAnnotation(ann, ann.Bounds, ann.Points.ToArray(), ann.FontSize, ann.SizeScale,
+                ann.TextBoxStyle, AnnotationResizeHandle.BottomRight, new Point(corner.X, corner.Y));
+        }
+        else if (!shift)
+            _controller.MoveAnnotationBy(ann, dx, dy);
         return true;
     }
 
@@ -1762,7 +1932,10 @@ public sealed partial class EditorCanvas : UserControl
         if (_endpointAnnotation is not null)
         {
             var pixel = _controller.CanvasToPixel(p, ImageHost.ActualWidth, ImageHost.ActualHeight);
-            _controller.MoveAnnotationEndpoint(_endpointAnnotation, _movingStartEndpoint, pixel);
+            if (_endpointAnnotation.Tool == EditTool.Callout)
+                _controller.MoveCalloutTip(_endpointAnnotation, pixel);
+            else
+                _controller.MoveAnnotationEndpoint(_endpointAnnotation, _movingStartEndpoint, pixel);
             return;
         }
 
@@ -1817,7 +1990,7 @@ public sealed partial class EditorCanvas : UserControl
         // tools must not open the edit dialog for older text under a placement gesture.
         var tool = _controller.Tool;
         var pickTool = tool is EditTool.Crop or EditTool.Background ? EditTool.Select : tool;
-        if (_controller.HitTest(pickTool, pixel) is { Tool: EditTool.Text } textAnn)
+        if (_controller.HitTest(pickTool, pixel) is { Tool: EditTool.Text or EditTool.Callout } textAnn)
         {
             // The second press may still have capture when WinUI recognizes the double tap.
             // Settle that move before the dialog takes focus; keep the text selected.
@@ -1831,58 +2004,63 @@ public sealed partial class EditorCanvas : UserControl
 
     private async void BeginTextEntry(Point canvasPoint)
     {
+        if (_controller.Bitmap is not { } bitmap) return;
         var dialog = new TextEntryDialog(
             EditorFonts.Choices,
             string.Empty,
             _controller.TextFontFamily,
             _controller.TextFontSize,
-            _controller.StrokeColor,
+            _controller.TextColorDefault,
             _controller.TextBold,
             _controller.TextItalic,
             _controller.TextUnderline,
             _controller.TextStrikethrough,
             _controller.TextBoxStyleDefault,
-            isEdit: false)
+            isEdit: false, shape: _controller.TextShapeDefault, pointerWidth: _controller.CalloutPointerWidthDefault,
+            hasExplicitPointerWidth: _controller.CalloutPointerWidthOverride.HasValue,
+            key: _controller.StrokeColor, imageWidth: bitmap.PixelWidth)
         {
             XamlRoot = XamlRoot,
         };
 
-        var result = await dialog.ShowAsync();
-        if (result != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(dialog.ResultText))
+        while (true)
         {
-            return;
+            var result = await dialog.ShowAsync();
+            if ((result != ContentDialogResult.Primary && !dialog.IsKeyboardConfirmed) || string.IsNullOrWhiteSpace(dialog.ResultText))
+                return;
+            var pixel = _controller.CanvasToPixel(canvasPoint, ImageHost.ActualWidth, ImageHost.ActualHeight);
+            if (_controller.TryAddTextAnnotation(pixel, dialog.Result, out var error)) return;
+            await ShowCalloutErrorAsync(error);
         }
-
-        _controller.UpdateTextDefaults(
-            dialog.ResultFont, dialog.ResultSize, dialog.ResultColor,
-            dialog.ResultBold, dialog.ResultItalic, dialog.ResultUnderline, dialog.ResultStrikethrough,
-            dialog.ResultTextBoxStyle);
-
-        var pixel = _controller.CanvasToPixel(canvasPoint, ImageHost.ActualWidth, ImageHost.ActualHeight);
-        _controller.AddTextAnnotation(
-            pixel, dialog.ResultText, dialog.ResultFont, dialog.ResultSize, dialog.ResultColor,
-            dialog.ResultBold, dialog.ResultItalic, dialog.ResultUnderline, dialog.ResultStrikethrough,
-            dialog.ResultTextBoxStyle);
     }
 
     private async void EditTextAnnotation(Annotation ann)
     {
+        if (_controller.Bitmap is not { } bitmap) return;
         var dialog = new TextEntryDialog(
             EditorFonts.Choices, ann.Text, ann.FontFamily, ann.FontSize, ann.Color,
-            ann.Bold, ann.Italic, ann.Underline, ann.Strikethrough, ann.TextBoxStyle, isEdit: true)
+            ann.Bold, ann.Italic, ann.Underline, ann.Strikethrough, ann.TextBoxStyle,
+            isEdit: true, shape: ann.TextShape, pointerWidth: ann.PointerWidth,
+            hasExplicitPointerWidth: ann.HasExplicitCalloutPointerWidth, key: _controller.StrokeColor, imageWidth: bitmap.PixelWidth,
+            fixedWidth: ann.TextShape.HasValue && !ann.IsCalloutAutoWidth ? ann.Bounds.Width : null,
+            minimumHeight: ann.CalloutMinimumHeight)
         {
             XamlRoot = XamlRoot,
         };
 
-        var result = await dialog.ShowAsync();
-        if (result != ContentDialogResult.Primary)
+        while (true)
         {
-            return;
+            var result = await dialog.ShowAsync();
+            if (result != ContentDialogResult.Primary && !dialog.IsKeyboardConfirmed) return;
+            if (_controller.TryUpdateTextAnnotation(ann, dialog.Result, out var error)) return;
+            await ShowCalloutErrorAsync(error);
         }
+    }
 
-        _controller.UpdateOrRemoveTextAnnotation(
-            ann, dialog.ResultText, dialog.ResultFont, dialog.ResultSize, dialog.ResultColor,
-            dialog.ResultBold, dialog.ResultItalic, dialog.ResultUnderline, dialog.ResultStrikethrough,
-            dialog.ResultTextBoxStyle);
+    private async Task ShowCalloutErrorAsync(string message)
+    {
+        var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = "Callout does not fit",
+            Content = message, CloseButtonText = "Back to callout" };
+        await dialog.ShowAsync();
     }
 }

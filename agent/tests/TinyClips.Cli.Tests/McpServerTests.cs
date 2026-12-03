@@ -73,6 +73,43 @@ public class McpServerTests
     }
 
     [Fact]
+    public async Task ScreenshotCalloutToolRequiresEditAndForwardsItsGeometry()
+    {
+        await using var app = new FakeApp();
+        await WithClientAsync(app.Environment(new StringWriter(), new StringWriter(), token: "t"), null, async (client, token) =>
+        {
+            var arguments = new Dictionary<string, object?>
+            {
+                ["path"] = "shot.png",
+                ["annotations"] = new[]
+                {
+                    new
+                    {
+                        type = "callout",
+                        calloutShape = "thought",
+                        text = "Click here",
+                        bounds = new { x = 10, y = 20, width = 200, height = 40 },
+                        points = new[] { new { x = 50, y = 100 } },
+                        pointerWidth = 24,
+                    },
+                },
+            };
+            app.Clients["t"] = ["read"];
+            var denied = await client.CallToolAsync("tinyclips_editor_annotate", arguments, cancellationToken: token);
+            Assert.True(denied.IsError);
+            Assert.Equal("missing_scope", (string?)Body(denied)["error"]!["code"]);
+            app.Clients["t"] = ["edit"];
+            var accepted = await client.CallToolAsync("tinyclips_editor_annotate", arguments, cancellationToken: token);
+            Assert.False(accepted.IsError);
+            var annotation = app.Received[^1]["params"]!["annotations"]![0]!;
+            Assert.Equal("callout", (string?)annotation["type"]);
+            Assert.Equal("thought", (string?)annotation["calloutShape"]);
+            Assert.Equal(50, (int?)annotation["points"]![0]!["x"]);
+            Assert.Equal(24, (int?)annotation["pointerWidth"]);
+        });
+    }
+
+    [Fact]
     public async Task TimelineRecordingRequiresRecordAndEditAndForwardsTarget()
     {
         var commands = new[] { "get", "import", "insert", "move", "record", "remove", "split", "transition", "trim" };
