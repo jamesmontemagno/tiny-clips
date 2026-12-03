@@ -204,7 +204,7 @@ public readonly record struct TextBoxStyle(
         var ink = (luminance + 0.05) / (Luminance(Ink) + 0.05);
         // Large text keeps white while white holds 3:1. Smaller text takes ink as soon as ink
         // reaches 4.5:1. On the fills just below that (pure red, for one) neither color can
-        // reach 4.5:1, and white stays: it is still 3.6:1 or better.
+        // reach 4.5:1, and white stays: it is still above 3.5:1.
         return (fontSize >= LargeTextSize ? white < 3 : ink >= 4.5)
             ? Ink
             : Color.FromArgb(255, 255, 255, 255);

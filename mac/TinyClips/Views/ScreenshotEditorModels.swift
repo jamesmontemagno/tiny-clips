@@ -161,7 +161,7 @@ struct TextBoxStyle {
         let inkContrast = (fillLuminance + 0.05) / (inkLuminance + 0.05)
         // Large text keeps white while white holds 3:1. Smaller text takes ink as soon as ink
         // reaches 4.5:1. On the fills just below that neither color can reach 4.5:1, and white
-        // stays: it is still 3.6:1 or better.
+        // stays: it is still above 3.5:1.
         return (fontPixels >= largeTextPixels ? whiteContrast < 3 : inkContrast >= 4.5) ? ink : .white
     }
 
