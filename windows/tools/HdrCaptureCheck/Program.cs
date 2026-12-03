@@ -95,6 +95,13 @@ foreach (var name in cases)
         var before = Measure(beforePixels, washedGray);
         var shouldWashOut = name is not ("none" or "p3css" or SwapChainWindow.Bgra8Case);
         var baseline = MeasureCounts(beforePixels, washedGray).Verdict;
+        if (baseline == "unclear")
+        {
+            // The page never showed (the browser was slow or put it elsewhere): nothing to judge.
+            Console.WriteLine($"{name,-12} {scale.Value.ToString("0.00", CultureInfo.InvariantCulture),-10} {before,-28} skipped: the page did not show in the window");
+            continue;
+        }
+
         if (baseline == "WASHED OUT")
         {
             reproduced++;
@@ -112,6 +119,12 @@ foreach (var name in cases)
         var white = scale.Value.ToString("0.00", CultureInfo.InvariantCulture);
         var note = shouldWashOut && baseline != "WASHED OUT" ? "  not triggered" : string.Empty;
         Console.WriteLine($"{name,-12} {white,-10} {before,-28} {after,-28} {timer.ElapsedMilliseconds,5}{note}");
+    }
+    catch (Exception ex)
+    {
+        // A capture that throws (no frame before the timeout, for example) fails this case only.
+        Console.WriteLine($"{name,-12} capture failed: {ex.GetType().Name}: {ex.Message}");
+        failures++;
     }
     finally
     {

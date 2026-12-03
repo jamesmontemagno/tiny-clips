@@ -55,7 +55,8 @@ Exit codes: 0 when every `ScreenCaptureService` capture kept gray 64 and at leas
 out the old 8-bit capture, 1 when a `ScreenCaptureService` capture did not keep gray 64, and 2 for a
 usage error, no display in HDR mode, or no case that reproduced the bug (`INCONCLUSIVE`). A case whose
 window is on an SDR display is skipped, and a trigger that did not wash out the old capture (WebGPU
-unavailable, for example) is marked `not triggered`. Only windows the tool opened are captured and
+unavailable, for example) is marked `not triggered`. A case whose page never showed in the window is
+skipped. A capture that throws fails that case only. Only windows the tool opened are captured and
 closed.
 
 Example output on a display at 216 nits SDR white:
