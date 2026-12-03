@@ -1037,70 +1037,81 @@ struct ScreenshotEditorView: View {
         )
     }
 
+    /// The canvas and export bar. Kept out of `body`, whose modifier chain is already near what
+    /// the compiler can type-check in one expression.
+    private var canvasPane: some View {
+        VStack(spacing: 0) {
+            GeometryReader { geo in
+                ZStack {
+                    ScreenshotEditorCanvasView(
+                        viewModel: viewModel,
+                        containerSize: geo.size,
+                        zoomScale: zoomScale,
+                        backingScale: backingScaleFactor,
+                        panOffset: panOffset
+                    )
+
+                    ScreenshotEditorViewportEventMonitor(
+                        isEnabled: !isTextInputActive,
+                        onZoom: { multiplier, focalPoint in
+                            setZoom(zoomScale * multiplier, focalPoint: focalPoint)
+                        },
+                        onPan: panCanvas,
+                        onReturn: applyCropFromKeyboard,
+                        onDelete: viewModel.deleteSelectedAnnotation,
+                        onCalloutShortcut: viewModel.chooseRectangleCallout,
+                        onRightClick: viewModel.clearAnnotationSelection,
+                        onEscape: handleEscape,
+                        onBackingScaleChange: updateBackingScaleFactor
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .allowsHitTesting(false)
+
+                    ScreenshotEditorScrollBars(
+                        contentSize: zoomContentSize(in: geo.size),
+                        viewportSize: geo.size,
+                        panOffset: panOffset,
+                        onSetHorizontalPan: { panOffset.width = $0 },
+                        onSetVerticalPan: { panOffset.height = $0 }
+                    )
+                }
+                .onAppear {
+                    updateViewportSize(geo.size)
+                }
+                .onChange(of: geo.size) { _, newSize in
+                    updateViewportSize(newSize)
+                }
+            }
+            .background(Color(nsColor: .windowBackgroundColor).opacity(0.5))
+            .clipped()
+
+            Divider()
+
+            exportControls
+                .padding(14)
+                .background(.regularMaterial)
+        }
+        // The sidebar can be collapsed, so the text draft is kept in step from here.
+        .onChange(of: viewModel.selectedTextAnnotation?.id) { syncSelectedTextDraft() }
+        .onChange(of: viewModel.selectedTextAnnotation?.text) { syncSelectedTextDraft() }
+    }
+
+    private func syncSelectedTextDraft() {
+        selectedTextDraft = viewModel.selectedTextAnnotation?.text ?? ""
+    }
+
     var body: some View {
         NavigationSplitView(columnVisibility: $splitVisibility) {
             sidebar
                 .navigationSplitViewColumnWidth(min: 200, ideal: 280, max: 380)
         } detail: {
-            VStack(spacing: 0) {
-                GeometryReader { geo in
-                    ZStack {
-                        ScreenshotEditorCanvasView(
-                            viewModel: viewModel,
-                            containerSize: geo.size,
-                            zoomScale: zoomScale,
-                            backingScale: backingScaleFactor,
-                            panOffset: panOffset
-                        )
-
-                        ScreenshotEditorViewportEventMonitor(
-                            isEnabled: !isTextInputActive,
-                            onZoom: { multiplier, focalPoint in
-                                setZoom(zoomScale * multiplier, focalPoint: focalPoint)
-                            },
-                            onPan: panCanvas,
-                            onReturn: applyCropFromKeyboard,
-                            onDelete: viewModel.deleteSelectedAnnotation,
-                            onCalloutShortcut: viewModel.chooseRectangleCallout,
-                            onRightClick: viewModel.clearAnnotationSelection,
-                            onEscape: handleEscape,
-                            onBackingScaleChange: updateBackingScaleFactor
-                        )
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .allowsHitTesting(false)
-
-                        ScreenshotEditorScrollBars(
-                            contentSize: zoomContentSize(in: geo.size),
-                            viewportSize: geo.size,
-                            panOffset: panOffset,
-                            onSetHorizontalPan: { panOffset.width = $0 },
-                            onSetVerticalPan: { panOffset.height = $0 }
-                        )
-                    }
-                    .onAppear {
-                        updateViewportSize(geo.size)
-                    }
-                    .onChange(of: geo.size) { _, newSize in
-                        updateViewportSize(newSize)
-                    }
-                }
-                .background(Color(nsColor: .windowBackgroundColor).opacity(0.5))
-                .clipped()
-
-                Divider()
-
-                exportControls
-                    .padding(14)
-                    .background(.regularMaterial)
-            }
+            canvasPane
         }
         .navigationSplitViewStyle(.balanced)
         .disabled(lifecycle.isFinishing)
         .onAppear {
             lifecycle.attach(viewModel)
         }
-        .onChange(of: viewModel.selectedTextAnnotation?.id) { selectedTextDraft = viewModel.selectedTextAnnotation?.text ?? "" }
-        .onChange(of: viewModel.selectedTextAnnotation?.text) { selectedTextDraft = viewModel.selectedTextAnnotation?.text ?? "" }
         .onChange(of: lifecycle.closeRequest) { _, request in
             guard let request else { return }
             if let reason = lifecycle.blockReason(for: request.mode) {
