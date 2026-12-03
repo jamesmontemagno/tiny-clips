@@ -178,6 +178,9 @@ public interface ICaptureSettings
     bool HasCompletedOnboarding { get; set; }
     MultiMonitorCaptureMode MultiMonitorCaptureMode { get; set; }
     bool ShowRegionIndicator { get; set; }
+
+    /// <summary>Last state the user toggled the region-selection pixel magnifier to with M.</summary>
+    bool RegionMagnifierEnabled { get; set; }
     bool IncludeTinyClipsInCapture { get; set; }
 
     /// <summary>Raised when <see cref="IncludeTinyClipsInCapture"/> changes value, on the thread that changed it.</summary>

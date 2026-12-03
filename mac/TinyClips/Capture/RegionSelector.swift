@@ -507,14 +507,21 @@ private class RegionSelectorController {
 
         NSApp.activate()
         windows.first?.makeKey()
+        restoreMagnifierPreference()
 
         // Secondary screens may need a delayed activation to properly receive focus
         if targetScreen != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
                 NSApp.activate()
                 self?.windows.first?.makeKeyAndOrderFront(nil)
+                self?.restoreMagnifierPreference()
             }
         }
+    }
+
+    private func restoreMagnifierPreference() {
+        guard !didFinish, CaptureSettings.shared.regionMagnifierEnabled else { return }
+        setMagnifierActive(true)
     }
 
     func cancel() {
@@ -530,7 +537,11 @@ private class RegionSelectorController {
         if event.type == .keyDown,
            event.charactersIgnoringModifiers?.lowercased() == "m",
            event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
-            setMagnifierActive(magnifierState.activeAfterKeyDown(isRepeat: event.isARepeat))
+            let active = magnifierState.activeAfterKeyDown(isRepeat: event.isARepeat)
+            if !event.isARepeat {
+                CaptureSettings.shared.regionMagnifierEnabled = active
+            }
+            setMagnifierActive(active)
             return nil
         }
         return event

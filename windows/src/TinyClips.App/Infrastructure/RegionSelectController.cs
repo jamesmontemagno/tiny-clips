@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Dispatching;
 using TinyClips.Core.Capture;
+using TinyClips.Core.Services;
 
 namespace TinyClips.App;
 
@@ -62,6 +63,7 @@ public static class RegionSelectController
         var dispatcher = DispatcherQueue.GetForCurrentThread();
         var completed = 0;
         var magnifierActive = false;
+        var settings = App.Services.GetRequiredService<ICaptureSettings>();
 
         void SetMagnifierActive(bool active)
         {
@@ -80,7 +82,13 @@ public static class RegionSelectController
 
         void OnMagnifierKeyDown(bool isRepeat)
         {
-            SetMagnifierActive(RegionMagnifierInteraction.ActiveAfterKeyDown(magnifierActive, isRepeat));
+            var active = RegionMagnifierInteraction.ActiveAfterKeyDown(magnifierActive, isRepeat);
+            if (!isRepeat && completed == 0)
+            {
+                settings.RegionMagnifierEnabled = active;
+            }
+
+            SetMagnifierActive(active);
         }
 
         void OnDeactivated()
@@ -116,6 +124,8 @@ public static class RegionSelectController
             {
                 windows.Add(new RegionSelectWindow(monitors[i], backdrops[i], Complete, OnMagnifierKeyDown, OnDeactivated));
             }
+
+            SetMagnifierActive(settings.RegionMagnifierEnabled);
 
             var cursorMonitor = GetCursorPos(out var cursor)
                 ? Array.FindIndex(monitors.ToArray(), monitor =>
