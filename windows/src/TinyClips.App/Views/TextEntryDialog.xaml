@@ -14,7 +14,13 @@
     PrimaryButtonText="OK"
     mc:Ignorable="d">
 
-    <StackPanel HorizontalAlignment="Stretch" Spacing="16">
+    <!-- ContentDialog's template disables vertical scrolling, so expanded Box details would clip. -->
+    <ScrollViewer
+        x:Name="ContentScroller"
+        HorizontalScrollBarVisibility="Disabled"
+        VerticalScrollBarVisibility="Auto"
+        VerticalScrollMode="Auto">
+    <StackPanel Padding="0,0,16,0" HorizontalAlignment="Stretch" Spacing="16">
         <TextBox
             x:Name="EntryBox"
             MinHeight="96"
@@ -176,6 +182,7 @@
             HorizontalAlignment="Stretch"
             HorizontalContentAlignment="Stretch"
             AutomationProperties.AutomationId="TextDialogBoxExpander"
+            Expanding="OnBoxExpanding"
             Header="Box details">
             <StackPanel
                 Padding="0,12,0,0"
@@ -261,4 +268,5 @@
             </StackPanel>
         </Expander>
     </StackPanel>
+    </ScrollViewer>
 </ContentDialog>

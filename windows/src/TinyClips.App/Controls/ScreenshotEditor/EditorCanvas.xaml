@@ -8,12 +8,25 @@
     mc:Ignorable="d">
 
     <UserControl.Resources>
-        <Style x:Key="SensitiveTextHighlightStyle" TargetType="Rectangle">
-            <Setter Property="Stroke" Value="{ThemeResource AccentFillColorDefaultBrush}" />
-            <Setter Property="Fill" Value="{ThemeResource AccentFillColorDefaultBrush}" />
-            <Setter Property="StrokeThickness" Value="2" />
-            <Setter Property="Opacity" Value="0.35" />
-        </Style>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="ZoomToolbarBackgroundBrush" Color="#F3F3F3" Opacity="0.92" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="ZoomToolbarBackgroundBrush" Color="#202020" Opacity="0.92" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="ZoomToolbarBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+            <Style x:Key="SensitiveTextHighlightStyle" TargetType="Rectangle">
+                <Setter Property="Stroke" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                <Setter Property="Fill" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                <Setter Property="StrokeThickness" Value="2" />
+                <Setter Property="Opacity" Value="0.35" />
+            </Style>
+        </ResourceDictionary>
     </UserControl.Resources>
 
     <Grid
@@ -130,7 +143,7 @@
             Padding="4"
             HorizontalAlignment="Right"
             VerticalAlignment="Top"
-            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+            Background="{ThemeResource ZoomToolbarBackgroundBrush}"
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
             BorderThickness="1"
             CornerRadius="{ThemeResource ControlCornerRadius}">
