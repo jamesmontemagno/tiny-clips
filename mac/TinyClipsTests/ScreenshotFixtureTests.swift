@@ -62,7 +62,7 @@ final class ScreenshotFixtureTests: XCTestCase {
 
     func testCalloutAttachmentRejectsNonFiniteGeometry() {
         let body = CGRect(x: 0, y: 0, width: 100, height: 100)
-        XCTAssertNil(CalloutGeometry.attachment(body: body, tip: CGPoint(x: .nan, y: 0), cornerRadius: 5, pointerWidth: 10))
+        XCTAssertNil(CalloutGeometry.attachment(body: body, tip: CGPoint(x: CGFloat.nan, y: 0), cornerRadius: 5, pointerWidth: 10))
         XCTAssertNil(CalloutGeometry.attachment(body: body, tip: CGPoint(x: 0, y: -10), cornerRadius: .infinity, pointerWidth: 10))
     }
 
