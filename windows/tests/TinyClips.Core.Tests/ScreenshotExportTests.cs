@@ -223,16 +223,25 @@ public sealed class ScreenshotExportTests
     }
 
     [Theory]
-    [InlineData(255, 255, 255, 32, 33, 36)]
-    [InlineData(0, 0, 0, 255, 255, 255)]
-    [InlineData(0, 120, 215, 255, 255, 255)]
-    [InlineData(148, 148, 148, 255, 255, 255)]
-    [InlineData(149, 149, 149, 32, 33, 36)]
-    public void TextBoxStyle_ChoosesContrastForeground(
-        byte red, byte green, byte blue,
+    [InlineData(255, 255, 255, 28, 32, 33, 36)]
+    [InlineData(0, 0, 0, 16, 255, 255, 255)]
+    [InlineData(0, 120, 215, 16, 255, 255, 255)]
+    // Large text keeps white while white holds 3:1.
+    [InlineData(148, 148, 148, 28, 255, 255, 255)]
+    [InlineData(148, 148, 148, 24, 255, 255, 255)]
+    [InlineData(149, 149, 149, 28, 32, 33, 36)]
+    // Smaller text takes ink once ink reaches 4.5:1 (5.31:1 here, where white is only 3.03:1).
+    [InlineData(148, 148, 148, 23.5, 32, 33, 36)]
+    [InlineData(136, 136, 136, 16, 32, 33, 36)]
+    [InlineData(135, 135, 135, 16, 255, 255, 255)]
+    // Neither color reaches 4.5:1 on pure red, so its small text stays white (4.0:1).
+    [InlineData(255, 0, 0, 16, 255, 255, 255)]
+    [InlineData(229, 52, 46, 16, 255, 255, 255)]
+    public void TextBoxStyle_ChoosesContrastForegroundForTheTextSize(
+        byte red, byte green, byte blue, double fontSize,
         byte expectedRed, byte expectedGreen, byte expectedBlue)
     {
-        var result = TextBoxStyle.ContrastTextColor(Color.FromArgb(255, red, green, blue));
+        var result = TextBoxStyle.ContrastTextColor(Color.FromArgb(255, red, green, blue), fontSize);
 
         Assert.Equal(Color.FromArgb(255, expectedRed, expectedGreen, expectedBlue), result);
     }

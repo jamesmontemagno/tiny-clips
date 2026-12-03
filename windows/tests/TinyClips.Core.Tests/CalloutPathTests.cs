@@ -22,6 +22,19 @@ public sealed class CalloutPathTests
     }
 
     [Fact]
+    public void PointerThatFillsTheStraightEdgeOfAFractionalBodyStillAttaches()
+    {
+        // 80.1 - 6 - 34 rounds one step below 0.1 + 6 + 34, so the base has nowhere to slide.
+        const double middle = 0.1 + 6 + 34;
+        var top = CalloutGeometry.Attachment(new RectD(0.1, 0, 80, 40), new PointD(20, -30), 6, 100);
+        Assert.Equal(new CalloutAttachment(CalloutEdge.Top, new(middle - 34, 0), new(middle + 34, 0)), top);
+        var right = CalloutGeometry.Attachment(new RectD(0, 0.1, 40, 80), new PointD(70, 20), 6, 100);
+        Assert.Equal(new CalloutAttachment(CalloutEdge.Right, new(40, middle - 34), new(40, middle + 34)), right);
+        Assert.True(CalloutGeometry.Contains(new RectD(0.1, 0, 80, 40), new PointD(20, -30), 6, 100,
+            CalloutShape.Rectangle, new PointD(30, -10), 0));
+    }
+
+    [Fact]
     public void InsideTipSuppressesPointerAndPointerIsSelectableOutsideBody()
     {
         var body = new RectD(0, 0, 100, 50);

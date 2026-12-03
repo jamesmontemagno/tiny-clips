@@ -36,6 +36,7 @@ All notable changes to this project will be documented in this file.
 - In macOS Studio, a segment recorded with **Record Another Segment** says that it was also saved as its own draft and offers **Show in Library**. The Library and Settings label that draft **Take for “Project”**, delete confirmations in the Library, Settings and the Studio editor explain that each keeps its own copy, and a clip's **Show Original Take** finds the draft. Nothing is deleted automatically. After an agent records a take, `recording.status` reports it as `studioTake`.
 
 ### Fixed
+- The screenshot editor's preview now stacks text labels, callouts, and shapes in the order the saved image uses. A label added before a shape no longer shows on top of it until you save.
 - Region selection's dimensions label no longer rounds the crop edges twice near a display's last pixel.
 - Deleting the first take in a Studio plan no longer reports missing media when the surviving take has no cursor or click events.
 - "Limit microphone peaks" now processes macOS microphone recordings instead of passing every sample through unchanged.

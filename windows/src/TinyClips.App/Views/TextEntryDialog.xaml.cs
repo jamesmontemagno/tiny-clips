@@ -166,6 +166,7 @@ public sealed partial class TextEntryDialog : ContentDialog
         IsPrimaryButtonEnabled = CanConfirm;
         if (double.IsFinite(args.NewValue))
         {
+            ResultColor = _textBoxStyle.TextColorAtFontSize(ResultColor, args.NewValue);
             _textBoxStyle = _textBoxStyle.AtFontSize(args.NewValue);
             if (!_hasExplicitPointerWidth && !_placedFontSize.HasValue)
                 _pointerWidth = CalloutAppearance.InitialPointerWidth(args.NewValue);

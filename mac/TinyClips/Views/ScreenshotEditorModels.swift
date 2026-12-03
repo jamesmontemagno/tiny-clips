@@ -67,8 +67,9 @@ struct TextBoxStyle {
     }
 
     /// `key` is the annotation color that arrows and shapes use; Solid and Outline follow it.
+    /// `fontSize` is in editor reference units for an image `imageWidth` pixels wide.
     static func resolved(_ preset: TextBoxPreset, currentTextColor: Color, key: Color,
-                         fontSize: CGFloat) -> (style: TextBoxStyle, textColor: Color) {
+                         fontSize: CGFloat, imageWidth: CGFloat = 800) -> (style: TextBoxStyle, textColor: Color) {
         func box(_ fill: Color, _ border: Color, _ width: CGFloat) -> TextBoxStyle {
             TextBoxStyle(preset: preset, backgroundColor: fill, borderColor: border, borderWidth: width,
                          padding: fittedPadding(fontSize: fontSize), cornerRadius: fittedCornerRadius(fontSize: fontSize))
@@ -78,7 +79,7 @@ struct TextBoxStyle {
             return (.plain, currentTextColor)
         case .solid:
             let fill = opaque(key)
-            return (box(fill, .white, 0), contrastText(on: fill))
+            return (box(fill, .white, 0), contrastText(on: fill, fontPixels: fontSize * imageWidth / 800))
         case .outline:
             return (box(.white, opaque(key), 3), ink)
         case .dark:
@@ -144,13 +145,24 @@ struct TextBoxStyle {
         return Color(nsColor: converted.withAlphaComponent(1))
     }
 
-    /// White keeps at least 3:1 on fills up to this luminance; lighter fills take dark text.
-    static func contrastText(on fill: Color) -> Color {
-        guard let converted = NSColor(fill).usingColorSpace(.sRGB) else { return .white }
-        let luminance = 0.2126 * linearized(converted.redComponent)
-            + 0.7152 * linearized(converted.greenComponent)
-            + 0.0722 * linearized(converted.blueComponent)
-        return luminance > 0.30 ? ink : .white
+    /// WCAG counts text from 24 px as large: it needs 3:1 against its fill, smaller text 4.5:1.
+    static let largeTextPixels: CGFloat = 24
+
+    /// White or ink for text of this size, in source-image pixels, on a Solid fill.
+    static func contrastText(on fill: Color, fontPixels: CGFloat) -> Color {
+        func luminance(_ color: Color) -> CGFloat? {
+            guard let converted = NSColor(color).usingColorSpace(.sRGB) else { return nil }
+            return 0.2126 * linearized(converted.redComponent)
+                + 0.7152 * linearized(converted.greenComponent)
+                + 0.0722 * linearized(converted.blueComponent)
+        }
+        guard let fillLuminance = luminance(fill), let inkLuminance = luminance(ink) else { return .white }
+        let whiteContrast = 1.05 / (fillLuminance + 0.05)
+        let inkContrast = (fillLuminance + 0.05) / (inkLuminance + 0.05)
+        // Large text keeps white while white holds 3:1. Smaller text takes ink as soon as ink
+        // reaches 4.5:1. On the fills just below that neither color can reach 4.5:1, and white
+        // stays: it is still 3.6:1 or better.
+        return (fontPixels >= largeTextPixels ? whiteContrast < 3 : inkContrast >= 4.5) ? ink : .white
     }
 
     private static func linearized(_ value: CGFloat) -> CGFloat {
@@ -524,8 +536,9 @@ enum CalloutShape: String, CaseIterable {
     }
 
     /// The look a new callout starts with, in the annotation color, until a style or color is chosen.
-    func theme(key: Color, fontSize: CGFloat = 0) -> (style: TextBoxStyle, textColor: Color) {
-        TextBoxStyle.resolved(self == .thought ? .outline : .solid, currentTextColor: key, key: key, fontSize: fontSize)
+    func theme(key: Color, fontSize: CGFloat = 0, imageWidth: CGFloat = 800) -> (style: TextBoxStyle, textColor: Color) {
+        TextBoxStyle.resolved(self == .thought ? .outline : .solid, currentTextColor: key, key: key,
+                              fontSize: fontSize, imageWidth: imageWidth)
     }
 }
 
@@ -886,19 +899,37 @@ enum CalloutTextLayout {
         return CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: height / imageSize.height)
     }
 
-    /// Preview and export share the same AppKit line layout and source-pixel raster.
-    static func raster(_ annotation: ScreenshotAnnotation, imageSize: CGSize) -> (image: CGImage, rect: CGRect)? {
+    /// Preview and export share the same AppKit line layout and source-pixel raster. With a
+    /// cache, an annotation's text is laid out and drawn again only when the raster would differ.
+    static func raster(_ annotation: ScreenshotAnnotation, imageSize: CGSize,
+                       cache: CalloutRasterCache? = nil) -> (image: CGImage, rect: CGRect)? {
         let body = bodyRect(for: annotation, rect: RotatableAnnotationGeometry.scaledRect(annotation.rect, in: imageSize),
                             scale: imageSize.width / 800)
         let content = contentRect(for: annotation, body: body, scale: imageSize.width / 800)
         guard content.width >= 1, content.height > 0 else { return nil }
-        let textAttributes = attributes(for: annotation, imageWidth: imageSize.width)
+        let rendered: CGImage?
+        if let cache {
+            let key = CalloutRasterCache.Key(annotation, columnWidth: content.width, imageWidth: imageSize.width)
+            rendered = cache.image(for: annotation.id, key: key) {
+                textImage(annotation, columnWidth: content.width, imageWidth: imageSize.width)
+            }
+        } else {
+            rendered = textImage(annotation, columnWidth: content.width, imageWidth: imageSize.width)
+        }
+        guard let image = rendered else { return nil }
+        let height = CGFloat(image.height)
+        return (image, CGRect(x: content.minX, y: content.midY - height / 2, width: CGFloat(image.width), height: height))
+    }
+
+    /// The text alone, wrapped to `columnWidth` source pixels and as tall as its lines.
+    private static func textImage(_ annotation: ScreenshotAnnotation, columnWidth: CGFloat, imageWidth: CGFloat) -> CGImage? {
+        let textAttributes = attributes(for: annotation, imageWidth: imageWidth)
         let text = annotation.text as NSString
         let height = ceil(text.boundingRect(
-            with: CGSize(width: content.width, height: .greatestFiniteMagnitude),
+            with: CGSize(width: columnWidth, height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: textAttributes
         ).height)
-        let width = ceil(content.width)
+        let width = ceil(columnWidth)
         guard width >= 1, height >= 1,
               let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width), pixelsHigh: Int(height),
                                            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
@@ -911,15 +942,96 @@ enum CalloutTextLayout {
         context.scaleBy(x: 1, y: -1)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
-        text.draw(with: CGRect(x: 0, y: 0, width: content.width, height: height),
+        text.draw(with: CGRect(x: 0, y: 0, width: columnWidth, height: height),
                   options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: textAttributes)
         NSGraphicsContext.restoreGraphicsState()
-        guard let image = bitmap.cgImage else { return nil }
-        return (image, CGRect(x: content.minX, y: content.midY - height / 2, width: width, height: height))
+        return bitmap.cgImage
     }
 }
 
+/// One text raster per annotation, for the screenshot editor that owns it. A raster depends on
+/// the words, their typography and color, the column they wrap in, and the image scale; not on
+/// where the annotation sits or how the canvas is zoomed or panned.
+final class CalloutRasterCache {
+    struct Key: Equatable {
+        var text: String
+        var fontFamily: String
+        var fontSize: CGFloat
+        var isBold: Bool
+        var isItalic: Bool
+        var isUnderlined: Bool
+        var color: [CGFloat]
+        var columnWidth: CGFloat
+        var imageWidth: CGFloat
+
+        init(_ annotation: ScreenshotAnnotation, columnWidth: CGFloat, imageWidth: CGFloat) {
+            text = annotation.text
+            fontFamily = annotation.fontFamily
+            fontSize = annotation.fontSize
+            isBold = annotation.isBold
+            isItalic = annotation.isItalic
+            isUnderlined = annotation.isUnderlined
+            // Resolved now, so a color that follows the system appearance is not reused across it.
+            let resolved = NSColor(annotation.color).usingColorSpace(.sRGB)
+            color = resolved.map { [$0.redComponent, $0.greenComponent, $0.blueComponent, $0.alphaComponent] } ?? []
+            // Sizes derived from the zoomed canvas differ in their last bits from one zoom to the next.
+            self.columnWidth = (columnWidth * 64).rounded()
+            self.imageWidth = (imageWidth * 64).rounded()
+        }
+    }
+
+    private var entries: [UUID: (key: Key, image: CGImage)] = [:]
+
+    func image(for id: UUID, key: Key, make: () -> CGImage?) -> CGImage? {
+        if let entry = entries[id], entry.key == key { return entry.image }
+        guard let image = make() else {
+            entries[id] = nil
+            return nil
+        }
+        entries[id] = (key: key, image: image)
+        return image
+    }
+
+    /// Forgets rasters of annotations that are gone.
+    func prune(keeping annotations: [ScreenshotAnnotation]) {
+        guard !entries.isEmpty else { return }
+        let ids = Set(annotations.map(\.id))
+        entries = entries.filter { ids.contains($0.key) }
+    }
+}
+
+/// One slice of the annotation preview: a plain text label, or the annotations drawn between two labels.
+struct AnnotationPreviewLayer: Identifiable {
+    /// Position in the stack, bottom first.
+    let id: Int
+    var drawn: [ScreenshotAnnotation] = []
+    var label: ScreenshotAnnotation?
+}
+
 extension Array where Element == ScreenshotAnnotation {
+    /// Splits annotations that are already in draw order into the preview's stack. A plain text
+    /// label is its own view, so the annotations before and after it are drawn in separate
+    /// layers; that keeps the preview in the order the export draws.
+    var previewLayers: [AnnotationPreviewLayer] {
+        var layers: [AnnotationPreviewLayer] = []
+        var run: [ScreenshotAnnotation] = []
+        for annotation in self {
+            guard annotation.tool == .text, !annotation.wrapsText else {
+                run.append(annotation)
+                continue
+            }
+            if !run.isEmpty {
+                layers.append(AnnotationPreviewLayer(id: layers.count, drawn: run))
+                run = []
+            }
+            layers.append(AnnotationPreviewLayer(id: layers.count, label: annotation))
+        }
+        if !run.isEmpty {
+            layers.append(AnnotationPreviewLayer(id: layers.count, drawn: run))
+        }
+        return layers
+    }
+
     /// Stronger redactions occupy later redaction slots; other annotation slots stay unchanged.
     /// Opaque redactions stay on top. Preview, export, and hit-testing share this order.
     var drawOrderIndices: [Int] {

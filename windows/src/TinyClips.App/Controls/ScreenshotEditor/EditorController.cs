@@ -804,6 +804,7 @@ internal sealed class EditorController : IDisposable
         }
         if (Tool != EditTool.Text) return;
         TextFontSize = size;
+        TextColorDefault = TextBoxStyleDefault.TextColorAtFontSize(TextColorDefault, size);
         TextBoxStyleDefault = TextBoxStyleDefault.AtFontSize(size);
         TextDefaultsChanged?.Invoke(this, EventArgs.Empty);
     }

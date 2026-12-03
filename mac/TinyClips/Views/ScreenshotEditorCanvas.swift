@@ -193,49 +193,20 @@ struct ScreenshotEditorCanvasView: View {
                         .aspectRatio(contentMode: .fit)
                         .frame(width: imageSize.width, height: imageSize.height)
 
-                    // Image annotations layer
-                    Canvas { context, _ in
-                        for annotation in viewModel.previewAnnotationsInDrawOrder where !annotation.isOpaqueRedaction {
-                            let scaledRect = viewModel.scaledRect(annotation.rect, imageSize: imageSize, origin: .zero)
-                            drawAnnotation(annotation, in: context, scaledRect: scaledRect, imageSize: imageSize, origin: .zero, sourceImage: viewModel.originalImage)
-                        }
-                    }
-
-                    .allowsHitTesting(false)
-
-                    // Text annotations
-                    ForEach(viewModel.annotations.filter { $0.tool == .text && !$0.wrapsText }) { annotation in
-                        let scaledRect = viewModel.scaledRect(annotation.rect, imageSize: imageSize, origin: .zero)
-                        let boxStyle = annotation.textBoxStyle
-                        let boxPadding = viewModel.textBoxMetric(boxStyle.padding, forRenderedImageWidth: imageSize.width)
-                        let boxBorderWidth = viewModel.textBoxMetric(boxStyle.borderWidth, forRenderedImageWidth: imageSize.width)
-                        let boxCornerRadius = viewModel.textBoxMetric(boxStyle.cornerRadius, forRenderedImageWidth: imageSize.width)
-                        Text(annotation.text)
-                            .font(textPreviewFont(
-                                family: annotation.fontFamily,
-                                size: viewModel.textFontSize(annotation.fontSize, forRenderedImageWidth: imageSize.width),
-                                isBold: annotation.isBold
-                            ))
-                            .italic(annotation.isItalic)
-                            .underline(annotation.isUnderlined)
-                            .foregroundColor(annotation.color)
-                            .frame(
-                                width: max(1, scaledRect.width),
-                                height: max(1, scaledRect.height),
-                                alignment: .center
-                            )
-                            .padding(boxPadding + boxBorderWidth / 2)
-                            .background {
-                                RoundedRectangle(cornerRadius: boxCornerRadius)
-                                    .fill(boxStyle.backgroundColor)
+                    // Annotations in document order, as the export stacks them. A plain label keeps
+                    // its own view; the annotations between two labels share one canvas.
+                    ForEach(viewModel.previewAnnotationLayers) { layer in
+                        if let label = layer.label {
+                            plainTextLabel(label, imageSize: imageSize)
+                        } else {
+                            Canvas { context, _ in
+                                for annotation in layer.drawn {
+                                    let scaledRect = viewModel.scaledRect(annotation.rect, imageSize: imageSize, origin: .zero)
+                                    drawAnnotation(annotation, in: context, scaledRect: scaledRect, imageSize: imageSize, origin: .zero, sourceImage: viewModel.originalImage)
+                                }
                             }
-                            .overlay {
-                                RoundedRectangle(cornerRadius: boxCornerRadius)
-                                    .strokeBorder(boxStyle.borderColor, lineWidth: boxBorderWidth)
-                            }
-                            .rotationEffect(.radians(annotation.rotation))
-                            .position(x: scaledRect.midX, y: scaledRect.midY)
                             .allowsHitTesting(false)
+                        }
                     }
 
                     // Opaque redactions stay above text and all other annotations, just as in export.
@@ -506,6 +477,40 @@ struct ScreenshotEditorCanvasView: View {
         }
     }
 
+    private func plainTextLabel(_ annotation: ScreenshotAnnotation, imageSize: CGSize) -> some View {
+        let scaledRect = viewModel.scaledRect(annotation.rect, imageSize: imageSize, origin: .zero)
+        let boxStyle = annotation.textBoxStyle
+        let boxPadding = viewModel.textBoxMetric(boxStyle.padding, forRenderedImageWidth: imageSize.width)
+        let boxBorderWidth = viewModel.textBoxMetric(boxStyle.borderWidth, forRenderedImageWidth: imageSize.width)
+        let boxCornerRadius = viewModel.textBoxMetric(boxStyle.cornerRadius, forRenderedImageWidth: imageSize.width)
+        return Text(annotation.text)
+            .font(textPreviewFont(
+                family: annotation.fontFamily,
+                size: viewModel.textFontSize(annotation.fontSize, forRenderedImageWidth: imageSize.width),
+                isBold: annotation.isBold
+            ))
+            .italic(annotation.isItalic)
+            .underline(annotation.isUnderlined)
+            .foregroundColor(annotation.color)
+            .frame(
+                width: max(1, scaledRect.width),
+                height: max(1, scaledRect.height),
+                alignment: .center
+            )
+            .padding(boxPadding + boxBorderWidth / 2)
+            .background {
+                RoundedRectangle(cornerRadius: boxCornerRadius)
+                    .fill(boxStyle.backgroundColor)
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: boxCornerRadius)
+                    .strokeBorder(boxStyle.borderColor, lineWidth: boxBorderWidth)
+            }
+            .rotationEffect(.radians(annotation.rotation))
+            .position(x: scaledRect.midX, y: scaledRect.midY)
+            .allowsHitTesting(false)
+    }
+
     private func normalized(_ location: CGPoint, origin: CGPoint, size: CGSize) -> CGPoint {
         CGPoint(x: (location.x - origin.x) / size.width, y: (location.y - origin.y) / size.height)
     }
@@ -626,7 +631,7 @@ struct ScreenshotEditorCanvasView: View {
                                style: StrokeStyle(lineWidth: style.borderWidth * scale, lineJoin: .round))
             }
             let pixelSize = CGSize(width: imageSize.width / pixelScale, height: imageSize.height / pixelScale)
-            if let raster = CalloutTextLayout.raster(annotation, imageSize: pixelSize) {
+            if let raster = CalloutTextLayout.raster(annotation, imageSize: pixelSize, cache: viewModel.calloutRasters) {
                 var rotated = context
                 rotated.translateBy(x: scaledRect.midX, y: scaledRect.midY)
                 rotated.rotate(by: .radians(annotation.rotation))

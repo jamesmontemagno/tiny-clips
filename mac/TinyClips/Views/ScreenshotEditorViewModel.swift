@@ -55,8 +55,13 @@ class ScreenshotEditorViewModel: ObservableObject {
     /// New-annotation stroke width, in source-image pixels.
     @Published var lineWidth: CGFloat = 4
     @Published var annotations: [ScreenshotAnnotation] = [] {
-        didSet { invalidateSensitiveText() }
+        didSet {
+            invalidateSensitiveText()
+            calloutRasters.prune(keeping: annotations)
+        }
     }
+    /// Text rasters shared by the preview and the export; not published, so filling it never redraws.
+    let calloutRasters = CalloutRasterCache()
     @Published var currentAnnotation: ScreenshotAnnotation? {
         didSet { invalidateSensitiveText() }
     }
@@ -762,7 +767,8 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     var defaultTextAppearance: (style: TextBoxStyle, textColor: Color) {
         let color = defaultTextColor ?? selectedColor
-        guard let theme = creationCalloutShape?.theme(key: selectedColor, fontSize: textFontSize) else { return (textBoxStyle, color) }
+        guard let theme = creationCalloutShape?.theme(key: selectedColor, fontSize: textFontSize,
+                                                      imageWidth: imagePixelSize.width) else { return (textBoxStyle, color) }
         var style = defaultTextOverrides.contains(.box) ? textBoxStyle : theme.style
         if defaultTextOverrides.contains(.foreground), !defaultTextOverrides.contains(.box) { style.preset = .custom }
         return (style, defaultTextOverrides.contains(.foreground) ? color : theme.textColor)
@@ -1002,7 +1008,8 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     func resolvedTextPreset(_ preset: TextBoxPreset) -> (style: TextBoxStyle, textColor: Color) {
         TextBoxStyle.resolved(preset, currentTextColor: selectedTextColor() ?? defaultTextAppearance.textColor,
-                              key: selectedColor, fontSize: selectedTextFontSize() ?? textFontSize)
+                              key: selectedColor, fontSize: selectedTextFontSize() ?? textFontSize,
+                              imageWidth: imagePixelSize.width)
     }
 
     /// A pointer in proportion to the text, unless a pointer size has been chosen for new callouts.
@@ -1179,6 +1186,11 @@ class ScreenshotEditorViewModel: ObservableObject {
                 // A look that has not been adjusted keeps its room and rounding in step with the text.
                 candidate.textBoxStyle.padding = TextBoxStyle.fittedPadding(fontSize: size)
                 candidate.textBoxStyle.cornerRadius = TextBoxStyle.fittedCornerRadius(fontSize: size)
+                if candidate.textBoxStyle.preset == .solid, !candidate.textThemeOverrides.contains(.foreground) {
+                    // Smaller text needs more contrast against a solid fill than large text does.
+                    candidate.color = TextBoxStyle.contrastText(on: candidate.textBoxStyle.backgroundColor,
+                                                                fontPixels: size * imagePixelSize.width / 800)
+                }
             }
             guard calloutFits(candidate) else { return true }
             if !isGroupingTextStyleEdit { recordHistory() }
@@ -2435,7 +2447,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             ? CalloutTextLayout.contentRect(for: candidate, body: oldBody, scale: size.width / 800)
             : oldBody
         if candidate.tool == .text { candidate.plainTextColor = candidate.color }
-        let theme = shape?.theme(key: selectedColor, fontSize: candidate.fontSize)
+        let theme = shape?.theme(key: selectedColor, fontSize: candidate.fontSize, imageWidth: size.width)
         if !candidate.textThemeOverrides.contains(.box) { candidate.textBoxStyle = theme?.style ?? .plain }
         if !candidate.textThemeOverrides.contains(.foreground) {
             candidate.color = theme?.textColor ?? candidate.plainTextColor ?? selectedColor
@@ -2823,6 +2835,11 @@ class ScreenshotEditorViewModel: ObservableObject {
         return preview.drawOrderIndices.map { preview[$0] }
     }
 
+    /// Everything below the opaque redactions, in the order the export stacks it.
+    var previewAnnotationLayers: [AnnotationPreviewLayer] {
+        previewAnnotationsInDrawOrder.filter { !$0.isOpaqueRedaction }.previewLayers
+    }
+
     /// The blurred pixels for a redaction, shared by the preview and export. A nil result means
     /// they could not be rendered, and callers must then cover the area with a solid fill.
     func redactionPatch(for annotation: ScreenshotAnnotation) -> RedactionPatch? {
@@ -3072,7 +3089,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             ctx.translateBy(x: body.midX, y: body.midY)
             ctx.rotate(by: annotation.rotation)
             ctx.translateBy(x: -body.midX, y: -body.midY)
-            if let raster = CalloutTextLayout.raster(annotation, imageSize: fullSize) {
+            if let raster = CalloutTextLayout.raster(annotation, imageSize: fullSize, cache: calloutRasters) {
                 ctx.saveGState()
                 ctx.translateBy(x: raster.rect.minX, y: raster.rect.maxY)
                 ctx.scaleBy(x: 1, y: -1)

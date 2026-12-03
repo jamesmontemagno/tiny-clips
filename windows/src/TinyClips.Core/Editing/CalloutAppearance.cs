@@ -36,11 +36,16 @@ public static class CalloutAppearance
         {
             var candidate = TextBoxStyle.Resolve(preset, key, fontSize);
             var style = candidate.Style;
-            // A chosen chip keeps the metrics from the size at which it was applied. A
-            // manual metric edit sets Preset to Custom, so cannot take this shortcut.
+            var sameText = candidate.TextColor == text;
+            // A chosen chip keeps the metrics and text color from the size at which it was
+            // applied. A manual metric edit sets Preset to Custom, so cannot take this shortcut.
             if (current.Overrides == TextStyleOverrides.All && current.Preset == preset)
+            {
                 style = style with { Padding = current.Padding, CornerRadius = current.CornerRadius };
-            return candidate.TextColor == text && current with { Preset = preset, Overrides = 0 } == style;
+                var otherSize = fontSize >= TextBoxStyle.LargeTextSize ? 0 : TextBoxStyle.LargeTextSize;
+                sameText |= TextBoxStyle.Resolve(preset, key, otherSize).TextColor == text;
+            }
+            return sameText && current with { Preset = preset, Overrides = 0 } == style;
         }
         var first = shape.HasValue ? TextBoxPreset.Solid : TextBoxPreset.Plain;
         // Dark and Solid have the same appearance when K is ink. Keep the actual choice.

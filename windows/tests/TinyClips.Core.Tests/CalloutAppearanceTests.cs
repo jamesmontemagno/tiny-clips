@@ -53,6 +53,24 @@ public sealed class CalloutAppearanceTests
         Assert.Equal(TextBoxPreset.Dark, CalloutAppearance.MatchingChip(CalloutShape.Rectangle, dark.Style, dark.TextColor, TextBoxStyle.Ink, 28));
     }
 
+    [Fact]
+    public void UnadjustedSolidStarterKeepsReadableTextWhenItsSizeChangesButAChosenLookDoesNot()
+    {
+        var gray = Color.FromArgb(255, 148, 148, 148);
+        var large = CalloutAppearance.Starter(CalloutShape.Rectangle, gray, 28);
+        var small = CalloutAppearance.Starter(CalloutShape.Rectangle, gray, 16);
+        Assert.Equal((White, TextBoxStyle.Ink), (large.TextColor, small.TextColor));
+        Assert.Equal(TextBoxStyle.Ink, large.Style.TextColorAtFontSize(large.TextColor, 16));
+        Assert.Equal(White, small.Style.TextColorAtFontSize(small.TextColor, 24));
+
+        var pinned = large.Style with { Overrides = TextStyleOverrides.All };
+        Assert.Equal(White, pinned.TextColorAtFontSize(White, 16));
+        Assert.Equal(TextBoxPreset.Solid, CalloutAppearance.MatchingChip(CalloutShape.Rectangle, pinned, White, gray, 16));
+        Assert.Equal(White, large.Style.WithExplicitForeground().TextColorAtFontSize(White, 16));
+        var outline = CalloutAppearance.Starter(CalloutShape.Thought, gray, 28);
+        Assert.Equal(TextBoxStyle.Ink, outline.Style.TextColorAtFontSize(outline.TextColor, 16));
+    }
+
     [Theory]
     [InlineData(12, 8, 6, 24, 40)]
     [InlineData(28, 11, 8, 24, 40)]

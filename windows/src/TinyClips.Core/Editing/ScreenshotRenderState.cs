@@ -117,7 +117,7 @@ public readonly record struct TextBoxStyle(
         return preset switch
         {
             TextBoxPreset.Plain => (Plain, key),
-            TextBoxPreset.Solid => (new(preset, key, white, 0, padding, radius), ContrastTextColor(key)),
+            TextBoxPreset.Solid => (new(preset, key, white, 0, padding, radius), ContrastTextColor(key, fontSize)),
             TextBoxPreset.Outline => (new(preset, white, key, 3, padding, radius), Ink),
             TextBoxPreset.Dark => (new(preset, Ink, white, 0, padding, radius), white),
             TextBoxPreset.Light => (new(preset, white, Color.FromArgb(255, 138, 143, 152), 1, padding, radius), Ink),
@@ -180,23 +180,41 @@ public readonly record struct TextBoxStyle(
             Math.Max(0, decoratedBounds.Height - inset * 2));
     }
 
-    public static Color ContrastTextColor(Color color)
+    /// <summary>WCAG counts text from 24 px as large: it needs 3:1 against its fill, smaller text 4.5:1.</summary>
+    public const double LargeTextSize = 24;
+
+    /// <summary>White or ink for text of this size, in source-image pixels, on a Solid fill.</summary>
+    public static Color ContrastTextColor(Color fill, double fontSize)
     {
-        static double Linearize(byte channel)
+        static double Luminance(Color color)
         {
-            var value = channel / 255.0;
-            return value <= 0.04045
-                ? value / 12.92
-                : Math.Pow((value + 0.055) / 1.055, 2.4);
+            static double Linearize(byte channel)
+            {
+                var value = channel / 255.0;
+                return value <= 0.04045
+                    ? value / 12.92
+                    : Math.Pow((value + 0.055) / 1.055, 2.4);
+            }
+
+            return 0.2126 * Linearize(color.R) + 0.7152 * Linearize(color.G) + 0.0722 * Linearize(color.B);
         }
 
-        var luminance = 0.2126 * Linearize(color.R)
-            + 0.7152 * Linearize(color.G)
-            + 0.0722 * Linearize(color.B);
-        return luminance > 0.30
+        var luminance = Luminance(fill);
+        var white = 1.05 / (luminance + 0.05);
+        var ink = (luminance + 0.05) / (Luminance(Ink) + 0.05);
+        // Large text keeps white while white holds 3:1. Smaller text takes ink as soon as ink
+        // reaches 4.5:1. On the fills just below that (pure red, for one) neither color can
+        // reach 4.5:1, and white stays: it is still 3.6:1 or better.
+        return (fontSize >= LargeTextSize ? white < 3 : ink >= 4.5)
             ? Ink
             : Color.FromArgb(255, 255, 255, 255);
     }
+
+    /// <summary>A Solid starter that has not been adjusted keeps readable text when its size changes.</summary>
+    public Color TextColorAtFontSize(Color current, double size) =>
+        Overrides == TextStyleOverrides.None && Preset == TextBoxPreset.Solid
+            ? ContrastTextColor(BackgroundColor, size)
+            : current;
 }
 
 public static class EditToolExtensions

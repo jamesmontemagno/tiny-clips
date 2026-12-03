@@ -152,7 +152,7 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         let solid = editor.resolvedTextPreset(.solid)
         XCTAssertEqual(solid.style.backgroundColor, .yellow)
         XCTAssertEqual(solid.textColor, TextBoxStyle.ink)
-        XCTAssertEqual(TextBoxStyle.contrastText(on: .blue), .white)
+        XCTAssertEqual(TextBoxStyle.contrastText(on: .blue, fontPixels: 28), .white)
         let outline = editor.resolvedTextPreset(.outline)
         XCTAssertEqual(outline.style.backgroundColor, .white)
         XCTAssertEqual(outline.style.borderColor, .yellow)
@@ -175,6 +175,87 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         XCTAssertTrue(editor.updateSelectedTextFontSize(30))
         XCTAssertEqual(editor.selectedCallout?.textBoxStyle.cornerRadius, 100)
         XCTAssertNil(editor.calloutError)
+    }
+
+    @MainActor
+    func testSolidStarterTextKeepsContrastForItsSize() throws {
+        let (editor, cleanup) = try makeEditor(width: 800, height: 400)
+        defer { cleanup() }
+        // White is 3.03:1 on this gray and ink 5.31:1: enough for large text, not for small.
+        let gray = Color(nsColor: NSColor(srgbRed: 148 / 255, green: 148 / 255, blue: 148 / 255, alpha: 1))
+        XCTAssertEqual(TextBoxStyle.contrastText(on: gray, fontPixels: 24), .white)
+        XCTAssertEqual(TextBoxStyle.contrastText(on: gray, fontPixels: 23), TextBoxStyle.ink)
+        editor.selectedColor = gray
+        editor.chooseRectangleCallout()
+        editor.textFontSize = 40
+        XCTAssertTrue(editor.placeCallout(at: CGPoint(x: 0.4, y: 0.4)))
+        XCTAssertEqual(editor.selectedCallout?.color, .white)
+        XCTAssertTrue(editor.updateSelectedTextFontSize(20))
+        XCTAssertEqual(editor.selectedCallout?.color, TextBoxStyle.ink)
+        // A text color chosen by hand is kept.
+        XCTAssertTrue(editor.updateTextColor(.white))
+        XCTAssertTrue(editor.updateSelectedTextFontSize(18))
+        XCTAssertEqual(editor.selectedCallout?.color, .white)
+    }
+
+    func testPreviewLayersKeepTextVariantsInDocumentOrder() {
+        func label(_ text: String) -> ScreenshotAnnotation {
+            ScreenshotAnnotation(tool: .text, rect: CGRect(x: 0.3, y: 0.4, width: 0.2, height: 0.1),
+                                 color: .black, lineWidth: 0, text: text, points: [])
+        }
+        let box = ScreenshotAnnotation(tool: .rectangle, rect: CGRect(x: 0.2, y: 0.3, width: 0.4, height: 0.3),
+                                       color: .blue, lineWidth: 2, text: "", points: [])
+        let older = label("Older")
+        var callout = label("Newer")
+        callout.tool = .callout
+        callout.points = [CGPoint(x: 0.5, y: 0.8)]
+        var wrapped = label("Wrapped")
+        wrapped.wrapsText = true
+
+        // A callout made from the later of two labels stays above the older label, as in the export.
+        let layers = [box, older, callout, wrapped].previewLayers
+        XCTAssertEqual(layers.map(\.id), [0, 1, 2])
+        XCTAssertEqual(layers[0].drawn.map(\.id), [box.id])
+        XCTAssertEqual(layers[1].label?.id, older.id)
+        XCTAssertTrue(layers[1].drawn.isEmpty)
+        XCTAssertEqual(layers[2].drawn.map(\.id), [callout.id, wrapped.id])
+        XCTAssertNil(layers[2].label)
+        XCTAssertEqual([callout, older].previewLayers.map { $0.label?.id ?? $0.drawn.first?.id }, [callout.id, older.id])
+        XCTAssertTrue([ScreenshotAnnotation]().previewLayers.isEmpty)
+    }
+
+    @MainActor
+    func testCalloutTextRasterIsReusedUntilTheTextOrItsColumnChanges() throws {
+        let size = CGSize(width: 400, height: 200)
+        var callout = try XCTUnwrap(AutomationAnnotations.parse([[
+            "type": "callout", "bounds": ["x": 40, "y": 20, "width": 160, "height": 60],
+            "points": [["x": 100, "y": 150]], "text": "Hello there", "fontSize": 15
+        ]] as [Any], imagePixelSize: size).first)
+        let cache = CalloutRasterCache()
+        let first = try XCTUnwrap(CalloutTextLayout.raster(callout, imageSize: size, cache: cache))
+
+        // Moving the callout, or an image size re-derived from a zoomed canvas, reuses the raster.
+        callout.rect = callout.rect.offsetBy(dx: 0.05, dy: 0.02)
+        callout.points = [CGPoint(x: 0.3, y: 0.8)]
+        let moved = try XCTUnwrap(CalloutTextLayout.raster(
+            callout, imageSize: CGSize(width: 400.0000001, height: 200), cache: cache))
+        XCTAssertTrue(moved.image === first.image)
+        XCTAssertEqual(moved.rect.size, first.rect.size)
+        XCTAssertEqual(moved.rect.minX - first.rect.minX, 20, accuracy: 0.01)
+
+        callout.text = "Hello again"
+        let edited = try XCTUnwrap(CalloutTextLayout.raster(callout, imageSize: size, cache: cache))
+        XCTAssertFalse(edited.image === first.image)
+        XCTAssertTrue(try XCTUnwrap(CalloutTextLayout.raster(callout, imageSize: size, cache: cache)).image === edited.image)
+        callout.rect.size.width += 0.05
+        XCTAssertFalse(try XCTUnwrap(CalloutTextLayout.raster(callout, imageSize: size, cache: cache)).image === edited.image)
+
+        // Without a cache every call draws; a deleted annotation's raster is dropped.
+        let uncached = try XCTUnwrap(CalloutTextLayout.raster(callout, imageSize: size))
+        XCTAssertFalse(try XCTUnwrap(CalloutTextLayout.raster(callout, imageSize: size)).image === uncached.image)
+        let kept = try XCTUnwrap(CalloutTextLayout.raster(callout, imageSize: size, cache: cache))
+        cache.prune(keeping: [])
+        XCTAssertFalse(try XCTUnwrap(CalloutTextLayout.raster(callout, imageSize: size, cache: cache)).image === kept.image)
     }
 
     @MainActor

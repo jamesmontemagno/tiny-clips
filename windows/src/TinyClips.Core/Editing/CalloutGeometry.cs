@@ -266,7 +266,9 @@ public static class CalloutGeometry
             {
                 return null;
             }
-            var x = Math.Clamp(tip.X, left + radius + half, right - radius - half);
+            // Not Math.Clamp: on a fractional-pixel body a pointer that fills the straight edge
+            // can leave the upper bound one rounding step below the lower one.
+            var x = Math.Max(left + radius + half, Math.Min(tip.X, right - radius - half));
             return tip.Y < top
                 ? new(CalloutEdge.Top, new(x - half, top), new(x + half, top))
                 : new(CalloutEdge.Bottom, new(x + half, bottom), new(x - half, bottom));
@@ -277,7 +279,7 @@ public static class CalloutGeometry
         {
             return null;
         }
-        var y = Math.Clamp(tip.Y, top + radius + verticalHalf, bottom - radius - verticalHalf);
+        var y = Math.Max(top + radius + verticalHalf, Math.Min(tip.Y, bottom - radius - verticalHalf));
         return tip.X > right
             ? new(CalloutEdge.Right, new(right, y - verticalHalf), new(right, y + verticalHalf))
             : new(CalloutEdge.Left, new(left, y + verticalHalf), new(left, y - verticalHalf));

@@ -116,7 +116,10 @@ public static class CalloutLayout
     {
         var old = new RectD(before.Bounds.X, before.Bounds.Y, before.Bounds.Width, before.Bounds.Height);
         if (annotation.FontSize != before.FontSize)
+        {
+            annotation.Color = annotation.TextBoxStyle.TextColorAtFontSize(annotation.Color, annotation.FontSize);
             annotation.TextBoxStyle = annotation.TextBoxStyle.AtFontSize(annotation.FontSize);
+        }
         annotation.Tool = shape.HasValue ? EditTool.Callout : EditTool.Text;
         annotation.CalloutShape = shape ?? CalloutShape.Rectangle;
         if (shape is null)
