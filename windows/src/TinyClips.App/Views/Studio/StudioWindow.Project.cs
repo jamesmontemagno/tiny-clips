@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using TinyClips.App.Controls.Studio;
 using TinyClips.App.ViewModels.Studio;
+using TinyClips.Core.Services;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 
@@ -252,13 +253,22 @@ public sealed partial class StudioWindow
                 return null;
             }
 
+            name = dialog.FolderName;
+            place = dialog.Place;
+            if (_isClosed)
+            {
+                return null;
+            }
+
+            if (!await ConfirmCloudFolderAsync(Path.GetDirectoryName(target.Folder), CloudFolderSaveKind.Project))
+            {
+                continue;
+            }
+
             if (!target.Replaces || await AskWhetherToReplaceAsync(target))
             {
                 return target;
             }
-
-            name = dialog.FolderName;
-            place = dialog.Place;
         }
 
         return null;
@@ -281,6 +291,30 @@ public sealed partial class StudioWindow
     }
 
     private async Task<string?> ChooseCaptionExportFileAsync(string folder, string filename, StudioCaptionFormat format)
+    {
+        while (true)
+        {
+            var path = await PickCaptionExportFileOnceAsync(folder, filename, format);
+            if (path is null || _isClosed || await ConfirmCloudFolderAsync(Path.GetDirectoryName(path), CloudFolderSaveKind.Export))
+            {
+                return path;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Warns when <paramref name="folder"/> is synced by OneDrive, Dropbox, Google Drive, or
+    /// another cloud service. True when it may be used; false when another is to be chosen.
+    /// </summary>
+    private Task<bool> ConfirmCloudFolderAsync(string? folder, CloudFolderSaveKind kind) =>
+        CloudFolderWarning.ConfirmAsync(
+            _settings.WarnAboutCloudSyncedFolders,
+            () => _settings.WarnAboutCloudSyncedFolders = false,
+            folder,
+            kind,
+            ShowPromptAsync);
+
+    private async Task<string?> PickCaptionExportFileOnceAsync(string folder, string filename, StudioCaptionFormat format)
     {
         if (_isClosed || _isPromptOpen) return null;
         _isPromptOpen = true;
@@ -342,6 +376,18 @@ public sealed partial class StudioWindow
     }
 
     private async Task<string?> ChooseExportFileAsync(string folder, string filename)
+    {
+        while (true)
+        {
+            var path = await PickExportFileOnceAsync(folder, filename);
+            if (path is null || _isClosed || await ConfirmCloudFolderAsync(Path.GetDirectoryName(path), CloudFolderSaveKind.Export))
+            {
+                return path;
+            }
+        }
+    }
+
+    private async Task<string?> PickExportFileOnceAsync(string folder, string filename)
     {
         if (_isClosed || _isPromptOpen) return null;
         _isPromptOpen = true;

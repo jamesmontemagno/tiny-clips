@@ -264,15 +264,40 @@ public sealed partial class SettingsWindow : Window
 
     private async void OnChooseStudioProjectFolderRequested(object? sender, EventArgs e)
     {
-        var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.VideosLibrary };
-        picker.FileTypeFilter.Add("*");
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
-
-        StorageFolder? folder = await picker.PickSingleFolderAsync();
-        if (!_closed && folder is not null)
+        while (!_closed)
         {
-            ViewModel.StudioProjectFolder = folder.Path;
+            var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.VideosLibrary };
+            picker.FileTypeFilter.Add("*");
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+
+            StorageFolder? folder = await picker.PickSingleFolderAsync();
+            if (_closed || folder is null)
+            {
+                return;
+            }
+
+            if (await ConfirmCloudFolderAsync(folder.Path, CloudFolderSaveKind.Project))
+            {
+                ViewModel.StudioProjectFolder = folder.Path;
+                return;
+            }
         }
+    }
+
+    private async Task<bool> ConfirmCloudFolderAsync(string folder, CloudFolderSaveKind kind)
+    {
+        var confirmed = await CloudFolderWarning.ConfirmAsync(
+            ViewModel.WarnAboutCloudSyncedFolders,
+            () => ViewModel.WarnAboutCloudSyncedFolders = false,
+            folder,
+            kind,
+            dialog =>
+            {
+                dialog.XamlRoot = Content.XamlRoot;
+                dialog.RequestedTheme = (Content as FrameworkElement)?.ActualTheme ?? ElementTheme.Default;
+                return dialog.ShowAsync().AsTask();
+            });
+        return confirmed && !_closed;
     }
 
     private TeleprompterSettingsSection CreateTeleprompterSection()
@@ -287,20 +312,30 @@ public sealed partial class SettingsWindow : Window
     // shell shows the picker on its behalf.
     private async void OnBrowseSaveDirectoryRequested(CaptureType type)
     {
-        var picker = new FolderPicker
+        while (!_closed)
         {
-            SuggestedStartLocation = type == CaptureType.Screenshot
-                ? PickerLocationId.PicturesLibrary
-                : PickerLocationId.VideosLibrary,
-        };
-        picker.FileTypeFilter.Add("*");
+            var picker = new FolderPicker
+            {
+                SuggestedStartLocation = type == CaptureType.Screenshot
+                    ? PickerLocationId.PicturesLibrary
+                    : PickerLocationId.VideosLibrary,
+            };
+            picker.FileTypeFilter.Add("*");
 
-        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
 
-        StorageFolder? folder = await picker.PickSingleFolderAsync();
-        if (!_closed && folder is not null)
-        {
+            StorageFolder? folder = await picker.PickSingleFolderAsync();
+            if (_closed || folder is null)
+            {
+                return;
+            }
+
+            if (!await ConfirmCloudFolderAsync(folder.Path, CloudFolderSaveKind.Captures))
+            {
+                continue;
+            }
+
             switch (type)
             {
                 case CaptureType.Screenshot:
@@ -313,6 +348,8 @@ public sealed partial class SettingsWindow : Window
                     ViewModel.GifSaveDirectory = folder.Path;
                     break;
             }
+
+            return;
         }
     }
 
