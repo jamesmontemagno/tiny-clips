@@ -9,7 +9,7 @@ public sealed record DisplayFriendlyName(string? FriendlyName, bool IsInternal);
 /// The names displays go by, for matching a Studio segment's display to one that is connected and
 /// for saying which one is meant. Display numbers follow the order displays are listed in.
 /// </summary>
-public static class DisplayNames
+public static partial class DisplayNames
 {
     public const string BuiltIn = "Built-in Display";
 

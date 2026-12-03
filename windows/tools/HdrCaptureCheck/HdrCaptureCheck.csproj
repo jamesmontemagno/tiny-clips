@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    HdrCaptureCheck: end-to-end check for washed-out captures on HDR displays (issue #718).
+    Opens hdr-capture-repro.html in Chrome or Edge, captures the browser window with a plain
+    8-bit Windows.Graphics.Capture frame pool and with the real ScreenCaptureService, and reads
+    the page's #404040 background back from both; also does the same for a window of its own with
+    an FP16 or BGRA8 swap chain and no browser. Needs a display in HDR mode. Not part of
+    TinyClips.Windows.slnx; see README.md for the command line.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>TinyClips.Tools.HdrCaptureCheck</RootNamespace>
+    <AssemblyName>HdrCaptureCheck</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and '$(Platform)' == 'x64'">win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and '$(Platform)' == 'ARM64'">win-arm64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\TinyClips.Core\TinyClips.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="hdr-capture-repro.html" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

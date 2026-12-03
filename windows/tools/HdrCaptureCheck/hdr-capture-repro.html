@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Repro page for washed-out captures on Windows HDR displays (tiny-clips issue #718). See README.md. -->
+<title>HDR Capture Repro</title>
+<style>
+/* VOICE work: a lab test card for a capture bug
+   IDEA a broadcast test card: a calibrated field you photograph and then measure
+   PICTURE the #404040 field itself, with the gray ramp and the trigger tiles on it
+   COLOUR fixed #404040 ground (it is the measurement), white ink, alarm red #ff4b3a, ok green #2fd27a
+   TYPE Segoe UI Variable Display 600 + Text, installed with Windows, so the page works offline
+   LAYOUT laptop: title and steps left, analyser right; phone: title, ramp, triggers, analyser */
+:root{color-scheme:dark;--bg:#404040;--ink:#fcfcfc;--soft:#d6d6d6;--line:#6a6a6a;--panel:#383838;--bad:#ff4b3a;--ok:#2fd27a}
+*{box-sizing:border-box;min-width:0}
+html,body{background:var(--bg);color:var(--ink)}
+body{margin:0;font:16px/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,3.5vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font:600 clamp(32px,4.4vw,48px)/1.05 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.02em;margin:0 0 10px}
+h2{font:600 20px/1.2 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;margin:0 0 10px}
+p{margin:6px 0;color:var(--soft);max-width:68ch}
+code{font:14px ui-monospace,Consolas,monospace;background:#2e2e2e;padding:1px 5px;border-radius:4px}
+.top{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
+.ramp{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));height:72px;margin:22px 0 6px;border-radius:6px;overflow:hidden}
+.ramp div{display:flex;align-items:flex-end;justify-content:center;font-size:12px;padding-bottom:4px}
+ol{margin:12px 0 0;padding-left:22px;color:var(--soft)}
+ol li{margin:6px 0}
+.trig{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 12px}
+button{font:600 15px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:#2a2a2a;color:var(--ink);cursor:pointer}
+button:hover{border-color:#aaa}
+button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+button[aria-pressed=true]{background:var(--bad);border-color:var(--bad);color:#fff}
+#stage{display:flex;flex-wrap:wrap;gap:12px;min-height:96px}
+#stage>*{width:128px;height:96px;border-radius:8px}
+#stage:empty::before{content:"No trigger active. This window should capture correctly.";color:var(--soft);align-self:center}
+.card{background:#fcfcfc;color:#1f2228;border:1px solid #dddddd;border-radius:12px;padding:14px 16px;margin-top:18px;max-width:420px}
+.panel{background:var(--panel);border:1px solid #4c4c4c;border-radius:12px;padding:18px}
+#drop{display:grid;place-items:center;text-align:center;min-height:150px;border:2px dashed var(--line);border-radius:10px;padding:16px;cursor:pointer;color:var(--soft)}
+#drop.over{border-color:var(--ink);color:var(--ink)}
+#file{position:absolute;width:1px;height:1px;opacity:0}
+#verdict{font:600 clamp(36px,5vw,56px)/1 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;margin:16px 0 6px}
+#verdict.ok{color:var(--ok)}#verdict.bad{color:var(--bad)}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(8em,1fr));gap:10px;margin-top:10px}
+.facts div{background:#2f2f2f;border-radius:8px;padding:8px 10px}
+.facts b{display:block;font:600 22px "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;white-space:nowrap}
+.facts span{font-size:13px;color:var(--soft)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;font-size:14px;width:100%}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid #555;white-space:nowrap}
+th small{display:block;font-weight:400;font-size:12px;color:var(--soft)}
+td.b{color:var(--bad);font-weight:600}td.o{color:var(--ok);font-weight:600}
+.lower{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,3vw,40px)}
+@media(max-width:820px){.top,.lower{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.ramp div{font-size:10px}table{font-size:13px}th,td{padding:6px 4px}}
+</style>
+</head>
+<body>
+<section class="band"><div class="wrap top">
+  <div>
+    <h1>HDR capture washes out this window</h1>
+    <p>This page is a calibrated field of sRGB <code>#404040</code> (gray 64). A correct screenshot keeps it at 64. A washed-out one reads lighter (about 104 at 216 nits SDR content brightness) and the card border below disappears.</p>
+    <div class="ramp" id="ramp" aria-label="Gray ramp"></div>
+    <ol>
+      <li>Open in Chrome or Edge on Windows with HDR on. Take a screenshot: it should be fine.</li>
+      <li>Turn on a trigger, for example <b>P3 image</b>. Screenshot again.</li>
+      <li>Drop each screenshot on the analyser. Turn the trigger off to recover.</li>
+    </ol>
+    <div class="trig" id="trig"></div>
+    <div id="stage" aria-live="polite"></div>
+    <div class="card">Card #fcfcfc with a #dddddd border. In a washed-out capture this border vanishes.</div>
+  </div>
+  <div class="panel">
+    <h2>Analyse a screenshot</h2>
+    <label id="drop" for="file">Drop a PNG screenshot here, or click to choose.<br>Values are read raw, without colour conversion.</label>
+    <input type="file" id="file" accept="image/png,image/*">
+    <div id="verdict" aria-live="polite"></div>
+    <p id="explain">Waiting for a screenshot.</p>
+    <div class="facts" id="facts"></div>
+  </div>
+</div></section>
+
+<section class="band" style="background:#3a3a3a"><div class="wrap lower">
+  <div>
+    <h2>Measured on Windows 11 26H2, HDR on, SDR brightness 216 nits</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Trigger</th><th>Chrome<small>158.0.8127.107</small></th><th>Edge<small>158.0.4370.45</small></th><th>Firefox<small>161.0.1</small></th></tr></thead>
+      <tbody id="results"></tbody>
+    </table></div>
+    <p>A trigger in a background tab keeps the whole window washed out until that tab closes.</p>
+    <p>macOS, Chrome with every trigger on: screenshots correct. The bug is Windows-only.</p>
+  </div>
+  <div>
+    <h2>Why it happens</h2>
+    <p>When a window shows wide-gamut or HDR content, Chromium switches that window to a 16-bit float (scRGB) surface where SDR white is SDR brightness ÷ 80 nits, here 2.70.</p>
+    <p>Windows Graphics Capture into 8-bit BGRA then clamps those values instead of dividing by SDR white, so every tone is brightened ×2.70 in linear light and everything above gray 164 clips to white.</p>
+    <p>Capturing as 16-bit float and dividing by the monitor's SDR white level gives exact values even for an affected window.</p>
+  </div>
+</div></section>
+
+<script>
+{
+const P3 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAAB4CAIAAAD6wG44AAAABGNJQ1AMDQABbgPj7wAAAMlJREFUeNrt0QEJAAAMw7D6N/37GIEqaOrSchYAFmABFmABFmABBizAAizAAizAAgxYgAVYgAVYgAVYgAELsAALsAALsAADFmABFmABFmABBizAAizAAizAAizAgAVYgAVYgAVYgAELsAALsAALsAADtgCwAAuwAAuwAAswYAEWYAEWYAEWYMACLMACLMACLMACDFiABViABViABRiwAAuwAAuwAAswYAEWYAEWYAEWYAEGLMACLMACLMACDFiABViABViABRiwlntlLblX5P53+wAAAABJRU5ErkJggg==';
+const HDR = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAAB4EAIAAACqULJ7AAAABGNJQ1AJEAABTSMj/gAAARZJREFUeNrt00EJAAAMA7FKmX8rM1URew1CHBxcdoCvIgEYGDAwYGAwMGBgwMCAgcHAgIEBA4OBAQMDBgYMDAYGDAwYGDAwGBgwMGBgMDBgYMDAgIHBwICBAQMDBgYDAwYGDAwGBgwMGBgwMBgYMDBgYDAwYGDAwICBwcCAgQEDAwYGAwMGBgwMBgYMDBgYMDAYGDAwYGDAwGBgwMCAgcHAgIEBAwMGBgMDBgYMDBgYDAwYGDAwGBgwMGBgwMBgYMDAgIHBwICBAQMDBgYDAwYGDAwYGAwMGBgwMBgYMDBgYMDAYGDAwICBAQODgQEDAwYGAwMGBgwMGBgMDBgYMDBgYDAwYGDAwGBgwMCAgQEDg4EBAwNXBfDSlxP/NY2gAAAAAElFTkSuQmCC';
+const triggers = {
+  p3img: ['P3 image', () => img(P3)],
+  hdrimg: ['HDR image', () => img(HDR)],
+  p3canvas: ['P3 canvas', p3canvas],
+  webgpu: ['WebGPU HDR', webgpu],
+  p3css: ['P3 CSS colour', () => { const d = document.createElement('div'); d.style.background = 'color(display-p3 0 1 0)'; return d; }],
+};
+const results = [
+  ['none', 'OK', 'OK', 'OK'], ['P3 CSS colour', 'OK', 'OK', 'OK'], ['P3 canvas', 'BAD', 'BAD', 'OK'],
+  ['P3 image', 'BAD', 'BAD', 'OK'], ['HDR image', 'BAD', 'BAD', 'OK'], ['WebGPU HDR', 'BAD', 'BAD', 'OK'],
+];
+document.getElementById('results').innerHTML = results.map(r =>
+  '<tr><td>' + r[0] + '</td>' + r.slice(1).map(v => '<td class="' + (v === 'BAD' ? 'b' : 'o') + '">' + v + '</td>').join('') + '</tr>').join('');
+
+const rampVals = [0, 16, 32, 48, 64, 80, 96, 128, 160, 192, 221, 248, 255];
+document.getElementById('ramp').innerHTML = rampVals.map(v =>
+  '<div style="background:rgb(' + v + ',' + v + ',' + v + ');color:' + (v > 140 ? '#000' : '#fff') + '">' + v + '</div>').join('');
+
+function img(src) { const i = new Image(); i.src = src; i.alt = ''; return i; }
+function p3canvas() {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 96;
+  const x = c.getContext('2d', { colorSpace: 'display-p3' });
+  x.fillStyle = 'color(display-p3 1 0 0)'; x.fillRect(0, 0, 128, 96); return c;
+}
+function webgpu() {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 96;
+  (async () => {
+    if (!navigator.gpu) throw new Error('WebGPU not available in this browser');
+    const dev = await (await navigator.gpu.requestAdapter()).requestDevice();
+    const ctx = c.getContext('webgpu');
+    ctx.configure({ device: dev, format: 'rgba16float', toneMapping: { mode: 'extended' }, alphaMode: 'opaque' });
+    const draw = () => {
+      if (!c.isConnected) return;
+      const e = dev.createCommandEncoder();
+      e.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 2, g: 2, b: 2, a: 1 } }] }).end();
+      dev.queue.submit([e.finish()]); requestAnimationFrame(draw);
+    };
+    draw();
+  })().catch(err => { c.replaceWith(Object.assign(document.createElement('span'), { textContent: err.message })); });
+  return c;
+}
+
+const stage = document.getElementById('stage');
+const active = new Map();
+function set(name, on) {
+  if (on && !active.has(name)) { const el = triggers[name][1](); stage.appendChild(el); active.set(name, el); }
+  if (!on && active.has(name)) { active.get(name).remove(); active.delete(name); }
+  for (const b of document.querySelectorAll('#trig button')) b.setAttribute('aria-pressed', active.has(b.dataset.t));
+  document.title = 'HDR Capture Repro [' + ([...active.keys()].join('+') || 'none') + ']' + (runId ? ' ' + runId : '');
+}
+document.getElementById('trig').innerHTML = Object.entries(triggers).map(([k, v]) =>
+  '<button type="button" data-t="' + k + '" aria-pressed="false">' + v[0] + '</button>').join('');
+document.getElementById('trig').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (b) set(b.dataset.t, !active.has(b.dataset.t));
+});
+// #p3img opens with a trigger on; #p3img/<id> also puts <id> in the title, so a script can find its own window.
+const [fromHash, runId] = location.hash.slice(1).split('/');
+if (fromHash in triggers) set(fromHash, true); else set('none', false);
+
+// Analyser: count exact grays using raw pixel values. Correct = the #404040 field kept 64; washed out =
+// it moved to a lighter gray (104 at 216 nits SDR white, less at lower SDR white levels).
+const lin = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+const verdict = document.getElementById('verdict'), explain = document.getElementById('explain'), facts = document.getElementById('facts');
+async function analyse(file) {
+  verdict.className = ''; verdict.textContent = ''; explain.textContent = 'Reading ' + file.name + '…'; facts.innerHTML = '';
+  try {
+    const bmp = await createImageBitmap(file, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+    const cv = new OffscreenCanvas(bmp.width, bmp.height), cx = cv.getContext('2d');
+    cx.drawImage(bmp, 0, 0);
+    const d = cx.getImageData(0, 0, bmp.width, bmp.height).data;
+    const hist = new Uint32Array(256);
+    for (let i = 0; i < d.length; i += 4) if (d[i] === d[i + 1] && d[i] === d[i + 2]) hist[d[i]]++;
+    let dom = 65; for (let v = 66; v < 256; v++) if (hist[v] > hist[dom]) dom = v;
+    const n64 = hist[64], nDom = hist[dom];
+    const gain = lin(dom) / lin(64);
+    const ok = n64 > nDom * 4 && n64 > 500, bad = nDom > n64 * 4 && nDom > 500;
+    verdict.textContent = ok ? 'Correct' : bad ? 'Washed out' : 'Unclear';
+    verdict.className = ok ? 'ok' : bad ? 'bad' : '';
+    explain.textContent = ok ? 'The #404040 field kept gray 64.' : bad
+      ? 'The #404040 field reads ' + dom + ': linear light ×' + gain.toFixed(2) + ', which matches an SDR white of about ' + Math.round(gain * 80) + ' nits.'
+      : 'Neither 64 nor a lighter gray dominates. Capture a region that mostly shows this page.';
+    facts.innerHTML = [[n64.toLocaleString(), 'pixels at 64'], [nDom.toLocaleString(), 'pixels at ' + dom],
+      [dom, 'most common gray above 64'], [bmp.width + '×' + bmp.height, 'size']]
+      .map(f => '<div><b>' + f[0] + '</b><span>' + f[1] + '</span></div>').join('');
+  } catch (err) { explain.textContent = 'Could not read that file: ' + err.message; }
+}
+const drop = document.getElementById('drop'), input = document.getElementById('file');
+input.addEventListener('change', () => input.files[0] && analyse(input.files[0]));
+drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) analyse(f); });
+}
+</script>
+</body>
+</html>
