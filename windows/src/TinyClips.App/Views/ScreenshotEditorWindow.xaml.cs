@@ -986,13 +986,17 @@ public sealed partial class ScreenshotEditorWindow : Window
         CancellationToken token = default;
         try
         {
+            var request = ClipboardService.BeginCopy();
             using var snapshot = _controller.CaptureRenderSnapshot(_outputScalePercent);
             token = snapshot.DocumentCancellation;
             using var rendered = await _controller.RenderToBitmapAsync(snapshot, token);
             using var stream = await ClipboardService.EncodeBitmapAsync(rendered, token);
-            // Publication is synchronous on the UI thread, after all rendering/encoding awaits.
             if (_controller.IsCurrent(snapshot.Revision))
-                ClipboardService.SetBitmapContent(stream);
+                await ClipboardService.SetBitmapContentAsync(stream, token, () =>
+                {
+                    if (_isClosed || !_controller.IsCurrent(snapshot.Revision))
+                        throw new InvalidOperationException("The screenshot changed before clipboard copying finished.");
+                }, request);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {

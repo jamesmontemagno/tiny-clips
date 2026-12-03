@@ -258,7 +258,9 @@ Someone may be working on the machine while the tool runs, so:
 - `Host\StandIns.cs` has what the tool leaves out of the app:
   - `App`: supplies isolated services to the screenshot editor and Clips Library. The tool runs
     `CheckApp` instead; app-shell navigation and notification requests throw.
-  - `ClipboardService`, `ShareService`, `NoUpload`: throw rather than publish data or contact a service.
+  - `ClipboardService`: file, text, and bitmap writes throw. Studio's native custom-annotation
+    clipboard checks use the shipping retry publisher; diagnostics go to the tool's timeline.
+  - `ShareService`: throws rather than contacting a service.
   - `CaptureFlowTrace`: sends region lifecycle marks to the tool's timeline, never the app's log.
   - `WindowCaptureVisibility`: registration is a no-op so the tool can capture its own Studio
     window through Windows.Graphics.Capture, independent of the app's capture inclusion setting.

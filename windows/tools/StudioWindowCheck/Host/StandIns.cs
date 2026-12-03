@@ -32,13 +32,35 @@ namespace TinyClips.App
 
     internal static class ClipboardService
     {
+        private static readonly ClipboardPublisher Publisher = new(
+            Windows.ApplicationModel.DataTransfer.Clipboard.Flush, GetClipboardSequenceNumber,
+            report: message => TinyClips.Tools.StudioWindowCheck.Host.Timeline.Mark(message));
+
+        internal static long BeginCopy() => Publisher.BeginCopy();
+
+        internal static async Task SetContentAsync(
+            Windows.ApplicationModel.DataTransfer.DataPackage package, long request,
+            CancellationToken cancellationToken = default, Action? ensureCurrent = null)
+        {
+            if (!package.GetView().Contains(StudioAnnotationClipboard.Format)) throw NotHere();
+            using var identity = await ClipboardPublicationIdentity.AttachAsync(package);
+            await Publisher.PublishAsync(request,
+                () => Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package),
+                identity.IsCurrentAsync, cancellationToken, ensureCurrent);
+        }
+
         public static Task CopySavedClipAsync(string path, CaptureType type) => throw NotHere();
         public static Task CopyFilesAsync(IReadOnlyList<string> paths) => throw NotHere();
         public static Task CopyTextAsync(string text) => throw NotHere();
         public static Task<Windows.Storage.Streams.InMemoryRandomAccessStream> EncodeBitmapAsync(
             Windows.Graphics.Imaging.SoftwareBitmap bitmap, CancellationToken cancellationToken = default) => throw NotHere();
-        public static void SetBitmapContent(Windows.Storage.Streams.InMemoryRandomAccessStream stream) => throw NotHere();
+        public static Task SetBitmapContentAsync(
+            Windows.Storage.Streams.IRandomAccessStream stream, CancellationToken cancellationToken = default,
+            Action? ensureCurrent = null, long? request = null) => throw NotHere();
         private static NotSupportedException NotHere() => new("StudioWindowCheck must not touch the clipboard.");
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern uint GetClipboardSequenceNumber();
     }
 
     // The tool reads its own Studio window through WGC, so it must remain capturable.
