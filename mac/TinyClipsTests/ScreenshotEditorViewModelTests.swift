@@ -76,8 +76,9 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         let plain = try XCTUnwrap(editor.selectedTextAnnotation)
         XCTAssertEqual(plain.textBoxStyle.backgroundColor, .clear)
         XCTAssertEqual(plain.text, thought.text)
-        let layout = try XCTUnwrap(CalloutTextLayout.raster(plain, imageSize: editor.imagePixelSize))
-        XCTAssertLessThanOrEqual(layout.rect.height, plain.rect.height * editor.imagePixelSize.height + 0.01)
+        let size = CGSize(width: 400, height: 200)
+        let layout = try XCTUnwrap(CalloutTextLayout.raster(plain, imageSize: size))
+        XCTAssertLessThanOrEqual(layout.rect.height, plain.rect.height * size.height + 0.01)
         XCTAssertEqual(editor.defaultCalloutShape, .thought)
     }
 
@@ -88,7 +89,7 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         editor.annotations = try AutomationAnnotations.parse([[
             "type": "callout", "bounds": ["x": 120, "y": 95, "width": 120, "height": 20],
             "points": [["x": 180, "y": 149]], "text": "first\nsecond", "fontSize": 14
-        ]] as [Any], imagePixelSize: editor.imagePixelSize)
+        ]] as [Any], imagePixelSize: CGSize(width: 400, height: 200))
         editor.selectedTool = .move
         editor.selectedAnnotationIndex = 0
         let target = try XCTUnwrap(editor.selectedCallout?.points.first)
