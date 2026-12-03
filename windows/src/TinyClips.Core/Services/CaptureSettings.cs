@@ -696,6 +696,12 @@ public sealed class CaptureSettings : ICaptureSettings
         set => _settings.Set("showRegionIndicator", value);
     }
 
+    public bool RegionMagnifierEnabled
+    {
+        get => _settings.Get("regionMagnifierEnabled", false);
+        set => _settings.Set("regionMagnifierEnabled", value);
+    }
+
     public bool IncludeTinyClipsInCapture
     {
         get => _settings.Get("includeTinyClipsInCapture", false);
@@ -1060,6 +1066,7 @@ public sealed class CaptureSettings : ICaptureSettings
         HasCompletedOnboarding = false;
         MultiMonitorCaptureMode = MultiMonitorCaptureMode.Picker;
         ShowRegionIndicator = true;
+        RegionMagnifierEnabled = false;
         IncludeTinyClipsInCapture = false;
         ShowBrandingOverlay = false;
         TeleprompterEnabled = false;
