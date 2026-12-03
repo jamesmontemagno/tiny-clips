@@ -7,3 +7,7 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("StudioRenderCheck")]
 [assembly: InternalsVisibleTo("StudioPreviewCheck")]
 [assembly: InternalsVisibleTo("StudioWindowCheck")]
+
+// HdrCaptureCheck compares the 8-bit WGC capture with ScreenCaptureService on an HDR display, using
+// WgcInterop and the display HDR query directly.
+[assembly: InternalsVisibleTo("HdrCaptureCheck")]
