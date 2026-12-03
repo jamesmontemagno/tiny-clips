@@ -25,6 +25,7 @@ own `CHANGELOG.md` at the repository root.
 ### Fixed
 - The screenshot editor's zoom controls have a persistent, theme-aware translucent background so they stay readable over the image.
 - The screenshot editor's **Add text** / **Edit text** dialog now scrolls, so every **Box details** property is reachable after expanding it; expanding scrolls the details into view.
+- Screenshots on a display in HDR mode no longer come out washed out when Chrome or Edge shows wide-gamut or HDR content, such as a Display P3 photo, in the captured window or in a background tab of it. Screenshots, region and window captures, and text recognition are fixed; video, GIF and scrolling captures are not yet. SDR displays are unchanged. ([#718](https://github.com/jamesmontemagno/tiny-clips/issues/718))
 - Region selection rounds both physical-pixel edges independently at scaled display sizes, and uses the pointer's release position for the final crop.
 - Reduced camera-related garbage-collection pressure during Studio recording and fixed closed Clips Library, screenshot editor, and region-selection windows retaining memory. These issues could combine into long pauses that interrupted microphone audio and video capture during extended app sessions.
 - Studio keeps unfinished plans during cleanup after a partial export, and prevents deleting takes while another operation is using their media.

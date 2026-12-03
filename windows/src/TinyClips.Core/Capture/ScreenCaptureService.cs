@@ -11,6 +11,8 @@ namespace TinyClips.Core.Capture;
 /// Single-frame screen capture via Windows.Graphics.Capture (WGC) + Direct3D 11.
 /// Targets a monitor by HMONITOR, grabs a settled frame, copies it to a CPU-readable
 /// staging texture and returns tightly-packed BGRA8 pixels (optionally cropped).
+/// On a display in HDR mode the frame is captured as FP16 scRGB and converted to sRGB here,
+/// because the 8-bit WGC conversion is not reliable for every window (see <see cref="ScRgbConverter"/>).
 /// </summary>
 public sealed partial class ScreenCaptureService : IScreenCaptureService
 {
@@ -41,6 +43,32 @@ public sealed partial class ScreenCaptureService : IScreenCaptureService
             throw new NotSupportedException("Windows.Graphics.Capture is not supported on this device.");
         }
 
+        var sdrWhiteScale = HdrCaptureFormat.SdrWhiteScaleFor(target);
+        if (sdrWhiteScale is null)
+        {
+            return await CaptureOnceAsync(target, region, includeCursor, null, cancellationToken).ConfigureAwait(false);
+        }
+
+        try
+        {
+            return await CaptureOnceAsync(target, region, includeCursor, sdrWhiteScale, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is COMException or SharpGen.Runtime.SharpGenException or OutOfMemoryException)
+        {
+            // FP16 needs twice the memory of the 8-bit path; a capture that can still succeed in
+            // 8-bit is better than none.
+            return await CaptureOnceAsync(target, region, includeCursor, null, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<CapturedFrame> CaptureOnceAsync(
+        CaptureTarget target,
+        PixelRect? region,
+        bool includeCursor,
+        float? sdrWhiteScale,
+        CancellationToken cancellationToken)
+    {
+
         Direct3D11CaptureFramePool? framePool = null;
         GraphicsCaptureSession? session = null;
         ID3D11Texture2D? stagingTexture = null;
@@ -54,7 +82,24 @@ public sealed partial class ScreenCaptureService : IScreenCaptureService
                 ?? throw new InvalidOperationException("Failed to create a GraphicsCaptureItem for the target.");
 
             var size = item.Size;
-            framePool = Direct3D11CaptureFramePool.CreateFreeThreaded(
+            if (sdrWhiteScale is not null)
+            {
+                try
+                {
+                    framePool = Direct3D11CaptureFramePool.CreateFreeThreaded(
+                        device,
+                        DirectXPixelFormat.R16G16B16A16Float,
+                        2,
+                        size);
+                }
+                catch (Exception ex) when (ex is ArgumentException or COMException)
+                {
+                    // FP16 capture unavailable: fall back to the 8-bit path.
+                    sdrWhiteScale = null;
+                }
+            }
+
+            framePool ??= Direct3D11CaptureFramePool.CreateFreeThreaded(
                 device,
                 DirectXPixelFormat.B8G8R8A8UIntNormalized,
                 2,
@@ -154,7 +199,7 @@ public sealed partial class ScreenCaptureService : IScreenCaptureService
                     throw new InvalidOperationException("Capture produced no frame.");
                 }
 
-                return ReadStagingTexture(context, stagingTexture, frameWidth, frameHeight, region);
+                return ReadStagingTexture(context, stagingTexture, frameWidth, frameHeight, region, sdrWhiteScale);
             }
         }
         finally
@@ -171,7 +216,8 @@ public sealed partial class ScreenCaptureService : IScreenCaptureService
         ID3D11Texture2D stagingTexture,
         int frameWidth,
         int frameHeight,
-        PixelRect? region)
+        PixelRect? region,
+        float? sdrWhiteScale)
     {
         int x = 0, y = 0, width = frameWidth, height = frameHeight;
         if (region is { } r)
@@ -185,6 +231,25 @@ public sealed partial class ScreenCaptureService : IScreenCaptureService
         var mapped = context.Map(stagingTexture, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None);
         try
         {
+            if (sdrWhiteScale is { } scale && stagingTexture.Description.Format == Format.R16G16B16A16_Float)
+            {
+                // Row by row: a span over the whole mapped texture could exceed int.MaxValue bytes.
+                var lookup = ScRgbConverter.BuildLookup(scale);
+                var bgra = new byte[width * height * 4];
+                var source = (byte*)mapped.DataPointer;
+                for (var row = 0; row < height; row++)
+                {
+                    var rowStart = source + ((long)(y + row) * mapped.RowPitch) + ((long)x * ScRgbConverter.BytesPerPixel);
+                    ScRgbConverter.ConvertRow(
+                        new ReadOnlySpan<byte>(rowStart, width * ScRgbConverter.BytesPerPixel),
+                        bgra.AsSpan(row * width * 4, width * 4),
+                        lookup,
+                        scale);
+                }
+
+                return new CapturedFrame(bgra, width, height);
+            }
+
             var pixels = new byte[width * height * 4];
             var src = (byte*)mapped.DataPointer;
             int srcPitch = (int)mapped.RowPitch;
