@@ -2288,7 +2288,6 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     private func beginText(at point: CGPoint, centered: Bool = false) {
-        selectedAnnotationIndex = nil
         centerTextOnAnchor = centered
         calloutError = nil
         textEditPosition = point
@@ -2634,9 +2633,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     var selectedCallout: ScreenshotAnnotation? {
-        guard let index = selectedAnnotationIndex, annotations.indices.contains(index),
-              annotations[index].tool == .callout else { return nil }
-        return annotations[index]
+        selectedIndex(using: { $0 == .callout }).map { annotations[$0] }
     }
 
     var selectedTextAnnotation: ScreenshotAnnotation? {

@@ -1098,6 +1098,23 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testTextDraftKeepsSelectedCalloutSelectedButOutOfTheInspector() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.chooseRectangleCallout()
+        editor.placeCallout(at: CGPoint(x: 0.2, y: 0.5))
+        let placed = try XCTUnwrap(editor.selectedCallout)
+        let away = CGPoint(x: 0.95, y: 0.5)
+        editor.handleDragEnd(start: away, end: away)
+        XCTAssertTrue(editor.isEditingText)
+        XCTAssertNil(editor.selectedCallout)
+        editor.updateCalloutPointerWidth(60)
+        XCTAssertEqual(editor.annotations.first?.calloutPointerWidth, placed.calloutPointerWidth)
+        editor.cancelTextAnnotation()
+        XCTAssertEqual(editor.selectedCallout?.id, placed.id)
+    }
+
+    @MainActor
     func testFillOpacitySliderPreservesColorAndRecordsOneUndoStep() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }
