@@ -150,7 +150,7 @@ private struct GuideWindowView: View {
         case .agents:
             sectionCard(title: "Stay in control", icon: "lock.shield") {
                 feature("Local and opt-in", "Enable Settings → Agent Control and keep the app running. Your agent must run on this Mac as the same OS user; a remote container cannot automatically reach it.")
-                feature("Choose permissions", "Approve pairing and grant only the scopes you need. Delete, upload, and discard actions always need separate approval. Revoke access or turn it off in Settings; requests appear in the local audit log.")
+                feature("Choose permissions", "Approve pairing and grant only the scopes you need. Delete and discard actions always need separate approval. Revoke access or turn it off in Settings; requests appear in the local audit log.")
                 feature("Tools, not an AI model", "Agents can capture, recognize text, annotate, record, and edit/export Studio projects. They need their own browser or desktop tools to click, type, or scroll in other apps.")
             }
             sectionCard(title: "Connect your agent", icon: "terminal") {
@@ -195,7 +195,7 @@ private struct GuideWindowView: View {
             sectionCard(title: "Hide sensitive details", icon: "eye.slash") {
                 feature("Solid means covered", "Redact offers blur, pixelate, and solid styles. Use solid for passwords, keys, and other secrets: blur and pixelation can leave the underlying text readable.")
                 feature("Find sensitive text", "Run Find sensitive text in the Redact panel to suggest email addresses, phone numbers, and IP addresses using on-device OCR. Review and approve or dismiss each suggestion, then apply opaque redactions.")
-                feature("Review before sharing", "Detection can miss things. Check the whole image, including annotations and surrounding context, before copying, saving, or uploading it.")
+                feature("Review before sharing", "Detection can miss things. Check the whole image, including annotations and surrounding context, before copying, saving, or sharing it.")
             }
             sectionCard(title: "Frame the result", icon: "photo.on.rectangle") {
                 feature("Background and spacing", "Add a solid or gradient background, padding, rounded corners, and a shadow to give the screenshot room to breathe.")
@@ -272,8 +272,8 @@ private struct GuideWindowView: View {
                 feature("Library preferences", "Settings → Clips Library controls default views, quick actions, refresh, and archiving old clips. Review delete prompts carefully; deletion cannot be undone from the library on macOS.")
             }
             sectionCard(title: "Share deliberately", icon: "square.and.arrow.up") {
-                feature("Local sharing", "Copy a clip, drag it into another app, use Share, or reveal it in Finder. Saving stays local unless Auto-upload new captures to Uploadcare is enabled; review or disable it in Clips Library settings before saving sensitive content.")
-                feature("Uploadcare links", "Configure your own Uploadcare account in Clips Library settings before uploading. Credentials stay in the macOS Keychain; selected files go to your Uploadcare project under its terms.")
+                feature("Local sharing", "Captures stay on this Mac. Copy a clip, drag it into another app, use Share, or reveal it in Finder.")
+                feature("Older upload links", "Clips uploaded with earlier versions keep their link; copy or open it from the clip's details.")
                 feature("Review the output", "Check images for private details and play videos through before sharing. Sharing an exported MP4 is different from sharing an editable project folder containing source media.")
             }
         }

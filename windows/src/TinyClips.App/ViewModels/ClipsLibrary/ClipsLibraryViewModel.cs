@@ -30,8 +30,6 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
     private readonly IClipLibraryService _library;
     private readonly IClipMetadataStore _metadata;
     private readonly IClipsLibrarySettings _settings;
-    private readonly ICaptureSettings _captureSettings;
-    private readonly IUploadcareUploadService _uploadcare;
     private readonly IClipArchiveService _archive;
     private readonly IClipLibraryWatcher _watcher;
     private readonly IThumbnailCache _thumbnails;
@@ -54,8 +52,6 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
         IClipLibraryService library,
         IClipMetadataStore metadata,
         IClipsLibrarySettings settings,
-        ICaptureSettings captureSettings,
-        IUploadcareUploadService uploadcare,
         IClipArchiveService archive,
         IClipLibraryWatcher watcher,
         IThumbnailCache thumbnails,
@@ -66,8 +62,6 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
         _library = library;
         _metadata = metadata;
         _settings = settings;
-        _captureSettings = captureSettings;
-        _uploadcare = uploadcare;
         _archive = archive;
         _watcher = watcher;
         _thumbnails = thumbnails;
@@ -123,10 +117,6 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
     public ClipDetailViewModel Detail { get; }
 
     public IClipsLibrarySettings Settings => _settings;
-
-    public bool IsUploadcareEnabled => _captureSettings.UploadcareEnabled;
-
-    public bool ShowUploadActions => IsUploadcareEnabled;
 
     // ------------------------------------------------------------------ query state
 
@@ -255,8 +245,6 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
         OnPropertyChanged(nameof(CompactListDensity));
         OnPropertyChanged(nameof(ListRowHeight));
         OnPropertyChanged(nameof(ListThumbnailWidth));
-        OnPropertyChanged(nameof(IsUploadcareEnabled));
-        OnPropertyChanged(nameof(ShowUploadActions));
         ConfigureAutoRefresh();
         QueueRefresh();
     }
@@ -473,7 +461,7 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
     private void OnMetadataChanged(object? sender, EventArgs e)
     {
         // Metadata edits made through this VM already update items directly; this catches
-        // writes from elsewhere (e.g. auto-upload recording a link after save).
+        // writes from elsewhere (e.g. an agent or another window editing metadata).
         _dispatcher.TryEnqueue(() =>
         {
             foreach (var item in _itemsByPath.Values)
@@ -1277,45 +1265,6 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
     }
 
     [RelayCommand]
-    private async Task UploadAsync(ClipItemViewModel? item)
-    {
-        var target = item ?? SelectedClip;
-        if (target is null || target.IsUploading)
-        {
-            return;
-        }
-
-        if (!IsUploadcareEnabled)
-        {
-            ShowStatus("Enable Uploadcare in Settings before uploading.", isError: true);
-            return;
-        }
-
-        target.IsUploading = true;
-        target.UploadStatus = "Uploading…";
-        try
-        {
-            var result = await _uploadcare.UploadAsync(target.Path);
-            await CommitMetadataAsync(target, target.Metadata with { UploadedUrl = result.DeliveryUri.AbsoluteUri });
-            target.UploadStatus = "Uploaded";
-            ShowStatus("Uploaded to Uploadcare. The link is saved with the clip.");
-            if (_captureSettings.UploadcareCopyUrl)
-            {
-                await CopyLinkAsync(target);
-            }
-        }
-        catch (UploadcareUploadException ex)
-        {
-            target.UploadStatus = "Upload failed";
-            ShowStatus(ex.Message, isError: true);
-        }
-        finally
-        {
-            target.IsUploading = false;
-        }
-    }
-
-    [RelayCommand]
     private async Task CopyLinkAsync(ClipItemViewModel? item)
     {
         var target = item ?? SelectedClip;
@@ -1327,7 +1276,7 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
         try
         {
             await ClipboardService.CopyTextAsync(target.UploadedUrl);
-            ShowStatus("Upload link copied to the clipboard.");
+            ShowStatus("Link copied to the clipboard.");
         }
         catch (Exception ex)
         {
@@ -1347,7 +1296,7 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
 
         if (!await Windows.System.Launcher.LaunchUriAsync(uri))
         {
-            ShowStatus("Windows couldn't open the upload link.", isError: true);
+            ShowStatus("Windows couldn't open the link.", isError: true);
         }
     }
 

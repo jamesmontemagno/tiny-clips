@@ -64,36 +64,11 @@ The Clips Library uses read-only mode for free users:
 
 ---
 
-## 5. Uploadcare (Bring Your Own Account)
+## 5. Sharing (no uploads)
 
-TinyClips does not ship with Uploadcare credentials. Users configure their own Uploadcare account in Clips Library Upload Settings.
+TinyClips no longer uploads captures. Users share by saving to a folder they choose (for example a synced cloud folder), copying, dragging, using the system Share sheet, or revealing the file.
 
-### User setup
-
-1. Create an Uploadcare account: <https://uploadcare.com/>
-2. Open **Uploadcare Dashboard → Project → API Keys**
-3. Copy your project **Public API Key** and **Secret API Key**
-4. In TinyClips **Clips Library → gear (Upload Settings)**:
-   - Enable **Uploadcare uploads**
-   - Paste your **Uploadcare public API key**
-   - Paste your **Uploadcare secret API key** (password field with Show/Hide)
-   - TinyClips stores both keys in your macOS Keychain
-
-### Behavior
-
-- Upload action appears in Clips Library list/grid/context menu.
-- TinyClips uploads directly to Uploadcare Upload API (`/base/`) using signed upload fields (`signature` + `expire`).
-- TinyClips resolves the saved link from Uploadcare REST API `GET /files/{uuid}/` (`original_file_url` fallback `url`).
-- Returned Uploadcare URL is copied to clipboard after a successful upload.
-- If keys are missing/invalid, TinyClips shows an upload error and no upload is performed.
-
-### Verification checklist
-
-- [ ] Uploadcare toggle + public/secret key fields are visible and save correctly
-- [ ] Upload a screenshot clip to Uploadcare succeeds
-- [ ] Upload a video/GIF clip under 100 MiB succeeds
-- [ ] Returned Uploadcare URL is copied to clipboard
-- [ ] Missing/invalid key path shows clear error
+Clips uploaded to Uploadcare with earlier versions keep their saved link, which the Library can still copy or open. TinyClips removes its stored Uploadcare credentials on first launch; files already uploaded stay in the user's Uploadcare project.
 
 ---
 
@@ -105,6 +80,5 @@ TinyClips does not ship with Uploadcare credentials. Users configure their own U
 | Paywall UI | `mac/TinyClips/Views/SubscriptionView.swift` |
 | Clips Library | `mac/TinyClips/Views/ClipsManagerWindow.swift` |
 | Settings Pro tab | `mac/TinyClips/Views/SettingsView.swift` (`ProSettingsSection`) |
-| Uploadcare client | `mac/TinyClips/Services/SaveService.swift` (`UploadcareService`) |
 | Windows supporter plans | `windows/src/TinyClips.Core/Support/`, `windows/src/TinyClips.App/Services/Support/` |
 | Windows Support page and add-on setup | `windows/src/TinyClips.App/Controls/Settings/SupportSettingsSection.xaml`, [Microsoft Store listing](../windows/docs/microsoft-store-listing.md#supporter-add-ons) |

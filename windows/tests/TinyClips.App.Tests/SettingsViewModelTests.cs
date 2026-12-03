@@ -449,12 +449,11 @@ public sealed class SettingsViewModelTests
         var vm = fixture.CreateViewModel();
 
         foreach (var kind in Enum.GetValues<SettingsSectionKind>()
-                     .Except([SettingsSectionKind.Uploadcare, SettingsSectionKind.Teleprompter]))
+                     .Except([SettingsSectionKind.Teleprompter]))
         {
             Realize(vm, kind);
         }
 
-        Assert.Equal(0, fixture.Credentials.Lookups);
         Assert.Equal(0, fixture.Store.TranscriptReads);
         Assert.Equal(0, fixture.Audio.Lookups);
         Assert.Equal(0, fixture.Webcams.Lookups);
@@ -507,9 +506,7 @@ public sealed class SettingsViewModelTests
 
         Assert.DoesNotContain("videoFrameRate", fixture.Store.Reads);
         Assert.DoesNotContain("fileNameTemplate", fixture.Store.Reads);
-        Assert.DoesNotContain("uploadcarePublicKey", fixture.Store.Reads);
         Assert.DoesNotContain(nameof(SettingsViewModel.ThemeIndex), changed);
-        Assert.Equal(0, fixture.Credentials.Lookups);
         Assert.Equal(0, fixture.Store.TranscriptReads);
     }
 
@@ -517,33 +514,21 @@ public sealed class SettingsViewModelTests
     public void RelevantState_IsReadOnceAndMutationsDoNotEnumerateAgain()
     {
         var fixture = new Fixture();
-        fixture.Credentials.HasKey = true;
         fixture.Settings.TeleprompterTranscript = "Synthetic script";
         var vm = fixture.CreateViewModel();
 
-        Realize(vm, SettingsSectionKind.Uploadcare);
         Realize(vm, SettingsSectionKind.Teleprompter);
-        Assert.True(vm.HasUploadcareSecretKey);
         Assert.Equal("Synthetic script", vm.TeleprompterTranscript);
 
-        vm.ClearUploadcareSecretKey();
-        Realize(vm, SettingsSectionKind.Uploadcare);
-        Assert.False(vm.HasUploadcareSecretKey);
-        vm.SaveUploadcareSecretKey("synthetic-fixture-only");
         vm.ImportTeleprompterTranscript("Imported synthetic script");
-        Realize(vm, SettingsSectionKind.Uploadcare);
         Realize(vm, SettingsSectionKind.Teleprompter);
         Realize(vm, SettingsSectionKind.Screenshot);
 
-        Assert.True(vm.HasUploadcareSecretKey);
         Assert.Equal("Imported synthetic script", vm.TeleprompterTranscript);
         Assert.Equal("Imported synthetic script", fixture.Settings.TeleprompterTranscript);
-        Assert.Equal(1, fixture.Credentials.Lookups);
         // The assertion above explicitly reads the persisted text a second time.
         Assert.Equal(2, fixture.Store.TranscriptReads);
         Assert.Equal(1, fixture.Store.EditingTranscriptReads);
-        Assert.Equal(1, fixture.Credentials.Saves);
-        Assert.Equal(1, fixture.Credentials.Removals);
     }
 
     [Fact]
@@ -616,20 +601,15 @@ public sealed class SettingsViewModelTests
     public void Reset_DoesNotReadExternalStateOrRestoreOldTranscript()
     {
         var fixture = new Fixture();
-        fixture.Credentials.HasKey = true;
         fixture.Settings.TeleprompterTranscript = "Synthetic script";
         var vm = fixture.CreateViewModel();
         Realize(vm, SettingsSectionKind.Teleprompter);
-        Realize(vm, SettingsSectionKind.Uploadcare);
         vm.TeleprompterTranscript = "Edited script";
 
         vm.ResetAllSettings();
         Realize(vm, SettingsSectionKind.Teleprompter);
-        Realize(vm, SettingsSectionKind.Uploadcare);
 
         Assert.Empty(vm.TeleprompterTranscript);
-        Assert.False(vm.HasUploadcareSecretKey);
-        Assert.Equal(1, fixture.Credentials.Lookups);
         Assert.Equal(1, fixture.Store.TranscriptReads);
         Assert.Equal(1, fixture.LaunchAtLogin.Sets);
     }
@@ -667,21 +647,16 @@ public sealed class SettingsViewModelTests
     {
         var fixture = new Fixture();
         var first = fixture.CreateViewModel();
-        Realize(first, SettingsSectionKind.Uploadcare);
         Realize(first, SettingsSectionKind.Teleprompter);
         first.NotifyClosed();
         fixture.Settings.Theme = AppTheme.Light;
         fixture.Settings.TeleprompterTranscript = "Replacement synthetic script";
-        fixture.Credentials.HasKey = true;
 
         var reopened = fixture.CreateViewModel();
         Assert.Equal(1, reopened.ThemeIndex);
-        Realize(reopened, SettingsSectionKind.Uploadcare);
         Realize(reopened, SettingsSectionKind.Teleprompter);
 
-        Assert.True(reopened.HasUploadcareSecretKey);
         Assert.Equal("Replacement synthetic script", reopened.TeleprompterTranscript);
-        Assert.Equal(2, fixture.Credentials.Lookups);
         Assert.Equal(2, fixture.Store.TranscriptReads);
     }
 
@@ -690,22 +665,16 @@ public sealed class SettingsViewModelTests
     {
         var fixture = new Fixture();
         fixture.Store.FailTranscriptRead = true;
-        fixture.Credentials.FailLookup = true;
         var vm = fixture.CreateViewModel();
         var writes = fixture.Store.Writes;
 
-        Realize(vm, SettingsSectionKind.Uploadcare);
         Realize(vm, SettingsSectionKind.Teleprompter);
 
-        Assert.NotNull(vm.UploadcareLoadError);
-        Assert.Equal(vm.UploadcareLoadError, vm.UploadcareSecretKeyStatus);
         Assert.NotNull(vm.TeleprompterTranscriptLoadError);
         Assert.False(vm.IsTeleprompterTranscriptLoaded);
         Assert.False(vm.TeleprompterTranscriptEditorEnabled);
         Assert.Equal(writes, fixture.Store.Writes);
-        vm.SaveUploadcareSecretKey("synthetic-fixture-only");
         vm.ImportTeleprompterTranscript("Imported recovery script");
-        Assert.Null(vm.UploadcareLoadError);
         Assert.Null(vm.TeleprompterTranscriptLoadError);
         Assert.True(vm.IsTeleprompterTranscriptLoaded);
     }
@@ -717,7 +686,6 @@ public sealed class SettingsViewModelTests
         var launchCompletion = new TaskCompletionSource<LaunchAtLoginState>();
         fixture.LaunchAtLogin.ReadResult = launchCompletion.Task;
         var vm = fixture.CreateViewModel();
-        var uploadcare = vm.BeginSectionRealization(SettingsSectionKind.Uploadcare);
         var teleprompter = vm.BeginSectionRealization(SettingsSectionKind.Teleprompter);
         var notifications = 0;
         vm.PropertyChanged += (_, _) => notifications++;
@@ -725,7 +693,6 @@ public sealed class SettingsViewModelTests
         var writes = fixture.Store.Writes;
 
         vm.CompleteSectionRealization(teleprompter);
-        vm.CompleteSectionRealization(uploadcare);
         launchCompletion.SetResult(LaunchAtLoginState.Enabled);
         await vm.LaunchAtLoginInitialization;
         await vm.EnsureAnalyticsInitializedAsync();
@@ -733,13 +700,10 @@ public sealed class SettingsViewModelTests
 
         Assert.Equal(0, notifications);
         Assert.Equal(writes, fixture.Store.Writes);
-        Assert.Equal(0, fixture.Credentials.Lookups);
         Assert.Equal(0, fixture.Store.TranscriptReads);
         vm.TeleprompterTranscript = "Late import";
         vm.ThemeIndex = 2;
-        vm.SaveUploadcareSecretKey("late-synthetic-fixture");
         Assert.Equal(writes, fixture.Store.Writes);
-        Assert.Equal(0, fixture.Credentials.Saves);
     }
 
     [Fact]
@@ -758,7 +722,6 @@ public sealed class SettingsViewModelTests
         Assert.Equal(analyticsLookups, fixture.Analytics.Lookups);
         Assert.Equal(1, fixture.Audio.Lookups);
         Assert.Equal(1, fixture.Webcams.Lookups);
-        Assert.Equal(0, fixture.Credentials.Lookups);
         Assert.Equal(0, fixture.Store.TranscriptReads);
     }
 
@@ -851,7 +814,6 @@ public sealed class SettingsViewModelTests
         Assert.Equal(30, fixture.Settings.VideoFrameRate);
         Assert.Equal(1, themes);
         Assert.Equal(1, fixture.Store.TranscriptReads);
-        Assert.Equal(0, fixture.Credentials.Lookups);
     }
 
     [Fact]
@@ -1331,7 +1293,6 @@ public sealed class SettingsViewModelTests
     private sealed class Fixture
     {
         public CountingSettingsStore Store { get; } = new();
-        public CountingCredentials Credentials { get; } = new();
         public FakeLaunchAtLogin LaunchAtLogin { get; } = new();
         public CountingAudio Audio { get; } = new();
         public CountingWebcams Webcams { get; } = new();
@@ -1347,7 +1308,7 @@ public sealed class SettingsViewModelTests
             Func<TemporaryFilesPurgeResult>? purgeTemporaryFiles = null,
             IHotKeyService? hotKeys = null) => new(
             Settings, hotKeys ?? new FakeHotKeys(), LaunchAtLogin, Audio, Webcams, new FakeStorage(),
-            analytics ?? Analytics, Credentials, dispatcherQueue: null, transcriptSaveScheduler: scheduler,
+            analytics ?? Analytics, dispatcherQueue: null, transcriptSaveScheduler: scheduler,
             getTemporaryFilesSummary: getTemporaryFilesSummary, purgeTemporaryFiles: purgeTemporaryFiles);
     }
 
@@ -1406,27 +1367,6 @@ public sealed class SettingsViewModelTests
             return Get(key, defaultValue);
         }
         public void SetLargeText(string key, string value) => Set(key, value);
-    }
-
-    private sealed class CountingCredentials : IUploadcareCredentialStore
-    {
-        public int Lookups { get; private set; }
-        public int Saves { get; private set; }
-        public int Removals { get; private set; }
-        public bool HasKey { get; set; }
-        public bool FailLookup { get; set; }
-        public string? GetSecretKey() => throw new InvalidOperationException("Settings must not retrieve secret contents.");
-        public bool HasSecretKey()
-        {
-            Lookups++;
-            if (FailLookup)
-            {
-                throw new InvalidOperationException("Synthetic credential lookup failure.");
-            }
-            return HasKey;
-        }
-        public void SaveSecretKey(string secretKey) { Saves++; HasKey = true; }
-        public void RemoveSecretKey() { Removals++; HasKey = false; }
     }
 
     private sealed class FakeLaunchAtLogin : ILaunchAtLoginService

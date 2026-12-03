@@ -80,7 +80,7 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   **Sort & Filter** flyout (type, date, five sort orders); grid or list view; a details pane with
   inline video/GIF preview and an editor for **name, tags, notes, collection**; favorites; multi-select
   with batch favorite/tag/copy/share/delete; Windows **Share** and drag-out to other apps; rename,
-  archive, Uploadcare upload/link; live updates via a folder watcher; thumbnails cached on disk.
+  archive, read-only links from earlier uploads; live updates via a folder watcher; thumbnails cached on disk.
   Keyboard: `Ctrl+F` search, `Ctrl+A` select all, `Enter` open, `F2` rename, `Delete`, `Ctrl+C`,
   `Ctrl+Shift+G`/`L` grid/list, `Ctrl+Shift+D` details, `Ctrl+Shift+E` select mode, `Ctrl+R` refresh.
   Preferences live in **Settings → Clips Library** (defaults, density, quick actions, confirm delete,
@@ -196,10 +196,9 @@ window itself.
 Settings restores persisted scalar preferences at construction and repairs only the newly
 realized section after its first layout pass (or the rapid-navigation dispatcher fallback).
 Realization suppression is reference-counted per section; already-loaded sections can still
-persist edits while another section is realizing. Uploadcare credential status and teleprompter
-text are loaded only on their relevant section's first realization and cached for that window.
-Save/clear/import/reset update those caches without rereading external state; a pending
-transcript edit takes precedence over older persisted text and is flushed on close. Reopening
+persist edits while another section is realizing. Teleprompter text is loaded only on its
+section's first realization and cached for that window. Import/reset update that cache without
+rereading external state; a pending transcript edit takes precedence over older persisted text and is flushed on close. Reopening
 Settings creates fresh caches. Analytics and media-device initialization remain lazy.
 Settings uses the strict large-text editing read: an inaccessible transcript produces an inline
 error and disables its text editor rather than caching a misleading empty value. Existing
@@ -218,11 +217,11 @@ on each device. Do not use x64 emulation as the ARM64 result or profile concurre
 host. Keep credentials, transcripts, settings, traces, and local measurements private.
 
 For each build/device pair, repeat a fixed navigation sequence through General, Screenshot,
-GIF, Uploadcare, and Teleprompter. Record first realization and cached revisits separately,
+GIF, and Teleprompter. Record first realization and cached revisits separately,
 including selection-to-first-layout latency and UI-thread stalls, using identical synthetic
-transcript sizes and credential fixtures. Also exercise rapid navigation, pending transcript
+transcript sizes. Also exercise rapid navigation, pending transcript
 edits, and closing during delayed initialization. Confirm unrelated sections perform zero
-credential/transcript lookups and relevant sections perform one initial lookup without
+transcript lookups and the Teleprompter section performs one initial lookup without
 repeated reads on revisits. Preserve keyboard access and light/dark/system theme behavior.
 Record the before/after comparison privately with the build revisions, native architectures,
 fixture sizes, repetition count, and measurement method; do not infer responsiveness from

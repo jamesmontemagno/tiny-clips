@@ -67,6 +67,62 @@ final class AutomationPolicyTests: XCTestCase {
     }
 
     @MainActor
+    func testUploadIsRetiredAndLibraryExportReplacesIt() throws {
+        let contract = try loadContract()
+        XCTAssertEqual(contract.retiredScopes, ["upload"])
+        XCTAssertEqual(AutomationContract.bundled?.retiredScopes, ["upload"])
+        XCTAssertNil(contract.scopes["upload"])
+        XCTAssertFalse(AutomationCommandRouter.supportedCommands.contains("library.upload"))
+        XCTAssertTrue(AutomationCommandRouter.supportedCommands.contains("library.export"))
+        XCTAssertEqual(contract.commands.first(where: { $0.name == "library.export" })?.scope, "export")
+    }
+
+    func testPairingDropsRetiredScopes() throws {
+        let contract = try loadContract()
+        XCTAssertEqual(AutomationController.pairingScopes(["read", "upload"], contract: contract), ["read"])
+        XCTAssertNil(AutomationController.pairingScopes(["upload"], contract: contract))
+        XCTAssertNil(AutomationController.pairingScopes(["read", "bogus"], contract: contract))
+        XCTAssertNil(AutomationController.pairingScopes(nil, contract: contract))
+    }
+
+    func testLibraryExportDestinationValidation() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("TinyClipsExport-\(UUID().uuidString)")
+        let folder = root.appendingPathComponent("Clips")
+        let other = root.appendingPathComponent("Other")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = folder.appendingPathComponent("Clip.mp4")
+        let existing = folder.appendingPathComponent("Taken.mp4")
+        try Data().write(to: source)
+        try Data().write(to: existing)
+
+        func code(_ path: String) -> AutomationErrorCode? {
+            do {
+                _ = try AutomationCommandRouter.libraryExportDestination(source: source, rawOutputPath: path, folders: [folder])
+                return nil
+            } catch let error as AutomationError {
+                return error.code
+            } catch {
+                return .internal
+            }
+        }
+
+        let valid = try AutomationCommandRouter.libraryExportDestination(
+            source: source,
+            rawOutputPath: folder.appendingPathComponent("Copy.MP4").path,
+            folders: [folder]
+        )
+        XCTAssertEqual(valid.lastPathComponent, "Copy.MP4")
+        XCTAssertEqual(code(other.appendingPathComponent("Copy.mp4").path), .invalidParams)
+        XCTAssertEqual(code(folder.appendingPathComponent("Copy.mov").path), .invalidParams)
+        XCTAssertEqual(code(folder.appendingPathComponent("Nested/Copy.mp4").path), .invalidParams)
+        XCTAssertEqual(code("Copy.mp4"), .invalidParams)
+        XCTAssertEqual(code(source.path), .invalidParams)
+        XCTAssertEqual(code(existing.path), .conflict)
+    }
+
+    @MainActor
     func testStudioAutomationCommandsAreDeclaredWithLeastPrivilegeScopes() throws {
         let contract = try loadContract()
         let expected = [

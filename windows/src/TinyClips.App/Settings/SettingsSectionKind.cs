@@ -9,7 +9,6 @@ namespace TinyClips.App.Settings;
 public enum SettingsSectionKind
 {
     General,
-    Uploadcare,
     AgentControl,
     Analytics,
     Screenshot,

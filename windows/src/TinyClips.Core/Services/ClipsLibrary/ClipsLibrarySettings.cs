@@ -17,7 +17,6 @@ public interface IClipsLibrarySettings
     // Display
     bool ShowNotesPreview { get; set; }
     bool ShowQuickActions { get; set; }
-    bool ShowUploadStatus { get; set; }
     bool CompactListDensity { get; set; }
 
     // Behaviour
@@ -90,12 +89,6 @@ public sealed class ClipsLibrarySettings : IClipsLibrarySettings
     {
         get => Get(nameof(ShowQuickActions), true);
         set => Set(nameof(ShowQuickActions), value);
-    }
-
-    public bool ShowUploadStatus
-    {
-        get => Get(nameof(ShowUploadStatus), true);
-        set => Set(nameof(ShowUploadStatus), value);
     }
 
     public bool CompactListDensity
@@ -196,7 +189,6 @@ public sealed class ClipsLibrarySettings : IClipsLibrarySettings
         DefaultDateFilter = ClipDateFilter.Any;
         ShowNotesPreview = true;
         ShowQuickActions = true;
-        ShowUploadStatus = true;
         CompactListDensity = false;
         ConfirmDelete = true;
         IgnoreNonTinyClipsFiles = false;

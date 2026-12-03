@@ -663,7 +663,7 @@ public sealed class SettingsViewModelStudioTests : IDisposable
     {
         var vm = new SettingsViewModel(
             _settings, new HotKeys(), new LaunchAtLogin(), new NoMicrophones(), new NoWebcams(), _names,
-            new NoAnalytics(), new NoCredentials(), dispatcherQueue: null);
+            new NoAnalytics(), dispatcherQueue: null);
         Show(vm, SettingsSectionKind.Studio);
 
         await vm.EnsureStudioStorageInitializedAsync();
@@ -689,7 +689,7 @@ public sealed class SettingsViewModelStudioTests : IDisposable
 
     private SettingsViewModel CreateViewModel(StudioCaptionModelStore models) => new(
         _settings, new HotKeys(), new LaunchAtLogin(), new NoMicrophones(), new NoWebcams(), _names,
-        new NoAnalytics(), new NoCredentials(), _store, _cleanup, _tracker, dispatcherQueue: null)
+        new NoAnalytics(), _store, _cleanup, _tracker, dispatcherQueue: null)
     {
         StudioCaptionModelStore = models,
     };
@@ -763,7 +763,7 @@ public sealed class SettingsViewModelStudioTests : IDisposable
 
     private SettingsViewModel CreateViewModel() => new(
         _settings, new HotKeys(), new LaunchAtLogin(), new NoMicrophones(), new NoWebcams(), _names,
-        new NoAnalytics(), new NoCredentials(), _store, _cleanup, _tracker, dispatcherQueue: null);
+        new NoAnalytics(), _store, _cleanup, _tracker, dispatcherQueue: null);
 
     /// <summary>What the Settings window does when a section is shown for the first time.</summary>
     private static void Show(SettingsViewModel vm, SettingsSectionKind kind) =>
@@ -961,21 +961,6 @@ public sealed class SettingsViewModelStudioTests : IDisposable
         public HourCaptureTotal? GetMostActiveHour() => null;
 
         public void Clear()
-        {
-        }
-    }
-
-    private sealed class NoCredentials : IUploadcareCredentialStore
-    {
-        public string? GetSecretKey() => throw new InvalidOperationException("Settings must not retrieve secret contents.");
-
-        public bool HasSecretKey() => false;
-
-        public void SaveSecretKey(string secretKey)
-        {
-        }
-
-        public void RemoveSecretKey()
         {
         }
     }

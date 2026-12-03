@@ -346,7 +346,7 @@
                         <TextBlock Style="{StaticResource GuideHeadingStyle}" AutomationProperties.HeadingLevel="Level2" Text="Library overview" />
                         <TextBlock Style="{StaticResource GuideBodyStyle}" Text="Clips Library is your local capture workspace. Find files, organize their metadata, reopen editors and Studio projects, and choose explicitly how to share." />
                         <Border Style="{StaticResource GuideDiagramStyle}" AutomationProperties.AutomationId="GuideLibraryDrawing"
-                                AutomationProperties.Name="Library illustration: sidebar collections filter a capture grid; the detail pane holds names, tags, and notes. A chosen clip can be shared with another app or explicitly uploaded for a link.">
+                                AutomationProperties.Name="Library illustration: sidebar collections filter a capture grid; the detail pane holds names, tags, and notes. A chosen clip can be copied, dragged, or shared with another app.">
                             <Viewbox Stretch="Uniform" StretchDirection="DownOnly" AutomationProperties.AccessibilityView="Raw">
                                 <Grid Width="560" Height="220" ColumnSpacing="12" RowSpacing="12">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="128" /><ColumnDefinition Width="240" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
@@ -366,12 +366,12 @@
                                         <TextBlock Style="{StaticResource GuideDrawingLabelStyle}" Text="Details&#x0a;&#x0a;Name&#x0a;Tags&#x0a;Notes" />
                                     </Border>
                                     <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Style="{StaticResource GuideDrawingLabelStyle}"
-                                               Text="Selected clip  →  Share / drag to app  ·  Upload → link" HorizontalAlignment="Center" />
+                                               Text="Selected clip  →  Copy  ·  Share / drag to app  ·  Reveal" HorizontalAlignment="Center" />
                                 </Grid>
                             </Viewbox>
                         </Border>
                         <TextBlock Style="{StaticResource GuideDrawingSummaryStyle}" AutomationProperties.AutomationId="GuideLibraryDrawingSummary"
-                                   Text="Illustration: Collections filter a capture grid. Details hold names, tags, and notes. Share or drag a selected clip to an app, or explicitly upload it for a link." />
+                                   Text="Illustration: Collections filter a capture grid. Details hold names, tags, and notes. Copy, share, or drag a selected clip to an app." />
                         <TextBlock Style="{StaticResource GuideHeadingStyle}" AutomationProperties.HeadingLevel="Level2" Text="Find and organize" />
                         <Border Style="{StaticResource SettingCardStyle}">
                             <StackPanel Spacing="12">
@@ -386,11 +386,11 @@
                                 <local:GuideRow Glyph="&#xE721;" Title="1. Find and inspect the clip" Subtitle="Search or filter, open Details, and preview the image, video, or GIF. Reopen its editor if it needs trimming or redaction. Do not assume a thumbnail proves the full file is safe." />
                                 <local:GuideRow Glyph="&#xE8EC;" Title="2. Give it useful context" Subtitle="Add a descriptive name, tags, notes, a collection, or a favorite. Use multi-selection for shared tags and batch actions; check the selected count before deleting or sharing." />
                                 <local:GuideRow Glyph="&#xE72D;" Title="3. Choose a sharing route" Subtitle="Copy, drag files to another app, use Windows Share, or reveal them in Explorer. These routes hand content to the chosen destination; that app's own privacy and upload behavior applies." />
-                                <local:GuideRow Glyph="&#xE898;" Title="4. Upload only when you intend to" Subtitle="Uploadcare is optional: enable it and configure your project credentials in Settings → Uploadcare. Use the Library upload action, then copy its saved delivery link. Upload sends the file to Uploadcare; treat the link as shareable access. Protect credentials and never include them in screenshots or agent prompts." />
+                                <local:GuideRow Glyph="&#xE71B;" Title="4. Older upload links" Subtitle="Tiny Clips no longer uploads captures. If a clip was uploaded with an earlier version, Details still shows its link so you can copy or open it. Treat that link as shareable access." />
                             </StackPanel>
                         </Border>
                         <TextBlock Style="{StaticResource GuideBodyStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   Text="Captures stay local unless you choose a sharing route or enable automatic Uploadcare upload. Review Upload automatically in Settings → Uploadcare: it applies after saving screenshots, videos, and GIFs. Local archive/delete is not remote deletion: manage uploaded files and link access in your Uploadcare project too." />
+                                   Text="Captures stay local unless you choose a sharing route. Links from earlier versions remain viewable and copyable in Details. Local archive/delete is not remote deletion: manage previously uploaded files and link access in your Uploadcare project." />
                     </StackPanel>
                 </ScrollViewer>
             </TabViewItem>
@@ -442,7 +442,7 @@
                         <TextBlock Style="{StaticResource GuideHeadingStyle}" AutomationProperties.HeadingLevel="Level2" Text="Permissions and safe use" />
                         <Border Style="{StaticResource SettingCardStyle}">
                             <StackPanel Spacing="12">
-                                <local:GuideRow Glyph="&#xE73E;" Title="Scopes and approvals" Subtitle="Choose the scopes granted during pairing; adjust them in Paired Agents → Permissions. Delete, upload, and discard always require an in-app approval even with the scope. OS permissions and saved device opt-ins still apply." />
+                                <local:GuideRow Glyph="&#xE73E;" Title="Scopes and approvals" Subtitle="Choose the scopes granted during pairing; adjust them in Paired Agents → Permissions. Delete and discard always require an in-app approval even with the scope. OS permissions and saved device opt-ins still apply." />
                                 <local:GuideRow Glyph="&#xE7BA;" Title="Revoke, audit, and protect tokens" Subtitle="Revoke an agent or turn access off in Settings → Agent control. The audit log records requests. Keep pairing tokens private. Local transport does not mean your agent's AI service is offline: review what it sends to its provider." />
                                 <local:GuideRow Glyph="&#xE943;" Title="Other clients" Subtitle="Agents without plugin support can use the manual MCP setup in Settings or the standalone CLI. Pair and launch MCP under the same account/environment; restarting or reloading the agent session can resolve a stale connection." />
                                 <HyperlinkButton AutomationProperties.AutomationId="GuideAgentDocumentationLink"
@@ -536,7 +536,7 @@
                         <TextBlock Style="{StaticResource GuideHeadingStyle}" AutomationProperties.HeadingLevel="Level2" Text="Settings and recovery — step by step" />
                         <Border Style="{StaticResource SettingCardStyle}">
                             <StackPanel Spacing="12">
-                                <local:GuideRow Glyph="&#xE713;" Title="1. Check the relevant preference" Subtitle="Open Settings from the tray. General holds theme, launch-at-login, notifications, capture visibility, and Esc confirmation. Screenshot, Video, and GIF hold their own save folders and post-capture choices. Studio, Teleprompter, Clips Library, Uploadcare, and Agent control have dedicated sections." />
+                                <local:GuideRow Glyph="&#xE713;" Title="1. Check the relevant preference" Subtitle="Open Settings from the tray. General holds theme, launch-at-login, notifications, capture visibility, and Esc confirmation. Screenshot, Video, and GIF hold their own save folders and post-capture choices. Studio, Teleprompter, Clips Library, and Agent control have dedicated sections." />
                                 <local:GuideRow Glyph="&#xE720;" Title="2. Check Windows permissions and devices" Subtitle="For missing microphone or camera, check Windows Settings → Privacy &amp; security → Microphone or Camera, including desktop-app access; also select and enable the device in Tiny Clips. Close another app that may hold the camera. Notification permission, Focus/Do not disturb, and the save-notification preference are separate." />
                                 <local:GuideRow Glyph="&#xE7BA;" Title="3. Recover a capture or shortcut" Subtitle="For blank content, try Region or Screen instead of a protected/minimized window; protected content may not be capturable. Check save-folder access and disk space. For a shortcut conflict, review Settings → Keyboard shortcuts and choose a free binding; use the tray meanwhile. OCR needs readable text and a supported Windows language." />
                                 <local:GuideRow Glyph="&#xE895;" Title="4. Update through your install channel" Subtitle="Microsoft Store installs receive Store-managed updates. Direct .appinstaller installs check for signed updates on launch and in the background. For winget, use winget upgrade Refractored.TinyClips. Restart Tiny Clips after updating and check Settings → About if a problem remains." />

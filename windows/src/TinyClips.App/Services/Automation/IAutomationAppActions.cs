@@ -94,6 +94,4 @@ internal interface IAutomationAppActions
 
     void RevealForAutomation(string path);
 
-    void RecordUploadLinkForAutomation(string path, string url);
-
 }

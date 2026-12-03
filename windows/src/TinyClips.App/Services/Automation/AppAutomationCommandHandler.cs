@@ -86,7 +86,7 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
         "library.copy",
         "settings.set",
         "library.delete",
-        "library.upload",
+        "library.export",
     ];
 
     private readonly IAutomationAppActions _app;
@@ -151,7 +151,7 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
             "library.reveal" => await OnUiAsync(() => Reveal(context)),
             "library.copy" => await CopyAsync(context),
             "library.delete" => await DeleteAsync(context, cancellationToken),
-            "library.upload" => await UploadAsync(context, cancellationToken),
+            "library.export" => await ExportAsync(context, cancellationToken),
             _ => throw new AutomationException(AutomationErrorCodes.NotSupported, $"{context.Command.Name} is not supported on Windows."),
         };
     }
@@ -495,44 +495,25 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
         return new JsonObject { ["deleted"] = true, ["trashPath"] = null };
     }
 
-    private async Task<JsonNode> UploadAsync(AutomationCommandContext context, CancellationToken cancellationToken)
+    private static async Task<JsonNode> ExportAsync(AutomationCommandContext context, CancellationToken cancellationToken)
     {
         var (path, _) = ResolveLibraryFile(context.GetString("path"));
-        var settings = App.Services.GetRequiredService<ICaptureSettings>();
-        if (!settings.UploadcareEnabled || string.IsNullOrWhiteSpace(settings.UploadcarePublicKey))
-        {
-            throw new AutomationException(AutomationErrorCodes.NotSupported, "Uploads are not set up. Turn on Uploadcare in Settings → Uploadcare and enter a public key.");
-        }
-
-        string url;
+        var storage = App.Services.GetRequiredService<IClipStorageService>();
+        var folders = new[] { CaptureType.Screenshot, CaptureType.Video, CaptureType.Gif }
+            .Select(storage.OutputDirectory)
+            .ToArray();
+        var destination = AutomationLibraryExport.DestinationPath(context.GetString("outputPath"), path, folders);
+        cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            var result = await App.Services.GetRequiredService<IUploadcareUploadService>().UploadAsync(path, cancellationToken);
-            url = result.DeliveryUri.AbsoluteUri;
+            await Task.Run(() => File.Copy(path, destination, overwrite: false), cancellationToken);
         }
-        catch (UploadcareUploadException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw new AutomationException(AutomationErrorCodes.Internal, ex.Message);
+            throw new AutomationException(AutomationErrorCodes.Internal, $"The capture could not be copied: {ex.Message}");
         }
 
-        await OnUiAsync(async () =>
-        {
-            _app.RecordUploadLinkForAutomation(path, url);
-            if (settings.UploadcareCopyUrl)
-            {
-                try
-                {
-                    await ClipboardService.CopyTextAsync(url);
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine($"Upload URL clipboard copy failed: {ex}");
-                }
-            }
-
-            return true;
-        });
-        return new JsonObject { ["url"] = url, ["path"] = path };
+        return new JsonObject { ["path"] = path, ["outputPath"] = destination };
     }
 
     /// <summary>

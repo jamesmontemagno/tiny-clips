@@ -79,25 +79,21 @@
                 TextTrimming="CharacterEllipsis"
                 Visibility="{x:Bind local:ClipGridCard.And(Item.HasNotes, Item.Owner.ShowNotesPreview), Mode=OneWay}" />
             <StackPanel
+                AutomationProperties.Name="Has a saved link"
                 Orientation="Horizontal"
                 Spacing="6"
-                Visibility="{x:Bind local:ClipGridCard.Or(Item.IsUploading, Item.HasUploadedUrl), Mode=OneWay}">
-                <ProgressRing
-                    Width="12"
-                    Height="12"
-                    IsActive="{x:Bind Item.IsUploading, Mode=OneWay}"
-                    Visibility="{x:Bind Item.IsUploading, Mode=OneWay}" />
+                ToolTipService.ToolTip="Saved link from an earlier upload"
+                Visibility="{x:Bind Item.HasUploadedUrl, Mode=OneWay}">
                 <FontIcon
+                    AutomationProperties.AccessibilityView="Raw"
                     FontSize="11"
-                    Foreground="{ThemeResource SystemFillColorSuccessBrush}"
-                    Glyph="&#xE898;"
-                    Visibility="{x:Bind local:ClipGridCard.And(Item.HasUploadedUrl, Item.IsUploadIdle), Mode=OneWay}" />
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Glyph="&#xE71B;" />
                 <TextBlock
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Style="{StaticResource CaptionTextBlockStyle}"
-                    Text="{x:Bind local:ClipGridCard.UploadText(Item.IsUploading, Item.HasUploadedUrl), Mode=OneWay}" />
-            </StackPanel>
-        </StackPanel>
+                    Text="Link" />
+            </StackPanel>        </StackPanel>
 
         <!--  Quick actions  -->
         <StackPanel

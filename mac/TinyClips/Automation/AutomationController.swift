@@ -280,7 +280,6 @@ final class AutomationController: ObservableObject {
         let allowTitle: String
         switch contract.command(named: command)?.scope {
         case "delete": allowTitle = command == "studio.project.delete" ? "Delete Project" : "Move to Trash"
-        case "upload": allowTitle = "Upload"
         case "discard": allowTitle = "Discard"
         default: allowTitle = "Allow"
         }
@@ -310,15 +309,14 @@ final class AutomationController: ObservableObject {
         guard !name.isEmpty, name.count <= 100 else {
             throw AutomationError(.invalidParams, "clientName must be 1 to 100 characters.")
         }
-        guard let scopes = params["scopes"] as? [String], !scopes.isEmpty,
-              scopes.allSatisfy({ contract.scopes[$0] != nil }) else {
+        guard let scopes = Self.pairingScopes(params["scopes"] as? [String], contract: contract) else {
             throw AutomationError(.invalidParams, "scopes must list one or more of: \(contract.scopes.keys.sorted().joined(separator: ", ")).")
         }
         let pairing = try pairings.begin(clientName: name, scopes: scopes)
         let selection = AutomationScopeSelection(contract: contract, requested: pairing.scopes)
         let request = AutomationApprovalCenter.Request(
             title: "Allow “\(name)” to control Tiny Clips?",
-            message: "An agent on this Mac asks to pair with Tiny Clips. Its requested permissions are checked; change them if you like. Delete, upload, and discard still ask you each time. You can change permissions or revoke access in Settings → Agent Control.",
+            message: "An agent on this Mac asks to pair with Tiny Clips. Its requested permissions are checked; change them if you like. Delete and discard still ask you each time. You can change permissions or revoke access in Settings → Agent Control.",
             details: [],
             allowTitle: "Pair",
             scopeSelection: selection
@@ -343,6 +341,15 @@ final class AutomationController: ObservableObject {
             )
         }
         return ["pairingId": pairingID]
+    }
+
+    /// The scopes a pairing request asks for once retired scopes are dropped, so older clients that
+    /// still request them can pair. `nil` when nothing valid remains or a scope is unknown.
+    nonisolated static func pairingScopes(_ requested: [String]?, contract: AutomationContract) -> [String]? {
+        guard let requested else { return nil }
+        let scopes = requested.filter { !contract.retiredScopes.contains($0) }
+        guard !scopes.isEmpty, scopes.allSatisfy({ contract.scopes[$0] != nil }) else { return nil }
+        return scopes
     }
 
     private func pairStatus(params: [String: Any]) throws -> [String: Any] {

@@ -10,7 +10,7 @@ struct AgentControlSettingsSection: View {
         SettingsFormSection(
             "Agent Control",
             icon: "terminal",
-            footer: "Each agent needs approval once and only gets the permissions you allow. Deleting, uploading, and discarding always ask you first."
+            footer: "Each agent needs approval once and only gets the permissions you allow. Deleting and discarding always ask you first."
         ) {
             SettingsToggleRow(
                 title: "Allow agents to control Tiny Clips",
@@ -145,7 +145,7 @@ struct AgentClientRow: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(client.name)
-                Text(client.scopes.joined(separator: ", "))
+                Text(displayedScopes.joined(separator: ", "))
                     .settingsDescription()
                     .lineLimit(2)
                 Text(lastUsedText)
@@ -171,6 +171,12 @@ struct AgentClientRow: View {
         }
     }
 
+    /// Scopes that still grant something; retired ones an older pairing kept are left out.
+    private var displayedScopes: [String] {
+        let retired = AutomationContract.bundled?.retiredScopes ?? []
+        return client.scopes.filter { !retired.contains($0) }
+    }
+
     private var lastUsedText: String {
         guard let lastUsed = client.lastUsedAt else {
             return "Paired \(client.createdAt.formatted(date: .abbreviated, time: .shortened)), never used"
@@ -190,17 +196,18 @@ private struct AgentPermissionsEditor: View {
             Text("Permissions")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
-            Text("Changes apply right away. Delete, upload, and discard still ask you each time.")
+            Text("Changes apply right away. Delete and discard still ask you each time.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let contract = controller.contract, let client = client {
+                let activeScopes = client.scopes.filter { contract.scopes[$0] != nil }
                 ForEach(contract.displayScopes, id: \.self) { scope in
-                    let isOn = client.scopes.contains(scope)
+                    let isOn = activeScopes.contains(scope)
                     Toggle(isOn: Binding(
                         get: { isOn },
                         set: { newValue in
-                            var scopes = Set(client.scopes)
+                            var scopes = Set(activeScopes)
                             if newValue { scopes.insert(scope) } else { scopes.remove(scope) }
                             controller.updateScopes(client, scopes: Array(scopes))
                         }
@@ -214,7 +221,7 @@ private struct AgentPermissionsEditor: View {
                         }
                     }
                     .toggleStyle(.checkbox)
-                    .disabled(isOn && client.scopes.count == 1)
+                    .disabled(isOn && activeScopes.count == 1)
                     .accessibilityLabel("\(scope): \(contract.scopes[scope] ?? "")")
                 }
             }

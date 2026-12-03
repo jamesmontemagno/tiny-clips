@@ -424,9 +424,6 @@ private class ClipsViewModel: ObservableObject {
     @Published var selectedClipIDs: Set<String> = []
     /// The clip shown in the inspector pane (independent of multi-selection).
     @Published var inspectedClipID: String?
-    @Published var uploadingClipIDs: Set<String> = []
-    @Published var uploadStatusByPath: [String: String] = [:]
-    @Published var uploadProgressByPath: [String: Double] = [:]
     @Published private var metadataByPath: [String: ClipMetadata] = [:]
 
     private let metadataStore = ClipMetadataStore.shared
@@ -852,8 +849,6 @@ private class ClipsViewModel: ObservableObject {
             }
             metadataStore.remove(path: item.filePath)
             metadataByPath.removeValue(forKey: item.filePath)
-            uploadStatusByPath.removeValue(forKey: item.filePath)
-            uploadProgressByPath.removeValue(forKey: item.filePath)
         } catch {
             SaveService.shared.showError("Could not delete clip: \(error.localizedDescription)")
         }
@@ -880,61 +875,6 @@ private class ClipsViewModel: ObservableObject {
         NSWorkspace.shared.activateFileViewerSelecting([item.url])
     }
 
-    var canUploadToUploadcare: Bool {
-        let settings = CaptureSettings.shared
-        guard settings.uploadcareEnabled else { return false }
-        let credentials = UploadcareCredentialsStore.shared.credentials()
-        return !credentials.publicKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !credentials.secretKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    func uploadToUploadcare(_ item: ClipItem) {
-        guard canUploadToUploadcare else {
-            SaveService.shared.showError("Configure Uploadcare in Clips Library settings before uploading.")
-            return
-        }
-
-        guard uploadingClipIDs.insert(item.id).inserted else { return }
-        uploadStatusByPath[item.filePath] = "Uploading…"
-        uploadProgressByPath[item.filePath] = 0
-
-        let credentials = UploadcareCredentialsStore.shared.credentials()
-        let publicKey = credentials.publicKey
-        let secretKey = credentials.secretKey
-        let clipPath = item.filePath
-
-        Task { [weak self] in
-            guard let self else { return }
-            defer { self.uploadingClipIDs.remove(item.id) }
-            do {
-                let result = try await UploadcareService.shared.upload(
-                    fileURL: item.url,
-                    publicKey: publicKey,
-                    secretKey: secretKey,
-                    onProgress: { [weak self] progress in
-                        guard let self else { return }
-                        Task { @MainActor [weak self] in
-                            guard let self else { return }
-                            self.uploadProgressByPath[clipPath] = progress
-                            self.uploadStatusByPath[clipPath] = "Uploading… \(Int(progress * 100))%"
-                        }
-                    }
-                )
-                self.metadataStore.upsert(path: clipPath) { metadata in
-                    metadata.uploadcareURL = result.fileURL.absoluteString
-                }
-                self.metadataByPath = self.metadataStore.metadataMap()
-                self.uploadStatusByPath[clipPath] = "Uploaded"
-                self.uploadProgressByPath.removeValue(forKey: clipPath)
-                self.copyTextToClipboard(result.fileURL.absoluteString)
-            } catch {
-                self.uploadStatusByPath[clipPath] = "Upload failed"
-                self.uploadProgressByPath.removeValue(forKey: clipPath)
-                SaveService.shared.showError("Uploadcare upload failed: \(error.localizedDescription)")
-            }
-        }
-    }
-
     private func copyTextToClipboard(_ text: String) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
@@ -953,21 +893,17 @@ private class ClipsViewModel: ObservableObject {
         metadataByPath[item.filePath]?.notes ?? ""
     }
 
-    func uploadStatus(for item: ClipItem) -> String? {
-        uploadStatusByPath[item.filePath]
+    /// The link a clip got when it was uploaded by an earlier version, kept so it can still be
+    /// copied or opened. New clips never get one.
+    func uploadLink(for item: ClipItem) -> String? {
+        guard let link = metadataByPath[item.filePath]?.uploadcareURL?
+            .trimmingCharacters(in: .whitespacesAndNewlines), !link.isEmpty else { return nil }
+        return link
     }
 
-    func uploadProgress(for item: ClipItem) -> Double? {
-        uploadProgressByPath[item.filePath]
-    }
-
-    func uploadcareLink(for item: ClipItem) -> String? {
-        metadataByPath[item.filePath]?.uploadcareURL
-    }
-
-    func copyUploadcareLink(_ item: ClipItem) {
-        guard let link = uploadcareLink(for: item), !link.isEmpty else {
-            SaveService.shared.showError("No Uploadcare link found for this clip yet.")
+    func copyUploadLink(_ item: ClipItem) {
+        guard let link = uploadLink(for: item) else {
+            SaveService.shared.showError("This clip has no upload link.")
             return
         }
         copyTextToClipboard(link)
@@ -1233,7 +1169,7 @@ private struct ClipsManagerContentView: View {
     @State private var notesClip: ClipItem?
     @State private var collectionClip: ClipItem?
     @State private var batchTag = ""
-    @State private var showUploadcareSettings = false
+    @State private var showLibrarySettings = false
     @State private var sidebarVisibility: NavigationSplitViewVisibility = .automatic
     @State private var pendingDeleteClip: ClipItem?
     @State private var showBatchDeleteConfirmation = false
@@ -1294,14 +1230,7 @@ private struct ClipsManagerContentView: View {
                     onReveal: { item in viewModel.revealInFinder(item) },
                     onCopy: { item in viewModel.copyToClipboard(item) },
                     onDelete: { item in confirmDelete(item) },
-                    onUpload: { item in
-                        if viewModel.canUploadToUploadcare {
-                            viewModel.uploadToUploadcare(item)
-                        } else {
-                            showUploadcareSettings = true
-                        }
-                    },
-                    onCopyUploadcareLink: { item in viewModel.copyUploadcareLink(item) }
+                    onCopyUploadLink: { item in viewModel.copyUploadLink(item) }
                 )
                 .inspectorColumnWidth(min: 280, ideal: 320, max: 440)
             }
@@ -1400,7 +1329,7 @@ private struct ClipsManagerContentView: View {
                 }
 
                 Button {
-                    showUploadcareSettings = true
+                    showLibrarySettings = true
                 } label: {
                     Image(systemName: "gearshape")
                 }
@@ -1428,8 +1357,8 @@ private struct ClipsManagerContentView: View {
                 }
             }
         }
-        .sheet(isPresented: $showUploadcareSettings) {
-            ClipManagerUploadcareSettingsView(onRunArchiveNow: {
+        .sheet(isPresented: $showLibrarySettings) {
+            ClipManagerSettingsView(onRunArchiveNow: {
                 viewModel.archiveOldClipsNow()
             })
                 .frame(width: 500, height: 460)
@@ -1863,10 +1792,7 @@ private struct ClipsManagerContentView: View {
                         notes: viewModel.note(for: item),
                         showAutoTags: settings.clipsManagerShowAutoTags,
                         showNotesPreview: settings.clipsManagerShowNotesPreview,
-                        showUploadStatus: settings.clipsManagerShowUploadStatus,
-                        uploadStatus: viewModel.uploadStatus(for: item),
-                        uploadProgress: viewModel.uploadProgress(for: item),
-                        hasUploadcareLink: viewModel.uploadcareLink(for: item)?.isEmpty == false,
+                        hasUploadLink: viewModel.uploadLink(for: item) != nil,
                         isFavorite: viewModel.isFavorite(item),
                         isSelectionMode: viewModel.selectionMode,
                         isSelected: viewModel.isSelected(item),
@@ -1884,16 +1810,7 @@ private struct ClipsManagerContentView: View {
                         onOpenDetails: { openDetails(for: item) },
                         onEditMedia: { viewModel.editClip(item) },
                         onOpenInStudio: openInStudioAction(for: item),
-                        onCopyUploadcareLink: { viewModel.copyUploadcareLink(item) },
-                        onUpload: {
-                            if viewModel.canUploadToUploadcare {
-                                viewModel.uploadToUploadcare(item)
-                            } else {
-                                showUploadcareSettings = true
-                            }
-                        },
-                        canUpload: true,
-                        isUploading: viewModel.uploadingClipIDs.contains(item.id),
+                        onCopyUploadLink: { viewModel.copyUploadLink(item) },
                         onToggleSelection: { viewModel.toggleSelection(item) }
                     )
                 }
@@ -1915,12 +1832,9 @@ private struct ClipsManagerContentView: View {
                 showAutoTags: settings.clipsManagerShowAutoTags,
                 showNotesPreview: settings.clipsManagerShowNotesPreview,
                 showQuickActions: settings.clipsManagerShowQuickActions,
-                showUploadStatus: settings.clipsManagerShowUploadStatus,
                 compactDensity: settings.clipsManagerCompactListDensity,
                 rowTapSelectsInSelectionMode: settings.clipsManagerSelectionRowTapSelects,
-                uploadStatus: viewModel.uploadStatus(for: item),
-                uploadProgress: viewModel.uploadProgress(for: item),
-                hasUploadcareLink: viewModel.uploadcareLink(for: item)?.isEmpty == false,
+                hasUploadLink: viewModel.uploadLink(for: item) != nil,
                 isFavorite: viewModel.isFavorite(item),
                 isSelectionMode: viewModel.selectionMode,
                 isSelected: viewModel.isSelected(item),
@@ -1937,16 +1851,7 @@ private struct ClipsManagerContentView: View {
                 onOpenDetails: { openDetails(for: item) },
                 onEditMedia: { viewModel.editClip(item) },
                 onOpenInStudio: openInStudioAction(for: item),
-                onCopyUploadcareLink: { viewModel.copyUploadcareLink(item) },
-                onUpload: {
-                    if viewModel.canUploadToUploadcare {
-                        viewModel.uploadToUploadcare(item)
-                    } else {
-                        showUploadcareSettings = true
-                    }
-                },
-                canUpload: true,
-                isUploading: viewModel.uploadingClipIDs.contains(item.id),
+                onCopyUploadLink: { viewModel.copyUploadLink(item) },
                 onToggleSelection: { viewModel.toggleSelection(item) }
             )
         }
@@ -1964,10 +1869,7 @@ private struct ClipGridCell: View {
     let notes: String
     let showAutoTags: Bool
     let showNotesPreview: Bool
-    let showUploadStatus: Bool
-    let uploadStatus: String?
-    let uploadProgress: Double?
-    let hasUploadcareLink: Bool
+    let hasUploadLink: Bool
     let isFavorite: Bool
     let isSelectionMode: Bool
     let isSelected: Bool
@@ -1985,10 +1887,7 @@ private struct ClipGridCell: View {
     let onOpenDetails: () -> Void
     let onEditMedia: () -> Void
     let onOpenInStudio: (() -> Void)?
-    let onCopyUploadcareLink: () -> Void
-    let onUpload: () -> Void
-    let canUpload: Bool
-    let isUploading: Bool
+    let onCopyUploadLink: () -> Void
     let onToggleSelection: () -> Void
 
     @State private var isHovered = false
@@ -2116,17 +2015,6 @@ private struct ClipGridCell: View {
                         .lineLimit(1)
                         .foregroundStyle(.tertiary)
                 }
-                if showUploadStatus, let uploadStatus {
-                    Text(uploadStatus)
-                        .font(.caption2)
-                        .foregroundStyle(uploadStatus == "Upload failed" ? .red : .secondary)
-                        .lineLimit(1)
-                }
-                if showUploadStatus, let uploadProgress {
-                    ProgressView(value: uploadProgress)
-                        .progressViewStyle(.linear)
-                        .frame(maxWidth: 120)
-                }
                 Text(item.date, style: .date)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -2154,11 +2042,9 @@ private struct ClipGridCell: View {
             ShareLink(item: item.url) {
                 Label("Share…", systemImage: "square.and.arrow.up")
             }
-            Divider()
-            Button("Upload to Uploadcare") { onUpload() }
-                .disabled(isUploading || !canUpload)
-            if hasUploadcareLink {
-                Button("Copy Uploadcare Link") { onCopyUploadcareLink() }
+            if hasUploadLink {
+                Divider()
+                Button("Copy Upload Link") { onCopyUploadLink() }
             }
             Divider()
             Button("Delete", role: .destructive) { onDelete() }
@@ -2190,12 +2076,9 @@ private struct ClipListRow: View {
     let showAutoTags: Bool
     let showNotesPreview: Bool
     let showQuickActions: Bool
-    let showUploadStatus: Bool
     let compactDensity: Bool
     let rowTapSelectsInSelectionMode: Bool
-    let uploadStatus: String?
-    let uploadProgress: Double?
-    let hasUploadcareLink: Bool
+    let hasUploadLink: Bool
     let isFavorite: Bool
     let isSelectionMode: Bool
     let isSelected: Bool
@@ -2212,10 +2095,7 @@ private struct ClipListRow: View {
     let onOpenDetails: () -> Void
     let onEditMedia: () -> Void
     let onOpenInStudio: (() -> Void)?
-    let onCopyUploadcareLink: () -> Void
-    let onUpload: () -> Void
-    let canUpload: Bool
-    let isUploading: Bool
+    let onCopyUploadLink: () -> Void
     let onToggleSelection: () -> Void
 
     private static let dateFormatter: DateFormatter = {
@@ -2311,16 +2191,6 @@ private struct ClipListRow: View {
                         .truncationMode(.tail)
                         .foregroundStyle(.tertiary)
                 }
-                if showUploadStatus, let uploadStatus {
-                    Text(uploadStatus)
-                        .font(.caption2)
-                        .foregroundStyle(uploadStatus == "Upload failed" ? .red : .secondary)
-                }
-                if showUploadStatus, let uploadProgress {
-                    ProgressView(value: uploadProgress)
-                        .progressViewStyle(.linear)
-                        .frame(width: 120)
-                }
             }
 
             Spacer()
@@ -2364,26 +2234,13 @@ private struct ClipListRow: View {
                     .help("Share")
                     .accessibilityLabel("Share clip")
 
-                    Button { onUpload() } label: {
-                        if isUploading {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Image(systemName: "icloud.and.arrow.up")
-                        }
-                    }
-                    .buttonStyle(.borderless)
-                    .help("Upload to Uploadcare")
-                    .disabled(isUploading || !canUpload)
-                    .accessibilityLabel("Upload to Uploadcare")
-
-                    if hasUploadcareLink {
-                        Button { onCopyUploadcareLink() } label: {
+                    if hasUploadLink {
+                        Button { onCopyUploadLink() } label: {
                             Image(systemName: "link")
                         }
                         .buttonStyle(.borderless)
-                        .help("Copy Uploadcare Link")
-                        .accessibilityLabel("Copy Uploadcare link")
+                        .help("Copy Upload Link")
+                        .accessibilityLabel("Copy upload link")
                     }
 
                     Button(role: .destructive) { onDelete() } label: {
@@ -2436,11 +2293,9 @@ private struct ClipListRow: View {
             ShareLink(item: item.url) {
                 Label("Share…", systemImage: "square.and.arrow.up")
             }
-            Divider()
-            Button("Upload to Uploadcare") { onUpload() }
-                .disabled(isUploading || !canUpload)
-            if hasUploadcareLink {
-                Button("Copy Uploadcare Link") { onCopyUploadcareLink() }
+            if hasUploadLink {
+                Divider()
+                Button("Copy Upload Link") { onCopyUploadLink() }
             }
             Divider()
             Button("Delete", role: .destructive) { onDelete() }
@@ -2601,8 +2456,7 @@ private struct ClipInspectorView: View {
     let onReveal: (ClipItem) -> Void
     let onCopy: (ClipItem) -> Void
     let onDelete: (ClipItem) -> Void
-    let onUpload: (ClipItem) -> Void
-    let onCopyUploadcareLink: (ClipItem) -> Void
+    let onCopyUploadLink: (ClipItem) -> Void
 
     @State private var draftTitle = ""
     @State private var draftTagInput = ""
@@ -2676,7 +2530,7 @@ private struct ClipInspectorView: View {
                 primaryActions(for: item)
                 secondaryActions(for: item)
                 metadataEditor(for: item)
-                if let link = viewModel.uploadcareLink(for: item), !link.isEmpty {
+                if let link = viewModel.uploadLink(for: item) {
                     uploadLinkSection(link, item: item)
                 }
                 fileFacts(for: item)
@@ -2777,12 +2631,10 @@ private struct ClipInspectorView: View {
             }
 
             Menu {
-                Button("Upload to Uploadcare") { onUpload(item) }
-                    .disabled(viewModel.uploadingClipIDs.contains(item.id))
-                if viewModel.uploadcareLink(for: item)?.isEmpty == false {
-                    Button("Copy Uploadcare Link") { onCopyUploadcareLink(item) }
+                if viewModel.uploadLink(for: item) != nil {
+                    Button("Copy Upload Link") { onCopyUploadLink(item) }
+                    Divider()
                 }
-                Divider()
                 Button("Delete…", role: .destructive) { onDelete(item) }
             } label: {
                 Label("More", systemImage: "ellipsis.circle")
@@ -2922,7 +2774,7 @@ private struct ClipInspectorView: View {
                     .truncationMode(.middle)
                     .textSelection(.enabled)
                 Spacer(minLength: 0)
-                Button { onCopyUploadcareLink(item) } label: {
+                Button { onCopyUploadLink(item) } label: {
                     Image(systemName: "link")
                 }
                 .buttonStyle(.borderless)
@@ -3193,14 +3045,10 @@ private struct ClipCollectionPopover: View {
     }
 }
 
-private struct ClipManagerUploadcareSettingsView: View {
+private struct ClipManagerSettingsView: View {
     @ObservedObject private var settings = CaptureSettings.shared
     @Environment(\.dismiss) private var dismiss
     let onRunArchiveNow: () -> Void
-
-    @State private var showSecretKey = false
-    @State private var publicKey = ""
-    @State private var secretKey = ""
 
     private let refreshIntervals = [0, 15, 30, 60, 120, 300]
 
@@ -3209,7 +3057,7 @@ private struct ClipManagerUploadcareSettingsView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Clips Library Settings")
                     .font(.title3.weight(.semibold))
-                Text("Configure uploads and Clips Library behavior.")
+                Text("Configure Clips Library behavior.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -3219,50 +3067,10 @@ private struct ClipManagerUploadcareSettingsView: View {
             .padding(.bottom, 6)
 
             Form {
-                Section("Uploads") {
-                    Toggle("Enable Uploadcare uploads", isOn: $settings.uploadcareEnabled)
-
-                    if settings.uploadcareEnabled {
-                        TextField("Uploadcare public API key", text: $publicKey)
-                        HStack(spacing: 8) {
-                            Group {
-                                if showSecretKey {
-                                    TextField("Uploadcare secret API key", text: $secretKey)
-                                } else {
-                                    SecureField("Uploadcare secret API key", text: $secretKey)
-                                }
-                            }
-
-                            Button(showSecretKey ? "Hide" : "Show") {
-                                showSecretKey.toggle()
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                        }
-                        Link("Create Uploadcare account / find API keys", destination: URL(string: "https://app.uploadcare.com/projects/-/api-keys/")!)
-                            .font(.caption)
-                        Text("TinyClips does not ship with Uploadcare credentials or manage your account.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        Text("Your secret key is used for signed uploads and REST API URL resolution.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        Text("Uploadcare API keys are stored in your macOS Keychain.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Toggle("Auto-upload new captures to Uploadcare", isOn: $settings.clipsManagerAutoUploadAfterSave)
-                        .disabled(!settings.uploadcareEnabled)
-                    Toggle("Automatically copy uploaded link to clipboard", isOn: $settings.clipsManagerAutoCopyUploadLink)
-                        .disabled(!settings.clipsManagerAutoUploadAfterSave || !settings.uploadcareEnabled)
-                }
-
                 Section("Display") {
                     Toggle("Show auto-tags in clips", isOn: $settings.clipsManagerShowAutoTags)
                     Toggle("Show notes preview in clips", isOn: $settings.clipsManagerShowNotesPreview)
                     Toggle("Show quick action buttons in list view", isOn: $settings.clipsManagerShowQuickActions)
-                    Toggle("Show upload status in clips", isOn: $settings.clipsManagerShowUploadStatus)
                     Toggle("Use compact list density", isOn: $settings.clipsManagerCompactListDensity)
                 }
 
@@ -3340,25 +3148,6 @@ private struct ClipManagerUploadcareSettingsView: View {
             .background(.bar)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear {
-            if settings.uploadcareEnabled {
-                let credentials = UploadcareCredentialsStore.shared.credentials()
-                publicKey = credentials.publicKey
-                secretKey = credentials.secretKey
-            }
-        }
-        .onChange(of: settings.uploadcareEnabled) { _, enabled in
-            guard enabled else { return }
-            let credentials = UploadcareCredentialsStore.shared.credentials()
-            publicKey = credentials.publicKey
-            secretKey = credentials.secretKey
-        }
-        .onChange(of: publicKey) { _, updated in
-            UploadcareCredentialsStore.shared.setPublicKey(updated)
-        }
-        .onChange(of: secretKey) { _, updated in
-            UploadcareCredentialsStore.shared.setSecretKey(updated)
-        }
     }
 
     private func refreshIntervalLabel(_ seconds: Int) -> String {

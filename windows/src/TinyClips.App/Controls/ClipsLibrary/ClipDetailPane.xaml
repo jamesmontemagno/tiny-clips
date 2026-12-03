@@ -241,9 +241,14 @@
                     </StackPanel>
                 </StackPanel>
 
-                <!--  Upload link  -->
+                <!--  Legacy upload link (read-only; uploads were removed)  -->
                 <StackPanel Spacing="6" Visibility="{x:Bind ViewModel.Clip.HasUploadedUrl, Mode=OneWay}">
-                    <TextBlock Style="{StaticResource BodyTextBlockStyle}" Text="Upload link" />
+                    <TextBlock Style="{StaticResource BodyTextBlockStyle}" Text="Link" />
+                    <TextBlock
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="Uploaded with an earlier version of Tiny Clips."
+                        TextWrapping="Wrap" />
                     <Grid ColumnSpacing="6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -261,7 +266,7 @@
                             Grid.Column="1"
                             Padding="6"
                             AutomationProperties.AutomationId="DetailCopyLinkButton"
-                            AutomationProperties.Name="Copy upload link"
+                            AutomationProperties.Name="Copy link"
                             Command="{x:Bind Library.CopyLinkCommand, Mode=OneWay}"
                             CommandParameter="{x:Bind ViewModel.Clip, Mode=OneWay}"
                             ToolTipService.ToolTip="Copy link">
@@ -271,7 +276,7 @@
                             Grid.Column="2"
                             Padding="6"
                             AutomationProperties.AutomationId="DetailOpenLinkButton"
-                            AutomationProperties.Name="Open upload link"
+                            AutomationProperties.Name="Open link"
                             Command="{x:Bind Library.OpenLinkCommand, Mode=OneWay}"
                             CommandParameter="{x:Bind ViewModel.Clip, Mode=OneWay}"
                             ToolTipService.ToolTip="Open link">

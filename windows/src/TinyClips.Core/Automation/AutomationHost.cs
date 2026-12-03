@@ -256,6 +256,11 @@ public sealed class AutomationHost
         var scopes = new List<string>();
         foreach (var item in scopeArray)
         {
+            if (item is JsonValue retiredValue && retiredValue.TryGetValue<string>(out var retired) && _contract.RetiredScopes.Contains(retired))
+            {
+                continue;
+            }
+
             if (item is not JsonValue v || !v.TryGetValue<string>(out var scope) || !_contract.Scopes.ContainsKey(scope))
             {
                 return Fail(id, command, null, AutomationErrorCodes.InvalidParams,
@@ -266,6 +271,12 @@ public sealed class AutomationHost
             {
                 scopes.Add(scope);
             }
+        }
+
+        if (scopes.Count == 0)
+        {
+            return Fail(id, command, null, AutomationErrorCodes.InvalidParams,
+                $"Unknown scope. Valid scopes: {string.Join(", ", _contract.Scopes.Keys)}.");
         }
 
         PendingPairing pairing;

@@ -55,9 +55,6 @@ public sealed partial class ClipsLibrarySettingsViewModel : ObservableObject
     private bool _showQuickActions;
 
     [ObservableProperty]
-    private bool _showUploadStatus;
-
-    [ObservableProperty]
     private bool _compactListDensity;
 
     [ObservableProperty]
@@ -88,8 +85,6 @@ public sealed partial class ClipsLibrarySettingsViewModel : ObservableObject
     partial void OnShowNotesPreviewChanged(bool value) => Persist(() => _settings.ShowNotesPreview = value);
 
     partial void OnShowQuickActionsChanged(bool value) => Persist(() => _settings.ShowQuickActions = value);
-
-    partial void OnShowUploadStatusChanged(bool value) => Persist(() => _settings.ShowUploadStatus = value);
 
     partial void OnCompactListDensityChanged(bool value) => Persist(() => _settings.CompactListDensity = value);
 
@@ -135,7 +130,6 @@ public sealed partial class ClipsLibrarySettingsViewModel : ObservableObject
             RememberLastState = _settings.RememberLastState;
             ShowNotesPreview = _settings.ShowNotesPreview;
             ShowQuickActions = _settings.ShowQuickActions;
-            ShowUploadStatus = _settings.ShowUploadStatus;
             CompactListDensity = _settings.CompactListDensity;
             ConfirmDelete = _settings.ConfirmDelete;
             IgnoreNonTinyClipsFiles = _settings.IgnoreNonTinyClipsFiles;

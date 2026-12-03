@@ -110,15 +110,6 @@
                         AutomationProperties.Name="Compact list"
                         IsOn="{x:Bind ViewModel.CompactListDensity, Mode=TwoWay}" />
                 </controls:SettingsCard>
-                <controls:SettingsCard
-                    Description="Show upload progress and the uploaded badge on clips."
-                    Header="Upload status"
-                    HeaderIcon="{ui:FontIcon Glyph=&#xE898;}">
-                    <ToggleSwitch
-                        AutomationProperties.AutomationId="LibraryUploadStatusToggle"
-                        AutomationProperties.Name="Upload status"
-                        IsOn="{x:Bind ViewModel.ShowUploadStatus, Mode=TwoWay}" />
-                </controls:SettingsCard>
             </StackPanel>
 
             <TextBlock

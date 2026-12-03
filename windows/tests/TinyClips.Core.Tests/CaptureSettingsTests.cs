@@ -35,6 +35,22 @@ public sealed class CaptureSettingsTests
     }
 
     [Fact]
+    public void LegacyUploadcareKeys_AreIgnored_AndCleanupFlagSurvivesReset()
+    {
+        var store = new TestSettingsService();
+        store.Set("uploadcareEnabled", true);
+        store.Set("uploadcarePublicKey", "legacy-public-key");
+        store.Set("uploadcareAutoUpload", true);
+        var settings = new CaptureSettings(store);
+        Assert.False(settings.LegacyUploadcareCredentialsRemoved);
+
+        settings.LegacyUploadcareCredentialsRemoved = true;
+        settings.ResetToDefaults();
+
+        Assert.True(new CaptureSettings(store).LegacyUploadcareCredentialsRemoved);
+    }
+
+    [Fact]
     public void Defaults_ReturnDocumentedValues()
     {
         var settingsService = new TestSettingsService();
@@ -77,10 +93,6 @@ public sealed class CaptureSettingsTests
         Assert.Equal(WebcamCornerPosition.BottomRight, settings.WebcamCornerPosition);
         Assert.Null(settings.WebcamCornerRadius);
         Assert.Equal(MultiMonitorCaptureMode.Picker, settings.MultiMonitorCaptureMode);
-        Assert.False(settings.UploadcareEnabled);
-        Assert.Equal(string.Empty, settings.UploadcarePublicKey);
-        Assert.False(settings.UploadcareAutoUpload);
-        Assert.False(settings.UploadcareCopyUrl);
         Assert.Equal(EditTool.Background, settings.ScreenshotEditorDefaultTool);
     }
 
@@ -398,10 +410,6 @@ public sealed class CaptureSettingsTests
         settings.WebcamSizePreset = WebcamSizePreset.Large;
         settings.WebcamCornerPosition = WebcamCornerPosition.TopLeft;
         settings.WebcamCornerRadius = 16.0;
-        settings.UploadcareEnabled = true;
-        settings.UploadcarePublicKey = "public-key";
-        settings.UploadcareAutoUpload = true;
-        settings.UploadcareCopyUrl = true;
 
         Assert.False(settings.CopyScreenshotToClipboard);
         Assert.False(settings.UseDefaultSaveDirectories);
@@ -419,10 +427,6 @@ public sealed class CaptureSettingsTests
         Assert.Equal(WebcamSizePreset.Large, settings.WebcamSizePreset);
         Assert.Equal(WebcamCornerPosition.TopLeft, settings.WebcamCornerPosition);
         Assert.Equal(16.0, settings.WebcamCornerRadius);
-        Assert.True(settings.UploadcareEnabled);
-        Assert.Equal("public-key", settings.UploadcarePublicKey);
-        Assert.True(settings.UploadcareAutoUpload);
-        Assert.True(settings.UploadcareCopyUrl);
     }
 
     [Fact]

@@ -10,7 +10,7 @@ description: Connect an agent to the Tiny Clips screen capture app on macOS or W
    - `automationEnabled: false` or `automation_disabled`: ask the user to turn on **Settings → Agent control → Allow agents to control Tiny Clips**. You cannot turn it on yourself.
 2. Pair once: `tinyclips pair --name "<your agent name>" --scopes read,capture,record,edit,export`.
    The user approves the prompt in Tiny Clips and may grant different scopes than requested; use the `scopes` returned by pairing. Request only the scopes the task needs.
-   Add `delete`, `upload`, or `discard` only when the task needs them; those commands still ask the user every time.
+   Add `delete` or `discard` only when the task needs them; those commands still ask the user every time.
 3. Confirm: `tinyclips app.status`.
 
 To show the user the illustrated setup walkthrough, use

@@ -95,6 +95,18 @@ public class CliTests
         Assert.Equal("missing_scope", Json(error)["error"]!["code"]!.GetValue<string>());
     }
 
+    [Fact]
+    public async Task PairingDropsTheRetiredUploadScope()
+    {
+        await using var app = new FakeApp();
+        var (output, error) = (new StringWriter(), new StringWriter());
+        Assert.Equal(0, await Cli.RunAsync(["pair", "--scopes", "read,upload"], app.Environment(output, error), TestContext.Current.CancellationToken));
+        Assert.Equal(["read"], app.Received[0]["params"]!["scopes"]!.AsArray().Select(s => s!.GetValue<string>()));
+        Assert.Contains("upload", error.ToString());
+
+        Assert.Equal(1, await Cli.RunAsync(["pair", "--scopes", "upload"], app.Environment(new StringWriter(), new StringWriter()), TestContext.Current.CancellationToken));
+    }
+
     [Theory]
     [InlineData("notifications.status", "read")]
     [InlineData("notifications.requestPermission", "settings")]

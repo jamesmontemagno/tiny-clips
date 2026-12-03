@@ -38,6 +38,7 @@ public sealed class AutomationContract
         int protocolVersion,
         IReadOnlyDictionary<string, string> scopes,
         IReadOnlySet<string> sensitiveScopes,
+        IReadOnlySet<string> retiredScopes,
         IReadOnlyList<string> sessionCommands,
         IReadOnlyList<AutomationCommandDefinition> commands,
         IReadOnlyDictionary<string, string> errors)
@@ -45,6 +46,7 @@ public sealed class AutomationContract
         ProtocolVersion = protocolVersion;
         Scopes = scopes;
         SensitiveScopes = sensitiveScopes;
+        RetiredScopes = retiredScopes;
         SessionCommands = sessionCommands;
         Commands = commands;
         Errors = errors;
@@ -61,6 +63,9 @@ public sealed class AutomationContract
 
     /// <summary>Scopes whose commands always need in-app approval.</summary>
     public IReadOnlySet<string> SensitiveScopes { get; }
+
+    /// <summary>Scopes removed from the contract. Older clients may still request or hold them; they are ignored.</summary>
+    public IReadOnlySet<string> RetiredScopes { get; }
 
     public IReadOnlyList<string> SessionCommands { get; }
 
@@ -109,6 +114,11 @@ public sealed class AutomationContract
         var sensitive = new HashSet<string>(
             root.GetProperty("sensitiveScopes").EnumerateArray().Select(e => e.GetString()!),
             StringComparer.Ordinal);
+        var retired = new HashSet<string>(
+            root.TryGetProperty("retiredScopes", out var retiredElement)
+                ? retiredElement.EnumerateArray().Select(e => e.GetString()!)
+                : [],
+            StringComparer.Ordinal);
         var sessionCommands = root.GetProperty("sessionCommands").EnumerateArray().Select(e => e.GetString()!).ToArray();
 
         var commands = new List<AutomationCommandDefinition>();
@@ -154,6 +164,6 @@ public sealed class AutomationContract
             errors[error.Name] = error.Value.GetString() ?? string.Empty;
         }
 
-        return new AutomationContract(protocolVersion, scopes, sensitive, sessionCommands, commands, errors);
+        return new AutomationContract(protocolVersion, scopes, sensitive, retired, sessionCommands, commands, errors);
     }
 }

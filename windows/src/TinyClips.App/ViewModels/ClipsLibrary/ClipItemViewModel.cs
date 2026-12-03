@@ -120,15 +120,6 @@ public sealed partial class ClipItemViewModel : ObservableObject
     private bool _isSelected;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsUploadIdle))]
-    private bool _isUploading;
-
-    public bool IsUploadIdle => !IsUploading;
-
-    [ObservableProperty]
-    private string? _uploadStatus;
-
-    [ObservableProperty]
     private BitmapImage? _thumbnail;
 
     public bool HasThumbnail => Thumbnail is not null;

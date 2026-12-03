@@ -35,7 +35,6 @@ public static class ServiceCollectionExtensions
             StudioPlanTemplateStore.DefaultBuiltInDirectory, StudioPlanTemplateStore.DefaultLocalDirectory));
         services.AddSingleton(provider => new StudioCaptionModelStore(provider.GetRequiredService<HttpClient>()));
         services.AddSingleton<IStudioCaptionGenerator>(provider => new StudioCaptionGenerator(provider.GetRequiredService<StudioCaptionModelStore>()));
-        services.AddSingleton<IUploadcareUploadService, UploadcareUploadService>();
         services.AddSingleton<IAppUpdateService, GitHubReleaseUpdateService>();
         services.AddSingleton<IHotKeyService, HotKeyService>();
         services.AddSingleton<ILaunchAtLoginService, LaunchAtLoginService>();

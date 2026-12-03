@@ -177,7 +177,7 @@ public sealed class GuideNavigationTests
     [InlineData("editor", "curved arrows|Solid|Find sensitive text|Fill or Fit|9:16|Save a copy")]
     [InlineData("recording", "system audio|microphone|GIF captures neither|Teleprompter|pause/resume|Copy frame|Export frame")]
     [InlineData("studio", "editable layers|separate|0.25×|SRT|WebVTT|downloaded|.tinyclips|Drafts|Export")]
-    [InlineData("library", "Smart Collections|notes|batch|Archive|Delete|Windows Share|Uploadcare|Upload automatically|not remote deletion")]
+    [InlineData("library", "Smart Collections|notes|batch|Archive|Delete|Windows Share|earlier version|copy or open|not remote deletion")]
     [InlineData("agents", ".NET 10 SDK|same OS account|Scopes|approval|Revoke|audit log|tokens")]
     [InlineData("help", "saved bindings|Fixed keys|Privacy & security|Microphone|shortcut conflict|Store-managed|winget")]
     public void TopicCopy_CoversShippingCapabilitiesAndPrivacyBoundaries(string topic, string requiredTerms)
@@ -191,6 +191,18 @@ public sealed class GuideNavigationTests
         {
             Assert.Contains(term, copy, StringComparison.OrdinalIgnoreCase);
         }
+    }
+
+    [Fact]
+    public void Guide_DoesNotOfferUploading()
+    {
+        var copy = string.Join("\n", Elements.SelectMany(element => element.Attributes())
+            .Where(attribute => attribute.Name.LocalName is "Text" or "Title" or "Subtitle" or "AutomationProperties.Name")
+            .Select(attribute => attribute.Value));
+        Assert.DoesNotContain("Upload automatically", copy, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Settings → Uploadcare", copy, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("upload it for a link", copy, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Delete, upload", copy, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

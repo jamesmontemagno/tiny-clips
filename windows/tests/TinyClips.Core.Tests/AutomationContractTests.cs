@@ -52,11 +52,20 @@ public sealed class AutomationContractTests
     }
 
     [Fact]
-    public void SensitiveScopes_AreDeleteUploadAndDiscard()
+    public void SensitiveScopes_AreDeleteAndDiscard()
     {
         var contract = AutomationContract.Default;
-        Assert.Equal(["delete", "discard", "upload"], contract.SensitiveScopes.Order());
+        Assert.Equal(["delete", "discard"], contract.SensitiveScopes.Order());
         Assert.All(contract.SensitiveScopes, scope => Assert.True(contract.Scopes.ContainsKey(scope)));
+    }
+
+    [Fact]
+    public void UploadScope_IsRetired()
+    {
+        var contract = AutomationContract.Default;
+        Assert.Contains("upload", contract.RetiredScopes);
+        Assert.False(contract.Scopes.ContainsKey("upload"));
+        Assert.False(contract.TryGetCommand("library.upload", out _));
     }
 
     [Fact]
@@ -72,7 +81,7 @@ public sealed class AutomationContractTests
     public void DestructiveCommands_NeedSensitiveScopes()
     {
         var contract = AutomationContract.Default;
-        foreach (var name in new[] { "library.delete", "library.upload", "recording.discard", "recording.restart", "studio.plan.take.delete", "studio.plan.template.delete" })
+        foreach (var name in new[] { "library.delete", "recording.discard", "recording.restart", "studio.plan.take.delete", "studio.plan.template.delete" })
         {
             Assert.True(contract.TryGetCommand(name, out var command), name);
             Assert.True(contract.IsSensitiveScope(command.Scope), name);

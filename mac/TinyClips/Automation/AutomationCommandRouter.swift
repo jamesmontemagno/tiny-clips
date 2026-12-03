@@ -15,7 +15,7 @@ final class AutomationCommandRouter {
         "recording.startVideo", "recording.startGif", "recording.stop", "recording.togglePause",
         "recording.restart", "recording.discard",
         "editor.open", "editor.list", "editor.closeAll", "editor.annotate", "editor.trim", "editor.saveFrame", "library.reveal", "library.copy", "settings.set",
-        "library.delete", "library.upload", "studio.projects.list", "studio.project.open", "studio.project.get", "studio.project.saveCopy",
+        "library.delete", "library.export", "studio.projects.list", "studio.project.open", "studio.project.get", "studio.project.saveCopy",
         "studio.project.openFolder", "studio.project.delete",
         "studio.project.edit", "studio.zoom.suggest", "studio.export.options", "studio.export",
         "studio.timeline.get", "studio.timeline.import", "studio.timeline.insert", "studio.timeline.move",
@@ -160,7 +160,7 @@ final class AutomationCommandRouter {
         case "library.reveal": return try reveal(params)
         case "library.copy": return try copy(params)
         case "library.delete": return try await delete(params)
-        case "library.upload": return try await upload(params)
+        case "library.export": return try exportLibraryFile(params)
         default: throw AutomationError(.notSupported)
         }
     }
@@ -665,7 +665,7 @@ final class AutomationCommandRouter {
         return url
     }
 
-    /// Delete and upload act only on captures the library shows, never on arbitrary files.
+    /// Delete and export act only on captures the library shows, never on arbitrary files.
     private func libraryFile(_ params: [String: Any]) throws -> URL {
         let url = try existingFile(params)
         let resolved = url.resolvingSymlinksInPath().path
@@ -1331,28 +1331,60 @@ final class AutomationCommandRouter {
         }
     }
 
-    private func upload(_ params: [String: Any]) async throws -> [String: Any] {
-        let url = try libraryFile(params)
-        let settings = CaptureSettings.shared
-        let credentials = UploadcareCredentialsStore.shared.credentials()
-        let publicKey = credentials.publicKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        let secretKey = credentials.secretKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard settings.uploadcareEnabled, !publicKey.isEmpty, !secretKey.isEmpty else {
-            throw AutomationError(.notSupported, "No upload service is set up. Configure Uploadcare in the Clips Library settings.")
-        }
+    private func exportLibraryFile(_ params: [String: Any]) throws -> [String: Any] {
+        let source = try libraryFile(params)
+        let rawPath = try Self.requiredString(params, "outputPath")
+        let destination = try Self.libraryExportDestination(
+            source: source,
+            rawOutputPath: rawPath,
+            folders: libraryDirectories()
+        )
         do {
-            let result = try await UploadcareService.shared.upload(
-                fileURL: url,
-                publicKey: publicKey,
-                secretKey: secretKey
-            )
-            ClipMetadataStore.shared.upsert(path: url.path) { metadata in
-                metadata.uploadcareURL = result.fileURL.absoluteString
-            }
-            return ["url": result.fileURL.absoluteString, "path": url.path]
+            try FileManager.default.copyItem(at: source, to: destination)
+        } catch let error as CocoaError where error.code == .fileWriteFileExists {
+            throw AutomationError(.conflict, "The export destination already exists; choose a new filename.")
         } catch {
-            throw AutomationError(.internal, "Upload failed: \(error.localizedDescription)")
+            throw AutomationError(.internal, "Could not export \(source.lastPathComponent): \(error.localizedDescription)")
         }
+        return ["path": source.path, "outputPath": destination.path]
+    }
+
+    /// Checks a `library.export` destination: a new file directly inside one of the capture
+    /// `folders`, with the source's extension. Returns the standardized destination URL.
+    nonisolated static func libraryExportDestination(
+        source: URL,
+        rawOutputPath: String,
+        folders: [URL],
+        itemExists: (String) -> Bool = { (try? FileManager.default.attributesOfItem(atPath: $0)) != nil }
+    ) throws -> URL {
+        let expanded = (rawOutputPath as NSString).expandingTildeInPath
+        guard expanded.hasPrefix("/") else {
+            throw AutomationError(.invalidParams, "outputPath must be an absolute path.")
+        }
+        let outputURL = URL(fileURLWithPath: expanded).standardizedFileURL
+        let name = outputURL.lastPathComponent
+        guard !expanded.hasSuffix("/"), !name.isEmpty, name != "/", !name.hasPrefix(".") else {
+            throw AutomationError(.invalidParams, "outputPath must end in a file name.")
+        }
+        let sourceExtension = source.pathExtension.lowercased()
+        guard !sourceExtension.isEmpty, outputURL.pathExtension.lowercased() == sourceExtension else {
+            throw AutomationError(.invalidParams, "outputPath must keep the capture's .\(source.pathExtension) extension.")
+        }
+        func folderKey(_ url: URL) -> String {
+            url.resolvingSymlinksInPath().standardizedFileURL.path.lowercased()
+        }
+        let parentKey = folderKey(outputURL.deletingLastPathComponent())
+        guard folders.contains(where: { folderKey($0) == parentKey }) else {
+            throw AutomationError(.invalidParams, "outputPath must be directly inside the configured screenshot, video, or GIF folder.")
+        }
+        let sourceParentKey = folderKey(source.deletingLastPathComponent())
+        guard !(sourceParentKey == parentKey && source.lastPathComponent.lowercased() == name.lowercased()) else {
+            throw AutomationError(.invalidParams, "outputPath must differ from the capture's path.")
+        }
+        guard !itemExists(outputURL.path) else {
+            throw AutomationError(.conflict, "The export destination already exists; choose a new filename.")
+        }
+        return outputURL
     }
 
     private static func requiredString(_ params: [String: Any], _ key: String) throws -> String {
