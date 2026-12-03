@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- Microsoft Store builds have a **Rate Tiny Clips** star in the tray toolbar. It opens the native review and feedback window; this user-driven action is not exposed to Agent Control.
 - Press **M** while selecting a region to toggle a pixel-grid magnifier and the snapped crop edge. This picker-only aid works for screenshots, scrolling capture, text recognition, and recording.
 - The recording teleprompter starts scrolling as soon as the script is ready. Use the controls below the script to pause, play, restart, or change speed for this take without pausing the recording or changing Settings.
 - New Studio projects start on a 1920 × 1080 canvas, even when the first take is a lower-resolution webcam. Use **Canvas size** in the editor to choose a preset, enter custom dimensions or match the source. Existing projects keep their original framing until changed.

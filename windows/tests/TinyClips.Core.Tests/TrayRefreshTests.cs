@@ -9,6 +9,28 @@ namespace TinyClips.Core.Tests;
 public sealed class TrayRefreshTests
 {
     [Fact]
+    public void RateAction_IsAccessibleAndOnlyIncludedInTheStoreTray()
+    {
+        using var stream = typeof(TrayRefreshTests).Assembly.GetManifestResourceStream("Tray.App.cs")!;
+        using var reader = new StreamReader(stream);
+        var source = reader.ReadToEnd();
+        var footer = source.IndexOf("var footerActions = new StackPanel", StringComparison.Ordinal);
+        var direct = source.IndexOf("#if !TINYCLIPS_STORE_BUILD", footer, StringComparison.Ordinal);
+        var store = source.IndexOf("#else", direct, StringComparison.Ordinal);
+        var end = source.IndexOf("#endif", store, StringComparison.Ordinal);
+
+        Assert.True(footer >= 0 && direct > footer && store > direct && end > store);
+        Assert.DoesNotContain("TrayRateAppButton", source[direct..store]);
+        Assert.Contains("\"Rate Tiny Clips\"", source[store..end]);
+        Assert.Contains("\"TrayRateAppButton\"", source[store..end]);
+        Assert.Contains("new RelayCommand(OpenStoreReviewPromptFromTray)", source[store..end]);
+
+        var factory = source.IndexOf("private Button CreateFooterButton(", StringComparison.Ordinal);
+        var factoryEnd = source.IndexOf("private static Style? ResourceStyle", factory, StringComparison.Ordinal);
+        Assert.Contains("AutomationProperties.SetName(button, tooltip)", source[factory..factoryEnd]);
+    }
+
+    [Fact]
     public void ClickLazilyCreatesWindowWithRetainedContentAndCachedDimensions()
     {
         using var stream = typeof(TrayRefreshTests).Assembly.GetManifestResourceStream("Tray.App.cs")!;

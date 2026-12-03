@@ -6,8 +6,8 @@ using TinyClips.Core.Services;
 namespace TinyClips.App;
 
 /// <summary>
-/// Shows the one-time review/feedback prompt only after every capture editor has finished. It also
-/// holds picker continuations until the Store flow or feedback window has closed.
+/// Coordinates the automatic and user-initiated review prompts and holds picker continuations
+/// until the review and feedback windows have closed.
 /// </summary>
 internal sealed class StoreReviewPromptCoordinator
 {
@@ -16,10 +16,12 @@ internal sealed class StoreReviewPromptCoordinator
     private readonly Func<bool> _isCaptureInProgress;
     private readonly Func<bool> _isExiting;
     private readonly Action<Window> _activateWindow;
-    private readonly Action<Action> _openFeedback;
+    private readonly Action<Action?> _openFeedback;
     private readonly Action<string> _reportFailure;
     private readonly List<Action> _pendingContinuations = [];
     private StoreReviewPromptWindow? _window;
+    private bool _windowIsManual;
+    private bool _feedbackOpen;
 
     public StoreReviewPromptCoordinator(
         StoreReviewPromptState state,
@@ -27,7 +29,7 @@ internal sealed class StoreReviewPromptCoordinator
         Func<bool> isCaptureInProgress,
         Func<bool> isExiting,
         Action<Window> activateWindow,
-        Action<Action> openFeedback,
+        Action<Action?> openFeedback,
         Action<string> reportFailure)
     {
         _state = state;
@@ -56,7 +58,7 @@ internal sealed class StoreReviewPromptCoordinator
             _pendingContinuations.Add(continuation);
         }
 
-        if (_window is not null)
+        if (_window is not null || _feedbackOpen)
         {
             return;
         }
@@ -97,36 +99,93 @@ internal sealed class StoreReviewPromptCoordinator
         {
             var window = new StoreReviewPromptWindow(OnPromptClosed);
             _window = window;
+            _windowIsManual = false;
             _activateWindow(window);
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"Store review prompt could not be shown: {ex}");
             _window = null;
+            _windowIsManual = false;
             _reportFailure("Tiny Clips couldn't open the review prompt. It won't ask again.");
             FlushContinuations();
         }
     }
 
+    /// <summary>Shows or reactivates the existing prompt for an explicit tray request.</summary>
+    public void ShowManualPrompt()
+    {
+        if (_isExiting())
+        {
+            return;
+        }
+
+        if (_window is { } existingWindow)
+        {
+            _windowIsManual = true;
+            _activateWindow(existingWindow);
+            existingWindow.EnableManualMode();
+            return;
+        }
+
+        try
+        {
+            var window = new StoreReviewPromptWindow(
+                OnPromptClosed,
+                isManualPrompt: true,
+                onReviewSucceeded: _state.MarkPromptClaimed);
+            _window = window;
+            _windowIsManual = true;
+            _activateWindow(window);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Manual store review prompt could not be shown: {ex}");
+            _window = null;
+            _windowIsManual = false;
+            _reportFailure("Tiny Clips couldn't open the review prompt.");
+        }
+    }
+
     private void OnPromptClosed(bool feedbackRequested)
     {
+        var wasManual = _windowIsManual;
         _window = null;
+        _windowIsManual = false;
         if (feedbackRequested)
         {
+            var feedbackWasOpen = _feedbackOpen;
             try
             {
-                _openFeedback(FlushContinuations);
+                _feedbackOpen = true;
+                _openFeedback(feedbackWasOpen ? null : OnFeedbackClosed);
                 return;
             }
             catch (Exception ex)
             {
+                _feedbackOpen = feedbackWasOpen;
                 Debug.WriteLine($"Store review feedback window could not be shown: {ex}");
-                _reportFailure(
-                    "Tiny Clips couldn't open the feedback form. It won't ask to review again.");
+                _reportFailure(wasManual
+                    ? "Tiny Clips couldn't open the feedback form."
+                    : "Tiny Clips couldn't open the feedback form. It won't ask to review again.");
             }
         }
 
-        FlushContinuations();
+        FlushContinuationsWhenIdle();
+    }
+
+    private void OnFeedbackClosed()
+    {
+        _feedbackOpen = false;
+        FlushContinuationsWhenIdle();
+    }
+
+    private void FlushContinuationsWhenIdle()
+    {
+        if (_window is null && !_feedbackOpen)
+        {
+            FlushContinuations();
+        }
     }
 
     private void FlushContinuations()

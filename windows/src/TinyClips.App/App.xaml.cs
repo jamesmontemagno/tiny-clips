@@ -59,6 +59,9 @@ public partial class App : Application
     private const string GlyphBug = "\uEBE8";
     private const string GlyphSettings = "\uE713";
     private const string GlyphHeart = "\uEB51";
+#if TINYCLIPS_STORE_BUILD
+    private const string GlyphStar = "\uE734";
+#endif
     private const string GlyphExit = "\uE7E8";
     private const string GlyphStudio = "\uE81E";
     private const uint MonitorDefaultToNearest = 2;
@@ -1066,6 +1069,12 @@ public partial class App : Application
             "Support Tiny Clips",
             "TraySupportButton",
             new RelayCommand(() => OpenSettingsWindow(SettingsSectionKind.Support)),
+            Dismiss));
+        footerActions.Children.Add(CreateFooterButton(
+            GlyphStar,
+            "Rate Tiny Clips",
+            "TrayRateAppButton",
+            new RelayCommand(OpenStoreReviewPromptFromTray),
             Dismiss));
 #endif
 
