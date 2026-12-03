@@ -477,6 +477,9 @@
                     <controls:SettingsCard Header="Picker: region / screen / window / scroll">
                         <TextBlock FontFamily="Consolas" Text="R / S / W / P" />
                     </controls:SettingsCard>
+                    <controls:SettingsCard Header="Region selection: magnify" Description="While choosing a region.">
+                        <TextBlock FontFamily="Consolas" Text="M" />
+                    </controls:SettingsCard>
                     <controls:SettingsCard Header="Scrolling capture: done / cancel" Description="While the scrolling-capture panel has focus.">
                         <TextBlock FontFamily="Consolas" Text="Enter / Esc" />
                     </controls:SettingsCard>

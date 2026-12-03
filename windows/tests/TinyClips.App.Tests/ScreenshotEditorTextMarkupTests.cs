@@ -105,15 +105,18 @@ public sealed class ScreenshotEditorTextMarkupTests
     }
 
     [Fact]
-    public void TextDialog_ContentShrinksWithItsAvailableWidth()
+    public void TextDialog_ContentScrollsAndShrinksWithItsAvailableWidth()
     {
         var document = Read("TextEntryDialog.xaml");
-        var contentPanel = Assert.Single(document.Root!.Elements(), element => element.Name.LocalName == "StackPanel");
+        var scroller = Assert.Single(document.Root!.Elements(), element => element.Name.LocalName == "ScrollViewer");
+        var contentPanel = Assert.Single(scroller.Elements(), element => element.Name.LocalName == "StackPanel");
         var textColor = document.Descendants().Single(
             element => Attribute(element, AutomationId) == "TextDialogColor");
         var boxExpander = document.Descendants().Single(
             element => Attribute(element, AutomationId) == "TextDialogBoxExpander");
 
+        Assert.Equal("Auto", Attribute(scroller, "VerticalScrollBarVisibility"));
+        Assert.Equal("Auto", Attribute(scroller, "VerticalScrollMode"));
         Assert.Null(Attribute(contentPanel, "MinWidth"));
         Assert.Equal("0", Attribute(textColor, "MinWidth"));
         Assert.Equal("Stretch", Attribute(boxExpander, "HorizontalContentAlignment"));

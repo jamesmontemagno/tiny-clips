@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- Press **M** while selecting a region to toggle a pixel-grid magnifier and the snapped crop edge. This picker-only aid works for screenshots, scrolling capture, text recognition, and recording.
 - The recording teleprompter starts scrolling as soon as the script is ready. Use the controls below the script to pause, play, restart, or change speed for this take without pausing the recording or changing Settings.
 - New Studio projects start on a 1920 × 1080 canvas, even when the first take is a lower-resolution webcam. Use **Canvas size** in the editor to choose a preset, enter custom dimensions or match the source. Existing projects keep their original framing until changed.
 - Plan recordings, including camera-only takes, show the segment script in the standard teleprompter with its usual controls, even when the Teleprompter setting is off; settings are not changed. Camera-only takes keep the live camera preview, moved clear of the teleprompter. The teleprompter is not recorded.
@@ -23,6 +24,7 @@ own `CHANGELOG.md` at the repository root.
 ### Fixed
 - The screenshot editor's zoom controls have a persistent, theme-aware translucent background so they stay readable over the image.
 - The screenshot editor's **Add text** / **Edit text** dialog now scrolls, so every **Box details** property is reachable after expanding it; expanding scrolls the details into view.
+- Region selection rounds both physical-pixel edges independently at scaled display sizes, and uses the pointer's release position for the final crop.
 - Studio keeps unfinished plans during cleanup after a partial export, and prevents deleting takes while another operation is using their media.
 - Creating a Studio plan from an imported video copies the source into the project before building its timeline. Deleting an original take no longer leaves its legacy events attached to a surviving take.
 - Planned recordings stop with an actionable error if a requested camera or audio device cannot start, instead of replacing a take with an incomplete recording.

@@ -2,44 +2,95 @@
 <Window
     x:Class="TinyClips.App.RegionSelectWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:canvas="using:Microsoft.Graphics.Canvas.UI.Xaml"
+    xmlns:local="using:TinyClips.App"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Choose a region to capture">
 
-    <Grid
-        x:Name="RootGrid"
-        Background="Transparent"
-        PointerPressed="OnPointerPressed"
-        PointerMoved="OnPointerMoved"
-        PointerReleased="OnPointerReleased"
-        KeyDown="OnKeyDown">
-        <Image
-            x:Name="Backdrop"
-            Stretch="Fill" />
-        <Canvas x:Name="OverlayCanvas" SizeChanged="OnOverlaySizeChanged">
-            <!--  Full-screen dim shown until the user starts dragging  -->
-            <Rectangle
-                x:Name="FullDim"
-                Fill="#73000000" />
-            <!--  Four dim panels that surround the selection, leaving it clear  -->
-            <Rectangle x:Name="TopDim" Fill="#73000000" Visibility="Collapsed" />
-            <Rectangle x:Name="BottomDim" Fill="#73000000" Visibility="Collapsed" />
-            <Rectangle x:Name="LeftDim" Fill="#73000000" Visibility="Collapsed" />
-            <Rectangle x:Name="RightDim" Fill="#73000000" Visibility="Collapsed" />
-            <Rectangle
-                x:Name="SelectionRect"
-                Stroke="{ThemeResource AccentFillColorDefaultBrush}"
-                StrokeThickness="2"
-                Visibility="Collapsed" />
-        </Canvas>
-        <Border
-            Margin="0,48,0,0"
-            Padding="16,8"
-            HorizontalAlignment="Center"
-            VerticalAlignment="Top"
-            Background="{ThemeResource SystemControlBackgroundChromeMediumLowBrush}"
-            CornerRadius="{StaticResource ControlCornerRadius}">
-            <TextBlock
-                Style="{StaticResource BodyTextBlockStyle}"
-                Text="Drag to select a region · Esc to cancel" />
-        </Border>
-    </Grid>
+    <local:FocusableOverlaySurface
+        x:Name="FocusSurface"
+        AutomationProperties.AutomationId="RegionPickerOverlay"
+        AutomationProperties.HelpText="Drag to select a region. Press M to show or hide the pixel magnifier. Press Escape to cancel."
+        AutomationProperties.Name="Choose a region to capture"
+        PreviewKeyDown="OnKeyDown">
+        <Grid
+            x:Name="RootGrid"
+            Background="Transparent"
+            PointerPressed="OnPointerPressed"
+            PointerMoved="OnPointerMoved"
+            PointerExited="OnPointerExited"
+            PointerReleased="OnPointerReleased">
+            <Image
+                x:Name="Backdrop"
+                Stretch="Fill" />
+            <Canvas x:Name="OverlayCanvas" IsHitTestVisible="False" SizeChanged="OnOverlaySizeChanged">
+                <!--  Full-screen dim shown until the user starts dragging  -->
+                <Rectangle
+                    x:Name="FullDim"
+                    Fill="#73000000" />
+                <!--  Four dim panels that surround the selection, leaving it clear  -->
+                <Rectangle x:Name="TopDim" Fill="#73000000" Visibility="Collapsed" />
+                <Rectangle x:Name="BottomDim" Fill="#73000000" Visibility="Collapsed" />
+                <Rectangle x:Name="LeftDim" Fill="#73000000" Visibility="Collapsed" />
+                <Rectangle x:Name="RightDim" Fill="#73000000" Visibility="Collapsed" />
+                <Rectangle
+                    x:Name="SelectionRect"
+                    Stroke="{ThemeResource AccentFillColorDefaultBrush}"
+                    StrokeThickness="2"
+                    Visibility="Collapsed" />
+                <Border
+                    x:Name="Magnifier"
+                    Width="180"
+                    Padding="8"
+                    Background="#F21C1C1C"
+                    BorderBrush="#FF777777"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Visibility="Collapsed">
+                    <StackPanel Spacing="6">
+                        <Grid Width="160" Height="160" Background="#FF111111">
+                            <canvas:CanvasControl
+                                x:Name="MagnifierCanvas"
+                                Width="160"
+                                Height="160"
+                                Draw="OnMagnifierDraw" />
+                            <TextBlock
+                                x:Name="MagnifierUnavailable"
+                                Margin="12"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Foreground="White"
+                                Text="Magnifier unavailable"
+                                TextAlignment="Center"
+                                TextWrapping="Wrap"
+                                Visibility="Collapsed" />
+                        </Grid>
+                        <Grid>
+                            <TextBlock
+                                FontSize="11"
+                                Foreground="#FFBDBDBD"
+                                Text="PIXEL EDGE" />
+                            <TextBlock
+                                x:Name="MagnifierCoordinates"
+                                HorizontalAlignment="Right"
+                                FontSize="11"
+                                Foreground="White" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </Canvas>
+            <Border
+                Margin="0,48,0,0"
+                Padding="16,8"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Top"
+                Background="{ThemeResource SystemControlBackgroundChromeMediumLowBrush}"
+                CornerRadius="{StaticResource ControlCornerRadius}"
+                IsHitTestVisible="False">
+                <TextBlock
+                    Style="{StaticResource BodyTextBlockStyle}"
+                    Text="Drag to select a region · M to toggle magnifier · Esc to cancel" />
+            </Border>
+        </Grid>
+    </local:FocusableOverlaySurface>
 </Window>
