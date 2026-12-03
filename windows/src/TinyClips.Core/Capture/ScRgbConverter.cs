@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace TinyClips.Core.Capture;
 
 /// <summary>
@@ -53,6 +55,12 @@ internal static class ScRgbConverter
         return lookup;
     }
 
+    // Below this many pixels (a 512x512 region), handing rows to other threads costs more than it saves.
+    internal const int ParallelThresholdPixels = 512 * 512;
+    private const int RowsPerBand = 32;
+    private const ushort HalfOneBits = 0x3C00;
+    private const ushort HalfInfinityBits = 0x7C00;
+
     /// <summary>
     /// Converts a rectangle of a premultiplied <c>R16G16B16A16Float</c> image to tightly packed,
     /// premultiplied BGRA8.
@@ -62,17 +70,66 @@ internal static class ScRgbConverter
     /// <param name="region">The rectangle to convert, already clamped to the image.</param>
     /// <param name="lookup">A table from <see cref="BuildLookup"/>.</param>
     /// <param name="sdrWhiteScale">The scale <paramref name="lookup"/> was built with.</param>
-    public static byte[] ToBgra8(ReadOnlySpan<byte> source, int sourcePitch, PixelRect region, byte[] lookup, float sdrWhiteScale)
+    public static unsafe byte[] ToBgra8(ReadOnlySpan<byte> source, int sourcePitch, PixelRect region, byte[] lookup, float sdrWhiteScale)
     {
-        var pixels = new byte[region.Width * region.Height * 4];
-        for (var row = 0; row < region.Height; row++)
+        var end = ((long)(region.Y + region.Height - 1) * sourcePitch) + ((long)(region.X + region.Width) * BytesPerPixel);
+        if (region.Width <= 0 || region.Height <= 0 || region.X < 0 || region.Y < 0 || end > source.Length)
         {
-            var start = ((region.Y + row) * sourcePitch) + (region.X * BytesPerPixel);
-            ConvertRow(
-                source.Slice(start, region.Width * BytesPerPixel),
-                pixels.AsSpan(row * region.Width * 4, region.Width * 4),
-                lookup,
-                sdrWhiteScale);
+            throw new ArgumentOutOfRangeException(nameof(region), region, "Region must lie inside the source image.");
+        }
+
+        fixed (byte* image = source)
+        {
+            return ToBgra8(image, sourcePitch, region, lookup, sdrWhiteScale);
+        }
+    }
+
+    /// <summary>
+    /// Converts a rectangle of a mapped <c>R16G16B16A16Float</c> texture. Converts row by row, so no
+    /// span covers the whole texture (which could exceed <see cref="int.MaxValue"/> bytes), and
+    /// splits large regions into bands of rows that up to one worker per core convert in parallel.
+    /// </summary>
+    /// <param name="source">The image, starting at row 0, readable for the whole region.</param>
+    /// <param name="sourcePitch">Bytes per source row.</param>
+    /// <param name="region">The rectangle to convert, already clamped to the image.</param>
+    /// <param name="lookup">A table from <see cref="BuildLookup"/>.</param>
+    /// <param name="sdrWhiteScale">The scale <paramref name="lookup"/> was built with.</param>
+    public static unsafe byte[] ToBgra8(byte* source, long sourcePitch, PixelRect region, byte[] lookup, float sdrWhiteScale)
+    {
+        var width = region.Width;
+        var height = region.Height;
+        var pixels = new byte[width * height * 4];
+        var origin = (nint)(source + ((long)region.Y * sourcePitch) + ((long)region.X * BytesPerPixel));
+        var bandCount = (height + RowsPerBand - 1) / RowsPerBand;
+        var nextBand = -1;
+
+        // Each worker takes the next band until none are left, so slower cores take fewer bands.
+        // One call per worker, not per band or row: see the remarks on ConvertRow.
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+        void ConvertBands()
+        {
+            int band;
+            while ((band = Interlocked.Increment(ref nextBand)) < bandCount)
+            {
+                var end = Math.Min(height, (band + 1) * RowsPerBand);
+                for (var row = band * RowsPerBand; row < end; row++)
+                {
+                    ConvertRow(
+                        new ReadOnlySpan<byte>((byte*)(origin + (nint)(row * sourcePitch)), width * BytesPerPixel),
+                        pixels.AsSpan(row * width * 4, width * 4),
+                        lookup,
+                        sdrWhiteScale);
+                }
+            }
+        }
+
+        if ((long)width * height < ParallelThresholdPixels)
+        {
+            ConvertBands();
+        }
+        else
+        {
+            Parallel.For(0, Math.Min(Environment.ProcessorCount, bandCount), _ => ConvertBands());
         }
 
         return pixels;
@@ -80,12 +137,17 @@ internal static class ScRgbConverter
 
     /// <summary>
     /// Converts one row of premultiplied <c>R16G16B16A16Float</c> pixels to premultiplied BGRA8.
-    /// Callers that read a mapped texture convert row by row, so no span covers the whole texture.
     /// </summary>
     /// <param name="source">The row's pixels, <see cref="BytesPerPixel"/> bytes each.</param>
     /// <param name="destination">Four bytes per pixel.</param>
     /// <param name="lookup">A table from <see cref="BuildLookup"/>.</param>
     /// <param name="sdrWhiteScale">The scale <paramref name="lookup"/> was built with.</param>
+    /// <remarks>
+    /// Called for every row by every worker of a parallel conversion. Tiered compilation's
+    /// call-counting stub serializes those threads until the method is promoted, which made the
+    /// first parallel conversion in a process slower than a sequential one, so tiering is skipped.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void ConvertRow(ReadOnlySpan<byte> source, Span<byte> destination, byte[] lookup, float sdrWhiteScale)
     {
         ArgumentNullException.ThrowIfNull(lookup);
@@ -97,16 +159,20 @@ internal static class ScRgbConverter
         var halves = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, ushort>(source);
         for (int s = 0, d = 0; s + 3 < halves.Length; s += 4, d += 4)
         {
-            var alpha = (float)BitConverter.UInt16BitsToHalf(halves[s + 3]);
-            if (alpha >= 1)
+            // Alpha is classified by its bit pattern, so opaque and transparent pixels need no
+            // half-to-float conversion: 1.0 through +infinity is opaque, the positive values
+            // below 1.0 are translucent, and zero, negatives and NaN are transparent.
+            var alphaBits = halves[s + 3];
+            if (alphaBits is >= HalfOneBits and <= HalfInfinityBits)
             {
                 destination[d] = lookup[halves[s + 2]];     // B
                 destination[d + 1] = lookup[halves[s + 1]]; // G
                 destination[d + 2] = lookup[halves[s]];     // R
                 destination[d + 3] = 0xFF;
             }
-            else if (alpha > 0)
+            else if (alphaBits is > 0 and < HalfOneBits)
             {
+                var alpha = (float)BitConverter.UInt16BitsToHalf(alphaBits);
                 destination[d] = Premultiplied(halves[s + 2], alpha, sdrWhiteScale);
                 destination[d + 1] = Premultiplied(halves[s + 1], alpha, sdrWhiteScale);
                 destination[d + 2] = Premultiplied(halves[s], alpha, sdrWhiteScale);

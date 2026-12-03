@@ -5,23 +5,21 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <!-- Repro page for washed-out captures on Windows HDR displays (tiny-clips issue #718). See README.md. -->
 <title>HDR Capture Repro</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
 /* VOICE work: a lab test card for a capture bug
    IDEA a broadcast test card: a calibrated field you photograph and then measure
    PICTURE the #404040 field itself, with the gray ramp and the trigger tiles on it
    COLOUR fixed #404040 ground (it is the measurement), white ink, alarm red #ff4b3a, ok green #2fd27a
-   TYPE Inter Tight 600 + Inter
+   TYPE Segoe UI Variable Display 600 + Text, installed with Windows, so the page works offline
    LAYOUT laptop: title and steps left, analyser right; phone: title, ramp, triggers, analyser */
 :root{color-scheme:dark;--bg:#404040;--ink:#fcfcfc;--soft:#d6d6d6;--line:#6a6a6a;--panel:#383838;--bad:#ff4b3a;--ok:#2fd27a}
 *{box-sizing:border-box;min-width:0}
 html,body{background:var(--bg);color:var(--ink)}
-body{margin:0;font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+body{margin:0;font:16px/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;overflow-x:clip}
 .band{padding-block:clamp(24px,3.5vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
 .wrap{max-width:1240px;margin:0 auto}
-h1{font:600 clamp(32px,4.4vw,48px)/1.05 "Inter Tight",Inter,sans-serif;letter-spacing:-.02em;margin:0 0 10px}
-h2{font:600 20px/1.2 "Inter Tight",Inter,sans-serif;margin:0 0 10px}
+h1{font:600 clamp(32px,4.4vw,48px)/1.05 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.02em;margin:0 0 10px}
+h2{font:600 20px/1.2 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;margin:0 0 10px}
 p{margin:6px 0;color:var(--soft);max-width:68ch}
 code{font:14px ui-monospace,Consolas,monospace;background:#2e2e2e;padding:1px 5px;border-radius:4px}
 .top{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
@@ -30,7 +28,7 @@ code{font:14px ui-monospace,Consolas,monospace;background:#2e2e2e;padding:1px 5p
 ol{margin:12px 0 0;padding-left:22px;color:var(--soft)}
 ol li{margin:6px 0}
 .trig{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 12px}
-button{font:600 15px Inter,sans-serif;min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:#2a2a2a;color:var(--ink);cursor:pointer}
+button{font:600 15px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:#2a2a2a;color:var(--ink);cursor:pointer}
 button:hover{border-color:#aaa}
 button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 button[aria-pressed=true]{background:var(--bad);border-color:var(--bad);color:#fff}
@@ -42,11 +40,11 @@ button[aria-pressed=true]{background:var(--bad);border-color:var(--bad);color:#f
 #drop{display:grid;place-items:center;text-align:center;min-height:150px;border:2px dashed var(--line);border-radius:10px;padding:16px;cursor:pointer;color:var(--soft)}
 #drop.over{border-color:var(--ink);color:var(--ink)}
 #file{position:absolute;width:1px;height:1px;opacity:0}
-#verdict{font:600 clamp(36px,5vw,56px)/1 "Inter Tight",sans-serif;margin:16px 0 6px}
+#verdict{font:600 clamp(36px,5vw,56px)/1 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;margin:16px 0 6px}
 #verdict.ok{color:var(--ok)}#verdict.bad{color:var(--bad)}
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(8em,1fr));gap:10px;margin-top:10px}
 .facts div{background:#2f2f2f;border-radius:8px;padding:8px 10px}
-.facts b{display:block;font:600 22px "Inter Tight",sans-serif;white-space:nowrap}
+.facts b{display:block;font:600 22px "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;white-space:nowrap}
 .facts span{font-size:13px;color:var(--soft)}
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;font-size:14px;width:100%}

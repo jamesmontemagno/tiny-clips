@@ -22,6 +22,7 @@ public sealed partial class ScreenCaptureService : IScreenCaptureService
     private const int SettleFramesForWindow = 2;
     private const int SettleFramesForMonitor = 1;
     private const int CaptureTimeoutMs = 4000;
+    private const int FallbackCaptureTimeoutMs = 1000;
 
     public void WarmUp() => WgcInterop.WarmUpSharedDevice();
 
@@ -46,18 +47,24 @@ public sealed partial class ScreenCaptureService : IScreenCaptureService
         var sdrWhiteScale = HdrCaptureFormat.SdrWhiteScaleFor(target);
         if (sdrWhiteScale is null)
         {
-            return await CaptureOnceAsync(target, region, includeCursor, null, cancellationToken).ConfigureAwait(false);
+            return await CaptureOnceAsync(target, region, includeCursor, null, CaptureTimeoutMs, cancellationToken).ConfigureAwait(false);
         }
 
         try
         {
-            return await CaptureOnceAsync(target, region, includeCursor, sdrWhiteScale, cancellationToken).ConfigureAwait(false);
+            return await CaptureOnceAsync(target, region, includeCursor, sdrWhiteScale, CaptureTimeoutMs, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is COMException or SharpGen.Runtime.SharpGenException or OutOfMemoryException)
         {
             // FP16 needs twice the memory of the 8-bit path; a capture that can still succeed in
             // 8-bit is better than none.
-            return await CaptureOnceAsync(target, region, includeCursor, null, cancellationToken).ConfigureAwait(false);
+            return await CaptureOnceAsync(target, region, includeCursor, null, CaptureTimeoutMs, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // No FP16 frame arrived. 8-bit may still deliver one, but a target that delivers no
+            // frames at all (a minimized window) ends up here too, so the retry waits less.
+            return await CaptureOnceAsync(target, region, includeCursor, null, FallbackCaptureTimeoutMs, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -66,9 +73,9 @@ public sealed partial class ScreenCaptureService : IScreenCaptureService
         PixelRect? region,
         bool includeCursor,
         float? sdrWhiteScale,
+        int timeoutMs,
         CancellationToken cancellationToken)
     {
-
         Direct3D11CaptureFramePool? framePool = null;
         GraphicsCaptureSession? session = null;
         ID3D11Texture2D? stagingTexture = null;
@@ -172,7 +179,7 @@ public sealed partial class ScreenCaptureService : IScreenCaptureService
             session.StartCapture();
 
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeoutCts.CancelAfter(CaptureTimeoutMs);
+            timeoutCts.CancelAfter(timeoutMs);
             using (timeoutCts.Token.Register(() =>
             {
                 // On timeout, accept whatever frame we have already copied.
@@ -233,20 +240,12 @@ public sealed partial class ScreenCaptureService : IScreenCaptureService
         {
             if (sdrWhiteScale is { } scale && stagingTexture.Description.Format == Format.R16G16B16A16_Float)
             {
-                // Row by row: a span over the whole mapped texture could exceed int.MaxValue bytes.
-                var lookup = ScRgbConverter.BuildLookup(scale);
-                var bgra = new byte[width * height * 4];
-                var source = (byte*)mapped.DataPointer;
-                for (var row = 0; row < height; row++)
-                {
-                    var rowStart = source + ((long)(y + row) * mapped.RowPitch) + ((long)x * ScRgbConverter.BytesPerPixel);
-                    ScRgbConverter.ConvertRow(
-                        new ReadOnlySpan<byte>(rowStart, width * ScRgbConverter.BytesPerPixel),
-                        bgra.AsSpan(row * width * 4, width * 4),
-                        lookup,
-                        scale);
-                }
-
+                var bgra = ScRgbConverter.ToBgra8(
+                    (byte*)mapped.DataPointer,
+                    mapped.RowPitch,
+                    new PixelRect(x, y, width, height),
+                    ScRgbConverter.BuildLookup(scale),
+                    scale);
                 return new CapturedFrame(bgra, width, height);
             }
 

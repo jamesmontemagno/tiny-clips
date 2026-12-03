@@ -95,6 +95,61 @@ public sealed class ScRgbConverterTests
         Assert.Equal(new byte[] { 0, 0, 0, 0, 32, 32, 32, 128, 0, 0, 128, 128 }, bgra);
     }
 
+    [Fact]
+    public void ToBgra8_EveryAlphaBitPattern_IsOpaqueTranslucentOrTransparentByItsValue()
+    {
+        // Alpha is classified by bit pattern rather than converted to float; check every pattern,
+        // including subnormals, infinities, negative zero and NaNs, against its float value.
+        var source = new byte[(ushort.MaxValue + 1) * ScRgbConverter.BytesPerPixel];
+        for (var bits = 0; bits <= ushort.MaxValue; bits++)
+        {
+            BitConverter.TryWriteBytes(source.AsSpan((bits * ScRgbConverter.BytesPerPixel) + 6), (ushort)bits);
+        }
+
+        var bgra = ScRgbConverter.ToBgra8(source, source.Length, new PixelRect(0, 0, ushort.MaxValue + 1, 1), ScRgbConverter.BuildLookup(SdrWhite216Nits), SdrWhite216Nits);
+
+        for (var bits = 0; bits <= ushort.MaxValue; bits++)
+        {
+            var alpha = (float)BitConverter.UInt16BitsToHalf((ushort)bits);
+            var expected = alpha >= 1 ? 255 : alpha > 0 ? (byte)Math.Round(alpha * 255, MidpointRounding.AwayFromZero) : 0;
+            Assert.True(expected == bgra[(bits * 4) + 3], $"alpha bits 0x{bits:X4} ({alpha}) gave {bgra[(bits * 4) + 3]}, expected {expected}");
+        }
+    }
+
+    [Fact]
+    public void ToBgra8_LargeRegion_ConvertedInParallelBands_MatchesRowByRow()
+    {
+        // Big enough to take the parallel path, with a height that is not a multiple of the band
+        // size, a padded pitch and an offset region, so band edges and offsets are all exercised.
+        const int width = 700, height = 450, pitch = (width * ScRgbConverter.BytesPerPixel) + 24;
+        var region = new PixelRect(3, 5, 690, 401);
+        Assert.True(region.Width * region.Height >= ScRgbConverter.ParallelThresholdPixels);
+
+        var source = new byte[pitch * height];
+        var random = new Random(718);
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var alpha = random.Next(4) switch { 0 => 0f, 1 => random.NextSingle(), _ => 1f };
+                Put(source, pitch, x, y, random.NextSingle() * 3 * alpha, random.NextSingle() * 3 * alpha, random.NextSingle() * 3 * alpha, alpha);
+            }
+        }
+
+        var lookup = ScRgbConverter.BuildLookup(SdrWhite216Nits);
+        var expected = new byte[region.Width * region.Height * 4];
+        for (var row = 0; row < region.Height; row++)
+        {
+            ScRgbConverter.ConvertRow(
+                source.AsSpan(((region.Y + row) * pitch) + (region.X * ScRgbConverter.BytesPerPixel), region.Width * ScRgbConverter.BytesPerPixel),
+                expected.AsSpan(row * region.Width * 4, region.Width * 4),
+                lookup,
+                SdrWhite216Nits);
+        }
+
+        Assert.Equal(expected, ScRgbConverter.ToBgra8(source, pitch, region, lookup, SdrWhite216Nits));
+    }
+
     private static byte[] ConvertSinglePixel(float scRgb, float sdrWhiteScale)
     {
         var source = new byte[ScRgbConverter.BytesPerPixel];
