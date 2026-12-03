@@ -1,6 +1,11 @@
+using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.UI.Xaml;
+using Microsoft.UI;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -8,8 +13,10 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Foundation;
 using Windows.Graphics;
+using Windows.Graphics.DirectX;
 using Windows.Graphics.Imaging;
 using Windows.System;
+using Windows.UI;
 using TinyClips.Core.Capture;
 using WinRT.Interop;
 
@@ -24,25 +31,43 @@ public sealed partial class RegionSelectWindow : Window
     private const int GwlExStyle = -20;
     private const long WsExLayered = 0x00080000;
     private const uint LwaAlpha = 0x00000002;
+    private const int MagnifierPixels = 16;
+    private const double MagnifierSize = 160;
+    private const double MagnifierWidth = 180;
+    private const double MagnifierHeight = 204;
 
     private readonly MonitorInfo _monitor;
     private readonly Task<CapturedFrame?> _backdropTask;
     private readonly Action<RegionSelectResult?> _onComplete;
+    private readonly Action<bool> _onMagnifierKeyDown;
+    private readonly Action _onDeactivated;
     private readonly nint _hwnd;
     private CapturedFrame? _backdropFrame;
     private Point _start;
+    private Point _current;
     private bool _dragging;
     private bool _completed;
     private bool _closedByController;
     private bool _rootLoaded;
     private bool _backdropReady;
     private bool _revealed;
+    private bool _magnifierActive;
+    private bool _magnifierAllowed = true;
+    private bool _magnifierFailed;
+    private bool _magnifierFailureLogged;
 
-    internal RegionSelectWindow(MonitorInfo monitor, Task<CapturedFrame?> backdropTask, Action<RegionSelectResult?> onComplete)
+    internal RegionSelectWindow(
+        MonitorInfo monitor,
+        Task<CapturedFrame?> backdropTask,
+        Action<RegionSelectResult?> onComplete,
+        Action<bool> onMagnifierKeyDown,
+        Action onDeactivated)
     {
         _monitor = monitor;
         _backdropTask = backdropTask;
         _onComplete = onComplete;
+        _onMagnifierKeyDown = onMagnifierKeyDown;
+        _onDeactivated = onDeactivated;
 
         InitializeComponent();
         WindowCaptureVisibility.Register(this);
@@ -68,15 +93,26 @@ public sealed partial class RegionSelectWindow : Window
 
     private void OnActivated(object sender, WindowActivatedEventArgs args)
     {
-        Activated -= OnActivated;
-        RootGrid.Focus(FocusState.Programmatic);
+        if (args.WindowActivationState == WindowActivationState.Deactivated)
+        {
+            _onDeactivated();
+        }
+        else
+        {
+            FocusSurface.Focus(FocusState.Programmatic);
+        }
     }
 
     private void OnRootGridLoaded(object sender, RoutedEventArgs e)
     {
         RootGrid.Loaded -= OnRootGridLoaded;
         _rootLoaded = true;
+        FocusSurface.Focus(FocusState.Programmatic);
         TryReveal();
+        if (_magnifierActive)
+        {
+            SetMagnifierActive(true, _magnifierAllowed);
+        }
     }
 
     /// <summary>
@@ -99,11 +135,15 @@ public sealed partial class RegionSelectWindow : Window
             {
                 _backdropReady = true;
                 TryReveal();
+                if (_magnifierActive)
+                {
+                    SetMagnifierActive(true, _magnifierAllowed);
+                }
                 return;
             }
 
             CaptureFlowTrace.Mark($"region: backdrop frame available ({frame.Width}x{frame.Height})");
-            var softwareBitmap = await Task.Run(() => SoftwareBitmap.CreateCopyFromBuffer(
+            using var softwareBitmap = await Task.Run(() => SoftwareBitmap.CreateCopyFromBuffer(
                 frame.BgraPixels.AsBuffer(),
                 BitmapPixelFormat.Bgra8,
                 frame.Width,
@@ -111,23 +151,31 @@ public sealed partial class RegionSelectWindow : Window
                 BitmapAlphaMode.Premultiplied));
             if (_completed || _closedByController)
             {
-                softwareBitmap.Dispose();
                 return;
             }
 
             var source = new SoftwareBitmapSource();
             await source.SetBitmapAsync(softwareBitmap);
-            softwareBitmap.Dispose();
+            if (_completed || _closedByController)
+            {
+                return;
+            }
             Backdrop.Source = source;
             CaptureFlowTrace.Mark("region: backdrop source set");
         }
         catch (Exception ex)
         {
+            _backdropFrame = null;
+            CaptureFlowTrace.Mark($"region: backdrop paint failed ({ex.GetType().Name})");
             System.Diagnostics.Debug.WriteLine($"Region backdrop paint failed: {ex}");
         }
 
         _backdropReady = true;
         TryReveal();
+        if (_magnifierActive)
+        {
+            SetMagnifierActive(true, _magnifierAllowed);
+        }
     }
 
     private void TryReveal()
@@ -156,6 +204,10 @@ public sealed partial class RegionSelectWindow : Window
     {
         FullDim.Width = e.NewSize.Width;
         FullDim.Height = e.NewSize.Height;
+        if (_magnifierActive)
+        {
+            SetMagnifierActive(true, _magnifierAllowed);
+        }
     }
 
     private void ConfigurePresenter()
@@ -170,6 +222,7 @@ public sealed partial class RegionSelectWindow : Window
     private void OnPointerPressed(object sender, PointerRoutedEventArgs e)
     {
         _start = e.GetCurrentPoint(OverlayCanvas).Position;
+        _current = _start;
         _dragging = true;
         Canvas.SetLeft(SelectionRect, _start.X);
         Canvas.SetTop(SelectionRect, _start.Y);
@@ -185,20 +238,25 @@ public sealed partial class RegionSelectWindow : Window
         RightDim.Visibility = Visibility.Visible;
 
         RootGrid.CapturePointer(e.Pointer);
+        UpdateMagnifier(_current);
     }
 
     private void OnPointerMoved(object sender, PointerRoutedEventArgs e)
     {
+        _current = e.GetCurrentPoint(OverlayCanvas).Position;
         if (!_dragging)
         {
+            UpdateMagnifier(_current);
             return;
         }
 
-        var current = e.GetCurrentPoint(OverlayCanvas).Position;
-        var x = Math.Min(_start.X, current.X);
-        var y = Math.Min(_start.Y, current.Y);
-        var width = Math.Abs(current.X - _start.X);
-        var height = Math.Abs(current.Y - _start.Y);
+        var scale = CurrentScale;
+        var region = RegionSelectionGeometry.Selection(
+            _start.X, _start.Y, _current.X, _current.Y, scale, _monitor.Width, _monitor.Height);
+        var x = region.X / scale;
+        var y = region.Y / scale;
+        var width = region.Width / scale;
+        var height = region.Height / scale;
 
         Canvas.SetLeft(SelectionRect, x);
         Canvas.SetTop(SelectionRect, y);
@@ -206,6 +264,15 @@ public sealed partial class RegionSelectWindow : Window
         SelectionRect.Height = height;
 
         UpdateDimPanels(x, y, width, height);
+        UpdateMagnifier(_current);
+    }
+
+    private void OnPointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_dragging)
+        {
+            Magnifier.Visibility = Visibility.Collapsed;
+        }
     }
 
     /// <summary>
@@ -248,11 +315,12 @@ public sealed partial class RegionSelectWindow : Window
         _dragging = false;
         RootGrid.ReleasePointerCapture(e.Pointer);
 
-        var scale = RootGrid.XamlRoot?.RasterizationScale ?? 1.0;
-        var x = Canvas.GetLeft(SelectionRect);
-        var y = Canvas.GetTop(SelectionRect);
-        var width = SelectionRect.Width;
-        var height = SelectionRect.Height;
+        var point = e.GetCurrentPoint(OverlayCanvas).Position;
+        var current = new Point(
+            Math.Clamp(point.X, 0, OverlayCanvas.ActualWidth),
+            Math.Clamp(point.Y, 0, OverlayCanvas.ActualHeight));
+        var width = Math.Abs(current.X - _start.X);
+        var height = Math.Abs(current.Y - _start.Y);
 
         if (width < 2 || height < 2)
         {
@@ -260,20 +328,177 @@ public sealed partial class RegionSelectWindow : Window
             return;
         }
 
-        var region = new PixelRect(
-            (int)Math.Round(x * scale),
-            (int)Math.Round(y * scale),
-            (int)Math.Round(width * scale),
-            (int)Math.Round(height * scale));
-
-        Complete(region);
+        var region = RegionSelectionGeometry.Selection(
+            _start.X, _start.Y, current.X, current.Y, CurrentScale, _monitor.Width, _monitor.Height);
+        Complete(region.Width > 0 && region.Height > 0 ? region : null);
     }
 
     private void OnKeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (e.Key == VirtualKey.Escape)
         {
+            e.Handled = true;
             Complete(null);
+        }
+        else if (e.Key == VirtualKey.M)
+        {
+            e.Handled = true;
+            _onMagnifierKeyDown(e.KeyStatus.WasKeyDown);
+        }
+    }
+
+    internal nint WindowHandle => _hwnd;
+    internal bool IsDragging => _dragging;
+
+    internal void SetMagnifierActive(bool active, bool allowed)
+    {
+        _magnifierActive = active;
+        _magnifierAllowed = allowed;
+        if (!active || !allowed)
+        {
+            Magnifier.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        if (_dragging)
+        {
+            UpdateMagnifier(_current);
+        }
+        else if (GetCursorPos(out var cursor)
+            && cursor.X >= _monitor.X && cursor.X < _monitor.X + _monitor.Width
+            && cursor.Y >= _monitor.Y && cursor.Y < _monitor.Y + _monitor.Height)
+        {
+            _current = new Point((cursor.X - _monitor.X) / CurrentScale, (cursor.Y - _monitor.Y) / CurrentScale);
+            UpdateMagnifier(_current);
+        }
+    }
+
+    private double CurrentScale => RootGrid.XamlRoot?.RasterizationScale is > 0 and var scale
+        ? scale
+        : _monitor.ScaleFactor;
+
+    private void UpdateMagnifier(Point position)
+    {
+        if (!_magnifierActive || !_magnifierAllowed || _completed || _closedByController
+            || !_rootLoaded || !_backdropReady || OverlayCanvas.ActualWidth <= 0 || OverlayCanvas.ActualHeight <= 0)
+        {
+            return;
+        }
+
+        var scale = CurrentScale;
+        var frame = _backdropFrame;
+        var available = !_magnifierFailed && frame is not null
+            && frame.Width == _monitor.Width && frame.Height == _monitor.Height
+            && AppWindow.Size.Width == _monitor.Width && AppWindow.Size.Height == _monitor.Height
+            && Math.Abs((OverlayCanvas.ActualWidth * scale) - _monitor.Width) <= 2
+            && Math.Abs((OverlayCanvas.ActualHeight * scale) - _monitor.Height) <= 2;
+
+        if (!available && !_magnifierFailureLogged)
+        {
+            _magnifierFailureLogged = true;
+            CaptureFlowTrace.Mark($"region: magnifier unavailable for {_monitor.DeviceName} (missing or mismatched backdrop/display geometry)");
+            System.Diagnostics.Debug.WriteLine($"Region magnifier unavailable for {_monitor.DeviceName}: missing or mismatched backdrop/display geometry.");
+            var peer = FrameworkElementAutomationPeer.FromElement(FocusSurface);
+            peer?.RaiseNotificationEvent(
+                AutomationNotificationKind.ActionCompleted,
+                AutomationNotificationProcessing.ImportantMostRecent,
+                "Magnifier unavailable. You can still select a region.",
+                "TinyClipsRegionMagnifier");
+        }
+
+        var x = Math.Clamp(position.X, 0, Math.Max(0, OverlayCanvas.ActualWidth));
+        var y = Math.Clamp(position.Y, 0, Math.Max(0, OverlayCanvas.ActualHeight));
+        var location = RegionSelectionGeometry.PlaceMagnifier(
+            x, y, OverlayCanvas.ActualWidth, OverlayCanvas.ActualHeight,
+            MagnifierWidth, MagnifierHeight, 20);
+        Canvas.SetLeft(Magnifier, location.X);
+        Canvas.SetTop(Magnifier, location.Y);
+        MagnifierUnavailable.Visibility = available ? Visibility.Collapsed : Visibility.Visible;
+        MagnifierCanvas.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
+        if (available)
+        {
+            var boundary = RegionSelectionGeometry.Boundary(x, y, scale, frame!.Width, frame.Height);
+            MagnifierCoordinates.Text = $"{boundary.X}, {boundary.Y} px";
+            MagnifierCanvas.Invalidate();
+        }
+        else
+        {
+            MagnifierCoordinates.Text = string.Empty;
+        }
+
+        Magnifier.Visibility = Visibility.Visible;
+    }
+
+    private void OnMagnifierDraw(CanvasControl sender, CanvasDrawEventArgs args)
+    {
+        var frame = _backdropFrame;
+        if (!_magnifierActive || frame is null || _magnifierFailed)
+        {
+            return;
+        }
+
+        try
+        {
+            var scale = CurrentScale;
+            var edge = RegionSelectionGeometry.Boundary(_current.X, _current.Y, scale, frame.Width, frame.Height);
+            var pixel = RegionSelectionGeometry.PixelAt(_current.X, _current.Y, scale, frame.Width, frame.Height);
+            var bounds = RegionSelectionGeometry.SampleBounds(edge.X, edge.Y, frame.Width, frame.Height, MagnifierPixels);
+            var sample = frame.Crop(bounds);
+            using var bitmap = CanvasBitmap.CreateFromBytes(
+                sender, sample.BgraPixels, sample.Width, sample.Height, DirectXPixelFormat.B8G8R8A8UIntNormalized);
+            var drawing = args.DrawingSession;
+            drawing.Antialiasing = CanvasAntialiasing.Aliased;
+            drawing.DrawImage(bitmap, new Rect(0, 0, MagnifierSize, MagnifierSize),
+                new Rect(0, 0, sample.Width, sample.Height), 1, CanvasImageInterpolation.NearestNeighbor);
+
+            var cellWidth = MagnifierSize / sample.Width;
+            var cellHeight = MagnifierSize / sample.Height;
+            if (_dragging)
+            {
+                var selection = RegionSelectionGeometry.Selection(
+                    _start.X, _start.Y, _current.X, _current.Y, scale, frame.Width, frame.Height);
+                var left = Math.Max(selection.X, bounds.X);
+                var top = Math.Max(selection.Y, bounds.Y);
+                var right = Math.Min(selection.X + selection.Width, bounds.X + bounds.Width);
+                var bottom = Math.Min(selection.Y + selection.Height, bounds.Y + bounds.Height);
+                if (right > left && bottom > top)
+                {
+                    drawing.FillRectangle(
+                        (float)((left - bounds.X) * cellWidth), (float)((top - bounds.Y) * cellHeight),
+                        (float)((right - left) * cellWidth), (float)((bottom - top) * cellHeight),
+                        Color.FromArgb(48, 0, 165, 255));
+                }
+            }
+
+            var grid = Color.FromArgb(100, 0, 0, 0);
+            for (var i = 1; i < sample.Width; i++)
+            {
+                var x = (float)(i * cellWidth);
+                drawing.DrawLine(x, 0, x, (float)MagnifierSize, grid, 1);
+            }
+
+            for (var i = 1; i < sample.Height; i++)
+            {
+                var y = (float)(i * cellHeight);
+                drawing.DrawLine(0, y, (float)MagnifierSize, y, grid, 1);
+            }
+
+            var pixelX = (float)((pixel.X - bounds.X) * cellWidth);
+            var pixelY = (float)((pixel.Y - bounds.Y) * cellHeight);
+            drawing.DrawRectangle(pixelX, pixelY, (float)cellWidth, (float)cellHeight, Colors.Yellow, 1);
+            var edgeX = Math.Clamp((float)((edge.X - bounds.X) * cellWidth), 0.5f, (float)MagnifierSize - 0.5f);
+            var edgeY = Math.Clamp((float)((edge.Y - bounds.Y) * cellHeight), 0.5f, (float)MagnifierSize - 0.5f);
+            drawing.DrawLine(edgeX, 0, edgeX, (float)MagnifierSize, Colors.Black, 3);
+            drawing.DrawLine(0, edgeY, (float)MagnifierSize, edgeY, Colors.Black, 3);
+            drawing.DrawLine(edgeX, 0, edgeX, (float)MagnifierSize, Colors.White, 1);
+            drawing.DrawLine(0, edgeY, (float)MagnifierSize, edgeY, Colors.White, 1);
+        }
+        catch (Exception ex)
+        {
+            _magnifierFailed = true;
+            CaptureFlowTrace.Mark($"region: magnifier rendering failed for {_monitor.DeviceName} ({ex.GetType().Name})");
+            System.Diagnostics.Debug.WriteLine($"Region magnifier rendering failed for {_monitor.DeviceName}: {ex}");
+            DispatcherQueue.TryEnqueue(() => UpdateMagnifier(_current));
         }
     }
 
@@ -286,6 +511,7 @@ public sealed partial class RegionSelectWindow : Window
 
         _completed = true;
         _dragging = false;
+        _magnifierActive = false;
         RootGrid.ReleasePointerCaptures();
         _onComplete(region is { } selected
             ? new RegionSelectResult(_monitor.HMonitor, selected, _backdropFrame)
@@ -295,6 +521,8 @@ public sealed partial class RegionSelectWindow : Window
 
     private void OnClosed(object sender, WindowEventArgs args)
     {
+        _magnifierActive = false;
+        MagnifierCanvas.RemoveFromVisualTree();
         if (_closedByController || _completed)
         {
             return;
@@ -345,4 +573,15 @@ public sealed partial class RegionSelectWindow : Window
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetLayeredWindowAttributes(nint hwnd, uint crKey, byte bAlpha, uint dwFlags);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CursorPoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out CursorPoint point);
 }

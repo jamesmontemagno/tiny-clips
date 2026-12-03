@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Dispatching;
 using TinyClips.Core.Capture;
@@ -58,7 +59,41 @@ public static class RegionSelectController
         var completion = new TaskCompletionSource<RegionSelectResult?>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         var windows = new List<RegionSelectWindow>(monitors.Count);
+        var dispatcher = DispatcherQueue.GetForCurrentThread();
         var completed = 0;
+        var magnifierActive = false;
+
+        void SetMagnifierActive(bool active)
+        {
+            if (completed != 0 || magnifierActive == active)
+            {
+                return;
+            }
+
+            magnifierActive = active;
+            var draggingWindow = windows.FirstOrDefault(window => window.IsDragging);
+            foreach (var window in windows)
+            {
+                window.SetMagnifierActive(active, draggingWindow is null || window == draggingWindow);
+            }
+        }
+
+        void OnMagnifierKeyDown(bool isRepeat)
+        {
+            SetMagnifierActive(RegionMagnifierInteraction.ActiveAfterKeyDown(magnifierActive, isRepeat));
+        }
+
+        void OnDeactivated()
+        {
+            dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            {
+                var foreground = GetForegroundWindow();
+                if (!windows.Any(window => window.WindowHandle == foreground))
+                {
+                    SetMagnifierActive(false);
+                }
+            });
+        }
 
         void Complete(RegionSelectResult? result)
         {
@@ -79,12 +114,25 @@ public static class RegionSelectController
         {
             for (var i = 0; i < monitors.Count; i++)
             {
-                windows.Add(new RegionSelectWindow(monitors[i], backdrops[i], Complete));
+                windows.Add(new RegionSelectWindow(monitors[i], backdrops[i], Complete, OnMagnifierKeyDown, OnDeactivated));
             }
 
-            foreach (var window in windows)
+            var cursorMonitor = GetCursorPos(out var cursor)
+                ? Array.FindIndex(monitors.ToArray(), monitor =>
+                    cursor.X >= monitor.X && cursor.X < monitor.X + monitor.Width
+                    && cursor.Y >= monitor.Y && cursor.Y < monitor.Y + monitor.Height)
+                : -1;
+            for (var i = 0; i < windows.Count; i++)
             {
-                window.Activate();
+                if (i != cursorMonitor)
+                {
+                    windows[i].Activate();
+                }
+            }
+
+            if (cursorMonitor >= 0)
+            {
+                windows[cursorMonitor].Activate();
             }
         }
         catch
@@ -97,7 +145,6 @@ public static class RegionSelectController
             throw;
         }
 
-        var dispatcher = DispatcherQueue.GetForCurrentThread();
         using var cancellationRegistration = cancellationToken.Register(() =>
         {
             if (dispatcher.HasThreadAccess)
@@ -113,4 +160,18 @@ public static class RegionSelectController
         CaptureFlowTrace.Mark("region: overlay windows activated");
         return await completion.Task;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CursorPoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out CursorPoint point);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
 }

@@ -99,6 +99,7 @@ struct ShortcutsSettingsSection: View {
             footer: "Reference only. Fixed shortcuts apply to the active picker, panel, or app menu. Escape closes editors using your confirmation preference."
         ) {
             fixedShortcutRow(label: "Picker: region / screen / window / scroll", iconName: "viewfinder", keys: "R / S / W / P")
+            fixedShortcutRow(label: "Region selection: magnify", iconName: "magnifyingglass", keys: "M")
             fixedShortcutRow(label: "Scrolling capture: done / cancel", iconName: "scroll", keys: "Return / Esc")
             fixedShortcutRow(label: "Recording panel: pause / restart / discard", iconName: "record.circle", keys: "P / R / Delete")
             fixedShortcutRow(label: "Close / cancel", iconName: "xmark.circle", keys: "Esc")

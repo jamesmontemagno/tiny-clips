@@ -234,6 +234,15 @@ During region selection, the dimension label adapts to the display:
 - **Retina (scale ≠ 1×):** `150 × 200 pt · 300 × 400 px` — shows both point size (what you're dragging on screen) and pixel size (what you'll get in the file).
 - **Standard (scale = 1×):** `150 × 200` — no distinction needed since points = pixels.
 
+Press **M** before or during a region drag to toggle a magnified pixel grid and the snapped,
+half-open crop edge. The picker excludes itself and the pointer from the preview, preserves the
+capture's application exclusions, and keeps eligible Tiny Clips windows when inclusion is enabled.
+While enabled, it streams the full display at native resolution at a limited frame rate and copies only
+the small sample around the pointer: a small `sourceRect` would resample those pixels. The selected
+scale comes from the stream's `pointPixelScale`; the stream stops when toggled off or the picker
+loses focus. Screenshots and recordings capture the live desktop later, so their content may
+have changed since the preview. Video and GIF retain their existing resampling/encoder behavior.
+
 ## Summary Table
 
 | Aspect | Screenshot | Video | GIF |

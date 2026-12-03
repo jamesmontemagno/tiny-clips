@@ -1049,7 +1049,9 @@ class CaptureManager: ObservableObject {
 
             guard await prepareForNewCaptureRequest(allowOCRInFlight: true) else { return }
             guard await PermissionManager.shared.checkPermission() else { return }
-            guard let region = await RegionSelector.selectRegion() else { return }
+            guard let region = await RegionSelector.selectRegion(
+                excludingApplications: CaptureSettings.shared.screenshotExcludedApplicationBundleIdentifiers
+            ) else { return }
 
             do {
                 let image = try await ScreenshotCapture.captureImage(region: region)
@@ -1150,7 +1152,9 @@ class CaptureManager: ObservableObject {
 
         switch mode {
         case .region:
-            guard let region = await RegionSelector.selectRegion() else {
+            guard let region = await RegionSelector.selectRegion(
+                excludingApplications: CaptureSettings.shared.screenshotExcludedApplicationBundleIdentifiers
+            ) else {
                 if shouldReturnToPicker {
                     showScreenshotPicker(cursorScreen: cursorScreen)
                 }
@@ -1217,7 +1221,9 @@ class CaptureManager: ObservableObject {
             )
 
         case .scrolling:
-            guard let region = await RegionSelector.selectRegion() else {
+            guard let region = await RegionSelector.selectRegion(
+                excludingApplications: CaptureSettings.shared.screenshotExcludedApplicationBundleIdentifiers
+            ) else {
                 if shouldReturnToPicker {
                     showScreenshotPicker(cursorScreen: cursorScreen)
                 }

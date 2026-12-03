@@ -166,6 +166,7 @@ private struct GuideWindowView: View {
                 steps([
                     "Click the menu bar camera icon and choose Screenshot, Record Video, or Record GIF.",
                     "Choose Region (R), Screen (S), or Window (W). Window options let you capture only the window or its fixed visible screen area; the area can include overlays. Esc cancels.",
+                    "When selecting a region, press M before or during the drag to magnify the pixel edge; press M again to hide it.",
                     "For recordings, confirm the options in the start panel and click Record. Stop using the floating controls or your assigned stop shortcut.",
                     "Edit or trim when enabled, then copy or save. Find the result in Recent Captures or Clips Library."
                 ])
@@ -303,6 +304,7 @@ private struct GuideWindowView: View {
             }
             sectionCard(title: "Keys inside the app", icon: "keyboard") {
                 feature("Picker", "R: Region · S: Screen · W: Window · P: Scroll (screenshots) · Esc: Cancel. Window selection also supports Tab/Shift-Tab and Enter.")
+                feature("Region selection", "Press M to toggle the pixel magnifier before or during a drag; this key works only in the region selector.")
                 feature("Editors, Studio, and library", "Their fixed shortcuts work only in the relevant window; they are not global bindings. See the separate references in Settings → Shortcuts and each feature's menus.")
                 feature("Settings and Quit", "⌘, opens Settings; ⌘Q quits Tiny Clips. Use the floating Stop button if you have not assigned a recording shortcut.")
             }

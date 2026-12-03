@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 ### Added
+- Press **M** while selecting a region to toggle a pixel-grid magnifier and the snapped crop edge. This picker-only aid works for screenshots, scrolling capture, text recognition, and recording.
 - The recording teleprompter starts scrolling as soon as the script is ready. Use the controls below the script to pause, play, restart, or change speed for this take without pausing the recording or changing Settings.
 - New Studio projects start on a 1920 × 1080 canvas, independent of the first take. Choose a preset or enter custom dimensions in the editor. Older projects retain their original framing until changed.
 - Plan recordings, including camera-only takes, show the segment script in the standard teleprompter with its usual controls, even when the Teleprompter setting is off; settings are not changed. Camera-only takes keep the live camera preview, moved clear of the teleprompter. The teleprompter is not recorded.
@@ -32,6 +33,7 @@ All notable changes to this project will be documented in this file.
 - In macOS Studio, a segment recorded with **Record Another Segment** says that it was also saved as its own draft and offers **Show in Library**. The Library and Settings label that draft **Take for “Project”**, delete confirmations in the Library, Settings and the Studio editor explain that each keeps its own copy, and a clip's **Show Original Take** finds the draft. Nothing is deleted automatically. After an agent records a take, `recording.status` reports it as `studioTake`.
 
 ### Fixed
+- Region selection's dimensions label no longer rounds the crop edges twice near a display's last pixel.
 - Deleting the first take in a Studio plan no longer reports missing media when the surviving take has no cursor or click events.
 - "Limit microphone peaks" now processes macOS microphone recordings instead of passing every sample through unchanged.
 - macOS recordings no longer fail with "Video save failed" when a microphone changes audio format mid-recording, as seen with a two-channel USB microphone.
