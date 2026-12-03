@@ -13,7 +13,7 @@ internal static class McpServer
 {
     private const string Instructions =
         "Controls the Tiny Clips screen capture app. If a tool returns unauthorized, ask the user to run \"tinyclips pair\" " +
-        "and approve it in Tiny Clips. Sensitive tools (delete, upload, discard) wait for the user to approve in the app.";
+        "and approve it in Tiny Clips. Sensitive tools (delete, discard) wait for the user to approve in the app.";
 
     public static async Task RunAsync(CliEnvironment env, CancellationToken cancellationToken)
     {

@@ -77,7 +77,7 @@ private struct WhatsNewView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Off until you turn it on")
                             .font(.headline)
-                        Text("Each agent needs your approval once and only gets the permissions you choose. Deleting, uploading, and discarding always ask first, and every request is logged on this Mac. You'll find the setup steps in Settings → Agent Control.")
+                        Text("Each agent needs your approval once and only gets the permissions you choose. Deleting and discarding always ask first, and every request is logged on this Mac. You'll find the setup steps in Settings → Agent Control.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                         Button("Set Up Agent Control", action: onOpenAgentSettings)

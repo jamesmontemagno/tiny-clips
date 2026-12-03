@@ -34,19 +34,11 @@ internal static class ClipContextMenu
         menu.Items.Add(Item("Share…", "\uE72D", owner.ShareCommand, item, Id(item, surface, "Share")));
         menu.Items.Add(Item("Show in Explorer", "\uEC50", owner.RevealCommand, item, Id(item, surface, "Reveal")));
 
-        if (owner.IsUploadcareEnabled || item.HasUploadedUrl)
+        if (item.HasUploadedUrl)
         {
             menu.Items.Add(new MenuFlyoutSeparator());
-            if (owner.IsUploadcareEnabled)
-            {
-                menu.Items.Add(Item("Upload to Uploadcare", "\uE898", owner.UploadCommand, item, Id(item, surface, "Upload")));
-            }
-
-            if (item.HasUploadedUrl)
-            {
-                menu.Items.Add(Item("Copy upload link", "\uE71B", owner.CopyLinkCommand, item, Id(item, surface, "CopyLink")));
-                menu.Items.Add(Item("Open upload link", "\uE8A7", owner.OpenLinkCommand, item, Id(item, surface, "OpenLink")));
-            }
+            menu.Items.Add(Item("Copy link", "\uE71B", owner.CopyLinkCommand, item, Id(item, surface, "CopyLink")));
+            menu.Items.Add(Item("Open link", "\uE8A7", owner.OpenLinkCommand, item, Id(item, surface, "OpenLink")));
         }
 
         menu.Items.Add(new MenuFlyoutSeparator());

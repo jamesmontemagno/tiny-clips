@@ -270,7 +270,8 @@ public sealed partial class AgentClientItem : ObservableObject
 
     internal void Update(AutomationClient client)
     {
-        ScopesText = client.Scopes.Count == 0 ? "No permissions" : "Can: " + string.Join(", ", client.Scopes);
+        var shown = client.Scopes.Where(AutomationContract.Default.Scopes.ContainsKey).ToArray();
+        ScopesText = shown.Length == 0 ? "No permissions" : "Can: " + string.Join(", ", shown);
         var paired = $"Paired {client.CreatedAt.ToLocalTime():d}";
         UsageText = client.LastUsedAt is { } lastUsed
             ? $"{paired} · Last used {lastUsed.ToLocalTime():g}"

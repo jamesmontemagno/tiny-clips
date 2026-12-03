@@ -39,7 +39,6 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly IWebcamDeviceEnumerator _webcamDevices;
     private readonly IClipStorageService _storage;
     private readonly IClipAnalyticsService _analytics;
-    private readonly IUploadcareCredentialStore _uploadcareCredentials;
     private readonly IStudioProjectStore? _studioProjects;
     private readonly StudioProjectCleanupService? _studioCleanup;
     private readonly StudioProjectTracker? _studioTracker;
@@ -68,7 +67,6 @@ public sealed partial class SettingsViewModel : ObservableObject
     private string? _pendingTeleprompterTranscript;
     private string _savedMicrophoneId = string.Empty;
     private string _savedWebcamId = string.Empty;
-    private bool _uploadcareCredentialsInitialized;
     private string? _savedTeleprompterTranscript;
     private bool _teleprompterTranscriptInitialized;
 
@@ -119,13 +117,12 @@ public sealed partial class SettingsViewModel : ObservableObject
         IWebcamDeviceEnumerator webcamDevices,
         IClipStorageService storage,
         IClipAnalyticsService analytics,
-        IUploadcareCredentialStore uploadcareCredentials,
         IStudioProjectStore studioProjects,
         StudioProjectCleanupService studioCleanup,
         StudioProjectTracker studioTracker,
         Func<Task<TemporaryFilesPurgeResult>>? purgeTemporaryFilesAsync = null)
         : this(settings, hotKeys, launchAtLogin, audioDevices, webcamDevices, storage, analytics,
-            uploadcareCredentials, DispatcherQueue.GetForCurrentThread(), null, studioProjects, studioCleanup,
+            DispatcherQueue.GetForCurrentThread(), null, studioProjects, studioCleanup,
             studioTracker, purgeTemporaryFilesAsync: purgeTemporaryFilesAsync)
     {
     }
@@ -138,13 +135,12 @@ public sealed partial class SettingsViewModel : ObservableObject
         IWebcamDeviceEnumerator webcamDevices,
         IClipStorageService storage,
         IClipAnalyticsService analytics,
-        IUploadcareCredentialStore uploadcareCredentials,
         IStudioProjectStore studioProjects,
         StudioProjectCleanupService studioCleanup,
         StudioProjectTracker studioTracker,
         DispatcherQueue? dispatcherQueue)
         : this(settings, hotKeys, launchAtLogin, audioDevices, webcamDevices, storage, analytics,
-            uploadcareCredentials, dispatcherQueue, null, studioProjects, studioCleanup, studioTracker)
+            dispatcherQueue, null, studioProjects, studioCleanup, studioTracker)
     {
     }
 
@@ -156,7 +152,6 @@ public sealed partial class SettingsViewModel : ObservableObject
         IWebcamDeviceEnumerator webcamDevices,
         IClipStorageService storage,
         IClipAnalyticsService analytics,
-        IUploadcareCredentialStore uploadcareCredentials,
         DispatcherQueue? dispatcherQueue,
         ITeleprompterTranscriptSaveScheduler? transcriptSaveScheduler = null,
         IStudioProjectStore? studioProjects = null,
@@ -173,7 +168,6 @@ public sealed partial class SettingsViewModel : ObservableObject
         _webcamDevices = webcamDevices;
         _storage = storage;
         _analytics = analytics;
-        _uploadcareCredentials = uploadcareCredentials;
         _studioProjects = studioProjects;
         _studioCleanup = studioCleanup;
         _studioTracker = studioTracker;
@@ -491,31 +485,6 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     private double _recentCapturesLimit;
-
-    // Uploadcare
-    [ObservableProperty]
-    private bool _uploadcareEnabled;
-
-    [ObservableProperty]
-    private string _uploadcarePublicKey = string.Empty;
-
-    [ObservableProperty]
-    private bool _uploadcareAutoUpload;
-
-    [ObservableProperty]
-    private bool _uploadcareCopyUrl;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(UploadcareSecretKeyStatus))]
-    private bool _hasUploadcareSecretKey;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(UploadcareSecretKeyStatus))]
-    private string? _uploadcareLoadError;
-
-    public string UploadcareSecretKeyStatus => UploadcareLoadError ?? (HasUploadcareSecretKey
-        ? "A secret key is stored securely in Windows Credential Locker."
-        : "No secret key is stored. It is only required for signed Uploadcare uploads.");
 
     [ObservableProperty]
     private bool _launchAtLogin;
@@ -1463,14 +1432,6 @@ public sealed partial class SettingsViewModel : ObservableObject
                 StudioAskHowToStart = _settings.StudioAskHowToStart;
             }
 
-            if (kind is null or SettingsSectionKind.Uploadcare)
-            {
-                UploadcareEnabled = _settings.UploadcareEnabled;
-                UploadcarePublicKey = _settings.UploadcarePublicKey;
-                UploadcareAutoUpload = _settings.UploadcareAutoUpload;
-                UploadcareCopyUrl = _settings.UploadcareCopyUrl;
-            }
-
             if (kind is null or SettingsSectionKind.Screenshot)
             {
                 HasScreenshotOutputWarning = false;
@@ -1600,21 +1561,6 @@ public sealed partial class SettingsViewModel : ObservableObject
         _loading = true;
         try
         {
-            if (kind == SettingsSectionKind.Uploadcare && !_uploadcareCredentialsInitialized)
-            {
-                _uploadcareCredentialsInitialized = true;
-                try
-                {
-                    HasUploadcareSecretKey = _uploadcareCredentials.HasSecretKey();
-                    UploadcareLoadError = null;
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine($"Unable to read Uploadcare credential status ({ex.GetType().Name}).");
-                    UploadcareLoadError = "Couldn't read the stored secret key status. Reopen Settings to try again.";
-                }
-            }
-
             if (kind == SettingsSectionKind.Teleprompter)
             {
                 if (!_teleprompterTranscriptInitialized)
@@ -1842,40 +1788,6 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             _settings.RecentCapturesLimit = normalized;
         }
-    }
-
-    partial void OnUploadcareEnabledChanged(bool value) => Persist(SettingsSectionKind.Uploadcare, () => _settings.UploadcareEnabled = value);
-
-    partial void OnUploadcarePublicKeyChanged(string value) => Persist(SettingsSectionKind.Uploadcare, () => _settings.UploadcarePublicKey = value);
-
-    partial void OnUploadcareAutoUploadChanged(bool value) => Persist(SettingsSectionKind.Uploadcare, () => _settings.UploadcareAutoUpload = value);
-
-    partial void OnUploadcareCopyUrlChanged(bool value) => Persist(SettingsSectionKind.Uploadcare, () => _settings.UploadcareCopyUrl = value);
-
-    public void SaveUploadcareSecretKey(string secretKey)
-    {
-        if (_closed)
-        {
-            return;
-        }
-
-        _uploadcareCredentials.SaveSecretKey(secretKey);
-        _uploadcareCredentialsInitialized = true;
-        UploadcareLoadError = null;
-        HasUploadcareSecretKey = true;
-    }
-
-    public void ClearUploadcareSecretKey()
-    {
-        if (_closed)
-        {
-            return;
-        }
-
-        _uploadcareCredentials.RemoveSecretKey();
-        _uploadcareCredentialsInitialized = true;
-        UploadcareLoadError = null;
-        HasUploadcareSecretKey = false;
     }
 
     partial void OnLaunchAtLoginChanged(bool value)
@@ -2372,14 +2284,10 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
 
         _settings.ResetToDefaults();
-        _uploadcareCredentials.RemoveSecretKey();
         _teleprompterTranscriptSaveScheduler?.Stop();
         _pendingTeleprompterTranscript = null;
         _savedTeleprompterTranscript = string.Empty;
         _teleprompterTranscriptInitialized = true;
-        _uploadcareCredentialsInitialized = true;
-        UploadcareLoadError = null;
-        HasUploadcareSecretKey = false;
         TeleprompterTranscriptLoadError = null;
         IsTeleprompterTranscriptLoaded = true;
         RestoreScalarSettings();

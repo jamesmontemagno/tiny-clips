@@ -98,14 +98,6 @@
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem
-                    AutomationProperties.AutomationId="UploadcareNavigationItem"
-                    Content="Uploadcare"
-                    Tag="Uploadcare">
-                    <NavigationViewItem.Icon>
-                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE898;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem
                     AutomationProperties.AutomationId="AgentControlNavigationItem"
                     Content="Agent control"
                     Tag="AgentControl">

@@ -839,4 +839,25 @@ final class CaptureSettingsTests: XCTestCase {
         XCTAssertTrue(CaptureSettings.isSameDirectory(linked.path + "/", as: real))
         XCTAssertFalse(CaptureSettings.isSameDirectory(pictures.path, as: real))
     }
+
+    func testLegacyUploadcareCleanupRunsOnceAndRetriesWhenKeychainFails() {
+        for key in LegacyUploadcareData.defaultsKeys {
+            defaults.set(true, forKey: key)
+        }
+        defaults.set(true, forKey: "saveDirectory")
+        var deletions = 0
+
+        LegacyUploadcareData.remove(defaults: defaults) { deletions += 1; return false }
+        XCTAssertEqual(deletions, 1)
+        XCTAssertFalse(defaults.bool(forKey: LegacyUploadcareData.removedKey))
+        for key in LegacyUploadcareData.defaultsKeys {
+            XCTAssertNil(defaults.object(forKey: key), key)
+        }
+
+        LegacyUploadcareData.remove(defaults: defaults) { deletions += 1; return true }
+        LegacyUploadcareData.remove(defaults: defaults) { deletions += 1; return true }
+        XCTAssertEqual(deletions, 2)
+        XCTAssertTrue(defaults.bool(forKey: LegacyUploadcareData.removedKey))
+        XCTAssertTrue(defaults.bool(forKey: "saveDirectory"))
+    }
 }

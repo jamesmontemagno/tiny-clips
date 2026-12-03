@@ -91,7 +91,7 @@ The Store listing screenshots are separate from the package tile assets.
   device. It does not use an account, advertising ID, or telemetry service.
 - Tracking: No.
 - Screen, microphone, webcam, and system-audio content are captured only after the user starts a
-  recording. Captures are saved locally unless the user configures their own Uploadcare account.
+  recording. Captures are saved locally; Tiny Clips does not upload them.
 - Studio captions are made on the device, and sound is not sent anywhere. The speech model is
   downloaded from Hugging Face the first time someone chooses to generate with it. Nothing else is
   sent or fetched for captions.

@@ -179,6 +179,7 @@ struct TinyClipsApp: App {
 
         switch SingleInstanceCoordinator.shared.acquire() {
         case .primary:
+            LegacyUploadcareData.remove()
             _ = try? TinyClipsTemporaryFiles.removeStaleFiles(
                 olderThan: Date().addingTimeInterval(-24 * 60 * 60),
                 avoiding: SaveService.shared.captureLibraryDirectories()

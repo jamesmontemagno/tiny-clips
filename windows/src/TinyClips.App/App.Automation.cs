@@ -1142,7 +1142,6 @@ public partial class App : IAutomationAppActions
 
     void IAutomationAppActions.RevealForAutomation(string path) => RevealInExplorer(path);
 
-    void IAutomationAppActions.RecordUploadLinkForAutomation(string path, string url) => RecordUploadLink(path, url);
 
     /// <summary>Brings an agent approval prompt to the front, the way the app's other windows open.</summary>
     internal void ActivateAutomationWindow(Window window) => ActivateWindowToForeground(window);

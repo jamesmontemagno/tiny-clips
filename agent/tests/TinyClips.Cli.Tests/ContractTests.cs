@@ -34,8 +34,8 @@ public class ContractTests
     }
 
     [Fact]
-    public void SensitiveScopesAreDeleteUploadAndDiscard() =>
-        Assert.Equal(["delete", "discard", "upload"], Contract.Current.SensitiveScopes.Order());
+    public void SensitiveScopesAreDeleteAndDiscard() =>
+        Assert.Equal(["delete", "discard"], Contract.Current.SensitiveScopes.Order());
 
     [Fact]
     public void PlatformSpecificCommandsAreMacOSOnly()

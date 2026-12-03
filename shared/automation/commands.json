@@ -8,10 +8,10 @@
     "export": "Export or copy captures and Studio projects.",
     "settings": "Change app settings.",
     "delete": "Delete captures or projects. Always needs in-app approval.",
-    "upload": "Upload or share captures to a remote service. Always needs in-app approval.",
     "discard": "Discard recordings or unsaved work. Always needs in-app approval."
   },
-  "sensitiveScopes": ["delete", "upload", "discard"],
+  "sensitiveScopes": ["delete", "discard"],
+  "retiredScopes": ["upload"],
   "sessionCommands": ["session.hello", "session.pair", "session.pairStatus"],
   "commands": [
     { "name": "app.status", "scope": "read", "description": "App name, version, platform, recording state, and automation state.", "params": {} },
@@ -91,7 +91,7 @@
     { "name": "library.copy", "scope": "export", "description": "Copy a capture file to the clipboard.", "params": { "path": { "type": "string", "required": true } } },
     { "name": "settings.set", "scope": "settings", "description": "Change an automation-visible setting. recentCapturesLimit accepts a whole number from 5 through 30.", "params": { "key": { "type": "string", "required": true }, "value": { "type": "any", "required": true } } },
     { "name": "library.delete", "scope": "delete", "description": "Move a capture to the Trash or Recycle Bin.", "params": { "path": { "type": "string", "required": true } } },
-    { "name": "library.upload", "scope": "upload", "description": "Upload a capture with the configured upload service and return its URL.", "params": { "path": { "type": "string", "required": true } } }
+    { "name": "library.export", "scope": "export", "description": "Copy a saved capture to a new file. outputPath must be directly inside a configured screenshot, video, or GIF folder and keep the capture's file extension. Existing files are never overwritten. Returns path and outputPath.", "params": { "path": { "type": "string", "required": true }, "outputPath": { "type": "string", "required": true } } }
   ],
   "errors": {
     "automation_disabled": "Agent control is turned off in Settings.",

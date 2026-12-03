@@ -139,13 +139,13 @@
       "decision": "missing_scope"
     },
     {
-      "name": "upload needs approval",
+      "name": "exporting a capture needs only export",
       "enabled": true,
       "scopes": [
-        "upload"
+        "export"
       ],
-      "command": "library.upload",
-      "decision": "approve"
+      "command": "library.export",
+      "decision": "allow"
     },
     {
       "name": "discard needs approval",

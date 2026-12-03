@@ -478,11 +478,9 @@ class CaptureSettings: ObservableObject {
     @CapturePreference("showSaveNotifications") var showSaveNotifications: Bool = false
     @CapturePreference("showInDock") var showInDock: Bool = false
     @CapturePreference("fileNameTemplate") var fileNameTemplate: String = "TinyClips {date} at {time}"
-    @CapturePreference("uploadcareEnabled") var uploadcareEnabled: Bool = false
     @CapturePreference("clipsManagerShowAutoTags") var clipsManagerShowAutoTags: Bool = true
     @CapturePreference("clipsManagerShowNotesPreview") var clipsManagerShowNotesPreview: Bool = true
     @CapturePreference("clipsManagerShowQuickActions") var clipsManagerShowQuickActions: Bool = true
-    @CapturePreference("clipsManagerShowUploadStatus") var clipsManagerShowUploadStatus: Bool = true
     @CapturePreference("clipsManagerConfirmDelete") var clipsManagerConfirmDelete: Bool = true
     @CapturePreference("clipsManagerCompactListDensity") var clipsManagerCompactListDensity: Bool = false
     @CapturePreference("clipsManagerSelectionRowTapSelects") var clipsManagerSelectionRowTapSelects: Bool = true
@@ -495,8 +493,6 @@ class CaptureSettings: ObservableObject {
     @CapturePreference("clipsManagerAutoRefreshSeconds") var clipsManagerAutoRefreshSeconds: Int = 0
     @CapturePreference("clipsManagerArchiveOldClips") var clipsManagerArchiveOldClips: Bool = false
     @CapturePreference("clipsManagerArchiveAfterDays") var clipsManagerArchiveAfterDays: Int = 30
-    @CapturePreference("clipsManagerAutoUploadAfterSave") var clipsManagerAutoUploadAfterSave: Bool = false
-    @CapturePreference("clipsManagerAutoCopyUploadLink") var clipsManagerAutoCopyUploadLink: Bool = false
     @CapturePreference("clipsManagerShowInspector") var clipsManagerShowInspector: Bool = true
     @CapturePreference("recentCapturesLimit") private var storedRecentCapturesLimit: Int = 10
     var recentCapturesLimit: Int {
@@ -1020,7 +1016,6 @@ class CaptureSettings: ObservableObject {
 #if APPSTORE
         SaveService.shared.invalidateAllSaveDirectoryBookmarks()
 #endif
-        UploadcareCredentialsStore.shared.clearAll()
         Task { @MainActor in
             CaptureAnalyticsStore.shared.clear()
         }
@@ -1048,12 +1043,12 @@ class CaptureSettings: ObservableObject {
         "showInFinder", "showSaveNotifications", "showInDock",
         "autoUpdateEnabled",
         "fileNameTemplate",
-        "uploadcareEnabled", "clipsManagerShowAutoTags", "clipsManagerShowNotesPreview", "clipsManagerShowQuickActions",
-        "clipsManagerShowUploadStatus", "clipsManagerConfirmDelete", "clipsManagerCompactListDensity",
+        "clipsManagerShowAutoTags", "clipsManagerShowNotesPreview", "clipsManagerShowQuickActions",
+        "clipsManagerConfirmDelete", "clipsManagerCompactListDensity",
         "clipsManagerSelectionRowTapSelects", "clipsManagerIgnoreNonTinyClipsFiles", "clipsManagerRememberLastState",
         "clipsManagerDefaultViewMode", "clipsManagerDefaultSortOption", "clipsManagerDefaultFilterType", "clipsManagerDefaultDateFilter",
         "clipsManagerAutoRefreshSeconds", "clipsManagerArchiveOldClips", "clipsManagerArchiveAfterDays",
-        "clipsManagerAutoUploadAfterSave", "clipsManagerAutoCopyUploadLink", "clipsManagerShowInspector",
+        "clipsManagerShowInspector",
         "recentCapturesLimit",
         "clipsManagerLastViewMode", "clipsManagerLastSortOption", "clipsManagerLastFilterType", "clipsManagerLastDateFilter",
         "clipsManagerLastSmartCollection", "clipsManagerLastSearchText", "clipsManagerLastSelectedTag", "clipsManagerLastSelectedCollection",
@@ -1271,124 +1266,43 @@ class CaptureSettings: ObservableObject {
     }
 }
 
-// MARK: - Uploadcare credentials
+// MARK: - Legacy Uploadcare cleanup
 
-final class UploadcareCredentialsStore {
-    static let shared = UploadcareCredentialsStore()
+/// Cloud uploads were removed. Older versions stored Uploadcare settings in user defaults and API
+/// keys in the Keychain; this removes them once.
+enum LegacyUploadcareData {
+    static let removedKey = "legacyUploadcareDataRemoved"
+    static let defaultsKeys = [
+        "uploadcareEnabled",
+        "clipsManagerShowUploadStatus",
+        "clipsManagerAutoUploadAfterSave",
+        "clipsManagerAutoCopyUploadLink"
+    ]
+    static let keychainService = "com.refractored.tinyclips.uploadcare"
+    static let keychainAccount = "uploadcare-credentials"
 
-    struct Credentials: Codable {
-        var publicKey: String
-        var secretKey: String
-
-        static let empty = Credentials(publicKey: "", secretKey: "")
-    }
-
-    private enum Account {
-        static let credentials = "uploadcare-credentials"
-    }
-
-    private let service = "com.refractored.tinyclips.uploadcare"
-    private var cachedCredentials: Credentials?
-    private init() {}
-
-    func credentials() -> Credentials {
-        if let cachedCredentials {
-            return cachedCredentials
+    /// Removes the legacy data unless that already happened. `deleteKeychainItem` returns whether
+    /// the item is gone; when it fails, cleanup runs again on the next launch.
+    static func remove(
+        defaults: UserDefaults = .standard,
+        deleteKeychainItem: () -> Bool = LegacyUploadcareData.deleteKeychainCredentials
+    ) {
+        guard !defaults.bool(forKey: removedKey) else { return }
+        for key in defaultsKeys {
+            defaults.removeObject(forKey: key)
         }
-        let loaded = loadCredentialsFromKeychain() ?? .empty
-        cachedCredentials = loaded
-        return loaded
+        guard deleteKeychainItem() else { return }
+        defaults.set(true, forKey: removedKey)
     }
 
-    func setPublicKey(_ value: String) {
-        var updated = credentials()
-        updated.publicKey = value
-        persistCredentials(updated)
-    }
-
-    func setSecretKey(_ value: String) {
-        var updated = credentials()
-        updated.secretKey = value
-        persistCredentials(updated)
-    }
-
-    func clearAll() {
-        cachedCredentials = .empty
-        removeKeychainValue(for: Account.credentials)
-    }
-
-    private func loadCredentialsFromKeychain() -> Credentials? {
-        guard let data = keychainData(for: Account.credentials),
-              let decoded = try? JSONDecoder().decode(Credentials.self, from: data) else {
-            return nil
-        }
-        return Credentials(
-            publicKey: decoded.publicKey.trimmingCharacters(in: .whitespacesAndNewlines),
-            secretKey: decoded.secretKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        )
-    }
-
-    private func persistCredentials(_ credentials: Credentials) {
-        let normalized = Credentials(
-            publicKey: credentials.publicKey.trimmingCharacters(in: .whitespacesAndNewlines),
-            secretKey: credentials.secretKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        )
-        cachedCredentials = normalized
-
-        if normalized.publicKey.isEmpty && normalized.secretKey.isEmpty {
-            removeKeychainValue(for: Account.credentials)
-            return
-        }
-
-        guard let data = try? JSONEncoder().encode(normalized) else { return }
-        setKeychainData(data, for: Account.credentials)
-    }
-
-    private func keychainData(for account: String) -> Data? {
+    static func deleteKeychainCredentials() -> Bool {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount
         ]
-
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-        guard status == errSecSuccess,
-              let data = item as? Data else {
-            return nil
-        }
-        return data
-    }
-
-    private func setKeychainData(_ data: Data, for account: String) {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account
-        ]
-        let attributes: [String: Any] = [
-            kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
-        ]
-
-        let updateStatus = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
-        if updateStatus == errSecItemNotFound {
-            var add = query
-            add[kSecValueData as String] = data
-            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-            _ = SecItemAdd(add as CFDictionary, nil)
-        }
-    }
-
-    private func removeKeychainValue(for account: String) {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account
-        ]
-        SecItemDelete(query as CFDictionary)
+        let status = SecItemDelete(query as CFDictionary)
+        return status == errSecSuccess || status == errSecItemNotFound
     }
 }
 

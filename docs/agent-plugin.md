@@ -46,6 +46,6 @@ copilot plugin uninstall tinyclips
 
 For another Agent Plugins-compatible client, use that client's plugin install flow. If your agent doesn't support plugins yet, follow the manual MCP and Skills setup in the [agent integration guide](agent-integration.md).
 
-The plugin uses the same permissions as the CLI. Tiny Clips enforces scopes and asks before deleting, uploading, or discarding anything.
+The plugin uses the same permissions as the CLI. Tiny Clips enforces scopes and asks before deleting or discarding anything.
 
 The `dotnet dnx` form works without launching a Windows `.cmd` wrapper. Quiet restore is required to keep NuGet installation messages off MCP's JSON-RPC stdout stream.

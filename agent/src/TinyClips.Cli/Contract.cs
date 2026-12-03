@@ -22,6 +22,7 @@ internal sealed class Contract
     public required int ProtocolVersion { get; init; }
     public required IReadOnlyDictionary<string, string> Scopes { get; init; }
     public required IReadOnlyList<string> SensitiveScopes { get; init; }
+    public IReadOnlyList<string> RetiredScopes { get; init; } = [];
     public required IReadOnlyList<CommandSpec> Commands { get; init; }
 
     public static string? CurrentPlatform =>
@@ -81,6 +82,7 @@ internal sealed class Contract
             ProtocolVersion = root["protocolVersion"]!.GetValue<int>(),
             Scopes = root["scopes"]!.AsObject().ToDictionary(p => p.Key, p => p.Value!.GetValue<string>()),
             SensitiveScopes = root["sensitiveScopes"]!.AsArray().Select(s => s!.GetValue<string>()).ToArray(),
+            RetiredScopes = root["retiredScopes"]?.AsArray().Select(s => s!.GetValue<string>()).ToArray() ?? [],
             Commands = commands,
         };
     }

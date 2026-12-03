@@ -29,7 +29,7 @@ internal static class Cli
           tinyclips mcp                          Run the MCP server on stdio
 
         Default pairing scopes: {string.Join(", ", DefaultScopes)}.
-        Sensitive scopes (delete, upload, discard) always ask for approval in the app.
+        Sensitive scopes (delete, discard) always ask for approval in the app.
         Results print as JSON. Exit codes: 0 success, 1 usage error, 2 command error.
 
         Environment: TINYCLIPS_TOKEN, TINYCLIPS_AUTOMATION_ENDPOINT, TINYCLIPS_AGENT_CONFIG,
@@ -172,9 +172,15 @@ internal static class Cli
 
     private static async Task<int> PairAsync(Dictionary<string, string?> flags, CliEnvironment env, CancellationToken cancellationToken)
     {
-        var scopes = flags.GetValueOrDefault("scopes") is { } list
+        var requested = flags.GetValueOrDefault("scopes") is { } list
             ? list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             : DefaultScopes;
+        var retired = requested.Where(Contract.Current.RetiredScopes.Contains).ToArray();
+        if (retired.Length > 0)
+            await env.Error.WriteLineAsync($"Ignoring retired scope(s): {string.Join(", ", retired)}. Uploading was removed; use library.export to copy a capture to a folder.");
+        var scopes = requested.Except(retired).ToArray();
+        if (scopes.Length == 0)
+            throw new UsageException($"No scopes to request. Known: {string.Join(", ", Contract.Current.Scopes.Keys)}.");
         var unknown = scopes.Where(s => !Contract.Current.Scopes.ContainsKey(s)).ToArray();
         if (unknown.Length > 0)
             throw new UsageException($"Unknown scope(s): {string.Join(", ", unknown)}. Known: {string.Join(", ", Contract.Current.Scopes.Keys)}.");

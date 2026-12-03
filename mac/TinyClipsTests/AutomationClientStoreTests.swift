@@ -209,7 +209,8 @@ final class AutomationClientStoreTests: XCTestCase {
             .deletingLastPathComponent()
         let contract = try AutomationContract.load(from: repoRoot.appendingPathComponent("shared/automation/commands.json"))
         XCTAssertEqual(Array(contract.displayScopes.prefix(2)), ["read", "capture"])
-        XCTAssertEqual(Array(contract.displayScopes.suffix(3)), contract.sensitiveScopes)
+        XCTAssertEqual(Array(contract.displayScopes.suffix(contract.sensitiveScopes.count)), contract.sensitiveScopes)
+        XCTAssertFalse(contract.displayScopes.contains("upload"))
         let selection = AutomationScopeSelection(contract: contract, requested: ["delete", "read", "bogus"])
         XCTAssertEqual(selection.grantedScopes, ["read", "delete"])
     }

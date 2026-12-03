@@ -69,8 +69,6 @@ public sealed partial class ClipsLibraryWindow : Window, IClipsLibraryInteractio
                 services.GetRequiredService<IClipLibraryService>(),
                 services.GetRequiredService<IClipMetadataStore>(),
                 services.GetRequiredService<IClipsLibrarySettings>(),
-                services.GetRequiredService<ICaptureSettings>(),
-                services.GetRequiredService<IUploadcareUploadService>(),
                 services.GetRequiredService<IClipArchiveService>(),
                 services.GetRequiredService<IClipLibraryWatcher>(),
                 services.GetRequiredService<IThumbnailCache>(),

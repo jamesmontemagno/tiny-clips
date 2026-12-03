@@ -75,6 +75,9 @@ own `CHANGELOG.md` at the repository root.
 - Temporary screenshots use app-private storage, are deleted when their editor and pending outputs finish, and are swept after one day at startup. Clipboard copies retain bitmap bytes instead of temporary file references. Save locations remain unrestricted, save-on writes directly, and screenshot analytics count successful outputs only, once across recovery.
 - The capture picker offers **Window area** for screenshots, video, and GIF. It captures the visible screen bounds of a selected window, including overlays, and clips the fixed area to one display when needed. If that display changes before capture starts, Tiny Clips cancels the capture, releases the prepared recorder, and asks you to select the area again.
 
+### Removed
+- Uploadcare uploading is gone. Tiny Clips no longer uploads captures: Settings → Uploadcare, the Library **Upload to Uploadcare** action, upload status and its **Upload status** setting, automatic upload after saving, and automatic link copying were removed, and the stored Uploadcare secret key is deleted from Windows Credential Locker on first launch. Share by saving to a folder you choose (such as a synced OneDrive folder), copying, dragging, using Windows Share, or revealing the file. Links from earlier uploads stay with their clips; **Copy link** and **Open link** still work. Files already uploaded remain in your Uploadcare project.
+
 ## [v2.3.1-windows] - 2026-11-24
 
 ### Added

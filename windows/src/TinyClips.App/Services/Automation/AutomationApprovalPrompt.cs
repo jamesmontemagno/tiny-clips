@@ -46,7 +46,6 @@ internal sealed class AutomationApprovalPrompt : IAutomationApprovalPrompt
         {
             "library.delete" => ("Delete a capture?", "move this capture to the Recycle Bin", "Delete"),
             "studio.project.delete" => ("Delete a Studio project?", "permanently delete this Library copy, including its recordings and edits. Separately saved projects and exports are kept", "Delete Project"),
-            "library.upload" => ("Upload a capture?", "upload this capture to Uploadcare and get a public link", "Upload"),
             "recording.discard" => ("Discard the recording?", "stop and throw away the recording in progress", "Discard"),
             "recording.restart" => ("Restart the recording?", "throw away the current take and start recording again", "Restart"),
             _ => ("Allow this action?", context.Command.Description.TrimEnd('.').ToLowerInvariant(), "Allow"),

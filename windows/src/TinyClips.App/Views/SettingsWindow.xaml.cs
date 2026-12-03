@@ -62,7 +62,6 @@ public sealed partial class SettingsWindow : Window
                 App.Services.GetRequiredService<IWebcamDeviceEnumerator>(),
                 App.Services.GetRequiredService<IClipStorageService>(),
                 App.Services.GetRequiredService<IClipAnalyticsService>(),
-                App.Services.GetRequiredService<IUploadcareCredentialStore>(),
                 App.Services.GetRequiredService<IStudioProjectStore>(),
                 App.Services.GetRequiredService<StudioProjectCleanupService>(),
                 App.Services.GetRequiredService<StudioProjectTracker>(),
@@ -231,7 +230,6 @@ public sealed partial class SettingsWindow : Window
         UserControl section = kind switch
         {
             SettingsSectionKind.General => CreateGeneralSection(),
-            SettingsSectionKind.Uploadcare => new UploadcareSettingsSection(ViewModel),
             SettingsSectionKind.AgentControl => new AgentControlSettingsSection(
                 new AgentControlSettingsViewModel(((App)Application.Current).AgentControl)),
             SettingsSectionKind.Analytics => new AnalyticsSettingsSection(

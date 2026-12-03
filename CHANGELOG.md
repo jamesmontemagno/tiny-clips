@@ -64,6 +64,9 @@ All notable changes to this project will be documented in this file.
 - **Apply Crop** now lives in the macOS screenshot editor's Crop tool section instead of the main toolbar, keeping that global action row focused on save, copy, undo, and delete actions.
 - Short choices in the macOS screenshot editor (**Arrow**, **Stroke position**, **Start**, **End**, **Corners**, and the export **Format**) are now segmented controls instead of pop-up menus.
 
+### Removed
+- Uploadcare uploading is gone. Tiny Clips no longer uploads captures: the Clips Library upload actions, auto-upload after saving, auto-copy of upload links, and the Uploadcare settings and Keychain credentials were removed, and stored Uploadcare credentials are deleted on first launch. Share by saving to a folder you choose (such as a synced cloud folder), copying, dragging, using Share, or revealing the file. Links from earlier uploads stay with their clips and can still be copied or opened; files already uploaded remain in your Uploadcare project. Agent Control's `library.upload` is replaced by `library.export`, which copies a capture to a new file directly inside a configured capture folder without blocking the app; folders are matched by identity, so case-sensitive sibling folders are rejected.
+
 ## v2.3.0.3-mac - 2026-11-23
 
 ### Fixed

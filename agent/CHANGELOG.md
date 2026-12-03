@@ -27,6 +27,9 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 - The interactive screenshot save preference remains UI-only; agent screenshot and scrolling-capture commands continue to save persistent files. Screenshot clipboard/editor setting changes that would leave no output return `conflict`.
 - Contributor instructions now require Agent API coverage to be evaluated case by case, not added automatically to every app capability.
 
+### Removed
+- The `library.upload` command and the `upload` scope were removed from the contract, CLI, and MCP server along with in-app uploading. New `library.export` (scope `export`) copies a saved capture to a new file directly inside a configured screenshot, video, or GIF folder, keeping its extension and never overwriting; it returns `path` and `outputPath`. The contract lists `upload` under new `retiredScopes`: apps pair older clients that still request it without that scope, and `tinyclips pair --scopes` warns and drops it. Sensitive scopes are now `delete` and `discard`.
+
 ## 0.3.0 - 2026-11-22
 
 ### Added

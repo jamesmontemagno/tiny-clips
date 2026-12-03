@@ -184,7 +184,6 @@ public partial class App : Application
 #endif
 
         Services = services
-            .AddSingleton<IUploadcareCredentialStore, WindowsCredentialStore>()
             .AddSingleton<IThumbnailCache, ThumbnailCacheService>()
             .AddSingleton<IMediaDevicePermissionService, MediaDevicePermissionService>()
             .AddSingleton<IDisplaySleepAssertion, WindowsDisplaySleepAssertion>()
@@ -232,6 +231,7 @@ public partial class App : Application
 #endif
         RunStartupStep(nameof(ScheduleStudioProjectCleanup), ScheduleStudioProjectCleanup);
         RunStartupStep(nameof(ScheduleScreenshotTemporaryCleanup), ScheduleScreenshotTemporaryCleanup);
+        RunStartupStep(nameof(ScheduleLegacyUploadcareCleanup), ScheduleLegacyUploadcareCleanup);
         RunStartupStep(nameof(WatchStudioDrafts), WatchStudioDrafts);
         RunStartupStep(nameof(StartAgentControl), StartAgentControl);
         RunStartupStep(nameof(EndStartupPhaseAfterFirstDispatcherPass), EndStartupPhaseAfterFirstDispatcherPass);
@@ -247,6 +247,28 @@ public partial class App : Application
             await Task.Delay(StudioCleanupStartupDelay).ConfigureAwait(false);
             await Services.GetRequiredService<StudioProjectCleanupService>().RunAsync().ConfigureAwait(false);
             DeleteStaleStudioExportFiles();
+        });
+    }
+
+    private static void ScheduleLegacyUploadcareCleanup()
+    {
+        var settings = Services.GetRequiredService<ICaptureSettings>();
+        if (settings.LegacyUploadcareCredentialsRemoved)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(StudioCleanupStartupDelay).ConfigureAwait(false);
+            try
+            {
+                LegacyUploadcareCleanup.RunOnce(settings);
+            }
+            catch (Exception ex)
+            {
+                CrashDiagnostics.Log("Legacy Uploadcare cleanup", ex, handled: true);
+            }
         });
     }
 
@@ -4471,7 +4493,6 @@ public partial class App : Application
     internal static void ShowSaveNotification(string path)
     {
         AnnounceCaptureSaved(path);
-        (Current as App)?.QueueAutoUpload(path);
 
         try
         {
@@ -4495,59 +4516,6 @@ public partial class App : Application
         }
     }
 
-    private void QueueAutoUpload(string path)
-    {
-        var settings = Services.GetRequiredService<ICaptureSettings>();
-        if (!settings.UploadcareEnabled ||
-            !settings.UploadcareAutoUpload ||
-            string.IsNullOrWhiteSpace(settings.UploadcarePublicKey))
-        {
-            return;
-        }
-
-        _ = UploadSavedClipAsync(path);
-    }
-
-    private async Task UploadSavedClipAsync(string path)
-    {
-        try
-        {
-            var result = await Services.GetRequiredService<IUploadcareUploadService>().UploadAsync(path);
-            var settings = Services.GetRequiredService<ICaptureSettings>();
-            RecordUploadLink(path, result.DeliveryUri.AbsoluteUri);
-            if (settings.UploadcareCopyUrl)
-            {
-                try
-                {
-                    await ClipboardService.CopyTextAsync(result.DeliveryUri.AbsoluteUri);
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine($"Upload URL clipboard copy failed: {ex}");
-                    ShowClipboardFailureNotification(Path.GetFileName(path));
-                }
-            }
-        }
-        catch (UploadcareUploadException)
-        {
-            ShowUploadFailureNotification(Path.GetFileName(path));
-        }
-    }
-
-    /// <summary>Remembers an Uploadcare link with the clip so the Library can show/copy it later.</summary>
-    private static void RecordUploadLink(string path, string url)
-    {
-        try
-        {
-            var store = Services.GetRequiredService<IClipMetadataStore>();
-            store.Upsert(store.Get(path) with { UploadedUrl = url });
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Failed to record upload link: {ex}");
-        }
-    }
-
     internal static void ShowClipboardFailureNotification(string fileName)
     {
         try
@@ -4563,24 +4531,6 @@ public partial class App : Application
         catch (Exception ex)
         {
             Debug.WriteLine($"Failed to show clipboard failure notification: {ex}");
-        }
-    }
-
-    internal static void ShowUploadFailureNotification(string fileName)
-    {
-        try
-        {
-            EnsureNotificationsRegistered();
-            var notification = new AppNotificationBuilder()
-                .AddText("Couldn't upload to Uploadcare")
-                .AddText(fileName)
-                .BuildNotification();
-
-            AppNotificationManager.Default.Show(notification);
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Failed to show upload failure notification: {ex}");
         }
     }
 

@@ -303,6 +303,27 @@ public sealed class AutomationProtocolTests : IDisposable
         Assert.Equal(AutomationErrorCodes.InvalidParams, bad.Error!.Code);
     }
 
+    [Fact]
+    public async Task Host_PairingDropsRetiredUploadScope()
+    {
+        var host = CreateHost(new FakeHandler(), new FakeApprovals(true), () => true);
+        var pair = await HandleAsync(host, """{"command":"session.pair","params":{"clientName":"x","scopes":["read","upload"]}}""");
+        var pairingId = pair.Result!["pairingId"]!.GetValue<string>();
+
+        await WaitForTokenAsync(host, pairingId);
+
+        var client = Assert.Single(new AutomationClientStore(Path.Combine(_directory, "clients.json")).List());
+        Assert.Equal(["read"], client.Scopes);
+    }
+
+    [Fact]
+    public async Task Host_PairingWithOnlyRetiredScopesIsInvalid()
+    {
+        var host = CreateHost(new FakeHandler(), new FakeApprovals(true), () => true);
+        var pair = await HandleAsync(host, """{"command":"session.pair","params":{"clientName":"x","scopes":["upload"]}}""");
+        Assert.Equal(AutomationErrorCodes.InvalidParams, pair.Error!.Code);
+    }
+
     [Theory]
     [InlineData("editor.list")]
     [InlineData("editor.closeAll")]

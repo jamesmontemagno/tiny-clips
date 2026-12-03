@@ -195,10 +195,8 @@ public interface ICaptureSettings
     double TeleprompterPosX { get; set; }
     double TeleprompterPosY { get; set; }
     string TeleprompterMonitorDeviceName { get; set; }
-    bool UploadcareEnabled { get; set; }
-    string UploadcarePublicKey { get; set; }
-    bool UploadcareAutoUpload { get; set; }
-    bool UploadcareCopyUrl { get; set; }
+    /// <summary>True once credentials left by the retired Uploadcare integration have been removed.</summary>
+    bool LegacyUploadcareCredentialsRemoved { get; set; }
     int ScreenshotHotKeyCode { get; set; }
     int ScreenshotHotKeyModifiers { get; set; }
     int VideoHotKeyCode { get; set; }

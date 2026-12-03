@@ -133,28 +133,10 @@ public sealed class CaptureSettings : ICaptureSettings
         set => _settings.Set("showSaveNotifications", value);
     }
 
-    public bool UploadcareEnabled
+    public bool LegacyUploadcareCredentialsRemoved
     {
-        get => _settings.Get("uploadcareEnabled", false);
-        set => _settings.Set("uploadcareEnabled", value);
-    }
-
-    public string UploadcarePublicKey
-    {
-        get => _settings.Get("uploadcarePublicKey", string.Empty);
-        set => _settings.Set("uploadcarePublicKey", value);
-    }
-
-    public bool UploadcareAutoUpload
-    {
-        get => _settings.Get("uploadcareAutoUpload", false);
-        set => _settings.Set("uploadcareAutoUpload", value);
-    }
-
-    public bool UploadcareCopyUrl
-    {
-        get => _settings.Get("uploadcareCopyUrl", false);
-        set => _settings.Set("uploadcareCopyUrl", value);
+        get => _settings.Get("legacyUploadcareCredentialsRemoved", false);
+        set => _settings.Set("legacyUploadcareCredentialsRemoved", value);
     }
 
     public bool LaunchAtLogin
@@ -1088,10 +1070,6 @@ public sealed class CaptureSettings : ICaptureSettings
         TeleprompterPosX = -1.0;
         TeleprompterPosY = -1.0;
         TeleprompterMonitorDeviceName = string.Empty;
-        UploadcareEnabled = false;
-        UploadcarePublicKey = string.Empty;
-        UploadcareAutoUpload = false;
-        UploadcareCopyUrl = false;
         ScreenshotHotKeyCode = 53;
         ScreenshotHotKeyModifiers = 6;
         VideoHotKeyCode = 0;
