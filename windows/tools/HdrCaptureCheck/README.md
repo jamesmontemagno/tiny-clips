@@ -50,6 +50,7 @@ windows\tools\HdrCaptureCheck\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64\
 | --- | --- |
 | `--browser chrome\|msedge` | browser to open the page in (default `chrome`) |
 | `--cases a,b` | cases to run (default `none,p3img,hdrimg,p3canvas,fp16window,bgra8window`; also `webgpu`, `p3css`) |
+| `--demo` | show the bug instead of checking it (below) |
 
 Exit codes: 0 when every `ScreenCaptureService` capture kept gray 64 and at least one case washed
 out the old 8-bit capture, 1 when a `ScreenCaptureService` capture did not keep gray 64, and 2 for a
@@ -74,6 +75,19 @@ PASS: every ScreenCaptureService capture kept gray 64.
 
 The browser cases take about two seconds because the window capture waits for a second frame,
 and a static page does not present one; the swap chain windows present every frame.
+
+## Demo
+
+```powershell
+windows	ools\HdrCaptureCheckind\Debug
+et10.0-windows10.0.26100.0\win-x64\HdrCaptureCheck.exe --demo
+```
+
+Opens the two swap chain windows, which look the same on screen, and a viewer. **Capture both
+windows** captures each with an 8-bit frame pool and with `ScreenCaptureService` and shows the four
+results side by side with the gray they read: 104 (washed out) for the FP16 window's 8-bit
+capture, 64 for the rest. Useful for showing the bug, or recording it for a bug report. Closing
+the viewer closes the test windows. No browser needed.
 
 ## Manual repro
 

@@ -11,6 +11,8 @@
 // through an FP16 scRGB or a BGRA8 swap chain. The FP16 one washes out in the 8-bit capture too,
 // so the bug is in Windows.Graphics.Capture, and Chromium only hits it by switching to FP16.
 //
+// --demo opens those two windows and a viewer with a Capture button instead of running the check.
+//
 // Exit codes: 0 every ScreenCaptureService capture correct and the old path washed out at least once,
 // 1 at least one ScreenCaptureService capture washed out or unreadable, 2 usage error, no display in
 // HDR mode, or the bug did not reproduce (nothing was tested).
@@ -29,15 +31,17 @@ using Windows.Graphics.DirectX;
 SetProcessDpiAwarenessContext(-4); // per-monitor v2, like the app
 
 var browser = "chrome";
+var demo = false;
 var cases = new List<string> { "none", "p3img", "hdrimg", "p3canvas", SwapChainWindow.Fp16Case, SwapChainWindow.Bgra8Case };
 for (var i = 0; i < args.Length; i++)
 {
     switch (args[i])
     {
         case "--browser" when i + 1 < args.Length: browser = args[++i]; break;
+        case "--demo": demo = true; break;
         case "--cases" when i + 1 < args.Length: cases = [.. args[++i].Split(',', StringSplitOptions.RemoveEmptyEntries)]; break;
         default:
-            Console.Error.WriteLine("Usage: HdrCaptureCheck [--browser chrome|msedge] [--cases none,p3img,hdrimg,p3canvas,webgpu,p3css,fp16window,bgra8window]");
+            Console.Error.WriteLine("Usage: HdrCaptureCheck [--browser chrome|msedge] [--cases none,p3img,hdrimg,p3canvas,webgpu,p3css,fp16window,bgra8window] | --demo");
             return 2;
     }
 }
@@ -51,6 +55,18 @@ if (!File.Exists(page))
 
 var pageUri = new Uri(page).AbsoluteUri;
 var service = new ScreenCaptureService();
+
+// --demo: the two swap chain windows plus a viewer that shows their captures side by side, for
+// showing or recording the bug. Nothing is checked; closing the viewer ends the run.
+if (demo)
+{
+    var fp16Window = await SwapChainWindow.OpenAsync(SwapChainWindow.Fp16Case);
+    var bgra8Window = await SwapChainWindow.OpenAsync(SwapChainWindow.Bgra8Case);
+    await DemoViewer.RunAsync(fp16Window, bgra8Window, CaptureBgra8, service);
+    PostMessage(fp16Window, WmClose, 0, 0);
+    PostMessage(bgra8Window, WmClose, 0, 0);
+    return 0;
+}
 var failures = 0;
 var reproduced = 0;
 var sawHdr = false;
