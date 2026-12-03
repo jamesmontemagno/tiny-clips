@@ -101,6 +101,23 @@ public sealed partial class TextEntryDialog : ContentDialog
 
     private void OnFormattingChanged(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) => UpdatePreview();
 
+    private void OnBoxExpanding(Expander sender, ExpanderExpandingEventArgs args)
+    {
+        if (_initializing)
+        {
+            return;
+        }
+
+        // Wait for the expanded content to lay out, then reveal it.
+        sender.LayoutUpdated += RevealExpandedBox;
+    }
+
+    private void RevealExpandedBox(object? sender, object e)
+    {
+        BoxExpander.LayoutUpdated -= RevealExpandedBox;
+        ContentScroller.ChangeView(null, ContentScroller.ScrollableHeight, null);
+    }
+
     private void OnFontChanged(object sender, SelectionChangedEventArgs e) => UpdatePreview();
 
     private void OnSizeChanged(NumberBox sender, NumberBoxValueChangedEventArgs args) => UpdatePreview();
