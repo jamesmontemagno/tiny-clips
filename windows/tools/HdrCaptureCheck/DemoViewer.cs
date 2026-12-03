@@ -13,8 +13,9 @@ internal static class DemoViewer
 {
     public static Task RunAsync(nint fp16Window, nint bgra8Window, Func<nint, byte[]> captureBgra8, ScreenCaptureService service)
     {
-        // Stack the two test windows on the left of the work area; the viewer fills the rest.
-        var area = Screen.PrimaryScreen!.WorkingArea;
+        // Stack the two test windows on the left of the work area of the display the FP16 window opened
+        // on, since its clear color is calibrated to that display's SDR white; the viewer fills the rest.
+        var area = Screen.FromHandle(fp16Window).WorkingArea;
         var testHeight = (area.Height - 60) / 2;
         var testWidth = Math.Min(800, testHeight * 8 / 5);
         MoveWindow(fp16Window, area.Left + 20, area.Top + 20, testWidth, testHeight, true);
@@ -75,6 +76,7 @@ internal static class DemoViewer
         grid.Controls.Add(Header("Window with an FP16 scRGB swap chain\n(as Chrome and Edge use for wide-gamut content)"), 0, 1);
         grid.Controls.Add(Header("Window with a BGRA8 swap chain\n(ordinary window)"), 0, 2);
 
+        var error = new Label { Dock = DockStyle.Top, Height = 0, Padding = new Padding(12, 6, 12, 0), ForeColor = Color.Firebrick };
         var cells = new (Cell Old, Cell Fixed)[2];
         for (var row = 0; row < 2; row++)
         {
@@ -86,6 +88,7 @@ internal static class DemoViewer
         button.Click += async (_, _) =>
         {
             button.Enabled = false;
+            error.Height = 0;
             try
             {
                 var windows = new[] { fp16Window, bgra8Window };
@@ -96,6 +99,11 @@ internal static class DemoViewer
                     cells[row].Fixed.Show(frame.BgraPixels, frame.Width, frame.Height);
                 }
             }
+            catch (Exception ex)
+            {
+                error.Text = $"Capture failed: {ex.Message}";
+                error.Height = 40;
+            }
             finally
             {
                 button.Enabled = true;
@@ -103,6 +111,7 @@ internal static class DemoViewer
         };
 
         form.Controls.Add(grid);
+        form.Controls.Add(error);
         form.Controls.Add(button);
         form.Controls.Add(intro);
         return form;
