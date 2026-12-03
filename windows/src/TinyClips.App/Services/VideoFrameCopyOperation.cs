@@ -13,7 +13,7 @@ internal sealed class VideoFrameCopyOperation
         TimeSpan position,
         Func<TimeSpan, Task<TFrame>> capture,
         Func<TFrame, CancellationToken, Task<TImage>> encode,
-        Action<TImage> publish)
+        Func<TImage, CancellationToken, Task> publish)
         where TFrame : IDisposable
         where TImage : IDisposable
     {
@@ -35,7 +35,7 @@ internal sealed class VideoFrameCopyOperation
             // Native extraction may not be cancellable. Never publish after close or deletion,
             // even when an adapter completes successfully after cancellation.
             token.ThrowIfCancellationRequested();
-            publish(image);
+            await publish(image, token);
             return true;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)

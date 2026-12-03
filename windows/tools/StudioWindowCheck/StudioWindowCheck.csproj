@@ -124,6 +124,7 @@
     <Compile Include="$(AppSource)\Controls\ClipsLibrary\*.cs" Link="Controls\ClipsLibrary\%(Filename)%(Extension)" />
     <Compile Include="$(AppSource)\ViewModels\ClipsLibrary\*.cs" Link="ViewModels\ClipsLibrary\%(Filename)%(Extension)" />
     <Compile Include="$(AppSource)\Services\ClipsLibrary\ThumbnailCacheService.cs" Link="Services\ClipsLibrary\ThumbnailCacheService.cs" />
+    <Compile Include="$(AppSource)\Services\ClipboardPublisher.cs" Link="Services\ClipboardPublisher.cs" />
 
     <!-- The title bar's icon. -->
     <Content Include="$(AppSource)\Assets\AppIcon.ico" Link="Assets\AppIcon.ico" />

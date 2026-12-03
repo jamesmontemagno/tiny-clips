@@ -1,4 +1,6 @@
+using System.Runtime.InteropServices;
 using TinyClips.Core.Models;
+using TinyClips.Core.Services;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics.Imaging;
 using Windows.Storage;
@@ -8,8 +10,15 @@ namespace TinyClips.App;
 
 internal static class ClipboardService
 {
+    private static readonly ClipboardPublisher Publisher = new(
+        Clipboard.Flush, GetClipboardSequenceNumber,
+        report: message => CrashDiagnostics.Log("Clipboard publication", message, handled: true));
+
+    internal static long BeginCopy() => Publisher.BeginCopy();
+
     public static async Task CopySavedClipAsync(string path, CaptureType type)
     {
+        var request = BeginCopy();
         var file = await StorageFile.GetFileFromPathAsync(path);
         var package = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
 
@@ -20,16 +29,15 @@ internal static class ClipboardService
             package.SetBitmap(RandomAccessStreamReference.CreateFromFile(file));
         }
 
-        SetContent(package);
+        await SetContentAsync(package, request);
     }
 
     /// <summary>Copies owned bytes, never a reference to a file that will be deleted.</summary>
-    public static Task CopyTemporaryScreenshotAsync(string path) =>
-        CopyTemporaryScreenshotAsync(path, package =>
-        {
-            SetContent(package);
-            return Task.CompletedTask;
-        });
+    public static Task CopyTemporaryScreenshotAsync(string path)
+    {
+        var request = BeginCopy();
+        return CopyTemporaryScreenshotAsync(path, package => SetContentAsync(package, request));
+    }
 
     internal static async Task CopyTemporaryScreenshotAsync(string path, Func<DataPackage, Task> publish)
     {
@@ -47,6 +55,7 @@ internal static class ClipboardService
 
     public static async Task CopyFilesAsync(IReadOnlyList<string> paths)
     {
+        var request = BeginCopy();
         var package = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
         var files = new List<IStorageItem>(paths.Count);
         foreach (var path in paths)
@@ -55,21 +64,22 @@ internal static class ClipboardService
         }
 
         package.SetStorageItems(files);
-        SetContent(package);
+        await SetContentAsync(package, request);
     }
 
     public static Task CopyTextAsync(string text)
     {
+        var request = BeginCopy();
         var package = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
         package.SetText(text);
-        SetContent(package);
-        return Task.CompletedTask;
+        return SetContentAsync(package, request);
     }
 
     public static async Task CopyBitmapAsync(SoftwareBitmap bitmap)
     {
+        var request = BeginCopy();
         using var stream = await EncodeBitmapAsync(bitmap);
-        SetBitmapContent(stream);
+        await SetBitmapContentAsync(stream, request: request);
     }
 
     /// <summary>Encodes PNG on a worker; the caller retains the bitmap until this task completes.</summary>
@@ -94,9 +104,11 @@ internal static class ClipboardService
         }
     }, cancellationToken);
 
-    /// <summary>UI-thread publication, separate from encoding so callers can reject stale results.</summary>
-    public static void SetBitmapContent(IRandomAccessStream stream)
-        => SetContent(CreateBitmapPackage(stream));
+    /// <summary>The caller keeps the stream alive until UI-thread publication and retries finish.</summary>
+    public static Task SetBitmapContentAsync(
+        IRandomAccessStream stream, CancellationToken cancellationToken = default,
+        Action? ensureCurrent = null, long? request = null)
+        => SetContentAsync(CreateBitmapPackage(stream), request ?? BeginCopy(), cancellationToken, ensureCurrent);
 
     private static DataPackage CreateBitmapPackage(IRandomAccessStream stream)
     {
@@ -105,9 +117,11 @@ internal static class ClipboardService
         return package;
     }
 
-    private static void SetContent(DataPackage package)
-    {
-        Clipboard.SetContent(package);
-        Clipboard.Flush();
-    }
+    internal static Task SetContentAsync(
+        DataPackage package, long request, CancellationToken cancellationToken = default,
+        Action? ensureCurrent = null) =>
+        Publisher.PublishAsync(request, () => Clipboard.SetContent(package), cancellationToken, ensureCurrent);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetClipboardSequenceNumber();
 }
