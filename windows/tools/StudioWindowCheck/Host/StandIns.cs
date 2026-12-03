@@ -76,12 +76,6 @@ namespace TinyClips.App.Services.ClipsLibrary
 
 namespace TinyClips.Tools.StudioWindowCheck.Host
 {
-    internal sealed class NoUpload : IUploadcareUploadService
-    {
-        public Task<UploadcareUploadResult> UploadAsync(string filePath, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException("StudioWindowCheck never uploads.");
-    }
-
     /// <summary>Settings that live as long as the object does. Nothing is read from or written to the machine.</summary>
     internal sealed class MemorySettings : ISettingsService
     {

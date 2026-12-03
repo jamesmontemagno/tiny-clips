@@ -110,7 +110,6 @@ internal sealed class ToolServices : IDisposable
             .AddSingleton<IClipMetadataStore>(_ => new JsonClipMetadataStore(Path.Combine(root, "clip-metadata.json")))
             .AddSingleton<IClipLibraryWatcher>(_ => new ClipLibraryWatcher())
             .AddSingleton<IClipArchiveService, ClipArchiveService>()
-            .AddSingleton<IUploadcareUploadService, NoUpload>()
             .AddSingleton<IThumbnailCache>(new ThumbnailCacheService(Path.Combine(root, "thumbnails")))
             .BuildServiceProvider();
         TinyClips.App.App.Services = _appServices;
