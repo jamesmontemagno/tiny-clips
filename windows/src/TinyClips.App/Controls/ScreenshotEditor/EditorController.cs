@@ -961,7 +961,8 @@ internal sealed class EditorController : IDisposable
         {
             if (shape == ann.TextShape) return;
             if (_bitmap is null || !CalloutLayout.TryChangeShape(ann, shape, _bitmap.PixelWidth, _bitmap.PixelHeight,
-                StrokeColor, CalloutTextMetrics.Measure, UpdateTextBounds, CalloutTextMetrics.NaturalWidth))
+                StrokeColor, CalloutTextMetrics.Measure, UpdateTextBounds, CalloutTextMetrics.NaturalWidth,
+                InteractiveCalloutFitBounds()))
             {
                 Select(ann); // Put the picker back on the actual shape.
                 CalloutLayoutError?.Invoke(this, CalloutFitError);
@@ -1066,7 +1067,7 @@ internal sealed class EditorController : IDisposable
             return true;
         }
         if (_bitmap is not null && CalloutLayout.TryFinishEdit(ann, before, ann.TextShape, _bitmap.PixelWidth, _bitmap.PixelHeight,
-            CalloutTextMetrics.Measure, UpdateTextBounds, CalloutTextMetrics.NaturalWidth))
+            CalloutTextMetrics.Measure, UpdateTextBounds, CalloutTextMetrics.NaturalWidth, InteractiveCalloutFitBounds()))
             return true;
         ann.RestoreSnapshot(before);
         SelectionChanged?.Invoke(this, SelectedAnnotation);
@@ -1551,8 +1552,8 @@ internal sealed class EditorController : IDisposable
             }
 
             var layout = GetExportFrameLayout();
-            var overflow = AnnotationOverflow;
-            return layout.FrameSize.Width > _bitmap.PixelWidth + Math.Max(0, CanvasPadding) * 2 + overflow.Left + overflow.Right;
+            var baseSize = ExportFrameLayout.BaseSize(_bitmap.PixelWidth, _bitmap.PixelHeight, CanvasPadding, AnnotationOverflow);
+            return layout.FrameSize.Width > baseSize.Width;
         }
     }
 
@@ -1566,8 +1567,8 @@ internal sealed class EditorController : IDisposable
             }
 
             var layout = GetExportFrameLayout();
-            var overflow = AnnotationOverflow;
-            return layout.FrameSize.Height > _bitmap.PixelHeight + Math.Max(0, CanvasPadding) * 2 + overflow.Top + overflow.Bottom;
+            var baseSize = ExportFrameLayout.BaseSize(_bitmap.PixelWidth, _bitmap.PixelHeight, CanvasPadding, AnnotationOverflow);
+            return layout.FrameSize.Height > baseSize.Height;
         }
     }
 
@@ -1815,7 +1816,7 @@ internal sealed class EditorController : IDisposable
         var before = ann.CaptureSnapshot();
         text.ApplyTo(ann);
         if (_bitmap is null || !CalloutLayout.TryFinishEdit(ann, before, text.Shape, _bitmap.PixelWidth, _bitmap.PixelHeight,
-            CalloutTextMetrics.Measure, UpdateTextBounds, CalloutTextMetrics.NaturalWidth))
+            CalloutTextMetrics.Measure, UpdateTextBounds, CalloutTextMetrics.NaturalWidth, InteractiveCalloutFitBounds()))
         {
             ann.RestoreSnapshot(before);
             error = CalloutFitError;
@@ -1912,7 +1913,8 @@ internal sealed class EditorController : IDisposable
             var leftHandle = handle is AnnotationResizeHandle.TopLeft or AnnotationResizeHandle.BottomLeft;
             var left = leftHandle ? Math.Min(local.X, originalBounds.Right - 1) : originalBounds.Left;
             var right = leftHandle ? originalBounds.Right : Math.Max(local.X, originalBounds.Left + 1);
-            if (!CalloutLayout.TryResizeWidth(ann, left, right - left, _bitmap.PixelWidth, _bitmap.PixelHeight, CalloutTextMetrics.Measure))
+            if (!CalloutLayout.TryResizeWidth(ann, left, right - left, _bitmap.PixelWidth, _bitmap.PixelHeight,
+                CalloutTextMetrics.Measure, InteractiveCalloutFitBounds()))
             {
                 CalloutLayoutError?.Invoke(this, CalloutFitError);
                 return;
@@ -3339,6 +3341,13 @@ internal sealed class EditorController : IDisposable
         return visual.Left >= limits.Left - tolerance && visual.Top >= limits.Top - tolerance
             && visual.Right <= limits.Right + tolerance && visual.Bottom <= limits.Bottom + tolerance;
     }
+
+    /// <summary>
+    /// Fit area for interactive callout edits (text, style, shape, width): the same expansion-aware
+    /// limits used for drawing and moving, so a callout whose tip already sits past the image can
+    /// still be edited. Image-only when expansion is off; automation keeps its strict image fit.
+    /// </summary>
+    private RectD InteractiveCalloutFitBounds() => ToRectD(AnnotationPixelLimits(EditTool.Callout));
 
     private const string CalloutFitError = "The callout does not fit in the image. Increase its width or reduce the text size or padding.";
 

@@ -1270,6 +1270,68 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(editor.renderFinalImage()).pixelsWide, 480)
     }
 
+    @MainActor
+    func testArrowDrawnPastTheTopGrowsOnlyTheTopAndStaysAlignedWithTheScreenshot() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.expandsCanvasForAnnotations = true
+        editor.canvasPadding = 0
+        editor.backgroundStyle = .transparent
+        editor.selectedTool = .arrow
+        editor.handleDragEnd(start: CGPoint(x: 0.5, y: 0.5), end: CGPoint(x: 0.5, y: -0.3))
+
+        let overflow = editor.annotationOverflow
+        XCTAssertGreaterThan(overflow.top, 60)
+        XCTAssertEqual(overflow.bottom, 0)
+        XCTAssertEqual(overflow.left, 0)
+        XCTAssertEqual(overflow.right, 0)
+
+        let output = try XCTUnwrap(editor.renderFinalImage())
+        let top = Int(overflow.top)
+        XCTAssertEqual(output.pixelsWide, 400)
+        XCTAssertEqual(output.pixelsHigh, 200 + top)
+        // The screenshot sits below the new space, and the shaft starts at its middle row.
+        XCTAssertGreaterThan(try XCTUnwrap(output.colorAt(x: 100, y: top + 1)).alphaComponent, 0.99)
+        XCTAssertLessThan(try XCTUnwrap(output.colorAt(x: 100, y: top - 2)).alphaComponent, 0.01)
+        XCTAssertLessThan(try XCTUnwrap(output.colorAt(x: 200, y: top + 95)).greenComponent, 0.5)
+        XCTAssertGreaterThan(try XCTUnwrap(output.colorAt(x: 200, y: top + 110)).greenComponent, 0.9)
+        XCTAssertGreaterThan(try XCTUnwrap(output.colorAt(x: 200, y: top - 30)).alphaComponent, 0.5)
+    }
+
+    @MainActor
+    func testPointerOutlineAtTheTopEdgeGrowsTheCanvasWithoutAShadow() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.expandsCanvasForAnnotations = true
+        editor.canvasPadding = 0
+        var pointer = PointerAppearance()
+        pointer.strokeWidth = 20
+        pointer.shadow.enabled = false
+        var annotation = ScreenshotAnnotation(tool: .pointer, rect: CGRect(x: 0.4, y: 0, width: 50.0 / 400, height: 50.0 / 200),
+                                              color: .red, lineWidth: 4, text: "", points: [])
+        annotation.pointer = pointer
+        editor.annotations = [annotation]
+
+        XCTAssertLessThan(editor.annotationPixelBounds(annotation).minY, 0)
+        XCTAssertGreaterThan(editor.annotationOverflow.top, 0)
+    }
+
+    @MainActor
+    func testTogglingCanvasExpansionAfterSavingMarksAnnotatedScreenshotDirty() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.expandsCanvasForAnnotations = true
+        editor.selectedTool = .rectangle
+        editor.handleDragEnd(start: CGPoint(x: 0.2, y: 0.2), end: CGPoint(x: 0.4, y: 0.4))
+        editor.markSaved()
+        XCTAssertFalse(editor.hasUnsavedChanges)
+
+        editor.expandsCanvasForAnnotations = false
+        XCTAssertTrue(editor.hasUnsavedChanges)
+        editor.expandsCanvasForAnnotations = true
+        XCTAssertFalse(editor.hasUnsavedChanges)
+    }
+
     // MARK: - Helpers
 
     @MainActor

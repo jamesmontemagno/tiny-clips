@@ -20,27 +20,53 @@ public sealed class AnnotationOverflowTests
     }
 
     [Fact]
-    public void FrameLayout_AddsOverflowOnlyOnTheSidesItCrosses()
+    public void FrameLayout_GrowsOnlyTheSidesWhereOverflowExceedsPadding()
     {
+        // Right and bottom use the overflow (40, 25) instead of the 10 px padding; left and top keep 10.
         var frame = ExportFrameLayout.Create(200, 100, 10, ExportFramePreset.Original,
             ExportHorizontalAlignment.Center, ExportVerticalAlignment.Center,
             new AnnotationOverflow(Left: 0, Top: 0, Right: 40, Bottom: 25));
 
-        Assert.Equal(new Size(260, 145), frame.FrameSize);
+        Assert.Equal(new Size(250, 135), frame.FrameSize);
         Assert.Equal(new Rect(10, 10, 200, 100), frame.ImageBounds);
+    }
+
+    [Fact]
+    public void FrameLayout_OverflowThatFitsInPadding_DoesNotGrowTheCanvas()
+    {
+        var expected = ExportFrameLayout.Create(200, 100, 40, ExportFramePreset.Original,
+            ExportHorizontalAlignment.Center, ExportVerticalAlignment.Center);
+        var actual = ExportFrameLayout.Create(200, 100, 40, ExportFramePreset.Original,
+            ExportHorizontalAlignment.Center, ExportVerticalAlignment.Center,
+            new AnnotationOverflow(Left: 0, Top: 0, Right: 28, Bottom: 0));
+
+        Assert.Equal(expected, actual);
+        Assert.Equal(new Size(280, 180), actual.FrameSize);
+    }
+
+    [Fact]
+    public void FrameLayout_UsesLargerOfPaddingAndOverflowPerSide()
+    {
+        var frame = ExportFrameLayout.Create(200, 100, 10, ExportFramePreset.Original,
+            ExportHorizontalAlignment.Center, ExportVerticalAlignment.Center,
+            new AnnotationOverflow(Left: 30, Top: 0, Right: 0, Bottom: 0));
+
+        Assert.Equal(new Size(240, 120), frame.FrameSize);
+        Assert.Equal(new Rect(30, 10, 200, 100), frame.ImageBounds);
+        Assert.Equal(new Size(240, 120), ExportFrameLayout.BaseSize(200, 100, 10, new AnnotationOverflow(30, 0, 0, 0)));
     }
 
     [Fact]
     public void FrameLayout_AppliesPresetAndAlignmentAfterOverflow()
     {
-        // Base 200 + 2*10 + 30 left = 250 wide, 100 + 2*10 = 120 tall; a square adds 130 of height.
+        // Base 30 + 200 + 10 = 240 wide, 10 + 100 + 10 = 120 tall; a square adds 120 of height.
         var frame = ExportFrameLayout.Create(200, 100, 10, ExportFramePreset.Square,
             ExportHorizontalAlignment.Center, ExportVerticalAlignment.Bottom,
             new AnnotationOverflow(Left: 30, Top: 0, Right: 0, Bottom: 0));
 
-        Assert.Equal(new Size(250, 250), frame.FrameSize);
-        Assert.Equal(40, frame.ImageBounds.X);
-        Assert.Equal(10 + 130, frame.ImageBounds.Y);
+        Assert.Equal(new Size(240, 240), frame.FrameSize);
+        Assert.Equal(30, frame.ImageBounds.X);
+        Assert.Equal(10 + 120, frame.ImageBounds.Y);
     }
 
     [Fact]

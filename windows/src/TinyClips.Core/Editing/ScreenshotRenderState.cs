@@ -399,6 +399,19 @@ public sealed record AnnotationSnapshot(
 
 public readonly record struct ExportFrameLayout(Size FrameSize, Rect ImageBounds)
 {
+    /// <summary>
+    /// The frame size before any preset aspect growth: the image plus, on each side, the larger of
+    /// the even padding and that side's annotation overflow.
+    /// </summary>
+    public static Size BaseSize(double imageWidth, double imageHeight, double padding, AnnotationOverflow overflow = default)
+    {
+        var safePadding = Math.Max(0, padding);
+        var safeOverflow = overflow.Sanitized();
+        return new Size(
+            imageWidth + Math.Max(safePadding, safeOverflow.Left) + Math.Max(safePadding, safeOverflow.Right),
+            imageHeight + Math.Max(safePadding, safeOverflow.Top) + Math.Max(safePadding, safeOverflow.Bottom));
+    }
+
     public static ExportFrameLayout Create(
         double imageWidth,
         double imageHeight,
@@ -410,8 +423,13 @@ public readonly record struct ExportFrameLayout(Size FrameSize, Rect ImageBounds
     {
         var safePadding = Math.Max(0, padding);
         var safeOverflow = overflow.Sanitized();
-        var baseWidth = imageWidth + safePadding * 2 + safeOverflow.Left + safeOverflow.Right;
-        var baseHeight = imageHeight + safePadding * 2 + safeOverflow.Top + safeOverflow.Bottom;
+        // Overflow reuses padding that is already there: each side takes the larger of the two.
+        var leading = Math.Max(safePadding, safeOverflow.Left);
+        var trailing = Math.Max(safePadding, safeOverflow.Right);
+        var top = Math.Max(safePadding, safeOverflow.Top);
+        var bottom = Math.Max(safePadding, safeOverflow.Bottom);
+        var baseWidth = imageWidth + leading + trailing;
+        var baseHeight = imageHeight + top + bottom;
         var frameWidth = baseWidth;
         var frameHeight = baseHeight;
         var targetRatio = preset switch
@@ -453,8 +471,8 @@ public readonly record struct ExportFrameLayout(Size FrameSize, Rect ImageBounds
         return new ExportFrameLayout(
             new Size(frameWidth, frameHeight),
             new Rect(
-                safePadding + safeOverflow.Left + extraHorizontalSpace * horizontalFactor,
-                safePadding + safeOverflow.Top + extraVerticalSpace * verticalFactor,
+                leading + extraHorizontalSpace * horizontalFactor,
+                top + extraVerticalSpace * verticalFactor,
                 imageWidth,
                 imageHeight));
     }

@@ -4,7 +4,7 @@ namespace TinyClips.Core.Editing;
 
 /// <summary>
 /// Extra canvas space, in image pixels, that annotations drawn past the screenshot edge need on
-/// each side. It is added on top of the even padding before the frame preset and alignment apply.
+/// each side. Each frame side uses the larger of the even padding and this overflow, so padding that already fits is reused; the frame preset and alignment then apply.
 /// </summary>
 public readonly record struct AnnotationOverflow(double Left, double Top, double Right, double Bottom)
 {

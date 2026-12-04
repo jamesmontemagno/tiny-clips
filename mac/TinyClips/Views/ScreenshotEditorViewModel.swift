@@ -180,6 +180,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     private var initialExportFramePreset: ExportFramePreset
     private var initialHorizontalExportAlignment: ExportHorizontalAlignment
     private var initialVerticalExportAlignment: ExportVerticalAlignment
+    private var initialExpandsCanvasForAnnotations: Bool
     private var hasPendingChanges = false
 
     init(url: URL) {
@@ -189,6 +190,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         self.saveScale = settings.screenshotScale
         self.saveJpegQuality = settings.jpegQuality
         self.expandsCanvasForAnnotations = settings.screenshotEditorExpandCanvasForAnnotations
+        self.initialExpandsCanvasForAnnotations = settings.screenshotEditorExpandCanvasForAnnotations
         if let image = ImagePixelDensity.loadImage(contentsOf: url) {
             self.originalImage = image
             self.sourcePixelScale = ImagePixelDensity.scaleFactor(for: image)
@@ -885,6 +887,11 @@ class ScreenshotEditorViewModel: ObservableObject {
             exportFramePreset != initialExportFramePreset ||
             horizontalExportAlignment != initialHorizontalExportAlignment ||
             verticalExportAlignment != initialVerticalExportAlignment {
+            return true
+        }
+
+        // The toggle only changes the export when there are annotations it could expand or clip.
+        if expandsCanvasForAnnotations != initialExpandsCanvasForAnnotations && !annotations.isEmpty {
             return true
         }
 
@@ -2090,6 +2097,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         initialExportFramePreset = exportFramePreset
         initialHorizontalExportAlignment = horizontalExportAlignment
         initialVerticalExportAlignment = verticalExportAlignment
+        initialExpandsCanvasForAnnotations = expandsCanvasForAnnotations
     }
 
     private func canvasState() -> EditorCanvasState {
@@ -2317,13 +2325,30 @@ class ScreenshotEditorViewModel: ObservableObject {
         case .text:
             let rect = normalizedTextDecoratedRect(for: annotation)
             return bounds(of: RotatableAnnotationGeometry.corners(of: rect, rotation: annotation.rotation, in: size))
-        case .rectangle, .circle, .number, .emoji, .pointer:
-            let corners = RotatableAnnotationGeometry.corners(of: annotation.rect.standardized, rotation: annotation.rotation, in: size)
-            var extra = annotation.tool == .rectangle || annotation.tool == .circle ? annotation.lineWidth : 0
-            if annotation.tool == .pointer, annotation.pointer.shadow.enabled {
-                let shadow = annotation.pointer.shadow
-                extra += shadow.blur * 2 + max(abs(shadow.offsetX), abs(shadow.offsetY))
+        case .pointer:
+            let pointer = annotation.pointer
+            let rect = RotatableAnnotationGeometry.scaledRect(annotation.rect.standardized, in: size)
+            var shape = PointerGeometry.path(for: pointer.style, in: rect).boundingBoxOfPath.union(rect)
+            if pointer.strokeWidth > 0 {
+                // Matches the export stroke (default miter join), whose sharp tips reach past half the width.
+                let stroked = PointerGeometry.path(for: pointer.style, in: rect)
+                    .copy(strokingWithWidth: pointer.strokeWidth, lineCap: .butt, lineJoin: .miter, miterLimit: 10)
+                shape = shape.union(stroked.boundingBoxOfPath)
             }
+            if pointer.shadow.enabled {
+                let shadow = pointer.shadow
+                let spread = shadow.blur * 2 + max(abs(shadow.offsetX), abs(shadow.offsetY))
+                shape = shape.insetBy(dx: -spread, dy: -spread)
+            }
+            let center = CGPoint(x: rect.midX, y: rect.midY)
+            let corners = [
+                CGPoint(x: shape.minX, y: shape.minY), CGPoint(x: shape.maxX, y: shape.minY),
+                CGPoint(x: shape.minX, y: shape.maxY), CGPoint(x: shape.maxX, y: shape.maxY),
+            ].map { RotatableAnnotationGeometry.rotate($0, around: center, by: annotation.rotation) }
+            return bounds(of: corners)
+        case .rectangle, .circle, .number, .emoji:
+            let corners = RotatableAnnotationGeometry.corners(of: annotation.rect.standardized, rotation: annotation.rotation, in: size)
+            let extra = annotation.tool == .rectangle || annotation.tool == .circle ? annotation.lineWidth : 0
             return bounds(of: corners).insetBy(dx: -extra, dy: -extra)
         case .blur, .crop, .move, .background:
             return .null
@@ -3259,13 +3284,15 @@ class ScreenshotEditorViewModel: ObservableObject {
             let line = linePoints(for: annotation)
             let startTopLeft = CGPoint(
                 x: (line.start.x * fullSize.width) - cropOrigin.x + contentOffset.x,
-                y: (line.start.y * fullSize.height) - cropOrigin.y + contentOffset.y
+                y: (line.start.y * fullSize.height) - cropOrigin.y
             )
             let endTopLeft = CGPoint(
                 x: (line.end.x * fullSize.width) - cropOrigin.x + contentOffset.x,
-                y: (line.end.y * fullSize.height) - cropOrigin.y + contentOffset.y
+                y: (line.end.y * fullSize.height) - cropOrigin.y
             )
             // Build in the y-down space the geometry is defined in, then flip into the context.
+            // `contentOffset.y` is the bottom inset, so flip around the image's top edge, which
+            // stays correct when the top and bottom insets differ.
             let outline = ArrowGeometry.build(
                 start: startTopLeft,
                 end: endTopLeft,
@@ -3274,7 +3301,7 @@ class ScreenshotEditorViewModel: ObservableObject {
                 startCap: annotation.startCap,
                 join: annotation.lineJoin
             )
-            var flip = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: outputSize.height)
+            var flip = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: imageOutputHeight + contentOffset.y)
             if let flipped = outline.path.copy(using: &flip) {
                 drawBodyCG(flipped, annotation: annotation, in: ctx)
             }
