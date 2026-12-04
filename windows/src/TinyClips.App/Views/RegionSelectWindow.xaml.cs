@@ -47,6 +47,7 @@ public sealed partial class RegionSelectWindow : Window
     private readonly Action<bool> _onSnapKeyDown;
     private readonly Action<int, int> _onHover;
     private readonly Action<int> _onSnapStep;
+    private readonly Action _onSnapCommit;
     private readonly nint _hwnd;
     private CapturedFrame? _backdropFrame;
     private Point _start;
@@ -74,7 +75,8 @@ public sealed partial class RegionSelectWindow : Window
         Action onDeactivated,
         Action<bool> onSnapKeyDown,
         Action<int, int> onHover,
-        Action<int> onSnapStep)
+        Action<int> onSnapStep,
+        Action onSnapCommit)
     {
         _monitor = monitor;
         _backdropTask = backdropTask;
@@ -84,6 +86,7 @@ public sealed partial class RegionSelectWindow : Window
         _onSnapKeyDown = onSnapKeyDown;
         _onHover = onHover;
         _onSnapStep = onSnapStep;
+        _onSnapCommit = onSnapCommit;
 
         InitializeComponent();
         WindowCaptureVisibility.Register(this);
@@ -418,10 +421,10 @@ public sealed partial class RegionSelectWindow : Window
             e.Handled = true;
             _onSnapStep(e.Key == VirtualKey.Up ? 1 : -1);
         }
-        else if (_snapMode && !_dragging && e.Key == VirtualKey.Enter && _snapRect is { } snap)
+        else if (_snapMode && !_dragging && e.Key == VirtualKey.Enter)
         {
             e.Handled = true;
-            Complete(snap);
+            _onSnapCommit();
         }
     }
 
@@ -531,6 +534,15 @@ public sealed partial class RegionSelectWindow : Window
 
     internal nint WindowHandle => _hwnd;
     internal bool IsDragging => _dragging;
+    internal bool HasSnapHighlight => _snapMode && _snapRect is not null;
+
+    internal void CompleteSnap()
+    {
+        if (_snapMode && !_dragging && _snapRect is { } snap)
+        {
+            Complete(snap);
+        }
+    }
 
     internal void SetMagnifierActive(bool active, bool allowed)
     {

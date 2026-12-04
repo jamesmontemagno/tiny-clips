@@ -651,7 +651,6 @@ class CaptureSettings: ObservableObject {
     @CapturePreference("multiMonitorCaptureMode") var multiMonitorCaptureMode: MultiMonitorCaptureMode = .askEveryTime
     @CapturePreference("showRegionIndicator") var showRegionIndicator: Bool = true
     @CapturePreference("regionMagnifierEnabled") var regionMagnifierEnabled: Bool = false
-    @CapturePreference("regionSnapEnabled") var regionSnapEnabled: Bool = false
     @CapturePreference("preventDisplaySleepWhileRecording") var preventDisplaySleepWhileRecording: Bool = true
     @CapturePreference("includeTinyClipsInCapture") var includeTinyClipsInCapture: Bool = false
     @CapturePreference("showBrandingOverlay") var showBrandingOverlay: Bool = false
@@ -1083,7 +1082,7 @@ class CaptureSettings: ObservableObject {
         "gifCountdownEnabled", "gifCountdownDuration",
         "screenshotCountdownEnabled", "screenshotCountdownDuration",
         "hasCompletedOnboarding", "alwaysCaptureMainDisplay", "multiMonitorCaptureMode", "showRegionIndicator",
-        "regionMagnifierEnabled", "regionSnapEnabled",
+        "regionMagnifierEnabled",
         "includeTinyClipsInCapture", "showBrandingOverlay",
         "teleprompterEnabled", "teleprompterTranscript", "teleprompterScrollSpeed", "teleprompterFontSize", "teleprompterPanelHeight",
         "teleprompterPanelX", "teleprompterPanelY"

@@ -48,14 +48,20 @@ the snapped crop edge and selected pixels marked. The last display pixel can be 
 placing the edge at the outer boundary. The overlay never samples itself. A countdown, live
 screenshot, or recording can capture content that changed after that frozen preview.
 
-Pressing **S** turns on snapping. `RegionSelectController` snapshots the z-ordered top-level
+Pressing **S** turns on snapping. It resets after each selection.
+`RegionSelectController` snapshots the z-ordered top-level
 windows (`WindowEnumerator`, UI thread) and `RegionSnapProbe` walks that window's UI Automation
-control view on a background MTA thread with short connection and transaction timeouts. The
-overlay is excluded, so UIA's `ElementFromPoint` is not used. UIA bounding rectangles are
+control view on a background MTA thread with short connection and transaction timeouts. Pointer
+requests are coalesced, but each processed position is probed again to discover nested content
+and recover from incomplete results. The overlay is excluded, so UIA's `ElementFromPoint` is
+not used. UIA bounding rectangles are
 physical virtual-desktop pixels in this Per-Monitor-V2 process; `RegionSnapGeometry` resolves the
 container chain under the cursor (window, client area, panes, documents, groups) and the
-highlight is clipped to the hovered monitor with `ToMonitorLocal`. The descent prefers children
-that have children, because Chromium places a window-sized leaf pane first. Apps that expose no
+highlight is clipped to the hovered monitor with `ToMonitorLocal`. Only a manually stepped level
+is retained while the pointer remains inside it and it stays in the hierarchy. Enter commits the
+highlighted monitor's region and backdrop even when another overlay has keyboard focus. The
+descent prefers children that have children, because Chromium places a window-sized leaf pane first.
+Apps that expose no
 UIA layout (for example Electron without accessibility) snap to the whole window. macOS snaps to
 whole windows only: the App Sandbox blocks reading other apps' accessibility trees.
 

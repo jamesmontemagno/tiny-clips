@@ -71,6 +71,14 @@ namespace TinyClips.App
         }
     }
 
+    internal sealed record WindowPickerCandidate(nint Hwnd, WindowPickerTarget Target);
+
+    internal static class WindowEnumerator
+    {
+        public static IReadOnlyList<WindowPickerCandidate> GetWindows() =>
+            throw new NotSupportedException("StudioWindowCheck does not enumerate desktop windows.");
+    }
+
     /// <summary>
     /// Stands in for the app's <c>Infrastructure\WindowIcon.cs</c>, which WindowChromeController
     /// calls when a window is first activated. The app's class writes to the app's crash log when

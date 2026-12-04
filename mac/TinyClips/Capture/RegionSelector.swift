@@ -531,7 +531,6 @@ private class RegionSelectorController {
 
         NSApp.activate()
         windows.first?.makeKey()
-        setSnapActive(CaptureSettings.shared.regionSnapEnabled)
         restoreMagnifierPreference()
 
         // Secondary screens may need a delayed activation to properly receive focus
@@ -545,9 +544,8 @@ private class RegionSelectorController {
     }
 
     private func restoreMagnifierPreference() {
-        // Settings saved before the two became exclusive may have both on; snapping wins.
         guard !didFinish, CaptureSettings.shared.regionMagnifierEnabled,
-              !CaptureSettings.shared.regionSnapEnabled else { return }
+              !snapActive else { return }
         setMagnifierActive(true)
     }
 
@@ -568,11 +566,7 @@ private class RegionSelectorController {
             if !event.isARepeat {
                 CaptureSettings.shared.regionMagnifierEnabled = active
             }
-            // The magnifier and snapping are mutually exclusive; turning one on turns the other off.
             if active, snapActive {
-                if !event.isARepeat {
-                    CaptureSettings.shared.regionSnapEnabled = false
-                }
                 setSnapActive(false)
             }
             setMagnifierActive(active)
@@ -583,7 +577,6 @@ private class RegionSelectorController {
            event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
             if !event.isARepeat {
                 let active = !snapActive
-                CaptureSettings.shared.regionSnapEnabled = active
                 if active, magnifierState.isActive {
                     CaptureSettings.shared.regionMagnifierEnabled = false
                     setMagnifierActive(false)

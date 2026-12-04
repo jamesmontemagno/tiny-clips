@@ -89,33 +89,23 @@ public static class RegionSelectController
                 settings.RegionMagnifierEnabled = active;
             }
 
-            // The magnifier and snapping are mutually exclusive; turning one on turns the other off.
             if (active && snapActive)
             {
-                if (!isRepeat)
-                {
-                    settings.RegionSnapEnabled = false;
-                }
-
                 SetSnapActive(false);
             }
 
             SetMagnifierActive(active);
         }
 
-        // Snap-to-content (S): highlights the window or app pane under the pointer so a click
-        // captures exactly that area. Off by default and remembered like the magnifier.
+        // Snap-to-content (S) lasts only for this region selection.
         RegionSnapProbe? snapProbe = null;
-        RegionSnapTarget? snapTarget = null;
-        var snapLevel = -1;
+        var snapSelection = new RegionSnapSelection();
         long snapToken = 0;
         (int X, int Y) snapPoint = default;
 
         void ShowSnap()
         {
-            var level = snapTarget is { } target && snapLevel >= 0 && snapLevel < target.Levels.Count
-                ? target.Levels[snapLevel]
-                : (RegionSnapElement?)null;
+            var level = snapSelection.Selected;
             for (var i = 0; i < windows.Count; i++)
             {
                 var monitor = monitors[i];
@@ -144,8 +134,7 @@ public static class RegionSelectController
             snapActive = active;
             snapProbe?.Dispose();
             snapProbe = null;
-            snapTarget = null;
-            snapLevel = -1;
+            snapSelection.Update(null);
             foreach (var window in windows)
             {
                 window.SetSnapMode(active);
@@ -189,11 +178,7 @@ public static class RegionSelectController
                 return;
             }
 
-            var previous = snapTarget is { } current && snapLevel >= 0 && snapLevel < current.Levels.Count
-                ? current.Levels[snapLevel].Bounds
-                : (PixelRect?)null;
-            snapTarget = result.Target;
-            snapLevel = result.Target is { } target ? RegionSnapGeometry.Retain(target, previous) : -1;
+            snapSelection.Update(result.Target);
             snapPoint = (result.X, result.Y);
             ShowSnap();
         }
@@ -202,29 +187,33 @@ public static class RegionSelectController
         {
             if (completed == 0 && snapActive && snapProbe is { } probe)
             {
+                snapSelection.Move(x, y);
                 snapToken = probe.Request(x, y);
             }
         }
 
         void OnSnapStep(int delta)
         {
-            if (completed != 0 || !snapActive || snapTarget is not { } target)
+            if (completed != 0 || !snapActive)
             {
                 return;
             }
 
-            snapLevel = RegionSnapGeometry.Step(snapLevel, delta, target.Levels.Count);
+            snapSelection.Step(delta);
             ShowSnap();
+        }
+
+        void OnSnapCommit()
+        {
+            if (completed == 0 && snapActive && !windows.Any(window => window.IsDragging))
+            {
+                windows.FirstOrDefault(window => window.HasSnapHighlight)?.CompleteSnap();
+            }
         }
 
         void OnSnapKeyDown(bool isRepeat)
         {
             var active = RegionSnapGeometry.ActiveAfterKeyDown(snapActive, isRepeat);
-            if (!isRepeat && completed == 0)
-            {
-                settings.RegionSnapEnabled = active;
-            }
-
             if (active && magnifierActive)
             {
                 if (!isRepeat)
@@ -273,12 +262,10 @@ public static class RegionSelectController
             {
                 windows.Add(new RegionSelectWindow(
                     monitors[i], backdrops[i], Complete, OnMagnifierKeyDown, OnDeactivated,
-                    OnSnapKeyDown, OnHover, OnSnapStep));
+                    OnSnapKeyDown, OnHover, OnSnapStep, OnSnapCommit));
             }
 
-            // Settings saved before the two became exclusive may have both on; snapping wins.
-            SetMagnifierActive(settings.RegionMagnifierEnabled && !settings.RegionSnapEnabled);
-            SetSnapActive(settings.RegionSnapEnabled);
+            SetMagnifierActive(settings.RegionMagnifierEnabled);
 
             var cursorMonitor = GetCursorPos(out var cursor)
                 ? Array.FindIndex(monitors.ToArray(), monitor =>

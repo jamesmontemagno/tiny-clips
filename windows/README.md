@@ -23,6 +23,8 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   before or during a region drag to show the pixel-grid magnifier; press it again to hide it.
   Press **S** to snap to the pane, web content area, or window under the pointer; scroll or press
   **Up**/**Down** to pick a larger or smaller area, then click or press **Enter** to capture it.
+  A chosen area stays selected while it remains available and the pointer stays inside it.
+  Snapping turns off when the region selector closes.
 - **Scrolling capture** — pick **Scroll** (P) in the Screenshot picker, select a region, then scroll
   the page; a floating panel shows the frame count with **Done** (Enter) to stitch everything into
   one tall image and **Cancel** (Esc) to discard. The lower viewport overlap is kept until the

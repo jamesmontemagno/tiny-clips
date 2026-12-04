@@ -111,6 +111,8 @@
     <Compile Include="$(AppSource)\Controls\FocusableOverlaySurface.cs" Link="Controls\FocusableOverlaySurface.cs" />
     <Compile Include="$(AppSource)\Views\RegionSelectWindow.xaml.cs" Link="Views\RegionSelectWindow.xaml.cs" />
     <Compile Include="$(AppSource)\Infrastructure\RegionSelectController.cs" Link="Infrastructure\RegionSelectController.cs" />
+    <Compile Include="$(AppSource)\Infrastructure\RegionSnapProbe.cs" Link="Infrastructure\RegionSnapProbe.cs" />
+    <Compile Include="$(AppSource)\Infrastructure\RegionSnapSelection.cs" Link="Infrastructure\RegionSnapSelection.cs" />
     <Compile Include="$(AppSource)\Infrastructure\WindowOpenDiagnostics.cs" Link="Infrastructure\WindowOpenDiagnostics.cs" />
     <Compile Include="$(AppSource)\Infrastructure\WindowOpenTrace.cs" Link="Infrastructure\WindowOpenTrace.cs" />
     <Compile Include="$(AppSource)\Infrastructure\CoalescedAction.cs" Link="Infrastructure\CoalescedAction.cs" />

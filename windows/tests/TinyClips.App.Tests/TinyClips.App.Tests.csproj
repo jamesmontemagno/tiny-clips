@@ -4,6 +4,7 @@
     <OutputType>Exe</OutputType>
     <WindowsAppSDKBootstrapInitialize>false</WindowsAppSDKBootstrapInitialize>
     <WindowsAppSDKDeploymentManagerInitialize>false</WindowsAppSDKDeploymentManagerInitialize>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);MVVMTK0045</NoWarn>
   </PropertyGroup>
 
@@ -46,6 +47,8 @@
     <!-- How wide the tray popup is for three capture tiles and for four. -->
     <Compile Include="..\..\src\TinyClips.App\Infrastructure\TrayPopupLayout.cs" Link="TrayPopupLayout.cs" />
     <Compile Include="..\..\src\TinyClips.App\Infrastructure\CaptureVisibilityPolicy.cs" Link="CaptureVisibilityPolicy.cs" />
+    <Compile Include="..\..\src\TinyClips.App\Infrastructure\RegionSnapProbe.cs" Link="RegionSnapProbe.cs" />
+    <Compile Include="..\..\src\TinyClips.App\Infrastructure\RegionSnapSelection.cs" Link="RegionSnapSelection.cs" />
     <!-- When a row of Studio buttons shows the glyphs before their words. -->
     <Compile Include="..\..\src\TinyClips.App\Controls\Studio\StudioGlyphRowLayout.cs" Link="Studio\StudioGlyphRowLayout.cs" />
     <Compile Include="..\..\src\TinyClips.App\Controls\Studio\StudioTimelineLayout.cs" Link="Studio\StudioTimelineLayout.cs" />

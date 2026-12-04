@@ -189,8 +189,6 @@ public interface ICaptureSettings
     /// <summary>Last state the user toggled the region-selection pixel magnifier to with M.</summary>
     bool RegionMagnifierEnabled { get; set; }
 
-    /// <summary>Last state the user toggled region-selection content snapping to with S.</summary>
-    bool RegionSnapEnabled { get; set; }
     bool IncludeTinyClipsInCapture { get; set; }
 
     /// <summary>Raised when <see cref="IncludeTinyClipsInCapture"/> changes value, on the thread that changed it.</summary>

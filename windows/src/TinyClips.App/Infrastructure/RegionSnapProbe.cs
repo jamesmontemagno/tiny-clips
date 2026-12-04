@@ -7,6 +7,11 @@ namespace TinyClips.App;
 /// <summary>A resolved snap hierarchy for the pointer position (<see cref="X"/>, <see cref="Y"/>) in physical pixels.</summary>
 internal readonly record struct RegionSnapProbeResult(long Token, int X, int Y, RegionSnapTarget? Target);
 
+internal interface IRegionSnapAutomationSession : IDisposable
+{
+    IReadOnlyList<RegionSnapElement> ChainAt(nint hwnd, int x, int y, TimeSpan budget);
+}
+
 /// <summary>
 /// Finds the app content under the pointer for region-selection snapping. Windows come from a
 /// front-to-back snapshot taken when snapping starts (so our own overlays never win the
@@ -24,20 +29,31 @@ internal sealed class RegionSnapProbe : IDisposable
 
     private readonly WindowPickerTarget[] _targets;
     private readonly Action<RegionSnapProbeResult> _onResult;
+    private readonly Func<IRegionSnapAutomationSession?> _createSession;
+    private readonly Func<nint, int, int, bool> _isNonClient;
     private readonly object _gate = new();
     private readonly AutoResetEvent _signal = new(false);
     private (long Token, int X, int Y)? _pending;
     private long _token;
     private volatile bool _disposed;
-    private nint _cachedWindow;
-    private IReadOnlyList<RegionSnapElement> _cachedChain = [];
 
     /// <param name="frontToBack">Top-level windows in z-order, excluding the selection overlays.</param>
     /// <param name="onResult">Called on the probe thread for each completed request.</param>
     public RegionSnapProbe(IReadOnlyList<WindowPickerTarget> frontToBack, Action<RegionSnapProbeResult> onResult)
+        : this(frontToBack, onResult, UiaSession.TryCreate, IsNonClient)
+    {
+    }
+
+    internal RegionSnapProbe(
+        IReadOnlyList<WindowPickerTarget> frontToBack,
+        Action<RegionSnapProbeResult> onResult,
+        Func<IRegionSnapAutomationSession?> createSession,
+        Func<nint, int, int, bool> isNonClient)
     {
         _targets = [.. frontToBack];
         _onResult = onResult;
+        _createSession = createSession;
+        _isNonClient = isNonClient;
         var thread = new Thread(Run) { IsBackground = true, Name = "TinyClips region snap probe" };
         thread.SetApartmentState(ApartmentState.MTA);
         thread.Start();
@@ -80,10 +96,10 @@ internal sealed class RegionSnapProbe : IDisposable
 
     private void Run()
     {
-        UiaSession? uia = null;
+        IRegionSnapAutomationSession? uia = null;
         try
         {
-            uia = UiaSession.TryCreate();
+            uia = _createSession();
             while (true)
             {
                 _signal.WaitOne();
@@ -138,7 +154,7 @@ internal sealed class RegionSnapProbe : IDisposable
         }
     }
 
-    private RegionSnapTarget? Resolve(UiaSession? uia, int x, int y)
+    private RegionSnapTarget? Resolve(IRegionSnapAutomationSession? uia, int x, int y)
     {
         var index = WindowPickerGeometry.HitTest(_targets, x, y);
         if (index < 0)
@@ -147,21 +163,13 @@ internal sealed class RegionSnapProbe : IDisposable
         }
 
         var window = _targets[index];
-        if (IsNonClient(window.Handle, x, y))
+        if (_isNonClient(window.Handle, x, y))
         {
             return RegionSnapGeometry.Resolve([], window.Bounds, x, y, nonClient: true);
         }
 
-        // The deepest element still contains the pointer, so its ancestry is unchanged.
-        if (_cachedWindow != window.Handle
-            || _cachedChain.Count == 0
-            || !WindowPickerGeometry.Contains(_cachedChain[0].Bounds, x, y))
-        {
-            _cachedWindow = window.Handle;
-            _cachedChain = uia?.ChainAt(window.Handle, x, y, ProbeBudget) ?? [];
-        }
-
-        return RegionSnapGeometry.Resolve(_cachedChain, window.Bounds, x, y, nonClient: false);
+        var chain = uia?.ChainAt(window.Handle, x, y, ProbeBudget) ?? [];
+        return RegionSnapGeometry.Resolve(chain, window.Bounds, x, y, nonClient: false);
     }
 
     /// <summary>
@@ -192,7 +200,7 @@ internal sealed class RegionSnapProbe : IDisposable
     /// IUIAutomationTreeWalker, IUIAutomationCacheRequest and IUIAutomationElement, numbered as in
     /// UIAutomationClient.h (IUnknown occupies slots 0–2).
     /// </summary>
-    private sealed unsafe class UiaSession : IDisposable
+    private sealed unsafe class UiaSession : IRegionSnapAutomationSession
     {
         private const int MaxDepth = 40;
         private const int MaxSiblings = 400;
