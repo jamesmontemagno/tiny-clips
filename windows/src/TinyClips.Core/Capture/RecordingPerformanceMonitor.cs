@@ -37,6 +37,9 @@ public enum RecordingStage
 
     /// <summary>GPU path only: time from sample hand-off to MediaStreamSample.Processed (encoder hold time).</summary>
     EncoderHold,
+
+    /// <summary>HDR displays only: CPU time to submit the scRGB (FP16) → SDR BGRA8 shader pass at frame arrival. Its GPU time is part of <see cref="CaptureReadback"/>.</summary>
+    HdrConvert,
 }
 
 /// <summary>Immutable summary of one stage's timing distribution (milliseconds).</summary>
@@ -96,6 +99,12 @@ public sealed record RecordingPerformanceReport(
     public long FramesNotSubmitted { get; init; }
     public long RepeatedSourceFrames { get; init; }
     public TimeSpan MaxEmittedFrameGap { get; init; }
+    /// <summary>WGC frame-pool format: <c>bgra8</c>, or <c>fp16</c> when the display is in HDR mode and frames are converted to SDR on the GPU.</summary>
+    public string CaptureFormat { get; init; } = "bgra8";
+    /// <summary>Last SDR white scale applied to FP16 frames; null when the capture stayed 8-bit.</summary>
+    public float? HdrSdrWhiteScale { get; init; }
+    public long HdrFormatChanges { get; init; }
+    public long HdrConversionFailures { get; init; }
     // Compatibility: "encoded" has always meant submitted, not independently decoded output.
     public long FramesSubmitted => FramesEncoded;
     public long FramesPendingSubmission => Math.Max(0, FramesEmitted - FramesSubmitted - QueueDrops - SubmissionFailures - FramesNotSubmitted);
@@ -127,6 +136,8 @@ public sealed record RecordingPerformanceReport(
             $"  schema={SchemaVersion} requested={RequestedPipeline}/{RequestedEncoderBackend} actual={Pipeline}/{EncoderBackend} d3d={D3DDriver} hardwareRequested={HardwareEncodingRequested} hardwareVerified={HardwareEncoding} submitted={FramesSubmitted} attempts={SubmissionAttempts} submissionFailures={SubmissionFailures} notSubmitted={FramesNotSubmitted} pendingSubmission={FramesPendingSubmission} outputFrames=unverified activeFps={ActiveFps:F1}"));
         sb.AppendLine(string.Create(CultureInfo.InvariantCulture,
             $"  cpuSkippedTickEvents={CpuSkippedTickEvents} gpuOverrunEvents={GpuPacingOverrunEvents} gpuMissedSlots={GpuPacingMissedSlots} queueDrops={QueueDrops} poolExhaustionEvents={PoolExhaustionEvents} productionFailures={ProductionFailures} readbackFailures={CaptureReadbackFailures} noSourceTicks={NoSourceFrameTicks} repeatedSourceFrames={RepeatedSourceFrames} maxEmitGapMs={MaxEmittedFrameGap.TotalMilliseconds:F1}"));
+        sb.AppendLine(string.Create(CultureInfo.InvariantCulture,
+            $"  captureFormat={CaptureFormat} hdrSdrWhiteScale={HdrSdrWhiteScale?.ToString("F3", CultureInfo.InvariantCulture) ?? "none"} hdrFormatChanges={HdrFormatChanges} hdrConversionFailures={HdrConversionFailures}"));
         if (Phases is { } p)
         {
             sb.AppendLine(string.Create(CultureInfo.InvariantCulture,
@@ -173,6 +184,7 @@ public sealed class RecordingPerformanceMonitor
     private long _cpuSkippedTicks, _gpuOverrunEvents, _gpuMissedSlots;
     private long _queueDrops, _poolExhaustions, _productionFailures, _readbackFailures, _noSourceTicks;
     private long _submissionAttempts, _submissionFailures, _notSubmitted, _repeatedFrames;
+    private long _hdrFormatChanges, _hdrConversionFailures;
     private readonly object _emissionGate = new();
     private long _sourceVersion = -1;
     private TimeSpan? _lastEmittedPts;
@@ -201,6 +213,11 @@ public sealed class RecordingPerformanceMonitor
     public bool HardwareEncodingRequested { get; set; }
     public CaptureOutputGeometry? Geometry { get; set; }
     public bool? FinalizationSucceeded { get; set; }
+    /// <summary>Current WGC frame-pool format (<c>bgra8</c> / <c>fp16</c>), set by the capture session.</summary>
+    public string CaptureFormat { get; set; } = "bgra8";
+    public float? HdrSdrWhiteScale { get; set; }
+    public void HdrFormatChanged() => Interlocked.Increment(ref _hdrFormatChanges);
+    public void HdrConversionFailed() => Interlocked.Increment(ref _hdrConversionFailures);
     internal long CadenceEpoch => _phases.CadenceEpoch;
     public void BeginPreparation() => _phases.BeginPreparation();
     public void Prepared() => _phases.Prepared();
@@ -400,6 +417,9 @@ public sealed class RecordingPerformanceMonitor
             SubmissionFailures = Interlocked.Read(ref _submissionFailures),
             FramesNotSubmitted = Interlocked.Read(ref _notSubmitted),
             RepeatedSourceFrames = Interlocked.Read(ref _repeatedFrames), MaxEmittedFrameGap = _maxEmittedGap,
+                        CaptureFormat = CaptureFormat, HdrSdrWhiteScale = HdrSdrWhiteScale,
+                        HdrFormatChanges = Interlocked.Read(ref _hdrFormatChanges),
+                        HdrConversionFailures = Interlocked.Read(ref _hdrConversionFailures),
         };
     }
 

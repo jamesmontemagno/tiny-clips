@@ -51,6 +51,7 @@ windows\tools\HdrCaptureCheck\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64\
 | `--browser chrome\|msedge` | browser to open the page in (default `chrome`) |
 | `--cases a,b` | cases to run (default `none,p3img,hdrimg,p3canvas,fp16window,bgra8window`; also `webgpu`, `p3css`) |
 | `--demo` | show the bug instead of checking it (below) |
+| `--record` | check the recording sessions instead (issue #728, below) |
 
 Exit codes: 0 when every `ScreenCaptureService` capture kept gray 64 and at least one case washed
 out the old 8-bit capture, 1 when a `ScreenCaptureService` capture did not keep gray 64, and 2 for a
@@ -75,6 +76,26 @@ PASS: every ScreenCaptureService capture kept gray 64.
 
 The browser cases take about two seconds because the window capture waits for a second frame,
 and a static page does not present one; the swap chain windows present every frame.
+
+## Record
+
+`--record` checks the recording sessions (issue #728) against the two swap chain windows. Each
+window is recorded for about two seconds by `ContinuousCaptureSession` (CPU video, GIF and
+scrolling capture) and by `GpuCaptureSession` (GPU video), and the last frame of each must keep
+gray 64. On an HDR display both sessions capture FP16 and convert to SDR on the GPU with
+`ScRgbToSdrConverter`. Exit codes: 0 when every session kept gray 64, 1 when one did not, 2 when
+no display is in HDR mode.
+
+Expected output on a display at 216 nits SDR white (pixel counts depend on the window size):
+
+```text
+case         SDR white  session  result
+fp16window   2.70       cpu      OK (64:361390 104:0)
+fp16window   2.70       gpu      OK (64:361390 104:0)
+bgra8window  2.70       cpu      OK (64:361390 104:0)
+bgra8window  2.70       gpu      OK (64:361390 104:0)
+PASS: every recording session kept gray 64.
+```
 
 ## Demo
 

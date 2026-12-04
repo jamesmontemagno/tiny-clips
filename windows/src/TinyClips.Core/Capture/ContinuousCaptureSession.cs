@@ -38,6 +38,8 @@ internal sealed class ContinuousCaptureSession : IDisposable
     private Direct3D11CaptureFramePool? _framePool;
     private GraphicsCaptureSession? _session;
     private ID3D11Texture2D? _stagingTexture;
+    private ID3D11Texture2D? _sdrTexture;
+    private HdrCapturePipeline? _hdr;
     private ID3D11DeviceContext? _context;
 
     private RecordingTimeline? _timeline;
@@ -130,11 +132,8 @@ internal sealed class ContinuousCaptureSession : IDisposable
         OutputHeight = _cropBounds.Height;
         if (_perf is not null) { _perf.Geometry = geometry; }
 
-        _framePool = Direct3D11CaptureFramePool.CreateFreeThreaded(
-            _device,
-            DirectXPixelFormat.B8G8R8A8UIntNormalized,
-            2,
-            size);
+        _hdr = new HdrCapturePipeline(_target, d3dDevice, _perf, "CPU capture");
+        _framePool = _hdr.CreatePool(_device, size);
 
         _session = _framePool.CreateCaptureSession(item);
         WgcInterop.TryConfigureSession(_session, _includeCursor);
@@ -143,6 +142,7 @@ internal sealed class ContinuousCaptureSession : IDisposable
         _processingGate.Start();
         _framePool.FrameArrived += OnFrameArrived;
         _session.StartCapture();
+        _hdr.StartTracking();
     }
 
     /// <summary>
@@ -206,7 +206,7 @@ internal sealed class ContinuousCaptureSession : IDisposable
 
             var arrived = FrameArrived;
             var contentSize = frame.ContentSize;
-            CapturedFrame captured;
+            CapturedFrame? captured = null;
             lock (_sync)
             {
                 if (!_running || _context is null || _d3dDevice is null)
@@ -214,6 +214,7 @@ internal sealed class ContinuousCaptureSession : IDisposable
                     return;
                 }
 
+                var hdr = _hdr;
                 using var frameTexture = WgcInterop.GetTextureFromFrame(frame);
                 var desc = frameTexture.Description;
 
@@ -223,13 +224,15 @@ internal sealed class ContinuousCaptureSession : IDisposable
                 {
                     _stagingTexture?.Dispose();
                     _stagingTexture = null;
+                    // Always BGRA8: HDR frames are converted to SDR on the GPU before the copy, so
+                    // readback and every consumer keep 4 bytes per pixel.
                     _stagingTexture = _d3dDevice.CreateTexture2D(new Texture2DDescription
                     {
                         Width = desc.Width,
                         Height = desc.Height,
                         MipLevels = 1,
                         ArraySize = 1,
-                        Format = desc.Format,
+                        Format = Format.B8G8R8A8_UNorm,
                         SampleDescription = new SampleDescription(1, 0),
                         Usage = ResourceUsage.Staging,
                         BindFlags = BindFlags.None,
@@ -238,27 +241,61 @@ internal sealed class ContinuousCaptureSession : IDisposable
                     });
                 }
 
-                _context.CopyResource(_stagingTexture, frameTexture);
+                var frameReady = true;
+                if (HdrCapturePipeline.IsFp16Texture(desc.Format))
+                {
+                    if (_sdrTexture is null ||
+                        _sdrTexture.Description.Width != desc.Width ||
+                        _sdrTexture.Description.Height != desc.Height)
+                    {
+                        _sdrTexture?.Dispose();
+                        _sdrTexture = null;
+                        _sdrTexture = ScRgbToSdrConverter.CreateTarget(_d3dDevice, desc.Width, desc.Height);
+                    }
 
-                captured = ReadStaging(
-                    (int)desc.Width, (int)desc.Height,
-                    contentSize.Width, contentSize.Height,
-                    arrived is not null);
-                Interlocked.Increment(ref _sourceVersion);
+                    // A failure drops this frame and switches the pool to 8-bit.
+                    frameReady = hdr!.TryConvert(_context, frameTexture, _sdrTexture);
+                    if (frameReady)
+                    {
+                        _context.CopyResource(_stagingTexture, _sdrTexture);
+                    }
+                }
+                else
+                {
+                    _context.CopyResource(_stagingTexture, frameTexture);
+                }
 
-                if (_processBorrowedFrame is not null &&
+                if (frameReady)
+                {
+                    captured = ReadStaging(
+                        (int)desc.Width, (int)desc.Height,
+                        contentSize.Width, contentSize.Height,
+                        arrived is not null);
+                    Interlocked.Increment(ref _sourceVersion);
+                }
+
+                var resized = _processBorrowedFrame is not null &&
                     contentSize.Width > 0 && contentSize.Height > 0 &&
-                    (contentSize.Width != _fullWidth || contentSize.Height != _fullHeight))
+                    (contentSize.Width != _fullWidth || contentSize.Height != _fullHeight);
+                if (resized)
                 {
                     // The first resized frame still uses the old pool-sized surface. Recreate for
                     // subsequent full-resolution frames, while the encoder dimensions stay fixed.
-                    pool.Recreate(_device!, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, contentSize);
                     _fullWidth = contentSize.Width;
                     _fullHeight = contentSize.Height;
+                    hdr?.RequestRefresh();
+                }
+
+                if (hdr is not null && (resized || hdr.NeedsFormatChange))
+                {
+                    hdr.Recreate(pool, _device!, new Windows.Graphics.SizeInt32 { Width = _fullWidth, Height = _fullHeight });
                 }
             }
 
-            arrived?.Invoke(captured);
+            if (captured is not null)
+            {
+                arrived?.Invoke(captured);
+            }
         }
         catch (Exception ex)
         {
@@ -479,6 +516,10 @@ internal sealed class ContinuousCaptureSession : IDisposable
             _framePool = null;
             _stagingTexture?.Dispose();
             _stagingTexture = null;
+            _sdrTexture?.Dispose();
+            _sdrTexture = null;
+            _hdr?.Dispose();
+            _hdr = null;
             // The device pair is process-shared (WgcInterop.GetSharedDevice); only drop our references.
             _device = null;
             _d3dDevice = null;

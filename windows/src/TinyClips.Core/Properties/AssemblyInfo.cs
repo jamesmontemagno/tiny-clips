@@ -11,3 +11,7 @@ using System.Runtime.CompilerServices;
 // HdrCaptureCheck compares the 8-bit WGC capture with ScreenCaptureService on an HDR display, using
 // WgcInterop and the display HDR query directly.
 [assembly: InternalsVisibleTo("HdrCaptureCheck")]
+
+// RecordingBenchmark --force-fp16 overrides the display HDR query to measure the HDR recording path
+// on an SDR display.
+[assembly: InternalsVisibleTo("RecordingBenchmark")]

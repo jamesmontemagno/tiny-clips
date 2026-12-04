@@ -44,6 +44,7 @@ internal sealed class GpuCaptureSession : IDisposable
     private GraphicsCaptureSession? _session;
     private ID3D11Texture2D? _latest;
     private IGpuFrameAllocator? _allocator;
+    private HdrCapturePipeline? _hdr;
 
     private RecordingTimeline? _timeline;
     private FramePacer? _pump;
@@ -158,11 +159,8 @@ internal sealed class GpuCaptureSession : IDisposable
         OutputHeight = _cropBounds.Height;
         if (_perf is not null) { _perf.Geometry = geometry; }
 
-        _framePool = Direct3D11CaptureFramePool.CreateFreeThreaded(
-            _device,
-            DirectXPixelFormat.B8G8R8A8UIntNormalized,
-            2,
-            size);
+        _hdr = new HdrCapturePipeline(_target, d3dDevice, _perf, "GPU capture");
+        _framePool = _hdr.CreatePool(_device, size);
 
         _session = _framePool.CreateCaptureSession(item);
         WgcInterop.TryConfigureSession(_session, _includeCursor);
@@ -184,6 +182,7 @@ internal sealed class GpuCaptureSession : IDisposable
         _running = true;
         _framePool.FrameArrived += OnFrameArrived;
         _session.StartCapture();
+        _hdr?.StartTracking();
     }
 
     /// <summary>
@@ -245,6 +244,8 @@ internal sealed class GpuCaptureSession : IDisposable
 
             var contentSize = frame.ContentSize;
             var needsRecreate = false;
+            var resized = false;
+            HdrCapturePipeline? hdr = null;
             lock (_sync)
             {
                 if (!_running || _context is null || _d3dDevice is null)
@@ -252,36 +253,43 @@ internal sealed class GpuCaptureSession : IDisposable
                     return;
                 }
 
+                hdr = _hdr;
                 using var frameTexture = WgcInterop.GetTextureFromFrame(frame);
                 var desc = frameTexture.Description;
 
                 if (_latest is null || _latest.Description.Width != desc.Width || _latest.Description.Height != desc.Height)
                 {
                     _latest?.Dispose();
-                    _latest = _d3dDevice.CreateTexture2D(new Texture2DDescription
-                    {
-                        Width = desc.Width,
-                        Height = desc.Height,
-                        MipLevels = 1,
-                        ArraySize = 1,
-                        Format = desc.Format,
-                        SampleDescription = new SampleDescription(1, 0),
-                        Usage = ResourceUsage.Default,
-                        BindFlags = BindFlags.ShaderResource,
-                        CPUAccessFlags = CpuAccessFlags.None,
-                        MiscFlags = ResourceOptionFlags.None,
-                    });
+                    _latest = null;
+                    // Always BGRA8 (and render-target bindable) so HDR frames can be converted into
+                    // it and everything downstream — crop copy, Direct2D letterbox, overlays,
+                    // encoder — keeps seeing 8-bit frames.
+                    _latest = ScRgbToSdrConverter.CreateTarget(_d3dDevice, desc.Width, desc.Height);
                 }
 
-                // GPU→GPU. Flush so the copy is submitted before the WGC frame is disposed: the
-                // frame pool (2 buffers) recycles this surface for the capture service to overwrite,
-                // and an un-submitted copy sitting in the command buffer until the next pump tick
-                // would read a torn mix of two frames. (The CPU path never hit this because Map()
-                // blocked until its copy completed.)
-                _context.CopyResource(_latest, frameTexture);
+                var frameReady = true;
+                if (HdrCapturePipeline.IsFp16Texture(desc.Format))
+                {
+                    // Submitted by the Flush below, before the WGC surface is recycled. A failure
+                    // drops this frame and switches the pool to 8-bit.
+                    frameReady = hdr!.TryConvert(_context, frameTexture, _latest);
+                }
+                else
+                {
+                    // GPU→GPU. Flush so the copy is submitted before the WGC frame is disposed: the
+                    // frame pool (2 buffers) recycles this surface for the capture service to overwrite,
+                    // and an un-submitted copy sitting in the command buffer until the next pump tick
+                    // would read a torn mix of two frames. (The CPU path never hit this because Map()
+                    // blocked until its copy completed.)
+                    _context.CopyResource(_latest, frameTexture);
+                }
+
                 _context.Flush();
-                _hasLatest = true;
-                Interlocked.Increment(ref _sourceVersion);
+                if (frameReady)
+                {
+                    _hasLatest = true;
+                    Interlocked.Increment(ref _sourceVersion);
+                }
 
                 // The surface is pool-sized; real content occupies the top-left ContentSize. A
                 // resized window first shows up as a ContentSize change on an old-size surface.
@@ -292,17 +300,26 @@ internal sealed class GpuCaptureSession : IDisposable
 
                 if (contentSize.Width != _poolSize.Width || contentSize.Height != _poolSize.Height)
                 {
-                    needsRecreate = contentSize.Width > 0 && contentSize.Height > 0;
+                    resized = contentSize.Width > 0 && contentSize.Height > 0;
+                    needsRecreate |= resized;
                 }
+
+                needsRecreate |= hdr?.NeedsFormatChange == true;
             }
 
-            if (needsRecreate)
+            if (needsRecreate && hdr is not null)
             {
-                // Recreate at the new content size so subsequent frames arrive full-resolution
-                // instead of being clipped to the old pool size. Allowed from inside FrameArrived.
-                _poolSize = contentSize;
-                Interlocked.Increment(ref _contentResizes);
-                pool.Recreate(_device, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, contentSize);
+                // Recreate at the new content size (so subsequent frames arrive full-resolution
+                // instead of being clipped to the old pool size) and/or in the format the display
+                // now needs. Allowed from inside FrameArrived.
+                if (resized)
+                {
+                    _poolSize = contentSize;
+                    Interlocked.Increment(ref _contentResizes);
+                    hdr.RequestRefresh();
+                }
+
+                hdr.Recreate(pool, _device!, _poolSize);
             }
         }
         catch
@@ -450,6 +467,46 @@ internal sealed class GpuCaptureSession : IDisposable
         }
     }
 
+    /// <summary>
+    /// Reads back the latest cached frame (BGRA8, tightly packed) so HdrCaptureCheck can verify the
+    /// GPU recording path without an encoder. Null until a frame has arrived.
+    /// </summary>
+    internal byte[]? ReadLatestFrame()
+    {
+        lock (_sync)
+        {
+            if (!_hasLatest || _latest is null || _d3dDevice is null || _context is null)
+            {
+                return null;
+            }
+
+            var desc = _latest.Description;
+            using var staging = _d3dDevice.CreateTexture2D(desc with
+            {
+                Usage = ResourceUsage.Staging,
+                BindFlags = BindFlags.None,
+                CPUAccessFlags = CpuAccessFlags.Read,
+            });
+            _context.CopyResource(staging, _latest);
+            var mapped = _context.Map(staging, 0, MapMode.Read);
+            try
+            {
+                var rowBytes = (int)desc.Width * 4;
+                var pixels = new byte[rowBytes * (int)desc.Height];
+                for (var row = 0; row < (int)desc.Height; row++)
+                {
+                    System.Runtime.InteropServices.Marshal.Copy(mapped.DataPointer + (nint)(row * (long)mapped.RowPitch), pixels, row * rowBytes, rowBytes);
+                }
+
+                return pixels;
+            }
+            finally
+            {
+                _context.Unmap(staging, 0);
+            }
+        }
+    }
+
     public void Stop()
     {
         _running = false;
@@ -486,6 +543,8 @@ internal sealed class GpuCaptureSession : IDisposable
             _latest?.Dispose();
             _latest = null;
             _hasLatest = false;
+            _hdr?.Dispose();
+            _hdr = null;
             _device = null;
             _d3dDevice = null;
             _context = null;

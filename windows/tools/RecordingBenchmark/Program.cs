@@ -34,6 +34,11 @@ internal static class Program
 
         // Must precede MonitorService and any monitor/window geometry query.
         EnsurePhysicalPixelCoordinates();
+        if (options.ForceFp16Scale is { } forcedScale)
+        {
+            HdrCapturePipeline.ScaleQueryOverride = _ => forcedScale;
+            Console.WriteLine($"HDR path forced: FP16 capture with SDR white scale {forcedScale:F2}.");
+        }
         Console.WriteLine($"TinyClips recording benchmark — {options.Seconds}s per scenario @ {options.Fps} fps, region={(options.Region is null ? "full monitor" : $"{options.Region.Value.Width}x{options.Region.Value.Height}")}, webcam={(options.Webcam ? "on" : "off")}, audio={(options.Audio ? "on" : "off")}");
         Console.WriteLine($"Machine: {Environment.ProcessorCount} logical cores, {Environment.OSVersion}");
         Console.WriteLine();
@@ -339,6 +344,9 @@ internal static class Program
 
         public string? JsonPath { get; private set; }
 
+        /// <summary>Record through the HDR (FP16 → SDR shader) path with this SDR white scale, even on an SDR display.</summary>
+        public float? ForceFp16Scale { get; private set; }
+
         public (int Width, int Height)? Region { get; private set; }
 
         /// <summary>Substring of a top-level window title to record instead of the primary monitor.</summary>
@@ -399,6 +407,16 @@ internal static class Program
                         break;
                     case "--json" when i + 1 < args.Length:
                         options.JsonPath = args[++i];
+                        break;
+                    case "--force-fp16" when i + 1 < args.Length:
+                        if (!float.TryParse(args[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out var scale) ||
+                            scale is < 1f or > 6f)
+                        {
+                            Console.Error.WriteLine("--force-fp16 expects an SDR white scale between 1 and 6, e.g. 2.7.");
+                            return null;
+                        }
+
+                        options.ForceFp16Scale = scale;
                         break;
                     case "--webcam":
                         options.Webcam = true;
@@ -471,7 +489,7 @@ internal static class Program
         {
             Console.WriteLine("""
                 Usage: RecordingBenchmark [--seconds N] [--fps N] [--iterations N] [--scenarios cpu,gpu,cpu+overlays,gpu+overlays]
-                                          [--region WxH] [--webcam] [--audio] [--studio] [--keep] [--json out.json]
+                                          [--region WxH] [--webcam] [--audio] [--studio] [--keep] [--json out.json] [--force-fp16 SCALE]
 
                   --seconds     Recording length per scenario (default 10).
                   --fps         Target frame rate (default 30).
@@ -486,6 +504,8 @@ internal static class Program
                   --studio      Record Studio projects with a synthetic camera under %TEMP% and delete them after probing.
                   --keep        Keep the recorded MP4s in %TEMP%\TinyClipsBenchmark.
                   --json        Also write all reports as JSON.
+                  --force-fp16  Capture FP16 and convert to SDR with this SDR white scale (1–6), as on an HDR display,
+                                to measure the HDR path on any display. Colours will look dark on an SDR display.
                 """);
         }
     }

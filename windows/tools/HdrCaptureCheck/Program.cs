@@ -13,6 +13,10 @@
 //
 // --demo opens those two windows and a viewer with a Capture button instead of running the check.
 //
+// --record (issue #728) records each swap chain window for about 2 s with the CPU capture session
+// (CPU video, GIF and scrolling capture) and the GPU capture session (GPU video) and checks that
+// both keep gray 64. Exit codes as below, with 2 when no display is in HDR mode.
+//
 // Exit codes: 0 every ScreenCaptureService capture correct and the old path washed out at least once,
 // 1 at least one ScreenCaptureService capture washed out or unreadable, 2 usage error, no display in
 // HDR mode, or the bug did not reproduce (nothing was tested).
@@ -32,6 +36,7 @@ SetProcessDpiAwarenessContext(-4); // per-monitor v2, like the app
 
 var browser = "chrome";
 var demo = false;
+var record = false;
 var cases = new List<string> { "none", "p3img", "hdrimg", "p3canvas", SwapChainWindow.Fp16Case, SwapChainWindow.Bgra8Case };
 for (var i = 0; i < args.Length; i++)
 {
@@ -39,9 +44,10 @@ for (var i = 0; i < args.Length; i++)
     {
         case "--browser" when i + 1 < args.Length: browser = args[++i]; break;
         case "--demo": demo = true; break;
+        case "--record": record = true; break;
         case "--cases" when i + 1 < args.Length: cases = [.. args[++i].Split(',', StringSplitOptions.RemoveEmptyEntries)]; break;
         default:
-            Console.Error.WriteLine("Usage: HdrCaptureCheck [--browser chrome|msedge] [--cases none,p3img,hdrimg,p3canvas,webgpu,p3css,fp16window,bgra8window] | --demo");
+            Console.Error.WriteLine("Usage: HdrCaptureCheck [--browser chrome|msedge] [--cases none,p3img,hdrimg,p3canvas,webgpu,p3css,fp16window,bgra8window] | --demo | --record");
             return 2;
     }
 }
@@ -66,6 +72,74 @@ if (demo)
     PostMessage(fp16Window, WmClose, 0, 0);
     PostMessage(bgra8Window, WmClose, 0, 0);
     return 0;
+}
+
+// --record: the recording sessions (issue #728). Each swap chain window is captured by the CPU
+// session (CPU video, GIF and scrolling capture) and the GPU session (GPU video) for about 2 s;
+// both must read back gray 64.
+if (record)
+{
+    var recordFailures = 0;
+    var recordedHdr = false;
+    Console.WriteLine($"{"case",-12} {"SDR white",-10} {"session",-8} result");
+    foreach (var name in new[] { SwapChainWindow.Fp16Case, SwapChainWindow.Bgra8Case })
+    {
+        var hwnd = await SwapChainWindow.OpenAsync(name);
+        try
+        {
+            await Task.Delay(1000);
+            var target = CaptureTarget.Window(hwnd);
+            var scale = HdrCaptureFormat.SdrWhiteScaleFor(target);
+            if (scale is null)
+            {
+                Console.WriteLine($"{name,-12} {"SDR",-10} skipped: the window is not on a display in HDR mode");
+                continue;
+            }
+
+            recordedHdr = true;
+            var white = scale.Value.ToString("0.00", CultureInfo.InvariantCulture);
+            var washedGray = WashedOutGray(scale.Value);
+            foreach (var (label, capture) in new (string, Func<Task<byte[]?>>)[]
+            {
+                ("cpu", () => RecordCpuAsync(target)),
+                ("gpu", () => RecordGpuAsync(target)),
+            })
+            {
+                byte[]? pixels = null;
+                string result;
+                try
+                {
+                    pixels = await capture();
+                    result = pixels is null ? "no frame" : Measure(pixels, washedGray);
+                }
+                catch (Exception ex)
+                {
+                    result = $"failed: {ex.GetType().Name}: {ex.Message}";
+                }
+
+                if (pixels is null || MeasureCounts(pixels, washedGray).Verdict != "OK")
+                {
+                    recordFailures++;
+                }
+
+                Console.WriteLine($"{name,-12} {white,-10} {label,-8} {result}");
+            }
+        }
+        finally
+        {
+            PostMessage(hwnd, WmClose, 0, 0);
+            await Task.Delay(500);
+        }
+    }
+
+    if (!recordedHdr)
+    {
+        Console.WriteLine("No display in HDR mode: nothing to check. Turn on Use HDR (Win+Alt+B) and run again.");
+        return 2;
+    }
+
+    Console.WriteLine(recordFailures == 0 ? "PASS: every recording session kept gray 64." : $"FAIL: {recordFailures} recording session(s) washed out or unreadable.");
+    return recordFailures == 0 ? 0 : 1;
 }
 var failures = 0;
 var reproduced = 0;
@@ -234,6 +308,28 @@ static byte[] CaptureBgra8(nint hwnd)
     };
     session.StartCapture();
     return arrived.Wait(4000) && pixels is not null ? pixels : throw new TimeoutException("No 8-bit frame arrived.");
+}
+
+static async Task<byte[]?> RecordCpuAsync(CaptureTarget target)
+{
+    using var session = new ContinuousCaptureSession(target, null, 30, includeCursor: false);
+    byte[]? latest = null;
+    session.FrameArrived += frame => Volatile.Write(ref latest, (byte[])frame.BgraPixels.Clone());
+    session.Start();
+    await Task.Delay(2000);
+    session.Stop();
+    return Volatile.Read(ref latest);
+}
+
+static async Task<byte[]?> RecordGpuAsync(CaptureTarget target)
+{
+    using var session = new GpuCaptureSession(target, null, 30, includeCursor: false);
+    session.Initialize();
+    session.Start();
+    await Task.Delay(2000);
+    var pixels = session.ReadLatestFrame();
+    session.Stop();
+    return pixels;
 }
 
 static async Task<nint> OpenPageAsync(string browser, string pageUri, string trigger, string title)
