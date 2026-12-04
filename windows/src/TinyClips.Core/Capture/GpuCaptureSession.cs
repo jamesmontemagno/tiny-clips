@@ -257,22 +257,26 @@ internal sealed class GpuCaptureSession : IDisposable
                 using var frameTexture = WgcInterop.GetTextureFromFrame(frame);
                 var desc = frameTexture.Description;
 
+                var isFp16 = HdrCapturePipeline.IsFp16Texture(desc.Format);
                 if (_latest is null || _latest.Description.Width != desc.Width || _latest.Description.Height != desc.Height)
                 {
                     _latest?.Dispose();
                     _latest = null;
                     // Always BGRA8 (and render-target bindable) so HDR frames can be converted into
                     // it and everything downstream — crop copy, Direct2D letterbox, overlays,
-                    // encoder — keeps seeing 8-bit frames.
-                    _latest = ScRgbToSdrConverter.CreateTarget(_d3dDevice, desc.Width, desc.Height);
+                    // encoder — keeps seeing 8-bit frames. For an FP16 frame a failed allocation
+                    // drops the frame and switches the pool to 8-bit.
+                    _latest = isFp16
+                        ? hdr!.TryCreateTarget(_d3dDevice, desc.Width, desc.Height)
+                        : ScRgbToSdrConverter.CreateTarget(_d3dDevice, desc.Width, desc.Height);
                 }
 
                 var frameReady = true;
-                if (HdrCapturePipeline.IsFp16Texture(desc.Format))
+                if (isFp16)
                 {
                     // Submitted by the Flush below, before the WGC surface is recycled. A failure
                     // drops this frame and switches the pool to 8-bit.
-                    frameReady = hdr!.TryConvert(_context, frameTexture, _latest);
+                    frameReady = _latest is not null && hdr!.TryConvert(_context, frameTexture, _latest);
                 }
                 else
                 {

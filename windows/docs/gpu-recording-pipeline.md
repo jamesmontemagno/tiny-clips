@@ -550,7 +550,8 @@ with a CPU conversion (`ScRgbConverter`); recordings use the same math on the GP
   BGRA8 (both counted in `HdrFormatChanges`). The swap happens on the next arrived frame; FP16 frames
   still in flight after leaving HDR are converted with white = 1.0. The converter is kept, so
   re-entering HDR needs no shader setup.
-- **Fallback.** If FP16 pool creation or any conversion fails, the session logs once to
+- **Fallback.** If FP16 pool creation, conversion-target allocation or any conversion fails, the
+  session logs once to
   `webcam-diagnostics.log`, counts `HdrConversionFailures` and returns to BGRA8 for the rest of the
   recording (the old, possibly washed-out behavior instead of a failed recording).
 - **Tests.** `ScRgbToSdrConverterTests` runs the shader on WARP against `ScRgbConverter.ConvertRow`

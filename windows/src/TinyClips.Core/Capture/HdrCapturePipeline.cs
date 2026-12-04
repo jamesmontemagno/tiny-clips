@@ -57,9 +57,9 @@ internal sealed class HdrCapturePipeline : IDisposable
         _owner = owner;
 
         var scale = QueryScale(target);
-        if (scale is not null && TryEnsureConverter(scale.Value))
+        if (scale is not null)
         {
-            _desiredFp16 = true;
+            TryEnableFp16(scale.Value);
         }
     }
 
@@ -185,6 +185,24 @@ internal sealed class HdrCapturePipeline : IDisposable
         }
     }
 
+    /// <summary>
+    /// Allocates the BGRA8 target an FP16 frame is converted into. Returns null (and switches the
+    /// session to 8-bit) on failure; the caller drops that frame.
+    /// </summary>
+    public ID3D11Texture2D? TryCreateTarget(ID3D11Device device, uint width, uint height)
+    {
+        try
+        {
+            return ScRgbToSdrConverter.CreateTarget(device, width, height);
+        }
+        catch (Exception ex)
+        {
+            _perf?.HdrConversionFailed();
+            Disable("HDR conversion target unavailable", ex);
+            return null;
+        }
+    }
+
     /// <summary>Starts the background re-check of the display's HDR state.</summary>
     public void StartTracking()
     {
@@ -232,9 +250,8 @@ internal sealed class HdrCapturePipeline : IDisposable
                     WebcamDiagnostics.Log($"{_owner}: HDR SDR white scale is now {newScale:F3}.");
                     break;
                 case HdrFormatDecision.SwitchToFp16:
-                    if (TryEnsureConverter(newScale))
+                    if (TryEnableFp16(newScale))
                     {
-                        _desiredFp16 = true;
                         WebcamDiagnostics.Log($"{_owner}: display is now HDR (SDR white scale {newScale:F3}); switching capture to FP16.");
                     }
                     break;
@@ -260,7 +277,11 @@ internal sealed class HdrCapturePipeline : IDisposable
         }
     }
 
-    private bool TryEnsureConverter(float scale)
+    /// <summary>
+    /// Readies the converter and asks for an FP16 pool in one step under the lock, so a failure
+    /// that disables HDR on another thread cannot be undone by a late switch back to FP16.
+    /// </summary>
+    private bool TryEnableFp16(float scale)
     {
         lock (_gate)
         {
@@ -274,6 +295,7 @@ internal sealed class HdrCapturePipeline : IDisposable
                 _converter ??= new ScRgbToSdrConverter(_device);
                 _converter.SdrWhiteScale = scale;
                 _scale = scale;
+                _desiredFp16 = true;
                 return true;
             }
             catch (Exception ex)

@@ -109,6 +109,30 @@ public sealed class ScRgbToSdrConverterTests
         }
     }
 
+    [Fact]
+    public void Pipeline_FailedTargetAllocationFallsBackTo8BitForGood()
+    {
+        HdrCapturePipeline.ScaleQueryOverride = _ => 2.7f;
+        try
+        {
+            using var device = CreateWarpDevice();
+            var perf = new RecordingPerformanceMonitor("test", Width, Height, 30);
+            using var hdr = new HdrCapturePipeline(CaptureTarget.Monitor(0), device, perf, "test");
+            Assert.True(hdr.IsFp16);
+
+            // Larger than any D3D11 texture, so allocation fails.
+            Assert.Null(hdr.TryCreateTarget(device, 100_000, 100_000));
+            Assert.False(hdr.IsFp16);
+
+            hdr.Poll();
+            Assert.False(hdr.IsFp16);
+        }
+        finally
+        {
+            HdrCapturePipeline.ScaleQueryOverride = null;
+        }
+    }
+
     private static Half[] TestPixels(float sdrWhiteScale)
     {
         var random = new Random(728);

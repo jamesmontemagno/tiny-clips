@@ -250,11 +250,11 @@ internal sealed class ContinuousCaptureSession : IDisposable
                     {
                         _sdrTexture?.Dispose();
                         _sdrTexture = null;
-                        _sdrTexture = ScRgbToSdrConverter.CreateTarget(_d3dDevice, desc.Width, desc.Height);
+                        _sdrTexture = hdr!.TryCreateTarget(_d3dDevice, desc.Width, desc.Height);
                     }
 
                     // A failure drops this frame and switches the pool to 8-bit.
-                    frameReady = hdr!.TryConvert(_context, frameTexture, _sdrTexture);
+                    frameReady = _sdrTexture is not null && hdr!.TryConvert(_context, frameTexture, _sdrTexture);
                     if (frameReady)
                     {
                         _context.CopyResource(_stagingTexture, _sdrTexture);
