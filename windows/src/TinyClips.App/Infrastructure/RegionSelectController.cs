@@ -63,6 +63,7 @@ public static class RegionSelectController
         var dispatcher = DispatcherQueue.GetForCurrentThread();
         var completed = 0;
         var magnifierActive = false;
+        var snapActive = false;
         var settings = App.Services.GetRequiredService<ICaptureSettings>();
 
         void SetMagnifierActive(bool active)
@@ -88,7 +89,142 @@ public static class RegionSelectController
                 settings.RegionMagnifierEnabled = active;
             }
 
+            if (active && snapActive)
+            {
+                SetSnapActive(false);
+            }
+
             SetMagnifierActive(active);
+        }
+
+        // Snap-to-content (S) lasts only for this region selection.
+        RegionSnapProbe? snapProbe = null;
+        var snapSelection = new RegionSnapSelection();
+        long snapToken = 0;
+        (int X, int Y) snapPoint = default;
+
+        void ShowSnap()
+        {
+            var level = snapSelection.Selected;
+            for (var i = 0; i < windows.Count; i++)
+            {
+                var monitor = monitors[i];
+                var monitorRect = new PixelRect(monitor.X, monitor.Y, monitor.Width, monitor.Height);
+                if (level is { } element
+                    && WindowPickerGeometry.Contains(monitorRect, snapPoint.X, snapPoint.Y)
+                    && WindowPickerGeometry.ToMonitorLocal(element.Bounds, monitorRect) is { } local)
+                {
+                    windows[i].SetSnapHighlight(
+                        local, $"{RegionSnapGeometry.Describe(element.Role)} · {local.Width} × {local.Height}");
+                }
+                else
+                {
+                    windows[i].SetSnapHighlight(null, null);
+                }
+            }
+        }
+
+        void SetSnapActive(bool active)
+        {
+            if (completed != 0 || snapActive == active)
+            {
+                return;
+            }
+
+            snapActive = active;
+            snapProbe?.Dispose();
+            snapProbe = null;
+            snapSelection.Update(null);
+            foreach (var window in windows)
+            {
+                window.SetSnapMode(active);
+            }
+
+            if (!active)
+            {
+                return;
+            }
+
+            // Window enumeration consults non-thread-safe capture policy state, so the z-ordered
+            // snapshot is taken here on the UI thread; only UI Automation runs on the probe thread.
+            IReadOnlyList<WindowPickerTarget> targets;
+            try
+            {
+                var overlays = windows.Select(window => window.WindowHandle).ToHashSet();
+                targets = WindowEnumerator.GetWindows()
+                    .Where(candidate => !overlays.Contains(candidate.Hwnd))
+                    .Select(candidate => candidate.Target)
+                    .ToArray();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Region snap window enumeration failed: {ex}");
+                targets = [];
+            }
+
+            RegionSnapProbe? probe = null;
+            probe = new RegionSnapProbe(targets, result => dispatcher.TryEnqueue(() => ApplySnapResult(probe!, result)));
+            snapProbe = probe;
+            if (GetCursorPos(out var cursor))
+            {
+                OnHover(cursor.X, cursor.Y);
+            }
+        }
+
+        void ApplySnapResult(RegionSnapProbe probe, RegionSnapProbeResult result)
+        {
+            if (completed != 0 || !snapActive || probe != snapProbe || result.Token != snapToken)
+            {
+                return;
+            }
+
+            snapSelection.Update(result.Target);
+            snapPoint = (result.X, result.Y);
+            ShowSnap();
+        }
+
+        void OnHover(int x, int y)
+        {
+            if (completed == 0 && snapActive && snapProbe is { } probe)
+            {
+                snapSelection.Move(x, y);
+                snapToken = probe.Request(x, y);
+            }
+        }
+
+        void OnSnapStep(int delta)
+        {
+            if (completed != 0 || !snapActive)
+            {
+                return;
+            }
+
+            snapSelection.Step(delta);
+            ShowSnap();
+        }
+
+        void OnSnapCommit()
+        {
+            if (completed == 0 && snapActive && !windows.Any(window => window.IsDragging))
+            {
+                windows.FirstOrDefault(window => window.HasSnapHighlight)?.CompleteSnap();
+            }
+        }
+
+        void OnSnapKeyDown(bool isRepeat)
+        {
+            var active = RegionSnapGeometry.ActiveAfterKeyDown(snapActive, isRepeat);
+            if (active && magnifierActive)
+            {
+                if (!isRepeat)
+                {
+                    settings.RegionMagnifierEnabled = false;
+                }
+
+                SetMagnifierActive(false);
+            }
+
+            SetSnapActive(active);
         }
 
         void OnDeactivated()
@@ -111,6 +247,8 @@ public static class RegionSelectController
             }
 
             completion.TrySetResult(result);
+            snapProbe?.Dispose();
+            snapProbe = null;
 
             foreach (var window in windows)
             {
@@ -122,7 +260,9 @@ public static class RegionSelectController
         {
             for (var i = 0; i < monitors.Count; i++)
             {
-                windows.Add(new RegionSelectWindow(monitors[i], backdrops[i], Complete, OnMagnifierKeyDown, OnDeactivated));
+                windows.Add(new RegionSelectWindow(
+                    monitors[i], backdrops[i], Complete, OnMagnifierKeyDown, OnDeactivated,
+                    OnSnapKeyDown, OnHover, OnSnapStep, OnSnapCommit));
             }
 
             SetMagnifierActive(settings.RegionMagnifierEnabled);
@@ -147,6 +287,8 @@ public static class RegionSelectController
         }
         catch
         {
+            snapProbe?.Dispose();
+            snapProbe = null;
             foreach (var window in windows)
             {
                 window.CloseFromController();

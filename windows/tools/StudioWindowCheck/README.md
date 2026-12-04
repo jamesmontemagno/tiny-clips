@@ -264,6 +264,7 @@ Someone may be working on the machine while the tool runs, so:
   - `CaptureFlowTrace`: sends region lifecycle marks to the tool's timeline, never the app's log.
   - `WindowCaptureVisibility`: registration is a no-op so the tool can capture its own Studio
     window through Windows.Graphics.Capture, independent of the app's capture inclusion setting.
+  - `WindowEnumerator`: desktop window enumeration is not supported by this tool.
   - `WindowIcon`: the app's class writes to the app's crash log when the icon cannot be set. The
     tool's windows are not in the taskbar and need no icon.
   - `MemorySettings`: the app's settings, in memory. Studio is available, and cleanup follows

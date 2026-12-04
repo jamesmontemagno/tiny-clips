@@ -116,7 +116,9 @@ internal sealed partial class WindowChecks
         var window = OnUi(() =>
         {
             var made = new RegionSelectWindow(monitor, backdrop.Task, _ => completions++,
-                onMagnifierKeyDown: _ => { }, onDeactivated: () => { });
+                onMagnifierKeyDown: _ => { }, onDeactivated: () => { },
+                onSnapKeyDown: _ => { }, onHover: (_, _) => { }, onSnapStep: _ => { },
+                onSnapCommit: () => { });
             // Production overlays are topmost; the probe must remain behind the user's windows.
             ((OverlappedPresenter)made.AppWindow.Presenter).IsAlwaysOnTop = false;
             return made;

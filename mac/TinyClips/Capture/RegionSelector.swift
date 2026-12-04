@@ -27,6 +27,26 @@ struct RegionMagnifierState {
     }
 }
 
+/// Snap-to-window for region selection (S). The App Sandbox blocks reading other apps' UI
+/// elements, so macOS snaps to whole windows; Windows also snaps to panes via UI Automation.
+enum RegionWindowSnap {
+    /// Converts a ScreenCaptureKit / Window Server frame (top-left origin, Y down) to AppKit
+    /// global coordinates (bottom-left origin of the primary screen, Y up).
+    static func appKitFrame(fromWindowServerFrame frame: CGRect, primaryScreenHeight: CGFloat) -> CGRect {
+        CGRect(x: frame.minX, y: primaryScreenHeight - frame.maxY, width: frame.width, height: frame.height)
+    }
+
+    /// The part of the topmost window under `point` that lies on `screen`, in AppKit global
+    /// coordinates. `frontToBack` must be ordered frontmost first. Nil when no window is there.
+    static func target(at point: CGPoint, frontToBack: [CGRect], screen: CGRect) -> CGRect? {
+        guard screen.contains(point),
+              let index = WindowPickerHitTesting.topmostIndex(in: frontToBack, containing: point)
+        else { return nil }
+        let clipped = frontToBack[index].intersection(screen)
+        return clipped.isNull || clipped.isEmpty ? nil : clipped
+    }
+}
+
 struct RegionMagnifierGeometry: Equatable {
     let screenFrame: CGRect
     let contentRect: CGRect
@@ -413,6 +433,9 @@ private class RegionSelectorController {
     private var samplerReady = false
     private var samplerFailed = false
     private var didFinish = false
+    private var snapActive = false
+    /// Snappable window frames in AppKit global coordinates, frontmost first.
+    private var snapFrames: [CGRect] = []
 
     init(
         screen: NSScreen? = nil,
@@ -445,7 +468,7 @@ private class RegionSelectorController {
             let view = RegionSelectionView(frame: NSRect(origin: .zero, size: screen.frame.size))
             view.setAccessibilityElement(true)
             view.setAccessibilityLabel(
-                "Choose a region to capture. Drag to select. Press M to show or hide the pixel magnifier. Press Escape to cancel."
+                "Choose a region to capture. Drag to select. Press S to snap to the window under the pointer, then click or press Return to capture it. Press M to show or hide the pixel magnifier. Press Escape to cancel."
             )
             view.onComplete = { [weak self] region in
                 self?.finish(with: region)
@@ -456,6 +479,7 @@ private class RegionSelectorController {
             view.onMove = { [weak self, weak view] point in
                 guard let self, let view else { return }
                 self.moveMagnifier(in: view, to: point)
+                self.updateSnap(in: view, at: point)
             }
             view.onExit = { [weak self, weak view] in
                 guard let self, let view, self.magnifierView === view, !view.isDragging else { return }
@@ -520,7 +544,8 @@ private class RegionSelectorController {
     }
 
     private func restoreMagnifierPreference() {
-        guard !didFinish, CaptureSettings.shared.regionMagnifierEnabled else { return }
+        guard !didFinish, CaptureSettings.shared.regionMagnifierEnabled,
+              !snapActive else { return }
         setMagnifierActive(true)
     }
 
@@ -541,10 +566,94 @@ private class RegionSelectorController {
             if !event.isARepeat {
                 CaptureSettings.shared.regionMagnifierEnabled = active
             }
+            if active, snapActive {
+                setSnapActive(false)
+            }
             setMagnifierActive(active)
             return nil
         }
+        if event.type == .keyDown,
+           event.charactersIgnoringModifiers?.lowercased() == "s",
+           event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+            if !event.isARepeat {
+                let active = !snapActive
+                if active, magnifierState.isActive {
+                    CaptureSettings.shared.regionMagnifierEnabled = false
+                    setMagnifierActive(false)
+                }
+                setSnapActive(active)
+                AccessibilityAnnouncementService.shared.announce(
+                    active ? "Snapping on" : "Snapping off", priority: .medium
+                )
+            }
+            return nil
+        }
+        if event.type == .keyDown, event.keyCode == 36 || event.keyCode == 76, snapActive,
+           let view = selectionViews.first(where: { $0.snapFrame != nil }) {
+            view.commitSnap()
+            return nil
+        }
         return event
+    }
+
+    private var selectionViews: [RegionSelectionView] {
+        windows.compactMap { $0.contentView as? RegionSelectionView }
+    }
+
+    private func setSnapActive(_ active: Bool) {
+        guard !didFinish else { return }
+        snapActive = active
+        snapFrames = active ? currentSnapFrames() : []
+        selectionViews.forEach { $0.setSnapMode(active) }
+        guard active else { return }
+
+        let cursor = NSEvent.mouseLocation
+        guard let window = windows.first(where: { $0.screen?.frame.contains(cursor) == true }),
+              let view = window.contentView as? RegionSelectionView else { return }
+        updateSnap(in: view, at: view.convert(window.convertPoint(fromScreen: cursor), from: nil))
+    }
+
+    private func updateSnap(in view: RegionSelectionView, at point: NSPoint) {
+        guard snapActive, !didFinish, !view.isDragging,
+              let window = view.window, let screen = window.screen else { return }
+        let global = window.convertPoint(toScreen: view.convert(point, to: nil))
+        let target = RegionWindowSnap.target(at: global, frontToBack: snapFrames, screen: screen.frame)
+        for other in selectionViews where other !== view {
+            other.setSnapFrame(nil)
+        }
+        view.setSnapFrame(target)
+    }
+
+    /// Reads visible app windows from Window Server. Bounds stay readable in the App Sandbox
+    /// without Screen Recording access; other apps' UI element trees do not.
+    private func currentSnapFrames() -> [CGRect] {
+        guard let info = CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
+        ) as? [[String: Any]] else { return [] }
+        let overlayIDs = Set(windows.map { CGWindowID($0.windowNumber) })
+        let includeTinyClips = CaptureSettings.shared.includeTinyClipsInCapture
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        return info.compactMap { window -> CGRect? in
+            guard let number = window[kCGWindowNumber as String] as? NSNumber,
+                  !overlayIDs.contains(CGWindowID(number.uint32Value)),
+                  ((window[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0) == 0,
+                  ((window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1)
+                    > WindowPickerHitTesting.minimumVisibleAlpha,
+                  let boundsInfo = window[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: boundsInfo as CFDictionary),
+                  bounds.width >= 50, bounds.height >= 50,
+                  let pid = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value
+            else { return nil }
+            if pid == ownPID {
+                guard includeTinyClips else { return nil }
+            } else if let bundleIdentifier = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier,
+                      WindowSelector.systemChromeBundleIdentifiers.contains(bundleIdentifier)
+                        || excludedBundleIdentifiers.contains(bundleIdentifier) {
+                return nil
+            }
+            return RegionWindowSnap.appKitFrame(fromWindowServerFrame: bounds, primaryScreenHeight: primaryHeight)
+        }
     }
 
     private func setMagnifierActive(_ active: Bool) {
@@ -701,6 +810,11 @@ private class RegionSelectionView: NSView {
     private var magnifierSample: RegionMagnifierSample?
     private(set) var magnifierGeometry: RegionMagnifierGeometry?
     private(set) var magnifierPoint: NSPoint = .zero
+    private var snapMode = false
+    /// The snapped window in view coordinates, shown until a drag turns freeform.
+    private(set) var snapFrame: NSRect?
+    private var freeform = false
+    private static let snapClickSlop: CGFloat = 4
 
     var isDragging: Bool { startPoint != nil }
 
@@ -727,7 +841,7 @@ private class RegionSelectionView: NSView {
         NSColor.black.withAlphaComponent(0.3).setFill()
         bounds.fill()
 
-        if let start = startPoint, let current = currentPoint {
+        if freeform, let start = startPoint, let current = currentPoint {
             let rawRect = makeRect(from: start, to: current)
             let selectionRect = displayRect(for: rawRect) ?? rawRect
 
@@ -750,6 +864,8 @@ private class RegionSelectionView: NSView {
 
             // Draw dimensions label
             drawDimensionsLabel(for: rawRect)
+        } else if snapMode, let snapFrame {
+            drawSnap(snapFrame)
         }
         drawHint()
         if magnifierVisible {
@@ -801,7 +917,9 @@ private class RegionSelectionView: NSView {
     }
 
     private func drawHint() {
-        let text = "Drag to select a region  ·  M to toggle magnifier  ·  Esc to cancel"
+        let text = snapMode
+            ? "Click or Return to capture window  ·  Drag to select a region  ·  S to stop snapping  ·  Esc to cancel"
+            : "Drag to select a region  ·  S to snap  ·  M to toggle magnifier  ·  Esc to cancel"
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 12, weight: .medium),
             .foregroundColor: NSColor.white,
@@ -855,6 +973,64 @@ private class RegionSelectionView: NSView {
         magnifierUnavailable = true
         magnifierSample = nil
         needsDisplay = true
+    }
+
+    func setSnapMode(_ active: Bool) {
+        snapMode = active
+        if !active {
+            snapFrame = nil
+        }
+        needsDisplay = true
+    }
+
+    /// Highlights `globalFrame` (AppKit global coordinates); nil clears it.
+    func setSnapFrame(_ globalFrame: CGRect?) {
+        guard snapMode, !isDragging else { return }
+        let frame = globalFrame.flatMap { global -> NSRect? in
+            guard let window else { return nil }
+            let local = convert(window.convertFromScreen(global), from: nil).intersection(bounds)
+            return local.isNull || local.isEmpty ? nil : local
+        }
+        guard frame != snapFrame else { return }
+        snapFrame = frame
+        needsDisplay = true
+        if let frame, let region = captureRegion(for: frame) {
+            AccessibilityAnnouncementService.shared.announce(
+                "Window, \(region.pixelWidth) by \(region.pixelHeight) pixels", priority: .low
+            )
+        }
+    }
+
+    func commitSnap() {
+        guard snapMode, !(isDragging && freeform),
+              let snapFrame, let region = captureRegion(for: snapFrame) else { return }
+        onComplete?(region)
+    }
+
+    private func drawSnap(_ frame: NSRect) {
+        let rect = displayRect(for: frame) ?? frame
+        NSColor.clear.setFill()
+        rect.fill(using: .copy)
+
+        NSColor.controlAccentColor.setStroke()
+        let border = NSBezierPath(rect: rect.insetBy(dx: 1.5, dy: 1.5))
+        border.lineWidth = 3
+        border.stroke()
+
+        guard let region = captureRegion(for: frame) else { return }
+        let text = "Window · \(region.pixelWidth) × \(region.pixelHeight)"
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .medium),
+            .foregroundColor: NSColor.white,
+        ]
+        let size = (text as NSString).size(withAttributes: attributes)
+        let labelRect = NSRect(
+            x: rect.minX + 8, y: rect.maxY - size.height - 14,
+            width: size.width + 12, height: size.height + 6
+        )
+        NSColor.black.withAlphaComponent(0.75).setFill()
+        NSBezierPath(roundedRect: labelRect, xRadius: 4, yRadius: 4).fill()
+        (text as NSString).draw(at: NSPoint(x: labelRect.minX + 6, y: labelRect.minY + 3), withAttributes: attributes)
     }
 
     private func drawMagnifier() {
@@ -921,7 +1097,7 @@ private class RegionSelectionView: NSView {
         context.setShouldAntialias(false)
         context.draw(sample.image, in: imageRect)
 
-        if let start = startPoint, let current = currentPoint,
+        if freeform, let start = startPoint, let current = currentPoint,
            let region = captureRegion(for: makeRect(from: start, to: current)) {
             let selection = CaptureCoordinateMath.cropPixelRect(
                 forSourceRect: region.sourceRect,
@@ -1020,6 +1196,7 @@ private class RegionSelectionView: NSView {
     override func mouseDown(with event: NSEvent) {
         startPoint = clampedPoint(convert(event.locationInWindow, from: nil))
         currentPoint = startPoint
+        freeform = !(snapMode && snapFrame != nil)
         if let startPoint { onMove?(startPoint) }
         needsDisplay = true
     }
@@ -1034,6 +1211,10 @@ private class RegionSelectionView: NSView {
 
     override func mouseDragged(with event: NSEvent) {
         currentPoint = clampedPoint(convert(event.locationInWindow, from: nil))
+        if !freeform, let start = startPoint, let current = currentPoint,
+           hypot(current.x - start.x, current.y - start.y) > Self.snapClickSlop {
+            freeform = true
+        }
         if let currentPoint { onMove?(currentPoint) }
         needsDisplay = true
     }
@@ -1041,11 +1222,16 @@ private class RegionSelectionView: NSView {
     override func mouseUp(with event: NSEvent) {
         guard let start = startPoint else { return }
         let end = clampedPoint(convert(event.locationInWindow, from: nil))
+        if !freeform, snapFrame != nil {
+            commitSnap()
+            return
+        }
         let selectionRect = makeRect(from: start, to: end)
 
         guard selectionRect.width >= 10, selectionRect.height >= 10 else {
             startPoint = nil
             currentPoint = nil
+            freeform = false
             onMove?(end)
             needsDisplay = true
             return

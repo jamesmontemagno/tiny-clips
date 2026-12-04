@@ -21,6 +21,10 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
 - **Screenshot** (PNG/JPEG/WebP, scale, JPEG/WebP quality) — full screen, a specific window, or a drag-selected **region**.
   The region selector shows a frozen snapshot and dims only outside the selection. Press **M**
   before or during a region drag to show the pixel-grid magnifier; press it again to hide it.
+  Press **S** to snap to the pane, web content area, or window under the pointer; scroll or press
+  **Up**/**Down** to pick a larger or smaller area, then click or press **Enter** to capture it.
+  A chosen area stays selected while it remains available and the pointer stays inside it.
+  Snapping turns off when the region selector closes.
 - **Scrolling capture** — pick **Scroll** (P) in the Screenshot picker, select a region, then scroll
   the page; a floating panel shows the frame count with **Done** (Enter) to stitch everything into
   one tall image and **Cancel** (Esc) to discard. The lower viewport overlap is kept until the
@@ -127,7 +131,7 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   Onboarding offers Screenshot, Record video, Studio recording, and Record GIF.
   Separate expandable references list the fixed, window-only screenshot editor,
   Studio, Clips Library, and navigation shortcuts; they are not global bindings or remappable.
-  The region selector's **M** magnifier toggle works only while selecting a region.
+  The region selector's **M** magnifier and **S** snapping toggles work only while selecting a region.
 - **Launch at login** — optionally start TinyClips when you sign in to Windows, from the welcome
   wizard or Settings.
 - **Pre-capture countdown** and **save toast notifications** (both opt-in via Settings).

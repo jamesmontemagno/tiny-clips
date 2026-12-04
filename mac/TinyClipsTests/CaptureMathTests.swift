@@ -90,6 +90,26 @@ final class CaptureMathTests: XCTestCase {
         XCTAssertFalse(state.accepts(latest))
     }
 
+    func testRegionWindowSnapPicksTopmostWindowClippedToScreen() {
+        let primaryHeight: CGFloat = 1000
+        let converted = RegionWindowSnap.appKitFrame(
+            fromWindowServerFrame: CGRect(x: 10, y: 100, width: 300, height: 200),
+            primaryScreenHeight: primaryHeight
+        )
+        XCTAssertEqual(converted, CGRect(x: 10, y: 700, width: 300, height: 200))
+
+        let screen = CGRect(x: 0, y: 0, width: 1000, height: 1000)
+        let front = CGRect(x: 100, y: 100, width: 200, height: 200)
+        let back = CGRect(x: -500, y: 0, width: 1200, height: 800)
+        XCTAssertEqual(RegionWindowSnap.target(at: CGPoint(x: 150, y: 150), frontToBack: [front, back], screen: screen), front)
+        XCTAssertEqual(
+            RegionWindowSnap.target(at: CGPoint(x: 500, y: 500), frontToBack: [front, back], screen: screen),
+            CGRect(x: 0, y: 0, width: 700, height: 800)
+        )
+        XCTAssertNil(RegionWindowSnap.target(at: CGPoint(x: 500, y: 900), frontToBack: [front, back], screen: screen))
+        XCTAssertNil(RegionWindowSnap.target(at: CGPoint(x: -100, y: 100), frontToBack: [front, back], screen: screen))
+    }
+
     func testRegionMagnifierExcludesPickersAndScreenshotAppsWhenIncludingTinyClips() {
         let policy = RegionMagnifierFilterPolicy(
             ownIdentifier: "tinyclips",

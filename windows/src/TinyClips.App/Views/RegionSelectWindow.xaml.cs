@@ -35,12 +35,19 @@ public sealed partial class RegionSelectWindow : Window
     private const double MagnifierSize = 160;
     private const double MagnifierWidth = 180;
     private const double MagnifierHeight = 204;
+    private const double SnapClickSlop = 4;
+    private const string DefaultHint = "Drag to select a region · S to snap · M to toggle magnifier · Esc to cancel";
+    private const string SnapHint = "Click to capture the highlighted area · Scroll or ↑ ↓ for larger or smaller · Drag for a custom region · S to stop snapping · Esc to cancel";
 
     private readonly MonitorInfo _monitor;
     private readonly Task<CapturedFrame?> _backdropTask;
     private readonly Action<RegionSelectResult?> _onComplete;
     private readonly Action<bool> _onMagnifierKeyDown;
     private readonly Action _onDeactivated;
+    private readonly Action<bool> _onSnapKeyDown;
+    private readonly Action<int, int> _onHover;
+    private readonly Action<int> _onSnapStep;
+    private readonly Action _onSnapCommit;
     private readonly nint _hwnd;
     private CapturedFrame? _backdropFrame;
     private Point _start;
@@ -55,19 +62,31 @@ public sealed partial class RegionSelectWindow : Window
     private bool _magnifierAllowed = true;
     private bool _magnifierFailed;
     private bool _magnifierFailureLogged;
+    private bool _freeform;
+    private bool _snapMode;
+    private PixelRect? _snapRect;
+    private string? _snapLabel;
 
     internal RegionSelectWindow(
         MonitorInfo monitor,
         Task<CapturedFrame?> backdropTask,
         Action<RegionSelectResult?> onComplete,
         Action<bool> onMagnifierKeyDown,
-        Action onDeactivated)
+        Action onDeactivated,
+        Action<bool> onSnapKeyDown,
+        Action<int, int> onHover,
+        Action<int> onSnapStep,
+        Action onSnapCommit)
     {
         _monitor = monitor;
         _backdropTask = backdropTask;
         _onComplete = onComplete;
         _onMagnifierKeyDown = onMagnifierKeyDown;
         _onDeactivated = onDeactivated;
+        _onSnapKeyDown = onSnapKeyDown;
+        _onHover = onHover;
+        _onSnapStep = onSnapStep;
+        _onSnapCommit = onSnapCommit;
 
         InitializeComponent();
         WindowCaptureVisibility.Register(this);
@@ -204,6 +223,10 @@ public sealed partial class RegionSelectWindow : Window
     {
         FullDim.Width = e.NewSize.Width;
         FullDim.Height = e.NewSize.Height;
+        if (_snapRect is { } snap && !_dragging)
+        {
+            SetSnapHighlight(snap, _snapLabel);
+        }
         if (_magnifierActive)
         {
             SetMagnifierActive(true, _magnifierAllowed);
@@ -224,6 +247,22 @@ public sealed partial class RegionSelectWindow : Window
         _start = e.GetCurrentPoint(OverlayCanvas).Position;
         _current = _start;
         _dragging = true;
+        RootGrid.CapturePointer(e.Pointer);
+
+        // Over a snap highlight the press may be a click on that area; the freeform rectangle
+        // only takes over once the pointer actually drags.
+        if (_snapRect is null)
+        {
+            BeginFreeform();
+        }
+
+        UpdateMagnifier(_current);
+    }
+
+    private void BeginFreeform()
+    {
+        _freeform = true;
+        ClearSnapHighlight();
         Canvas.SetLeft(SelectionRect, _start.X);
         Canvas.SetTop(SelectionRect, _start.Y);
         SelectionRect.Width = 0;
@@ -236,9 +275,6 @@ public sealed partial class RegionSelectWindow : Window
         BottomDim.Visibility = Visibility.Visible;
         LeftDim.Visibility = Visibility.Visible;
         RightDim.Visibility = Visibility.Visible;
-
-        RootGrid.CapturePointer(e.Pointer);
-        UpdateMagnifier(_current);
     }
 
     private void OnPointerMoved(object sender, PointerRoutedEventArgs e)
@@ -246,8 +282,27 @@ public sealed partial class RegionSelectWindow : Window
         _current = e.GetCurrentPoint(OverlayCanvas).Position;
         if (!_dragging)
         {
+            if (_snapMode)
+            {
+                var hoverScale = CurrentScale;
+                _onHover(
+                    _monitor.X + (int)Math.Floor(_current.X * hoverScale),
+                    _monitor.Y + (int)Math.Floor(_current.Y * hoverScale));
+            }
+
             UpdateMagnifier(_current);
             return;
+        }
+
+        if (!_freeform)
+        {
+            if (Math.Abs(_current.X - _start.X) < SnapClickSlop && Math.Abs(_current.Y - _start.Y) < SnapClickSlop)
+            {
+                UpdateMagnifier(_current);
+                return;
+            }
+
+            BeginFreeform();
         }
 
         var scale = CurrentScale;
@@ -315,6 +370,12 @@ public sealed partial class RegionSelectWindow : Window
         _dragging = false;
         RootGrid.ReleasePointerCapture(e.Pointer);
 
+        if (!_freeform)
+        {
+            Complete(_snapRect);
+            return;
+        }
+
         var point = e.GetCurrentPoint(OverlayCanvas).Position;
         var current = new Point(
             Math.Clamp(point.X, 0, OverlayCanvas.ActualWidth),
@@ -345,10 +406,143 @@ public sealed partial class RegionSelectWindow : Window
             e.Handled = true;
             _onMagnifierKeyDown(e.KeyStatus.WasKeyDown);
         }
+        else if (e.Key == VirtualKey.S)
+        {
+            e.Handled = true;
+            var repeat = e.KeyStatus.WasKeyDown;
+            _onSnapKeyDown(repeat);
+            if (!repeat)
+            {
+                Announce(_snapMode ? "Snapping on" : "Snapping off");
+            }
+        }
+        else if (_snapMode && !_dragging && e.Key is VirtualKey.Up or VirtualKey.Down)
+        {
+            e.Handled = true;
+            _onSnapStep(e.Key == VirtualKey.Up ? 1 : -1);
+        }
+        else if (_snapMode && !_dragging && e.Key == VirtualKey.Enter)
+        {
+            e.Handled = true;
+            _onSnapCommit();
+        }
+    }
+
+    private void OnPointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_snapMode || _dragging)
+        {
+            return;
+        }
+
+        var delta = e.GetCurrentPoint(OverlayCanvas).Properties.MouseWheelDelta;
+        if (delta != 0)
+        {
+            e.Handled = true;
+            _onSnapStep(delta > 0 ? 1 : -1);
+        }
+    }
+
+    /// <summary>Turns snap mode on or off for this overlay; the controller drives the highlight.</summary>
+    internal void SetSnapMode(bool active)
+    {
+        _snapMode = active;
+        HintText.Text = active ? SnapHint : DefaultHint;
+        if (!active)
+        {
+            ClearSnapHighlight();
+        }
+    }
+
+    /// <summary>
+    /// Highlights a monitor-local physical-pixel area as the snap target, or clears it. Ignored
+    /// while the pointer is down so a late probe result cannot move a click or drag.
+    /// </summary>
+    internal void SetSnapHighlight(PixelRect? local, string? label)
+    {
+        if (_completed || _closedByController || _dragging || !_snapMode)
+        {
+            return;
+        }
+
+        if (local is not { } rect || rect.Width <= 0 || rect.Height <= 0)
+        {
+            ClearSnapHighlight();
+            return;
+        }
+
+        _snapRect = rect;
+        var scale = CurrentScale;
+        var x = rect.X / scale;
+        var y = rect.Y / scale;
+        var width = rect.Width / scale;
+        var height = rect.Height / scale;
+
+        Canvas.SetLeft(SnapRect, x);
+        Canvas.SetTop(SnapRect, y);
+        SnapRect.Width = width;
+        SnapRect.Height = height;
+        SnapRect.Visibility = Visibility.Visible;
+
+        SnapLabelText.Text = label ?? string.Empty;
+        Canvas.SetLeft(SnapLabel, x + 8);
+        Canvas.SetTop(SnapLabel, y + 8);
+        SnapLabel.Visibility = string.IsNullOrEmpty(label) ? Visibility.Collapsed : Visibility.Visible;
+
+        FullDim.Visibility = Visibility.Collapsed;
+        TopDim.Visibility = Visibility.Visible;
+        BottomDim.Visibility = Visibility.Visible;
+        LeftDim.Visibility = Visibility.Visible;
+        RightDim.Visibility = Visibility.Visible;
+        UpdateDimPanels(x, y, width, height);
+
+        if (!string.Equals(label, _snapLabel, StringComparison.Ordinal))
+        {
+            _snapLabel = label;
+            if (!string.IsNullOrEmpty(label))
+            {
+                Announce(label);
+            }
+        }
+    }
+
+    private void ClearSnapHighlight()
+    {
+        _snapRect = null;
+        _snapLabel = null;
+        SnapRect.Visibility = Visibility.Collapsed;
+        SnapLabel.Visibility = Visibility.Collapsed;
+        if (!_dragging)
+        {
+            FullDim.Visibility = Visibility.Visible;
+            TopDim.Visibility = Visibility.Collapsed;
+            BottomDim.Visibility = Visibility.Collapsed;
+            LeftDim.Visibility = Visibility.Collapsed;
+            RightDim.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void Announce(string message)
+    {
+        var peer = FrameworkElementAutomationPeer.FromElement(FocusSurface);
+        peer?.RaiseNotificationEvent(
+            AutomationNotificationKind.ActionCompleted,
+            AutomationNotificationProcessing.ImportantMostRecent,
+            message,
+            "TinyClipsRegionSnap");
     }
 
     internal nint WindowHandle => _hwnd;
     internal bool IsDragging => _dragging;
+    internal bool HasSnapHighlight => _snapMode && _snapRect is not null;
+
+    internal void CompleteSnap()
+    {
+        if (_snapMode && !_dragging && _snapRect is { } snap)
+        {
+            Complete(snap);
+        }
+    }
 
     internal void SetMagnifierActive(bool active, bool allowed)
     {
@@ -453,7 +647,7 @@ public sealed partial class RegionSelectWindow : Window
 
             var cellWidth = MagnifierSize / sample.Width;
             var cellHeight = MagnifierSize / sample.Height;
-            if (_dragging)
+            if (_dragging && _freeform)
             {
                 var selection = RegionSelectionGeometry.Selection(
                     _start.X, _start.Y, _current.X, _current.Y, scale, frame.Width, frame.Height);

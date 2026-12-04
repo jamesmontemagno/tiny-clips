@@ -10,7 +10,7 @@
     <local:FocusableOverlaySurface
         x:Name="FocusSurface"
         AutomationProperties.AutomationId="RegionPickerOverlay"
-        AutomationProperties.HelpText="Drag to select a region. Press M to show or hide the pixel magnifier. Press Escape to cancel."
+        AutomationProperties.HelpText="Drag to select a region. Press S to snap to windows and app panes, then click or press Enter to capture the highlighted area and use the mouse wheel or Up and Down arrows to choose a larger or smaller area. Press M to show or hide the pixel magnifier. Press Escape to cancel."
         AutomationProperties.Name="Choose a region to capture"
         PreviewKeyDown="OnKeyDown">
         <Grid
@@ -19,7 +19,8 @@
             PointerPressed="OnPointerPressed"
             PointerMoved="OnPointerMoved"
             PointerExited="OnPointerExited"
-            PointerReleased="OnPointerReleased">
+            PointerReleased="OnPointerReleased"
+            PointerWheelChanged="OnPointerWheelChanged">
             <Image
                 x:Name="Backdrop"
                 Stretch="Fill" />
@@ -38,6 +39,23 @@
                     Stroke="{ThemeResource AccentFillColorDefaultBrush}"
                     StrokeThickness="2"
                     Visibility="Collapsed" />
+                <!--  Snap-to-content highlight (S): the window or app pane under the pointer  -->
+                <Rectangle
+                    x:Name="SnapRect"
+                    Stroke="{ThemeResource AccentFillColorDefaultBrush}"
+                    StrokeThickness="3"
+                    Visibility="Collapsed" />
+                <Border
+                    x:Name="SnapLabel"
+                    Padding="8,3"
+                    Background="{ThemeResource AccentFillColorDefaultBrush}"
+                    CornerRadius="4"
+                    Visibility="Collapsed">
+                    <TextBlock
+                        x:Name="SnapLabelText"
+                        FontSize="12"
+                        Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+                </Border>
                 <Border
                     x:Name="Magnifier"
                     Width="180"
@@ -88,8 +106,9 @@
                 CornerRadius="{StaticResource ControlCornerRadius}"
                 IsHitTestVisible="False">
                 <TextBlock
+                    x:Name="HintText"
                     Style="{StaticResource BodyTextBlockStyle}"
-                    Text="Drag to select a region · M to toggle magnifier · Esc to cancel" />
+                    Text="Drag to select a region · S to snap · M to toggle magnifier · Esc to cancel" />
             </Border>
         </Grid>
     </local:FocusableOverlaySurface>
