@@ -305,7 +305,7 @@ private struct GuideWindowView: View {
             }
             sectionCard(title: "Keys inside the app", icon: "keyboard") {
                 feature("Picker", "R: Region · S: Screen · W: Window · P: Scroll (screenshots) · Esc: Cancel. Window selection also supports Tab/Shift-Tab and Enter.")
-                feature("Region selection", "Press M to toggle the pixel magnifier before or during a drag; this key works only in the region selector.")
+                feature("Region selection", "Press M to toggle the pixel magnifier before or during a drag. Press S to snap to the window under the pointer, then click or press Return to capture it. These keys work only in the region selector.")
                 feature("Editors, Studio, and library", "Their fixed shortcuts work only in the relevant window; they are not global bindings. See the separate references in Settings → Shortcuts and each feature's menus.")
                 feature("Settings and Quit", "⌘, opens Settings; ⌘Q quits Tiny Clips. Use the floating Stop button if you have not assigned a recording shortcut.")
             }

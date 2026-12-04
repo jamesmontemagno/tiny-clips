@@ -63,6 +63,7 @@ public static class RegionSelectController
         var dispatcher = DispatcherQueue.GetForCurrentThread();
         var completed = 0;
         var magnifierActive = false;
+        var snapActive = false;
         var settings = App.Services.GetRequiredService<ICaptureSettings>();
 
         void SetMagnifierActive(bool active)
@@ -88,7 +89,153 @@ public static class RegionSelectController
                 settings.RegionMagnifierEnabled = active;
             }
 
+            // The magnifier and snapping are mutually exclusive; turning one on turns the other off.
+            if (active && snapActive)
+            {
+                if (!isRepeat)
+                {
+                    settings.RegionSnapEnabled = false;
+                }
+
+                SetSnapActive(false);
+            }
+
             SetMagnifierActive(active);
+        }
+
+        // Snap-to-content (S): highlights the window or app pane under the pointer so a click
+        // captures exactly that area. Off by default and remembered like the magnifier.
+        RegionSnapProbe? snapProbe = null;
+        RegionSnapTarget? snapTarget = null;
+        var snapLevel = -1;
+        long snapToken = 0;
+        (int X, int Y) snapPoint = default;
+
+        void ShowSnap()
+        {
+            var level = snapTarget is { } target && snapLevel >= 0 && snapLevel < target.Levels.Count
+                ? target.Levels[snapLevel]
+                : (RegionSnapElement?)null;
+            for (var i = 0; i < windows.Count; i++)
+            {
+                var monitor = monitors[i];
+                var monitorRect = new PixelRect(monitor.X, monitor.Y, monitor.Width, monitor.Height);
+                if (level is { } element
+                    && WindowPickerGeometry.Contains(monitorRect, snapPoint.X, snapPoint.Y)
+                    && WindowPickerGeometry.ToMonitorLocal(element.Bounds, monitorRect) is { } local)
+                {
+                    windows[i].SetSnapHighlight(
+                        local, $"{RegionSnapGeometry.Describe(element.Role)} · {local.Width} × {local.Height}");
+                }
+                else
+                {
+                    windows[i].SetSnapHighlight(null, null);
+                }
+            }
+        }
+
+        void SetSnapActive(bool active)
+        {
+            if (completed != 0 || snapActive == active)
+            {
+                return;
+            }
+
+            snapActive = active;
+            snapProbe?.Dispose();
+            snapProbe = null;
+            snapTarget = null;
+            snapLevel = -1;
+            foreach (var window in windows)
+            {
+                window.SetSnapMode(active);
+            }
+
+            if (!active)
+            {
+                return;
+            }
+
+            // Window enumeration consults non-thread-safe capture policy state, so the z-ordered
+            // snapshot is taken here on the UI thread; only UI Automation runs on the probe thread.
+            IReadOnlyList<WindowPickerTarget> targets;
+            try
+            {
+                var overlays = windows.Select(window => window.WindowHandle).ToHashSet();
+                targets = WindowEnumerator.GetWindows()
+                    .Where(candidate => !overlays.Contains(candidate.Hwnd))
+                    .Select(candidate => candidate.Target)
+                    .ToArray();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Region snap window enumeration failed: {ex}");
+                targets = [];
+            }
+
+            RegionSnapProbe? probe = null;
+            probe = new RegionSnapProbe(targets, result => dispatcher.TryEnqueue(() => ApplySnapResult(probe!, result)));
+            snapProbe = probe;
+            if (GetCursorPos(out var cursor))
+            {
+                OnHover(cursor.X, cursor.Y);
+            }
+        }
+
+        void ApplySnapResult(RegionSnapProbe probe, RegionSnapProbeResult result)
+        {
+            if (completed != 0 || !snapActive || probe != snapProbe || result.Token != snapToken)
+            {
+                return;
+            }
+
+            var previous = snapTarget is { } current && snapLevel >= 0 && snapLevel < current.Levels.Count
+                ? current.Levels[snapLevel].Bounds
+                : (PixelRect?)null;
+            snapTarget = result.Target;
+            snapLevel = result.Target is { } target ? RegionSnapGeometry.Retain(target, previous) : -1;
+            snapPoint = (result.X, result.Y);
+            ShowSnap();
+        }
+
+        void OnHover(int x, int y)
+        {
+            if (completed == 0 && snapActive && snapProbe is { } probe)
+            {
+                snapToken = probe.Request(x, y);
+            }
+        }
+
+        void OnSnapStep(int delta)
+        {
+            if (completed != 0 || !snapActive || snapTarget is not { } target)
+            {
+                return;
+            }
+
+            snapLevel = RegionSnapGeometry.Step(snapLevel, delta, target.Levels.Count);
+            ShowSnap();
+        }
+
+        void OnSnapKeyDown(bool isRepeat)
+        {
+            var active = RegionSnapGeometry.ActiveAfterKeyDown(snapActive, isRepeat);
+            if (!isRepeat && completed == 0)
+            {
+                settings.RegionSnapEnabled = active;
+            }
+
+            if (active && magnifierActive)
+            {
+                if (!isRepeat)
+                {
+                    settings.RegionMagnifierEnabled = false;
+                }
+
+                SetMagnifierActive(false);
+            }
+
+            SetSnapActive(active);
         }
 
         void OnDeactivated()
@@ -111,6 +258,8 @@ public static class RegionSelectController
             }
 
             completion.TrySetResult(result);
+            snapProbe?.Dispose();
+            snapProbe = null;
 
             foreach (var window in windows)
             {
@@ -122,10 +271,14 @@ public static class RegionSelectController
         {
             for (var i = 0; i < monitors.Count; i++)
             {
-                windows.Add(new RegionSelectWindow(monitors[i], backdrops[i], Complete, OnMagnifierKeyDown, OnDeactivated));
+                windows.Add(new RegionSelectWindow(
+                    monitors[i], backdrops[i], Complete, OnMagnifierKeyDown, OnDeactivated,
+                    OnSnapKeyDown, OnHover, OnSnapStep));
             }
 
-            SetMagnifierActive(settings.RegionMagnifierEnabled);
+            // Settings saved before the two became exclusive may have both on; snapping wins.
+            SetMagnifierActive(settings.RegionMagnifierEnabled && !settings.RegionSnapEnabled);
+            SetSnapActive(settings.RegionSnapEnabled);
 
             var cursorMonitor = GetCursorPos(out var cursor)
                 ? Array.FindIndex(monitors.ToArray(), monitor =>
@@ -147,6 +300,8 @@ public static class RegionSelectController
         }
         catch
         {
+            snapProbe?.Dispose();
+            snapProbe = null;
             foreach (var window in windows)
             {
                 window.CloseFromController();

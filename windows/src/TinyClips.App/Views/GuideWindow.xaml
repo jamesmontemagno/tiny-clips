@@ -532,7 +532,7 @@
                         <Border Style="{StaticResource SettingCardStyle}">
                             <StackPanel Spacing="12">
                                 <local:GuideRow Glyph="&#xE765;" Title="Not global or remappable" Subtitle="Settings → Keyboard shortcuts has separate references for the screenshot editor, Studio, Clips Library, and navigation. Examples: Ctrl+Z undoes in editors; Space plays/pauses Studio; Ctrl+F searches Library. These keys act only in their window and may differ when a text field or timeline lane has focus." />
-                                <local:GuideRow Glyph="&#xE721;" Title="Region selection" Subtitle="Press M to toggle the pixel magnifier while choosing a region. This key works only in the region selector." />
+                                <local:GuideRow Glyph="&#xE721;" Title="Region selection" Subtitle="Press M to toggle the pixel magnifier while choosing a region. Press S to snap to panes, web content, or windows; scroll or press Up/Down to pick a larger or smaller area, then click or press Enter to capture it. These keys work only in the region selector." />
                                 <local:GuideRow Glyph="&#xE8A1;" Title="Guide navigation" Subtitle="Use the native tabs to choose a topic. At narrow widths, use the tab strip's overflow scroll buttons to reach hidden tabs. Each page scrolls separately; the heading and tabs remain in place." />
                             </StackPanel>
                         </Border>
