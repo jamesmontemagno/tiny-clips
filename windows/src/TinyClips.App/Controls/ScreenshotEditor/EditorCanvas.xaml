@@ -80,6 +80,9 @@
                     PointerMoved="OnPointerMoved"
                     PointerPressed="OnPointerPressed"
                     PointerReleased="OnPointerReleased">
+                    <!--  Annotation visuals only. Clipped to the image card when canvas expansion is off,
+                          so the preview matches export; selection adorners below stay unclipped.  -->
+                    <Canvas x:Name="AnnotationLayer" Canvas.ZIndex="0" />
                     <Rectangle
                         x:Name="SelectionRect"
                         Canvas.ZIndex="10000"

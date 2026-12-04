@@ -290,6 +290,7 @@ public sealed partial class EditorInspector : UserControl
         BgStyleCombo.SelectedIndex = 0;
         GradientDirectionSlider.Value = _controller.GradientDirectionDegrees;
         PaddingSlider.Value = _controller.CanvasPadding;
+        ExpandCanvasCheck.IsChecked = _controller.ExpandCanvasForAnnotations;
         CornerSlider.Value = _controller.CanvasCornerRadius;
         ShadowSlider.Value = _controller.CanvasShadow;
         ExportFrameCombo.SelectedIndex = (int)_controller.FramePreset;
@@ -1293,6 +1294,7 @@ public sealed partial class EditorInspector : UserControl
             ChooseBackgroundImageButton.Content = _controller.HasBackgroundImage ? "Replace image..." : "Choose image...";
             RemoveBackgroundImageButton.IsEnabled = !_backgroundSelectionBusy && _controller.HasBackgroundImage;
             BackgroundImageName.Text = _backgroundSelectionBusy ? "Choosing image..." : _controller.BackgroundFileName ?? "No image selected";
+            ExpandCanvasCheck.IsChecked = _controller.ExpandCanvasForAnnotations;
             UpdateBackgroundStyleUi();
         }
         finally
@@ -1430,6 +1432,16 @@ public sealed partial class EditorInspector : UserControl
 
         _controller.SetPadding(e.NewValue);
         UpdateSliderHeaders();
+    }
+
+    private void OnExpandCanvasToggled(object sender, RoutedEventArgs e)
+    {
+        if (_bgInitializing)
+        {
+            return;
+        }
+
+        _controller.SetExpandCanvasForAnnotations(ExpandCanvasCheck.IsChecked == true);
     }
 
     private void OnGradientDirectionChanged(object sender, RangeBaseValueChangedEventArgs e)

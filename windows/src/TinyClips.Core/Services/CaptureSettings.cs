@@ -503,6 +503,12 @@ public sealed class CaptureSettings : ICaptureSettings
         set => _settings.Set("screenshotEditorNativeSize", value);
     }
 
+    public bool ScreenshotEditorExpandCanvasForAnnotations
+    {
+        get => _settings.Get("screenshotEditorExpandCanvasForAnnotations", true);
+        set => _settings.Set("screenshotEditorExpandCanvasForAnnotations", value);
+    }
+
     public EditTool ScreenshotEditorDefaultTool
     {
         get
@@ -1046,6 +1052,7 @@ public sealed class CaptureSettings : ICaptureSettings
         WebcamCornerRadius = null;
         ShowScreenshotEditor = true;
         ScreenshotEditorNativeSize = false;
+        ScreenshotEditorExpandCanvasForAnnotations = true;
         // Stored, so finishing onboarding again can't make the migration treat this as an upgrade.
         ScreenshotEditorDefaultTool = EditTool.Background;
         ConfirmEditorEscape = true;

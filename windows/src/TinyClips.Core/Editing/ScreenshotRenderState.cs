@@ -226,6 +226,14 @@ public static class EditToolExtensions
 
     public static bool StoresRotation(this EditTool tool) => tool.SupportsRotation() && tool != EditTool.Pen;
 
+    /// <summary>
+    /// Vector annotations that may extend past the screenshot edge and grow the exported canvas.
+    /// Tools that sample source pixels (redaction) stay clipped to the image.
+    /// </summary>
+    public static bool CanOverflowImage(this EditTool tool) =>
+        tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Arrow or EditTool.Line or EditTool.Pen
+            or EditTool.Text or EditTool.Counter or EditTool.Emoji or EditTool.Pointer or EditTool.Callout;
+
     /// <summary>The tool's name in Agent Control settings, shared with the Mac app.</summary>
     public static string SettingId(this EditTool tool) => tool switch
     {
@@ -391,17 +399,37 @@ public sealed record AnnotationSnapshot(
 
 public readonly record struct ExportFrameLayout(Size FrameSize, Rect ImageBounds)
 {
+    /// <summary>
+    /// The frame size before any preset aspect growth: the image plus, on each side, the larger of
+    /// the even padding and that side's annotation overflow.
+    /// </summary>
+    public static Size BaseSize(double imageWidth, double imageHeight, double padding, AnnotationOverflow overflow = default)
+    {
+        var safePadding = Math.Max(0, padding);
+        var safeOverflow = overflow.Sanitized();
+        return new Size(
+            imageWidth + Math.Max(safePadding, safeOverflow.Left) + Math.Max(safePadding, safeOverflow.Right),
+            imageHeight + Math.Max(safePadding, safeOverflow.Top) + Math.Max(safePadding, safeOverflow.Bottom));
+    }
+
     public static ExportFrameLayout Create(
         double imageWidth,
         double imageHeight,
         double padding,
         ExportFramePreset preset,
         ExportHorizontalAlignment horizontalAlignment,
-        ExportVerticalAlignment verticalAlignment)
+        ExportVerticalAlignment verticalAlignment,
+        AnnotationOverflow overflow = default)
     {
         var safePadding = Math.Max(0, padding);
-        var baseWidth = imageWidth + safePadding * 2;
-        var baseHeight = imageHeight + safePadding * 2;
+        var safeOverflow = overflow.Sanitized();
+        // Overflow reuses padding that is already there: each side takes the larger of the two.
+        var leading = Math.Max(safePadding, safeOverflow.Left);
+        var trailing = Math.Max(safePadding, safeOverflow.Right);
+        var top = Math.Max(safePadding, safeOverflow.Top);
+        var bottom = Math.Max(safePadding, safeOverflow.Bottom);
+        var baseWidth = imageWidth + leading + trailing;
+        var baseHeight = imageHeight + top + bottom;
         var frameWidth = baseWidth;
         var frameHeight = baseHeight;
         var targetRatio = preset switch
@@ -443,8 +471,8 @@ public readonly record struct ExportFrameLayout(Size FrameSize, Rect ImageBounds
         return new ExportFrameLayout(
             new Size(frameWidth, frameHeight),
             new Rect(
-                safePadding + extraHorizontalSpace * horizontalFactor,
-                safePadding + extraVerticalSpace * verticalFactor,
+                leading + extraHorizontalSpace * horizontalFactor,
+                top + extraVerticalSpace * verticalFactor,
                 imageWidth,
                 imageHeight));
     }
@@ -486,4 +514,5 @@ public sealed record ScreenshotRenderState(
     double Shadow,
     bool IncludeBackground,
     ScreenshotExportSize OutputSize,
-    BackgroundImagePlacement ImagePlacement = BackgroundImagePlacement.Fill);
+    BackgroundImagePlacement ImagePlacement = BackgroundImagePlacement.Fill,
+    bool AllowsAnnotationOverflow = false);

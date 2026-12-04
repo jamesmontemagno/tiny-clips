@@ -17,7 +17,9 @@ public readonly record struct CalloutMeasurement(double Height, CalloutInkInsets
 
 /// <summary>Source-pixel placement, reflow and in-place conversion. The renderer supplies its
 /// actual font measurement; automation uses strict fit, while interactive conversion may move
-/// a bubble just enough to keep it on the image.</summary>
+/// a bubble just enough to keep it on the image. Interactive edits may pass a wider
+/// <c>fitBounds</c> (in image pixels) when the canvas can grow to fit annotations; omitting it
+/// keeps the strict image-only fit.</summary>
 public static class CalloutLayout
 {
     public static bool TryReflow(ScreenshotAnnotation annotation, int width, int height,
@@ -98,22 +100,23 @@ public static class CalloutLayout
     /// the editor commits one history entry only after success.</summary>
     public static bool TryChangeShape(ScreenshotAnnotation annotation, CalloutShape? shape, int width, int height,
         Color key, Func<ScreenshotAnnotation, double, CalloutMeasurement?> measure, Action<ScreenshotAnnotation> measurePlain,
-        Func<ScreenshotAnnotation, double> naturalWidth)
+        Func<ScreenshotAnnotation, double> naturalWidth, RectD? fitBounds = null)
     {
         if (annotation.Tool is not (EditTool.Text or EditTool.Callout)) return false;
         if (shape == annotation.TextShape) return true;
         var before = annotation.CaptureSnapshot();
         (annotation.TextBoxStyle, annotation.Color) = CalloutAppearance.ForShape(shape,
             before.TextBoxStyle, before.Color, key, annotation.FontSize, annotation.TextShape);
-        return TryFinishEdit(annotation, before, shape, width, height, measure, measurePlain, naturalWidth);
+        return TryFinishEdit(annotation, before, shape, width, height, measure, measurePlain, naturalWidth, fitBounds);
     }
 
     /// <summary>Finish an inspector or dialog transaction using its final text, font, and look.
     /// Layout is committed once, or all changes (including a shape change) are rolled back.</summary>
     public static bool TryFinishEdit(ScreenshotAnnotation annotation, AnnotationSnapshot before, CalloutShape? shape,
         int width, int height, Func<ScreenshotAnnotation, double, CalloutMeasurement?> measure,
-        Action<ScreenshotAnnotation> measurePlain, Func<ScreenshotAnnotation, double> naturalWidth)
+        Action<ScreenshotAnnotation> measurePlain, Func<ScreenshotAnnotation, double> naturalWidth, RectD? fitBounds = null)
     {
+        var area = FitArea(fitBounds, width, height);
         var old = new RectD(before.Bounds.X, before.Bounds.Y, before.Bounds.Width, before.Bounds.Height);
         if (annotation.FontSize != before.FontSize)
         {
@@ -139,13 +142,13 @@ public static class CalloutLayout
             var x1 = corners.Max(p => p.X);
             var y0 = corners.Min(p => p.Y);
             var y1 = corners.Max(p => p.Y);
-            if (x1 - x0 > width + .001 || y1 - y0 > height + .001)
+            if (x1 - x0 > area.Width + .001 || y1 - y0 > area.Height + .001)
             {
                 annotation.RestoreSnapshot(before);
                 return false;
             }
-            var dx = NudgeInside(x0, x1, width);
-            var dy = NudgeInside(y0, y1, height);
+            var dx = NudgeInside(x0, x1, area.Left, area.Right);
+            var dy = NudgeInside(y0, y1, area.Top, area.Bottom);
             var b = annotation.Bounds;
             annotation.Bounds = new(b.X + dx, b.Y + dy, b.Width, b.Height);
             return true;
@@ -156,7 +159,7 @@ public static class CalloutLayout
             // Never route an existing callout through new-placement logic: its tip identifies
             // a particular feature in the screenshot, even if the body needs to rewrap.
             var desired = annotation.IsCalloutAutoWidth ? AutoWidth(annotation, width, naturalWidth(annotation), measure) : old.Width;
-            if (TryRefitAtTarget(annotation, before, old.Center, desired, width, height, measure)) return true;
+            if (TryRefitAtTarget(annotation, before, old.Center, desired, width, area, measure)) return true;
         }
         else
         {
@@ -170,19 +173,20 @@ public static class CalloutLayout
     /// <summary>Both a dragged handle and a keyboard width adjustment take ownership of width.
     /// Merely grabbing a handle, or a resize that cannot fit, does not switch off automatic sizing.</summary>
     public static bool TryResizeWidth(ScreenshotAnnotation a, double left, double newWidth, int width, int height,
-        Func<ScreenshotAnnotation, double, CalloutMeasurement?> measure)
+        Func<ScreenshotAnnotation, double, CalloutMeasurement?> measure, RectD? fitBounds = null)
     {
         if (Math.Abs(newWidth - a.Bounds.Width) < .001) return true;
         var before = a.CaptureSnapshot();
         a.IsCalloutAutoWidth = false;
-        if (TryRefitAtTarget(a, before, new(left + newWidth / 2, Body(a).Center.Y), newWidth, width, height, measure))
+        if (TryRefitAtTarget(a, before, new(left + newWidth / 2, Body(a).Center.Y), newWidth, width,
+            FitArea(fitBounds, width, height), measure))
             return true;
         a.RestoreSnapshot(before);
         return false;
     }
 
     private static bool TryRefitAtTarget(ScreenshotAnnotation a, AnnotationSnapshot before, PointD preferred,
-        double desiredWidth, int width, int height, Func<ScreenshotAnnotation, double, CalloutMeasurement?> measure)
+        double desiredWidth, int width, RectD area, Func<ScreenshotAnnotation, double, CalloutMeasurement?> measure)
     {
         if (before.Points.Length != 1) return false;
         var old = new RectD(before.Bounds.X, before.Bounds.Y, before.Bounds.Width, before.Bounds.Height);
@@ -195,8 +199,8 @@ public static class CalloutLayout
         // Try the natural width and original center first. Only automatic bubbles may
         // rewrap at alternate widths when there is no room around their target.
         double[] widths = a.IsCalloutAutoWidth
-            ? [desiredWidth, cap, Math.Min(old.Width, cap), cap * .75, Math.Min(cap, aim.X - gap - style.BorderWidth),
-               Math.Min(cap, width - aim.X - gap - style.BorderWidth), desiredWidth * .75, desiredWidth * .5]
+            ? [desiredWidth, cap, Math.Min(old.Width, cap), cap * .75, Math.Min(cap, aim.X - area.Left - gap - style.BorderWidth),
+               Math.Min(cap, area.Right - aim.X - gap - style.BorderWidth), desiredWidth * .75, desiredWidth * .5]
             : [desiredWidth];
         foreach (var w in widths.Distinct())
         {
@@ -205,16 +209,17 @@ public static class CalloutLayout
             var body = new RectD(preferred.X - w / 2, preferred.Y - h / 2, w, h);
             var envelope = CalloutGeometry.VisualBounds(body, body.Center, style.CornerRadius, 0,
                 a.Rotation, style.BorderWidth, a.CalloutShape);
-            if (envelope.Width > width || envelope.Height > height) continue;
+            if (envelope.Width > area.Width || envelope.Height > area.Height) continue;
             var rx = envelope.Width / 2;
             var ry = envelope.Height / 2;
-            PointD Clamp(PointD c) => new(Math.Clamp(c.X, rx, width - rx), Math.Clamp(c.Y, ry, height - ry));
+            PointD Clamp(PointD c) => new(Math.Clamp(c.X, area.Left + rx, area.Right - rx), Math.Clamp(c.Y, area.Top + ry, area.Bottom - ry));
             PointD[] centers = [preferred,
                 new(preferred.X, aim.Y - ry - gap), new(preferred.X, aim.Y + ry + gap),
                 new(aim.X - rx - gap, preferred.Y), new(aim.X + rx + gap, preferred.Y),
                 new(aim.X, aim.Y - ry - gap), new(aim.X, aim.Y + ry + gap),
                 new(aim.X - rx - gap, aim.Y), new(aim.X + rx + gap, aim.Y),
-                new(rx, ry), new(width - rx, ry), new(rx, height - ry), new(width - rx, height - ry)];
+                new(area.Left + rx, area.Top + ry), new(area.Right - rx, area.Top + ry),
+                new(area.Left + rx, area.Bottom - ry), new(area.Right - rx, area.Bottom - ry)];
             foreach (var center in centers.Select(Clamp).Distinct().OrderBy(c => RotatableAnnotationGeometry.Distance(c, preferred)))
             {
                 var placed = body with { X = center.X - w / 2, Y = center.Y - h / 2 };
@@ -222,7 +227,7 @@ public static class CalloutLayout
                 var stored = new PointD((float)local.X, (float)local.Y);
                 if (needsTail && !HasExposedTip(placed, stored, style, a.PointerWidth, a.CalloutShape))
                     continue;
-                if (TryFit(a, placed, stored, measured, width, height, allowMove: false)) return true;
+                if (TryFit(a, placed, stored, measured, area, allowMove: false)) return true;
             }
         }
         return false;
@@ -239,10 +244,16 @@ public static class CalloutLayout
 
     private static RectD Body(ScreenshotAnnotation a) => new(a.Bounds.X, a.Bounds.Y, a.Bounds.Width, a.Bounds.Height);
 
-    private static double NudgeInside(double min, double max, int extent) =>
-        min < 0 ? -min : Math.Max(-min, Math.Min(0, extent - max));
+    private static RectD FitArea(RectD? fitBounds, int width, int height) =>
+        fitBounds is { Width: > 0, Height: > 0 } area ? area : new RectD(0, 0, width, height);
 
-    private static bool TryFit(ScreenshotAnnotation a, RectD body, PointD tip, CalloutMeasurement measurement, int width, int height, bool allowMove)
+    private static double NudgeInside(double min, double max, double low, double high) =>
+        min < low ? low - min : Math.Max(low - min, Math.Min(0, high - max));
+
+    private static bool TryFit(ScreenshotAnnotation a, RectD body, PointD tip, CalloutMeasurement measurement, int width, int height, bool allowMove) =>
+        TryFit(a, body, tip, measurement, new RectD(0, 0, width, height), allowMove);
+
+    private static bool TryFit(ScreenshotAnnotation a, RectD body, PointD tip, CalloutMeasurement measurement, RectD area, bool allowMove)
     {
         const double tolerance = 0.001;
         RectD Bounds(RectD b, Vector2 p) => CalloutGeometry.VisualBounds(b, new(p.X, p.Y), a.TextBoxStyle.CornerRadius,
@@ -251,14 +262,14 @@ public static class CalloutLayout
         var visual = Bounds(body, storedTip);
         if (allowMove)
         {
-            var dx = NudgeInside(visual.Left, visual.Right, width);
-            var dy = NudgeInside(visual.Top, visual.Bottom, height);
+            var dx = NudgeInside(visual.Left, visual.Right, area.Left, area.Right);
+            var dy = NudgeInside(visual.Top, visual.Bottom, area.Top, area.Bottom);
             body = body with { X = body.X + dx, Y = body.Y + dy };
             storedTip = new((float)(tip.X + dx), (float)(tip.Y + dy));
             visual = Bounds(body, storedTip);
         }
-        if (!(visual.Left >= -tolerance && visual.Top >= -tolerance &&
-            visual.Right <= width + tolerance && visual.Bottom <= height + tolerance)) return false;
+        if (!(visual.Left >= area.Left - tolerance && visual.Top >= area.Top - tolerance &&
+            visual.Right <= area.Right + tolerance && visual.Bottom <= area.Bottom + tolerance)) return false;
         a.Bounds = new Rect(body.X, body.Y, body.Width, body.Height);
         a.CalloutInk = measurement.Ink;
         a.UsesCalloutSoftWrap = measurement.UsesSoftWrap;

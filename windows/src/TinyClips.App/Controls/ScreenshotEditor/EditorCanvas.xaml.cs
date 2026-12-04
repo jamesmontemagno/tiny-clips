@@ -6,6 +6,8 @@ using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Windows.Devices.Input;
@@ -146,6 +148,7 @@ public sealed partial class EditorCanvas : UserControl
         _settings = settings;
         _nativeSizeSelected = settings.ScreenshotEditorNativeSize;
         NativeSizeToggleButton.IsChecked = _nativeSizeSelected;
+        _controller.SetExpandCanvasForAnnotations(settings.ScreenshotEditorExpandCanvasForAnnotations);
         _controller.ImageChanged += OnControllerImageChanged;
         _controller.AnnotationsStructureChanged += (_, _) =>
         {
@@ -374,6 +377,11 @@ public sealed partial class EditorCanvas : UserControl
 
     private void OnControllerBackgroundChanged(object? sender, EventArgs e)
     {
+        if (_settings is not null
+            && _settings.ScreenshotEditorExpandCanvasForAnnotations != _controller.ExpandCanvasForAnnotations)
+        {
+            _settings.ScreenshotEditorExpandCanvasForAnnotations = _controller.ExpandCanvasForAnnotations;
+        }
         LayoutCanvas();
         RepositionAll();
         ApplyNativeSizeZoom();
@@ -555,6 +563,37 @@ public sealed partial class EditorCanvas : UserControl
             Math.Min(ImageCard.Width, ImageCard.Height) / 2.0);
         ImageCard.CornerRadius = new CornerRadius(Math.Max(0, scaledCornerRadius));
         ImageCard.Translation = new Vector3(0, 0, (float)(_controller.CanvasShadow > 0 ? Math.Max(8, _controller.CanvasShadow) : 0));
+        ApplyAnnotationLayerClip(new Rect(imageOffX, imageOffY, ImageCard.Width, ImageCard.Height), Math.Max(0, scaledCornerRadius));
+    }
+
+    private RectangleClip? _annotationLayerClip;
+
+    /// <summary>
+    /// Mirrors export clipping in the preview: with canvas expansion off every annotation is drawn
+    /// inside the rounded image card, so the annotation layer gets the card's clip. With expansion on
+    /// the layer is unclipped (redaction keeps its own image clip). Selection adorners live outside
+    /// this layer and are never clipped.
+    /// </summary>
+    private void ApplyAnnotationLayerClip(Rect card, double cornerRadius)
+    {
+        var layerVisual = ElementCompositionPreview.GetElementVisual(AnnotationLayer);
+        if (_controller.ExpandCanvasForAnnotations)
+        {
+            layerVisual.Clip = null;
+            return;
+        }
+
+        _annotationLayerClip ??= layerVisual.Compositor.CreateRectangleClip();
+        _annotationLayerClip.Left = (float)card.Left;
+        _annotationLayerClip.Top = (float)card.Top;
+        _annotationLayerClip.Right = (float)card.Right;
+        _annotationLayerClip.Bottom = (float)card.Bottom;
+        var radius = new Vector2((float)cornerRadius);
+        _annotationLayerClip.TopLeftRadius = radius;
+        _annotationLayerClip.TopRightRadius = radius;
+        _annotationLayerClip.BottomRightRadius = radius;
+        _annotationLayerClip.BottomLeftRadius = radius;
+        layerVisual.Clip = _annotationLayerClip;
     }
 
     private Brush MakeBackgroundBrush(Size frameSize)
@@ -662,13 +701,13 @@ public sealed partial class EditorCanvas : UserControl
         {
             if (visual.Group is not null)
             {
-                OverlayCanvas.Children.Remove(visual.Group);
+                AnnotationLayer.Children.Remove(visual.Group);
                 return;
             }
-            OverlayCanvas.Children.Remove(visual.Primary);
+            AnnotationLayer.Children.Remove(visual.Primary);
             if (visual.Secondary is not null)
             {
-                OverlayCanvas.Children.Remove(visual.Secondary);
+                AnnotationLayer.Children.Remove(visual.Secondary);
             }
         }
     }
@@ -773,8 +812,8 @@ public sealed partial class EditorCanvas : UserControl
                 var rect = new Rectangle { Fill = fill };
                 MakeRotatable(rect);
                 var ring = new ShapesPath { Fill = stroke, RenderTransform = new RotateTransform() };
-                OverlayCanvas.Children.Add(rect);
-                OverlayCanvas.Children.Add(ring);
+                AnnotationLayer.Children.Add(rect);
+                AnnotationLayer.Children.Add(ring);
                 return new AnnotationVisual { Primary = rect, Secondary = ring, StrokeBrush = stroke, FillBrush = fill };
             }
             case EditTool.Ellipse:
@@ -783,7 +822,7 @@ public sealed partial class EditorCanvas : UserControl
                 var fill = new SolidColorBrush();
                 var ellipse = new Ellipse { Stroke = stroke, Fill = fill };
                 MakeRotatable(ellipse);
-                OverlayCanvas.Children.Add(ellipse);
+                AnnotationLayer.Children.Add(ellipse);
                 return new AnnotationVisual { Primary = ellipse, StrokeBrush = stroke, FillBrush = fill };
             }
             case EditTool.Line:
@@ -798,7 +837,7 @@ public sealed partial class EditorCanvas : UserControl
                 var group = new Canvas();
                 group.Children.Add(body);
                 group.Children.Add(outline);
-                OverlayCanvas.Children.Add(group);
+                AnnotationLayer.Children.Add(group);
                 return new AnnotationVisual { Primary = body, Secondary = outline, Group = group, StrokeBrush = stroke, FillBrush = fill };
             }
             case EditTool.Pen:
@@ -806,7 +845,7 @@ public sealed partial class EditorCanvas : UserControl
                 // One filled, tapered outline, so a translucent color stays even.
                 var fill = new SolidColorBrush();
                 var stroke = new ShapesPath { Fill = fill };
-                OverlayCanvas.Children.Add(stroke);
+                AnnotationLayer.Children.Add(stroke);
                 return new AnnotationVisual { Primary = stroke, FillBrush = fill };
             }
             case EditTool.Redact:
@@ -817,7 +856,7 @@ public sealed partial class EditorCanvas : UserControl
                 if (wantsImage)
                 {
                     var img = new Image { Stretch = Stretch.Fill, Source = ann.RedactPreview };
-                    OverlayCanvas.Children.Add(img);
+                    AnnotationLayer.Children.Add(img);
                     return new AnnotationVisual { Primary = img };
                 }
                 var placeholder = new Rectangle
@@ -826,7 +865,7 @@ public sealed partial class EditorCanvas : UserControl
                     RadiusX = 4,
                     RadiusY = 4,
                 };
-                OverlayCanvas.Children.Add(placeholder);
+                AnnotationLayer.Children.Add(placeholder);
                 return new AnnotationVisual { Primary = placeholder };
             }
             case EditTool.Text:
@@ -847,7 +886,7 @@ public sealed partial class EditorCanvas : UserControl
                     BorderBrush = borderBrush,
                 };
                 MakeRotatable(border);
-                OverlayCanvas.Children.Add(border);
+                AnnotationLayer.Children.Add(border);
                 return new AnnotationVisual
                 {
                     Primary = border,
@@ -868,7 +907,7 @@ public sealed partial class EditorCanvas : UserControl
                 group.RenderTransform = new RotateTransform();
                 group.Children.Add(path);
                 group.Children.Add(text);
-                OverlayCanvas.Children.Add(group);
+                AnnotationLayer.Children.Add(group);
                 return new AnnotationVisual { Primary = path, Secondary = text, Group = group,
                     FillBrush = fill, StrokeBrush = stroke, TextBrush = textBrush };
             }
@@ -885,7 +924,7 @@ public sealed partial class EditorCanvas : UserControl
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center,
                 });
-                OverlayCanvas.Children.Add(grid);
+                AnnotationLayer.Children.Add(grid);
                 return new AnnotationVisual { Primary = grid, StrokeBrush = circleBrush, TextBrush = textBrush };
             }
             case EditTool.Emoji:
@@ -900,7 +939,7 @@ public sealed partial class EditorCanvas : UserControl
                     VerticalAlignment = VerticalAlignment.Center,
                     TextLineBounds = TextLineBounds.Tight,
                 });
-                OverlayCanvas.Children.Add(grid);
+                AnnotationLayer.Children.Add(grid);
                 return new AnnotationVisual { Primary = grid };
             }
             case EditTool.Pointer:
@@ -917,7 +956,7 @@ public sealed partial class EditorCanvas : UserControl
                     RenderTransform = new TranslateTransform(),
                 });
                 grid.Children.Add(new Polygon { Fill = fill, Stroke = stroke, StrokeLineJoin = PenLineJoin.Round });
-                OverlayCanvas.Children.Add(grid);
+                AnnotationLayer.Children.Add(grid);
                 return new AnnotationVisual { Primary = grid, FillBrush = fill, StrokeBrush = stroke };
             }
             default:
@@ -1249,12 +1288,19 @@ public sealed partial class EditorCanvas : UserControl
         ((ShapesPath)visual.Primary).Data = geometry;
     }
 
-    private static void PositionRedact(Annotation ann, AnnotationVisual visual, double scale, double offX, double offY)
+    private void PositionRedact(Annotation ann, AnnotationVisual visual, double scale, double offX, double offY)
     {
         var b = EditorController.NormalizedBounds(ann);
         var tl = ToCanvas(new Point(b.X, b.Y), scale, offX, offY);
         var w = b.Width * scale;
         var h = b.Height * scale;
+        // Redaction samples the screenshot, so like the export it never paints past the image.
+        var imageWidth = (_controller.Bitmap?.PixelWidth ?? 0) * scale;
+        var imageHeight = (_controller.Bitmap?.PixelHeight ?? 0) * scale;
+        var clip = new RectangleGeometry
+        {
+            Rect = new Rect(offX - tl.X, offY - tl.Y, Math.Max(0, imageWidth), Math.Max(0, imageHeight)),
+        };
 
         if (visual.Primary is Image img)
         {
@@ -1263,6 +1309,7 @@ public sealed partial class EditorCanvas : UserControl
             img.Width = w;
             img.Height = h;
             img.Source = ann.RedactPreview;
+            img.Clip = clip;
         }
         else if (visual.Primary is Rectangle rect)
         {
@@ -1275,6 +1322,7 @@ public sealed partial class EditorCanvas : UserControl
             Canvas.SetTop(rect, tl.Y);
             rect.Width = w;
             rect.Height = h;
+            rect.Clip = clip;
         }
     }
 

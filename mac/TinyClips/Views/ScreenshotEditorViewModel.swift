@@ -133,7 +133,10 @@ class ScreenshotEditorViewModel: ObservableObject {
     @Published var exportFramePreset: ExportFramePreset = .original
     @Published var horizontalExportAlignment: ExportHorizontalAlignment = .center
     @Published var verticalExportAlignment: ExportVerticalAlignment = .center
-
+    /// Annotations drawn past the image grow the canvas on those sides. Off keeps them on the image.
+    @Published var expandsCanvasForAnnotations: Bool
+    /// The canvas size is held while a drag is in progress so the image does not rescale under the pointer.
+    @Published private var frozenAnnotationOverflow: AnnotationOverflowInsets?
     private var pencilPoints: [CGPoint] = []
     private var isAdjustingSelectedLineWidth = false
     private var didRecordLineWidthAdjustment = false
@@ -177,6 +180,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     private var initialExportFramePreset: ExportFramePreset
     private var initialHorizontalExportAlignment: ExportHorizontalAlignment
     private var initialVerticalExportAlignment: ExportVerticalAlignment
+    private var initialExpandsCanvasForAnnotations: Bool
     private var hasPendingChanges = false
 
     init(url: URL) {
@@ -185,6 +189,8 @@ class ScreenshotEditorViewModel: ObservableObject {
         self.saveFormat = settings.imageFormat
         self.saveScale = settings.screenshotScale
         self.saveJpegQuality = settings.jpegQuality
+        self.expandsCanvasForAnnotations = settings.screenshotEditorExpandCanvasForAnnotations
+        self.initialExpandsCanvasForAnnotations = settings.screenshotEditorExpandCanvasForAnnotations
         if let image = ImagePixelDensity.loadImage(contentsOf: url) {
             self.originalImage = image
             self.sourcePixelScale = ImagePixelDensity.scaleFactor(for: image)
@@ -367,6 +373,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         let pixelLayout = ExportFrameLayout.make(
             imageSize: imagePixelSize,
             padding: canvasPadding,
+            overflow: annotationOverflow,
             preset: exportFramePreset,
             horizontalAlignment: horizontalExportAlignment,
             verticalAlignment: verticalExportAlignment
@@ -385,6 +392,7 @@ class ScreenshotEditorViewModel: ObservableObject {
                 height: imagePixelSize.height * displayScale
             ),
             padding: canvasPadding * displayScale,
+            overflow: annotationOverflow.scaled(by: displayScale),
             preset: exportFramePreset,
             horizontalAlignment: horizontalExportAlignment,
             verticalAlignment: verticalExportAlignment
@@ -882,6 +890,11 @@ class ScreenshotEditorViewModel: ObservableObject {
             return true
         }
 
+        // The toggle only changes the export when there are annotations it could expand or clip.
+        if expandsCanvasForAnnotations != initialExpandsCanvasForAnnotations && !annotations.isEmpty {
+            return true
+        }
+
         return false
     }
 
@@ -1350,17 +1363,16 @@ class ScreenshotEditorViewModel: ObservableObject {
     // away from its original hit area must never turn an edit into a new drawing (or vice versa).
     private func dragOwner(at point: CGPoint, displaySize: CGSize) -> CanvasDrag {
         guard textEditPosition == nil else { return .ignored }
-        let isInsideImage = (0...1).contains(point.x) && (0...1).contains(point.y)
         if let index = editableSelectionIndex {
             let annotation = annotations[index]
             if let handle = handleTarget(at: point, for: annotation, displaySize: displaySize, selected: true) {
                 return .edit(index, handle)
             }
-            if selectedTool != .move, isInsideImage, contains(point, in: annotation) {
+            if selectedTool != .move, acceptsPress(at: point, for: annotation.tool), contains(point, in: annotation) {
                 return .edit(index, .body)
             }
         }
-        guard isInsideImage else { return .ignored }
+        guard acceptsPress(at: point, for: selectedTool) else { return .ignored }
         if selectedTool == .move {
             guard let index = annotationIndex(at: point) else { return .tool(.move) }
             return .edit(index, handleTarget(at: point, for: annotations[index], displaySize: displaySize, selected: false) ?? .body)
@@ -1371,7 +1383,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     private func finishTap(at point: CGPoint, displaySize: CGSize) {
         guard textEditPosition == nil else { return }
         if case .ignored = canvasDrag { return }
-        guard (0...1).contains(point.x), (0...1).contains(point.y) else { return }
+        guard acceptsPress(at: point, for: selectedTool) else { return }
         if selectedTool == .move {
             selectedAnnotationIndex = annotationIndex(at: point)
             return
@@ -1407,6 +1419,7 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     func handleDrag(start: CGPoint, current: CGPoint, isAspectLocked: Bool = false, displaySize: CGSize = .zero) {
         if canvasDrag == nil {
+            frozenAnnotationOverflow = annotationOverflow
             canvasDrag = dragOwner(at: start, displaySize: displaySize)
         }
         if !crossedDragThreshold {
@@ -1424,13 +1437,14 @@ class ScreenshotEditorViewModel: ObservableObject {
             let dy = current.y - start.y
             switch target {
             case .body:
-                moveAnnotation(at: index, dx: max(0, min(1, current.x)) - start.x, dy: max(0, min(1, current.y)) - start.y)
+                let target = clampedToReach(current, for: annotations[index].tool)
+                moveAnnotation(at: index, dx: target.x - start.x, dy: target.y - start.y)
             case .rotation: rotateAnnotation(at: index, toward: current, snaps: isAspectLocked)
             case .corner(let handle): resizeAnnotation(at: index, from: handle, to: current)
             case .bend: bendArrow(at: index, toward: current, displaySize: displaySize)
             case .calloutTip:
                 var candidate = annotations[index]
-                candidate.points = [CGPoint(x: max(0, min(1, current.x)), y: max(0, min(1, current.y)))]
+                candidate.points = [clampedToReach(current, for: .callout)]
                 if calloutFits(candidate) {
                     annotations[index] = candidate
                     calloutError = nil
@@ -1450,8 +1464,7 @@ class ScreenshotEditorViewModel: ObservableObject {
                 markDirty()
             }
         case .tool(let tool):
-            let clamped = CGPoint(x: max(0, min(1, current.x)), y: max(0, min(1, current.y)))
-            updateToolDrag(tool, start: start, current: clamped, isAspectLocked: isAspectLocked, displaySize: displaySize)
+            updateToolDrag(tool, start: start, current: clampedToReach(current, for: tool), isAspectLocked: isAspectLocked, displaySize: displaySize)
         case .ignored, nil: break
         }
     }
@@ -1503,7 +1516,7 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     func handleDragEnd(start: CGPoint, end: CGPoint, isAspectLocked: Bool = false, displaySize: CGSize = .zero) {
         handleDrag(start: start, current: end, isAspectLocked: isAspectLocked, displaySize: displaySize)
-        defer { canvasDrag = nil; crossedDragThreshold = false }
+        defer { canvasDrag = nil; crossedDragThreshold = false; frozenAnnotationOverflow = nil }
         guard crossedDragThreshold else {
             finishTap(at: start, displaySize: displaySize)
             return
@@ -1570,6 +1583,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         }
         canvasDrag = nil
         crossedDragThreshold = false
+        frozenAnnotationOverflow = nil
     }
 
     private func moveAnnotation(at index: Int, dx: CGFloat, dy: CGFloat) {
@@ -1593,8 +1607,9 @@ class ScreenshotEditorViewModel: ObservableObject {
             let maxX = max(tip.x, footprint.maxX / imagePixelSize.width)
             let minY = min(tip.y, footprint.minY / imagePixelSize.height)
             let maxY = max(tip.y, footprint.maxY / imagePixelSize.height)
-            let x = max(-minX, min(1 - maxX, dx))
-            let y = max(-minY, min(1 - maxY, dy))
+            let reach = annotationReach
+            let x = max(reach.minX - minX, min(reach.maxX - maxX, dx))
+            let y = max(reach.minY - minY, min(reach.maxY - maxY, dy))
             ann.rect = dragOriginalAnnotationRect.offsetBy(dx: x, dy: y)
             ann.points = [CGPoint(x: tip.x + x, y: tip.y + y)]
         } else {
@@ -1761,7 +1776,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             annotation.rect.size.width = abs(x - anchor)
             // A dragged width is a choice: the text wraps inside it from now on.
             annotation.calloutAutoWidth = false
-            guard let reflowed = CalloutTextLayout.reflow(annotation, imageSize: imagePixelSize) else {
+            guard let reflowed = CalloutTextLayout.reflow(annotation, imageSize: imagePixelSize, bounds: annotationReach) else {
                 calloutError = "Callout text does not fit. Widen the body or reduce text, font size, or padding."
                 return
             }
@@ -2082,6 +2097,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         initialExportFramePreset = exportFramePreset
         initialHorizontalExportAlignment = horizontalExportAlignment
         initialVerticalExportAlignment = verticalExportAlignment
+        initialExpandsCanvasForAnnotations = expandsCanvasForAnnotations
     }
 
     private func canvasState() -> EditorCanvasState {
@@ -2220,7 +2236,123 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     private func exportBasePixelSize() -> CGSize {
         guard let imagePixelRect = fullImagePixelRect else { return .zero }
-        return exportLayout(for: imagePixelRect.size).frameSize
+        return exportLayout(for: imagePixelRect.size, overflow: liveAnnotationOverflow).frameSize
+    }
+
+    /// The canvas growth shown in the editor; held steady while a drag is in progress.
+    var annotationOverflow: AnnotationOverflowInsets {
+        frozenAnnotationOverflow ?? liveAnnotationOverflow
+    }
+
+    /// Room the current annotations need past each image edge, in image pixels.
+    var liveAnnotationOverflow: AnnotationOverflowInsets {
+        guard expandsCanvasForAnnotations, imagePixelSize.width > 0, imagePixelSize.height > 0 else { return .zero }
+        var bounds = CGRect.null
+        for annotation in annotations where annotation.tool.canOverflowImage {
+            bounds = bounds.union(annotationPixelBounds(annotation))
+        }
+        return AnnotationOverflowInsets.fitting(bounds, imageSize: imagePixelSize)
+    }
+
+    /// The normalized area annotations may reach: the image, or the image plus the most the canvas
+    /// can grow on every side.
+    var annotationReach: CGRect {
+        let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+        guard expandsCanvasForAnnotations, imagePixelSize.width > 0, imagePixelSize.height > 0 else { return unit }
+        let reach = AnnotationOverflowInsets.maximumPixels(for: imagePixelSize)
+        return unit.insetBy(dx: -reach / imagePixelSize.width, dy: -reach / imagePixelSize.height)
+    }
+
+    /// The normalized canvas area the editor currently shows around the image.
+    private var visibleCanvasArea: CGRect {
+        guard imagePixelSize.width > 0, imagePixelSize.height > 0 else { return CGRect(x: 0, y: 0, width: 1, height: 1) }
+        let layout = ExportFrameLayout.make(
+            imageSize: imagePixelSize,
+            padding: canvasPadding,
+            overflow: annotationOverflow,
+            preset: exportFramePreset,
+            horizontalAlignment: horizontalExportAlignment,
+            verticalAlignment: verticalExportAlignment
+        )
+        return CGRect(
+            x: -layout.imageRect.minX / imagePixelSize.width,
+            y: -layout.imageRect.minY / imagePixelSize.height,
+            width: layout.frameSize.width / imagePixelSize.width,
+            height: layout.frameSize.height / imagePixelSize.height
+        )
+    }
+
+    private func clampedToReach(_ point: CGPoint, for tool: EditTool) -> CGPoint {
+        let area = tool.canOverflowImage ? annotationReach : CGRect(x: 0, y: 0, width: 1, height: 1)
+        return CGPoint(x: min(area.maxX, max(area.minX, point.x)), y: min(area.maxY, max(area.minY, point.y)))
+    }
+
+    /// Where a press may start drawing or select something: the image, or, when the canvas
+    /// grows to fit annotations, the whole visible canvas for tools that may leave the image.
+    private func acceptsPress(at point: CGPoint, for tool: EditTool) -> Bool {
+        if (0...1).contains(point.x) && (0...1).contains(point.y) { return true }
+        guard expandsCanvasForAnnotations, tool.canOverflowImage || tool == .move else { return false }
+        return visibleCanvasArea.contains(point)
+    }
+
+    /// Approximate drawn extent of an annotation in image pixels (top-left origin), including
+    /// strokes, outlines, arrow heads, and text box decoration.
+    func annotationPixelBounds(_ annotation: ScreenshotAnnotation) -> CGRect {
+        let size = imagePixelSize
+        guard size.width > 0, size.height > 0 else { return .null }
+        func bounds(of points: [CGPoint]) -> CGRect {
+            guard let first = points.first else { return .null }
+            return points.dropFirst().reduce(CGRect(origin: first, size: .zero)) { $0.union(CGRect(origin: $1, size: .zero)) }
+        }
+        switch annotation.tool {
+        case .arrow, .line:
+            let line = scaledLinePoints(for: annotation, imageSize: size, origin: .zero)
+            let outline = annotation.tool == .arrow
+                ? ArrowGeometry.build(start: line.start, end: line.end, width: annotation.lineWidth, options: annotation.arrow,
+                                      startCap: annotation.startCap, join: annotation.lineJoin).points
+                : LineGeometry.outline(start: line.start, end: line.end, width: annotation.lineWidth,
+                                       startCap: annotation.startCap, endCap: annotation.endCap)
+            let reach = annotation.strokeAlignment == .inside ? 0 : annotation.outlineWidth
+            let shape = outline.isEmpty ? bounds(of: [line.start, line.end]) : bounds(of: outline)
+            return shape.insetBy(dx: -(reach + annotation.lineWidth / 2), dy: -(reach + annotation.lineWidth / 2))
+        case .pencil:
+            let points = annotation.points.map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) }
+            return bounds(of: points).insetBy(dx: -annotation.lineWidth, dy: -annotation.lineWidth)
+        case .callout:
+            let footprint = calloutFootprint(annotation)
+            guard let tip = annotation.points.first else { return footprint }
+            return footprint.union(CGRect(origin: scaledPoint(tip, imageSize: size, origin: .zero), size: .zero))
+        case .text:
+            let rect = normalizedTextDecoratedRect(for: annotation)
+            return bounds(of: RotatableAnnotationGeometry.corners(of: rect, rotation: annotation.rotation, in: size))
+        case .pointer:
+            let pointer = annotation.pointer
+            let rect = RotatableAnnotationGeometry.scaledRect(annotation.rect.standardized, in: size)
+            var shape = PointerGeometry.path(for: pointer.style, in: rect).boundingBoxOfPath.union(rect)
+            if pointer.strokeWidth > 0 {
+                // Matches the export stroke (default miter join), whose sharp tips reach past half the width.
+                let stroked = PointerGeometry.path(for: pointer.style, in: rect)
+                    .copy(strokingWithWidth: pointer.strokeWidth, lineCap: .butt, lineJoin: .miter, miterLimit: 10)
+                shape = shape.union(stroked.boundingBoxOfPath)
+            }
+            if pointer.shadow.enabled {
+                let shadow = pointer.shadow
+                let spread = shadow.blur * 2 + max(abs(shadow.offsetX), abs(shadow.offsetY))
+                shape = shape.insetBy(dx: -spread, dy: -spread)
+            }
+            let center = CGPoint(x: rect.midX, y: rect.midY)
+            let corners = [
+                CGPoint(x: shape.minX, y: shape.minY), CGPoint(x: shape.maxX, y: shape.minY),
+                CGPoint(x: shape.minX, y: shape.maxY), CGPoint(x: shape.maxX, y: shape.maxY),
+            ].map { RotatableAnnotationGeometry.rotate($0, around: center, by: annotation.rotation) }
+            return bounds(of: corners)
+        case .rectangle, .circle, .number, .emoji:
+            let corners = RotatableAnnotationGeometry.corners(of: annotation.rect.standardized, rotation: annotation.rotation, in: size)
+            let extra = annotation.tool == .rectangle || annotation.tool == .circle ? annotation.lineWidth : 0
+            return bounds(of: corners).insetBy(dx: -extra, dy: -extra)
+        case .blur, .crop, .move, .background:
+            return .null
+        }
     }
 
     private func originalLinePoints() -> LinePoints {
@@ -2367,7 +2499,8 @@ class ScreenshotEditorViewModel: ObservableObject {
         var sized = annotation
         let margin = annotation.textBoxStyle.borderWidth / 1600
         let x = annotation.rect.midX - width / 2
-        sized.rect.origin.x = annotation.isRotated ? x : max(margin, min(1 - margin - width, x))
+        let reach = annotationReach
+        sized.rect.origin.x = annotation.isRotated ? x : max(reach.minX + margin, min(reach.maxX - margin - width, x))
         sized.rect.size.width = width
         sized.calloutMinimumHeight = 0
         return sized
@@ -2376,8 +2509,10 @@ class ScreenshotEditorViewModel: ObservableObject {
     private func calloutFits(_ original: ScreenshotAnnotation) -> Bool {
         guard original.tool == .callout else { return true }
         let candidate = autoSized(original)
-        guard let rect = CalloutTextLayout.reflow(candidate, imageSize: imagePixelSize),
-              let tip = candidate.points.first, (0...1).contains(tip.x), (0...1).contains(tip.y) else {
+        let reach = annotationReach
+        guard let rect = CalloutTextLayout.reflow(candidate, imageSize: imagePixelSize, bounds: reach),
+              let tip = candidate.points.first,
+              (reach.minX...reach.maxX).contains(tip.x), (reach.minY...reach.maxY).contains(tip.y) else {
             calloutError = "Callout text does not fit. Widen the body, reduce the text, font size, or padding, or move it upward."
             return false
         }
@@ -2385,8 +2520,10 @@ class ScreenshotEditorViewModel: ObservableObject {
         reflowed.rect = rect
         let bounds = calloutFootprint(reflowed)
         let epsilon: CGFloat = 0.001
-        guard !bounds.isNull, bounds.minX >= -epsilon, bounds.minY >= -epsilon,
-              bounds.maxX <= imagePixelSize.width + epsilon, bounds.maxY <= imagePixelSize.height + epsilon else {
+        let limit = CGRect(x: reach.minX * imagePixelSize.width, y: reach.minY * imagePixelSize.height,
+                           width: reach.width * imagePixelSize.width, height: reach.height * imagePixelSize.height)
+        guard !bounds.isNull, bounds.minX >= limit.minX - epsilon, bounds.minY >= limit.minY - epsilon,
+              bounds.maxX <= limit.maxX + epsilon, bounds.maxY <= limit.maxY + epsilon else {
             calloutError = "The callout or its outline does not fit. Move it inward or reduce its size."
             return false
         }
@@ -2397,7 +2534,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         var candidate = autoSized(value)
         if candidate.tool == .callout {
             guard calloutFits(candidate),
-                  let rect = CalloutTextLayout.reflow(candidate, imageSize: imagePixelSize) else { return }
+                  let rect = CalloutTextLayout.reflow(candidate, imageSize: imagePixelSize, bounds: annotationReach) else { return }
             candidate.rect = rect
             calloutError = nil
         }
@@ -2466,7 +2603,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             } else {
                 let keepTail = hasCalloutTail(annotations[index])
                 candidate = autoSized(candidate)
-                if let rect = CalloutTextLayout.reflow(candidate, imageSize: size) { candidate.rect = rect }
+                if let rect = CalloutTextLayout.reflow(candidate, imageSize: size, bounds: annotationReach) { candidate.rect = rect }
                 if !calloutFits(candidate) || (keepTail && !hasCalloutTail(candidate)) {
                     // A narrower text column may grow over the target. Move the body, never the aim.
                     let center = CGPoint(x: oldBody.midX / size.width, y: oldBody.midY / size.height)
@@ -2701,7 +2838,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         if width != 0 { candidate.calloutAutoWidth = false }
         candidate.points = [CGPoint(x: tip.x + dx + tipX / imagePixelSize.width,
                                     y: tip.y + dy + tipY / imagePixelSize.height)]
-        guard calloutFits(candidate), let rect = CalloutTextLayout.reflow(candidate, imageSize: imagePixelSize) else { return }
+        guard calloutFits(candidate), let rect = CalloutTextLayout.reflow(candidate, imageSize: imagePixelSize, bounds: annotationReach) else { return }
         candidate.rect = rect
         recordHistory()
         annotations[index] = candidate
@@ -2905,8 +3042,12 @@ class ScreenshotEditorViewModel: ObservableObject {
         guard let cropPixelRect = explicitCropPixelRect ?? fullImagePixelRect else {
             return nil
         }
+        // Annotations past the image edges are drawn over the whole canvas, which grows to fit them.
+        let drawsAnnotationsOverCanvas = includesExportDecorations && explicitCropPixelRect == nil
+            && expandsCanvasForAnnotations
         let layout = includesExportDecorations
-            ? exportLayout(for: cropPixelRect.size)
+            ? exportLayout(for: cropPixelRect.size,
+                           overflow: drawsAnnotationsOverCanvas ? liveAnnotationOverflow : .zero)
             : ExportFrameLayout(
                 frameSize: cropPixelRect.size,
                 imageRect: CGRect(origin: .zero, size: cropPixelRect.size)
@@ -3016,24 +3157,37 @@ class ScreenshotEditorViewModel: ObservableObject {
         }
 
         // Draw annotations
-        for annotation in annotations.drawOrderIndices.map({ annotations[$0] }) {
-            drawAnnotationCG(
-                annotation,
-                in: context,
-                cropOrigin: cropPixelRect.origin,
-                outputSize: CGSize(width: outputW, height: outputH),
-                fullSize: imagePixelSize,
-                contentOffset: imageRect.origin,
-                imageHeight: imageRect.height,
-                sourceCGImage: sourceCGImage
-            )
+        func drawAnnotations() {
+            for annotation in annotations.drawOrderIndices.map({ annotations[$0] }) {
+                let clipsToImage = drawsAnnotationsOverCanvas && !annotation.tool.canOverflowImage
+                if clipsToImage {
+                    context.saveGState()
+                    context.addPath(imageClipPath)
+                    context.clip()
+                }
+                drawAnnotationCG(
+                    annotation,
+                    in: context,
+                    cropOrigin: cropPixelRect.origin,
+                    outputSize: CGSize(width: outputW, height: outputH),
+                    fullSize: imagePixelSize,
+                    contentOffset: imageRect.origin,
+                    imageHeight: imageRect.height,
+                    sourceCGImage: sourceCGImage
+                )
+                if clipsToImage { context.restoreGState() }
+            }
         }
+        if !drawsAnnotationsOverCanvas { drawAnnotations() }
 
         // Remove the card clip before ending the layer so the shadow (applied on
         // composite) is not clipped to the image bounds.
         context.restoreGState()
         context.endTransparencyLayer()
         context.restoreGState()
+
+        // Over the canvas, annotations sit above the card and do not cast its shadow.
+        if drawsAnnotationsOverCanvas { drawAnnotations() }
 
         return result
     }
@@ -3130,13 +3284,15 @@ class ScreenshotEditorViewModel: ObservableObject {
             let line = linePoints(for: annotation)
             let startTopLeft = CGPoint(
                 x: (line.start.x * fullSize.width) - cropOrigin.x + contentOffset.x,
-                y: (line.start.y * fullSize.height) - cropOrigin.y + contentOffset.y
+                y: (line.start.y * fullSize.height) - cropOrigin.y
             )
             let endTopLeft = CGPoint(
                 x: (line.end.x * fullSize.width) - cropOrigin.x + contentOffset.x,
-                y: (line.end.y * fullSize.height) - cropOrigin.y + contentOffset.y
+                y: (line.end.y * fullSize.height) - cropOrigin.y
             )
             // Build in the y-down space the geometry is defined in, then flip into the context.
+            // `contentOffset.y` is the bottom inset, so flip around the image's top edge, which
+            // stays correct when the top and bottom insets differ.
             let outline = ArrowGeometry.build(
                 start: startTopLeft,
                 end: endTopLeft,
@@ -3145,7 +3301,7 @@ class ScreenshotEditorViewModel: ObservableObject {
                 startCap: annotation.startCap,
                 join: annotation.lineJoin
             )
-            var flip = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: outputSize.height)
+            var flip = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: imageOutputHeight + contentOffset.y)
             if let flipped = outline.path.copy(using: &flip) {
                 drawBodyCG(flipped, annotation: annotation, in: ctx)
             }
@@ -3355,10 +3511,11 @@ class ScreenshotEditorViewModel: ObservableObject {
         return CGRect(origin: .zero, size: imagePixelSize)
     }
 
-    private func exportLayout(for imageSize: CGSize) -> ExportFrameLayout {
+    private func exportLayout(for imageSize: CGSize, overflow: AnnotationOverflowInsets = .zero) -> ExportFrameLayout {
         ExportFrameLayout.make(
             imageSize: imageSize,
             padding: canvasPadding,
+            overflow: overflow,
             preset: exportFramePreset,
             horizontalAlignment: horizontalExportAlignment,
             verticalAlignment: verticalExportAlignment,

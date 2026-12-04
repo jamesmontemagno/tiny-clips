@@ -826,6 +826,15 @@
                         Minimum="0"
                         StepFrequency="2"
                         ValueChanged="OnPaddingChanged" />
+                    <CheckBox
+                        x:Name="ExpandCanvasCheck"
+                        AutomationProperties.AutomationId="EditorExpandCanvasCheck"
+                        AutomationProperties.HelpText="Adds space on the sides where annotations reach past the screenshot."
+                        AutomationProperties.Name="Expand canvas to fit annotations"
+                        Checked="OnExpandCanvasToggled"
+                        Content="Expand canvas to fit annotations"
+                        ToolTipService.ToolTip="Adds space on the sides where annotations reach past the screenshot."
+                        Unchecked="OnExpandCanvasToggled" />
                     <ComboBox
                         x:Name="ExportFrameCombo"
                         AutomationProperties.AutomationId="EditorExportFrameCombo"

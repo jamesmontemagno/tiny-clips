@@ -447,6 +447,7 @@ class CaptureSettings: ObservableObject {
     /// The editor tool a new screenshot editor starts with, as an `EditTool.settingID`.
     static let screenshotEditorDefaultToolKey = "screenshotEditorDefaultTool"
     static let screenshotEditorDefaultToolMigrationKey = "screenshotEditorDefaultToolBackgroundMigration"
+    static let screenshotEditorExpandCanvasForAnnotationsKey = "screenshotEditorExpandCanvasForAnnotations"
     static let saveScreenshotToDiskKey = "saveScreenshotToDisk"
     static let legacySaveImmediatelyScreenshotKey = "saveImmediatelyScreenshot"
     static let screenshotOutputRequiredMessage = "At least one screenshot output must stay on. Turn on another option before turning this one off."
@@ -577,6 +578,8 @@ class CaptureSettings: ObservableObject {
     @CapturePreference("showScreenshotEditor") var showScreenshotEditor: Bool = true
     @CapturePreference("screenshotEditorNativeSize") var screenshotEditorNativeSize: Bool = false
     @CapturePreference("screenshotEditorDefaultTool") var screenshotEditorDefaultTool: String = EditTool.background.settingID
+    /// Drawing past the screenshot's edges grows the canvas on those sides so nothing is cut off.
+    @CapturePreference("screenshotEditorExpandCanvasForAnnotations") var screenshotEditorExpandCanvasForAnnotations: Bool = true
     @CapturePreference(CaptureSettingsDefaultsKey.confirmEditorEscape) var confirmEditorEscape: Bool = true
     @CapturePreference("showGifTrimmer") var showGifTrimmer: Bool = true
     @CapturePreference(CaptureSettings.saveScreenshotToDiskKey) var saveScreenshotToDisk: Bool = true
@@ -1067,7 +1070,8 @@ class CaptureSettings: ObservableObject {
         studioExportResolutionKey, CaptureSettingsDefaultsKey.studioExportQuality,
         "recordAudio", "recordMicrophone", "audioOffsetMs", "microphoneLimiterEnabled", "windNoiseRemovalEnabled", "selectedMicrophoneID",
         "webcamEnabled", "selectedWebcamID", "webcamShape", "webcamSize", "webcamCorner", "webcamCornerRadius",
-        "showScreenshotEditor", screenshotEditorNativeSizeKey, screenshotEditorDefaultToolKey, confirmEditorEscapeKey, "showGifTrimmer",
+        "showScreenshotEditor", screenshotEditorNativeSizeKey, screenshotEditorDefaultToolKey,
+        screenshotEditorExpandCanvasForAnnotationsKey, confirmEditorEscapeKey, "showGifTrimmer",
         saveScreenshotToDiskKey, legacySaveImmediatelyScreenshotKey, "saveImmediatelyVideo", "saveImmediatelyGif",
         "showScreenshotCapturePicker", "showScreenshotCapturePickerAfterCapture",
         "showVideoCapturePicker", "showVideoCapturePickerAfterCapture",

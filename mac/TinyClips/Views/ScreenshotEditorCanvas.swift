@@ -193,57 +193,28 @@ struct ScreenshotEditorCanvasView: View {
                         .aspectRatio(contentMode: .fit)
                         .frame(width: imageSize.width, height: imageSize.height)
 
-                    // Annotations in document order, as the export stacks them. A plain label keeps
-                    // its own view; the annotations between two labels share one canvas.
-                    ForEach(viewModel.previewAnnotationLayers) { layer in
-                        if let label = layer.label {
-                            plainTextLabel(label, imageSize: imageSize)
-                        } else {
-                            Canvas { context, _ in
-                                for annotation in layer.drawn {
-                                    let scaledRect = viewModel.scaledRect(annotation.rect, imageSize: imageSize, origin: .zero)
-                                    drawAnnotation(annotation, in: context, scaledRect: scaledRect, imageSize: imageSize, origin: .zero, sourceImage: viewModel.originalImage)
-                                }
-                            }
-                            .allowsHitTesting(false)
-                        }
+                    if !viewModel.expandsCanvasForAnnotations {
+                        annotationLayers(imageSize: imageSize, origin: .zero, imageClip: nil)
+                        sensitiveTextOverlays(imageSize: imageSize, origin: .zero)
                     }
-
-                    // Opaque redactions stay above text and all other annotations, just as in export.
-                    Canvas { context, _ in
-                        for annotation in viewModel.previewAnnotationsInDrawOrder where annotation.isOpaqueRedaction {
-                            let rect = viewModel.scaledRect(annotation.rect, imageSize: imageSize, origin: .zero)
-                            context.fill(Path(rect), with: .color(.black))
-                        }
-                    }
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-
-                    ForEach(Array(viewModel.sensitiveTextSuggestions.enumerated()), id: \.element.id) { index, suggestion in
-                        let rect = viewModel.scaledRect(suggestion.rect, imageSize: imageSize, origin: .zero)
-                        Rectangle()
-                            .fill(suggestion.isApproved ? Color.green.opacity(0.18) : Color.orange.opacity(0.18))
-                            .overlay {
-                                Rectangle().strokeBorder(
-                                    viewModel.selectedSensitiveTextID == suggestion.id ? Color.accentColor : Color.orange,
-                                    style: StrokeStyle(lineWidth: 2, dash: suggestion.isApproved ? [] : [4, 3])
-                                )
-                            }
-                            .overlay(alignment: .topLeading) {
-                                Text("\(index + 1)").font(.caption2.bold())
-                                    .foregroundStyle(.black).background(.yellow)
-                            }
-                            .frame(width: rect.width, height: rect.height)
-                            .position(x: rect.midX, y: rect.midY)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-
                 }
                 .frame(width: imageSize.width, height: imageSize.height, alignment: .topLeading)
                 .clipShape(RoundedRectangle(cornerRadius: imageCornerRadius))
                 .shadow(color: .black.opacity(0.25), radius: viewModel.canvasShadowRadius)
                 .position(x: origin.x + imageSize.width / 2, y: origin.y + imageSize.height / 2)
+
+                // Annotations may reach past the image into the canvas, which grows to fit them.
+                if viewModel.expandsCanvasForAnnotations {
+                    ZStack(alignment: .topLeading) {
+                        annotationLayers(
+                            imageSize: imageSize,
+                            origin: origin,
+                            imageClip: Path(roundedRect: CGRect(origin: origin, size: imageSize), cornerRadius: imageCornerRadius)
+                        )
+                        sensitiveTextOverlays(imageSize: imageSize, origin: origin)
+                    }
+                    .frame(width: containerSize.width, height: containerSize.height, alignment: .topLeading)
+                }
 
                 Canvas { context, size in
                     // Draw crop overlay
@@ -421,7 +392,7 @@ struct ScreenshotEditorCanvasView: View {
                 // in the fixed viewport even as the selected annotation moves.
                 Color.clear
                     .frame(width: containerSize.width, height: containerSize.height)
-                    .contentShape(Path(viewModel.editableSelectionIndex == nil
+                    .contentShape(Path(viewModel.editableSelectionIndex == nil && !viewModel.expandsCanvasForAnnotations
                         ? CGRect(origin: origin, size: imageSize)
                         : CGRect(origin: .zero, size: containerSize)))
                     .allowsHitTesting(viewModel.textEditPosition == nil && imageSize.width > 0 && imageSize.height > 0)
@@ -477,8 +448,67 @@ struct ScreenshotEditorCanvasView: View {
         }
     }
 
-    private func plainTextLabel(_ annotation: ScreenshotAnnotation, imageSize: CGSize) -> some View {
-        let scaledRect = viewModel.scaledRect(annotation.rect, imageSize: imageSize, origin: .zero)
+    /// Annotations in document order, as the export stacks them. A plain label keeps its own
+    /// view; the annotations between two labels share one canvas. Opaque redactions stay above
+    /// text and all other annotations, just as in export. `imageClip` keeps image-only tools
+    /// (blur, redaction) on the screenshot when the layers are drawn over the whole canvas.
+    @ViewBuilder
+    private func annotationLayers(imageSize: CGSize, origin: CGPoint, imageClip: Path?) -> some View {
+        ForEach(viewModel.previewAnnotationLayers) { layer in
+            if let label = layer.label {
+                plainTextLabel(label, imageSize: imageSize, origin: origin)
+            } else {
+                Canvas { context, _ in
+                    for annotation in layer.drawn {
+                        var target = context
+                        if let imageClip, !annotation.tool.canOverflowImage {
+                            target.clip(to: imageClip)
+                        }
+                        let scaledRect = viewModel.scaledRect(annotation.rect, imageSize: imageSize, origin: origin)
+                        drawAnnotation(annotation, in: target, scaledRect: scaledRect, imageSize: imageSize, origin: origin, sourceImage: viewModel.originalImage)
+                    }
+                }
+                .allowsHitTesting(false)
+            }
+        }
+
+        Canvas { context, _ in
+            var target = context
+            if let imageClip { target.clip(to: imageClip) }
+            for annotation in viewModel.previewAnnotationsInDrawOrder where annotation.isOpaqueRedaction {
+                let rect = viewModel.scaledRect(annotation.rect, imageSize: imageSize, origin: origin)
+                target.fill(Path(rect), with: .color(.black))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func sensitiveTextOverlays(imageSize: CGSize, origin: CGPoint) -> some View {
+        ForEach(Array(viewModel.sensitiveTextSuggestions.enumerated()), id: \.element.id) { index, suggestion in
+            let rect = viewModel.scaledRect(suggestion.rect, imageSize: imageSize, origin: origin)
+            Rectangle()
+                .fill(suggestion.isApproved ? Color.green.opacity(0.18) : Color.orange.opacity(0.18))
+                .overlay {
+                    Rectangle().strokeBorder(
+                        viewModel.selectedSensitiveTextID == suggestion.id ? Color.accentColor : Color.orange,
+                        style: StrokeStyle(lineWidth: 2, dash: suggestion.isApproved ? [] : [4, 3])
+                    )
+                }
+                .overlay(alignment: .topLeading) {
+                    Text("\(index + 1)").font(.caption2.bold())
+                        .foregroundStyle(.black).background(.yellow)
+                }
+                .frame(width: rect.width, height: rect.height)
+                .position(x: rect.midX, y: rect.midY)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func plainTextLabel(_ annotation: ScreenshotAnnotation, imageSize: CGSize, origin: CGPoint) -> some View {
+        let scaledRect = viewModel.scaledRect(annotation.rect, imageSize: imageSize, origin: origin)
         let boxStyle = annotation.textBoxStyle
         let boxPadding = viewModel.textBoxMetric(boxStyle.padding, forRenderedImageWidth: imageSize.width)
         let boxBorderWidth = viewModel.textBoxMetric(boxStyle.borderWidth, forRenderedImageWidth: imageSize.width)

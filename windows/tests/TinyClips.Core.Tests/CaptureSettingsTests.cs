@@ -670,6 +670,23 @@ public sealed class CaptureSettingsTests
     }
 
     [Fact]
+    public void ScreenshotEditorExpandCanvasForAnnotations_DefaultsTrue_RoundTrips_AndResetRestoresDefault()
+    {
+        var settingsService = new TestSettingsService();
+        var settings = new CaptureSettings(settingsService);
+
+        Assert.True(settings.ScreenshotEditorExpandCanvasForAnnotations);
+
+        settings.ScreenshotEditorExpandCanvasForAnnotations = false;
+        Assert.False(settings.ScreenshotEditorExpandCanvasForAnnotations);
+        Assert.False(settingsService.Get("screenshotEditorExpandCanvasForAnnotations", true));
+
+        settings.ResetToDefaults();
+        Assert.True(settings.ScreenshotEditorExpandCanvasForAnnotations);
+        Assert.True(settingsService.Get("screenshotEditorExpandCanvasForAnnotations", false));
+    }
+
+    [Fact]
     public void ConfirmEditorEscape_DefaultsTrue_RoundTrips_AndResetRestoresDefault()
     {
         var settingsService = new TestSettingsService();

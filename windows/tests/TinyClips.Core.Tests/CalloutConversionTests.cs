@@ -120,6 +120,45 @@ public sealed class CalloutConversionTests
     }
 
     [Fact]
+    public void ExpandedFitBoundsLetACalloutWithAnOutsideTipBeEditedAndResized()
+    {
+        var starter = CalloutAppearance.Starter(CalloutShape.Rectangle, PlainColor, 20);
+        ScreenshotAnnotation Make()
+        {
+            var a = new ScreenshotAnnotation { Tool = EditTool.Callout, Bounds = new(200, 150, 160, 50), Text = "Edge",
+                TextBoxStyle = starter.Style, Color = starter.TextColor, FontSize = 20 };
+            a.Points.Add(new(460, 175)); // Tip 60 px past the right edge of a 400 px wide image.
+            return a;
+        }
+        static CalloutMeasurement? Measure(ScreenshotAnnotation _, double w) => new(50);
+        var expanded = new RectD(-400, -300, 1200, 900);
+
+        // Image-only bounds reject the outside tip, so edits and width changes fail and roll back.
+        var strict = Make();
+        var strictBefore = strict.CaptureSnapshot();
+        Assert.False(CalloutLayout.TryResizeWidth(strict, 200, 180, 400, 300, Measure));
+        Assert.Equal(strictBefore.Bounds, strict.Bounds);
+        Assert.Equal(new System.Numerics.Vector2(460, 175), Assert.Single(strict.Points));
+        strict.Text = "Edge edit";
+        Assert.False(CalloutLayout.TryFinishEdit(strict, strictBefore, CalloutShape.Rectangle, 400, 300, Measure,
+            _ => throw new InvalidOperationException(), _ => 100));
+
+        // Expansion-aware bounds keep the same aimed tip and accept both edits.
+        var resized = Make();
+        Assert.True(CalloutLayout.TryResizeWidth(resized, 200, 180, 400, 300, Measure, expanded));
+        Assert.Equal(180, resized.Bounds.Width);
+        Assert.Equal(new System.Numerics.Vector2(460, 175), resized.Points[0]);
+
+        var edited = Make();
+        var before = edited.CaptureSnapshot();
+        edited.Text = "Edge edit";
+        Assert.True(CalloutLayout.TryFinishEdit(edited, before, CalloutShape.Rectangle, 400, 300, Measure,
+            _ => throw new InvalidOperationException(), _ => 100, expanded));
+        Assert.Equal("Edge edit", edited.Text);
+        Assert.Equal(new System.Numerics.Vector2(460, 175), edited.Points[0]);
+    }
+
+    [Fact]
     public void RefitDoesNotBuryAnOvalTipUnderACloudPuffOutsideItsEllipse()
     {
         var original = CalloutAppearance.Starter(CalloutShape.Oval, PlainColor, 28);

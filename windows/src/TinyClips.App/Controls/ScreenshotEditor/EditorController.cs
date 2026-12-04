@@ -217,6 +217,75 @@ internal sealed class EditorController : IDisposable
         }
         _revision.MarkEdited();
         DocumentChanged?.Invoke(this, EventArgs.Empty);
+        if (!_isLayoutFrozen)
+        {
+            RefreshAnnotationOverflow();
+        }
+    }
+
+    private AnnotationOverflow _annotationOverflow;
+    private bool _isLayoutFrozen;
+
+    /// <summary>
+    /// Grow the exported canvas on the sides vector annotations reach past the screenshot.
+    /// When off, annotations are clipped to the image card like before.
+    /// </summary>
+    public bool ExpandCanvasForAnnotations { get; private set; } = true;
+
+    /// <summary>Per-side canvas growth for committed annotations, frozen while a drag is in progress.</summary>
+    public AnnotationOverflow AnnotationOverflow => ExpandCanvasForAnnotations ? _annotationOverflow : AnnotationOverflow.Zero;
+
+    public void SetExpandCanvasForAnnotations(bool expand)
+    {
+        if (ExpandCanvasForAnnotations == expand) return;
+        ExpandCanvasForAnnotations = expand;
+        var hadOverflow = !_annotationOverflow.IsZero;
+        RefreshAnnotationOverflow(raiseChanged: false);
+        if (_bitmap is not null && (hadOverflow || !_annotationOverflow.IsZero))
+        {
+            // The exported frame and clipping change, so a saved file no longer matches.
+            _revision.MarkEdited();
+            DocumentChanged?.Invoke(this, EventArgs.Empty);
+        }
+        BackgroundChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Pixel-space limit for drawing and moving an annotation of <paramref name="tool"/>: the image
+    /// itself for image-only tools or when expansion is off, otherwise one image size past each edge.
+    /// </summary>
+    public Rect AnnotationPixelLimits(EditTool tool)
+    {
+        var width = _bitmap?.PixelWidth ?? 0;
+        var height = _bitmap?.PixelHeight ?? 0;
+        return ExpandCanvasForAnnotations && tool.CanOverflowImage()
+            ? new Rect(-width, -height, width * 3.0, height * 3.0)
+            : new Rect(0, 0, width, height);
+    }
+
+    /// <summary>
+    /// Keeps a drawing point within the area the canvas can grow into. Leaves points untouched
+    /// when expansion is off or the tool is image-only, matching the editor's earlier behavior.
+    /// </summary>
+    private Point ClampToOverflowLimits(EditTool tool, Point point)
+    {
+        if (!ExpandCanvasForAnnotations || !tool.CanOverflowImage() || _bitmap is null) return point;
+        var limits = AnnotationPixelLimits(tool);
+        return new Point(Math.Clamp(point.X, limits.Left, limits.Right), Math.Clamp(point.Y, limits.Top, limits.Bottom));
+    }
+
+    private void RefreshAnnotationOverflow(bool raiseChanged = true)
+    {
+        var next = ExpandCanvasForAnnotations && _bitmap is not null
+            ? AnnotationOverflowMath.Compute(
+                _annotations.Select(a => a.CaptureSnapshot()), _bitmap.PixelWidth, _bitmap.PixelHeight)
+            : AnnotationOverflow.Zero;
+        if (next == _annotationOverflow) return;
+        _annotationOverflow = next;
+        if (raiseChanged)
+        {
+            BackgroundChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     public bool CanExport => !_isDisposed && !_isReplacingImage && _bitmap is not null;
@@ -465,6 +534,8 @@ internal sealed class EditorController : IDisposable
             PreviewSource = source;
             source = null;
             _annotations.Clear();
+            _annotationOverflow = AnnotationOverflow.Zero;
+            _isLayoutFrozen = false;
             _annotationHistory = NewAnnotationHistory();
             if (resetAnnotations) ClearCropUndo();
             _counterValue = 1;
@@ -890,7 +961,8 @@ internal sealed class EditorController : IDisposable
         {
             if (shape == ann.TextShape) return;
             if (_bitmap is null || !CalloutLayout.TryChangeShape(ann, shape, _bitmap.PixelWidth, _bitmap.PixelHeight,
-                StrokeColor, CalloutTextMetrics.Measure, UpdateTextBounds, CalloutTextMetrics.NaturalWidth))
+                StrokeColor, CalloutTextMetrics.Measure, UpdateTextBounds, CalloutTextMetrics.NaturalWidth,
+                InteractiveCalloutFitBounds()))
             {
                 Select(ann); // Put the picker back on the actual shape.
                 CalloutLayoutError?.Invoke(this, CalloutFitError);
@@ -995,7 +1067,7 @@ internal sealed class EditorController : IDisposable
             return true;
         }
         if (_bitmap is not null && CalloutLayout.TryFinishEdit(ann, before, ann.TextShape, _bitmap.PixelWidth, _bitmap.PixelHeight,
-            CalloutTextMetrics.Measure, UpdateTextBounds, CalloutTextMetrics.NaturalWidth))
+            CalloutTextMetrics.Measure, UpdateTextBounds, CalloutTextMetrics.NaturalWidth, InteractiveCalloutFitBounds()))
             return true;
         ann.RestoreSnapshot(before);
         SelectionChanged?.Invoke(this, SelectedAnnotation);
@@ -1466,7 +1538,8 @@ internal sealed class EditorController : IDisposable
             CanvasPadding,
             FramePreset,
             HorizontalExportAlignment,
-            VerticalExportAlignment);
+            VerticalExportAlignment,
+            AnnotationOverflow);
     }
 
     public bool HasHorizontalExportFrameSpace
@@ -1479,7 +1552,8 @@ internal sealed class EditorController : IDisposable
             }
 
             var layout = GetExportFrameLayout();
-            return layout.FrameSize.Width > _bitmap.PixelWidth + Math.Max(0, CanvasPadding) * 2;
+            var baseSize = ExportFrameLayout.BaseSize(_bitmap.PixelWidth, _bitmap.PixelHeight, CanvasPadding, AnnotationOverflow);
+            return layout.FrameSize.Width > baseSize.Width;
         }
     }
 
@@ -1493,7 +1567,8 @@ internal sealed class EditorController : IDisposable
             }
 
             var layout = GetExportFrameLayout();
-            return layout.FrameSize.Height > _bitmap.PixelHeight + Math.Max(0, CanvasPadding) * 2;
+            var baseSize = ExportFrameLayout.BaseSize(_bitmap.PixelWidth, _bitmap.PixelHeight, CanvasPadding, AnnotationOverflow);
+            return layout.FrameSize.Height > baseSize.Height;
         }
     }
 
@@ -1539,6 +1614,7 @@ internal sealed class EditorController : IDisposable
 
     public Annotation BeginAnnotation(EditTool tool, Point pixelStart)
     {
+        pixelStart = ClampToOverflowLimits(tool, pixelStart);
         var ann = new Annotation
         {
             Tool = tool,
@@ -1580,6 +1656,8 @@ internal sealed class EditorController : IDisposable
             return;
         }
 
+        startPixel = ClampToOverflowLimits(ann.Tool, startPixel);
+        currentPixel = ClampToOverflowLimits(ann.Tool, currentPixel);
         if (ann.Tool == EditTool.Pen)
         {
             ann.Points.Add(new Vector2((float)currentPixel.X, (float)currentPixel.Y));
@@ -1738,7 +1816,7 @@ internal sealed class EditorController : IDisposable
         var before = ann.CaptureSnapshot();
         text.ApplyTo(ann);
         if (_bitmap is null || !CalloutLayout.TryFinishEdit(ann, before, text.Shape, _bitmap.PixelWidth, _bitmap.PixelHeight,
-            CalloutTextMetrics.Measure, UpdateTextBounds, CalloutTextMetrics.NaturalWidth))
+            CalloutTextMetrics.Measure, UpdateTextBounds, CalloutTextMetrics.NaturalWidth, InteractiveCalloutFitBounds()))
         {
             ann.RestoreSnapshot(before);
             error = CalloutFitError;
@@ -1751,23 +1829,36 @@ internal sealed class EditorController : IDisposable
         return true;
     }
 
-    public void BeginAnnotationEdit() => _annotationHistory.BeginGroup();
+    public void BeginAnnotationEdit()
+    {
+        _annotationHistory.BeginGroup();
+        // Keep the frame still while dragging so the canvas doesn't rescale under the cursor.
+        _isLayoutFrozen = true;
+    }
 
-    public void EndAnnotationEdit() => _annotationHistory.EndGroup();
+    public void EndAnnotationEdit()
+    {
+        _annotationHistory.EndGroup();
+        _isLayoutFrozen = false;
+        RefreshAnnotationOverflow();
+    }
 
     public void MoveCalloutTip(Annotation ann, Point point)
     {
         if (_bitmap is null || ann.Points.Count != 1) return;
         var half = ann.TextBoxStyle.BorderWidth / 2;
-        var world = new PointD(Math.Clamp(point.X, half, Math.Max(half, _bitmap.PixelWidth - half)),
-            Math.Clamp(point.Y, half, Math.Max(half, _bitmap.PixelHeight - half)));
+        var limits = AnnotationPixelLimits(ann.Tool);
+        var world = new PointD(Math.Clamp(point.X, limits.Left + half, Math.Max(limits.Left + half, limits.Right - half)),
+            Math.Clamp(point.Y, limits.Top + half, Math.Max(limits.Top + half, limits.Bottom - half)));
         var local = RotatableAnnotationGeometry.Rotate(world, ToRectD(ann.Bounds).Center, -ann.Rotation);
         var previous = ann.Points[0];
         ann.Points[0] = new Vector2((float)local.X, (float)local.Y);
         if (!CalloutFits(ann))
         {
             ann.Points[0] = previous;
-            CalloutLayoutError?.Invoke(this, "The callout outline would extend beyond the image.");
+            CalloutLayoutError?.Invoke(this, ExpandCanvasForAnnotations
+                ? "The callout outline would extend too far beyond the image."
+                : "The callout outline would extend beyond the image.");
             return;
         }
         MarkDirty();
@@ -1784,11 +1875,17 @@ internal sealed class EditorController : IDisposable
 
     public void MoveAnnotationBy(Annotation ann, double dx, double dy)
     {
-        if (ann.Tool == EditTool.Callout && _bitmap is not null && ann.Points.Count == 1)
+        if (_bitmap is not null && (ann.Tool == EditTool.Callout ? ann.Points.Count == 1
+            : ExpandCanvasForAnnotations && ann.Tool.CanOverflowImage()))
         {
-            var visual = CalloutVisualBounds(ann);
-            dx = Math.Clamp(dx, Math.Min(0, -visual.Left), Math.Max(0, _bitmap.PixelWidth - visual.Right));
-            dy = Math.Clamp(dy, Math.Min(0, -visual.Top), Math.Max(0, _bitmap.PixelHeight - visual.Bottom));
+            // Callouts always stay inside their limit; other vector annotations stay within the
+            // area the canvas can grow into, so the export never cuts them off.
+            var visual = ann.Tool == EditTool.Callout
+                ? CalloutVisualBounds(ann)
+                : AnnotationOverflowMath.VisualBounds(ann.CaptureSnapshot()) ?? default;
+            var limits = AnnotationPixelLimits(ann.Tool);
+            dx = Math.Clamp(dx, Math.Min(0, limits.Left - visual.Left), Math.Max(0, limits.Right - visual.Right));
+            dy = Math.Clamp(dy, Math.Min(0, limits.Top - visual.Top), Math.Max(0, limits.Bottom - visual.Bottom));
         }
         ann.Bounds = new Rect(ann.Bounds.X + dx, ann.Bounds.Y + dy, ann.Bounds.Width, ann.Bounds.Height);
         for (var i = 0; i < ann.Points.Count; i++)
@@ -1816,7 +1913,8 @@ internal sealed class EditorController : IDisposable
             var leftHandle = handle is AnnotationResizeHandle.TopLeft or AnnotationResizeHandle.BottomLeft;
             var left = leftHandle ? Math.Min(local.X, originalBounds.Right - 1) : originalBounds.Left;
             var right = leftHandle ? originalBounds.Right : Math.Max(local.X, originalBounds.Left + 1);
-            if (!CalloutLayout.TryResizeWidth(ann, left, right - left, _bitmap.PixelWidth, _bitmap.PixelHeight, CalloutTextMetrics.Measure))
+            if (!CalloutLayout.TryResizeWidth(ann, left, right - left, _bitmap.PixelWidth, _bitmap.PixelHeight,
+                CalloutTextMetrics.Measure, InteractiveCalloutFitBounds()))
             {
                 CalloutLayoutError?.Invoke(this, CalloutFitError);
                 return;
@@ -2345,7 +2443,8 @@ internal sealed class EditorController : IDisposable
             CanvasShadow,
             includeBackground,
             ScreenshotExportSize.Create(frame.FrameSize, scalePercent),
-            ImagePlacement);
+            ImagePlacement,
+            AllowsAnnotationOverflow: includeBackground && ExpandCanvasForAnnotations);
         var image = _imageOwner.Acquire();
         try
         {
@@ -2457,15 +2556,32 @@ internal sealed class EditorController : IDisposable
                     ds.DrawImage(shadow, new Vector2(0, (float)(state.Shadow * 0.35)));
                 }
 
+                var imageTransform = Matrix3x2.CreateTranslation((float)frame.ImageBounds.X, (float)frame.ImageBounds.Y);
                 using (ds.CreateLayer(1f, cardGeo))
                 {
-                    ds.Transform = Matrix3x2.CreateTranslation((float)frame.ImageBounds.X, (float)frame.ImageBounds.Y);
+                    ds.Transform = imageTransform;
                     ds.DrawImage(source);
-                    foreach (var ann in state.Annotations)
-                    {
-                        DrawAnnotation(ds, source, ann);
-                    }
                     ds.Transform = Matrix3x2.Identity;
+                }
+
+                // List order is kept: image-only annotations (redaction) stay inside the rounded card,
+                // while vector annotations may reach into the frame when expansion is on.
+                foreach (var ann in state.Annotations)
+                {
+                    if (state.AllowsAnnotationOverflow && ann.Tool.CanOverflowImage())
+                    {
+                        ds.Transform = imageTransform;
+                        DrawAnnotation(ds, source, ann);
+                        ds.Transform = Matrix3x2.Identity;
+                        continue;
+                    }
+
+                    using (ds.CreateLayer(1f, cardGeo))
+                    {
+                        ds.Transform = imageTransform;
+                        DrawAnnotation(ds, source, ann);
+                        ds.Transform = Matrix3x2.Identity;
+                    }
                 }
             }
         }
@@ -3220,10 +3336,18 @@ internal sealed class EditorController : IDisposable
     {
         if (_bitmap is null || ann.Points.Count != 1) return false;
         var visual = CalloutVisualBounds(ann);
+        var limits = AnnotationPixelLimits(ann.Tool);
         const double tolerance = 0.001;
-        return visual.Left >= -tolerance && visual.Top >= -tolerance
-            && visual.Right <= _bitmap.PixelWidth + tolerance && visual.Bottom <= _bitmap.PixelHeight + tolerance;
+        return visual.Left >= limits.Left - tolerance && visual.Top >= limits.Top - tolerance
+            && visual.Right <= limits.Right + tolerance && visual.Bottom <= limits.Bottom + tolerance;
     }
+
+    /// <summary>
+    /// Fit area for interactive callout edits (text, style, shape, width): the same expansion-aware
+    /// limits used for drawing and moving, so a callout whose tip already sits past the image can
+    /// still be edited. Image-only when expansion is off; automation keeps its strict image fit.
+    /// </summary>
+    private RectD InteractiveCalloutFitBounds() => ToRectD(AnnotationPixelLimits(EditTool.Callout));
 
     private const string CalloutFitError = "The callout does not fit in the image. Increase its width or reduce the text size or padding.";
 
