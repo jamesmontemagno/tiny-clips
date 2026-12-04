@@ -24,6 +24,18 @@ public sealed class ScreenshotEditorTextMarkupTests
     }
 
     [Fact]
+    public void ExpandCanvasForAnnotations_IsAnAccessibleCheckBoxAfterPadding()
+    {
+        var elements = Read("EditorInspector.xaml").Descendants().ToList();
+        var padding = Assert.Single(elements, e => Attribute(e, AutomationId) == "EditorPaddingSlider");
+        var expand = Assert.Single(elements, e => Attribute(e, AutomationId) == "EditorExpandCanvasCheck");
+
+        Assert.Equal("CheckBox", expand.Name.LocalName);
+        Assert.Equal("Expand canvas to fit annotations", Attribute(expand, "AutomationProperties.Name"));
+        Assert.Same(padding, expand.ElementsBeforeSelf().Last());
+    }
+
+    [Fact]
     public void DialogAndInspectorShareOneAccessibleShapeChoiceAndThereIsNoSeparateTool()
     {
         foreach (var page in new[] { "EditorInspector.xaml", "TextEntryDialog.xaml" })

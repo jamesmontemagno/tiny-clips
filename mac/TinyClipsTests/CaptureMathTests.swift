@@ -1414,6 +1414,31 @@ final class CaptureMathTests: XCTestCase {
         XCTAssertEqual(layout.imageRect.minY, 10.4, accuracy: 0.001)
     }
 
+    func testExportFrameLayoutGrowsOnlyOverflowingSides() {
+        let overflow = AnnotationOverflowInsets(top: 0, left: 30, bottom: 0, right: 5)
+        let layout = ExportFrameLayout.make(
+            imageSize: CGSize(width: 100, height: 50),
+            padding: 10,
+            overflow: overflow,
+            preset: .original,
+            horizontalAlignment: .center,
+            verticalAlignment: .center
+        )
+        // Left takes the overflow; the other sides keep the larger padding.
+        XCTAssertEqual(layout.frameSize, CGSize(width: 140, height: 70))
+        XCTAssertEqual(layout.imageRect.origin, CGPoint(x: 30, y: 10))
+    }
+
+    func testAnnotationOverflowFittingAddsMarginAndCaps() {
+        let size = CGSize(width: 400, height: 200)
+        let insets = AnnotationOverflowInsets.fitting(CGRect(x: -20, y: 10, width: 2000, height: 100), imageSize: size)
+        XCTAssertEqual(insets.left, 28) // 20 past the edge + 8 margin
+        XCTAssertEqual(insets.right, 400) // capped at the longer image side
+        XCTAssertEqual(insets.top, 0)
+        XCTAssertEqual(insets.bottom, 0)
+        XCTAssertEqual(AnnotationOverflowInsets.fitting(CGRect(x: 10, y: 10, width: 50, height: 50), imageSize: size), .zero)
+    }
+
     func testExportFrameLayoutPlacesImageAlongAvailableAxis() {
         let horizontalOrigins: [ExportHorizontalAlignment: CGPoint] = [
             .leading: CGPoint(x: 10, y: 10),

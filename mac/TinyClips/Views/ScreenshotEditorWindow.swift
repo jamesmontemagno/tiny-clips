@@ -1270,6 +1270,8 @@ struct ScreenshotEditorView: View {
             }
         }
         .onChange(of: viewModel.canvasPadding) { _, _ in updateZoomForLayoutChange() }
+        .onChange(of: viewModel.annotationOverflow) { _, _ in updateZoomForLayoutChange() }
+        .onChange(of: viewModel.expandsCanvasForAnnotations) { _, _ in updateZoomForLayoutChange() }
         // Applying, undoing, or redoing a crop swaps the image, so the old zoom and pan no longer fit.
         .onChange(of: viewModel.originalImage) { _, _ in updateZoomAfterImageChange() }
         .onChange(of: viewModel.selectedSensitiveTextID) { _, _ in revealSensitiveTextSuggestion() }
@@ -2031,6 +2033,17 @@ struct ScreenshotEditorView: View {
                     .foregroundStyle(.secondary)
                 Slider(value: $viewModel.canvasPadding, in: 0...160, step: 2)
             }
+
+            Toggle("Expand canvas to fit annotations", isOn: Binding(
+                get: { viewModel.expandsCanvasForAnnotations },
+                set: { expands in
+                    viewModel.expandsCanvasForAnnotations = expands
+                    CaptureSettings.shared.screenshotEditorExpandCanvasForAnnotations = expands
+                }
+            ))
+            .toggleStyle(.checkbox)
+            .help("Grow the canvas on any side where an annotation is drawn past the screenshot's edge.")
+            .accessibilityHint("When on, annotations drawn past the screenshot's edge add space on that side of the export.")
 
             Picker("Frame", selection: $viewModel.exportFramePreset) {
                 ForEach(ExportFramePreset.allCases) { preset in

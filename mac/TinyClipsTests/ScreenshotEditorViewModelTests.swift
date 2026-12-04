@@ -340,6 +340,7 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
     func testCalloutRotationGripAndOverflowAreUndoable() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }
+        editor.expandsCanvasForAnnotations = false
         editor.annotations = try AutomationAnnotations.parse([[
             "type": "callout", "bounds": ["x": 140, "y": 60, "width": 80, "height": 40],
             "points": [["x": 280, "y": 100]], "text": "Hi", "fontSize": 15
@@ -505,6 +506,7 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
     func testCalloutRejectsUnfitTextWithoutChangingAnnotation() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }
+        editor.expandsCanvasForAnnotations = false
         editor.chooseRectangleCallout()
         editor.placeCallout(at: CGPoint(x: 0.1, y: 0.1))
         let before = try XCTUnwrap(editor.selectedCallout)
@@ -1182,6 +1184,90 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         editor.handleDragEnd(start: start, end: CGPoint(x: 0.6, y: 0.6))
         XCTAssertTrue(editor.annotations.isEmpty)
         XCTAssertFalse(editor.hasUnsavedChanges)
+    }
+
+    // MARK: - Helpers
+
+    @MainActor
+    func testAnnotationDrawnPastAnEdgeGrowsOnlyThatSideOfTheCanvas() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.expandsCanvasForAnnotations = true
+        editor.canvasPadding = 0
+        editor.backgroundStyle = .transparent
+        editor.selectedTool = .arrow
+        editor.handleDragEnd(start: CGPoint(x: 0.5, y: 0.5), end: CGPoint(x: 1.2, y: 0.5))
+
+        XCTAssertGreaterThan(try XCTUnwrap(editor.annotations.last).rect.maxX, 1.1)
+        let overflow = editor.annotationOverflow
+        XCTAssertGreaterThan(overflow.right, 80)
+        XCTAssertEqual(overflow.left, 0)
+        XCTAssertEqual(overflow.top, 0)
+        XCTAssertEqual(overflow.bottom, 0)
+
+        let output = try XCTUnwrap(editor.renderFinalImage())
+        XCTAssertEqual(output.pixelsWide, 400 + Int(overflow.right))
+        XCTAssertEqual(output.pixelsHigh, 200)
+        // The arrow shaft is drawn past the image edge, and the rest of the new space stays transparent.
+        XCTAssertGreaterThan(try XCTUnwrap(output.colorAt(x: 440, y: 100)).alphaComponent, 0.5)
+        XCTAssertLessThan(try XCTUnwrap(output.colorAt(x: 440, y: 10)).alphaComponent, 0.01)
+        // The screenshot keeps its place at the left edge.
+        XCTAssertGreaterThan(try XCTUnwrap(output.colorAt(x: 1, y: 100)).alphaComponent, 0.99)
+
+        editor.undo()
+        XCTAssertEqual(editor.annotationOverflow, .zero)
+        XCTAssertEqual(try XCTUnwrap(editor.renderFinalImage()).pixelsWide, 400)
+    }
+
+    @MainActor
+    func testCanvasExpansionOffKeepsAnnotationsOnTheImage() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.expandsCanvasForAnnotations = false
+        editor.canvasPadding = 0
+        editor.selectedTool = .arrow
+        editor.handleDragEnd(start: CGPoint(x: 0.5, y: 0.5), end: CGPoint(x: 1.2, y: 0.5))
+
+        XCTAssertLessThanOrEqual(try XCTUnwrap(editor.annotations.last).rect.maxX, 1)
+        XCTAssertEqual(editor.annotationOverflow, .zero)
+        XCTAssertEqual(try XCTUnwrap(editor.renderFinalImage()).pixelsWide, 400)
+    }
+
+    @MainActor
+    func testBlurStaysOnTheImageWhenCanvasExpands() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.expandsCanvasForAnnotations = true
+        editor.canvasPadding = 0
+        editor.selectedTool = .blur
+        editor.handleDragEnd(start: CGPoint(x: 0.5, y: 0.5), end: CGPoint(x: 1.3, y: 1.4))
+
+        let blur = try XCTUnwrap(editor.annotations.last)
+        XCTAssertLessThanOrEqual(blur.rect.maxX, 1)
+        XCTAssertLessThanOrEqual(blur.rect.maxY, 1)
+        XCTAssertEqual(editor.annotationOverflow, .zero)
+    }
+
+    @MainActor
+    func testDrawingCanStartInThePaddingWhenCanvasExpands() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.canvasPadding = 40
+        editor.selectedTool = .rectangle
+        let start = CGPoint(x: 1.02, y: 0.4)
+        let end = CGPoint(x: 1.04, y: 0.6)
+
+        editor.expandsCanvasForAnnotations = false
+        editor.handleDragEnd(start: start, end: end)
+        XCTAssertTrue(editor.annotations.isEmpty)
+
+        editor.expandsCanvasForAnnotations = true
+        editor.handleDragEnd(start: start, end: end)
+        let rect = try XCTUnwrap(editor.annotations.last).rect.standardized
+        XCTAssertEqual(rect.minX, start.x, accuracy: 0.0001)
+        XCTAssertEqual(rect.maxX, end.x, accuracy: 0.0001)
+        // Already inside the padding, so the canvas does not grow beyond it.
+        XCTAssertEqual(try XCTUnwrap(editor.renderFinalImage()).pixelsWide, 480)
     }
 
     // MARK: - Helpers

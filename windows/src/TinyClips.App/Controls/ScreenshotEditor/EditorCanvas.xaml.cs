@@ -146,6 +146,7 @@ public sealed partial class EditorCanvas : UserControl
         _settings = settings;
         _nativeSizeSelected = settings.ScreenshotEditorNativeSize;
         NativeSizeToggleButton.IsChecked = _nativeSizeSelected;
+        _controller.SetExpandCanvasForAnnotations(settings.ScreenshotEditorExpandCanvasForAnnotations);
         _controller.ImageChanged += OnControllerImageChanged;
         _controller.AnnotationsStructureChanged += (_, _) =>
         {
@@ -374,6 +375,11 @@ public sealed partial class EditorCanvas : UserControl
 
     private void OnControllerBackgroundChanged(object? sender, EventArgs e)
     {
+        if (_settings is not null
+            && _settings.ScreenshotEditorExpandCanvasForAnnotations != _controller.ExpandCanvasForAnnotations)
+        {
+            _settings.ScreenshotEditorExpandCanvasForAnnotations = _controller.ExpandCanvasForAnnotations;
+        }
         LayoutCanvas();
         RepositionAll();
         ApplyNativeSizeZoom();
@@ -1249,12 +1255,19 @@ public sealed partial class EditorCanvas : UserControl
         ((ShapesPath)visual.Primary).Data = geometry;
     }
 
-    private static void PositionRedact(Annotation ann, AnnotationVisual visual, double scale, double offX, double offY)
+    private void PositionRedact(Annotation ann, AnnotationVisual visual, double scale, double offX, double offY)
     {
         var b = EditorController.NormalizedBounds(ann);
         var tl = ToCanvas(new Point(b.X, b.Y), scale, offX, offY);
         var w = b.Width * scale;
         var h = b.Height * scale;
+        // Redaction samples the screenshot, so like the export it never paints past the image.
+        var imageWidth = (_controller.Bitmap?.PixelWidth ?? 0) * scale;
+        var imageHeight = (_controller.Bitmap?.PixelHeight ?? 0) * scale;
+        var clip = new RectangleGeometry
+        {
+            Rect = new Rect(offX - tl.X, offY - tl.Y, Math.Max(0, imageWidth), Math.Max(0, imageHeight)),
+        };
 
         if (visual.Primary is Image img)
         {
@@ -1263,6 +1276,7 @@ public sealed partial class EditorCanvas : UserControl
             img.Width = w;
             img.Height = h;
             img.Source = ann.RedactPreview;
+            img.Clip = clip;
         }
         else if (visual.Primary is Rectangle rect)
         {
@@ -1275,6 +1289,7 @@ public sealed partial class EditorCanvas : UserControl
             Canvas.SetTop(rect, tl.Y);
             rect.Width = w;
             rect.Height = h;
+            rect.Clip = clip;
         }
     }
 

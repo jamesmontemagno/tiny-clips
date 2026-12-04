@@ -216,6 +216,15 @@ enum EditTool: String, CaseIterable {
         }
     }
 
+    /// Annotations that may be drawn past the image edges, growing the canvas when enabled.
+    /// Redactions only cover image pixels, and crop selects part of the image.
+    var canOverflowImage: Bool {
+        switch self {
+        case .rectangle, .circle, .arrow, .line, .pencil, .text, .callout, .number, .emoji, .pointer: return true
+        case .move, .background, .crop, .blur: return false
+        }
+    }
+
     /// Tools whose annotations can be turned with the rotation grip. Pencil strokes rotate their
     /// points in place, so they don't store an angle; see `storesRotation`.
     var supportsRotation: Bool {
@@ -877,7 +886,10 @@ enum CalloutTextLayout {
     }
 
     /// Returns the reflowed body, or nil when its text cannot fit the source image.
-    static func reflow(_ annotation: ScreenshotAnnotation, imageSize: CGSize) -> CGRect? {
+    /// `bounds` is the normalized area an unrotated body must stay inside: the image by default,
+    /// or a larger area when the canvas grows to fit annotations.
+    static func reflow(_ annotation: ScreenshotAnnotation, imageSize: CGSize,
+                       bounds limit: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1)) -> CGRect? {
         guard imageSize.width > 0, imageSize.height > 0 else { return nil }
         let rect = annotation.rect
         let width = rect.width * imageSize.width
@@ -893,7 +905,8 @@ enum CalloutTextLayout {
         let height = max(annotation.calloutMinimumHeight * imageSize.height, (ceil(bounds.height) + 2 * inset) / fraction)
         guard height.isFinite, bounds.width <= textWidth + 0.5 else { return nil }
         if abs(annotation.rotation) < 0.0001,
-           (rect.minX < 0 || rect.minY < 0 || rect.maxX > 1 || rect.minY * imageSize.height + height > imageSize.height) {
+           (rect.minX < limit.minX || rect.minY < limit.minY || rect.maxX > limit.maxX
+            || rect.minY * imageSize.height + height > limit.maxY * imageSize.height) {
             return nil
         }
         return CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: height / imageSize.height)
@@ -1384,22 +1397,73 @@ enum ExportVerticalAlignment: String, CaseIterable, Identifiable {
     }
 }
 
+/// Room each side of the canvas needs so annotations drawn past the image edges stay visible.
+struct AnnotationOverflowInsets: Equatable {
+    var top: CGFloat = 0
+    var left: CGFloat = 0
+    var bottom: CGFloat = 0
+    var right: CGFloat = 0
+
+    static let zero = AnnotationOverflowInsets()
+
+    var isZero: Bool { self == .zero }
+
+    func scaled(by factor: CGFloat) -> Self {
+        Self(top: top * factor, left: left * factor, bottom: bottom * factor, right: right * factor)
+    }
+
+    /// The largest distance, in image pixels, an annotation may reach past any image edge.
+    static func maximumPixels(for imageSize: CGSize) -> CGFloat {
+        max(imageSize.width, imageSize.height)
+    }
+
+    /// Breathing room kept between an overflowing annotation and the canvas edge.
+    static func marginPixels(for imageSize: CGSize) -> CGFloat {
+        max(8, 0.02 * max(imageSize.width, imageSize.height))
+    }
+
+    /// Insets that fit `bounds` (image pixels, top-left origin) around an image of `imageSize`.
+    /// Only sides the bounds cross grow, and each is capped at `maximumPixels`.
+    static func fitting(_ bounds: CGRect, imageSize: CGSize) -> Self {
+        guard !bounds.isNull, !bounds.isInfinite, imageSize.width > 0, imageSize.height > 0 else { return .zero }
+        let margin = marginPixels(for: imageSize)
+        let cap = maximumPixels(for: imageSize)
+        func inset(_ overflow: CGFloat) -> CGFloat {
+            guard overflow > 0.5 else { return 0 }
+            return min(cap, (overflow + margin).rounded(.up))
+        }
+        return Self(
+            top: inset(-bounds.minY),
+            left: inset(-bounds.minX),
+            bottom: inset(bounds.maxY - imageSize.height),
+            right: inset(bounds.maxX - imageSize.width)
+        )
+    }
+}
+
 struct ExportFrameLayout {
     let frameSize: CGSize
     let imageRect: CGRect
 
+    /// Each side gets the larger of `padding` and its `overflow`, so annotations that already fit
+    /// inside the padding do not grow the canvas.
     static func make(
         imageSize: CGSize,
         padding: CGFloat,
+        overflow: AnnotationOverflowInsets = .zero,
         preset: ExportFramePreset,
         horizontalAlignment: ExportHorizontalAlignment,
         verticalAlignment: ExportVerticalAlignment,
         snapsToPixels: Bool = false
     ) -> Self {
         let safePadding = max(0, padding)
+        let leading = max(safePadding, overflow.left)
+        let trailing = max(safePadding, overflow.right)
+        let top = max(safePadding, overflow.top)
+        let bottom = max(safePadding, overflow.bottom)
         let baseSize = CGSize(
-            width: imageSize.width + (safePadding * 2),
-            height: imageSize.height + (safePadding * 2)
+            width: imageSize.width + leading + trailing,
+            height: imageSize.height + top + bottom
         )
 
         var frameSize = baseSize
@@ -1411,8 +1475,8 @@ struct ExportFrameLayout {
             }
         }
 
-        var originX = safePadding + (max(0, frameSize.width - baseSize.width) * horizontalAlignment.placementFactor)
-        var originY = safePadding + (max(0, frameSize.height - baseSize.height) * verticalAlignment.placementFactor)
+        var originX = leading + (max(0, frameSize.width - baseSize.width) * horizontalAlignment.placementFactor)
+        var originY = top + (max(0, frameSize.height - baseSize.height) * verticalAlignment.placementFactor)
 
         if snapsToPixels {
             // Snap to whole pixels for bitmap export. Centering the card inside an odd
