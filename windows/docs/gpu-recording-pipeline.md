@@ -230,6 +230,7 @@ local measurements private, and include actual audio sources/listening before cl
 | Stage | CPU pipeline | GPU pipeline |
 |-------|--------------|--------------|
 | `CaptureReadback` | staging copy + `Map` + memcpy to `byte[]` | `CopyResource` + `Flush` (GPU→GPU) |
+| `HdrConvert` | FP16 → BGRA8 shader pass before the staging copy (HDR displays only) | FP16 → BGRA8 shader pass into the cached frame (HDR displays only) |
 | `FrameProduce` | copy into reusable video processing buffer | pool rent + `CopySubresourceRegion` |
 | `Composite` | all CPU overlay blends | all Direct2D draws + `Flush` |
 | `OverlayClicks` / `OverlayBranding` / `OverlayWebcam` | sub-stages of `Composite` | same (webcam includes the GPU upload) |
@@ -273,6 +274,8 @@ or silently reinterpreted. Use the following meanings when comparing new recordi
 | `GpuPacingOverrunEvents` / `GpuPacingMissedSlots` | One active overrun event per grid jump and the number of due slots it skips. Only a stable active cadence epoch across the previous callback and jump is counted, excluding pause/resume boundaries. |
 | `CaptureReadbackFailures` / `NoSourceFrameTicks` | Failed WGC readbacks across the session (including preparation/pause), versus active pump attempts with no cached source yet. Neither is an encoder queue drop. Stage timing still starts at recording start. |
 | `RepeatedSourceFrames` / `MaxEmittedFrameGap` | Frames reusing the same cached WGC source version, versus largest within-active-segment emitted PTS gap. Static-content repeats are normal output, not drops. The gap resets at pause/resume; no derived “lost frames” are added to any counter. |
+| `CaptureFormat` / `HdrSdrWhiteScale` | WGC frame pool format at the end of the recording (`bgra8` or `fp16`, see §9) and the last SDR white scale used to convert it (`null` on SDR displays). |
+| `HdrFormatChanges` / `HdrConversionFailures` | Frame pool recreations between BGRA8 and FP16 because the display entered or left HDR mid-recording, and FP16 conversions that failed and switched the session back to BGRA8 for good. |
 
 **Do not sum** pacing events, pacing slots, frame gaps, readback failures and the drop aggregate into
 a single loss count. An event and its skipped slots describe the same overrun; frame gaps can
@@ -522,3 +525,56 @@ Historical observations:
 - Lossless keyframe-aligned trim through the sink writer (source reader → sink writer pass-through)
   to replace the `MediaComposition` re-encode in the trimmer.
 - Surface the perf report in the Quick Bug Report.
+
+## 9. HDR displays: FP16 capture and GPU tone conversion (#728)
+
+On a display in HDR mode, Windows composes in scRGB with SDR content at
+`SDR white level / 80 nits`. An 8-bit WGC frame pool normally divides that back out, but not for
+windows that present through an FP16 swap chain (Chrome or Edge showing wide-gamut content, for
+example): their 8-bit capture is clamped and comes out washed out. Screenshots were fixed in #718
+with a CPU conversion (`ScRgbConverter`); recordings use the same math on the GPU.
+
+- **`HdrCapturePipeline`** (one per session) queries the SDR white scale for the target. SDR
+  display: nothing changes, the pool stays `B8G8R8A8` and no converter is created. HDR display:
+  the pool is created `R16G16B16A16Float` and a `ScRgbToSdrConverter` is built.
+- **`ScRgbToSdrConverter`** is a full-screen-triangle pixel shader (`Shaders/ScRgbToSdr.hlsl`,
+  precompiled by `windows/tools/Compile-CaptureShaders.ps1` into `ScRgbToSdrShaders.g.cs`). It divides
+  by the SDR white scale, handles alpha like `ScRgbConverter`, sRGB-encodes and writes a `B8G8R8A8`
+  render target. `GpuCaptureSession` renders into its cached `_latest` frame;
+  `ContinuousCaptureSession` renders into an SDR texture and then copies to its 8-bit staging
+  texture. Everything downstream (crop, letterbox, overlays, encoder, GIF, scrolling stitch) still
+  sees BGRA8. The path is chosen per frame from the actual texture format.
+- **Tracking.** The scale is re-queried about every second and on every pool recreate, so a changed
+  SDR brightness slider or a window moved to another display applies within a second. A display that
+  enters HDR mid-recording switches the pool to FP16 and one that leaves HDR switches it back to
+  BGRA8 (both counted in `HdrFormatChanges`). The swap happens on the next arrived frame; FP16 frames
+  still in flight after leaving HDR are converted with white = 1.0. The converter is kept, so
+  re-entering HDR needs no shader setup.
+- **Fallback.** If FP16 pool creation, conversion-target allocation or any conversion fails, the
+  session logs once to
+  `webcam-diagnostics.log`, counts `HdrConversionFailures` and returns to BGRA8 for the rest of the
+  recording (the old, possibly washed-out behavior instead of a failed recording).
+- **Tests.** `ScRgbToSdrConverterTests` runs the shader on WARP against `ScRgbConverter.ConvertRow`
+  (±1) and covers the format decisions, including a WARP frame pool swapping FP16 → BGRA8 → FP16 as
+  the display leaves and re-enters HDR. `HdrCaptureCheck --record` checks both sessions end to end on
+  a real HDR display.
+
+### 9.1 Cost
+
+SDR displays pay nothing. On HDR displays the pool doubles its bytes per pixel (8), plus one BGRA8
+render target per session: about +66 MB of GPU memory at 4K. `RecordingBenchmark --force-fp16 2.7`
+forces the FP16 path with a fixed scale on any display. Results, 1080p window, 30 fps, 10 s, hardware
+D3D, 16 cores:
+
+| Pipeline | Metric | BGRA8 | Forced FP16 |
+| --- | --- | --- | --- |
+| CPU | `CaptureReadback` avg / p99 | 3.43 / 7.4 ms | 4.91 / 14.7 ms |
+| CPU | `HdrConvert` (submit) avg / p99 | — | 0.10 / 0.38 ms |
+| CPU | Process CPU / effective fps | 3.6% / 25.6 | 4.2% / 25.0 |
+| GPU | `CaptureReadback` avg | 1.74 ms | 1.21 ms (noise) |
+| GPU | `HdrConvert` (submit) avg / p99 | — | 0.06 / 0.10 ms |
+| GPU | Process CPU / frames | 1.7% / 299 | 1.6% / 300 |
+
+No run dropped frames. The CPU path's extra ~1.5 ms readback is `Map` waiting for the shader pass on
+the WGC callback thread, off the encode cadence. Export, Studio and the trimmers read encoded files
+and are unaffected.
