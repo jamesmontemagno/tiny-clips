@@ -43,10 +43,23 @@ to a sub-rectangle. The pipeline:
    honouring the frame's `RowPitch` (stride ≥ width × 4; never assume they're equal).
 
 Because the crop is computed in pixels against a pixel frame, no rounding drift accumulates.
+Keyboard selection stores its virtual crosshair, anchor, and completed rectangle directly as
+integer display-local capture-pixel edges (`0...frame width/height`). Arrow movement never converts
+an edge to DIPs and back through the mouse boundary rule, so the penultimate-to-outer-edge step
+remains exactly one pixel. The overlay converts those stored edges to DIPs only when drawing;
+coordinate readout and the magnifier use the same integer edge, and the final `PixelRect` goes
+directly to the existing crop pipeline. Before completion, the selector checks that the original
+monitor bounds, DPI, overlay size, and available frozen frame still agree. A changed display
+geometry cancels the selection rather than reinterpreting it on a new pixel grid.
 Pressing **M** toggles a pixel-grid magnifier sampled from the undimmed frozen monitor frame, with
 the snapped crop edge and selected pixels marked. The last display pixel can be included by
 placing the edge at the outer boundary. The overlay never samples itself. A countdown, live
 screenshot, or recording can capture content that changed after that frozen preview.
+
+The virtual crosshair initially follows the cursor only on the active eligible overlay (or starts
+at that overlay's center if the cursor is unavailable). Keyboard selection stays on that monitor;
+the mouse can still begin a selection on another monitor before a monitor has been claimed. No OS
+cursor warp, global mouse hook, or additional input permission is used.
 
 Pressing **S** turns on snapping. It resets after each selection.
 `RegionSelectController` snapshots the z-ordered top-level

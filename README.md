@@ -23,6 +23,7 @@ video (MP4), and animated GIFs of a selected screen region — on **macOS** and 
 - **Editor & Trimmers** — Post-capture screenshot editor plus video and GIF trimmers
 - **Menu Bar / Tray App** — Lives in the macOS menu bar or Windows system tray with no Dock/taskbar icon
 - **Region Selection** — Drag to select any portion of a screen; press **M** to toggle a pixel-grid magnifier, or **S** to snap to windows (and, on Windows, app panes and web content). Snapping resets after each selection.
+  Turn off **Show region capture instructions** in Settings → General to hide hints, coordinates, and dimensions while keeping the crosshair, selection border, and magnifier. Instructions are on by default.
 - **Global Hotkeys** — Quick capture from anywhere
 - **Configurable** — Save location, clipboard, reveal-in-Finder/Explorer, GIF quality, trimmer toggles, and more
 - **Illustrated Guide** — Open Guide from the menu bar or tray for offline feature overviews and practical steps in **Capture**, **Editor**, **Recording**, **Studio**, **Library**, **Agents**, and **Help** tabs. Theme-aware drawings explain the workflows; Help shows your current shortcuts. Each topic scrolls separately, with links to the full website documentation.
@@ -99,6 +100,7 @@ TinyClips requires **Screen Recording** permission. On first launch, macOS will 
 | Screenshot Screen (no picker) | Not set by default; configure in Settings → Shortcuts |
 | Copy Text from Region | Not set by default; configure in Settings → Shortcuts |
 | Picker: Region / Screen / Window | R / S / W |
+| Region selection: Move / set corners / capture | Arrows / Shift+Arrows / Space / Return |
 | Region selection: Magnify | M |
 | Picker: Cancel | Esc |
 | Screenshot editor: Close | Esc / ⌘W |
@@ -159,6 +161,7 @@ See the [Windows README](windows/README.md) for full build, layout, and CI detai
 | Record GIF | Not set by default; configure in Settings → Keyboard shortcuts |
 | Recognize Text | Not set by default; configure in Settings → Keyboard shortcuts |
 | Picker: Region / Screen / Window | R / S / W |
+| Region selection: Move / set corners / capture | Arrows / Shift+Arrows / Space / Enter |
 | Region selection: Magnify | M |
 | Picker: Cancel | Esc |
 | Stop Recording | Not set by default; optional, active only during recording |

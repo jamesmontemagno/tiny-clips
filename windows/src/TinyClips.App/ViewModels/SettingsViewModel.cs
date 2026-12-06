@@ -487,6 +487,12 @@ public sealed partial class SettingsViewModel : ObservableObject
     private bool _confirmEditorEscape;
 
     [ObservableProperty]
+    private bool _confirmRegionSelectionAfterDragging;
+
+    [ObservableProperty]
+    private bool _showRegionCaptureInstructions;
+
+    [ObservableProperty]
     private double _recentCapturesLimit;
 
     [ObservableProperty]
@@ -1438,6 +1444,8 @@ public sealed partial class SettingsViewModel : ObservableObject
                 ShowSaveNotifications = _settings.ShowSaveNotifications;
                 WarnAboutCloudSyncedFolders = _settings.WarnAboutCloudSyncedFolders;
                 ConfirmEditorEscape = _settings.ConfirmEditorEscape;
+                ConfirmRegionSelectionAfterDragging = _settings.ConfirmRegionSelectionAfterDragging;
+                ShowRegionCaptureInstructions = _settings.ShowRegionCaptureInstructions;
                 RecentCapturesLimit = _settings.RecentCapturesLimit;
                 LaunchAtLogin = _settings.LaunchAtLogin;
                 ShowBrandingOverlay = _settings.ShowBrandingOverlay;
@@ -1799,6 +1807,12 @@ public sealed partial class SettingsViewModel : ObservableObject
     partial void OnWarnAboutCloudSyncedFoldersChanged(bool value) => Persist(SettingsSectionKind.General, () => _settings.WarnAboutCloudSyncedFolders = value);
 
     partial void OnConfirmEditorEscapeChanged(bool value) => Persist(SettingsSectionKind.General, () => _settings.ConfirmEditorEscape = value);
+
+    partial void OnConfirmRegionSelectionAfterDraggingChanged(bool value) =>
+        Persist(SettingsSectionKind.General, () => _settings.ConfirmRegionSelectionAfterDragging = value);
+
+    partial void OnShowRegionCaptureInstructionsChanged(bool value) =>
+        Persist(SettingsSectionKind.General, () => _settings.ShowRegionCaptureInstructions = value);
 
     partial void OnRecentCapturesLimitChanged(double value)
     {

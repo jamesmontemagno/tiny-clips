@@ -110,7 +110,10 @@ struct RegionMagnifierGeometry: Equatable {
     }
 
     func sampleBounds(forViewPoint point: CGPoint, side: Int = 16) -> CGRect {
-        let edge = imageBoundary(forViewPoint: point)
+        sampleBounds(forImageBoundary: imageBoundary(forViewPoint: point), side: side)
+    }
+
+    func sampleBounds(forImageBoundary edge: CGPoint, side: Int = 16) -> CGRect {
         let width = min(max(1, side), pixelWidth)
         let height = min(max(1, side), pixelHeight)
         return CGRect(
@@ -132,6 +135,97 @@ struct RegionMagnifierGeometry: Equatable {
             x: min(max(x, 0), max(0, size.width - magnifier.width)),
             y: min(max(y, 0), max(0, size.height - magnifier.height))
         )
+    }
+}
+
+struct RegionPixelPoint: Equatable {
+    let x: Int
+    let y: Int
+}
+
+struct RegionPixelRect: Equatable {
+    let x: Int
+    let y: Int
+    let width: Int
+    let height: Int
+}
+
+enum RegionKeyboardSelectionPhase: Equatable {
+    case aiming
+    case anchored
+    case ready
+}
+
+struct RegionKeyboardSelection {
+    private(set) var point: RegionPixelPoint
+    private(set) var anchor: RegionPixelPoint?
+    private(set) var region: RegionPixelRect?
+    private(set) var phase: RegionKeyboardSelectionPhase = .aiming
+    private let maxX: Int
+    private let maxY: Int
+    var previewRegion: RegionPixelRect? {
+        guard let anchor else { return nil }
+        return RegionPixelRect(
+            x: min(anchor.x, point.x),
+            y: min(anchor.y, point.y),
+            width: abs(point.x - anchor.x),
+            height: abs(point.y - anchor.y)
+        )
+    }
+
+    init(point: RegionPixelPoint, width: Int, height: Int) {
+        maxX = max(0, width)
+        maxY = max(0, height)
+        self.point = RegionPixelPoint(
+            x: min(max(point.x, 0), maxX),
+            y: min(max(point.y, 0), maxY)
+        )
+    }
+
+    mutating func move(dx: Int, dy: Int) {
+        guard phase != .ready else { return }
+        point = RegionPixelPoint(
+            x: min(max(point.x + dx, 0), maxX),
+            y: min(max(point.y + dy, 0), maxY)
+        )
+    }
+
+    mutating func aim(at point: RegionPixelPoint) {
+        guard phase == .aiming || phase == .anchored else { return }
+        self.point = RegionPixelPoint(
+            x: min(max(point.x, 0), maxX),
+            y: min(max(point.y, 0), maxY)
+        )
+    }
+
+    /// Returns true when the corner was placed and a nonempty region is ready.
+    @discardableResult
+    mutating func placeCorner() -> Bool {
+        guard phase != .ready else { return false }
+        guard let anchor else {
+            self.anchor = point
+            phase = .anchored
+            return false
+        }
+
+        let candidate = RegionPixelRect(
+            x: min(anchor.x, point.x),
+            y: min(anchor.y, point.y),
+            width: abs(point.x - anchor.x),
+            height: abs(point.y - anchor.y)
+        )
+        guard candidate.width > 0, candidate.height > 0 else { return false }
+        region = candidate
+        phase = .ready
+        return true
+    }
+
+    mutating func review(_ rect: RegionPixelRect) {
+        guard rect.width > 0, rect.height > 0 else { return }
+        anchor = RegionPixelPoint(x: rect.x, y: rect.y)
+        point = RegionPixelPoint(x: rect.x + rect.width, y: rect.y + rect.height)
+        region = rect
+        phase = .ready
     }
 }
 
@@ -434,6 +528,11 @@ private class RegionSelectorController {
     private var samplerFailed = false
     private var didFinish = false
     private var snapActive = false
+    private let confirmRegionSelectionAfterDragging = CaptureSettings.shared.confirmRegionSelectionAfterDragging
+    private let showRegionCaptureInstructions = CaptureSettings.shared.showRegionCaptureInstructions
+    private var keyboardGeometrySessions: [ObjectIdentifier: UUID] = [:]
+    private var pendingKeyboardEvents: [ObjectIdentifier: [NSEvent]] = [:]
+    private weak var keyboardOwner: RegionSelectionView?
     /// Snappable window frames in AppKit global coordinates, frontmost first.
     private var snapFrames: [CGRect] = []
 
@@ -466,23 +565,44 @@ private class RegionSelectorController {
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
             let view = RegionSelectionView(frame: NSRect(origin: .zero, size: screen.frame.size))
+            view.confirmRegionSelectionAfterDragging = confirmRegionSelectionAfterDragging
+            view.showRegionCaptureInstructions = showRegionCaptureInstructions
             view.setAccessibilityElement(true)
             view.setAccessibilityLabel(
-                "Choose a region to capture. Drag to select. Press S to snap to the window under the pointer, then click or press Return to capture it. Press M to show or hide the pixel magnifier. Press Escape to cancel."
+                "Choose a region to capture. Use arrow keys to move one capture pixel, or Shift and an arrow key to move ten pixels. Press Space to set each corner, then Return to capture. Drag with the mouse to select. Press S to snap to a window, M to toggle the pixel magnifier, or Escape to cancel."
             )
             view.onComplete = { [weak self] region in
                 self?.finish(with: region)
+            }
+            view.onMouseBegin = { [weak self, weak view] in
+                guard let self, let view else { return false }
+                if let owner = self.keyboardOwner, owner !== view,
+                   let phase = owner.keyboardSelection?.phase, phase != .aiming {
+                    return false
+                }
+                self.keyboardGeometrySessions.removeAll()
+                self.pendingKeyboardEvents.removeAll()
+                if let owner = self.keyboardOwner, owner !== view {
+                    owner.abandonKeyboardSelection()
+                }
+                self.keyboardOwner = nil
+                return true
+            }
+            view.onReview = { [weak self, weak view] in
+                self?.keyboardOwner = view
             }
             view.onCancel = { [weak self] in
                 self?.finish(with: nil)
             }
             view.onMove = { [weak self, weak view] point in
                 guard let self, let view else { return }
+                guard self.keyboardOwner == nil || self.keyboardOwner === view else { return }
                 self.moveMagnifier(in: view, to: point)
                 self.updateSnap(in: view, at: point)
             }
             view.onExit = { [weak self, weak view] in
-                guard let self, let view, self.magnifierView === view, !view.isDragging else { return }
+                guard let self, let view, self.magnifierView === view,
+                      !view.isDragging, !view.keyboardSelectionActive else { return }
                 self.stopSampler()
             }
             window.contentView = view
@@ -520,8 +640,17 @@ private class RegionSelectorController {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                if !self.keyboardGeometrySessions.isEmpty
+                    || self.selectionViews.contains(where: { $0.keyboardSelectionActive }) {
+                    self.finish(with: nil)
+                    AccessibilityAnnouncementService.shared.announce(
+                        "Display geometry changed. Region selection was cancelled.", priority: .high
+                    )
+                    return
+                }
                 self.windows.compactMap { $0.contentView as? RegionSelectionView }.forEach {
                     $0.invalidateMagnifierGeometry()
+                    $0.invalidateKeyboardGeometry()
                 }
                 if self.magnifierState.isActive, let view = self.magnifierView {
                     self.failMagnifier(in: view, error: RegionMagnifierError.invalidGeometry)
@@ -575,8 +704,21 @@ private class RegionSelectorController {
         if event.type == .keyDown,
            event.charactersIgnoringModifiers?.lowercased() == "s",
            event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+            if keyboardOwner?.keyboardSelection == nil, keyboardOwner != nil {
+                return nil
+            }
+            if selectionViews.contains(where: {
+                guard let phase = $0.keyboardSelection?.phase else { return false }
+                return phase != .aiming
+            }) {
+                return nil
+            }
             if !event.isARepeat {
                 let active = !snapActive
+                if active, let owner = keyboardOwner {
+                    owner.abandonKeyboardSelection()
+                    keyboardOwner = nil
+                }
                 if active, magnifierState.isActive {
                     CaptureSettings.shared.regionMagnifierEnabled = false
                     setMagnifierActive(false)
@@ -593,7 +735,148 @@ private class RegionSelectorController {
             view.commitSnap()
             return nil
         }
-        return event
+        let pointer = NSEvent.mouseLocation
+        let pointerView = windows.first(where: { $0.screen?.frame.contains(pointer) == true })?
+            .contentView as? RegionSelectionView
+        let focusedView = windows.first(where: { $0.isKeyWindow })?.contentView as? RegionSelectionView
+        guard let view = keyboardOwner ?? pointerView ?? focusedView,
+              !view.isMouseDragging,
+              Self.isRegionSelectionKey(event) else { return event }
+
+        if event.keyCode == 49, snapActive {
+            setSnapActive(false)
+        }
+        if view.keyboardGeometry == nil {
+            prepareKeyboardSelection(in: view, event: event)
+            return nil
+        }
+        if !view.keyboardSelectionActive {
+            keyboardOwner = view
+            beginKeyboardSelection(in: view)
+        }
+        return view.handleKeyboardEvent(event) ? nil : event
+    }
+
+    private static func isRegionSelectionKey(_ event: NSEvent) -> Bool {
+        guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
+        return [36, 49, 76, 123, 124, 125, 126].contains(Int(event.keyCode))
+    }
+
+    private func prepareKeyboardSelection(in view: RegionSelectionView, event: NSEvent) {
+        let identifier = ObjectIdentifier(view)
+        if keyboardGeometrySessions[identifier] != nil {
+            pendingKeyboardEvents[identifier, default: []].append(event)
+            return
+        }
+        pendingKeyboardEvents[identifier] = [event]
+        keyboardOwner = view
+        view.beginKeyboardPreparation()
+        let session = UUID()
+        keyboardGeometrySessions[identifier] = session
+        let windowIDs = Set(windows.compactMap { window -> CGWindowID? in
+            window.windowNumber > 0 ? CGWindowID(window.windowNumber) : nil
+        })
+        guard windowIDs.count == windows.count else {
+            keyboardGeometrySessions[identifier] = nil
+            pendingKeyboardEvents[identifier] = nil
+            view.showKeyboardGeometryUnavailable()
+            AccessibilityAnnouncementService.shared.announce(
+                "Pixel coordinates are unavailable. Use the mouse to select a region.", priority: .high
+            )
+            return
+        }
+        let excluded = excludedBundleIdentifiers
+        let includeTinyClips = CaptureSettings.shared.includeTinyClipsInCapture
+        Task {
+            do {
+                let geometry = try await Self.resolveKeyboardGeometry(
+                    for: view, overlayWindowIDs: windowIDs,
+                    excludedBundleIdentifiers: excluded, includeTinyClips: includeTinyClips
+                )
+                guard !didFinish, keyboardGeometrySessions[identifier] == session,
+                      windows.contains(where: { $0.contentView === view }) else { return }
+                keyboardGeometrySessions[identifier] = nil
+                view.setKeyboardGeometry(geometry)
+                if magnifierView === view, samplerReady, view.magnifierGeometry != geometry {
+                    failMagnifier(in: view, error: RegionMagnifierError.invalidGeometry)
+                }
+                beginKeyboardSelection(in: view)
+                let events = pendingKeyboardEvents.removeValue(forKey: identifier) ?? []
+                for event in events where !didFinish {
+                    _ = view.handleKeyboardEvent(event)
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                guard keyboardGeometrySessions[identifier] == session else { return }
+                keyboardGeometrySessions[identifier] = nil
+                pendingKeyboardEvents[identifier] = nil
+                view.showKeyboardGeometryUnavailable()
+                NSLog("Region keyboard geometry unavailable: %@", error.localizedDescription)
+                AccessibilityAnnouncementService.shared.announce(
+                    "Pixel coordinates are unavailable. Use the mouse to select a region.", priority: .high
+                )
+            }
+        }
+    }
+
+    private func beginKeyboardSelection(in view: RegionSelectionView) {
+        guard let geometry = view.keyboardGeometry else { return }
+        let pointer = NSEvent.mouseLocation
+        let point: NSPoint
+        if let window = view.window,
+           targetScreen != nil || window.screen?.frame.contains(pointer) == true {
+            point = view.convert(window.convertPoint(fromScreen: pointer), from: nil)
+        } else {
+            point = NSPoint(x: view.bounds.midX, y: view.bounds.midY)
+        }
+        view.beginKeyboardSelection(at: point, geometry: geometry)
+    }
+
+    private static func resolveKeyboardGeometry(
+        for view: RegionSelectionView,
+        overlayWindowIDs: Set<CGWindowID>,
+        excludedBundleIdentifiers: Set<String>,
+        includeTinyClips: Bool
+    ) async throws -> RegionMagnifierGeometry {
+        guard let screen = view.window?.screen,
+              let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+        else {
+            throw RegionMagnifierError.displayNotFound
+        }
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
+            throw RegionMagnifierError.displayNotFound
+        }
+        guard let ownIdentifier = Bundle.main.bundleIdentifier,
+              content.applications.contains(where: { $0.bundleIdentifier == ownIdentifier }) else {
+            throw RegionMagnifierError.applicationNotFound
+        }
+        let policy = RegionMagnifierFilterPolicy(
+            ownIdentifier: ownIdentifier,
+            excludedBundleIdentifiers: excludedBundleIdentifiers,
+            includeTinyClips: includeTinyClips,
+            overlayWindowIDs: overlayWindowIDs
+        )
+        let filter = SCContentFilter(
+            display: display,
+            excludingApplications: content.applications.filter { policy.excludesApplication($0.bundleIdentifier) },
+            exceptingWindows: content.windows.filter {
+                policy.includesWindow($0.windowID, owner: $0.owningApplication?.bundleIdentifier)
+            }
+        )
+        let scale = CGFloat(filter.pointPixelScale)
+        let contentRect = filter.contentRect
+        guard scale.isFinite, scale > 0, contentRect.width > 0, contentRect.height > 0 else {
+            throw RegionMagnifierError.invalidGeometry
+        }
+        guard let currentScreen = view.window?.screen else { throw RegionMagnifierError.invalidGeometry }
+        let currentDisplayID = currentScreen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
+            as? CGDirectDisplayID
+        guard currentScreen.frame == screen.frame, currentDisplayID == displayID else {
+            throw RegionMagnifierError.invalidGeometry
+        }
+        return RegionMagnifierGeometry(screenFrame: screen.frame, contentRect: contentRect, scale: scale)
     }
 
     private var selectionViews: [RegionSelectionView] {
@@ -614,7 +897,7 @@ private class RegionSelectorController {
     }
 
     private func updateSnap(in view: RegionSelectionView, at point: NSPoint) {
-        guard snapActive, !didFinish, !view.isDragging,
+        guard snapActive, !didFinish, !view.isDragging, !view.keyboardSelectionActive,
               let window = view.window, let screen = window.screen else { return }
         let global = window.convertPoint(toScreen: view.convert(point, to: nil))
         let target = RegionWindowSnap.target(at: global, frontToBack: snapFrames, screen: screen.frame)
@@ -664,13 +947,19 @@ private class RegionSelectorController {
             return
         }
 
-        let cursor = NSEvent.mouseLocation
         let draggingWindow = windows.first {
             ($0.contentView as? RegionSelectionView)?.isDragging == true
         }
-        guard let window = draggingWindow ?? windows.first(where: { $0.screen?.frame.contains(cursor) == true }),
+        let keyboardWindow = windows.first {
+            ($0.contentView as? RegionSelectionView)?.keyboardSelectionActive == true
+        }
+        let cursor = NSEvent.mouseLocation
+        guard let window = draggingWindow ?? keyboardWindow
+                ?? windows.first(where: { $0.screen?.frame.contains(cursor) == true }),
               let view = window.contentView as? RegionSelectionView else { return }
-        let point = view.convert(window.convertPoint(fromScreen: cursor), from: nil)
+        let point = view.keyboardSelectionActive
+            ? view.keyboardAimViewPoint
+            : view.convert(window.convertPoint(fromScreen: cursor), from: nil)
         moveMagnifier(in: view, to: point)
     }
 
@@ -683,7 +972,7 @@ private class RegionSelectorController {
         guard !samplerFailed, samplerReady, let sampler, let geometry = view.magnifierGeometry else { return }
         let request = RegionMagnifierRequest(
             token: magnifierState.nextRequest(),
-            bounds: geometry.sampleBounds(forViewPoint: view.magnifierPoint)
+            bounds: geometry.sampleBounds(forImageBoundary: view.magnifierImageBoundary(geometry))
         )
         sampler.update(request)
     }
@@ -738,6 +1027,11 @@ private class RegionSelectorController {
                     failMagnifier(in: view, error: RegionMagnifierError.invalidGeometry)
                     return
                 }
+                if view.keyboardSelectionActive, let keyboardGeometry = view.keyboardGeometry,
+                   keyboardGeometry != geometry {
+                    failMagnifier(in: view, error: RegionMagnifierError.invalidGeometry)
+                    return
+                }
                 view.setMagnifierGeometry(geometry)
                 samplerReady = true
                 moveMagnifier(in: view, to: view.magnifierPoint)
@@ -776,6 +1070,9 @@ private class RegionSelectorController {
     private func finish(with region: CaptureRegion?) {
         guard !didFinish else { return }
         didFinish = true
+        keyboardOwner = nil
+        keyboardGeometrySessions.removeAll()
+        pendingKeyboardEvents.removeAll()
         setMagnifierActive(false)
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers.removeAll()
@@ -801,9 +1098,18 @@ private class RegionSelectionView: NSView {
     var onCancel: (() -> Void)?
     var onMove: ((NSPoint) -> Void)?
     var onExit: (() -> Void)?
+    var onMouseBegin: (() -> Bool)?
+    var onReview: (() -> Void)?
 
     private var startPoint: NSPoint?
     private var currentPoint: NSPoint?
+    private var keyboardPreparation = false
+    private var keyboardGeometryUnavailable = false
+    var keyboardSelectionActive = false
+    var keyboardGeometry: RegionMagnifierGeometry?
+    var keyboardSelection: RegionKeyboardSelection?
+    var confirmRegionSelectionAfterDragging = false
+    var showRegionCaptureInstructions = true
     private var trackingArea: NSTrackingArea?
     private var magnifierVisible = false
     private var magnifierUnavailable = false
@@ -817,6 +1123,156 @@ private class RegionSelectionView: NSView {
     private static let snapClickSlop: CGFloat = 4
 
     var isDragging: Bool { startPoint != nil }
+    var isMouseDragging: Bool { startPoint != nil }
+    var keyboardAimViewPoint: NSPoint {
+        guard let geometry = keyboardGeometry, let point = keyboardSelection?.point else { return magnifierPoint }
+        return NSPoint(
+            x: CGFloat(point.x) / geometry.scale,
+            y: geometry.screenFrame.height - CGFloat(point.y) / geometry.scale
+        )
+    }
+
+    func magnifierImageBoundary(_ geometry: RegionMagnifierGeometry) -> CGPoint {
+        guard keyboardSelectionActive, let point = keyboardSelection?.point else {
+            return geometry.imageBoundary(forViewPoint: magnifierPoint)
+        }
+        return CGPoint(
+            x: min(max(CGFloat(point.x) - geometry.contentRect.minX * geometry.scale, 0), CGFloat(geometry.pixelWidth)),
+            y: min(max(CGFloat(point.y) - geometry.contentRect.minY * geometry.scale, 0), CGFloat(geometry.pixelHeight))
+        )
+    }
+
+    func beginKeyboardPreparation() {
+        keyboardPreparation = true
+        needsDisplay = true
+    }
+
+    func abandonKeyboardSelection() {
+        keyboardSelectionActive = false
+        keyboardSelection = nil
+        keyboardPreparation = false
+        needsDisplay = true
+    }
+
+    func setKeyboardGeometry(_ geometry: RegionMagnifierGeometry) {
+        keyboardGeometry = geometry
+        keyboardPreparation = false
+        keyboardGeometryUnavailable = false
+        needsDisplay = true
+    }
+
+    func invalidateKeyboardGeometry() {
+        keyboardGeometry = nil
+        keyboardGeometryUnavailable = false
+    }
+
+    func showKeyboardGeometryUnavailable() {
+        keyboardPreparation = false
+        keyboardGeometryUnavailable = true
+        keyboardSelectionActive = false
+        needsDisplay = true
+        setAccessibilityValue("Pixel coordinates unavailable")
+    }
+
+    func beginKeyboardSelection(at point: NSPoint, geometry: RegionMagnifierGeometry) {
+        setKeyboardGeometry(geometry)
+        keyboardSelectionActive = true
+        let edge = geometry.sourceBoundary(forViewPoint: clampedPoint(point))
+        keyboardSelection = RegionKeyboardSelection(
+            point: RegionPixelPoint(
+                x: Int((edge.x * geometry.scale).rounded()),
+                y: Int((edge.y * geometry.scale).rounded())
+            ),
+            width: Int((geometry.screenFrame.width * geometry.scale).rounded()),
+            height: Int((geometry.screenFrame.height * geometry.scale).rounded())
+        )
+        moveMagnifier(to: clampedPoint(point))
+        updateKeyboardAccessibilityValue()
+        needsDisplay = true
+    }
+
+    func handleKeyboardEvent(_ event: NSEvent) -> Bool {
+        guard keyboardSelectionActive, let geometry = keyboardGeometry,
+              var selection = keyboardSelection else { return false }
+        switch Int(event.keyCode) {
+        case 123, 124, 125, 126:
+            guard selection.phase != .ready else { return true }
+            let step = event.modifierFlags.contains(.shift) ? 10 : 1
+            let delta: RegionPixelPoint
+            switch event.keyCode {
+            case 123: delta = RegionPixelPoint(x: -step, y: 0)
+            case 124: delta = RegionPixelPoint(x: step, y: 0)
+            case 125: delta = RegionPixelPoint(x: 0, y: step)
+            default: delta = RegionPixelPoint(x: 0, y: -step)
+            }
+            selection.move(dx: delta.x, dy: delta.y)
+            keyboardSelection = selection
+            moveMagnifier(to: keyboardAimViewPoint)
+            updateKeyboardAccessibilityValue()
+            onMove?(keyboardAimViewPoint)
+            needsDisplay = true
+            return true
+        case 49:
+            guard !event.isARepeat else { return true }
+            guard selection.phase != .ready else { return true }
+            let wasAiming = selection.phase == .aiming
+            let completed = selection.placeCorner()
+            keyboardSelection = selection
+            if completed {
+                AccessibilityAnnouncementService.shared.announce(
+                    "Region ready. Press Return to capture.", priority: .medium
+                )
+            } else if wasAiming {
+                AccessibilityAnnouncementService.shared.announce("Start corner set.", priority: .medium)
+            } else {
+                AccessibilityAnnouncementService.shared.announce(
+                    "Move the crosshair to a different pixel to set the end corner.", priority: .medium
+                )
+            }
+            updateKeyboardAccessibilityValue()
+            needsDisplay = true
+            return true
+        case 36, 76:
+            guard selection.phase == .ready, let rect = selection.region,
+                  let region = keyboardCaptureRegion(rect, geometry: geometry) else { return true }
+            onComplete?(region)
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func keyboardCaptureRegion(
+        _ rect: RegionPixelRect, geometry: RegionMagnifierGeometry
+    ) -> CaptureRegion? {
+        guard let window, let screen = window.screen,
+              let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+        else { return nil }
+        return CaptureRegion(
+            sourceRect: CGRect(
+                x: CGFloat(rect.x) / geometry.scale,
+                y: CGFloat(rect.y) / geometry.scale,
+                width: CGFloat(rect.width) / geometry.scale,
+                height: CGFloat(rect.height) / geometry.scale
+            ),
+            displayID: displayID,
+            scaleFactor: geometry.scale
+        ).pixelAligned()
+    }
+
+    private func updateKeyboardAccessibilityValue() {
+        guard let selection = keyboardSelection else { return }
+        let dimensions = selection.previewRegion.map { "\($0.width) by \($0.height)" } ?? "0 by 0"
+        let stage: String
+        switch selection.phase {
+        case .aiming: stage = "Choose the start corner"
+        case .anchored: stage = "Choose the end corner"
+        case .ready: stage = "Ready to capture"
+        }
+        setAccessibilityValue(
+            "\(stage). X \(selection.point.x), Y \(selection.point.y), \(dimensions) pixels."
+        )
+    }
 
     override var acceptsFirstResponder: Bool { true }
 
@@ -841,7 +1297,29 @@ private class RegionSelectionView: NSView {
         NSColor.black.withAlphaComponent(0.3).setFill()
         bounds.fill()
 
-        if freeform, let start = startPoint, let current = currentPoint {
+        if keyboardPreparation {
+            drawKeyboardPreparation()
+        } else if keyboardGeometryUnavailable {
+            drawKeyboardGeometryUnavailable()
+        } else if keyboardSelectionActive, let geometry = keyboardGeometry,
+                  let keyboardSelection {
+            if let pixels = keyboardSelection.previewRegion, pixels.width > 0, pixels.height > 0 {
+                let selectionRect = NSRect(
+                    x: CGFloat(pixels.x) / geometry.scale,
+                    y: geometry.screenFrame.height - CGFloat(pixels.y + pixels.height) / geometry.scale,
+                    width: CGFloat(pixels.width) / geometry.scale,
+                    height: CGFloat(pixels.height) / geometry.scale
+                )
+                NSColor.clear.setFill()
+                selectionRect.fill(using: .copy)
+                NSColor.controlAccentColor.setStroke()
+                let path = NSBezierPath(rect: selectionRect)
+                path.lineWidth = 1.5
+                path.stroke()
+            }
+            drawKeyboardCrosshair(at: keyboardAimViewPoint)
+            drawKeyboardReadout()
+        } else if freeform, let start = startPoint, let current = currentPoint {
             let rawRect = makeRect(from: start, to: current)
             let selectionRect = displayRect(for: rawRect) ?? rawRect
 
@@ -871,6 +1349,74 @@ private class RegionSelectionView: NSView {
         if magnifierVisible {
             drawMagnifier()
         }
+    }
+
+    private func drawKeyboardPreparation() {
+        let text = "Preparing pixel coordinates…"
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 13, weight: .medium),
+            .foregroundColor: NSColor.white,
+        ]
+        let size = (text as NSString).size(withAttributes: attributes)
+        let rect = NSRect(x: bounds.midX - size.width / 2 - 12, y: bounds.midY - 14,
+                          width: size.width + 24, height: 28)
+        NSColor.black.withAlphaComponent(0.8).setFill()
+        NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6).fill()
+        (text as NSString).draw(at: NSPoint(x: rect.minX + 12, y: rect.minY + 7), withAttributes: attributes)
+    }
+
+    private func drawKeyboardGeometryUnavailable() {
+        let text = "Pixel coordinates unavailable. Use the mouse or try again."
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 13, weight: .medium),
+            .foregroundColor: NSColor.white,
+        ]
+        let size = (text as NSString).size(withAttributes: attributes)
+        let rect = NSRect(x: bounds.midX - size.width / 2 - 12, y: bounds.midY - 14,
+                          width: size.width + 24, height: 28)
+        NSColor.black.withAlphaComponent(0.85).setFill()
+        NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6).fill()
+        (text as NSString).draw(at: NSPoint(x: rect.minX + 12, y: rect.minY + 7), withAttributes: attributes)
+    }
+
+    private func drawKeyboardCrosshair(at point: NSPoint) {
+        let path = NSBezierPath()
+        path.move(to: NSPoint(x: point.x - 12, y: point.y))
+        path.line(to: NSPoint(x: point.x + 12, y: point.y))
+        path.move(to: NSPoint(x: point.x, y: point.y - 12))
+        path.line(to: NSPoint(x: point.x, y: point.y + 12))
+        path.lineWidth = 3
+        NSColor.black.withAlphaComponent(0.8).setStroke()
+        path.stroke()
+        path.lineWidth = 1
+        NSColor.white.setStroke()
+        path.stroke()
+    }
+
+    private func drawKeyboardReadout() {
+        guard showRegionCaptureInstructions else { return }
+        guard let selection = keyboardSelection else { return }
+        let preview = selection.previewRegion
+        let text: String
+        if magnifierVisible && magnifierSample != nil && !magnifierUnavailable {
+            text = "\(preview?.width ?? 0) × \(preview?.height ?? 0) px"
+        } else {
+            text = "X \(selection.point.x), Y \(selection.point.y)  ·  \(preview?.width ?? 0) × \(preview?.height ?? 0) px"
+        }
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .medium),
+            .foregroundColor: NSColor.white,
+        ]
+        let size = (text as NSString).size(withAttributes: attributes)
+        let point = keyboardAimViewPoint
+        let width = min(size.width + 16, bounds.width)
+        let height = size.height + 10
+        let x = min(max(point.x + 14, bounds.minX), max(bounds.minX, bounds.maxX - width))
+        let y = min(max(point.y - height - 14, bounds.minY), max(bounds.minY, bounds.maxY - height))
+        let rect = NSRect(x: x, y: y, width: width, height: height)
+        NSColor.black.withAlphaComponent(0.82).setFill()
+        NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5).fill()
+        (text as NSString).draw(at: NSPoint(x: rect.minX + 8, y: rect.minY + 5), withAttributes: attributes)
     }
 
     /// Builds the exact region `mouseUp` would emit, so the drag readout can never disagree with the
@@ -917,9 +1463,26 @@ private class RegionSelectionView: NSView {
     }
 
     private func drawHint() {
-        let text = snapMode
-            ? "Click or Return to capture window  ·  Drag to select a region  ·  S to stop snapping  ·  Esc to cancel"
-            : "Drag to select a region  ·  S to snap  ·  M to toggle magnifier  ·  Esc to cancel"
+        guard showRegionCaptureInstructions else { return }
+        let text: String
+        if keyboardPreparation {
+            text = "Preparing pixel coordinates…  ·  Esc to cancel"
+        } else if keyboardGeometryUnavailable {
+            text = "Pixel coordinates unavailable  ·  Arrow keys to retry  ·  Esc to cancel"
+        } else if keyboardSelectionActive, let keyboardSelection {
+            switch keyboardSelection.phase {
+            case .aiming:
+                text = "Arrows to move · Shift for 10 px · Space to start · Esc to cancel"
+            case .anchored:
+                text = "Move to the other corner · Space to finish · Esc to cancel"
+            case .ready:
+                text = "Return to capture · Esc to cancel"
+            }
+        } else if snapMode {
+            text = "Click or Return to capture window  ·  Drag to select a region  ·  S to stop snapping  ·  Esc to cancel"
+        } else {
+            text = "Drag or use arrows · Space to start · S to snap · M to magnify · Esc to cancel"
+        }
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 12, weight: .medium),
             .foregroundColor: NSColor.white,
@@ -985,7 +1548,7 @@ private class RegionSelectionView: NSView {
 
     /// Highlights `globalFrame` (AppKit global coordinates); nil clears it.
     func setSnapFrame(_ globalFrame: CGRect?) {
-        guard snapMode, !isDragging else { return }
+        guard snapMode, !isDragging, !keyboardSelectionActive else { return }
         let frame = globalFrame.flatMap { global -> NSRect? in
             guard let window else { return nil }
             let local = convert(window.convertFromScreen(global), from: nil).intersection(bounds)
@@ -1017,7 +1580,7 @@ private class RegionSelectionView: NSView {
         border.lineWidth = 3
         border.stroke()
 
-        guard let region = captureRegion(for: frame) else { return }
+        guard showRegionCaptureInstructions, let region = captureRegion(for: frame) else { return }
         let text = "Window · \(region.pixelWidth) × \(region.pixelHeight)"
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .medium),
@@ -1034,7 +1597,7 @@ private class RegionSelectionView: NSView {
     }
 
     private func drawMagnifier() {
-        let panelSize = CGSize(width: 180, height: 204)
+        let panelSize = CGSize(width: 180, height: showRegionCaptureInstructions ? 204 : 180)
         let origin = RegionMagnifierGeometry.placeMagnifier(
             at: magnifierPoint, in: bounds.size, magnifier: panelSize, gap: 20
         )
@@ -1044,7 +1607,7 @@ private class RegionSelectionView: NSView {
         NSColor(white: 0.5, alpha: 1).setStroke()
         NSBezierPath(roundedRect: panel.insetBy(dx: 0.5, dy: 0.5), xRadius: 8, yRadius: 8).stroke()
 
-        let imageRect = NSRect(x: panel.minX + 10, y: panel.minY + 34, width: 160, height: 160)
+        let imageRect = NSRect(x: panel.minX + 10, y: panel.maxY - 170, width: 160, height: 160)
         NSColor(white: 0.06, alpha: 1).setFill()
         imageRect.fill()
         if let geometry = magnifierGeometry, let sample = magnifierSample,
@@ -1064,6 +1627,7 @@ private class RegionSelectionView: NSView {
             )
         }
 
+        guard showRegionCaptureInstructions else { return }
         let labelAttributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 10, weight: .medium),
             .foregroundColor: NSColor(white: 0.75, alpha: 1),
@@ -1072,7 +1636,12 @@ private class RegionSelectionView: NSView {
             at: NSPoint(x: panel.minX + 10, y: panel.minY + 11), withAttributes: labelAttributes
         )
         if let geometry = magnifierGeometry, !magnifierUnavailable {
-            let edge = geometry.imageBoundary(forViewPoint: magnifierPoint)
+            let edge: CGPoint
+            if keyboardSelectionActive, let point = keyboardSelection?.point {
+                edge = CGPoint(x: CGFloat(point.x), y: CGFloat(point.y))
+            } else {
+                edge = geometry.imageBoundary(forViewPoint: magnifierPoint)
+            }
             let text = "\(Int(edge.x)), \(Int(edge.y)) px"
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: NSFont.monospacedSystemFont(ofSize: 10, weight: .medium),
@@ -1097,8 +1666,16 @@ private class RegionSelectionView: NSView {
         context.setShouldAntialias(false)
         context.draw(sample.image, in: imageRect)
 
-        if freeform, let start = startPoint, let current = currentPoint,
-           let region = captureRegion(for: makeRect(from: start, to: current)) {
+        let highlightedRegion: CaptureRegion?
+        if keyboardSelectionActive, let keyboardGeometry,
+           let pixels = keyboardSelection?.previewRegion, pixels.width > 0, pixels.height > 0 {
+            highlightedRegion = keyboardCaptureRegion(pixels, geometry: keyboardGeometry)
+        } else if freeform, let start = startPoint, let current = currentPoint {
+            highlightedRegion = captureRegion(for: makeRect(from: start, to: current))
+        } else {
+            highlightedRegion = nil
+        }
+        if let region = highlightedRegion {
             let selection = CaptureCoordinateMath.cropPixelRect(
                 forSourceRect: region.sourceRect,
                 contentOrigin: geometry.contentRect.origin,
@@ -1140,7 +1717,7 @@ private class RegionSelectionView: NSView {
         NSColor.yellow.setStroke()
         NSBezierPath(rect: pixelRect).stroke()
 
-        let edge = geometry.imageBoundary(forViewPoint: magnifierPoint)
+        let edge = magnifierImageBoundary(geometry)
         let x = min(max(imageRect.minX + (edge.x - sample.bounds.minX) * cellWidth,
                         imageRect.minX + 0.5), imageRect.maxX - 0.5)
         let y = min(max(imageRect.maxY - (edge.y - sample.bounds.minY) * cellHeight,
@@ -1160,19 +1737,15 @@ private class RegionSelectionView: NSView {
     }
 
     private func drawDimensionsLabel(for rect: NSRect) {
+        guard showRegionCaptureInstructions else { return }
         guard rect.width >= 1, rect.height >= 1 else { return }
         guard let region = captureRegion(for: rect) else { return }
 
-        let width = Int(region.sourceRect.width.rounded())
-        let height = Int(region.sourceRect.height.rounded())
         let pixelWidth = region.pixelWidth
         let pixelHeight = region.pixelHeight
-        let text: String
-        if pixelWidth != width || pixelHeight != height {
-            text = "\(width) × \(height) pt · \(pixelWidth) × \(pixelHeight) px"
-        } else {
-            text = "\(width) × \(height)"
-        }
+        let x = Int((region.sourceRect.minX * region.scaleFactor).rounded())
+        let y = Int((region.sourceRect.minY * region.scaleFactor).rounded())
+        let text = "X \(x), Y \(y)  ·  \(pixelWidth) × \(pixelHeight) px"
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .medium),
             .foregroundColor: NSColor.white,
@@ -1194,6 +1767,11 @@ private class RegionSelectionView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        guard onMouseBegin?() != false else { return }
+        keyboardSelectionActive = false
+        keyboardPreparation = false
+        keyboardGeometryUnavailable = false
+        keyboardSelection = nil
         startPoint = clampedPoint(convert(event.locationInWindow, from: nil))
         currentPoint = startPoint
         freeform = !(snapMode && snapFrame != nil)
@@ -1202,7 +1780,23 @@ private class RegionSelectionView: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        onMove?(clampedPoint(convert(event.locationInWindow, from: nil)))
+        let point = clampedPoint(convert(event.locationInWindow, from: nil))
+        if keyboardSelectionActive {
+            guard keyboardSelection?.phase != .ready,
+                  event.deltaX != 0 || event.deltaY != 0 else { return }
+        }
+        if keyboardSelectionActive, let keyboardGeometry, var keyboardSelection,
+           keyboardSelection.phase != .ready {
+            let edge = keyboardGeometry.sourceBoundary(forViewPoint: point)
+            keyboardSelection.aim(at: RegionPixelPoint(
+                x: Int((edge.x * keyboardGeometry.scale).rounded()),
+                y: Int((edge.y * keyboardGeometry.scale).rounded())
+            ))
+            self.keyboardSelection = keyboardSelection
+            updateKeyboardAccessibilityValue()
+            needsDisplay = true
+        }
+        onMove?(point)
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -1238,13 +1832,54 @@ private class RegionSelectionView: NSView {
         }
 
         guard let region = captureRegion(for: selectionRect) else { return }
-        onComplete?(region)
+        if confirmRegionSelectionAfterDragging {
+            reviewMouseSelection(region)
+            startPoint = nil
+            currentPoint = nil
+            freeform = false
+            needsDisplay = true
+            AccessibilityAnnouncementService.shared.announce(
+                "Region ready. Press Return to capture.", priority: .medium
+            )
+        } else {
+            onComplete?(region)
+        }
     }
 
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 {
             onCancel?()
         }
+    }
+
+    private func reviewMouseSelection(_ region: CaptureRegion) {
+        guard let screen = window?.screen else { return }
+        let geometry = keyboardGeometry.flatMap {
+            $0.screenFrame == screen.frame && $0.scale == region.scaleFactor ? $0 : nil
+        }
+            ?? RegionMagnifierGeometry(
+                screenFrame: screen.frame,
+                contentRect: CGRect(origin: .zero, size: screen.frame.size),
+                scale: region.scaleFactor
+            )
+        keyboardGeometry = geometry
+        let rect = RegionPixelRect(
+            x: Int((region.sourceRect.minX * geometry.scale).rounded()),
+            y: Int((region.sourceRect.minY * geometry.scale).rounded()),
+            width: region.pixelWidth,
+            height: region.pixelHeight
+        )
+        keyboardSelection = RegionKeyboardSelection(
+            point: RegionPixelPoint(x: rect.x + rect.width, y: rect.y + rect.height),
+            width: Int((screen.frame.width * geometry.scale).rounded()),
+            height: Int((screen.frame.height * geometry.scale).rounded())
+        )
+        keyboardSelection?.review(rect)
+        keyboardSelectionActive = true
+        onReview?()
+        moveMagnifier(to: keyboardAimViewPoint)
+        onMove?(keyboardAimViewPoint)
+        updateKeyboardAccessibilityValue()
     }
 
     private func makeRect(from p1: NSPoint, to p2: NSPoint) -> NSRect {

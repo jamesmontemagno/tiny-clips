@@ -136,6 +136,20 @@ struct GeneralSettingsSection: View {
             .help("Choose whether TinyClips asks for a display or captures one automatically when multiple monitors are connected.")
 
             SettingsToggleRow(
+                title: "Show region capture instructions",
+                description: "Show keyboard hints, coordinates, and dimensions while selecting a region.",
+                isOn: $settings.showRegionCaptureInstructions,
+                help: "Turn off to hide instruction and coordinate labels. The crosshair, selection border, and magnifier remain visible."
+            )
+
+            SettingsToggleRow(
+                title: "Confirm region selection after dragging",
+                description: "Review a mouse-dragged region and press Return to capture it.",
+                isOn: $settings.confirmRegionSelectionAfterDragging,
+                help: "When off, mouse-dragged regions capture immediately. Keyboard-selected regions always wait for Return."
+            )
+
+            SettingsToggleRow(
                 title: "Include TinyClips in captures",
                 description: "For demos and development. TinyClips windows can appear in captures and in window selection.",
                 isOn: $settings.includeTinyClipsInCapture,

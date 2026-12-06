@@ -116,6 +116,20 @@ Region selections come from raw mouse coordinates, so `sourceRect` is almost alw
 
 The resulting invariant is that `sourceRect.origin × scaleFactor` and `sourceRect.size × scaleFactor` are always exact integers, so region dimensions are predictable and the crop lands on whole pixels.
 
+### Keyboard region selection
+
+The region overlay's virtual crosshair and keyboard selection use integer, display-local
+ScreenCaptureKit pixel edges. Arrow keys move one such edge; Shift+Arrow moves ten. Space anchors
+the first and second corners, Return confirms the completed rectangle, and Escape cancels. The
+coordinate readout uses capture pixels, not necessarily panel pixels in scaled display modes.
+Keyboard edges map directly back to the capture point grid and do not pass through the mouse
+boundary heuristic, which maps the last pointer pixel to the outer display edge.
+
+This keyboard workflow is UI-only. Mouse drags keep their existing immediate completion by
+default; **Confirm region selection after dragging** in Settings → General → Capture makes them
+wait for Return. The setting does not affect capture output preferences, countdowns, or Agent
+Control, whose region commands already accept exact physical-pixel rectangles.
+
 ### How regions are created
 
 | Source | Origin | Y direction |

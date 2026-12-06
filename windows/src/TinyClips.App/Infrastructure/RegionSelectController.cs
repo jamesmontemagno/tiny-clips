@@ -65,19 +65,72 @@ public static class RegionSelectController
         var magnifierActive = false;
         var snapActive = false;
         var settings = App.Services.GetRequiredService<ICaptureSettings>();
+        var confirmMouseDrag = settings.ConfirmRegionSelectionAfterDragging;
+        var showInstructions = settings.ShowRegionCaptureInstructions;
+        var cursorAvailable = GetCursorPos(out var cursor);
+        var cursorMonitor = cursorAvailable
+            ? Array.FindIndex(monitors.ToArray(), monitor =>
+                cursor.X >= monitor.X && cursor.X < monitor.X + monitor.Width
+                && cursor.Y >= monitor.Y && cursor.Y < monitor.Y + monitor.Height)
+            : -1;
+        RegionSelectWindow? initialActive = null;
+        RegionSelectWindow? selectionOwner = null;
 
         void SetMagnifierActive(bool active)
         {
-            if (completed != 0 || magnifierActive == active)
+            if (completed != 0)
             {
                 return;
             }
 
             magnifierActive = active;
-            var draggingWindow = windows.FirstOrDefault(window => window.IsDragging);
+            var interactionWindow = selectionOwner
+                ?? windows.FirstOrDefault(window => window.IsDragging || window.IsKeyboardOwned);
             foreach (var window in windows)
             {
-                window.SetMagnifierActive(active, draggingWindow is null || window == draggingWindow);
+                window.SetMagnifierActive(active, interactionWindow is null || window == interactionWindow);
+            }
+        }
+
+        void SetInputOwner(RegionSelectWindow owner)
+        {
+            foreach (var window in windows)
+            {
+                window.SetInputOwner(window == owner);
+            }
+
+            if (magnifierActive)
+            {
+                SetMagnifierActive(true);
+            }
+        }
+
+        bool CanHandleKeyboard(RegionSelectWindow window) =>
+            selectionOwner is not null ? selectionOwner == window : initialActive == window;
+
+        bool TryClaimMonitor(RegionSelectWindow window)
+        {
+            if (completed != 0
+                || selectionOwner is not null && selectionOwner != window && !selectionOwner.CanTransferMonitor)
+            {
+                return false;
+            }
+
+            selectionOwner = window;
+            SetInputOwner(window);
+            return true;
+        }
+
+        void OnKeyboardSelectionStarted(RegionSelectWindow window)
+        {
+            if (!TryClaimMonitor(window))
+            {
+                return;
+            }
+
+            if (snapActive)
+            {
+                SetSnapActive(false);
             }
         }
 
@@ -165,9 +218,20 @@ public static class RegionSelectController
             RegionSnapProbe? probe = null;
             probe = new RegionSnapProbe(targets, result => dispatcher.TryEnqueue(() => ApplySnapResult(probe!, result)));
             snapProbe = probe;
-            if (GetCursorPos(out var cursor))
+            if (selectionOwner is { } targetWindow)
             {
-                OnHover(cursor.X, cursor.Y);
+                var point = targetWindow.AimDesktopPoint;
+                OnHover(targetWindow, point.X, point.Y);
+            }
+            else if (GetCursorPos(out var cursor))
+            {
+                var sourceIndex = Array.FindIndex(monitors.ToArray(), monitor =>
+                    cursor.X >= monitor.X && cursor.X < monitor.X + monitor.Width
+                    && cursor.Y >= monitor.Y && cursor.Y < monitor.Y + monitor.Height);
+                if (sourceIndex >= 0)
+                {
+                    OnHover(windows[sourceIndex], cursor.X, cursor.Y);
+                }
             }
         }
 
@@ -183,9 +247,10 @@ public static class RegionSelectController
             ShowSnap();
         }
 
-        void OnHover(int x, int y)
+        void OnHover(RegionSelectWindow source, int x, int y)
         {
-            if (completed == 0 && snapActive && snapProbe is { } probe)
+            if (completed == 0 && snapActive && snapProbe is { } probe
+                && (selectionOwner is null || selectionOwner == source || selectionOwner.CanTransferMonitor))
             {
                 snapSelection.Move(x, y);
                 snapToken = probe.Request(x, y);
@@ -207,7 +272,10 @@ public static class RegionSelectController
         {
             if (completed == 0 && snapActive && !windows.Any(window => window.IsDragging))
             {
-                windows.FirstOrDefault(window => window.HasSnapHighlight)?.CompleteSnap();
+                var target = selectionOwner is { CanTransferMonitor: false } owner
+                    ? owner.HasSnapHighlight ? owner : null
+                    : windows.FirstOrDefault(window => window.HasSnapHighlight);
+                target?.CompleteSnap();
             }
         }
 
@@ -258,32 +326,40 @@ public static class RegionSelectController
 
         try
         {
+            var fallbackIndex = monitors.Count - 1;
+            var focusedIndex = cursorMonitor >= 0 ? cursorMonitor : fallbackIndex;
             for (var i = 0; i < monitors.Count; i++)
             {
+                var monitor = monitors[i];
+                var hasPointer = cursorAvailable
+                    && cursor.X >= monitor.X && cursor.X < monitor.X + monitor.Width
+                    && cursor.Y >= monitor.Y && cursor.Y < monitor.Y + monitor.Height;
+                var initialX = hasPointer || cursorAvailable && monitors.Count == 1
+                    ? Math.Clamp(cursor.X - monitor.X, 0, monitor.Width)
+                    : monitor.Width / 2;
+                var initialY = hasPointer || cursorAvailable && monitors.Count == 1
+                    ? Math.Clamp(cursor.Y - monitor.Y, 0, monitor.Height)
+                    : monitor.Height / 2;
                 windows.Add(new RegionSelectWindow(
-                    monitors[i], backdrops[i], Complete, OnMagnifierKeyDown, OnDeactivated,
-                    OnSnapKeyDown, OnHover, OnSnapStep, OnSnapCommit));
+                    monitor, backdrops[i], Complete, OnMagnifierKeyDown, OnDeactivated,
+                    OnSnapKeyDown, OnHover, OnSnapStep, OnSnapCommit,
+                    CanHandleKeyboard, TryClaimMonitor, OnKeyboardSelectionStarted,
+                    confirmMouseDrag, showInstructions, initialX, initialY));
             }
 
+            initialActive = windows[focusedIndex];
+            SetInputOwner(initialActive);
             SetMagnifierActive(settings.RegionMagnifierEnabled);
 
-            var cursorMonitor = GetCursorPos(out var cursor)
-                ? Array.FindIndex(monitors.ToArray(), monitor =>
-                    cursor.X >= monitor.X && cursor.X < monitor.X + monitor.Width
-                    && cursor.Y >= monitor.Y && cursor.Y < monitor.Y + monitor.Height)
-                : -1;
             for (var i = 0; i < windows.Count; i++)
             {
-                if (i != cursorMonitor)
+                if (i != focusedIndex)
                 {
                     windows[i].Activate();
                 }
             }
 
-            if (cursorMonitor >= 0)
-            {
-                windows[cursorMonitor].Activate();
-            }
+            windows[focusedIndex].Activate();
         }
         catch
         {

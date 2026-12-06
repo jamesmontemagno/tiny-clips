@@ -189,6 +189,15 @@ public interface ICaptureSettings
     /// <summary>Last state the user toggled the region-selection pixel magnifier to with M.</summary>
     bool RegionMagnifierEnabled { get; set; }
 
+    /// <summary>
+    /// After a manual mouse drag, show a fixed region review that requires Enter. Keyboard
+    /// selections always require Enter. This affects only the region-selection UI.
+    /// </summary>
+    bool ConfirmRegionSelectionAfterDragging { get; set; }
+
+    /// <summary>Shows visual instructions and coordinate labels in the region selector.</summary>
+    bool ShowRegionCaptureInstructions { get; set; }
+
     bool IncludeTinyClipsInCapture { get; set; }
 
     /// <summary>Raised when <see cref="IncludeTinyClipsInCapture"/> changes value, on the thread that changed it.</summary>

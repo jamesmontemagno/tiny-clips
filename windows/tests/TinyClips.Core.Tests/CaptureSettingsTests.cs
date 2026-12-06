@@ -35,6 +35,37 @@ public sealed class CaptureSettingsTests
     }
 
     [Fact]
+    public void ConfirmRegionSelectionAfterDragging_DefaultsOff_RoundTrips_AndResets()
+    {
+        var store = new TestSettingsService();
+        var settings = new CaptureSettings(store);
+
+        Assert.False(settings.ConfirmRegionSelectionAfterDragging);
+        Assert.False(store.Get("confirmRegionSelectionAfterDragging", false));
+
+        settings.ConfirmRegionSelectionAfterDragging = true;
+        Assert.True(new CaptureSettings(store).ConfirmRegionSelectionAfterDragging);
+        settings.ResetToDefaults();
+
+        Assert.False(settings.ConfirmRegionSelectionAfterDragging);
+        Assert.False(new CaptureSettings(store).ConfirmRegionSelectionAfterDragging);
+    }
+
+    [Fact]
+    public void ShowRegionCaptureInstructions_DefaultsOn_RoundTrips_AndResets()
+    {
+        var store = new TestSettingsService();
+        var settings = new CaptureSettings(store);
+        Assert.True(settings.ShowRegionCaptureInstructions);
+
+        settings.ShowRegionCaptureInstructions = false;
+        Assert.False(new CaptureSettings(store).ShowRegionCaptureInstructions);
+        settings.ResetToDefaults();
+        Assert.True(settings.ShowRegionCaptureInstructions);
+        Assert.True(new CaptureSettings(store).ShowRegionCaptureInstructions);
+    }
+
+    [Fact]
     public void LegacyUploadcareKeys_AreIgnored_AndCleanupFlagSurvivesReset()
     {
         var store = new TestSettingsService();

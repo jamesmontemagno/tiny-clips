@@ -1,5 +1,6 @@
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.UI.Xaml;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
@@ -36,7 +37,7 @@ public sealed partial class RegionSelectWindow : Window
     private const double MagnifierWidth = 180;
     private const double MagnifierHeight = 204;
     private const double SnapClickSlop = 4;
-    private const string DefaultHint = "Drag to select a region · S to snap · M to toggle magnifier · Esc to cancel";
+    private const string DefaultHint = "Drag or use arrows · Space to start · Esc to cancel";
     private const string SnapHint = "Click to capture the highlighted area · Scroll or ↑ ↓ for larger or smaller · Drag for a custom region · S to stop snapping · Esc to cancel";
 
     private readonly MonitorInfo _monitor;
@@ -45,13 +46,21 @@ public sealed partial class RegionSelectWindow : Window
     private readonly Action<bool> _onMagnifierKeyDown;
     private readonly Action _onDeactivated;
     private readonly Action<bool> _onSnapKeyDown;
-    private readonly Action<int, int> _onHover;
+    private readonly Action<RegionSelectWindow, int, int> _onHover;
     private readonly Action<int> _onSnapStep;
     private readonly Action _onSnapCommit;
+    private readonly Func<RegionSelectWindow, bool> _canHandleKeyboard;
+    private readonly Func<RegionSelectWindow, bool> _tryClaimMonitor;
+    private readonly Action<RegionSelectWindow> _onKeyboardSelectionStarted;
+    private readonly RegionSelectionInteraction _interaction;
+    private readonly bool _confirmMouseDrag;
+    private readonly bool _showInstructions;
     private readonly nint _hwnd;
     private CapturedFrame? _backdropFrame;
     private Point _start;
     private Point _current;
+    private Point? _lastMousePosition;
+    private PixelRect? _mouseRegion;
     private bool _dragging;
     private bool _completed;
     private bool _closedByController;
@@ -64,6 +73,7 @@ public sealed partial class RegionSelectWindow : Window
     private bool _magnifierFailureLogged;
     private bool _freeform;
     private bool _snapMode;
+    private bool _isInputOwner;
     private PixelRect? _snapRect;
     private string? _snapLabel;
 
@@ -74,9 +84,16 @@ public sealed partial class RegionSelectWindow : Window
         Action<bool> onMagnifierKeyDown,
         Action onDeactivated,
         Action<bool> onSnapKeyDown,
-        Action<int, int> onHover,
+        Action<RegionSelectWindow, int, int> onHover,
         Action<int> onSnapStep,
-        Action onSnapCommit)
+        Action onSnapCommit,
+        Func<RegionSelectWindow, bool> canHandleKeyboard,
+        Func<RegionSelectWindow, bool> tryClaimMonitor,
+        Action<RegionSelectWindow> onKeyboardSelectionStarted,
+        bool confirmMouseDrag,
+        bool showInstructions,
+        int initialX,
+        int initialY)
     {
         _monitor = monitor;
         _backdropTask = backdropTask;
@@ -87,6 +104,17 @@ public sealed partial class RegionSelectWindow : Window
         _onHover = onHover;
         _onSnapStep = onSnapStep;
         _onSnapCommit = onSnapCommit;
+        _canHandleKeyboard = canHandleKeyboard;
+        _tryClaimMonitor = tryClaimMonitor;
+        _onKeyboardSelectionStarted = onKeyboardSelectionStarted;
+        _confirmMouseDrag = confirmMouseDrag;
+        _showInstructions = showInstructions;
+        _interaction = new RegionSelectionInteraction(monitor.Width, monitor.Height, initialX, initialY);
+        _current = new Point(initialX / monitor.ScaleFactor, initialY / monitor.ScaleFactor);
+        if (GetCursorPos(out var cursor))
+        {
+            _lastMousePosition = new Point(cursor.X, cursor.Y);
+        }
 
         InitializeComponent();
         WindowCaptureVisibility.Register(this);
@@ -127,6 +155,7 @@ public sealed partial class RegionSelectWindow : Window
         RootGrid.Loaded -= OnRootGridLoaded;
         _rootLoaded = true;
         FocusSurface.Focus(FocusState.Programmatic);
+        UpdateInteractionVisual();
         TryReveal();
         if (_magnifierActive)
         {
@@ -227,6 +256,7 @@ public sealed partial class RegionSelectWindow : Window
         {
             SetSnapHighlight(snap, _snapLabel);
         }
+        UpdateInteractionVisual();
         if (_magnifierActive)
         {
             SetMagnifierActive(true, _magnifierAllowed);
@@ -244,15 +274,23 @@ public sealed partial class RegionSelectWindow : Window
 
     private void OnPointerPressed(object sender, PointerRoutedEventArgs e)
     {
+        if (_completed || _closedByController || !_tryClaimMonitor(this))
+        {
+            return;
+        }
+
         _start = e.GetCurrentPoint(OverlayCanvas).Position;
         _current = _start;
         _dragging = true;
         RootGrid.CapturePointer(e.Pointer);
+        _mouseRegion = null;
 
         // Over a snap highlight the press may be a click on that area; the freeform rectangle
         // only takes over once the pointer actually drags.
         if (_snapRect is null)
         {
+            var startEdge = ToEdge(_start);
+            _interaction.BeginMouseSelection(startEdge.X, startEdge.Y);
             BeginFreeform();
         }
 
@@ -261,6 +299,12 @@ public sealed partial class RegionSelectWindow : Window
 
     private void BeginFreeform()
     {
+        if (_snapRect is not null)
+        {
+            var startEdge = ToEdge(_start);
+            _interaction.BeginMouseSelection(startEdge.X, startEdge.Y);
+        }
+
         _freeform = true;
         ClearSnapHighlight();
         Canvas.SetLeft(SelectionRect, _start.X);
@@ -275,6 +319,7 @@ public sealed partial class RegionSelectWindow : Window
         BottomDim.Visibility = Visibility.Visible;
         LeftDim.Visibility = Visibility.Visible;
         RightDim.Visibility = Visibility.Visible;
+        UpdateSelectionHint();
     }
 
     private void OnPointerMoved(object sender, PointerRoutedEventArgs e)
@@ -285,9 +330,33 @@ public sealed partial class RegionSelectWindow : Window
             if (_snapMode)
             {
                 var hoverScale = CurrentScale;
-                _onHover(
+                _onHover(this,
                     _monitor.X + (int)Math.Floor(_current.X * hoverScale),
                     _monitor.Y + (int)Math.Floor(_current.Y * hoverScale));
+            }
+
+            if (_isInputOwner)
+            {
+                var moved = HasMouseMoved(e);
+                var edge = ToEdge(_current);
+                if (_interaction.State == RegionSelectionState.Ready)
+                {
+                    _current = PointForEdge(_interaction.Aim);
+                }
+                else if (!_interaction.IsKeyboardOwned || moved)
+                {
+                    _interaction.MoveByMouse(edge.X, edge.Y);
+                    if (_interaction.IsKeyboardOwned && _interaction.State == RegionSelectionState.Anchored)
+                    {
+                        _current = PointForEdge(_interaction.Aim);
+                    }
+
+                    UpdateInteractionVisual();
+                }
+                else
+                {
+                    _current = PointForEdge(_interaction.Aim);
+                }
             }
 
             UpdateMagnifier(_current);
@@ -308,23 +377,16 @@ public sealed partial class RegionSelectWindow : Window
         var scale = CurrentScale;
         var region = RegionSelectionGeometry.Selection(
             _start.X, _start.Y, _current.X, _current.Y, scale, _monitor.Width, _monitor.Height);
-        var x = region.X / scale;
-        var y = region.Y / scale;
-        var width = region.Width / scale;
-        var height = region.Height / scale;
-
-        Canvas.SetLeft(SelectionRect, x);
-        Canvas.SetTop(SelectionRect, y);
-        SelectionRect.Width = width;
-        SelectionRect.Height = height;
-
-        UpdateDimPanels(x, y, width, height);
+        _mouseRegion = region;
+        RenderSelection(region);
+        UpdateCoordinateReadout(region);
+        UpdateCrosshair();
         UpdateMagnifier(_current);
     }
 
     private void OnPointerExited(object sender, PointerRoutedEventArgs e)
     {
-        if (!_dragging)
+        if (!_dragging && !_interaction.IsKeyboardOwned && _interaction.State != RegionSelectionState.Ready)
         {
             Magnifier.Visibility = Visibility.Collapsed;
         }
@@ -360,6 +422,178 @@ public sealed partial class RegionSelectWindow : Window
         RightDim.Height = height;
     }
 
+    private void UpdateInteractionVisual()
+    {
+        if (_completed || _closedByController || OverlayCanvas.ActualWidth <= 0 || OverlayCanvas.ActualHeight <= 0)
+        {
+            return;
+        }
+
+        if (_interaction.IsKeyboardOwned || _interaction.State is RegionSelectionState.Anchored or RegionSelectionState.Ready)
+        {
+            _current = PointForEdge(_interaction.Aim);
+        }
+
+        var region = _dragging && _freeform ? _mouseRegion : _interaction.Region;
+        if (_dragging && _freeform || _interaction.State is RegionSelectionState.Anchored or RegionSelectionState.Ready)
+        {
+            if (region is { } selected)
+            {
+                RenderSelection(selected);
+            }
+        }
+        else if (!_snapMode)
+        {
+            SelectionRect.Visibility = Visibility.Collapsed;
+            FullDim.Visibility = Visibility.Visible;
+            TopDim.Visibility = Visibility.Collapsed;
+            BottomDim.Visibility = Visibility.Collapsed;
+            LeftDim.Visibility = Visibility.Collapsed;
+            RightDim.Visibility = Visibility.Collapsed;
+        }
+
+        UpdateCoordinateReadout(region);
+        UpdateCrosshair();
+        UpdateSelectionHint();
+        if (_magnifierActive)
+        {
+            UpdateMagnifier(_current);
+        }
+    }
+
+    private void RenderSelection(PixelRect region)
+    {
+        var scale = CurrentScale;
+        var x = region.X / scale;
+        var y = region.Y / scale;
+        var width = region.Width / scale;
+        var height = region.Height / scale;
+        Canvas.SetLeft(SelectionRect, x);
+        Canvas.SetTop(SelectionRect, y);
+        SelectionRect.Width = width;
+        SelectionRect.Height = height;
+        SelectionRect.Visibility = Visibility.Visible;
+        FullDim.Visibility = Visibility.Collapsed;
+        TopDim.Visibility = Visibility.Visible;
+        BottomDim.Visibility = Visibility.Visible;
+        LeftDim.Visibility = Visibility.Visible;
+        RightDim.Visibility = Visibility.Visible;
+        UpdateDimPanels(x, y, width, height);
+    }
+
+    private void UpdateCoordinateReadout(PixelRect? region)
+    {
+        SelectionReadoutPanel.Visibility = _isInputOwner && _showInstructions ? Visibility.Visible : Visibility.Collapsed;
+        if (!_isInputOwner)
+        {
+            return;
+        }
+
+        var point = _dragging && _freeform ? ToEdge(_current) : _interaction.Aim;
+        var width = region?.Width ?? 0;
+        var height = region?.Height ?? 0;
+        var text = $"X {point.X} · Y {point.Y} · {width} × {height} capture px";
+        SelectionReadout.Text = text;
+        AutomationProperties.SetName(SelectionReadout, text);
+    }
+
+    private void UpdateCrosshair()
+    {
+        VirtualCrosshair.Visibility = _isInputOwner ? Visibility.Visible : Visibility.Collapsed;
+        if (!_isInputOwner)
+        {
+            return;
+        }
+
+        var point = _interaction.IsKeyboardOwned || _interaction.State is RegionSelectionState.Anchored or RegionSelectionState.Ready
+            ? PointForEdge(_interaction.Aim)
+            : _current;
+        var half = VirtualCrosshair.Width / 2;
+        Canvas.SetLeft(VirtualCrosshair, point.X - half);
+        Canvas.SetTop(VirtualCrosshair, point.Y - half);
+    }
+
+    private void UpdateSelectionHint()
+    {
+        HintPanel.Visibility = _showInstructions ? Visibility.Visible : Visibility.Collapsed;
+        var text = _snapMode
+            ? SnapHint
+            : _interaction.State switch
+            {
+                RegionSelectionState.Anchored =>
+                    "Move to the other corner · Space to finish · Esc to cancel",
+                RegionSelectionState.Ready =>
+                    "Enter to capture · Esc to cancel",
+                _ when _dragging =>
+                    "Drag to select · Release to review or capture · Esc cancels",
+                _ when _interaction.IsKeyboardOwned =>
+                    "Arrows to move · Shift for 10 px · Space to start · Esc to cancel",
+                _ => DefaultHint + " · S to snap · M to magnify",
+            };
+        HintText.Text = text;
+        var readout = _isInputOwner ? SelectionReadout.Text : string.Empty;
+        AutomationProperties.SetHelpText(FocusSurface,
+            $"{text} Arrow keys move one capture pixel; hold Shift to move ten. {readout}".Trim());
+    }
+
+    private (int X, int Y) ToEdge(Point point) =>
+        RegionSelectionGeometry.Boundary(point.X, point.Y, CurrentScale, _monitor.Width, _monitor.Height);
+
+    private Point PointForEdge((int X, int Y) edge) =>
+        new(edge.X / CurrentScale, edge.Y / CurrentScale);
+
+    private bool HasMouseMoved(PointerRoutedEventArgs e)
+    {
+        if (e.Pointer.PointerDeviceType != PointerDeviceType.Mouse)
+        {
+            return false;
+        }
+
+        var point = e.GetCurrentPoint(OverlayCanvas).Position;
+        var screenPoint = new Point(
+            _monitor.X + (point.X * CurrentScale),
+            _monitor.Y + (point.Y * CurrentScale));
+        var moved = _lastMousePosition is not { } previous
+            || Math.Abs(screenPoint.X - previous.X) > 0.25
+            || Math.Abs(screenPoint.Y - previous.Y) > 0.25;
+        _lastMousePosition = screenPoint;
+        return moved;
+    }
+
+    private bool ValidateSelectionGeometry()
+    {
+        var current = App.Services.GetRequiredService<TinyClips.Core.Capture.IMonitorService>()
+            .GetMonitors()
+            .FirstOrDefault(monitor => monitor.HMonitor == _monitor.HMonitor);
+        var valid = current is not null
+            && current.X == _monitor.X && current.Y == _monitor.Y
+            && current.Width == _monitor.Width && current.Height == _monitor.Height
+            && current.DpiX == _monitor.DpiX && current.DpiY == _monitor.DpiY
+            && AppWindow.Size.Width == _monitor.Width && AppWindow.Size.Height == _monitor.Height
+            && (_backdropFrame is null
+                || _backdropFrame.Width == current.Width && _backdropFrame.Height == current.Height)
+            && (OverlayCanvas.ActualWidth <= 0
+                || Math.Abs((OverlayCanvas.ActualWidth * CurrentScale) - current.Width) <= 2)
+            && (OverlayCanvas.ActualHeight <= 0
+                || Math.Abs((OverlayCanvas.ActualHeight * CurrentScale) - current.Height) <= 2);
+        if (!valid)
+        {
+            Announce("Display geometry changed. The region was cancelled so its capture-pixel coordinates are not reused on a different display.");
+        }
+
+        return valid;
+    }
+
+    internal void SetInputOwner(bool isOwner)
+    {
+        _isInputOwner = isOwner;
+        if (isOwner && !_interaction.IsKeyboardOwned && _interaction.State == RegionSelectionState.Aiming)
+        {
+            _current = PointForEdge(_interaction.Aim);
+        }
+        UpdateInteractionVisual();
+    }
+
     private void OnPointerReleased(object sender, PointerRoutedEventArgs e)
     {
         if (!_dragging)
@@ -391,7 +625,23 @@ public sealed partial class RegionSelectWindow : Window
 
         var region = RegionSelectionGeometry.Selection(
             _start.X, _start.Y, current.X, current.Y, CurrentScale, _monitor.Width, _monitor.Height);
-        Complete(region.Width > 0 && region.Height > 0 ? region : null);
+        if (region.Width <= 0 || region.Height <= 0)
+        {
+            Complete(null);
+            return;
+        }
+
+        if (_confirmMouseDrag)
+        {
+            _interaction.ReviewMouseRegion(region);
+            _mouseRegion = region;
+            _freeform = false;
+            UpdateInteractionVisual();
+            Announce($"Region ready: {region.X}, {region.Y}, {region.Width} by {region.Height} capture pixels. Press Enter to capture or Escape to cancel.");
+            return;
+        }
+
+        Complete(region);
     }
 
     private void OnKeyDown(object sender, KeyRoutedEventArgs e)
@@ -399,38 +649,132 @@ public sealed partial class RegionSelectWindow : Window
         if (e.Key == VirtualKey.Escape)
         {
             e.Handled = true;
+            _interaction.Cancel();
             Complete(null);
+            return;
         }
-        else if (e.Key == VirtualKey.M)
+
+        if (!_canHandleKeyboard(this) || _completed || _closedByController)
+        {
+            return;
+        }
+
+        if (e.Key == VirtualKey.M)
         {
             e.Handled = true;
             _onMagnifierKeyDown(e.KeyStatus.WasKeyDown);
+            return;
         }
-        else if (e.Key == VirtualKey.S)
+
+        if (e.Key == VirtualKey.S)
         {
             e.Handled = true;
+            if (_interaction.State != RegionSelectionState.Aiming || _dragging)
+            {
+                return;
+            }
+
             var repeat = e.KeyStatus.WasKeyDown;
             _onSnapKeyDown(repeat);
             if (!repeat)
             {
                 Announce(_snapMode ? "Snapping on" : "Snapping off");
             }
+            return;
         }
-        else if (_snapMode && !_dragging && e.Key is VirtualKey.Up or VirtualKey.Down)
+
+        if (_snapMode && !_dragging && _interaction.State == RegionSelectionState.Aiming
+            && e.Key is VirtualKey.Up or VirtualKey.Down)
         {
             e.Handled = true;
             _onSnapStep(e.Key == VirtualKey.Up ? 1 : -1);
+            return;
         }
-        else if (_snapMode && !_dragging && e.Key == VirtualKey.Enter)
+
+        if (e.Key is VirtualKey.Left or VirtualKey.Right or VirtualKey.Up or VirtualKey.Down)
         {
             e.Handled = true;
-            _onSnapCommit();
+            if (_snapMode || _dragging)
+            {
+                return;
+            }
+
+            _onKeyboardSelectionStarted(this);
+            var delta = e.Key switch
+            {
+                VirtualKey.Left => (-1, 0),
+                VirtualKey.Right => (1, 0),
+                VirtualKey.Up => (0, -1),
+                _ => (0, 1),
+            };
+            _interaction.MoveByKeyboard(
+                delta.Item1, delta.Item2,
+                InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift)
+                    .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down));
+            UpdateInteractionVisual();
+            return;
+        }
+
+        if (e.Key == VirtualKey.Space)
+        {
+            e.Handled = true;
+            if (_dragging)
+            {
+                return;
+            }
+
+            var priorState = _interaction.State;
+            _onKeyboardSelectionStarted(this);
+            var changed = _interaction.HandleSpace(e.KeyStatus.WasKeyDown);
+            UpdateInteractionVisual();
+            if (!e.KeyStatus.WasKeyDown && priorState == RegionSelectionState.Aiming
+                && _interaction.State == RegionSelectionState.Anchored)
+            {
+                Announce($"First corner set at {_interaction.Aim.X}, {_interaction.Aim.Y} capture pixels. Move to the opposite corner and press Space.");
+            }
+            else if (!e.KeyStatus.WasKeyDown && priorState == RegionSelectionState.Anchored)
+            {
+                if (_interaction.State == RegionSelectionState.Ready)
+                {
+                    var region = _interaction.Region!.Value;
+                    Announce($"Region ready: {region.X}, {region.Y}, {region.Width} by {region.Height} capture pixels. Press Enter to capture or Escape to cancel.");
+                }
+                else if (!changed)
+                {
+                    Announce("The selection is zero-size. Move the crosshair at least one pixel on both axes before setting the second corner.");
+                }
+            }
+            return;
+        }
+
+        if (e.Key == VirtualKey.Enter)
+        {
+            if (_snapMode && !_dragging && _interaction.State == RegionSelectionState.Aiming)
+            {
+                e.Handled = true;
+                _onSnapCommit();
+                return;
+            }
+
+            if (_interaction.State is RegionSelectionState.Ready)
+            {
+                e.Handled = true;
+                if (!ValidateSelectionGeometry())
+                {
+                    Complete(null);
+                }
+                else if (_interaction.Confirm())
+                {
+                    Complete(_interaction.Region);
+                }
+            }
         }
     }
 
     private void OnPointerWheelChanged(object sender, PointerRoutedEventArgs e)
     {
-        if (!_snapMode || _dragging)
+        if (!_snapMode || _dragging || !_isInputOwner
+            || _interaction.State != RegionSelectionState.Aiming)
         {
             return;
         }
@@ -447,11 +791,11 @@ public sealed partial class RegionSelectWindow : Window
     internal void SetSnapMode(bool active)
     {
         _snapMode = active;
-        HintText.Text = active ? SnapHint : DefaultHint;
         if (!active)
         {
             ClearSnapHighlight();
         }
+        UpdateSelectionHint();
     }
 
     /// <summary>
@@ -487,7 +831,7 @@ public sealed partial class RegionSelectWindow : Window
         SnapLabelText.Text = label ?? string.Empty;
         Canvas.SetLeft(SnapLabel, x + 8);
         Canvas.SetTop(SnapLabel, y + 8);
-        SnapLabel.Visibility = string.IsNullOrEmpty(label) ? Visibility.Collapsed : Visibility.Visible;
+        SnapLabel.Visibility = _showInstructions && !string.IsNullOrEmpty(label) ? Visibility.Visible : Visibility.Collapsed;
 
         FullDim.Visibility = Visibility.Collapsed;
         TopDim.Visibility = Visibility.Visible;
@@ -534,6 +878,10 @@ public sealed partial class RegionSelectWindow : Window
 
     internal nint WindowHandle => _hwnd;
     internal bool IsDragging => _dragging;
+    internal bool IsKeyboardOwned => _interaction.IsKeyboardOwned;
+    internal bool CanTransferMonitor => !_dragging && _interaction.State == RegionSelectionState.Aiming;
+    internal (int X, int Y) AimDesktopPoint =>
+        (_monitor.X + _interaction.Aim.X, _monitor.Y + _interaction.Aim.Y);
     internal bool HasSnapHighlight => _snapMode && _snapRect is not null;
 
     internal void CompleteSnap()
@@ -554,7 +902,12 @@ public sealed partial class RegionSelectWindow : Window
             return;
         }
 
-        if (_dragging)
+        if (_interaction.IsKeyboardOwned || _interaction.State is RegionSelectionState.Anchored or RegionSelectionState.Ready)
+        {
+            _current = PointForEdge(_interaction.Aim);
+            UpdateMagnifier(_current);
+        }
+        else if (_dragging)
         {
             UpdateMagnifier(_current);
         }
@@ -611,13 +964,7 @@ public sealed partial class RegionSelectWindow : Window
         MagnifierCanvas.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
         if (available)
         {
-            var boundary = RegionSelectionGeometry.Boundary(x, y, scale, frame!.Width, frame.Height);
-            MagnifierCoordinates.Text = $"{boundary.X}, {boundary.Y} px";
             MagnifierCanvas.Invalidate();
-        }
-        else
-        {
-            MagnifierCoordinates.Text = string.Empty;
         }
 
         Magnifier.Visibility = Visibility.Visible;
@@ -634,8 +981,12 @@ public sealed partial class RegionSelectWindow : Window
         try
         {
             var scale = CurrentScale;
-            var edge = RegionSelectionGeometry.Boundary(_current.X, _current.Y, scale, frame.Width, frame.Height);
-            var pixel = RegionSelectionGeometry.PixelAt(_current.X, _current.Y, scale, frame.Width, frame.Height);
+            var edge = _interaction.IsKeyboardOwned || _interaction.State is RegionSelectionState.Anchored or RegionSelectionState.Ready
+                ? _interaction.Aim
+                : RegionSelectionGeometry.Boundary(_current.X, _current.Y, scale, frame.Width, frame.Height);
+            var pixel = edge == (frame.Width, frame.Height)
+                ? (X: frame.Width - 1, Y: frame.Height - 1)
+                : RegionSelectionGeometry.PixelAt(_current.X, _current.Y, scale, frame.Width, frame.Height);
             var bounds = RegionSelectionGeometry.SampleBounds(edge.X, edge.Y, frame.Width, frame.Height, MagnifierPixels);
             var sample = frame.Crop(bounds);
             using var bitmap = CanvasBitmap.CreateFromBytes(
@@ -647,10 +998,11 @@ public sealed partial class RegionSelectWindow : Window
 
             var cellWidth = MagnifierSize / sample.Width;
             var cellHeight = MagnifierSize / sample.Height;
-            if (_dragging && _freeform)
+            var selectedRegion = _dragging && _freeform
+                ? _mouseRegion
+                : _interaction.Region;
+            if (selectedRegion is { } selection)
             {
-                var selection = RegionSelectionGeometry.Selection(
-                    _start.X, _start.Y, _current.X, _current.Y, scale, frame.Width, frame.Height);
                 var left = Math.Max(selection.X, bounds.X);
                 var top = Math.Max(selection.Y, bounds.Y);
                 var right = Math.Min(selection.X + selection.Width, bounds.X + bounds.Width);
@@ -703,7 +1055,16 @@ public sealed partial class RegionSelectWindow : Window
             return;
         }
 
+        if (region is not null && !ValidateSelectionGeometry())
+        {
+            region = null;
+        }
+
         _completed = true;
+        if (region is null)
+        {
+            _interaction.Cancel();
+        }
         _dragging = false;
         _magnifierActive = false;
         RootGrid.ReleasePointerCaptures();
@@ -728,6 +1089,7 @@ public sealed partial class RegionSelectWindow : Window
 
         _completed = true;
         _dragging = false;
+        _interaction.Cancel();
         _onComplete(null);
     }
 

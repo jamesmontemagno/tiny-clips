@@ -5,6 +5,54 @@ import XCTest
 @testable import TinyClips
 
 final class CaptureMathTests: XCTestCase {
+    func testRegionKeyboardSelectionMovesCapturePixelEdgesAndSupportsShiftStep() {
+        var selection = RegionKeyboardSelection(point: RegionPixelPoint(x: 2, y: 3), width: 10, height: 8)
+
+        selection.move(dx: 1, dy: -1)
+        XCTAssertEqual(selection.point, RegionPixelPoint(x: 3, y: 2))
+        selection.move(dx: 10, dy: 10)
+        XCTAssertEqual(selection.point, RegionPixelPoint(x: 10, y: 8))
+        selection.move(dx: -10, dy: -10)
+        XCTAssertEqual(selection.point, .init(x: 0, y: 0))
+    }
+
+    func testRegionKeyboardSelectionRequiresTwoCornersAndNonemptyArea() {
+        var selection = RegionKeyboardSelection(point: RegionPixelPoint(x: 4, y: 6), width: 20, height: 20)
+
+        XCTAssertFalse(selection.placeCorner())
+        XCTAssertEqual(selection.phase, .anchored)
+        XCTAssertFalse(selection.placeCorner())
+        XCTAssertEqual(selection.phase, .anchored)
+        selection.move(dx: 1, dy: 1)
+        XCTAssertTrue(selection.placeCorner())
+        XCTAssertEqual(selection.phase, .ready)
+        XCTAssertEqual(selection.region, .init(x: 4, y: 6, width: 1, height: 1))
+        selection.move(dx: 10, dy: 10)
+        XCTAssertEqual(selection.region, .init(x: 4, y: 6, width: 1, height: 1))
+        XCTAssertFalse(selection.placeCorner())
+    }
+
+    func testRegionKeyboardSelectionNormalizesReverseCornersAndKeepsPenultimateEdge() {
+        var selection = RegionKeyboardSelection(point: RegionPixelPoint(x: 9, y: 7), width: 10, height: 8)
+        selection.placeCorner()
+        selection.move(dx: -8, dy: -6)
+        XCTAssertTrue(selection.placeCorner())
+        XCTAssertEqual(selection.region, .init(x: 1, y: 1, width: 8, height: 6))
+        XCTAssertEqual(selection.point, .init(x: 1, y: 1))
+    }
+
+    func testMagnifierSamplesKeyboardEdgeWithoutPointerEdgeSnapping() {
+        let geometry = RegionMagnifierGeometry(
+            screenFrame: CGRect(x: 0, y: 0, width: 100, height: 50),
+            contentRect: CGRect(x: 0, y: 0, width: 100, height: 50),
+            scale: 2
+        )
+        XCTAssertEqual(
+            geometry.sampleBounds(forImageBoundary: CGPoint(x: 199, y: 50)),
+            CGRect(x: 184, y: 42, width: 16, height: 16)
+        )
+    }
+
     func testRegionMagnifierUsesCropBoundariesAfterFlippingY() {
         let geometry = RegionMagnifierGeometry(
             screenFrame: CGRect(x: -1920, y: 300, width: 100, height: 50),

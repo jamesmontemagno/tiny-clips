@@ -10,7 +10,7 @@
     <local:FocusableOverlaySurface
         x:Name="FocusSurface"
         AutomationProperties.AutomationId="RegionPickerOverlay"
-        AutomationProperties.HelpText="Drag to select a region. Press S to snap to windows and app panes, then click or press Enter to capture the highlighted area and use the mouse wheel or Up and Down arrows to choose a larger or smaller area. Press M to show or hide the pixel magnifier. Press Escape to cancel."
+        AutomationProperties.HelpText="Move the virtual crosshair with the arrow keys. Hold Shift to move ten capture pixels. Press Space to set the first corner, move to the opposite corner, and press Space again; then press Enter to capture. Press Escape to cancel. Drag with the mouse to select."
         AutomationProperties.Name="Choose a region to capture"
         PreviewKeyDown="OnKeyDown">
         <Grid
@@ -39,6 +39,31 @@
                     Stroke="{ThemeResource AccentFillColorDefaultBrush}"
                     StrokeThickness="2"
                     Visibility="Collapsed" />
+                <Grid
+                    x:Name="VirtualCrosshair"
+                    Width="32"
+                    Height="32"
+                    IsHitTestVisible="False"
+                    Visibility="Collapsed">
+                    <Rectangle
+                        Width="1"
+                        Height="32"
+                        Fill="White"
+                        HorizontalAlignment="Center" />
+                    <Rectangle
+                        Width="32"
+                        Height="1"
+                        Fill="White"
+                        VerticalAlignment="Center" />
+                    <Ellipse
+                        Width="6"
+                        Height="6"
+                        Fill="{ThemeResource AccentFillColorDefaultBrush}"
+                        Stroke="White"
+                        StrokeThickness="1"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center" />
+                </Grid>
                 <!--  Snap-to-content highlight (S): the window or app pane under the pointer  -->
                 <Rectangle
                     x:Name="SnapRect"
@@ -83,32 +108,41 @@
                                 TextWrapping="Wrap"
                                 Visibility="Collapsed" />
                         </Grid>
-                        <Grid>
-                            <TextBlock
-                                FontSize="11"
-                                Foreground="#FFBDBDBD"
-                                Text="PIXEL EDGE" />
-                            <TextBlock
-                                x:Name="MagnifierCoordinates"
-                                HorizontalAlignment="Right"
-                                FontSize="11"
-                                Foreground="White" />
-                        </Grid>
                     </StackPanel>
                 </Border>
             </Canvas>
             <Border
+                x:Name="HintPanel"
                 Margin="0,48,0,0"
                 Padding="16,8"
                 HorizontalAlignment="Center"
                 VerticalAlignment="Top"
                 Background="{ThemeResource SystemControlBackgroundChromeMediumLowBrush}"
                 CornerRadius="{StaticResource ControlCornerRadius}"
-                IsHitTestVisible="False">
+                IsHitTestVisible="False"
+                Visibility="Collapsed">
                 <TextBlock
                     x:Name="HintText"
                     Style="{StaticResource BodyTextBlockStyle}"
-                    Text="Drag to select a region · S to snap · M to toggle magnifier · Esc to cancel" />
+                    Text="Drag or use arrows · Space to start · Esc to cancel" />
+            </Border>
+            <Border
+                x:Name="SelectionReadoutPanel"
+                Margin="0,92,0,0"
+                Padding="12,6"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Top"
+                Background="{ThemeResource SystemControlBackgroundChromeMediumLowBrush}"
+                CornerRadius="{StaticResource ControlCornerRadius}"
+                IsHitTestVisible="False"
+                Visibility="Collapsed">
+                <TextBlock
+                    x:Name="SelectionReadout"
+                    AutomationProperties.AutomationId="RegionSelectionReadout"
+                    AutomationProperties.Name="Region selection coordinates"
+                    FontFamily="Consolas"
+                    Style="{StaticResource BodyTextBlockStyle}"
+                    Text="X 0 · Y 0 · 0 × 0 px" />
             </Border>
         </Grid>
     </local:FocusableOverlaySurface>

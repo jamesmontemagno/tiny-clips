@@ -101,6 +101,7 @@ struct ShortcutsSettingsSection: View {
         ) {
             fixedShortcutRow(label: "Picker: region / screen / window / scroll", iconName: "viewfinder", keys: "R / S / W / P")
             fixedShortcutRow(label: "Region selection: magnify", iconName: "magnifyingglass", keys: "M")
+            fixedShortcutRow(label: "Region selection: move / set corners / capture", iconName: "arrow.up.left.and.arrow.down.right", keys: "Arrows / Shift+Arrows / Space / Return")
             fixedShortcutRow(label: "Scrolling capture: done / cancel", iconName: "scroll", keys: "Return / Esc")
             fixedShortcutRow(label: "Recording panel: pause / restart / discard", iconName: "record.circle", keys: "P / R / Delete")
             fixedShortcutRow(label: "Close / cancel", iconName: "xmark.circle", keys: "Esc")
