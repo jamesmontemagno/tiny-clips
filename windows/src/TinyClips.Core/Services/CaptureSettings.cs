@@ -714,6 +714,18 @@ public sealed class CaptureSettings : ICaptureSettings
         set => _settings.Set("regionMagnifierEnabled", value);
     }
 
+    public bool ConfirmRegionSelectionAfterDragging
+    {
+        get => _settings.Get("confirmRegionSelectionAfterDragging", false);
+        set => _settings.Set("confirmRegionSelectionAfterDragging", value);
+    }
+
+    public bool ShowRegionCaptureInstructions
+    {
+        get => _settings.Get("showRegionCaptureInstructions", true);
+        set => _settings.Set("showRegionCaptureInstructions", value);
+    }
+
     public bool IncludeTinyClipsInCapture
     {
         get => _settings.Get("includeTinyClipsInCapture", false);
@@ -1081,6 +1093,8 @@ public sealed class CaptureSettings : ICaptureSettings
         MultiMonitorCaptureMode = MultiMonitorCaptureMode.Picker;
         ShowRegionIndicator = true;
         RegionMagnifierEnabled = false;
+        ConfirmRegionSelectionAfterDragging = false;
+        ShowRegionCaptureInstructions = true;
         IncludeTinyClipsInCapture = false;
         ShowBrandingOverlay = false;
         TeleprompterEnabled = false;

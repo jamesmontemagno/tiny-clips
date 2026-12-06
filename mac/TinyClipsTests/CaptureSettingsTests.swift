@@ -39,6 +39,29 @@ final class CaptureSettingsTests: XCTestCase {
         XCTAssertEqual(settings.teleprompterScrollSpeed, 20)
     }
 
+    func testRegionSelectionConfirmationDefaultsOffPersistsAndResets() {
+        let settings = CaptureSettings(defaults: defaults)
+        XCTAssertFalse(settings.confirmRegionSelectionAfterDragging)
+
+        settings.confirmRegionSelectionAfterDragging = true
+        XCTAssertTrue(CaptureSettings(defaults: defaults).confirmRegionSelectionAfterDragging)
+
+        settings.resetPreferences()
+        XCTAssertFalse(settings.confirmRegionSelectionAfterDragging)
+    }
+
+    func testRegionCaptureInstructionsDefaultOnPersistAndReset() {
+        let settings = CaptureSettings(defaults: defaults)
+        XCTAssertTrue(settings.showRegionCaptureInstructions)
+
+        settings.showRegionCaptureInstructions = false
+        XCTAssertFalse(CaptureSettings(defaults: defaults).showRegionCaptureInstructions)
+
+        settings.resetPreferences()
+        XCTAssertTrue(settings.showRegionCaptureInstructions)
+        XCTAssertTrue(CaptureSettings(defaults: defaults).showRegionCaptureInstructions)
+    }
+
     func testScreenshotOutputDefaultsAndPersistenceDoNotChangeRecordingPreferences() {
         let settings = CaptureSettings(defaults: defaults)
         XCTAssertTrue(settings.saveScreenshotToDisk)

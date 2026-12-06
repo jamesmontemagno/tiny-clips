@@ -250,6 +250,26 @@
                         AutomationProperties.Name="Confirm before closing editors with Esc"
                         IsOn="{x:Bind ViewModel.ConfirmEditorEscape, Mode=TwoWay}" />
                 </controls:SettingsCard>
+
+                <controls:SettingsCard
+                    Description="Show keyboard hints, coordinates, and dimensions while selecting a region. Turn off to keep only the crosshair, selection border, and magnifier."
+                    Header="Show region capture instructions"
+                    HeaderIcon="{ui:FontIcon Glyph=&#xE946;}">
+                    <ToggleSwitch
+                        AutomationProperties.AutomationId="ShowRegionCaptureInstructionsToggle"
+                        AutomationProperties.Name="Show region capture instructions"
+                        IsOn="{x:Bind ViewModel.ShowRegionCaptureInstructions, Mode=TwoWay}" />
+                </controls:SettingsCard>
+
+                <controls:SettingsCard
+                    Description="After a mouse drag, review the fixed region and press Enter to capture it. Keyboard selections always require Enter."
+                    Header="Confirm region selection after dragging"
+                    HeaderIcon="{ui:FontIcon Glyph=&#xE8A7;}">
+                    <ToggleSwitch
+                        AutomationProperties.AutomationId="ConfirmRegionSelectionAfterDraggingToggle"
+                        AutomationProperties.Name="Confirm region selection after dragging"
+                        IsOn="{x:Bind ViewModel.ConfirmRegionSelectionAfterDragging, Mode=TwoWay}" />
+                </controls:SettingsCard>
             </StackPanel>
 
             <TextBlock

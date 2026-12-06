@@ -117,8 +117,11 @@ internal sealed partial class WindowChecks
         {
             var made = new RegionSelectWindow(monitor, backdrop.Task, _ => completions++,
                 onMagnifierKeyDown: _ => { }, onDeactivated: () => { },
-                onSnapKeyDown: _ => { }, onHover: (_, _) => { }, onSnapStep: _ => { },
-                onSnapCommit: () => { });
+                onSnapKeyDown: _ => { }, onHover: (_, _, _) => { }, onSnapStep: _ => { },
+                onSnapWheel: (_, _) => false,
+                onSnapCommit: () => { }, canHandleKeyboard: _ => true, tryClaimMonitor: _ => true,
+                onKeyboardSelectionStarted: _ => { }, onMouseSelectionReview: () => { }, confirmMouseDrag: false,
+                showInstructions: true, initialX: 160, initialY: 120);
             // Production overlays are topmost; the probe must remain behind the user's windows.
             ((OverlappedPresenter)made.AppWindow.Presenter).IsAlwaysOnTop = false;
             return made;

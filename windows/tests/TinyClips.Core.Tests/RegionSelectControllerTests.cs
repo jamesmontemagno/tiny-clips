@@ -99,6 +99,172 @@ namespace TinyClips.Core.Tests
             Assert.True(right.Closed);
         }
 
+        [Fact]
+        public async Task MonitorOwnershipCanTransferOnlyBeforeTheFirstCorner()
+        {
+            var frame = new CapturedFrame(new byte[4], 1, 1);
+            using var services = new ServiceCollection()
+                .AddSingleton<ICaptureSettings>(new CaptureSettings(new MemorySettings()))
+                .AddSingleton<IScreenCaptureService>(new FakeCapture(frame, frame))
+                .BuildServiceProvider();
+            TinyClips.App.App.Services = services;
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            RegionSelectWindow.Windows.Clear();
+            var selection = RegionSelectController.RunAsync(new[] { Monitor(0, 1), Monitor(800, 2) }, cancellation.Token);
+            var left = RegionSelectWindow.Windows[0];
+            var right = RegionSelectWindow.Windows[1];
+
+            left.StartKeyboardSelection();
+            Assert.True(left.IsInputOwner);
+            Assert.True(right.TryClaim());
+            Assert.True(right.IsInputOwner);
+            Assert.False(left.IsInputOwner);
+
+            var activations = right.ActivationCount;
+            right.State = RegionSelectionState.Anchored;
+            Assert.False(left.TryClaim());
+            Assert.Equal(++activations, right.ActivationCount);
+            right.State = RegionSelectionState.Ready;
+            Assert.False(left.TryClaim());
+            Assert.Equal(++activations, right.ActivationCount);
+            right.State = RegionSelectionState.Aiming;
+            right.IsDragging = true;
+            Assert.False(left.TryClaim());
+            Assert.Equal(++activations, right.ActivationCount);
+            right.IsDragging = false;
+            Assert.True(left.TryClaim());
+            Assert.Equal(activations, right.ActivationCount);
+
+            cancellation.Cancel();
+            Assert.Null(await selection);
+        }
+
+        [Fact]
+        public async Task SnapCanMoveToAnotherMonitorBeforeTheFirstCorner()
+        {
+            var frame = new CapturedFrame(new byte[4], 1, 1);
+            using var services = new ServiceCollection()
+                .AddSingleton<ICaptureSettings>(new CaptureSettings(new MemorySettings()))
+                .AddSingleton<IScreenCaptureService>(new FakeCapture(frame, frame))
+                .BuildServiceProvider();
+            TinyClips.App.App.Services = services;
+            RegionSelectWindow.Windows.Clear();
+            var selection = RegionSelectController.RunAsync(new[] { Monitor(0, 1), Monitor(800, 2) }, TestContext.Current.CancellationToken);
+            var left = RegionSelectWindow.Windows[0];
+            var right = RegionSelectWindow.Windows[1];
+
+            left.StartKeyboardSelection();
+            left.SnapKey();
+            right.Hover(1010, 125);
+            var probe = Assert.IsType<RegionSnapProbe>(RegionSnapProbe.Current);
+            probe.Publish(new RegionSnapTarget(
+                new[] { new RegionSnapElement(new PixelRect(930, 80, 400, 300), RegionSnapRole.Pane) }, 0), 1010, 125);
+            Assert.NotNull(right.Highlight);
+            left.PressEnter();
+
+            var result = Assert.IsType<RegionSelectResult>(
+                await selection.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+            Assert.Equal((nint)2, result.HMonitor);
+            Assert.Equal(new PixelRect(130, 80, 400, 300), result.Region);
+        }
+
+        [Fact]
+        public async Task MouseReviewEndsSnappingAndIgnoresLateProbeResults()
+        {
+            var frame = new CapturedFrame(new byte[4], 1, 1);
+            using var services = new ServiceCollection()
+                .AddSingleton<ICaptureSettings>(new CaptureSettings(new MemorySettings()))
+                .AddSingleton<IScreenCaptureService>(new FakeCapture(frame, frame))
+                .BuildServiceProvider();
+            TinyClips.App.App.Services = services;
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            RegionSelectWindow.Windows.Clear();
+            var selection = RegionSelectController.RunAsync(new[] { Monitor(0, 1), Monitor(800, 2) }, cancellation.Token);
+            var left = RegionSelectWindow.Windows[0];
+            var right = RegionSelectWindow.Windows[1];
+            Assert.True(left.TryClaim());
+            left.SnapKey();
+            left.Hover(150, 125);
+            var probe = Assert.IsType<RegionSnapProbe>(RegionSnapProbe.Current);
+            var target = new RegionSnapTarget(
+                new[] { new RegionSnapElement(new PixelRect(100, 80, 400, 300), RegionSnapRole.Pane) }, 0);
+            probe.Publish(target, 150, 125);
+            Assert.NotNull(left.Highlight);
+
+            left.StartMouseReview();
+            Assert.All(RegionSelectWindow.Windows, window => Assert.False(window.SnapMode));
+            Assert.Null(left.Highlight);
+            probe.Publish(target, 150, 125);
+            Assert.Null(left.Highlight);
+            Assert.Null(right.Highlight);
+
+            cancellation.Cancel();
+            Assert.Null(await selection);
+        }
+
+        [Fact]
+        public async Task MouseWheelStepsSnapOnHighlightedMonitorWithoutKeyboardOwnership()
+        {
+            var frame = new CapturedFrame(new byte[4], 1, 1);
+            using var services = new ServiceCollection()
+                .AddSingleton<ICaptureSettings>(new CaptureSettings(new MemorySettings()))
+                .AddSingleton<IScreenCaptureService>(new FakeCapture(frame, frame))
+                .BuildServiceProvider();
+            TinyClips.App.App.Services = services;
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            RegionSelectWindow.Windows.Clear();
+            var selection = RegionSelectController.RunAsync(new[] { Monitor(0, 1), Monitor(800, 2) }, cancellation.Token);
+            var left = RegionSelectWindow.Windows[0];
+            var right = RegionSelectWindow.Windows[1];
+            left.StartKeyboardSelection();
+            left.SnapKey();
+            right.Hover(1010, 125);
+            var probe = Assert.IsType<RegionSnapProbe>(RegionSnapProbe.Current);
+            var inner = new PixelRect(930, 80, 200, 200);
+            var outer = new PixelRect(850, 50, 500, 400);
+            probe.Publish(new RegionSnapTarget(
+                new[] { new RegionSnapElement(inner, RegionSnapRole.Pane), new RegionSnapElement(outer, RegionSnapRole.Window) }, 0),
+                1010, 125);
+            Assert.True(left.IsInputOwner);
+            Assert.False(right.IsInputOwner);
+            Assert.Equal(new PixelRect(130, 80, 200, 200), right.Highlight);
+            Assert.False(left.SnapWheel(1));
+            Assert.True(right.SnapWheel(1));
+            Assert.Equal(new PixelRect(50, 50, 500, 400), right.Highlight);
+            left.IsDragging = true;
+            Assert.False(right.SnapWheel(-1));
+            left.IsDragging = false;
+            right.IsDragging = true;
+            Assert.False(right.SnapWheel(-1));
+            right.IsDragging = false;
+            right.State = RegionSelectionState.Ready;
+            Assert.False(right.SnapWheel(-1));
+
+            cancellation.Cancel();
+            Assert.Null(await selection);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task InstructionsPreferenceIsSnapshottedForAllOverlays(bool showInstructions)
+        {
+            var settings = new CaptureSettings(new MemorySettings()) { ShowRegionCaptureInstructions = showInstructions };
+            var frame = new CapturedFrame(new byte[4], 1, 1);
+            using var services = new ServiceCollection()
+                .AddSingleton<ICaptureSettings>(settings)
+                .AddSingleton<IScreenCaptureService>(new FakeCapture(frame, frame))
+                .BuildServiceProvider();
+            TinyClips.App.App.Services = services;
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            RegionSelectWindow.Windows.Clear();
+            var selection = RegionSelectController.RunAsync(new[] { Monitor(0, 1), Monitor(800, 2) }, cancellation.Token);
+            settings.ShowRegionCaptureInstructions = !showInstructions;
+            Assert.All(RegionSelectWindow.Windows, window => Assert.Equal(showInstructions, window.ShowInstructions));
+            cancellation.Cancel();
+            Assert.Null(await selection);
+        }
+
         private static MonitorInfo Monitor(int x, nint handle) => new()
         {
             DeviceName = $"monitor-{handle}",
@@ -200,23 +366,40 @@ namespace TinyClips.App
         private readonly Action<RegionSelectResult?> _complete;
         private readonly Action<bool> _magnifierKey;
         private readonly Action<bool> _snapKey;
-        private readonly Action<int, int> _hover;
+        private readonly Action<RegionSelectWindow, int, int> _hover;
+        private readonly Func<RegionSelectWindow, int, bool> _snapWheel;
         private readonly Action _enter;
+        private readonly Func<RegionSelectWindow, bool> _tryClaimMonitor;
+        private readonly Action<RegionSelectWindow> _keyboardSelectionStarted;
+        private readonly Action _mouseSelectionReview;
         private bool _snapMode;
 
         public static List<RegionSelectWindow> Windows { get; } = [];
         public nint WindowHandle { get; }
         public bool IsDragging { get; set; }
+        public bool IsKeyboardOwned => false;
+        public RegionSelectionState State { get; set; } = RegionSelectionState.Aiming;
+        public bool CanTransferMonitor => !IsDragging && State == RegionSelectionState.Aiming;
+        public bool IsInputOwner { get; private set; }
+        public bool ShowInstructions { get; }
+        public (int X, int Y) AimDesktopPoint => (_monitor.X + (_monitor.Width / 2), _monitor.Y + (_monitor.Height / 2));
         public bool HasSnapHighlight => _snapMode && Highlight is not null;
         public bool SnapMode => _snapMode;
         public bool Magnifier { get; private set; }
         public PixelRect? Highlight { get; private set; }
         public bool Closed { get; private set; }
+        public int ActivationCount { get; private set; }
 
         public RegionSelectWindow(
             MonitorInfo monitor, Task<CapturedFrame?> backdrop, Action<RegionSelectResult?> complete,
             Action<bool> magnifierKey, Action deactivated, Action<bool> snapKey,
-            Action<int, int> hover, Action<int> step, Action enter)
+            Action<RegionSelectWindow, int, int> hover, Action<int> step,
+            Func<RegionSelectWindow, int, bool> snapWheel, Action enter,
+            Func<RegionSelectWindow, bool> canHandleKeyboard,
+            Func<RegionSelectWindow, bool> tryClaimMonitor,
+            Action<RegionSelectWindow> keyboardSelectionStarted,
+            Action mouseSelectionReview,
+            bool confirmMouseDrag, bool showInstructions, int initialX, int initialY)
         {
             _monitor = monitor;
             _frame = backdrop.GetAwaiter().GetResult();
@@ -224,12 +407,18 @@ namespace TinyClips.App
             _magnifierKey = magnifierKey;
             _snapKey = snapKey;
             _hover = hover;
+            _snapWheel = snapWheel;
             _enter = enter;
+            _tryClaimMonitor = tryClaimMonitor;
+            _keyboardSelectionStarted = keyboardSelectionStarted;
+            _mouseSelectionReview = mouseSelectionReview;
+            ShowInstructions = showInstructions;
             WindowHandle = 100 + Windows.Count;
             Windows.Add(this);
         }
 
         public void SetMagnifierActive(bool active, bool allowed) => Magnifier = active && allowed;
+        public void SetInputOwner(bool isOwner) => IsInputOwner = isOwner;
         public void SetSnapMode(bool active)
         {
             _snapMode = active;
@@ -248,12 +437,16 @@ namespace TinyClips.App
         }
         public void MagnifierKey() => _magnifierKey(false);
         public void SnapKey() => _snapKey(false);
-        public void Hover(int x, int y) => _hover(x, y);
+        public bool TryClaim() => _tryClaimMonitor(this);
+        public void StartKeyboardSelection() => _keyboardSelectionStarted(this);
+        public void StartMouseReview() => _mouseSelectionReview();
+        public bool SnapWheel(int delta) => _snapWheel(this, delta);
+        public void Hover(int x, int y) => _hover(this, x, y);
         public void PressEnter()
         {
             if (_snapMode && !IsDragging) _enter();
         }
-        public void Activate() { }
+        public void Activate() => ActivationCount++;
         public void CloseFromController() => Closed = true;
     }
 }

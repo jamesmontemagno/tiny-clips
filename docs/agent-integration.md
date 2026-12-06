@@ -136,6 +136,13 @@ to agent coverage: agents already invoke capture and recording commands directly
 to reserve or change the user's system-wide keys. Configuring a Stop Recording binding does not
 change the availability or permissions of `recording.stop`.
 
+Interactive region selection can also use its overlay-only arrow, Space, Return, and Escape
+workflow. The **Confirm region selection after dragging** and **Show region capture instructions**
+preferences are UI-only too. Turning instructions off hides visual hints, coordinates, and
+dimensions without changing selection controls or accessibility guidance. Agents
+already specify region rectangles in capture pixels through the existing capture and recording
+commands, so neither the interactive keys nor these preferences are Agent settings or commands.
+
 ## Troubleshooting setup
 
 | Problem | Recovery |

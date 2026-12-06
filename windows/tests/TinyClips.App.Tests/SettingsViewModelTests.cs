@@ -620,6 +620,43 @@ public sealed class SettingsViewModelTests
     }
 
     [Fact]
+    public void ConfirmRegionSelectionAfterDragging_LoadsPersistsAndResetsInGeneral()
+    {
+        var fixture = new Fixture();
+        var vm = fixture.CreateViewModel();
+        Realize(vm, SettingsSectionKind.General);
+
+        Assert.False(vm.ConfirmRegionSelectionAfterDragging);
+        vm.ConfirmRegionSelectionAfterDragging = true;
+        Assert.True(fixture.Settings.ConfirmRegionSelectionAfterDragging);
+
+        vm.ResetAllSettings();
+        Assert.False(vm.ConfirmRegionSelectionAfterDragging);
+        Assert.False(fixture.Settings.ConfirmRegionSelectionAfterDragging);
+
+        var toggle = Assert.Single(SettingsMarkup.Elements("GeneralSettingsSection.xaml"),
+            element => element.Attr("AutomationProperties.AutomationId") == "ConfirmRegionSelectionAfterDraggingToggle");
+        Assert.Equal("ToggleSwitch", toggle.Name.LocalName);
+        Assert.Equal("Confirm region selection after dragging", toggle.Attr("AutomationProperties.Name"));
+        Assert.Equal("{x:Bind ViewModel.ConfirmRegionSelectionAfterDragging, Mode=TwoWay}", toggle.Attr("IsOn"));
+    }
+
+    [Fact]
+    public void ShowRegionCaptureInstructions_LoadsPersistsAndResetsInGeneral()
+    {
+        var fixture = new Fixture();
+        var vm = fixture.CreateViewModel();
+        Realize(vm, SettingsSectionKind.General);
+        Assert.True(vm.ShowRegionCaptureInstructions);
+
+        vm.ShowRegionCaptureInstructions = false;
+        Assert.False(fixture.Settings.ShowRegionCaptureInstructions);
+        vm.ResetAllSettings();
+        Assert.True(vm.ShowRegionCaptureInstructions);
+        Assert.True(fixture.Settings.ShowRegionCaptureInstructions);
+    }
+
+    [Fact]
     public void Reset_DoesNotReadExternalStateOrRestoreOldTranscript()
     {
         var fixture = new Fixture();
