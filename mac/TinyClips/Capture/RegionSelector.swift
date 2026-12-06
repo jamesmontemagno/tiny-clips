@@ -589,7 +589,9 @@ private class RegionSelectorController {
                 return true
             }
             view.onReview = { [weak self, weak view] in
-                self?.keyboardOwner = view
+                guard let self, let view else { return }
+                self.setSnapActive(false)
+                self.keyboardOwner = view
             }
             view.onCancel = { [weak self] in
                 self?.finish(with: nil)
@@ -728,6 +730,10 @@ private class RegionSelectorController {
                     active ? "Snapping on" : "Snapping off", priority: .medium
                 )
             }
+            return nil
+        }
+        if Self.isRegionSelectionKey(event),
+           selectionViews.contains(where: { $0.isMouseDragging }) {
             return nil
         }
         if event.type == .keyDown, event.keyCode == 36 || event.keyCode == 76, snapActive,

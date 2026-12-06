@@ -48,10 +48,12 @@ public sealed partial class RegionSelectWindow : Window
     private readonly Action<bool> _onSnapKeyDown;
     private readonly Action<RegionSelectWindow, int, int> _onHover;
     private readonly Action<int> _onSnapStep;
+    private readonly Func<RegionSelectWindow, int, bool> _onSnapWheel;
     private readonly Action _onSnapCommit;
     private readonly Func<RegionSelectWindow, bool> _canHandleKeyboard;
     private readonly Func<RegionSelectWindow, bool> _tryClaimMonitor;
     private readonly Action<RegionSelectWindow> _onKeyboardSelectionStarted;
+    private readonly Action _onMouseSelectionReview;
     private readonly RegionSelectionInteraction _interaction;
     private readonly bool _confirmMouseDrag;
     private readonly bool _showInstructions;
@@ -86,10 +88,12 @@ public sealed partial class RegionSelectWindow : Window
         Action<bool> onSnapKeyDown,
         Action<RegionSelectWindow, int, int> onHover,
         Action<int> onSnapStep,
+        Func<RegionSelectWindow, int, bool> onSnapWheel,
         Action onSnapCommit,
         Func<RegionSelectWindow, bool> canHandleKeyboard,
         Func<RegionSelectWindow, bool> tryClaimMonitor,
         Action<RegionSelectWindow> onKeyboardSelectionStarted,
+        Action onMouseSelectionReview,
         bool confirmMouseDrag,
         bool showInstructions,
         int initialX,
@@ -103,10 +107,12 @@ public sealed partial class RegionSelectWindow : Window
         _onSnapKeyDown = onSnapKeyDown;
         _onHover = onHover;
         _onSnapStep = onSnapStep;
+        _onSnapWheel = onSnapWheel;
         _onSnapCommit = onSnapCommit;
         _canHandleKeyboard = canHandleKeyboard;
         _tryClaimMonitor = tryClaimMonitor;
         _onKeyboardSelectionStarted = onKeyboardSelectionStarted;
+        _onMouseSelectionReview = onMouseSelectionReview;
         _confirmMouseDrag = confirmMouseDrag;
         _showInstructions = showInstructions;
         _interaction = new RegionSelectionInteraction(monitor.Width, monitor.Height, initialX, initialY);
@@ -633,6 +639,7 @@ public sealed partial class RegionSelectWindow : Window
 
         if (_confirmMouseDrag)
         {
+            _onMouseSelectionReview();
             _interaction.ReviewMouseRegion(region);
             _mouseRegion = region;
             _freeform = false;
@@ -773,17 +780,10 @@ public sealed partial class RegionSelectWindow : Window
 
     private void OnPointerWheelChanged(object sender, PointerRoutedEventArgs e)
     {
-        if (!_snapMode || _dragging || !_isInputOwner
-            || _interaction.State != RegionSelectionState.Aiming)
-        {
-            return;
-        }
-
         var delta = e.GetCurrentPoint(OverlayCanvas).Properties.MouseWheelDelta;
-        if (delta != 0)
+        if (delta != 0 && _onSnapWheel(this, delta > 0 ? 1 : -1))
         {
             e.Handled = true;
-            _onSnapStep(delta > 0 ? 1 : -1);
         }
     }
 
@@ -981,11 +981,13 @@ public sealed partial class RegionSelectWindow : Window
         try
         {
             var scale = CurrentScale;
-            var edge = _interaction.IsKeyboardOwned || _interaction.State is RegionSelectionState.Anchored or RegionSelectionState.Ready
+            var useStoredEdge = _interaction.IsKeyboardOwned
+                || _interaction.State is RegionSelectionState.Anchored or RegionSelectionState.Ready;
+            var edge = useStoredEdge
                 ? _interaction.Aim
                 : RegionSelectionGeometry.Boundary(_current.X, _current.Y, scale, frame.Width, frame.Height);
-            var pixel = edge == (frame.Width, frame.Height)
-                ? (X: frame.Width - 1, Y: frame.Height - 1)
+            var pixel = useStoredEdge
+                ? RegionSelectionGeometry.PixelAtEdge(edge.X, edge.Y, frame.Width, frame.Height)
                 : RegionSelectionGeometry.PixelAt(_current.X, _current.Y, scale, frame.Width, frame.Height);
             var bounds = RegionSelectionGeometry.SampleBounds(edge.X, edge.Y, frame.Width, frame.Height, MagnifierPixels);
             var sample = frame.Crop(bounds);

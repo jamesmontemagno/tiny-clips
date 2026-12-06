@@ -29,6 +29,7 @@ own `CHANGELOG.md` at the repository root.
 - A take recorded with Studio's **Record another segment** now explains the separate draft it leaves in the Library: a notice with **Show in Library** appears after the take is added, the Library labels it "Take for “Project”" and Settings drafts note where it was recorded, delete confirmations in the Library, Settings and the Studio editor say what each side keeps, and the clip menu has **Show original take**. Nothing is deleted automatically. Agents can read the link as `takeProjectId` in `studio.timeline.get`, `takeOf` in `studio.projects.list`, and `studioTake` in `recording.status` after a recorded take.
 
 ### Fixed
+- Region selection restores keyboard focus after clicks on another display, exits snapping before reviewing a custom drag, and supports snap-size scrolling on the highlighted display. The magnifier marks the exact keyboard-selected pixel at fractional display scales.
 - Video, GIF, and scrolling captures on a display in HDR mode no longer come out washed out for windows that draw in 16-bit HDR color, such as Chrome or Edge showing wide-gamut content (#728). Recordings now capture in HDR and convert to standard colors on the GPU, following the display's SDR brightness setting and HDR mode even when they change mid-recording. Displays not in HDR mode are unaffected.
 - The screenshot editor's tool options reserve space for the scrollbar, so it no longer overlaps controls.
 - Prevented a missing style lookup from stopping the tray icon from appearing at startup.

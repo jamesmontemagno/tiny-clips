@@ -19,6 +19,16 @@ public static class RegionSelectionGeometry
             (int)Math.Floor(Math.Clamp(y * scale, 0, frameHeight - 1)));
     }
 
+    public static (int X, int Y) PixelAtEdge(int x, int y, int frameWidth, int frameHeight)
+    {
+        if (frameWidth <= 0 || frameHeight <= 0 || x < 0 || x > frameWidth || y < 0 || y > frameHeight)
+        {
+            throw new ArgumentOutOfRangeException(nameof(x), "The edge must be inside a positive frame.");
+        }
+
+        return (Math.Min(x, frameWidth - 1), Math.Min(y, frameHeight - 1));
+    }
+
     public static PixelRect Selection(
         double startX, double startY, double endX, double endY,
         double scale, int frameWidth, int frameHeight)

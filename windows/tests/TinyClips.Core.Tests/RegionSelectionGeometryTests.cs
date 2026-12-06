@@ -96,6 +96,30 @@ public sealed class RegionSelectionGeometryTests
     }
 
     [Theory]
+    [InlineData(61, 31, 100, 50, 61, 31)]
+    [InlineData(100, 31, 100, 50, 99, 31)]
+    [InlineData(61, 50, 100, 50, 61, 49)]
+    [InlineData(100, 50, 100, 50, 99, 49)]
+    [InlineData(1, 1, 1, 1, 0, 0)]
+    public void MagnifierPixel_UsesStoredEdgeAndClampsEachOuterAxis(
+        int x, int y, int width, int height, int expectedX, int expectedY)
+    {
+        Assert.Equal((expectedX, expectedY), RegionSelectionGeometry.PixelAtEdge(x, y, width, height));
+    }
+
+    [Fact]
+    public void MagnifierPixel_DoesNotRoundTripKeyboardEdgeThrough175PercentDips()
+    {
+        const double scale = 1.75;
+        var selection = new RegionSelectionInteraction(100, 50, 60, 30);
+        selection.MoveByKeyboard(1, 1, shift: false);
+        var edge = selection.Aim;
+        Assert.Equal((61, 31), edge);
+        Assert.Equal((61, 31), RegionSelectionGeometry.PixelAtEdge(edge.X, edge.Y, 100, 50));
+        Assert.Equal((60, 31), RegionSelectionGeometry.PixelAt(edge.X / scale, edge.Y / scale, scale, 100, 50));
+    }
+
+    [Theory]
     [InlineData(RegionSelectionState.Aiming)]
     [InlineData(RegionSelectionState.Anchored)]
     [InlineData(RegionSelectionState.Ready)]

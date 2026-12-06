@@ -110,9 +110,14 @@ public static class RegionSelectController
 
         bool TryClaimMonitor(RegionSelectWindow window)
         {
-            if (completed != 0
-                || selectionOwner is not null && selectionOwner != window && !selectionOwner.CanTransferMonitor)
+            if (completed != 0)
             {
+                return false;
+            }
+
+            if (selectionOwner is { } owner && owner != window && !owner.CanTransferMonitor)
+            {
+                owner.Activate();
                 return false;
             }
 
@@ -133,6 +138,8 @@ public static class RegionSelectController
                 SetSnapActive(false);
             }
         }
+
+        void OnMouseSelectionReview() => SetSnapActive(false);
 
         void OnMagnifierKeyDown(bool isRepeat)
         {
@@ -268,6 +275,18 @@ public static class RegionSelectController
             ShowSnap();
         }
 
+        bool OnSnapWheel(RegionSelectWindow window, int delta)
+        {
+            if (completed != 0 || !snapActive || windows.Any(candidate => candidate.IsDragging)
+                || !window.CanTransferMonitor || !window.HasSnapHighlight)
+            {
+                return false;
+            }
+
+            OnSnapStep(delta);
+            return true;
+        }
+
         void OnSnapCommit()
         {
             if (completed == 0 && snapActive && !windows.Any(window => window.IsDragging))
@@ -342,8 +361,8 @@ public static class RegionSelectController
                     : monitor.Height / 2;
                 windows.Add(new RegionSelectWindow(
                     monitor, backdrops[i], Complete, OnMagnifierKeyDown, OnDeactivated,
-                    OnSnapKeyDown, OnHover, OnSnapStep, OnSnapCommit,
-                    CanHandleKeyboard, TryClaimMonitor, OnKeyboardSelectionStarted,
+                    OnSnapKeyDown, OnHover, OnSnapStep, OnSnapWheel, OnSnapCommit,
+                    CanHandleKeyboard, TryClaimMonitor, OnKeyboardSelectionStarted, OnMouseSelectionReview,
                     confirmMouseDrag, showInstructions, initialX, initialY));
             }
 

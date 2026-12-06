@@ -120,15 +120,20 @@ namespace TinyClips.Core.Tests
             Assert.True(right.IsInputOwner);
             Assert.False(left.IsInputOwner);
 
+            var activations = right.ActivationCount;
             right.State = RegionSelectionState.Anchored;
             Assert.False(left.TryClaim());
+            Assert.Equal(++activations, right.ActivationCount);
             right.State = RegionSelectionState.Ready;
             Assert.False(left.TryClaim());
+            Assert.Equal(++activations, right.ActivationCount);
             right.State = RegionSelectionState.Aiming;
             right.IsDragging = true;
             Assert.False(left.TryClaim());
+            Assert.Equal(++activations, right.ActivationCount);
             right.IsDragging = false;
             Assert.True(left.TryClaim());
+            Assert.Equal(activations, right.ActivationCount);
 
             cancellation.Cancel();
             Assert.Null(await selection);
@@ -161,6 +166,82 @@ namespace TinyClips.Core.Tests
                 await selection.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
             Assert.Equal((nint)2, result.HMonitor);
             Assert.Equal(new PixelRect(130, 80, 400, 300), result.Region);
+        }
+
+        [Fact]
+        public async Task MouseReviewEndsSnappingAndIgnoresLateProbeResults()
+        {
+            var frame = new CapturedFrame(new byte[4], 1, 1);
+            using var services = new ServiceCollection()
+                .AddSingleton<ICaptureSettings>(new CaptureSettings(new MemorySettings()))
+                .AddSingleton<IScreenCaptureService>(new FakeCapture(frame, frame))
+                .BuildServiceProvider();
+            TinyClips.App.App.Services = services;
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            RegionSelectWindow.Windows.Clear();
+            var selection = RegionSelectController.RunAsync(new[] { Monitor(0, 1), Monitor(800, 2) }, cancellation.Token);
+            var left = RegionSelectWindow.Windows[0];
+            var right = RegionSelectWindow.Windows[1];
+            Assert.True(left.TryClaim());
+            left.SnapKey();
+            left.Hover(150, 125);
+            var probe = Assert.IsType<RegionSnapProbe>(RegionSnapProbe.Current);
+            var target = new RegionSnapTarget(
+                new[] { new RegionSnapElement(new PixelRect(100, 80, 400, 300), RegionSnapRole.Pane) }, 0);
+            probe.Publish(target, 150, 125);
+            Assert.NotNull(left.Highlight);
+
+            left.StartMouseReview();
+            Assert.All(RegionSelectWindow.Windows, window => Assert.False(window.SnapMode));
+            Assert.Null(left.Highlight);
+            probe.Publish(target, 150, 125);
+            Assert.Null(left.Highlight);
+            Assert.Null(right.Highlight);
+
+            cancellation.Cancel();
+            Assert.Null(await selection);
+        }
+
+        [Fact]
+        public async Task MouseWheelStepsSnapOnHighlightedMonitorWithoutKeyboardOwnership()
+        {
+            var frame = new CapturedFrame(new byte[4], 1, 1);
+            using var services = new ServiceCollection()
+                .AddSingleton<ICaptureSettings>(new CaptureSettings(new MemorySettings()))
+                .AddSingleton<IScreenCaptureService>(new FakeCapture(frame, frame))
+                .BuildServiceProvider();
+            TinyClips.App.App.Services = services;
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            RegionSelectWindow.Windows.Clear();
+            var selection = RegionSelectController.RunAsync(new[] { Monitor(0, 1), Monitor(800, 2) }, cancellation.Token);
+            var left = RegionSelectWindow.Windows[0];
+            var right = RegionSelectWindow.Windows[1];
+            left.StartKeyboardSelection();
+            left.SnapKey();
+            right.Hover(1010, 125);
+            var probe = Assert.IsType<RegionSnapProbe>(RegionSnapProbe.Current);
+            var inner = new PixelRect(930, 80, 200, 200);
+            var outer = new PixelRect(850, 50, 500, 400);
+            probe.Publish(new RegionSnapTarget(
+                new[] { new RegionSnapElement(inner, RegionSnapRole.Pane), new RegionSnapElement(outer, RegionSnapRole.Window) }, 0),
+                1010, 125);
+            Assert.True(left.IsInputOwner);
+            Assert.False(right.IsInputOwner);
+            Assert.Equal(new PixelRect(130, 80, 200, 200), right.Highlight);
+            Assert.False(left.SnapWheel(1));
+            Assert.True(right.SnapWheel(1));
+            Assert.Equal(new PixelRect(50, 50, 500, 400), right.Highlight);
+            left.IsDragging = true;
+            Assert.False(right.SnapWheel(-1));
+            left.IsDragging = false;
+            right.IsDragging = true;
+            Assert.False(right.SnapWheel(-1));
+            right.IsDragging = false;
+            right.State = RegionSelectionState.Ready;
+            Assert.False(right.SnapWheel(-1));
+
+            cancellation.Cancel();
+            Assert.Null(await selection);
         }
 
         [Theory]
@@ -286,9 +367,11 @@ namespace TinyClips.App
         private readonly Action<bool> _magnifierKey;
         private readonly Action<bool> _snapKey;
         private readonly Action<RegionSelectWindow, int, int> _hover;
+        private readonly Func<RegionSelectWindow, int, bool> _snapWheel;
         private readonly Action _enter;
         private readonly Func<RegionSelectWindow, bool> _tryClaimMonitor;
         private readonly Action<RegionSelectWindow> _keyboardSelectionStarted;
+        private readonly Action _mouseSelectionReview;
         private bool _snapMode;
 
         public static List<RegionSelectWindow> Windows { get; } = [];
@@ -305,14 +388,17 @@ namespace TinyClips.App
         public bool Magnifier { get; private set; }
         public PixelRect? Highlight { get; private set; }
         public bool Closed { get; private set; }
+        public int ActivationCount { get; private set; }
 
         public RegionSelectWindow(
             MonitorInfo monitor, Task<CapturedFrame?> backdrop, Action<RegionSelectResult?> complete,
             Action<bool> magnifierKey, Action deactivated, Action<bool> snapKey,
-            Action<RegionSelectWindow, int, int> hover, Action<int> step, Action enter,
+            Action<RegionSelectWindow, int, int> hover, Action<int> step,
+            Func<RegionSelectWindow, int, bool> snapWheel, Action enter,
             Func<RegionSelectWindow, bool> canHandleKeyboard,
             Func<RegionSelectWindow, bool> tryClaimMonitor,
             Action<RegionSelectWindow> keyboardSelectionStarted,
+            Action mouseSelectionReview,
             bool confirmMouseDrag, bool showInstructions, int initialX, int initialY)
         {
             _monitor = monitor;
@@ -321,9 +407,11 @@ namespace TinyClips.App
             _magnifierKey = magnifierKey;
             _snapKey = snapKey;
             _hover = hover;
+            _snapWheel = snapWheel;
             _enter = enter;
             _tryClaimMonitor = tryClaimMonitor;
             _keyboardSelectionStarted = keyboardSelectionStarted;
+            _mouseSelectionReview = mouseSelectionReview;
             ShowInstructions = showInstructions;
             WindowHandle = 100 + Windows.Count;
             Windows.Add(this);
@@ -351,12 +439,14 @@ namespace TinyClips.App
         public void SnapKey() => _snapKey(false);
         public bool TryClaim() => _tryClaimMonitor(this);
         public void StartKeyboardSelection() => _keyboardSelectionStarted(this);
+        public void StartMouseReview() => _mouseSelectionReview();
+        public bool SnapWheel(int delta) => _snapWheel(this, delta);
         public void Hover(int x, int y) => _hover(this, x, y);
         public void PressEnter()
         {
             if (_snapMode && !IsDragging) _enter();
         }
-        public void Activate() { }
+        public void Activate() => ActivationCount++;
         public void CloseFromController() => Closed = true;
     }
 }
