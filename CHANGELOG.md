@@ -34,6 +34,7 @@ All notable changes to this project will be documented in this file.
 - After 30 combined captures, the Mac App Store build asks once, after a safe editor close, whether to leave a review, send feedback, or dismiss. Apple controls whether its review request appears; a link can open the App Store review page directly. Feedback opens a prefilled GitHub issue for the user to submit. These choices remain UI-only. Eligibility is not evaluated during capture or editing, is not reset by changing settings, and captures made with editors disabled wait for a later editor close.
 
 ### Changed
+- Studio's Plan segment list now takes a third of the sidebar's height, so more segments are visible at once.
 - Basic video starts with a camera-only Intro and ends with a camera-only Outro; its Demo Recording asks what to capture. Studio window recordings always show the window picker, including for existing plans with saved window hints.
 - The teleprompter starts with a blank line and defaults to 20 points per second; existing saved speeds are preserved.
 - The macOS Studio timeline can collapse to a slim bar with play/pause and the current time, leaving more room for the plan and preview; **Show Timeline** (or the Studio menu command) brings it back. The Plan sidebar now opens wider and can be resized by dragging its divider (or with the arrow keys when it has focus); the width is remembered. Both are UI-only and leave the project unchanged.

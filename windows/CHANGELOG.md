@@ -61,6 +61,7 @@ own `CHANGELOG.md` at the repository root.
 - Selecting a redaction in the screenshot editor no longer marks the screenshot as edited or makes its style and strength the defaults for new redactions.
 
 ### Changed
+- Studio's Plan segment list now keeps at least a third of the pane's height, so more segments are visible beside the chosen segment's details.
 - Studio's property inspector is 32 pixels narrower, with compact background swatches arranged in two full rows of ten and caption appearance tiles sized to fit.
 - Basic video starts with a camera-only Intro and ends with a camera-only Outro; its Demo Recording asks what to capture. Studio window recordings always show the window picker, including for existing plans with saved window hints.
 - The teleprompter starts with a blank line and defaults to 20 DIPs per second; existing saved speeds are preserved.
