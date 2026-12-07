@@ -35,6 +35,8 @@ internal sealed partial class WindowChecks
                 editor.Window.Content.UpdateLayout();
                 var pad = Descendant<StudioFocusPad>(editor.Window.Content, "StudioZoomFocusPad")!;
                 var dot = (FrameworkElement)pad.FindName("FocusDot");
+                // The dot and pointer requests are Root-local; layout rounding can make the control a different size.
+                var surface = (FrameworkElement)pad.FindName("Root");
                 var original = vm.Zooms[0];
                 var fullRefreshes = 0;
                 void Changed(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -53,8 +55,8 @@ internal sealed partial class WindowChecks
                         editor.Window.Content.UpdateLayout();
                         samples.Add(Stopwatch.GetElapsedTime(tick).TotalMilliseconds);
                     }
-                    var x = (Canvas.GetLeft(dot) + dot.Width / 2) / pad.ActualWidth;
-                    var y = (Canvas.GetTop(dot) + dot.Height / 2) / pad.ActualHeight;
+                    var x = (Canvas.GetLeft(dot) + dot.Width / 2) / surface.ActualWidth;
+                    var y = (Canvas.GetTop(dot) + dot.Height / 2) / surface.ActualHeight;
                     var p95 = samples.Order().ElementAt(56);
                     _report.Check("zoom focus drag updates the pad without full-editor refreshes",
                         fullRefreshes == 0 && Same(x, 0.8) && Same(y, 0.6),
@@ -79,15 +81,15 @@ internal sealed partial class WindowChecks
                 pad.FocusRequested += Requested;
                 try
                 {
-                    pad.PressAt(pad.ActualWidth * 0.2, pad.ActualHeight * 0.3);
+                    pad.PressAt(surface.ActualWidth * 0.2, surface.ActualHeight * 0.3);
                     for (var i = 1; i <= 60; i++)
                     {
-                        pad.DragTo(pad.ActualWidth * (0.2 + i * 0.01), pad.ActualHeight * 0.7);
+                        pad.DragTo(surface.ActualWidth * (0.2 + i * 0.01), surface.ActualHeight * 0.7);
                     }
                     var queued = requests.Count == 1;
                     pad.FlushPendingFocus();
                     var flushed = requests.Count == 2 && Same(requests[^1].X, 0.8);
-                    pad.DragTo(pad.ActualWidth * 0.9, pad.ActualHeight * 0.6);
+                    pad.DragTo(surface.ActualWidth * 0.9, surface.ActualHeight * 0.6);
                     pad.EndPress();
                     pad.FlushPendingFocus();
                     _report.Check("the focus pad coalesces moves and commits the last position on release",
