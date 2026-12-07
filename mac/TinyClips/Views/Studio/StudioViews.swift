@@ -617,6 +617,31 @@ final class StudioPlayerHostView: NSView {
 
 // MARK: - Inspector
 
+enum StudioBackgroundPresets {
+    static let solid = solidBackgroundPresets.filter { $0.style == .solid } + [
+        ExportBackgroundPreset(id: "slate", label: "Slate", style: .solid, primary: Color(red: 86 / 255, green: 101 / 255, blue: 115 / 255), secondary: nil),
+        ExportBackgroundPreset(id: "ivory", label: "Ivory", style: .solid, primary: Color(red: 247 / 255, green: 242 / 255, blue: 230 / 255), secondary: nil),
+        ExportBackgroundPreset(id: "sand", label: "Sand", style: .solid, primary: Color(red: 222 / 255, green: 200 / 255, blue: 163 / 255), secondary: nil),
+        ExportBackgroundPreset(id: "rose", label: "Rose", style: .solid, primary: Color(red: 232 / 255, green: 158 / 255, blue: 176 / 255), secondary: nil),
+        ExportBackgroundPreset(id: "terracotta", label: "Terracotta", style: .solid, primary: Color(red: 191 / 255, green: 105 / 255, blue: 79 / 255), secondary: nil),
+        ExportBackgroundPreset(id: "sage", label: "Sage", style: .solid, primary: Color(red: 157 / 255, green: 181 / 255, blue: 154 / 255), secondary: nil),
+        ExportBackgroundPreset(id: "olive", label: "Olive", style: .solid, primary: Color(red: 117 / 255, green: 130 / 255, blue: 70 / 255), secondary: nil),
+        ExportBackgroundPreset(id: "navy", label: "Navy", style: .solid, primary: Color(red: 31 / 255, green: 48 / 255, blue: 82 / 255), secondary: nil),
+        ExportBackgroundPreset(id: "cobalt", label: "Cobalt", style: .solid, primary: Color(red: 57 / 255, green: 89 / 255, blue: 199 / 255), secondary: nil),
+    ]
+
+    static let gradient = gradientBackgroundPresets + [
+        ExportBackgroundPreset(id: "dawn", label: "Dawn", style: .gradient, primary: Color(red: 250 / 255, green: 213 / 255, blue: 165 / 255), secondary: Color(red: 220 / 255, green: 160 / 255, blue: 190 / 255)),
+        ExportBackgroundPreset(id: "dusk", label: "Dusk", style: .gradient, primary: Color(red: 71 / 255, green: 65 / 255, blue: 122 / 255), secondary: Color(red: 216 / 255, green: 123 / 255, blue: 142 / 255)),
+        ExportBackgroundPreset(id: "meadow", label: "Meadow", style: .gradient, primary: Color(red: 201 / 255, green: 223 / 255, blue: 145 / 255), secondary: Color(red: 70 / 255, green: 158 / 255, blue: 146 / 255)),
+        ExportBackgroundPreset(id: "tide", label: "Tide", style: .gradient, primary: Color(red: 26 / 255, green: 79 / 255, blue: 110 / 255), secondary: Color(red: 129 / 255, green: 207 / 255, blue: 207 / 255)),
+        ExportBackgroundPreset(id: "lavender", label: "Lavender", style: .gradient, primary: Color(red: 216 / 255, green: 203 / 255, blue: 240 / 255), secondary: Color(red: 133 / 255, green: 146 / 255, blue: 210 / 255)),
+        ExportBackgroundPreset(id: "copper", label: "Copper", style: .gradient, primary: Color(red: 107 / 255, green: 62 / 255, blue: 52 / 255), secondary: Color(red: 225 / 255, green: 167 / 255, blue: 105 / 255)),
+        ExportBackgroundPreset(id: "arctic", label: "Arctic", style: .gradient, primary: Color(red: 229 / 255, green: 242 / 255, blue: 247 / 255), secondary: Color(red: 156 / 255, green: 185 / 255, blue: 204 / 255)),
+        ExportBackgroundPreset(id: "berry", label: "Berry", style: .gradient, primary: Color(red: 83 / 255, green: 37 / 255, blue: 92 / 255), secondary: Color(red: 207 / 255, green: 92 / 255, blue: 139 / 255)),
+    ]
+}
+
 private struct StudioInspectorView: View {
     @ObservedObject var viewModel: StudioViewModel
 
@@ -630,7 +655,7 @@ private struct StudioInspectorView: View {
     private static let shapes: [StudioCameraShape] = [.circle, .roundedRectangle, .squircle, .rectangle]
     private static let cutouts: [StudioCameraCutout] = [.none, .blur, .remove]
     private static let anchors: [StudioAnchor] = [.topLeft, .topRight, .bottomLeft, .bottomRight]
-    private static let swatchColumns = Array(repeating: GridItem(.fixed(22), spacing: 7), count: 9)
+    private static let swatchColumns = Array(repeating: GridItem(.fixed(22), spacing: 7), count: 10)
 
     var body: some View {
         HStack(spacing: 0) {
@@ -722,8 +747,8 @@ private struct StudioInspectorView: View {
                     Text("Gradient").tag(StudioBackgroundStyle.gradient)
                 }
                 .pickerStyle(.segmented)
-                swatchGrid(title: "Solid", presets: solidBackgroundPresets.filter { $0.style == .solid })
-                swatchGrid(title: "Gradient", presets: gradientBackgroundPresets.filter { $0.style == .gradient })
+                swatchGrid(title: "Solid", presets: StudioBackgroundPresets.solid)
+                swatchGrid(title: "Gradient", presets: StudioBackgroundPresets.gradient)
                 ColorPicker("Color", selection: backgroundPrimaryColorBinding, supportsOpacity: false)
                 if background.style == .gradient {
                     let direction = StudioRenderGeometry.clampedGradientDirectionDegrees(background.gradientDirectionDegrees)

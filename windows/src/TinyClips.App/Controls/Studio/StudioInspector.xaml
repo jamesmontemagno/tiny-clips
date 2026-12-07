@@ -53,7 +53,6 @@
             <Setter Property="Fill" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
             <Setter Property="Visibility" Value="Collapsed" />
         </Style>
-        <!--  Nine swatches fill one row of a panel.  -->
         <!--  A tool of the Annotate panel, in the look of the screenshot editor's: a symbol over its name.  -->
         <Style
             x:Key="StudioAnnotationToolTileStyle"
@@ -154,11 +153,11 @@
             <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Hidden" />
         </Style>
         <Style x:Key="StudioSwatchItemStyle" BasedOn="{StaticResource DefaultGridViewItemStyle}" TargetType="GridViewItem">
-            <Setter Property="Width" Value="28" />
-            <Setter Property="Height" Value="28" />
+            <Setter Property="Width" Value="22" />
+            <Setter Property="Height" Value="22" />
             <Setter Property="MinWidth" Value="0" />
             <Setter Property="MinHeight" Value="0" />
-            <Setter Property="Margin" Value="2" />
+            <Setter Property="Margin" Value="0.5" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="VerticalContentAlignment" Value="Stretch" />
@@ -171,7 +170,7 @@
         </Style>
         <!--  A look of the captions, in the swatch grid's way: two to a row of the panel.  -->
         <Style x:Key="StudioCaptionLookItemStyle" BasedOn="{StaticResource DefaultGridViewItemStyle}" TargetType="GridViewItem">
-            <Setter Property="Width" Value="140" />
+            <Setter Property="Width" Value="112" />
             <Setter Property="MinWidth" Value="0" />
             <Setter Property="MinHeight" Value="0" />
             <Setter Property="Margin" Value="2" />

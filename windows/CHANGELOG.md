@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- Studio offers eight more solid and eight more gradient background presets, matching macOS. These editor presets do not add Agent Control commands.
 - **Show region capture instructions** in General settings is on by default. Turn it off to hide region-selection hints, coordinates, dimensions, and snap labels while keeping the crosshair, selection border, magnifier, accessibility guidance, and error messages. This visual preference is UI-only.
 - Region selection now supports a virtual keyboard crosshair: arrows move one capture pixel, Shift+Arrow moves ten, Space sets each corner, and Enter confirms a completed non-empty rectangle. Short, step-by-step hints guide starting, finishing, and capturing the region. Display-local X/Y edge coordinates and W × H remain visible in capture pixels, including with the magnifier off. **Confirm region selection after dragging** is an opt-in General setting; off preserves immediate mouse-release capture, while on holds a fixed mouse-drag review for Enter. Keyboard selections always require Enter. Rectangle nudging and edge resizing after selection remain deferred. (#738)
 - In the screenshot editor, drawing an arrow, line, shape, pen stroke, text, callout, emoji, pointer, or step number past the screenshot edge now grows the canvas automatically, only on the sides it crosses and only where it reaches past your padding (padding that already fits it is reused), before the frame preset and alignment apply. Redactions stay inside the screenshot, and a transparent background stays transparent. Turn off **Expand canvas to fit annotations** under **Padding** to keep annotations clipped to the screenshot; Tiny Clips remembers your choice. This setting is not exposed to Agent Control.
@@ -60,6 +61,7 @@ own `CHANGELOG.md` at the repository root.
 - Selecting a redaction in the screenshot editor no longer marks the screenshot as edited or makes its style and strength the defaults for new redactions.
 
 ### Changed
+- Studio's property inspector is 32 pixels narrower, with compact background swatches arranged in two full rows of ten and caption appearance tiles sized to fit.
 - Basic video starts with a camera-only Intro and ends with a camera-only Outro; its Demo Recording asks what to capture. Studio window recordings always show the window picker, including for existing plans with saved window hints.
 - The teleprompter starts with a blank line and defaults to 20 DIPs per second; existing saved speeds are preserved.
 - Studio's timeline can collapse to a slim bar with play/pause and the current time, leaving more room for the plan and preview; **Show timeline** brings it back. The **Plan** pane now opens wider and can be resized by dragging its divider (or with the arrow keys, Page Up/Down, Home and End when it has focus); the width is remembered. Both are UI-only and leave the project and undo history unchanged.

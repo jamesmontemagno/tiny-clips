@@ -325,7 +325,8 @@ private struct CameraTakeSetupView: View {
             Toggle("Microphone", isOn: microphoneBinding)
                 .toggleStyle(.checkbox)
                 .font(.system(size: 12, weight: .medium))
-                .frame(width: 84, alignment: .leading)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minWidth: 108, alignment: .leading)
                 .help(microphoneEnabled ? "Microphone: ON" : "Microphone: OFF")
                 .accessibilityHint("Records sound from the microphone with this take.")
             if microphoneEnabled {

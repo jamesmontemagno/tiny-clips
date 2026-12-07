@@ -7,7 +7,7 @@ using Windows.UI;
 namespace TinyClips.App.Models.Studio;
 
 /// <summary>
-/// One background the Studio inspector offers. These are the screenshot editor's solid and
+/// One background the Studio inspector offers. These extend the screenshot editor's solid and
 /// gradient presets: a project stores the preset's id and its colors as <c>#RRGGBB</c>, and both
 /// have to mean the same on Windows and on the Mac.
 /// </summary>
@@ -25,11 +25,31 @@ public sealed class StudioSwatch
         Secondary = Style == StudioBackgroundStyle.Gradient ? preset.Secondary : null;
     }
 
-    /// <summary>The solid presets, in the order the screenshot editor shows them.</summary>
-    public static IReadOnlyList<StudioSwatch> Solid { get; } = Create(EditorController.SolidPresets, ExportBackgroundStyle.Solid);
+    /// <summary>The screenshot editor's solids followed by the additional Studio colors.</summary>
+    public static IReadOnlyList<StudioSwatch> Solid { get; } = Create(EditorController.SolidPresets.Concat(
+    [
+        new("ivory", "Ivory", ExportBackgroundStyle.Solid, Color.FromArgb(255, 247, 242, 230), null),
+        new("sand", "Sand", ExportBackgroundStyle.Solid, Color.FromArgb(255, 222, 200, 163), null),
+        new("rose", "Rose", ExportBackgroundStyle.Solid, Color.FromArgb(255, 232, 158, 176), null),
+        new("terracotta", "Terracotta", ExportBackgroundStyle.Solid, Color.FromArgb(255, 191, 105, 79), null),
+        new("sage", "Sage", ExportBackgroundStyle.Solid, Color.FromArgb(255, 157, 181, 154), null),
+        new("olive", "Olive", ExportBackgroundStyle.Solid, Color.FromArgb(255, 117, 130, 70), null),
+        new("navy", "Navy", ExportBackgroundStyle.Solid, Color.FromArgb(255, 31, 48, 82), null),
+        new("cobalt", "Cobalt", ExportBackgroundStyle.Solid, Color.FromArgb(255, 57, 89, 199), null),
+    ]), ExportBackgroundStyle.Solid);
 
-    /// <summary>The gradient presets, in the order the screenshot editor shows them.</summary>
-    public static IReadOnlyList<StudioSwatch> Gradient { get; } = Create(EditorController.GradientPresets, ExportBackgroundStyle.Gradient);
+    /// <summary>The screenshot editor's gradients followed by the additional Studio colors.</summary>
+    public static IReadOnlyList<StudioSwatch> Gradient { get; } = Create(EditorController.GradientPresets.Concat(
+    [
+        new("dawn", "Dawn", ExportBackgroundStyle.Gradient, Color.FromArgb(255, 250, 213, 165), Color.FromArgb(255, 220, 160, 190)),
+        new("dusk", "Dusk", ExportBackgroundStyle.Gradient, Color.FromArgb(255, 71, 65, 122), Color.FromArgb(255, 216, 123, 142)),
+        new("meadow", "Meadow", ExportBackgroundStyle.Gradient, Color.FromArgb(255, 201, 223, 145), Color.FromArgb(255, 70, 158, 146)),
+        new("tide", "Tide", ExportBackgroundStyle.Gradient, Color.FromArgb(255, 26, 79, 110), Color.FromArgb(255, 129, 207, 207)),
+        new("lavender", "Lavender", ExportBackgroundStyle.Gradient, Color.FromArgb(255, 216, 203, 240), Color.FromArgb(255, 133, 146, 210)),
+        new("copper", "Copper", ExportBackgroundStyle.Gradient, Color.FromArgb(255, 107, 62, 52), Color.FromArgb(255, 225, 167, 105)),
+        new("arctic", "Arctic", ExportBackgroundStyle.Gradient, Color.FromArgb(255, 229, 242, 247), Color.FromArgb(255, 156, 185, 204)),
+        new("berry", "Berry", ExportBackgroundStyle.Gradient, Color.FromArgb(255, 83, 37, 92), Color.FromArgb(255, 207, 92, 139)),
+    ]), ExportBackgroundStyle.Gradient);
 
     public string Id { get; }
 

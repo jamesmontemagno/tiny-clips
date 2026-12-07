@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 ### Added
+- Studio offers eight more solid and eight more gradient backgrounds on macOS and Windows. macOS Studio also includes Slate, matching Windows; both palettes fill two rows of ten. These are editor presets, not new Agent Control commands.
 - **Show region capture instructions** in General settings is on by default. Turn it off to hide region-selection hints, coordinates, dimensions, and snap labels while keeping the crosshair, selection border, magnifier, accessibility guidance, and error messages. This visual preference is UI-only.
 - Region selection now supports precise keyboard control: use the arrow keys to move one capture pixel, Shift+Arrow for ten, Space to set each corner, and Return to capture. Short, step-by-step hints guide starting, finishing, and capturing the region. A live coordinate and size readout works with the pixel magnifier. Mouse drags still capture immediately by default; turn on **Confirm region selection after dragging** in Settings → General → Capture to review them first. This interaction and setting remain UI-only; post-selection nudging and edge resizing are not included (#738).
 - In the macOS screenshot editor, drawing an annotation past the edge of the screenshot now grows the canvas on that side to fit it, so arrows, shapes, text, callouts, and other annotations stay whole without adjusting **Padding** first (#720). Only the sides an annotation crosses grow, padding that already fits is reused, and transparent backgrounds stay transparent. Blur and redaction still stay on the image. Turn it off with **Expand canvas to fit annotations** under the Padding slider. This setting is UI-only and not part of Agent Control.
@@ -40,6 +41,8 @@ All notable changes to this project will be documented in this file.
 - In macOS Studio, a segment recorded with **Record Another Segment** says that it was also saved as its own draft and offers **Show in Library**. The Library and Settings label that draft **Take for “Project”**, delete confirmations in the Library, Settings and the Studio editor explain that each keeps its own copy, and a clip's **Show Original Take** finds the draft. Nothing is deleted automatically. After an agent records a take, `recording.status` reports it as `studioTake`.
 
 ### Fixed
+- The macOS camera-only setup panel keeps the full Microphone checkbox label visible beside the input selector.
+- macOS Studio saves planned take timestamps at the same whole-second precision used by project files, so the next edit after recording or importing a take no longer fails as stale.
 - Region selection now keeps an in-progress mouse drag on its original display and exits snapping before reviewing a custom drag.
 - The screenshot editor's preview now stacks text labels, callouts, and shapes in the order the saved image uses. A label added before a shape no longer shows on top of it until you save.
 - Region selection's dimensions label no longer rounds the crop edges twice near a display's last pixel.
