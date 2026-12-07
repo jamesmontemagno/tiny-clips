@@ -339,12 +339,17 @@ internal sealed partial class WindowChecks
         OnUi(() =>
         {
             var pad = Descendant<StudioFocusPad>(editor.Window.Content, "StudioZoomFocusPad")!;
+            var surface = (FrameworkElement)pad.FindName("Root");
+            // Pointer events are Root-local; layout rounding can make the control a different size.
+            var pointerWidth = surface.ActualWidth;
+            var pointerHeight = surface.ActualHeight;
             StudioZoomFocus Focus() => editor.Window.ViewModel.Zooms[0].Focus;
-            pad.PressAt(0.2 * width, 0.9 * height);
+            pad.PressAt(0.2 * pointerWidth, 0.9 * pointerHeight);
             during.Add($"pressed at 20%, 90%: ({F(Focus().X)}, {F(Focus().Y)})");
-            pad.DragTo(1.5 * width, -0.5 * height);
+            pad.DragTo(1.5 * pointerWidth, -0.5 * pointerHeight);
+            pad.FlushPendingFocus();
             during.Add($"dragged past the top right corner: ({F(Focus().X)}, {F(Focus().Y)})");
-            pad.DragTo(PointerFirst.X * width, PointerFirst.Y * height);
+            pad.DragTo(PointerFirst.X * pointerWidth, PointerFirst.Y * pointerHeight);
             pad.EndPress();
         });
         var moved = ZoomsOf(editor)[0].Focus;
@@ -354,12 +359,15 @@ internal sealed partial class WindowChecks
         Invoke(editor, "StudioRedoButton");
         Until(() => ZoomsOf(editor)[0].Focus.X, value => Same(value, PointerFirst.X), 1);
         var redone = ZoomsOf(editor)[0].Focus;
+        var horizontal = Slider(editor, "StudioZoomFocusXSlider", PointerFirst.X, "30%");
+        var vertical = Slider(editor, "StudioZoomFocusYSlider", PointerFirst.Y, "28%");
         _report.Check(
             "a press on the focus pad points the zoom there, a drag moves the point with it and stops at the pad's edge, and the whole drag is one undo step (by what the pad's pointer handlers call)",
             during.SequenceEqual(["pressed at 20%, 90%: (0.2, 0.9)", "dragged past the top right corner: (1, 0)"])
                 && Same(moved.X, PointerFirst.X, 1e-9) && Same(moved.Y, PointerFirst.Y, 1e-9) && Same(undone.X, 0.5, 1e-9) && Same(undone.Y, 0.6, 1e-9) && Same(redone.X, PointerFirst.X, 1e-9) && Same(redone.Y, PointerFirst.Y, 1e-9)
-                && Slider(editor, "StudioZoomFocusXSlider", PointerFirst.X, "30%") is null && Slider(editor, "StudioZoomFocusYSlider", PointerFirst.Y, "28%") is null,
-            $"{string.Join("; ", during)}; let go at 30%, 28%: ({F(moved.X)}, {F(moved.Y)}); after one Undo ({F(undone.X)}, {F(undone.Y)}); after Redo ({F(redone.X)}, {F(redone.Y)}); Undo was enabled before: {undoBefore}");
+                && horizontal is null && vertical is null,
+            $"{string.Join("; ", during)}; let go at 30%, 28%: ({F(moved.X, "R")}, {F(moved.Y, "R")}); after one Undo ({F(undone.X, "R")}, {F(undone.Y, "R")}); after Redo ({F(redone.X, "R")}, {F(redone.Y, "R")}); Undo was enabled before: {undoBefore}; "
+                + $"Horizontal: {horizontal ?? "in step"}; Vertical: {vertical ?? "in step"}");
     }
 
     /// <summary>

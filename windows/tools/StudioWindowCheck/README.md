@@ -99,7 +99,22 @@ It exits with 0 when every check passed and with 1 when one did not, after print
 | `--as-before` | judge the three checks that failed on 5 October 2026 as they did then, and say what the tool's way would have read: see "Three checks on a smaller preview". (`--as-prepared`, which asked for the tool's way before it was that, is taken and does nothing) |
 | `--memory` | run none of the groups: open and close windows with one thing done to each, and say which are still in memory afterwards: see "A closed window that stays in memory" |
 
-Groups: `open transport inspector trim export close windows accessibility themes zoom crop scene cut speed project annotation annotation-drag captions window-memory`.
+Groups: `open transport inspector trim export close windows accessibility themes zoom zoom-drag crop scene cut speed project annotation annotation-drag captions window-memory`.
+
+`--only zoom-drag` measures 60 zoom-focus updates, including UI layout, in single-recording
+and two-clip editors. It rejects full-editor refreshes during the drag and a p95 UI-update
+time above the 16.67 ms budget for 60 Hz (not a measurement of GPU frame time). It also
+checks the focus dot, one-step undo/redo, frame-coalesced pointer requests, and the final
+position when released between frames. The harness includes the shipping cloud-folder
+warning dependency used by Studio's save flow.
+
+On 7 December 2026, the same x64 Debug probe on one PC measured p95 UI-update/layout time
+of 14.66 ms before and 2.77 ms after for a single recording, and 22.45 ms before and
+3.69 ms after for two clips (60 updates per case per run). Full-editor refreshes fell from
+60 to zero during each drag. These are local observations, not end-to-end pointer-to-pixel
+latency or a guarantee for other hardware. The focused run passed all 21 checks, including
+annotation drags and closed-window collection. A broader `zoom` run also reported card-pixel
+and playback-frame failures; those rendering/playback checks are outside the focus-drag fix.
 
 ### Closed app-window regression checks
 

@@ -23,7 +23,7 @@ namespace TinyClips.Tools.StudioWindowCheck.Checks;
 /// </summary>
 internal sealed partial class WindowChecks
 {
-    public static readonly string[] Groups = ["open", "transport", "inspector", "trim", "export", "close", "windows", "accessibility", "themes", "zoom", "crop", "scene", "cut", "speed", "project", "annotation", "annotation-drag", "captions", "window-memory"];
+    public static readonly string[] Groups = ["open", "transport", "inspector", "trim", "export", "close", "windows", "accessibility", "themes", "zoom", "zoom-drag", "crop", "scene", "cut", "speed", "project", "annotation", "annotation-drag", "captions", "window-memory"];
 
     private const int Fps = TestMedia.Fps;
 
@@ -118,6 +118,7 @@ internal sealed partial class WindowChecks
             Group("accessibility", "8. Accessibility, as far as the UI Automation tree shows it", Accessibility);
             Group("themes", "9. Light and dark", Themes);
             Group("zoom", "10. Zooms", Zooming);
+            Group("zoom-drag", "Zoom focus drag responsiveness", ZoomFocusDrag);
             Group("crop", "11. Crops", Cropping);
             Group("scene", "12. Scenes", Scenes);
             Group("cut", "13. Cuts", Cuts);

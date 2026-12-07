@@ -89,6 +89,7 @@ public sealed partial class StudioEditorSession
     private StudioEditableState? _projectSaveBaseline;
     private bool _isClosed;
     private int? _selectedZoomIndex;
+    private bool _zoomFocusDragChanged;
     private double _playhead;
 
     // Read on the threads the preview raises its events on.
@@ -689,16 +690,17 @@ public sealed partial class StudioEditorSession
         var couldUndo = model.CanUndo;
         var couldRedo = model.CanRedo;
         model.CommitEditingGroup();
-        var annotationDragChanged = _annotationDragChanged;
-        if (annotationDragChanged)
+        var geometryDragChanged = _annotationDragChanged || _zoomFocusDragChanged;
+        if (geometryDragChanged)
         {
             _annotationDragChanged = false;
+            _zoomFocusDragChanged = false;
             if (!_isClosed && _hasUnsavedEdits)
             {
                 ScheduleSave();
             }
         }
-        if (annotationDragChanged || model.CanUndo != couldUndo || model.CanRedo != couldRedo)
+        if (geometryDragChanged || model.CanUndo != couldUndo || model.CanRedo != couldRedo)
         {
             RaiseChanged(StudioEditorChanges.Project);
         }
@@ -988,8 +990,29 @@ public sealed partial class StudioEditorSession
         EditZoom(index, model => model.SetZoomFocusPoint(index, x, y));
 
     /// <summary>Points a zoom at a place on its focus pad, from 0 to 1 across and down the pad.</summary>
-    public StudioZoomEditResult SetZoomFocusOnPad(int index, double x, double y) =>
-        EditZoom(index, model => model.SetZoomFocusOnPad(index, x, y));
+    public StudioZoomEditResult SetZoomFocusOnPad(int index, double x, double y)
+    {
+        if (!IsEditable || Model is not { IsGroupingEdits: true } model || SelectedZoomIndex != index)
+        {
+            return EditZoom(index, editor => editor.SetZoomFocusOnPad(index, x, y));
+        }
+
+        var result = model.SetZoomFocusOnPad(index, x, y);
+        if (!result.Changed)
+        {
+            return result;
+        }
+
+        if (!_zoomFocusDragChanged)
+        {
+            CancelScheduledSave();
+            _zoomFocusDragChanged = true;
+        }
+        _hasUnsavedEdits = true;
+        SyncPreview();
+        RaiseChanged(StudioEditorChanges.ZoomFocus);
+        return result;
+    }
 
     public StudioZoomEditResult SetZoomEaseIn(int index, double seconds) =>
         EditZoom(index, model => model.SetZoomEaseIn(index, seconds));

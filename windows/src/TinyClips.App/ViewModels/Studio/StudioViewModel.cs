@@ -751,6 +751,16 @@ public sealed partial class StudioViewModel : ObservableObject
                 OnPropertyChanged(nameof(AnnotationHandles));
             }
 
+            if (e.Includes(StudioEditorChanges.ZoomFocus))
+            {
+                OnPropertyChanged(nameof(ZoomPad));
+                OnPropertyChanged(nameof(ZoomFocusX));
+                OnPropertyChanged(nameof(ZoomFocusXText));
+                OnPropertyChanged(nameof(ZoomFocusY));
+                OnPropertyChanged(nameof(ZoomFocusYText));
+                OnPropertyChanged(nameof(AnnotationHandles));
+            }
+
             if (e.Includes(StudioEditorChanges.Selection))
             {
                 RaiseSelectionChanged();

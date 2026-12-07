@@ -150,7 +150,10 @@ public enum StudioEditorChanges
     /// <summary>Only the geometry of the annotation being dragged in the preview changed.</summary>
     AnnotationGeometry = 2048,
 
-    All = State | Project | Playback | Export | Selection | Scene | ScreenRecording | Inspector | ProjectFolder | Captions | Preview | AnnotationGeometry,
+    /// <summary>Only the selected zoom's focus changed during a gesture.</summary>
+    ZoomFocus = 4096,
+
+    All = State | Project | Playback | Export | Selection | Scene | ScreenRecording | Inspector | ProjectFolder | Captions | Preview | AnnotationGeometry | ZoomFocus,
 }
 
 public sealed class StudioEditorChangedEventArgs(StudioEditorChanges changes) : EventArgs

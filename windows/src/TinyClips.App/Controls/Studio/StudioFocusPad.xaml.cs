@@ -2,6 +2,7 @@ using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using TinyClips.Core.Studio;
 using Windows.Foundation;
 
@@ -39,6 +40,7 @@ public sealed partial class StudioFocusPad : UserControl
     private uint _pointerId;
     private bool _isPointerDown;
     private bool _isPressed;
+    private StudioFocusPadPoint? _pendingPosition;
 
     public StudioFocusPad()
     {
@@ -87,8 +89,26 @@ public sealed partial class StudioFocusPad : UserControl
     {
         if (_isPressed)
         {
-            Request(x, y);
+            if (_pendingPosition is null)
+            {
+                CompositionTarget.Rendering += OnRendering;
+            }
+            _pendingPosition = new StudioFocusPadPoint(x, y);
         }
+    }
+
+    private void OnRendering(object? sender, object args) => FlushPendingFocus();
+
+    internal void FlushPendingFocus()
+    {
+        if (_pendingPosition is not { } position)
+        {
+            return;
+        }
+
+        CompositionTarget.Rendering -= OnRendering;
+        _pendingPosition = null;
+        Request(position.X, position.Y);
     }
 
     /// <summary>The pointer was let go, or taken away.</summary>
@@ -96,6 +116,7 @@ public sealed partial class StudioFocusPad : UserControl
     {
         if (_isPressed)
         {
+            FlushPendingFocus();
             _isPressed = false;
             GestureCompleted?.Invoke(this, EventArgs.Empty);
         }
@@ -121,8 +142,14 @@ public sealed partial class StudioFocusPad : UserControl
     private void OnRootSizeChanged(object sender, SizeChangedEventArgs e) => PlaceParts();
 
     // The parts keep their accent color, so while the editor is disabled they are dimmed instead.
-    private void OnIsEnabledChanged(object sender, DependencyPropertyChangedEventArgs e) =>
+    private void OnIsEnabledChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
         Parts.Opacity = IsEnabled ? 1 : DisabledOpacity;
+        if (!IsEnabled)
+        {
+            ReleasePointer();
+        }
+    }
 
     private void PlaceParts()
     {
@@ -187,6 +214,16 @@ public sealed partial class StudioFocusPad : UserControl
             DragTo(position.X, position.Y);
             e.Handled = true;
         }
+    }
+
+    private void OnPointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (_isPointerDown && e.Pointer.PointerId == _pointerId)
+        {
+            var position = e.GetCurrentPoint(Root).Position;
+            DragTo(position.X, position.Y);
+        }
+        OnPointerEnded(sender, e);
     }
 
     // Letting go, losing the pointer and a cancelled press all end here.
