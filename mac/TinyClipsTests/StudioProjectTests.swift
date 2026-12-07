@@ -957,6 +957,49 @@ final class StudioProjectTests: XCTestCase {
         XCTAssertEqual(try store.load(id: project.id).edits.trimStart, 1)
     }
 
+    func testSavingPlanTakeAllowsSubsequentEdit() throws {
+        let store = StudioProjectStore(rootURL: directoryURL, now: { self.fixedDate })
+        let recording = try StudioPlanFixtures.project("planned-with-stash.json")
+        var source = try XCTUnwrap(recording.mediaSources?[1])
+        source.id = "new-source"
+        source.sources.screen.file = "new-screen.mp4"
+        source.sources.camera?.file = "new-camera.mp4"
+        source.sources.events = "new-events.json"
+        var clip = try XCTUnwrap(recording.timeline?.clips.first)
+        clip.id = "new-clip"
+        clip.sourceId = source.id
+        clip.segmentId = nil
+        clip.takeId = nil
+        var project = try StudioPlanFixtures.project("plan-only.json")
+        project.mediaSources = [source]
+        project.sources = source.sources
+        _ = try store.save(project)
+        let baseline = try store.load(id: project.id)
+        let afterTake = try StudioPlanEditing.landTake(
+            baseline,
+            segmentID: "context",
+            clips: [clip],
+            origin: .recorded,
+            createdAt: Date(timeIntervalSince1970: fixedDate.timeIntervalSince1970 + 0.75)
+        ).project
+
+        let saved = try store.saveEdits(
+            StudioEditableState(project: afterTake),
+            id: project.id,
+            expected: StudioEditableState(project: baseline)
+        )
+        var nextEdit = saved
+        nextEdit.plan?.segments[0].script = "Updated after recording."
+        let savedAgain = try store.saveEdits(
+            StudioEditableState(project: nextEdit),
+            id: project.id,
+            expected: StudioEditableState(project: saved)
+        )
+
+        XCTAssertEqual(savedAgain.plan?.segments[0].script, "Updated after recording.")
+        XCTAssertEqual(savedAgain.plan?.segments[0].takes.last?.createdAt, fixedDate)
+    }
+
     func testImportedDraftIsListedAndReopensWithEditsWithoutChangingTheVideo() throws {
         let store = StudioProjectStore(rootURL: directoryURL, now: { self.fixedDate })
         let videoURL = directoryURL.appendingPathComponent("original.mp4")

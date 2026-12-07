@@ -389,37 +389,40 @@ struct StudioPlanSidebar: View {
 
     var body: some View {
         let segments = viewModel.planSegments
-        VStack(alignment: .leading, spacing: 0) {
-            header(segments)
-            if let message = templates.message {
-                messageLine(message)
-            }
-            Divider()
-            if segments.isEmpty {
-                Text("No segments yet. Add one, or add a template's segments from Templates.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(12)
-                Spacer(minLength: 0)
-            } else {
-                segmentList(segments)
+        GeometryReader { proxy in
+            VStack(alignment: .leading, spacing: 0) {
+                header(segments)
+                if let message = templates.message {
+                    messageLine(message)
+                }
                 Divider()
-                if let segment = viewModel.selectedSegment {
-                    ScrollView {
-                        StudioPlanSegmentDetail(viewModel: viewModel, segment: segment)
-                            .id(segment.id)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                } else {
-                    Text("Choose a segment to see its notes, script and capture.")
+                if segments.isEmpty {
+                    Text("No segments yet. Add one, or add a template's segments from Templates.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(12)
                     Spacer(minLength: 0)
+                } else {
+                    segmentList(segments, height: max(88, proxy.size.height / 3))
+                    Divider()
+                    if let segment = viewModel.selectedSegment {
+                        ScrollView {
+                            StudioPlanSegmentDetail(viewModel: viewModel, segment: segment)
+                                .id(segment.id)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    } else {
+                        Text("Choose a segment to see its notes, script and capture.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(12)
+                        Spacer(minLength: 0)
+                    }
                 }
             }
+            .frame(maxHeight: .infinity, alignment: .top)
         }
         .frame(width: width)
         .frame(maxHeight: .infinity, alignment: .top)
@@ -546,7 +549,8 @@ struct StudioPlanSidebar: View {
         }
     }
 
-    private func segmentList(_ segments: [StudioPlanSegment]) -> some View {
+    // The list keeps a third of the pane's height; the chosen segment's details take the rest.
+    private func segmentList(_ segments: [StudioPlanSegment], height: CGFloat) -> some View {
         List(selection: Binding(
             get: { viewModel.selectedSegmentID },
             set: { id in if let id { viewModel.focusSegment(id) } }
@@ -564,7 +568,7 @@ struct StudioPlanSidebar: View {
         .onDeleteCommand {
             if viewModel.canEditPlan, let id = viewModel.selectedSegmentID { viewModel.removeSegment(id) }
         }
-        .frame(height: min(max(CGFloat(segments.count) * 44, 88), 240))
+        .frame(height: height)
         .accessibilityLabel("Segments")
     }
 

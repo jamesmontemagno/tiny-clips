@@ -340,7 +340,7 @@ struct StudioPlanTake: Codable, Equatable, Sendable, Identifiable {
     ) {
         self.id = id
         self.name = name
-        self.createdAt = createdAt
+        self.createdAt = Date(timeIntervalSince1970: createdAt.timeIntervalSince1970.rounded(.down))
         self.origin = origin
         self.sourceIds = sourceIds
         self.clips = clips

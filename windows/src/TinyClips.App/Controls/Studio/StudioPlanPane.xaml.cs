@@ -30,8 +30,8 @@ internal sealed record StudioPlanTakeRequest(string SegmentId, StudioClipAddSour
 /// </summary>
 public sealed partial class StudioPlanPane : UserControl
 {
-    // The chosen segment's details take at most this share of the pane's height; the list keeps the rest.
-    private const double SegmentSectionShare = 0.6;
+    // The list keeps at least this share of the pane's height; the chosen segment's details take the rest.
+    private const double SegmentListShare = 1.0 / 3;
     private const double SegmentSectionMinHeight = 160;
 
     // Include (check mark), skip (next), leave out (cancel), and the template actions.
@@ -239,8 +239,11 @@ public sealed partial class StudioPlanPane : UserControl
         ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
     }
 
-    private void OnSizeChanged(object sender, SizeChangedEventArgs e) =>
-        SegmentScroller.MaxHeight = Math.Max(SegmentSectionMinHeight, e.NewSize.Height * SegmentSectionShare);
+    private void OnSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var header = PaneRoot.RowDefinitions[0].ActualHeight + PaneRoot.RowDefinitions[1].ActualHeight;
+        SegmentScroller.MaxHeight = Math.Max(SegmentSectionMinHeight, e.NewSize.Height * (1 - SegmentListShare) - header);
+    }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {

@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 ### Added
+- Studio offers eight more solid and eight more gradient backgrounds on macOS and Windows. macOS Studio also includes Slate, matching Windows; both palettes fill two rows of ten. These are editor presets, not new Agent Control commands.
 - **Show region capture instructions** in General settings is on by default. Turn it off to hide region-selection hints, coordinates, dimensions, and snap labels while keeping the crosshair, selection border, magnifier, accessibility guidance, and error messages. This visual preference is UI-only.
 - Region selection now supports precise keyboard control: use the arrow keys to move one capture pixel, Shift+Arrow for ten, Space to set each corner, and Return to capture. Short, step-by-step hints guide starting, finishing, and capturing the region. A live coordinate and size readout works with the pixel magnifier. Mouse drags still capture immediately by default; turn on **Confirm region selection after dragging** in Settings → General → Capture to review them first. This interaction and setting remain UI-only; post-selection nudging and edge resizing are not included (#738).
 - In the macOS screenshot editor, drawing an annotation past the edge of the screenshot now grows the canvas on that side to fit it, so arrows, shapes, text, callouts, and other annotations stay whole without adjusting **Padding** first (#720). Only the sides an annotation crosses grow, padding that already fits is reused, and transparent backgrounds stay transparent. Blur and redaction still stay on the image. Turn it off with **Expand canvas to fit annotations** under the Padding slider. This setting is UI-only and not part of Agent Control.
@@ -33,6 +34,7 @@ All notable changes to this project will be documented in this file.
 - After 30 combined captures, the Mac App Store build asks once, after a safe editor close, whether to leave a review, send feedback, or dismiss. Apple controls whether its review request appears; a link can open the App Store review page directly. Feedback opens a prefilled GitHub issue for the user to submit. These choices remain UI-only. Eligibility is not evaluated during capture or editing, is not reset by changing settings, and captures made with editors disabled wait for a later editor close.
 
 ### Changed
+- Studio's Plan segment list now takes a third of the sidebar's height, so more segments are visible at once.
 - Basic video starts with a camera-only Intro and ends with a camera-only Outro; its Demo Recording asks what to capture. Studio window recordings always show the window picker, including for existing plans with saved window hints.
 - The teleprompter starts with a blank line and defaults to 20 points per second; existing saved speeds are preserved.
 - The macOS Studio timeline can collapse to a slim bar with play/pause and the current time, leaving more room for the plan and preview; **Show Timeline** (or the Studio menu command) brings it back. The Plan sidebar now opens wider and can be resized by dragging its divider (or with the arrow keys when it has focus); the width is remembered. Both are UI-only and leave the project unchanged.
@@ -40,6 +42,8 @@ All notable changes to this project will be documented in this file.
 - In macOS Studio, a segment recorded with **Record Another Segment** says that it was also saved as its own draft and offers **Show in Library**. The Library and Settings label that draft **Take for “Project”**, delete confirmations in the Library, Settings and the Studio editor explain that each keeps its own copy, and a clip's **Show Original Take** finds the draft. Nothing is deleted automatically. After an agent records a take, `recording.status` reports it as `studioTake`.
 
 ### Fixed
+- The macOS camera-only setup panel keeps the full Microphone checkbox label visible beside the input selector.
+- macOS Studio saves planned take timestamps at the same whole-second precision used by project files, so the next edit after recording or importing a take no longer fails as stale.
 - Region selection now keeps an in-progress mouse drag on its original display and exits snapping before reviewing a custom drag.
 - The screenshot editor's preview now stacks text labels, callouts, and shapes in the order the saved image uses. A label added before a shape no longer shows on top of it until you save.
 - Region selection's dimensions label no longer rounds the crop edges twice near a display's last pixel.
