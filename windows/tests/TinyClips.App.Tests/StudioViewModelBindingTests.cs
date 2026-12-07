@@ -96,6 +96,41 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         Assert.Empty(_controls.OutOfStep());
     }
 
+    [Fact]
+    public async Task ZoomFocusDrag_RefreshesOnlyFocusAndAnnotationGeometry_WithTwoWayControlsInStep()
+    {
+        var vm = await OpenAsync(CreateProject(project => project with
+        {
+            Zooms = [new StudioZoom { Start = 1, End = 4, Scale = 2 }],
+            Screen = project.Screen with { Crop = new StudioRect(0.1, 0.2, 0.8, 0.6) },
+        }), _controls);
+        vm.SelectZoom(0);
+        Pump();
+        var before = vm.Zooms[0];
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        vm.BeginGesture();
+        vm.SetZoomFocusOnPad(0.7, 0.8);
+        Pump();
+
+        Assert.DoesNotContain(string.Empty, changes);
+        Assert.Contains(nameof(vm.ZoomPad), changes);
+        Assert.Contains(nameof(vm.AnnotationHandles), changes);
+        Assert.Equal(0.7, vm.ZoomFocusX, Precision);
+        Assert.Equal(0.8, vm.ZoomFocusY, Precision);
+        Assert.Equal(0.66, vm.Zooms[0].Focus.X, Precision);
+        Assert.Equal(0.68, vm.Zooms[0].Focus.Y, Precision);
+        Assert.Empty(_controls.OutOfStep());
+
+        vm.EndGesture();
+        Assert.Contains(string.Empty, changes);
+        vm.Undo();
+        Pump();
+        Assert.Equal(before, vm.Zooms[0]);
+        Assert.Empty(_controls.OutOfStep());
+        await CloseAsync(vm);
+    }
+
     // ---- Opening
 
     [Fact]

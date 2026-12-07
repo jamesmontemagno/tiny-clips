@@ -368,6 +368,72 @@ public sealed class StudioEditorSessionZoomTests : StudioEditorSessionTestBase
         Assert.Equal(8, session.SelectedZoom!.Start, Precision);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FocusDrag_UpdatesPreviewWithoutRefreshingTheEditor_ThenSavesAsOneUndoStep(bool timeline)
+    {
+        var id = CreateProjectWithZooms(Zoom(1, 3));
+        if (timeline)
+        {
+            var root = StudioTimelineEditing.ToTimelineProject(Projects.Load(id));
+            Projects.Save(root with
+            {
+                Timeline = StudioTimelineEditing.Split(root.Timeline!, root.Timeline!.Clips[0].Id, 5)!,
+            });
+        }
+        var session = await OpenAsync(id);
+        session.SelectZoom(0);
+        // Leave an autosave pending before the drag starts.
+        session.SetZoomEaseIn(0, 0.25);
+        var original = session.SelectedZoom!;
+        Log.Clear();
+        Changes.Clear();
+        session.BeginGesture();
+
+        for (var i = 1; i <= 5; i++)
+        {
+            Assert.True(session.SetZoomFocusOnPad(0, 0.2 + i * 0.1, 0.3 + i * 0.1).Changed);
+            Assert.Equal(StudioProjectJson.WriteProject(session.Manifest!), StudioProjectJson.WriteProject(Preview.LastProject!));
+            Advance(StudioEditorSession.AutosaveDelay.TotalMilliseconds * 2);
+        }
+
+        Assert.Equal(Enumerable.Repeat(StudioEditorChanges.ZoomFocus, 5), Changes);
+        Assert.Equal(0, LogCount("store.save"));
+        Assert.True(session.HasUnsavedEdits);
+        var moved = session.SelectedZoom!;
+        session.EndGesture();
+        Assert.Equal(StudioEditorChanges.Project, Changes[^1]);
+        Advance(StudioEditorSession.AutosaveDelay.TotalMilliseconds);
+        Assert.Equal(1, LogCount("store.save"));
+        Assert.False(session.HasUnsavedEdits);
+        Assert.Equal(StudioProjectJson.WriteProject(session.Manifest!), StudioProjectJson.WriteProject(Projects.Load(id)));
+
+        session.Undo();
+        Assert.Equal(original, session.SelectedZoom);
+        session.Redo();
+        Assert.Equal(moved, session.SelectedZoom);
+    }
+
+    [Fact]
+    public async Task FocusGesture_WithoutAChange_MakesNoUndoStepOrNotifications()
+    {
+        var session = await OpenAsync(CreateProjectWithZooms(Zoom(1, 3)));
+        session.SelectZoom(0);
+        var focus = session.SelectedZoom!.Focus;
+        Changes.Clear();
+        Preview.Calls.Clear();
+        session.BeginGesture();
+        Assert.False(session.SetZoomFocusOnPad(0, focus.X, focus.Y).Changed);
+        Assert.False(session.SetZoomFocusOnPad(0, double.NaN, 0.2).Changed);
+        session.EndGesture();
+
+        Assert.Empty(Changes);
+        Assert.Empty(Preview.Calls);
+        Assert.False(session.CanUndo);
+        Assert.False(session.HasUnsavedEdits);
+    }
+
     // Edits to the selected zoom
 
     [Fact]
