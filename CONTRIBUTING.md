@@ -99,7 +99,10 @@ inputs change:
 Markdown-only changes do not trigger either platform's builds. Documentation,
 Copilot app configuration, extensions, and standalone tooling outside those inputs
 also skip platform builds. Manually dispatching **Build** or **Windows Build** forces
-its platform's builds and tests. Existing app release/tag workflows are unchanged.
+its platform's builds and tests. **Build** also offers `validate_release_archives`:
+enable it to archive both macOS variants in Release for Apple silicon and Intel,
+without code signing. Use this to validate optimizer or archive-only failures;
+ordinary PR checks remain Debug-only. Existing app release/tag workflows are unchanged.
 
 The separate **Agent CLI** workflow validates `agent/`, the root plugin manifest,
 MCP configuration, `skills/`, plugin documentation and license, shared
