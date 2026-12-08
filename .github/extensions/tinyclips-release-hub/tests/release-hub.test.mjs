@@ -6,7 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Script, runInNewContext } from "node:vm";
-import { generateReleaseNotes, nextPatchTag, parseReleaseTagVersion } from "../release-data.mjs";
+import { generateReleaseNotes, nextPatchTag, parseReleaseTagVersion, readAgentVersions } from "../release-data.mjs";
 import { renderHtml } from "../renderer.mjs";
 import { bumpAgentVersion } from "../../../../agent/scripts/bump-version.mjs";
 
@@ -39,7 +39,7 @@ test("generates agent release notes from the Agent CLI changelog", async () => {
     const result = await generateReleaseNotes("agent", "0.1.0");
 
     assert.equal(result.source, "agent/CHANGELOG.md");
-    assert.match(result.notes, /dnx TinyClips status/);
+    assert.match(result.notes, /dnx TinyClips@0\.1\.0 status/);
     assert.match(result.notes, /NuGet Trusted Publishing/);
     assert.match(result.notes, /cross-platform \.NET 10 Agent CLI/i);
 });
@@ -105,6 +105,8 @@ function createAgentFixture(t) {
         "agent/src/TinyClips.Cli/TinyClips.Cli.csproj",
         "agent/src/TinyClips.Cli/.mcp/server.json",
         "plugin.json",
+        "mcp.json",
+        ".github/plugin/marketplace.json",
         "agent/CHANGELOG.md",
         ".github/extensions/tinyclips-release-hub/release-data.mjs",
         ".github/extensions/tinyclips-release-hub/settings.mjs",
@@ -116,7 +118,7 @@ function createAgentFixture(t) {
     return root;
 }
 
-test("bumps the four Agent metadata versions, including prereleases", async (t) => {
+test("bumps all Agent metadata and the launch pin, including prereleases", async (t) => {
     const root = createAgentFixture(t);
     await bumpAgentVersion(root, "0.3.0-preview.1");
     const project = readFileSync(join(root, "agent/src/TinyClips.Cli/TinyClips.Cli.csproj"), "utf8");
@@ -126,7 +128,78 @@ test("bumps the four Agent metadata versions, including prereleases", async (t) 
     assert.equal(plugin.version, "0.3.0-preview.1");
     assert.equal(registry.version, plugin.version);
     assert.equal(registry.packages[0].version, plugin.version);
+    const marketplace = JSON.parse(readFileSync(join(root, ".github/plugin/marketplace.json"), "utf8"));
+    assert.equal(marketplace.plugins[0].version, plugin.version);
+    assert.equal(marketplace.metadata.version, "1.0.0");
+    const mcp = JSON.parse(readFileSync(join(root, "mcp.json"), "utf8"));
+    assert.deepEqual(mcp.mcpServers.tinyclips.args,
+        ["dnx", `TinyClips@${plugin.version}`, "--verbosity", "quiet", "--yes", "--", "mcp"]);
+    await bumpAgentVersion(root, "0.5.0");
+    assert.equal(JSON.parse(readFileSync(join(root, "mcp.json"), "utf8")).mcpServers.tinyclips.args[1], "TinyClips@0.5.0");
 });
+
+test("preserves unrelated marketplace entries and configured MCP feeds", async (t) => {
+    const root = createAgentFixture(t);
+    const marketplacePath = join(root, ".github/plugin/marketplace.json");
+    const marketplace = JSON.parse(readFileSync(marketplacePath, "utf8"));
+    marketplace.plugins.unshift({ name: "other", version: "9.0.0", source: "./other" });
+    writeFileSync(marketplacePath, JSON.stringify(marketplace, null, 2) + "\n");
+    const mcpPath = join(root, "mcp.json");
+    const mcp = JSON.parse(readFileSync(mcpPath, "utf8"));
+    mcp.mcpServers.tinyclips.args.splice(2, 0, "--source", "https://feed.example.invalid/v3/index.json");
+    mcp.mcpServers.other = { command: "other" };
+    writeFileSync(mcpPath, JSON.stringify(mcp, null, 2) + "\n");
+    await bumpAgentVersion(root, "0.5.0");
+    assert.deepEqual(JSON.parse(readFileSync(marketplacePath, "utf8")).plugins[0], marketplace.plugins[0]);
+    mcp.mcpServers.tinyclips.args[1] = "TinyClips@0.5.0";
+    assert.deepEqual(JSON.parse(readFileSync(mcpPath, "utf8")), mcp);
+});
+
+test("Agent readiness rejects marketplace and MCP launch drift", async (t) => {
+    const root = createAgentFixture(t);
+    await bumpAgentVersion(root, "0.5.0");
+    assert.equal((await readAgentVersions(root)).consistent, true);
+    const marketplacePath = join(root, ".github/plugin/marketplace.json");
+    const marketplace = readFileSync(marketplacePath, "utf8");
+    writeFileSync(marketplacePath, marketplace.replace('"0.5.0"', '"0.1.0"'));
+    assert.equal((await readAgentVersions(root)).consistent, false);
+    writeFileSync(marketplacePath, marketplace);
+    const mcpPath = join(root, "mcp.json");
+    const mcp = readFileSync(mcpPath, "utf8");
+    writeFileSync(mcpPath, mcp.replace("TinyClips@0.5.0", "TinyClips"));
+    assert.equal((await readAgentVersions(root)).consistent, false);
+    writeFileSync(mcpPath, mcp.replace('"quiet"', '"normal"'));
+    assert.equal((await readAgentVersions(root)).consistent, false);
+});
+
+test("upgrades a legacy unpinned launch and remains idempotent", async (t) => {
+    const root = createAgentFixture(t);
+    const mcpPath = join(root, "mcp.json");
+    writeFileSync(mcpPath, readFileSync(mcpPath, "utf8").replace(/TinyClips@[^"]+/, "TinyClips"));
+    await bumpAgentVersion(root, "0.5.0");
+    assert.equal(JSON.parse(readFileSync(mcpPath, "utf8")).mcpServers.tinyclips.args[1], "TinyClips@0.5.0");
+    const paths = ["plugin.json", "mcp.json", ".github/plugin/marketplace.json",
+        "agent/src/TinyClips.Cli/TinyClips.Cli.csproj", "agent/src/TinyClips.Cli/.mcp/server.json"];
+    const before = paths.map((path) => readFileSync(join(root, path), "utf8"));
+    await bumpAgentVersion(root, "0.5.0");
+    assert.deepEqual(paths.map((path) => readFileSync(join(root, path), "utf8")), before);
+});
+
+for (const malformed of ["marketplace", "launch"]) {
+    test(`rejects malformed ${malformed} before writing any metadata`, async (t) => {
+        const root = createAgentFixture(t);
+        if (malformed === "marketplace") {
+            writeFileSync(join(root, ".github/plugin/marketplace.json"), '{"plugins":[]}');
+        } else {
+            writeFileSync(join(root, "mcp.json"), '{"mcpServers":{"tinyclips":{"command":"dotnet","args":["dnx","Other","--","mcp"]}}}');
+        }
+        const paths = ["plugin.json", "mcp.json", ".github/plugin/marketplace.json",
+            "agent/src/TinyClips.Cli/TinyClips.Cli.csproj", "agent/src/TinyClips.Cli/.mcp/server.json"];
+        const before = paths.map((path) => readFileSync(join(root, path), "utf8"));
+        await assert.rejects(bumpAgentVersion(root, "0.5.0"), /unexpected shape/);
+        assert.deepEqual(paths.map((path) => readFileSync(join(root, path), "utf8")), before);
+    });
+}
 
 test("rejects invalid versions and unexpected metadata without changing files", async (t) => {
     const root = createAgentFixture(t);
@@ -154,7 +227,7 @@ test("creates an Agent bump PR on an isolated branch without publishing a tag", 
     git("config", "user.name", "Release Tests");
     git("config", "user.email", "release-tests@example.invalid");
     git("config", "commit.gpgsign", "false");
-    git("add", "agent", "plugin.json", ".github");
+    git("add", "agent", "plugin.json", "mcp.json", ".github");
     git("commit", "--quiet", "-m", "Initial fixture\n\nCo-authored-by: copilot-swe-agent[bot] <198982749+Copilot@users.noreply.github.com>");
     git("init", "--bare", "--quiet", remote);
     git("remote", "add", "origin", remote);
@@ -197,6 +270,10 @@ if (args[0] === "pr" && args[1] === "list") {
     assert.equal(plugin.version, "0.4.0");
     assert.equal(registry.version, plugin.version);
     assert.equal(registry.packages[0].version, plugin.version);
+    const marketplace = JSON.parse(git("--git-dir", remote, "show", `${branch}:.github/plugin/marketplace.json`));
+    assert.equal(marketplace.plugins[0].version, plugin.version);
+    const mcp = JSON.parse(git("--git-dir", remote, "show", `${branch}:mcp.json`));
+    assert.equal(mcp.mcpServers.tinyclips.args[1], `TinyClips@${plugin.version}`);
     const changelog = git("--git-dir", remote, "show", `${branch}:agent/CHANGELOG.md`);
     assert.match(changelog, /## Unreleased\s*\n\s*\n## 0\.4\.0 - \d{4}-\d{2}-\d{2}/);
     assert.match(changelog, /## 0\.4\.0 - \d{4}-\d{2}-\d{2}[\s\S]*Added a dedicated Agent CLI changelog/);
@@ -234,6 +311,11 @@ function createReleaseFixture(t, platform, notes, runner) {
         writeFileSync(join(root, "plugin.json"), '{"name":"tinyclips","version":"0.3.0"}');
         writeFileSync(join(root, "agent/src/TinyClips.Cli/.mcp/server.json"),
             '{"version":"0.3.0","packages":[{"identifier":"TinyClips","version":"0.3.0"}]}');
+        mkdirSync(join(root, ".github/plugin"), { recursive: true });
+        writeFileSync(join(root, ".github/plugin/marketplace.json"),
+            '{"plugins":[{"name":"tinyclips","version":"0.3.0"}]}');
+        writeFileSync(join(root, "mcp.json"),
+            '{"mcpServers":{"tinyclips":{"command":"dotnet","args":["dnx","TinyClips@0.3.0","--verbosity","quiet","--yes","--","mcp"]}}}');
     }
     const heading = platform === "windows" ? "## [Unreleased]" : "## Unreleased";
     const changelog = join(root,
@@ -319,6 +401,29 @@ test("PowerShell Agent release rejects metadata mismatches before mutating", { s
     assert.equal(readFileSync(fixture.changelog, "utf8"), fixture.original);
     assert.equal(fixture.git("tag", "--list"), "");
 });
+
+for (const runner of runners) {
+    for (const metadata of ["marketplace", "launch"]) {
+        test(`${runner.name} Agent release rejects ${metadata} drift before mutating`,
+            { skip: runner.extension === "sh" ? process.platform === "win32" : !powerShellAvailable }, (t) => {
+                const fixture = createReleaseFixture(t, "agent", "### Added\n- Future Agent release.", runner);
+                const file = metadata === "marketplace" ? ".github/plugin/marketplace.json" : "mcp.json";
+                const path = join(fixture.root, file);
+                writeFileSync(path, readFileSync(path, "utf8").replace("0.3.0", "0.1.0"));
+                fixture.git("add", file);
+                fixture.git("commit", "--quiet", "-m", "Metadata drift fixture");
+                const head = fixture.git("rev-parse", "HEAD");
+                assert.throws(() => fixture.run(), (error) => {
+                    assert.match(error.stderr.toString(), /must match committed Agent metadata/);
+                    return true;
+                });
+                assert.equal(readFileSync(fixture.changelog, "utf8"), fixture.original);
+                assert.equal(fixture.git("rev-parse", "HEAD"), head);
+                assert.equal(fixture.git("status", "--porcelain"), "");
+                assert.equal(fixture.git("tag", "--list"), "");
+            });
+    }
+}
 
 for (const platform of ["mac", "windows", "agent"]) {
     test(`generates maintenance release notes for ${platform} when Unreleased has no bullets`, async (t) => {

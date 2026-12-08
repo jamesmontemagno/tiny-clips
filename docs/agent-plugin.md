@@ -4,7 +4,7 @@ A portable [Agent Plugin](https://agent-plugins.org/) (spec 1.0.0) that connects
 
 | Component | What it adds |
 |---|---|
-| `mcp.json` | The `tinyclips` stdio MCP server, launched with `dotnet dnx TinyClips --verbosity quiet --yes -- mcp` |
+| `mcp.json` | The `tinyclips` stdio MCP server, launched with `dotnet dnx TinyClips@<plugin-version> --verbosity quiet --yes -- mcp` |
 | `skills/` | `tinyclips-setup`, `tinyclips-capture`, `tinyclips-record-demo`, `tinyclips-library`, `tinyclips-studio` |
 
 ## Before you install
@@ -49,3 +49,7 @@ For another Agent Plugins-compatible client, use that client's plugin install fl
 The plugin uses the same permissions as the CLI. Tiny Clips enforces scopes and asks before deleting or discarding anything.
 
 The `dotnet dnx` form works without launching a Windows `.cmd` wrapper. Quiet restore is required to keep NuGet installation messages off MCP's JSON-RPC stdout stream.
+
+The exact CLI pin matches the plugin and marketplace plugin entry, so an update cannot silently reuse an older cached CLI. After updating, restart the MCP connection or start a fresh agent session; installing the plugin does not make it self-updating. For manual MCP setup or matching terminal commands, copy the version from the current repository `mcp.json`. An unversioned `dnx TinyClips` is not a reliable update check.
+
+Configured NuGet feeds are not overridden. If your proxy/feed has not mirrored the pinned release, wait for synchronization or deliberately configure an approved source. Do not silently substitute an older package. Updating the global `tinyclips` tool does not change the plugin's pinned CLI or upgrade the desktop app.

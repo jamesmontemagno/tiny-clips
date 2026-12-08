@@ -11,7 +11,7 @@
     {
       "name": "tinyclips",
       "description": "Let AI agents capture, record, annotate, edit Studio projects, and manage clips in Tiny Clips.",
-      "version": "0.1.0",
+      "version": "0.4.0",
       "source": "."
     }
   ]

@@ -38,10 +38,15 @@ jobs:
           project = ET.parse("agent/src/TinyClips.Cli/TinyClips.Cli.csproj")
           plugin = json.loads(pathlib.Path("plugin.json").read_text())
           registry = json.loads(pathlib.Path("agent/src/TinyClips.Cli/.mcp/server.json").read_text())
+          marketplace = json.loads(pathlib.Path(".github/plugin/marketplace.json").read_text())
+          entry, = [entry for entry in marketplace["plugins"] if entry["name"] == "tinyclips"]
+          server = json.loads(pathlib.Path("mcp.json").read_text())["mcpServers"]["tinyclips"]
+          if server["command"] != "dotnet" or server["args"] != ["dnx", f"TinyClips@{version}", "--verbosity", "quiet", "--yes", "--", "mcp"]:
+              raise SystemExit("Plugin MCP launch must pin the tag version and preserve quiet stdio startup.")
           versions = [project.findtext(".//PackageVersion"), plugin["version"], registry["version"],
-                      registry["packages"][0]["version"]]
+                      registry["packages"][0]["version"], entry["version"]]
           if any(value != version for value in versions):
-              raise SystemExit(f"Tag version {version} must match committed CLI, plugin, and MCP metadata: {versions}")
+              raise SystemExit(f"Tag version {version} must match committed CLI, plugin, marketplace, and MCP metadata: {versions}")
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write(f"version={version}\n")
           PY
@@ -102,7 +107,7 @@ jobs:
               "Run without installing globally:",
               "",
               "```text",
-              "dnx TinyClips status",
+              f"dnx TinyClips@{version} status",
               "```",
               "",
               "Or install the .NET tool:",
@@ -113,7 +118,7 @@ jobs:
               "",
               "## Release validation",
               "",
-              "- The agent CLI, plugin, and MCP metadata versions match the release tag.",
+              "- The agent CLI, plugin, marketplace, and pinned MCP launch versions match the release tag.",
               "- The candidate package is tested on Linux, Windows, macOS Apple silicon, and macOS Intel.",
               "- NuGet Trusted Publishing exchanges the GitHub OIDC token for a short-lived API key.",
           ])

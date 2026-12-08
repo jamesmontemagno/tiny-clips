@@ -45,10 +45,14 @@ jobs:
               - 'agent/**'
               - 'plugin.json'
               - 'mcp.json'
+              - '.github/plugin/marketplace.json'
               - 'skills/**'
               - 'README.md'
               - 'LICENSE'
               - 'docs/agent-plugin.md'
+              - 'docs/agent-integration.md'
+              - '.github/skills/tag-new-release/**'
+              - '.github/extensions/tinyclips-release-hub/**'
               - 'shared/automation/**'
               - 'global.json'
               - '[Nn]u[Gg]et.[Cc]onfig'
@@ -71,6 +75,8 @@ jobs:
           dotnet-version: 10.0.x
       - name: Pack tool
         run: dotnet pack agent/src/TinyClips.Cli/TinyClips.Cli.csproj -c Release -o agent/out
+      - name: Test Agent release version tooling
+        run: node --test --test-name-pattern='bumps|preserves unrelated|rejects malformed|rejects invalid versions|upgrades a legacy|Agent readiness|Agent release rejects|creates an Agent bump PR|generates agent release' .github/extensions/tinyclips-release-hub/tests/release-hub.test.mjs
       - name: Package portable plugin
         run: |
           python3 - <<'PY'

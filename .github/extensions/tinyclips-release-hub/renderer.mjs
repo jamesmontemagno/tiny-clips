@@ -862,7 +862,7 @@ export function renderHtml({ instanceId, token }) {
           '" target="_blank" rel="noreferrer">Open release</a>' : '') + '</div>' +
         '<div class="steps">' +
         step(1, "Prepare version bump PR", metadataConsistent
-          ? "The CLI, plugin, MCP registry, and NuGet package metadata match the selected tag."
+          ? "The CLI, plugin, marketplace, MCP registry, and pinned MCP launch match the selected tag."
           : (releasePr
             ? "Release PR #" + releasePr.number + " is " + releasePr.state.toLowerCase() + ". Merge it and update your main checkout before publishing."
             : (!prLookup?.available && !demoMode

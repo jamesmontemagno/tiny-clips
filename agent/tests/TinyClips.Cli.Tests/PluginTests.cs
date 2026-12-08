@@ -39,6 +39,9 @@ public class PluginTests
         var package = Assert.Single(registry["packages"]!.AsArray());
         Assert.Equal("TinyClips", (string?)package!["identifier"]);
         Assert.Equal(packageVersion, (string?)package["version"]);
+        var marketplace = Read(Path.Combine(".github", "plugin", "marketplace.json"));
+        var entry = Assert.Single(marketplace["plugins"]!.AsArray(), p => (string?)p!["name"] == "tinyclips");
+        Assert.Equal(packageVersion, (string?)entry!["version"]);
     }
 
     [Fact]
@@ -50,7 +53,8 @@ public class PluginTests
         var server = mcp["mcpServers"]!["tinyclips"]!.AsObject();
         Assert.Equal("stdio", (string?)server["type"]);
         Assert.Equal("dotnet", (string?)server["command"]);
-        Assert.Equal(["dnx", "TinyClips", "--verbosity", "quiet", "--yes", "--", "mcp"],
+        var version = (string)Read("plugin.json")["version"]!;
+        Assert.Equal(["dnx", $"TinyClips@{version}", "--verbosity", "quiet", "--yes", "--", "mcp"],
             server["args"]!.AsArray().Select(a => (string)a!));
     }
 

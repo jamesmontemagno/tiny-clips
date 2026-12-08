@@ -228,11 +228,21 @@ if ($Platform -eq "mac") {
     $plugin = Get-Content -Raw (Join-Path $repoRoot "plugin.json") | ConvertFrom-Json
     $registry = Get-Content -Raw (Join-Path $repoRoot "agent\src\TinyClips.Cli\.mcp\server.json") | ConvertFrom-Json
     $registryPackageVersion = if ($registry.packages -and $registry.packages.Count -eq 1) { [string]$registry.packages[0].version } else { $null }
+    $marketplace = Get-Content -Raw (Join-Path $repoRoot ".github\plugin\marketplace.json") | ConvertFrom-Json
+    $entries = @($marketplace.plugins | Where-Object { $_.name -ceq "tinyclips" })
+    $marketplaceVersion = if ($entries.Count -eq 1) { [string]$entries[0].version } else { $null }
+    $mcp = Get-Content -Raw (Join-Path $repoRoot "mcp.json") | ConvertFrom-Json
+    $server = $mcp.mcpServers.tinyclips
+    $expectedArgs = @("dnx", "TinyClips@$agentVersion", "--verbosity", "quiet", "--yes", "--", "mcp")
+    $launchVersion = if ($server.command -ceq "dotnet" -and
+        (ConvertTo-Json -Compress -InputObject @($server.args)) -ceq (ConvertTo-Json -Compress -InputObject $expectedArgs)) { $agentVersion } else { $null }
     $metadata = [ordered]@{
         CLI = [string]$projectVersion
         plugin = [string]$plugin.version
         MCP = [string]$registry.version
         "MCP package" = $registryPackageVersion
+        marketplace = $marketplaceVersion
+        "MCP launch" = $launchVersion
     }
     $mismatches = @($metadata.GetEnumerator() | Where-Object { $_.Value -ne $agentVersion } |
         ForEach-Object { "$($_.Key)=$($_.Value)" })

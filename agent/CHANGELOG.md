@@ -4,6 +4,9 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 
 ## Unreleased
 
+### Fixed
+- The Agent Plugin now pins its matching TinyClips CLI version for `dnx` instead of reusing an older cached release. The marketplace plugin version, MCP launch pin, CLI package, and MCP registry versions are synchronized by the version-bump script and checked before releases. Configured NuGet feeds remain unchanged; a missing pinned version fails resolution instead of silently running an older CLI.
+
 ## 0.4.0 - 2026-12-08
 
 ### Added

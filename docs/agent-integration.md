@@ -50,7 +50,7 @@ For scripts and terminal use, optionally install the standalone CLI with `dotnet
   "mcpServers": {
     "tinyclips": {
       "command": "dotnet",
-      "args": ["dnx", "TinyClips", "--verbosity", "quiet", "--yes", "--", "mcp"]
+      "args": ["dnx", "TinyClips@0.4.0", "--verbosity", "quiet", "--yes", "--", "mcp"]
     }
   }
 }
@@ -59,6 +59,10 @@ For scripts and terminal use, optionally install the standalone CLI with `dotnet
 This is a generic configuration example, not a universal configuration file: the settings location and surrounding JSON vary by agent. If you installed the global tool, use `"command": "tinyclips"` and `"args": ["mcp"]` instead. Restart or reload the agent's MCP connection after adding it.
 
 Use `dotnet dnx` rather than the Windows `dnx.cmd` wrapper, and keep `--verbosity quiet` so initial NuGet restore messages do not corrupt MCP's JSON-RPC stdout stream.
+
+Use the exact `TinyClips@<version>` pin from the current repository `mcp.json` (0.4.0 above). An unversioned `dnx TinyClips` can reuse an older cached CLI and omit newer commands. For matching terminal commands, use `dnx TinyClips@<version> --yes -- ...` with that same version. The plugin updates its pin with each release; after `copilot plugin update tinyclips` (or your client's plugin refresh), restart the MCP connection or start a fresh session. Updating a global tool alone does not update the plugin's pin.
+
+The launch preserves your configured NuGet sources. If the pinned version is absent from a proxy/feed, resolution fails rather than downgrading: wait for that feed to mirror the release or deliberately select an approved source. Missing `studio.plan.*` tools can indicate an old CLI/plugin, but also check the running app's advertised commands; plugin updates do not upgrade the app.
 
 The MCP process must run as the same OS account and environment used for pairing. A remote/container agent cannot automatically reach the app on your desktop. `tinyclips mcp` speaks JSON-RPC over stdin/stdout; let the MCP client launch it rather than leaving it running in a terminal.
 
