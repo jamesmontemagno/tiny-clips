@@ -5,7 +5,8 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 ## Unreleased
 
 ### Fixed
-- The Agent Plugin now pins its matching TinyClips CLI version for `dnx` instead of reusing an older cached release. The marketplace plugin version, MCP launch pin, CLI package, and MCP registry versions are synchronized by the version-bump script and checked before releases. Configured NuGet feeds remain unchanged; a missing pinned version fails resolution instead of silently running an older CLI.
+- The Agent Plugin now pins its matching TinyClips CLI version for `dnx` instead of reusing an older cached release. The MCP launch pin, CLI package, and MCP registry versions are synchronized by the version-bump script and checked before releases; the marketplace independently stays pinned to the latest published plugin. Configured NuGet feeds remain unchanged; a missing pinned version fails resolution instead of silently running an older CLI.
+- The marketplace now points to the latest published stable plugin by commit SHA; a bootstrap workflow refreshes its initial pin onto the default branch, and future stable releases use their release tag and exact commit SHA. The Agent release workflow opens its marketplace update PR only after NuGet publication, and repository settings register the marketplace for Copilot CLI without auto-installing or enabling its local-app MCP server.
 
 ## 0.4.0 - 2026-12-08
 

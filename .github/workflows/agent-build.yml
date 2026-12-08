@@ -46,6 +46,7 @@ jobs:
               - 'plugin.json'
               - 'mcp.json'
               - '.github/plugin/marketplace.json'
+              - '.github/copilot/settings.json'
               - 'skills/**'
               - 'README.md'
               - 'LICENSE'
@@ -61,6 +62,7 @@ jobs:
               - 'Directory.Packages.props'
               - '.github/workflows/agent-build.yml'
               - '.github/workflows/agent-release.yml'
+              - '.github/workflows/agent-marketplace-bootstrap.yml'
 
   package:
     name: Build candidate NuGet package
@@ -76,7 +78,7 @@ jobs:
       - name: Pack tool
         run: dotnet pack agent/src/TinyClips.Cli/TinyClips.Cli.csproj -c Release -o agent/out
       - name: Test Agent release version tooling
-        run: node --test --test-name-pattern='bumps|preserves unrelated|rejects malformed|rejects invalid versions|upgrades a legacy|Agent readiness|Agent release rejects|creates an Agent bump PR|generates agent release' .github/extensions/tinyclips-release-hub/tests/release-hub.test.mjs
+        run: node --test --test-name-pattern='bootstrap source|bumps|updates the marketplace|preserves unrelated|rejects malformed|rejects invalid versions|upgrades a legacy|Agent readiness|Agent release rejects|creates an Agent bump PR|generates agent release' .github/extensions/tinyclips-release-hub/tests/release-hub.test.mjs
       - name: Package portable plugin
         run: |
           python3 - <<'PY'

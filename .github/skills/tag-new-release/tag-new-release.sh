@@ -203,13 +203,23 @@ plugin = json.loads((root / "plugin.json").read_text(encoding="utf-8"))
 registry = json.loads((root / "agent/src/TinyClips.Cli/.mcp/server.json").read_text(encoding="utf-8"))
 marketplace = json.loads((root / ".github/plugin/marketplace.json").read_text(encoding="utf-8"))
 entries = [entry for entry in marketplace.get("plugins", []) if entry.get("name") == "tinyclips"]
+source = entries[0].get("source") if len(entries) == 1 else None
+marketplace_is_pinned = (
+    isinstance(source, dict)
+    and re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", entries[0].get("version", "")) is not None
+    and source.get("source") == "github"
+    and source.get("repo") == "jamesmontemagno/tiny-clips"
+    and source.get("path") == "."
+    and source.get("ref") in {"main", f"agent-v{entries[0].get('version')}"}
+    and isinstance(source.get("sha"), str)
+    and re.fullmatch(r"[0-9a-f]{40}", source["sha"]) is not None
+)
 server = json.loads((root / "mcp.json").read_text(encoding="utf-8")).get("mcpServers", {}).get("tinyclips", {})
 expected_args = ["dnx", f"TinyClips@{version}", "--verbosity", "quiet", "--yes", "--", "mcp"]
 versions = [
     ("CLI", package_version),
     ("plugin", plugin.get("version")),
     ("MCP", registry.get("version")),
-    ("marketplace", entries[0].get("version") if len(entries) == 1 else None),
     ("MCP launch", version if server.get("command") == "dotnet" and server.get("args") == expected_args else None),
 ]
 packages = registry.get("packages")
@@ -219,10 +229,12 @@ else:
     versions.append(("MCP package", None))
 
 mismatches = [f"{name}={value or '(missing)'}" for name, value in versions if value != version]
+if not marketplace_is_pinned:
+    mismatches.append("marketplace=(not pinned to a reviewed GitHub source and commit SHA)")
 if mismatches:
     details = ", ".join(mismatches)
     raise SystemExit(
-        f"Tag version {version} must match committed Agent metadata ({details}). "
+        f"Tag version {version} must match committed Agent metadata and the marketplace must remain pinned to a published-compatible source ({details}). "
         "Run `node agent/scripts/bump-version.mjs <version>` and bump the Agent metadata first."
     )
 PY

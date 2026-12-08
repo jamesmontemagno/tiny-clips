@@ -11,11 +11,10 @@ export async function bumpAgentVersion(root, version) {
     const projectPath = resolve(root, "agent/src/TinyClips.Cli/TinyClips.Cli.csproj");
     const pluginPath = resolve(root, "plugin.json");
     const registryPath = resolve(root, "agent/src/TinyClips.Cli/.mcp/server.json");
-    const marketplacePath = resolve(root, ".github/plugin/marketplace.json");
     const mcpPath = resolve(root, "mcp.json");
     const [project, pluginText, registryText, marketplaceText, mcpText] = await Promise.all([
         readFile(projectPath, "utf8"), readFile(pluginPath, "utf8"), readFile(registryPath, "utf8"),
-        readFile(marketplacePath, "utf8"), readFile(mcpPath, "utf8"),
+        readFile(resolve(root, ".github/plugin/marketplace.json"), "utf8"), readFile(mcpPath, "utf8"),
     ]);
     const plugin = JSON.parse(pluginText);
     const registry = JSON.parse(registryText);
@@ -29,7 +28,7 @@ export async function bumpAgentVersion(root, version) {
         typeof registry.version !== "string" || !Array.isArray(registry.packages) ||
         registry.packages.length !== 1 || registry.packages[0].identifier !== "TinyClips" ||
         typeof registry.packages[0].version !== "string" ||
-        marketplacePlugins?.length !== 1 || typeof marketplacePlugins[0].version !== "string" ||
+        marketplacePlugins.length !== 1 || typeof marketplacePlugins[0].version !== "string" ||
         server?.command !== "dotnet" || !Array.isArray(server.args) ||
         server.args[0] !== "dnx" || typeof server.args[1] !== "string" ||
         !/^TinyClips(?:@[^@\s]+)?$/.test(server.args[1]) ||
@@ -50,8 +49,6 @@ export async function bumpAgentVersion(root, version) {
     const updatedProject = project.replace(/<PackageVersion>[^<]+<\/PackageVersion>/, `<PackageVersion>${version}</PackageVersion>`);
     const updatedPlugin = replaceVersions(pluginText, 1);
     const updatedRegistry = replaceVersions(registryText, 2);
-    marketplacePlugins[0].version = version;
-    const updatedMarketplace = JSON.stringify(marketplace, null, 2) + "\n";
     const packageToken = JSON.stringify(server.args[1]);
     if (mcpText.split(packageToken).length !== 2) {
         throw new Error("Agent MCP package argument is ambiguous; no files were changed.");
@@ -61,7 +58,6 @@ export async function bumpAgentVersion(root, version) {
         writeFile(projectPath, updatedProject),
         writeFile(pluginPath, updatedPlugin),
         writeFile(registryPath, updatedRegistry),
-        writeFile(marketplacePath, updatedMarketplace),
         writeFile(mcpPath, updatedMcp),
     ]);
 }

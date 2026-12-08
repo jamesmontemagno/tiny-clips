@@ -30,6 +30,7 @@ jobs:
           import os
           import pathlib
           import re
+          import subprocess
           import xml.etree.ElementTree as ET
           tag = os.environ["RELEASE_TAG"]
           if not re.fullmatch(r"agent-v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?", tag):
@@ -40,13 +41,35 @@ jobs:
           registry = json.loads(pathlib.Path("agent/src/TinyClips.Cli/.mcp/server.json").read_text())
           marketplace = json.loads(pathlib.Path(".github/plugin/marketplace.json").read_text())
           entry, = [entry for entry in marketplace["plugins"] if entry["name"] == "tinyclips"]
+          source = entry.get("source")
+          if (not isinstance(entry.get("version"), str) or
+                  not re.fullmatch(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)", entry["version"]) or
+                  not isinstance(source, dict) or source.get("source") != "github" or
+                  source.get("repo") != "jamesmontemagno/tiny-clips" or source.get("path") != "." or
+                  source.get("ref") not in {"main", f"agent-v{entry['version']}"} or
+                  not isinstance(source.get("sha"), str) or
+                  not re.fullmatch(r"[0-9a-f]{40}", source.get("sha", ""))):
+              raise SystemExit("Marketplace must stay pinned to a reviewed GitHub commit and stable source.")
+          if source["ref"] == "main":
+              published_tag = f"refs/tags/agent-v{entry['version']}"
+              if not subprocess.check_output(["git", "ls-remote", "origin", published_tag], text=True).strip():
+                  raise SystemExit("The marketplace bootstrap source must match an already-published Agent version.")
+          else:
+              tag_ref = f"refs/tags/{source['ref']}"
+              remote_refs = subprocess.check_output(
+                  ["git", "ls-remote", "origin", tag_ref, f"{tag_ref}^{{}}"], text=True
+              ).splitlines()
+              tag_objects = dict(line.split(maxsplit=1)[::-1] for line in remote_refs)
+              published_sha = tag_objects.get(f"{tag_ref}^{{}}", tag_objects.get(tag_ref))
+              if published_sha != source["sha"]:
+                  raise SystemExit("Marketplace tag and commit SHA must resolve to the same published release.")
           server = json.loads(pathlib.Path("mcp.json").read_text())["mcpServers"]["tinyclips"]
           if server["command"] != "dotnet" or server["args"] != ["dnx", f"TinyClips@{version}", "--verbosity", "quiet", "--yes", "--", "mcp"]:
               raise SystemExit("Plugin MCP launch must pin the tag version and preserve quiet stdio startup.")
           versions = [project.findtext(".//PackageVersion"), plugin["version"], registry["version"],
-                      registry["packages"][0]["version"], entry["version"]]
+                      registry["packages"][0]["version"]]
           if any(value != version for value in versions):
-              raise SystemExit(f"Tag version {version} must match committed CLI, plugin, marketplace, and MCP metadata: {versions}")
+              raise SystemExit(f"Tag version {version} must match committed CLI, plugin, and MCP metadata: {versions}")
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write(f"version={version}\n")
           PY
@@ -118,7 +141,7 @@ jobs:
               "",
               "## Release validation",
               "",
-              "- The agent CLI, plugin, marketplace, and pinned MCP launch versions match the release tag.",
+              "- The Agent CLI and pinned MCP launch match the release tag; the marketplace continues serving the latest published plugin until its follow-up update PR is merged.",
               "- The candidate package is tested on Linux, Windows, macOS Apple silicon, and macOS Intel.",
               "- NuGet Trusted Publishing exchanges the GitHub OIDC token for a short-lived API key.",
           ])
@@ -154,3 +177,34 @@ jobs:
             artifacts/*.zip
           fail_on_unmatched_files: true
           prerelease: ${{ contains(needs.version.outputs.version, '-') }}
+
+  update-marketplace:
+    name: Open marketplace update PR
+    needs: [version, validate, publish]
+    if: ${{ !contains(needs.version.outputs.version, '-') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+      - name: Pin marketplace to published release
+        env:
+          PACKAGE_VERSION: ${{ needs.version.outputs.version }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: node agent/scripts/update-marketplace-release.mjs "$PACKAGE_VERSION" "$RELEASE_TAG" "$RELEASE_SHA"
+      - name: Create marketplace update pull request
+        uses: peter-evans/create-pull-request@v8
+        with:
+          base: ${{ github.event.repository.default_branch }}
+          branch: agent-marketplace/${{ needs.version.outputs.version }}
+          delete-branch: true
+          commit-message: "Update Tiny Clips marketplace to ${{ needs.version.outputs.version }}"
+          title: "Update Tiny Clips marketplace to ${{ needs.version.outputs.version }}"
+          body: |
+            Pins the Tiny Clips marketplace plugin to the `${{ github.ref_name }}` source after the matching stable NuGet package was published.
+          add-paths: .github/plugin/marketplace.json

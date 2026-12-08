@@ -1,0 +1,10 @@
+{
+  "extraKnownMarketplaces": {
+    "tinyclips": {
+      "source": {
+        "source": "github",
+        "repo": "jamesmontemagno/tiny-clips"
+      }
+    }
+  }
+}

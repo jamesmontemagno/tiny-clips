@@ -230,7 +230,15 @@ if ($Platform -eq "mac") {
     $registryPackageVersion = if ($registry.packages -and $registry.packages.Count -eq 1) { [string]$registry.packages[0].version } else { $null }
     $marketplace = Get-Content -Raw (Join-Path $repoRoot ".github\plugin\marketplace.json") | ConvertFrom-Json
     $entries = @($marketplace.plugins | Where-Object { $_.name -ceq "tinyclips" })
-    $marketplaceVersion = if ($entries.Count -eq 1) { [string]$entries[0].version } else { $null }
+    $marketplaceEntry = if ($entries.Count -eq 1) { $entries[0] } else { $null }
+    $source = if ($marketplaceEntry) { $marketplaceEntry.source } else { $null }
+    $marketplaceIsPinned = $marketplaceEntry -and
+        $marketplaceEntry.version -cmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' -and
+        $source.source -ceq "github" -and
+        $source.repo -ceq "jamesmontemagno/tiny-clips" -and
+        $source.path -ceq "." -and
+        ($source.ref -ceq "main" -or $source.ref -ceq "agent-v$($marketplaceEntry.version)") -and
+        $source.sha -cmatch '^[0-9a-f]{40}$'
     $mcp = Get-Content -Raw (Join-Path $repoRoot "mcp.json") | ConvertFrom-Json
     $server = $mcp.mcpServers.tinyclips
     $expectedArgs = @("dnx", "TinyClips@$agentVersion", "--verbosity", "quiet", "--yes", "--", "mcp")
@@ -241,13 +249,15 @@ if ($Platform -eq "mac") {
         plugin = [string]$plugin.version
         MCP = [string]$registry.version
         "MCP package" = $registryPackageVersion
-        marketplace = $marketplaceVersion
         "MCP launch" = $launchVersion
     }
     $mismatches = @($metadata.GetEnumerator() | Where-Object { $_.Value -ne $agentVersion } |
         ForEach-Object { "$($_.Key)=$($_.Value)" })
+    if (-not $marketplaceIsPinned) {
+        $mismatches += "marketplace=(not pinned to a reviewed GitHub source and commit SHA)"
+    }
     if ($mismatches.Count -gt 0) {
-        throw "Tag version $agentVersion must match committed Agent metadata ($($mismatches -join ', ')). Run `node agent/scripts/bump-version.mjs <version>` and bump the Agent metadata first."
+        throw "Tag version $agentVersion must match committed Agent metadata and the marketplace must remain pinned to a published-compatible source ($($mismatches -join ', ')). Run `node agent/scripts/bump-version.mjs <version>` and bump the Agent metadata first."
     }
 }
 

@@ -824,7 +824,8 @@ export function renderHtml({ instanceId, token }) {
       const tagPushed = actualTagPushed || (demo?.tag === version && demo.pushed);
       const published = data.latestRelease?.tagName === version || (demo?.tag === version && demo.published);
       const validTag = /^agent-v(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$/.test(version);
-      const metadataConsistent = data.packageVersionsConsistent === true && version === "agent-v" + data.packageVersion;
+      const metadataConsistent = data.packageVersionsConsistent === true && data.marketplacePinned === true &&
+        version === "agent-v" + data.packageVersion;
       const prLookup = data.agentReleasePullRequests;
       const releasePr = prLookup?.pullRequests?.find((pr) => pr.headRefName === "release/" + version);
       const demoPr = demo?.tag === version && demo.prCreated;
@@ -862,7 +863,7 @@ export function renderHtml({ instanceId, token }) {
           '" target="_blank" rel="noreferrer">Open release</a>' : '') + '</div>' +
         '<div class="steps">' +
         step(1, "Prepare version bump PR", metadataConsistent
-          ? "The CLI, plugin, marketplace, MCP registry, and pinned MCP launch match the selected tag."
+          ? "The CLI, plugin, MCP registry, and pinned MCP launch match the selected tag; marketplace stays on the latest published plugin."
           : (releasePr
             ? "Release PR #" + releasePr.number + " is " + releasePr.state.toLowerCase() + ". Merge it and update your main checkout before publishing."
             : (!prLookup?.available && !demoMode
