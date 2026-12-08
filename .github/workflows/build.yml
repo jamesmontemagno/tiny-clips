@@ -6,6 +6,11 @@ on:
   push:
     branches: [main, develop]
   workflow_dispatch:
+    inputs:
+      validate_release_archives:
+        description: 'Also archive both Mac variants for Apple silicon and Intel in Release'
+        type: boolean
+        default: false
 
 concurrency:
   # Manual runs share the selected branch's push group; PRs keep their own group.
@@ -84,6 +89,23 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
+
+      - name: Validate universal Release archives
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.validate_release_archives }}
+        run: |
+          for scheme in TinyClips TinyClipsMAS; do
+            xcodebuild archive \
+              -project mac/${{ env.SCHEME }}.xcodeproj \
+              -scheme "$scheme" \
+              -configuration Release \
+              -destination 'generic/platform=macOS' \
+              -archivePath "$RUNNER_TEMP/$scheme.xcarchive" \
+              ARCHS="arm64 x86_64" \
+              ONLY_ACTIVE_ARCH=NO \
+              CODE_SIGN_IDENTITY="" \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGNING_ALLOWED=NO
+          done
 
       - name: Run unit tests
         run: |

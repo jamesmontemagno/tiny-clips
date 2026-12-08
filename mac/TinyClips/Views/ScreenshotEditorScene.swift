@@ -550,7 +550,10 @@ final class ScreenshotEditorRegistry: ObservableObject {
 
     func windowDidAttach(_ window: any WindowPresentationTarget, for id: UUID) {
         guard sessions[id] != nil else {
-            (window as? NSWindow)?.close()
+            // Optional chaining on this existential cast crashes Swift 6.2.3's Release optimizer.
+            if let nsWindow = window as? NSWindow {
+                nsWindow.close()
+            }
             return
         }
         guard pendingWindowPresentations.remove(id) != nil else { return }
