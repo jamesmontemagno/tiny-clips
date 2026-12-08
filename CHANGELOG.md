@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## v2.4.0.0-mac - 2026-12-08
+
 ### Added
 - Studio offers eight more solid and eight more gradient backgrounds on macOS and Windows. macOS Studio also includes Slate, matching Windows; both palettes fill two rows of ten. These are editor presets, not new Agent Control commands.
 - **Show region capture instructions** in General settings is on by default. Turn it off to hide region-selection hints, coordinates, dimensions, and snap labels while keeping the crosshair, selection border, magnifier, accessibility guidance, and error messages. This visual preference is UI-only.
