@@ -5,6 +5,8 @@ own `CHANGELOG.md` at the repository root.
 
 ## [Unreleased]
 
+## [v2.4.0-windows] - 2026-12-08
+
 ### Added
 - Studio offers eight more solid and eight more gradient background presets, matching macOS. These editor presets do not add Agent Control commands.
 - **Show region capture instructions** in General settings is on by default. Turn it off to hide region-selection hints, coordinates, dimensions, and snap labels while keeping the crosshair, selection border, magnifier, accessibility guidance, and error messages. This visual preference is UI-only.
