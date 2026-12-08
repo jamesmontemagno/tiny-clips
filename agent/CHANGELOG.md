@@ -4,6 +4,8 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-08
+
 ### Added
 - `editor.annotate` supports rectangle, oval, and thought-bubble screenshot callouts on macOS and Windows. Set `calloutShape` on a `callout` annotation; omitting it gives a rectangle. Rectangle and oval default to a solid red fill (`#E5342E`) with white text; a thought bubble is a white cloud with a red outline and dark text. Explicit colors still override. The `callout` default-tool setting opens Text with Rectangle selected.
 - Fourteen `studio.plan.*` commands plan a Studio video and record it segment by segment. `studio.plan.get`, `studio.plan.next`, `studio.plan.template.list` and `studio.plan.template.get` need `read`. `studio.plan.create` (blank, from a template, or for an existing project), `studio.plan.edit` (ordered `add`, `update`, `move`, `remove`, `setInclusion` and `applyTemplate` ops), `studio.plan.take.select`, `studio.plan.segment.import`, `studio.plan.template.save` and `studio.plan.template.import` need `edit`. `studio.plan.segment.record` needs `record` and `edit`. `studio.plan.template.export` needs `export`. `studio.plan.take.delete` and `studio.plan.template.delete` need `delete` and in-app approval. Every project change takes the read tokens and is one undo step in an open editor; built-in templates are read-only.
