@@ -1,6 +1,6 @@
 cask "tiny-clips" do
-  version "2.3.0.3"
-  sha256 "ee18a144fc1f662210142b77a3528c488f8c8d9ee49f41be922858fbeab9a9e6"
+  version "2.4.0.0"
+  sha256 "cd6eb5ac78d2017d9dd3b6f3e7295e0042111ff9609d52ff181183663c7b94cd"
 
   url "https://github.com/jamesmontemagno/tiny-clips/releases/download/v#{version}-mac/TinyClips-v#{version}-mac.zip"
   name "TinyClips"
