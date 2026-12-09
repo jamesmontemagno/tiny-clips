@@ -57,6 +57,11 @@ stack.
 
 Artifacts land in `%TEMP%\tinyclips-sandbox\` (override with `-WorkDir`).
 
+`-Source Build` enforces the current .NET 11 and media-payload requirements. `-Source Release`
+validates the runtime declared by the downloaded package against its included framework and
+CoreCLR, without requiring media assets introduced in later releases. Architecture,
+self-containment, WinUI and activation checks remain enabled in both modes.
+
 ## Files
 
 | File | Where it runs | Purpose |

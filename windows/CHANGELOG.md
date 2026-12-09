@@ -10,6 +10,7 @@ own `CHANGELOG.md` at the repository root.
 - Studio audio mixing reuses bounded, owned decoder-block buffers instead of allocating a copy for every normal block, preserving exact samples and seek behavior.
 
 ### Fixed
+- Restored validation of historical self-contained .NET 10 releases in Sandbox, launch smoke, and WinGet submission, while retaining strict .NET 11 and media-payload checks for current builds.
 - Preserved normal-speed defaults when a Studio project's playback rate is missing or null under the new JSON serializer.
 - Preserved tray polling expiry and Studio background-image refresh across sleep after .NET 11 changed `Environment.TickCount64`.
 

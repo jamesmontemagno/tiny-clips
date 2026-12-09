@@ -105,7 +105,11 @@ if ($Source -eq 'Release') {
     }
 }
 
-& (Join-Path $repo 'windows\packaging\Assert-DirectPackage.ps1') -MsixPath $msixPath -Architecture x64
+$validationOptions = @{}
+if ($Source -eq 'Release') {
+    $validationOptions = @{ ExpectedDotNetVersion = 'Auto'; RequireCurrentPayloads = $false }
+}
+& (Join-Path $repo 'windows\packaging\Assert-DirectPackage.ps1') -MsixPath $msixPath -Architecture x64 @validationOptions
 
 # --- Sandbox ---
 Copy-Item (Join-Path $PSScriptRoot 'Validate-TinyClips.ps1') (Join-Path $WorkDir 'Validate-TinyClips.ps1') -Force

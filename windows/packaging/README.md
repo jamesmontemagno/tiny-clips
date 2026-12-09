@@ -93,7 +93,7 @@ Build and package in one MSBuild invocation. Splitting `dotnet publish` from pac
 embedded registration-free WinRT `activatableClass` metadata and cause `REGDB_E_CLASSNOTREG` on a
 clean machine.
 
-`Assert-DirectPackage.ps1` unpacks every x64/ARM64 candidate and requires:
+By default, `Assert-DirectPackage.ps1` validates current x64/ARM64 builds and requires:
 
 - `TinyClips.App.exe` and `coreclr.dll` built for the requested architecture;
 - bundled `TinyClips.App.dll`, `coreclr.dll`, `hostfxr.dll`, and `hostpolicy.dll`;
@@ -103,6 +103,27 @@ clean machine.
 - no `Microsoft.WindowsAppRuntime` framework dependency;
 - no embedded App Installer configuration (`uap13:AutoUpdate` or an `.appinstaller` file); and
 - embedded registration-free WinRT activation metadata.
+
+For an already-published release, use `-ExpectedDotNetVersion Auto -RequireCurrentPayloads:$false`.
+This derives the expected runtime from the package's TFM, then still requires a stable matching
+included framework and matching CoreCLR major/minor version. An explicit version such as
+`-ExpectedDotNetVersion 10.0` pins that expectation instead. Historical releases need not contain
+today's Skia, Whisper or Studio segmentation payloads; Skia's architecture is still checked when
+present. Core runtime/WinUI files, architecture, self-containment, activation metadata and
+App Installer exclusions remain mandatory. NativeAOT and framework-dependent packages remain
+unsupported by this CoreCLR validator.
+
+Sandbox and launch smoke use this historical mode only for `Source=Release`; current builds and
+the release-producing workflow keep the strict defaults. WinGet submission also validates
+downloaded published releases in historical mode.
+
+Run the package regression checks against an x64 current-build MSIX and the published
+`TinyClips-1.8.2-x64.msix` (no install, signing or Sandbox launch):
+
+```powershell
+pwsh -NoProfile -File .github\tests\WindowsDirectPackage.Tests.ps1 `
+  -CurrentMsixPath <current-net11.msix> -HistoricalMsixPath <TinyClips-1.8.2-x64.msix>
+```
 
 The x64 package is about **105 MiB compressed / 285 MiB expanded** at 1.8.2. For comparison, the
 NativeAOT 1.8.1 package was about 35 MiB and the framework-dependent 1.7.5 package about 22 MiB.
