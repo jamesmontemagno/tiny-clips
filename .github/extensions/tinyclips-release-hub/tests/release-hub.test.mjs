@@ -112,7 +112,6 @@ function createAgentFixture(t) {
         "plugin.json",
         "mcp.json",
         ".github/plugin/marketplace.json",
-        "agent/CHANGELOG.md",
         ".github/extensions/tinyclips-release-hub/release-data.mjs",
         ".github/extensions/tinyclips-release-hub/settings.mjs",
     ]) {
@@ -120,6 +119,21 @@ function createAgentFixture(t) {
         mkdirSync(dirname(target), { recursive: true });
         copyFileSync(join(repoRoot, relative), target);
     }
+    // A fixed changelog keeps fixtures independent of whether the live Unreleased section is empty, as it is on release branches.
+    writeFileSync(join(root, "agent/CHANGELOG.md"), [
+        "# Agent CLI Changelog",
+        "",
+        "## Unreleased",
+        "",
+        "### Added",
+        "- Added a dedicated Agent CLI changelog and release-note workflow.",
+        "",
+        "## 0.1.0 - 2026-11-01",
+        "",
+        "### Added",
+        "- Initial Agent CLI release.",
+        "",
+    ].join("\n"));
     return root;
 }
 
@@ -217,10 +231,14 @@ test("refreshes the bootstrap source to a commit reachable from main", async (t)
     git("config", "commit.gpgsign", "false");
     git("add", "agent", "plugin.json", "mcp.json", ".github");
     git("commit", "--quiet", "-m", "Published plugin source");
-    git("tag", "agent-v0.4.0");
+    // Derive the version from the fixture so release branches, where the package is ahead of the marketplace pin, still exercise the bootstrap.
+    const version = JSON.parse(readFileSync(join(root, "plugin.json"), "utf8")).version;
+    git("tag", `agent-v${version}`);
     const mainSha = git("rev-parse", "HEAD");
     const marketplacePath = join(root, ".github/plugin/marketplace.json");
     const marketplace = JSON.parse(readFileSync(marketplacePath, "utf8"));
+    marketplace.plugins[0].version = version;
+    marketplace.plugins[0].source.ref = "main";
     marketplace.plugins[0].source.sha = "a".repeat(40);
     writeFileSync(marketplacePath, JSON.stringify(marketplace, null, 2) + "\n");
 
@@ -290,6 +308,7 @@ test("creates an Agent bump PR on an isolated branch without publishing a tag", 
     git("remote", "add", "origin", remote);
     git("push", "--quiet", "-u", "origin", "main");
     const head = git("rev-parse", "HEAD");
+    const publishedMarketplace = JSON.parse(readFileSync(join(root, ".github/plugin/marketplace.json"), "utf8"));
     const gh = join(bin, "gh");
     writeFileSync(gh, `#!/usr/bin/env node
 const fs = require("node:fs");
@@ -328,8 +347,7 @@ if (args[0] === "pr" && args[1] === "list") {
     assert.equal(registry.version, plugin.version);
     assert.equal(registry.packages[0].version, plugin.version);
     const marketplace = JSON.parse(git("--git-dir", remote, "show", `${branch}:.github/plugin/marketplace.json`));
-    assert.equal(marketplace.plugins[0].version, "0.4.0");
-    assert.equal(marketplace.plugins[0].source.ref, "main");
+    assert.deepEqual(marketplace, publishedMarketplace);
     const mcp = JSON.parse(git("--git-dir", remote, "show", `${branch}:mcp.json`));
     assert.equal(mcp.mcpServers.tinyclips.args[1], `TinyClips@${plugin.version}`);
     const changelog = git("--git-dir", remote, "show", `${branch}:agent/CHANGELOG.md`);
