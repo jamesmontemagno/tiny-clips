@@ -24,11 +24,6 @@ final class WhatsNewWindow: NSWindow, NSWindowDelegate {
         }
         center()
         contentView = NSHostingView(rootView: WhatsNewView(
-            onOpenAgentSettings: { [weak self] in
-                SettingsWindowManager.shared.selectedTab = .agentControl
-                guard AutomationWindowOpener.shared.open(id: "settings-window", title: "Tiny Clips Settings") else { return }
-                self?.close()
-            },
             onDone: { [weak self] in
                 self?.close()
             }
@@ -49,7 +44,6 @@ final class WhatsNewWindow: NSWindow, NSWindowDelegate {
 }
 
 private struct WhatsNewView: View {
-    let onOpenAgentSettings: () -> Void
     let onDone: () -> Void
 
     var body: some View {
@@ -57,46 +51,35 @@ private struct WhatsNewView: View {
             ScrollView {
                 VStack(spacing: 20) {
                     VStack(spacing: 6) {
-                        Text("What's new")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Text("Your AI agent can now use Tiny Clips")
+                        Text("What's new in 2.4")
                             .font(.largeTitle.bold())
                             .accessibilityAddTraits(.isHeader)
-                        Text("Screenshots, recordings, and Studio edits, with you in control.")
+                        Text("Plan videos in Studio and make your point with new screenshot drawing tools.")
                             .foregroundStyle(.secondary)
                     }
                     .multilineTextAlignment(.center)
 
-                    AgentControlDiagram()
-
-                    Text("Turn on Agent Control and AI agents on this Mac can take screenshots, record, edit Studio projects, add captions and annotations, and export the result. Bring your own agent; Tiny Clips provides the tools.")
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Off until you turn it on")
-                            .font(.headline)
-                        Text("Each agent needs your approval once and only gets the permissions you choose. Deleting and discarding always ask first, and every request is logged on this Mac. You'll find the setup steps in Settings → Agent Control.")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                        Button("Set Up Agent Control", action: onOpenAgentSettings)
-                            .accessibilityIdentifier("WhatsNewOpenAgentSettingsButton")
-                            .accessibilityHint("Opens Settings to Agent Control. This does not turn it on.")
+                    VStack(alignment: .leading, spacing: 14) {
+                        sectionHeading("Studio Plan Mode")
+                        feature("Start with a storyboard", icon: "list.bullet.rectangle",
+                                detail: "Open Studio Recording… from the menu bar and choose Plan a video or Start from a template. Give each segment a script, notes, and a layout.")
+                        feature("Record when you're ready", icon: "video",
+                                detail: "Record screen or camera-only segments in any order, or import footage. The teleprompter shows your segment script, and you can switch takes without losing earlier ones.")
+                        feature("Build one timeline", icon: "film",
+                                detail: "Combine recordings and imported clips in one edit. Split and reorder clips, then join them with fades or cross-dissolves.")
                     }
-                    .padding(18)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 12))
 
-                    sectionHeading("More to try")
-
-                    VStack(alignment: .leading, spacing: 16) {
-                        feature("Find sensitive text", icon: "text.magnifyingglass",
-                                detail: "The screenshot editor can suggest emails, phone numbers, and IP addresses to black out. Approve each one and check the image yourself, because it can miss things.")
-                        feature("Redaction with real blur", icon: "eye.slash",
-                                detail: "The Redact tool now blurs your screenshot at Light, Medium, or Heavy, or covers it with Solid black. Use Solid for passwords and other secrets, because Light can stay readable.")
+                    VStack(alignment: .leading, spacing: 14) {
+                        sectionHeading("Screenshot annotations")
+                        feature("Draw with smoother ink", icon: "pencil.tip",
+                                detail: "Draw freehand with smooth, tapered strokes. Adjust stroke width and opacity after drawing.")
+                        feature("Make arrows your own", icon: "arrow.up.right",
+                                detail: "Start with Classic or Tapered, drag to bend the arrow, and fine-tune the shaft, head, fill, and outline.")
+                        feature("Add callouts and pointers", icon: "text.bubble",
+                                detail: "Turn text into a rectangle, oval, or thought bubble. Place editable arrow, hand, and I-beam pointers to mark the spot.")
+                        feature("Draw beyond the edge", icon: "arrow.up.left.and.arrow.down.right",
+                                detail: "The canvas can expand to fit annotations that extend past the screenshot.")
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(28)
                 .frame(maxWidth: 660)
@@ -140,67 +123,5 @@ private struct WhatsNewView: View {
             }
         }
         .accessibilityElement(children: .combine)
-    }
-}
-
-private struct AgentControlDiagram: View {
-    private let capabilities: [(title: String, icon: String)] = [
-        ("Screenshots", "camera.viewfinder"),
-        ("Recordings", "video"),
-        ("Studio", "film"),
-        ("Captions", "captions.bubble"),
-        ("Annotations", "pencil.tip"),
-    ]
-
-    var body: some View {
-        HStack(spacing: 8) {
-            node(icon: "sparkles", title: "Your agent", detail: "Plugin, MCP, or CLI",
-                 background: Color.primary.opacity(0.06))
-            arrow
-            node(icon: "terminal", title: "Agent Control", detail: "Permissions you choose",
-                 background: Color.accentColor.opacity(0.18))
-            arrow
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(capabilities, id: \.title) { capability in
-                    Label(capability.title, systemImage: capability.icon)
-                        .font(.caption)
-                }
-            }
-            .fixedSize()
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity)
-        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 12))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Diagram: your AI agent connects through Agent Control, with the permissions you choose, to screenshots, recordings, Studio, captions, and annotations.")
-        .accessibilityAddTraits(.isImage)
-        .accessibilityIdentifier("WhatsNewAgentDiagram")
-    }
-
-    private var arrow: some View {
-        Image(systemName: "arrow.right")
-            .font(.caption.bold())
-            .foregroundStyle(.secondary)
-    }
-
-    private func node(icon: String, title: String, detail: String, background: Color) -> some View {
-        VStack(spacing: 6) {
-            Image(systemName: icon)
-                .font(.title2)
-                .foregroundStyle(.tint)
-            Text(title)
-                .font(.headline)
-            Text(detail)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .multilineTextAlignment(.center)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 14)
-        .frame(maxWidth: .infinity)
-        .background(background, in: RoundedRectangle(cornerRadius: 8))
     }
 }

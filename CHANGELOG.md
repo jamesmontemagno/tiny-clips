@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Changed
+- What's New highlights Studio Plan Mode, multi-clip timelines, and the new screenshot drawing and annotation tools in Tiny Clips 2.4.
+
 ### Fixed
 - Worked around a Swift 6.2.3 optimizer crash in screenshot editor window attachment that prevented optimized macOS release archives from building, without changing editor behavior.
 

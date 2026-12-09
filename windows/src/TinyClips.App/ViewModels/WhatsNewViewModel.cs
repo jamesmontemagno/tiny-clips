@@ -5,7 +5,7 @@ namespace TinyClips.App;
 public static class WhatsNewViewModel
 {
     // Bump when release highlights change, independently of the package version.
-    internal const int ContentRevision = 4;
+    internal const int ContentRevision = 5;
 
     public static bool ShouldShow(ICaptureSettings settings) =>
         ParseSeenRevision(settings.LastSeenWhatsNewVersion) < ContentRevision;

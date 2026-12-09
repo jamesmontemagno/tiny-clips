@@ -1,14 +1,13 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
-using TinyClips.App.Settings;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
 
 namespace TinyClips.App;
 
 /// <summary>
-/// Shown once per content revision to introduce the release's highlights. It links to Agent
-/// control settings without turning it on. New installations see onboarding instead.
+/// Shown once per content revision to introduce the release's highlights.
+/// New installations see onboarding instead.
 /// </summary>
 public sealed partial class WhatsNewWindow : Window
 {
@@ -38,19 +37,8 @@ public sealed partial class WhatsNewWindow : Window
             _ => ElementTheme.Default,
         };
 
-        var version = AppVersionInfo.GetCurrentVersion();
-        VersionText.Text = $"Version {version.Major}.{version.Minor}{(version.Build > 0 ? $".{version.Build}" : string.Empty)}";
-
         Closed += (_, _) => MarkSeen();
     }
-
-    /// <summary>
-    /// Bump this whenever the window's content is rewritten for a release. The window is shown
-    /// only to users who have not yet dismissed this revision, so shipping versions without new
-    /// notes never re-shows stale ones, and the release's actual version number never needs to be
-    /// known here (the displayed version comes from the package at runtime).
-    /// </summary>
-    internal const int ContentRevision = WhatsNewViewModel.ContentRevision;
 
     /// <summary>
     /// True when this content revision has not been dismissed yet. First-run users see onboarding
@@ -67,11 +55,4 @@ public sealed partial class WhatsNewWindow : Window
     private void MarkSeen() => MarkSeenForCurrentVersion(_settings);
 
     private void OnDoneClicked(object sender, RoutedEventArgs e) => Close();
-
-    private void OnOpenAgentSettingsClicked(object sender, RoutedEventArgs e)
-    {
-        ((App)Application.Current).OpenSettingsWindow(SettingsSectionKind.AgentControl);
-        Close();
-    }
-
 }
