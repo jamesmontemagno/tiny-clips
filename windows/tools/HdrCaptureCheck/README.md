@@ -42,8 +42,8 @@ From the repository root. The tool is not in `TinyClips.Windows.slnx`.
 
 ```powershell
 dotnet build windows\tools\HdrCaptureCheck\HdrCaptureCheck.csproj -c Debug -p:Platform=x64
-windows\tools\HdrCaptureCheck\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64\HdrCaptureCheck.exe
-windows\tools\HdrCaptureCheck\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64\HdrCaptureCheck.exe --browser msedge
+windows\tools\HdrCaptureCheck\bin\x64\Debug\net11.0-windows10.0.26100.0\win-x64\HdrCaptureCheck.exe
+windows\tools\HdrCaptureCheck\bin\x64\Debug\net11.0-windows10.0.26100.0\win-x64\HdrCaptureCheck.exe --browser msedge
 ```
 
 | Option | |
@@ -100,8 +100,7 @@ PASS: every recording session kept gray 64.
 ## Demo
 
 ```powershell
-windows	ools\HdrCaptureCheckind\Debug
-et10.0-windows10.0.26100.0\win-x64\HdrCaptureCheck.exe --demo
+windows\tools\HdrCaptureCheck\bin\x64\Debug\net11.0-windows10.0.26100.0\win-x64\HdrCaptureCheck.exe --demo
 ```
 
 Opens the two swap chain windows, which look the same on screen, and a viewer. **Capture both

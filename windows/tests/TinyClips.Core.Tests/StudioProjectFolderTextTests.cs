@@ -19,6 +19,7 @@ public sealed class StudioProjectFolderTextTests : StudioProjectFolderTestBase
 
     // The store's sentence for each kind of refusal, and so the app's. Every member of the
     // enum is here: a new one fails the first test until it has words.
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "WFO2000", Justification = "xUnit member data intentionally returns independent mutable theory data on each discovery.")]
     public static TheoryData<StudioProjectFolderProblem, string> Sentences => new()
     {
         { StudioProjectFolderProblem.ExternalSource, "This project refers to a video outside its folder, so it cannot be opened as a portable project." },

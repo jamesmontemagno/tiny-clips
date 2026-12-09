@@ -18,10 +18,19 @@ Remove-Item $log -ErrorAction SilentlyContinue
 Out "Tiny Clips sandbox validation: $($cfg.Msix)"
 Out "OS: $([Environment]::OSVersion.VersionString)  Arch: $env:PROCESSOR_ARCHITECTURE"
 
-$desktopRuntime = Get-ChildItem "$env:ProgramFiles\dotnet\shared\Microsoft.WindowsDesktop.App\10.*" -ErrorAction SilentlyContinue
-$windowsAppRuntime = Get-AppxPackage 'Microsoft.WindowsAppRuntime.1.8*'
-Out "Preinstalled .NET 10 Desktop Runtime: $(if ($desktopRuntime) { 'yes' } else { 'no' })"
-Out "Preinstalled Windows App Runtime 1.8: $(if ($windowsAppRuntime) { 'yes' } else { 'no' })"
+$runtimeRoots = @("$env:ProgramFiles\dotnet", "${env:ProgramFiles(x86)}\dotnet", "$env:ProgramFiles\dotnet\x64")
+$installedDotNet = @(
+    foreach ($root in $runtimeRoots) {
+        if (Test-Path -LiteralPath "$root\shared") {
+            Get-ChildItem "$root\shared" -Directory -ErrorAction Stop | ForEach-Object {
+                Get-ChildItem $_.FullName -Directory -ErrorAction Stop | ForEach-Object { $_.FullName }
+            }
+        }
+    }
+)
+$windowsAppRuntime = @(Get-AppxPackage 'Microsoft.WindowsAppRuntime*' -ErrorAction Stop)
+Out "Preinstalled .NET frameworks: $(if ($installedDotNet.Count) { $installedDotNet -join '; ' } else { 'none in standard install locations' })"
+Out "Preinstalled Windows App Runtime packages: $(if ($windowsAppRuntime.Count) { $windowsAppRuntime.PackageFullName -join '; ' } else { 'none' })"
 
 if (Test-Path "$share\smoke.cer") {
     Import-Certificate -FilePath "$share\smoke.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null

@@ -144,6 +144,7 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
     [ObservableProperty]
     private NavigationEntryViewModel? _selectedNavigationEntry;
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "WFO2000", Justification = "A query snapshots all current observable filters; caching would retain stale filter values.")]
     public ClipQuery Query => new(SearchText, TypeFilter, DateFilter, SmartCollection, SelectedTag, SelectedCollection, Sort);
 
     public bool HasActiveFilters => Query.HasActiveFilters;

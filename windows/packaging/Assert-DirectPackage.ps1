@@ -5,7 +5,12 @@ param(
 
     [Parameter(Mandatory)]
     [ValidateSet('x64', 'arm64')]
-    [string] $Architecture
+    [string] $Architecture,
+
+    [ValidatePattern('^(Auto|[1-9]\d*\.\d+)$')]
+    [string] $ExpectedDotNetVersion = '11.0',
+
+    [bool] $RequireCurrentPayloads = $true
 )
 
 $ErrorActionPreference = 'Stop'
@@ -13,11 +18,11 @@ $resolvedMsix = (Resolve-Path $MsixPath).Path
 $verifyDirectory = Join-Path ([IO.Path]::GetTempPath()) "tinyclips-package-$([Guid]::NewGuid().ToString('N'))"
 $zipPath = "$resolvedMsix.zip"
 
-function Require-File([string] $Name) {
+function Get-PackageFile([string] $Name, [switch] $Optional) {
     $file = Get-ChildItem $verifyDirectory -Recurse -File |
         Where-Object { $_.Name -ieq $Name } |
         Select-Object -First 1
-    if (-not $file) {
+    if (-not $file -and -not $Optional) {
         throw "Direct package is missing required payload '$Name'."
     }
 
@@ -52,30 +57,61 @@ try {
         throw "Direct package contains an embedded .appinstaller file."
     }
 
-    $appRuntime = Require-File 'Microsoft.WindowsAppRuntime.dll'
-    $xamlRuntime = Require-File 'Microsoft.UI.Xaml.dll'
-    $appExecutable = Require-File 'TinyClips.App.exe'
+    $appRuntime = Get-PackageFile 'Microsoft.WindowsAppRuntime.dll'
+    $xamlRuntime = Get-PackageFile 'Microsoft.UI.Xaml.dll'
+    $appExecutable = Get-PackageFile 'TinyClips.App.exe'
 
     # Direct packages bundle the .NET runtime and run on CoreCLR, like the Store flavor. A missing
     # managed assembly or runtime means the package is NativeAOT or framework-dependent instead.
-    $managedApp = Require-File 'TinyClips.App.dll'
-    $coreClr = Require-File 'coreclr.dll'
-    $null = Require-File 'hostfxr.dll'
-    $null = Require-File 'hostpolicy.dll'
+    $managedApp = Get-PackageFile 'TinyClips.App.dll'
+    $coreClr = Get-PackageFile 'coreclr.dll'
+    $null = Get-PackageFile 'hostfxr.dll'
+    $null = Get-PackageFile 'hostpolicy.dll'
+
+    $runtimeConfigFile = Get-PackageFile 'TinyClips.App.runtimeconfig.json'
+    $runtimeOptions = (Get-Content $runtimeConfigFile.FullName -Raw | ConvertFrom-Json).runtimeOptions
+    $dotNetVersion = $ExpectedDotNetVersion
+    if ($dotNetVersion -eq 'Auto') {
+        if ($runtimeOptions.tfm -notmatch '^net([1-9]\d*\.\d+)$') {
+            throw "Direct package has an unsupported runtime target '$($runtimeOptions.tfm)'."
+        }
+        $dotNetVersion = $Matches[1]
+    }
+    if ($runtimeOptions.tfm -ne "net$dotNetVersion" -or $runtimeOptions.framework -or $runtimeOptions.frameworks) {
+        throw "Direct package must target net$dotNetVersion with included frameworks, not machine-installed frameworks."
+    }
+    $includedCoreRuntime = @($runtimeOptions.includedFrameworks | Where-Object { $_.name -eq 'Microsoft.NETCore.App' })
+    $runtimePattern = '^' + [regex]::Escape($dotNetVersion) + '\.\d+$'
+    if ($includedCoreRuntime.Count -ne 1 -or $includedCoreRuntime[0].version -notmatch $runtimePattern) {
+        throw "Direct package must include a stable .NET $dotNetVersion Core runtime."
+    }
+    $coreClrVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($coreClr.FullName)
+    $expectedVersion = [version] $dotNetVersion
+    if ($coreClrVersion.ProductMajorPart -ne $expectedVersion.Major -or $coreClrVersion.ProductMinorPart -ne $expectedVersion.Minor) {
+        throw "Bundled coreclr.dll is not .NET ${dotNetVersion}: '$($coreClrVersion.ProductVersion)'."
+    }
+    $skia = Get-PackageFile 'libSkiaSharp.dll' -Optional:(-not $RequireCurrentPayloads)
+    if ($RequireCurrentPayloads -and -not (Test-Path -LiteralPath (Join-Path $appExecutable.DirectoryName 'Assets\Studio\selfie_segmentation.onnx') -PathType Leaf)) {
+        throw "Direct package is missing the bundled Studio segmentation model."
+    }
 
     # Whisper.net looks for its native libraries in runtimes/<rid> beside the app, and a package
     # without them still builds and runs until someone generates captions.
     $whisperRid = if ($Architecture -eq 'arm64') { 'win-arm64' } else { 'win-x64' }
-    foreach ($name in @('whisper.dll', 'ggml-whisper.dll', 'ggml-base-whisper.dll', 'ggml-cpu-whisper.dll')) {
-        $whisperLibrary = Join-Path $appExecutable.DirectoryName "runtimes/$whisperRid/$name"
-        if (-not (Test-Path -LiteralPath $whisperLibrary)) {
-            throw "Direct package is missing the speech recognition library 'runtimes/$whisperRid/$name'."
+    if ($RequireCurrentPayloads) {
+        foreach ($name in @('whisper.dll', 'ggml-whisper.dll', 'ggml-base-whisper.dll', 'ggml-cpu-whisper.dll')) {
+            $whisperLibrary = Join-Path $appExecutable.DirectoryName "runtimes/$whisperRid/$name"
+            if (-not (Test-Path -LiteralPath $whisperLibrary)) {
+                throw "Direct package is missing the speech recognition library 'runtimes/$whisperRid/$name'."
+            }
         }
     }
 
     Add-Type -AssemblyName System.Reflection.Metadata
     $expectedMachine = if ($Architecture -eq 'arm64') { 'Arm64' } else { 'Amd64' }
-    foreach ($nativeFile in @($appExecutable, $coreClr)) {
+    $nativeFiles = @($appExecutable, $coreClr)
+    if ($skia) { $nativeFiles += $skia }
+    foreach ($nativeFile in $nativeFiles) {
         $stream = [IO.File]::OpenRead($nativeFile.FullName)
         $peReader = $null
         try {
@@ -102,6 +138,7 @@ try {
     $expandedBytes = (Get-ChildItem $verifyDirectory -Recurse -File | Measure-Object Length -Sum).Sum
     [pscustomobject]@{
         Architecture = $Architecture
+        DotNetRuntime = $includedCoreRuntime[0].version
         MsixMiB = [Math]::Round($msix.Length / 1MB, 2)
         ExpandedMiB = [Math]::Round($expandedBytes / 1MB, 2)
         ManagedAppMiB = [Math]::Round($managedApp.Length / 1MB, 2)

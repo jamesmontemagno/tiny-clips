@@ -27,7 +27,8 @@ public sealed class StudioSwatch
 
     /// <summary>The screenshot editor's solids followed by the additional Studio colors.</summary>
     public static IReadOnlyList<StudioSwatch> Solid { get; } = Create(EditorController.SolidPresets.Concat(
-    [
+    new BackgroundPreset[]
+    {
         new("ivory", "Ivory", ExportBackgroundStyle.Solid, Color.FromArgb(255, 247, 242, 230), null),
         new("sand", "Sand", ExportBackgroundStyle.Solid, Color.FromArgb(255, 222, 200, 163), null),
         new("rose", "Rose", ExportBackgroundStyle.Solid, Color.FromArgb(255, 232, 158, 176), null),
@@ -36,11 +37,12 @@ public sealed class StudioSwatch
         new("olive", "Olive", ExportBackgroundStyle.Solid, Color.FromArgb(255, 117, 130, 70), null),
         new("navy", "Navy", ExportBackgroundStyle.Solid, Color.FromArgb(255, 31, 48, 82), null),
         new("cobalt", "Cobalt", ExportBackgroundStyle.Solid, Color.FromArgb(255, 57, 89, 199), null),
-    ]), ExportBackgroundStyle.Solid);
+    }), ExportBackgroundStyle.Solid);
 
     /// <summary>The screenshot editor's gradients followed by the additional Studio colors.</summary>
     public static IReadOnlyList<StudioSwatch> Gradient { get; } = Create(EditorController.GradientPresets.Concat(
-    [
+    new BackgroundPreset[]
+    {
         new("dawn", "Dawn", ExportBackgroundStyle.Gradient, Color.FromArgb(255, 250, 213, 165), Color.FromArgb(255, 220, 160, 190)),
         new("dusk", "Dusk", ExportBackgroundStyle.Gradient, Color.FromArgb(255, 71, 65, 122), Color.FromArgb(255, 216, 123, 142)),
         new("meadow", "Meadow", ExportBackgroundStyle.Gradient, Color.FromArgb(255, 201, 223, 145), Color.FromArgb(255, 70, 158, 146)),
@@ -49,7 +51,7 @@ public sealed class StudioSwatch
         new("copper", "Copper", ExportBackgroundStyle.Gradient, Color.FromArgb(255, 107, 62, 52), Color.FromArgb(255, 225, 167, 105)),
         new("arctic", "Arctic", ExportBackgroundStyle.Gradient, Color.FromArgb(255, 229, 242, 247), Color.FromArgb(255, 156, 185, 204)),
         new("berry", "Berry", ExportBackgroundStyle.Gradient, Color.FromArgb(255, 83, 37, 92), Color.FromArgb(255, 207, 92, 139)),
-    ]), ExportBackgroundStyle.Gradient);
+    }), ExportBackgroundStyle.Gradient);
 
     public string Id { get; }
 

@@ -70,7 +70,7 @@ jobs:
           foreach ($architecture in @("x64", "arm64")) {
             & windows/packaging/Assert-DirectPackage.ps1 `
               -MsixPath "packages/TinyClips-$env:ASSET_VERSION-$architecture.msix" `
-              -Architecture $architecture
+              -Architecture $architecture -ExpectedDotNetVersion Auto -RequireCurrentPayloads:$false
           }
 
       - name: Generate winget manifest

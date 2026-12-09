@@ -120,7 +120,7 @@ A native **WinUI 3 / Windows App SDK** port lives under [`/windows`](windows/REA
 ### Requirements
 
 - Windows 11 **22H2 (build 22621)** or later
-- [.NET 10 SDK](https://dotnet.microsoft.com/) and Windows SDK `10.0.26100` (to build from source)
+- [.NET 11 SDK](https://dotnet.microsoft.com/) selected by `global.json` and Windows SDK `10.0.26100` (to build from source)
 
 ### Installation
 

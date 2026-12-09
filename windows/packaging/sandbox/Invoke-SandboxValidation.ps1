@@ -8,7 +8,7 @@
 .DESCRIPTION
   Run from the repository root on the host. Requires Windows Sandbox (optional feature
   "Containers-DisposableClientVM"), the Windows 10/11 SDK (signtool), and - for -Source Build -
-  the .NET 10 SDK. Windows Sandbox is x64-only, so this validates the x64 package; use the
+  the .NET 11 SDK selected by global.json. Windows Sandbox is x64-only, so this validates the x64 package; use the
   "Windows Launch Smoke" GitHub workflow for ARM64.
 
   Only one Sandbox instance can run at a time; close any open Sandbox window first.
@@ -105,7 +105,11 @@ if ($Source -eq 'Release') {
     }
 }
 
-& (Join-Path $repo 'windows\packaging\Assert-DirectPackage.ps1') -MsixPath $msixPath -Architecture x64
+$validationOptions = @{}
+if ($Source -eq 'Release') {
+    $validationOptions = @{ ExpectedDotNetVersion = 'Auto'; RequireCurrentPayloads = $false }
+}
+& (Join-Path $repo 'windows\packaging\Assert-DirectPackage.ps1') -MsixPath $msixPath -Architecture x64 @validationOptions
 
 # --- Sandbox ---
 Copy-Item (Join-Path $PSScriptRoot 'Validate-TinyClips.ps1') (Join-Path $WorkDir 'Validate-TinyClips.ps1') -Force

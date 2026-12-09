@@ -117,7 +117,7 @@ internal static class TestMedia
         }
 
         var probe = Run("ffprobe",
-        [
+        (string[])[
             "-v", "error", "-select_streams", "v:0", "-count_packets",
             "-show_entries", "stream=width,height,r_frame_rate,nb_read_packets",
             "-of", "csv=p=0", path,
@@ -128,7 +128,7 @@ internal static class TestMedia
             throw new InvalidOperationException($"{clip.FileName} is not what was asked for: ffprobe says '{probe}', expected '{expected}'.");
         }
 
-        var audio = Run("ffprobe", ["-v", "error", "-select_streams", "a", "-show_entries", "stream=codec_name", "-of", "csv=p=0", path]).Trim();
+        var audio = Run("ffprobe", (string[])["-v", "error", "-select_streams", "a", "-show_entries", "stream=codec_name", "-of", "csv=p=0", path]).Trim();
         if ((audio.Length > 0) != clip.HasAudio)
         {
             throw new InvalidOperationException($"{clip.FileName}: audio track present = {audio.Length > 0}, expected {clip.HasAudio}.");
@@ -180,13 +180,13 @@ internal static class TestMedia
         {
             // A 50 ms tone burst at the start of every second, its pitch naming the second.
             var burst = "0.5*sin(2*PI*(400+100*floor(t))*t)*lt(mod(t,1),0.05)";
-            args.AddRange(["-f", "lavfi", "-i", string.Create(c, $"aevalsrc=exprs='{burst}|{burst}':channel_layout=stereo:sample_rate=48000:duration={clip.Seconds}")]);
+            args.AddRange((string[])["-f", "lavfi", "-i", string.Create(c, $"aevalsrc=exprs='{burst}|{burst}':channel_layout=stereo:sample_rate=48000:duration={clip.Seconds}")]);
         }
 
-        args.AddRange(["-filter_complex", filter.ToString(), "-map", "[v]"]);
+        args.AddRange((string[])["-filter_complex", filter.ToString(), "-map", "[v]"]);
         if (clip.HasAudio)
         {
-            args.AddRange(["-map", "1:a", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"]);
+            args.AddRange((string[])["-map", "1:a", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"]);
         }
         else
         {
@@ -194,7 +194,7 @@ internal static class TestMedia
         }
 
         args.AddRange(
-        [
+        (string[])[
             "-c:v", "libx264", "-profile:v", "high", "-preset", "veryfast", "-pix_fmt", "yuv420p",
             "-b:v", bitrate.ToString(c), "-maxrate", bitrate.ToString(c), "-bufsize", (bitrate * 2).ToString(c),
             "-g", (clip.Fps * 2).ToString(c), "-keyint_min", (clip.Fps * 2).ToString(c), "-sc_threshold", "0", "-bf", "0",

@@ -169,7 +169,7 @@ await session.CloseAsync();                           // disposes the preview; t
 
 ```powershell
 dotnet build windows\tools\StudioPreviewCheck\StudioPreviewCheck.csproj -c Debug -p:Platform=x64
-windows\tools\StudioPreviewCheck\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64\StudioPreviewCheck.exe
+windows\tools\StudioPreviewCheck\bin\x64\Debug\net11.0-windows10.0.26100.0\win-x64\StudioPreviewCheck.exe
 ```
 
 It needs ffmpeg and ffprobe on `PATH`, takes about fifteen minutes, makes no sound, and exits

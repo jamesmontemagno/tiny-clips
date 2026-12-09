@@ -167,7 +167,7 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
 ## Requirements
 
 - Windows 11 **21H2 (build 22000)** or later
-- [.NET 10 SDK](https://dotnet.microsoft.com/)
+- [.NET 11 SDK](https://dotnet.microsoft.com/), selected by the repository's `global.json` (11.0.101, stable patch roll-forward)
 - Windows SDK `10.0.26100`
 - **Developer Mode** enabled (Settings → System → For developers) for MSIX sideload/registration
 - Optional: [Windows App Development CLI (`winapp`)](https://learn.microsoft.com/windows/apps/dev-tools/winapp-cli/)
@@ -175,6 +175,74 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   ```powershell
   winget install Microsoft.winappcli --source winget
   ```
+
+## Runtime and upgrade boundaries
+
+Windows projects target `net11.0-windows10.0.26100.0` and stable C# 15. The minimum OS remains
+Windows 11 build 22000. .NET 11 requires x86-64-v2 on x64 and LSE on Windows ARM64; its higher
+ReadyToRun instruction-set targets are not an additional minimum (the runtime can JIT fallback).
+Direct MSIX releases bundle .NET and Windows App SDK, with NativeAOT and trimming still disabled.
+Store packages remain framework-dependent; clean-machine dependency provisioning must be verified
+through Internal Testing before production.
+
+Windows App SDK WinUI/Runtime are pinned to **2.7.0**. This stable version was approved for the
+migration because the configured feed lacks 2.7.2 and direct NuGet.org restore failed TLS
+negotiation. Revisit the servicing gap before release; do not weaken TLS or silently substitute
+package versions. The excluded 1.6 metapackage only satisfies toolkit/tray dependency declarations;
+its compile, runtime and build assets are excluded.
+
+Optional XAML changes can be tested independently with
+[StudioWindowCheck](tools/StudioWindowCheck/README.md). Shipping defaults stay unchanged until a
+candidate passes correctness checks and at least five alternating paired measurements show a
+repeatable improvement of 10% or more without a repeatable regression above 5%. Runtime Async,
+SIMD and audio-buffer changes use the same gate; no performance gain is implied by a successful
+build. The migration does not add Agent commands, change wire/project formats, enable preview
+features, or add AI downloads or telemetry.
+
+The shared SDK pin also applies to the Agent, but its target remains `net10.0`. Install .NET 10
+alongside the pinned SDK to run Agent tests. See [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+### Measured modernization decisions
+
+Release x64 measurements on a shared Windows build 26300 machine (Ryzen AI 7 PRO 350,
+Radeon 860M, .NET 11.0.1). Each arm ran in five fresh processes, alternating order; XAML
+arms shared one default run per block. Times below are medians with observed min-max ranges.
+
+| Experiment | Default | Candidate | Decision |
+|---|---:|---:|---|
+| Two-track PCM mixer, allocated bytes | 230,737,752 | 216 | Keep bounded owned buffers |
+| Same mixer, elapsed milliseconds | 398 (291-425) | 350 (307-395) | No observed repeatable slowdown |
+| Core Runtime Async, 20,000 pipe roundtrips, milliseconds | 767 (713-1,006) | 969 (712-1,215) | Keep default compilation |
+| XAML `DeferContextFlyoutInit`, first-ready milliseconds | 1,724 (1,519-2,178) | 2,054 (1,506-2,625) | Leave off |
+| XAML `IconNoGridOptimization`, first-ready milliseconds | same control | 1,806 (1,553-13,551) | Leave off |
+| XAML `OptimizeApplyStyles`, first-ready milliseconds | same control | 1,885 (1,379-5,115) | Leave off |
+| XAML `DefaultStyleOptimizations`, first-ready milliseconds | same control | 1,840 (1,479-3,335) | Leave off |
+
+The mixer workload is ten minutes of synthetic 48 kHz stereo in 4,096-frame blocks.
+All ten runs checked every mixed sample and all 28,800,000 output frames. Allocation counts
+exclude construction: each track owns a 4,096-frame buffer; oversized decoder blocks retain
+an exact temporary copy. Tests cover borrowed-buffer reuse, short/oversized blocks and seek.
+This is an allocation improvement, not a measured end-to-end export-speed or recording claim.
+The existing HDR converter and timeline-audio reader remain unchanged.
+
+All 25 XAML runs passed 32 opening/lifetime checks each; the metric includes project/media
+opening, not only XAML construction. Runtime Async also passed the full Core suite, but neither
+it nor the optional XAML flags met the performance gate. Shared-machine noise and overlapping
+ranges prevent causal latency claims. These experiments compare candidates on .NET 11, not
+the total .NET 10-to-11 upgrade; native ARM64 and real-device recording measurements remain
+release gates. No WER manifest extension or diagnostic upload was added.
+
+### Migration validation limits
+
+The broader native checks are not uniformly green. Eight Studio theme/layout checks also fail
+on the preserved .NET 10/WinUI 1.8 baseline on this display; they were not changed in this migration.
+The final preview opening/seek/disposal/device-loss smoke passed 62 of 63 checks: device recovery
+after the camera ends produced 10 scenes where the check requires more than 10 within its
+900 ms observation period. The same full baseline run passed 63/63. Five subsequent alternating
+device-only runs on each framework passed all 15 checks every time, but that does **not** close
+the full-sequence timing failure. Resolve or reproduce it under controlled conditions before
+release; no assertion was relaxed. Clean-machine/native ARM64, real capture devices, Store
+Internal Testing provisioning, and macOS/Linux CI remain required external validation.
 
 ## Project layout
 
@@ -495,14 +563,14 @@ dotnet run --project windows/tools/StudioRenderCheck/StudioRenderCheck.csproj -c
 # Live preview. Needs ffmpeg and ffprobe on PATH and a desktop session; about ten minutes.
 # Its window stays behind every other window. Options are in the tool's README.
 dotnet build windows/tools/StudioPreviewCheck/StudioPreviewCheck.csproj -c Debug -p:Platform=x64
-windows\tools\StudioPreviewCheck\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64\StudioPreviewCheck.exe
+windows\tools\StudioPreviewCheck\bin\x64\Debug\net11.0-windows10.0.26100.0\win-x64\StudioPreviewCheck.exe
 
 # Editor window: the real window on real projects, with the real preview and exporter. Needs
 # ffmpeg and ffprobe on PATH and a desktop session; about three and a half minutes. Its windows
 # stay behind every other window and cannot take the keyboard focus. What it checks is in the
 # tool's README.
 dotnet build windows/tools/StudioWindowCheck/StudioWindowCheck.csproj -c Debug -p:Platform=x64
-windows\tools\StudioWindowCheck\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64\StudioWindowCheck.exe
+windows\tools\StudioWindowCheck\bin\x64\Debug\net11.0-windows10.0.26100.0\win-x64\StudioWindowCheck.exe
 ```
 
 ## CI

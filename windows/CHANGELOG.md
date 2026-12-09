@@ -5,6 +5,15 @@ own `CHANGELOG.md` at the repository root.
 
 ## [Unreleased]
 
+### Changed
+- Updated the Windows app to .NET 11, C# 15, and Windows App SDK 2.7.0. Direct installers remain self-contained CoreCLR packages; Store builds remain framework-dependent. No new Agent Control commands or project-format changes.
+- Studio audio mixing reuses bounded, owned decoder-block buffers instead of allocating a copy for every normal block, preserving exact samples and seek behavior.
+
+### Fixed
+- Restored validation of historical self-contained .NET 10 releases in Sandbox, launch smoke, and WinGet submission, while retaining strict .NET 11 and media-payload checks for current builds.
+- Preserved normal-speed defaults when a Studio project's playback rate is missing or null under the new JSON serializer.
+- Preserved tray polling expiry and Studio background-image refresh across sleep after .NET 11 changed `Environment.TickCount64`.
+
 ## [v2.4.1-windows] - 2026-12-08
 
 ### Changed

@@ -17,6 +17,13 @@ Thank you for your interest in contributing to TinyClips! This guide covers ever
 
 ## Requirements
 
+For Windows development, follow [windows/README.md](windows/README.md). Repository .NET builds
+use the stable .NET 11 SDK selected by [global.json](global.json). The Agent CLI still targets
+.NET 10: install .NET 10 alongside .NET 11 to run its tests and packaged-tool checks. The SDK
+pin does not change the Agent's end-user runtime requirement.
+
+For macOS application development:
+
 - **macOS 15.0 (Sequoia)** or later
 - **Xcode 16.0** or later
 - An Apple Developer account (needed for screen recording entitlements when running locally)

@@ -659,10 +659,10 @@ internal static class RecordedMedia
         ];
         if (!editList)
         {
-            arguments.AddRange(["-use_editlist", "0"]);
+            arguments.AddRange((string[])["-use_editlist", "0"]);
         }
 
-        arguments.AddRange(["-movflags", "+faststart", path]);
+        arguments.AddRange((string[])["-movflags", "+faststart", path]);
         TestMedia.Run("ffmpeg", arguments);
         return 0;
     }

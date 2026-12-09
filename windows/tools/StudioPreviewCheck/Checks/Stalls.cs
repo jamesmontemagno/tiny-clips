@@ -597,7 +597,7 @@ internal sealed class HoldUps : IDisposable
     public Func<TimeSpan>? StopDelay => _stops is null ? null : _stops.Next;
 
     /// <summary>The options an engine has to be opened with for this to hold it up.</summary>
-    public StudioPreviewOptions With(StudioPreviewOptions options) => With(options, [this]);
+    public StudioPreviewOptions With(StudioPreviewOptions options) => With(options, (HoldUps[])[this]);
 
     /// <summary>The options an engine has to be opened with for each of several to hold it up in its turn.</summary>
     public static StudioPreviewOptions With(StudioPreviewOptions options, IReadOnlyList<HoldUps> holdUps) => options with

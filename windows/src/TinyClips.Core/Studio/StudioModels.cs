@@ -335,6 +335,7 @@ public sealed record StudioCanvasDimensions(int Width, int Height)
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "WFO2000", Justification = "Each project needs its own instance because ExtensionData is mutable.")]
     public static StudioCanvasDimensions FullHD => new(1920, 1080);
 
     public static bool IsValidDimension(int value) => value is >= 2 and <= 8192 && value % 2 == 0;

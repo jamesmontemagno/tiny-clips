@@ -17,7 +17,7 @@ internal sealed class StudioAudioMixSource : IStudioPcmSource, IDisposable
     internal StudioAudioMixSource(IEnumerable<IStudioPcmSource> sources, StudioAudioFormat format, long totalSamples, double[]? gains = null)
     {
         Format = format;
-        _tracks = sources.Select((source, index) => new Track(source, gains?[index] ?? 1)).ToArray();
+        _tracks = sources.Select((source, index) => new Track(source, gains?[index] ?? 1, BlockSamples * format.Channels)).ToArray();
         _totalSamples = totalSamples;
         _sum = new int[BlockSamples * format.Channels];
         _output = new short[_sum.Length];
@@ -94,6 +94,7 @@ internal sealed class StudioAudioMixSource : IStudioPcmSource, IDisposable
         {
             track.Source.Seek(sample);
             track.Samples = [];
+            track.SampleCount = 0;
             track.Ended = false;
         }
     }
@@ -128,15 +129,20 @@ internal sealed class StudioAudioMixSource : IStudioPcmSource, IDisposable
         {
             while (!track.Ended)
             {
-                var blockEnd = track.Start + track.Samples.Length / Format.Channels;
-                if (track.Samples.Length == 0 || blockEnd <= _cursor)
+                var blockEnd = track.Start + track.SampleCount / Format.Channels;
+                if (track.SampleCount == 0 || blockEnd <= _cursor)
                 {
                     if (!track.Source.TryRead(out track.Start, out var block))
                     {
                         track.Ended = true;
                         break;
                     }
-                    track.Samples = MemoryMarshal.Cast<byte, short>(block).ToArray();
+                    var decoded = MemoryMarshal.Cast<byte, short>(block);
+                    // The decoder owns the span. Keep a bounded reusable copy, or an exact
+                    // temporary copy for an unusually large block until it is consumed.
+                    track.Samples = decoded.Length <= track.Buffer.Length ? track.Buffer : new short[decoded.Length];
+                    decoded.CopyTo(track.Samples);
+                    track.SampleCount = decoded.Length;
                     continue;
                 }
                 if (track.Start >= end)
@@ -157,6 +163,7 @@ internal sealed class StudioAudioMixSource : IStudioPcmSource, IDisposable
                     break;
                 }
                 track.Samples = [];
+                track.SampleCount = 0;
             }
         }
         _cursor = end;
@@ -172,11 +179,13 @@ internal sealed class StudioAudioMixSource : IStudioPcmSource, IDisposable
         }
     }
 
-    private sealed class Track(IStudioPcmSource source, double gain)
+    private sealed class Track(IStudioPcmSource source, double gain, int bufferSamples)
     {
         public IStudioPcmSource Source { get; } = source;
         public double Gain { get; } = gain;
+        public short[] Buffer { get; } = new short[bufferSamples];
         public short[] Samples = [];
+        public int SampleCount;
         public long Start;
         public bool Ended;
     }

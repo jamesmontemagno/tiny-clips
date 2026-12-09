@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Settings;
 using TinyClips.Tools.StudioPreviewCheck;
 using TinyClips.Tools.StudioPreviewCheck.Media;
 using TinyClips.Tools.StudioWindowCheck.Checks;
@@ -18,10 +19,11 @@ internal static class Program
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 
         CheckOptions options;
+        XamlChangeId[] xamlChanges;
         try
         {
             options = CheckOptions.Parse(args);
-            if (options.Unknown("only", "skip", "out", "media", "held-up", "late-drags", "as-prepared", "as-before", "memory", "help") is { Length: > 0 } unknown)
+            if (options.Unknown("only", "skip", "out", "media", "held-up", "late-drags", "as-prepared", "as-before", "memory", "xaml-changes", "help") is { Length: > 0 } unknown)
             {
                 throw new ArgumentException($"Unknown option --{unknown[0]}.");
             }
@@ -38,6 +40,15 @@ internal static class Program
                     throw new ArgumentException($"There is no group of checks called '{name}'.");
                 }
             }
+
+            xamlChanges = options.Names("xaml-changes").Select(name => name switch
+            {
+                "DeferContextFlyoutInit" => XamlChangeId.DeferContextFlyoutInit,
+                "IconNoGridOptimization" => XamlChangeId.IconNoGridOptimization,
+                "OptimizeApplyStyles" => XamlChangeId.OptimizeApplyStyles,
+                "DefaultStyleOptimizations" => XamlChangeId.DefaultStyleOptimizations,
+                _ => throw new ArgumentException($"Unsupported XAML experiment '{name}'."),
+            }).ToArray();
         }
         catch (ArgumentException ex)
         {
@@ -65,6 +76,7 @@ internal static class Program
             ForegroundGuard.Install();
             report.Line($"StudioWindowCheck, {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
             report.Line($"{Environment.OSVersion}, .NET {Environment.Version}, {Environment.ProcessorCount} logical processors");
+            report.Line($"Optional XAML changes: {(xamlChanges.Length == 0 ? "none" : string.Join(", ", xamlChanges))}");
             report.Line($"Projects, exports and everything else the tool writes while it checks: {TestFolder.Root} (deleted at the end). Settings are kept in memory.");
             report.Line($"Reports and screenshots: {output}");
             report.Line("The preview is forced mute. Windows are shown without activation, behind the other windows. No input is sent.");
@@ -74,6 +86,10 @@ internal static class Program
 
             // The XAML compiler's own Main is switched off (DISABLE_XAML_GENERATED_MAIN), so this is it.
             WinRT.ComWrappersSupport.InitializeComWrappers();
+            foreach (var change in xamlChanges)
+            {
+                XamlOptionalChanges.EnableChange(change);
+            }
             Application.Start(_ =>
             {
                 SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
@@ -151,6 +167,9 @@ internal static class Program
                                 (--as-prepared, which asked for that way, is taken and does nothing)
               --memory           run none of the groups: open and close windows in several ways, and
                                 say which are still in memory afterwards
+              --xaml-changes a,b opt into named XAML experiments before Application.Start (default: none):
+                                DeferContextFlyoutInit, IconNoGridOptimization,
+                                OptimizeApplyStyles, DefaultStyleOptimizations
 
             Groups: {string.Join(' ', WindowChecks.Groups)}
 

@@ -294,7 +294,7 @@ public sealed class StudioPlanAutomationTests : IDisposable
         public int Approvals { get; private set; }
         public string AppVersion => "test";
         public string BuildFlavor => "direct";
-        public IReadOnlyCollection<string> SupportedCommands => new[] { "studio.plan.take.delete" };
+        public IReadOnlyCollection<string> SupportedCommands { get; } = new[] { "studio.plan.take.delete" };
         public async Task<JsonNode?> ExecuteAsync(AutomationCommandContext context, CancellationToken cancellationToken) =>
             await timeline.ExecuteAsync(TimelineRequest.From(context), null, cancellationToken);
         public Task<IReadOnlyList<string>?> RequestPairingApprovalAsync(AutomationPairingRequest request, CancellationToken cancellationToken) =>

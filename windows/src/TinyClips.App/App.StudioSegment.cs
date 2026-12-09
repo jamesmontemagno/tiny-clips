@@ -30,6 +30,7 @@ public partial class App
             _ => null,
         };
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "WFO2000", Justification = "An intentional snapshot of the resolved segment's recording options.")]
         public RecordingSetupSegment Setup => new(
             Request.Cue,
             Resolution.RecordSystemAudio,
