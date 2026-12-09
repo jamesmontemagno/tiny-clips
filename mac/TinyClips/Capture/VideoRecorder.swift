@@ -1132,55 +1132,7 @@ class VideoRecorder: NSObject, @unchecked Sendable {
     }
 
     private func rmsLevel(from sampleBuffer: CMSampleBuffer) -> Double {
-        guard let formatDesc = CMSampleBufferGetFormatDescription(sampleBuffer),
-              let asbdPointer = CMAudioFormatDescriptionGetStreamBasicDescription(formatDesc) else {
-            return 0
-        }
-
-        let asbd = asbdPointer.pointee
-        var audioBufferList = AudioBufferList(
-            mNumberBuffers: 1,
-            mBuffers: AudioBuffer(mNumberChannels: 1, mDataByteSize: 0, mData: nil)
-        )
-        var blockBuffer: CMBlockBuffer?
-        let status = CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
-            sampleBuffer,
-            bufferListSizeNeededOut: nil,
-            bufferListOut: &audioBufferList,
-            bufferListSize: MemoryLayout<AudioBufferList>.size,
-            blockBufferAllocator: nil,
-            blockBufferMemoryAllocator: nil,
-            flags: UInt32(kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment),
-            blockBufferOut: &blockBuffer
-        )
-        guard status == noErr else { return 0 }
-
-        let buffer = audioBufferList.mBuffers
-        guard let data = buffer.mData, buffer.mDataByteSize > 0 else { return 0 }
-
-        let isFloat = (asbd.mFormatFlags & kAudioFormatFlagIsFloat) != 0
-        let bytesPerSample = Int(asbd.mBitsPerChannel / 8)
-        let channels = max(1, Int(asbd.mChannelsPerFrame))
-        guard bytesPerSample > 0 else { return 0 }
-        let sampleCount = Int(buffer.mDataByteSize) / (bytesPerSample * channels)
-        guard sampleCount > 0 else { return 0 }
-
-        var sumSquares = 0.0
-        if isFloat {
-            let floatSamples = data.bindMemory(to: Float.self, capacity: sampleCount)
-            for index in 0..<sampleCount {
-                let value = Double(floatSamples[index])
-                sumSquares += value * value
-            }
-        } else {
-            let intSamples = data.bindMemory(to: Int16.self, capacity: sampleCount)
-            for index in 0..<sampleCount {
-                let value = Double(intSamples[index]) / Double(Int16.max)
-                sumSquares += value * value
-            }
-        }
-
-        return min(1, sqrt(sumSquares / Double(sampleCount)))
+        MicrophoneInputLevel.rms(from: sampleBuffer) ?? 0
     }
 
     private func observeMicrophoneSession(_ session: AVCaptureSession) {

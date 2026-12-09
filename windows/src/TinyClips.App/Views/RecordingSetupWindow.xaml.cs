@@ -66,6 +66,12 @@ public sealed partial class RecordingSetupWindow : Window
     private readonly IWebcamCaptureService _previewCapture = new WebcamCaptureService();
     private readonly SemaphoreSlim _previewGate = new(1, 1);
     private CancellationTokenSource _previewCts = new();
+    private readonly SemaphoreSlim _microphonePreviewGate = new(1, 1);
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _microphonePreviewTimer;
+    private MicrophoneInputMonitor? _microphonePreview;
+    private string? _previewMicrophoneId;
+    private int _microphonePreviewRevision;
+    private bool _microphoneAccessDenied;
 
     private bool _completed;
     private bool _closed;
@@ -106,7 +112,11 @@ public sealed partial class RecordingSetupWindow : Window
         _isStudioRecording = captureType == CaptureType.Video && (isStudioRecording || _cameraOnly);
         _segment = _isStudioRecording ? segment : null;
 
+        _microphonePreviewTimer = DispatcherQueue.CreateTimer();
+        _microphonePreviewTimer.Interval = TimeSpan.FromMilliseconds(100);
+        _microphonePreviewTimer.Tick += OnMicrophonePreviewTick;
         AudioDevices.MicrophoneToggleRequested += OnMicrophoneToggleRequested;
+        AudioDevices.MicrophoneSourceChanged += OnMicrophoneSourceChanged;
         WebcamOptions.WebcamToggleRequested += OnWebcamToggleRequested;
         WebcamOptions.PreviewSourceChanged += OnPreviewSourceChanged;
         AudioDevices.ReadinessChanged += OnSelectionReadinessChanged;
@@ -170,6 +180,7 @@ public sealed partial class RecordingSetupWindow : Window
         UpdateStartButtonEnabled();
 
         Closed += OnClosed;
+        Activated += OnSetupActivated;
     }
 
     /// <param name="isStudioRecording">
@@ -274,6 +285,7 @@ public sealed partial class RecordingSetupWindow : Window
             }
 
             _cameraDenied = !cameraAllowed;
+            _microphoneAccessDenied = wantMicrophone && !microphoneAllowed;
             WebcamOptions.SetWebcamAllowed(cameraAllowed);
             AudioDevices.SetMicrophoneAllowed(microphoneAllowed);
 
@@ -302,6 +314,7 @@ public sealed partial class RecordingSetupWindow : Window
             {
                 AudioDevices.IsMicrophoneToggleEnabled = !_microphonePermissionPending;
                 UpdateStartButtonEnabled();
+                _ = RefreshMicrophonePreviewAsync();
             }
         }
     }
@@ -484,6 +497,7 @@ public sealed partial class RecordingSetupWindow : Window
             var allowed = await _mediaPermissions.RequestMicrophoneAccessAsync();
             if (!_closed)
             {
+                _microphoneAccessDenied = !allowed;
                 AudioDevices.SetMicrophoneAllowed(allowed);
             }
         }
@@ -494,6 +508,7 @@ public sealed partial class RecordingSetupWindow : Window
             {
                 AudioDevices.IsMicrophoneToggleEnabled = !_webcamPermissionPending;
                 UpdateStartButtonEnabled();
+                _ = RefreshMicrophonePreviewAsync();
             }
         }
     }
@@ -526,6 +541,7 @@ public sealed partial class RecordingSetupWindow : Window
             }
 
             WebcamOptions.SetWebcamAllowed(isCameraAllowed);
+            _microphoneAccessDenied = !isMicrophoneAllowed;
             AudioDevices.SetMicrophoneAllowed(isMicrophoneAllowed);
         }
         finally
@@ -536,6 +552,7 @@ public sealed partial class RecordingSetupWindow : Window
                 WebcamOptions.IsWebcamToggleEnabled = true;
                 AudioDevices.IsMicrophoneToggleEnabled = !_microphonePermissionPending;
                 UpdateStartButtonEnabled();
+                _ = RefreshMicrophonePreviewAsync();
             }
         }
     }
@@ -551,9 +568,168 @@ public sealed partial class RecordingSetupWindow : Window
         UpdateMouseClicksVisual();
     }
 
-    private void OnSelectionReadinessChanged(object? sender, EventArgs e) => UpdateStartButtonEnabled();
+    private void OnSelectionReadinessChanged(object? sender, EventArgs e)
+    {
+        UpdateStartButtonEnabled();
+        _ = RefreshMicrophonePreviewAsync();
+    }
+
+    private void OnMicrophoneSourceChanged(object? sender, EventArgs e) => _ = RefreshMicrophonePreviewAsync();
+
+    private void OnSetupActivated(object sender, WindowActivatedEventArgs args)
+    {
+        if (!_closed && args.WindowActivationState != WindowActivationState.Deactivated)
+        {
+            if (_mediaPermissions.HasMicrophoneAccess)
+            {
+                _microphoneAccessDenied = false;
+            }
+            _ = RefreshMicrophonePreviewAsync();
+        }
+    }
+
+    private async Task RefreshMicrophonePreviewAsync()
+    {
+        var revision = ++_microphonePreviewRevision;
+        await _microphonePreviewGate.WaitAsync();
+        try
+        {
+            if (revision != _microphonePreviewRevision)
+            {
+                return;
+            }
+
+            var enabled = !_closed && !_completed && _captureType == CaptureType.Video
+                && AudioDevices.RecordMicrophone && AudioDevices.IsMicrophoneSelectionReady
+                && !_microphonePermissionPending && !_webcamPermissionPending;
+            var deviceId = AudioDevices.SelectedMicrophoneId;
+            if (enabled && _microphonePreview is not null && _previewMicrophoneId == deviceId
+                && _mediaPermissions.HasMicrophoneAccess)
+            {
+                return;
+            }
+
+            _microphonePreviewTimer.Stop();
+            var previous = _microphonePreview;
+            _microphonePreview = null;
+            _previewMicrophoneId = null;
+            if (previous is not null)
+            {
+                await Task.Run(previous.Dispose);
+            }
+
+            if (!enabled || _closed || _completed || revision != _microphonePreviewRevision)
+            {
+                if (!_closed)
+                {
+                    ShowMicrophoneInputReading(_microphoneAccessDenied
+                        ? new(0, "Microphone access is off. Allow it in Windows Settings.", true)
+                        : null);
+                }
+                return;
+            }
+
+            ShowMicrophoneInputReading(new(0, "Starting microphone…"));
+            if (!_mediaPermissions.HasMicrophoneAccess)
+            {
+                var allowed = await _mediaPermissions.RequestMicrophoneAccessAsync();
+                if (_closed || _completed || revision != _microphonePreviewRevision)
+                {
+                    return;
+                }
+                if (!allowed)
+                {
+                    _microphoneAccessDenied = true;
+                    ShowMicrophoneInputReading(new(0, "Microphone access is off. Allow it in Windows Settings.", true));
+                    return;
+                }
+            }
+            _microphoneAccessDenied = false;
+
+            var monitor = new MicrophoneInputMonitor(deviceId);
+            try
+            {
+                await Task.Run(monitor.Start);
+            }
+            catch
+            {
+                monitor.Dispose();
+                throw;
+            }
+            if (_closed || _completed || revision != _microphonePreviewRevision)
+            {
+                await Task.Run(monitor.Dispose);
+                return;
+            }
+
+            _microphonePreview = monitor;
+            _previewMicrophoneId = deviceId;
+            _microphonePreviewTimer.Start();
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Microphone preview failed: {ex}");
+            if (!_closed && !_completed && revision == _microphonePreviewRevision)
+            {
+                ShowMicrophoneInputReading(new(0, "Microphone preview couldn't start. Check the device or choose another input.", true));
+            }
+        }
+        finally
+        {
+            _microphonePreviewGate.Release();
+        }
+    }
+
+    private void OnMicrophonePreviewTick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
+    {
+        if (!_closed && !_completed && _microphonePreview is { } monitor)
+        {
+            var reading = monitor.Read();
+            ShowMicrophoneInputReading(reading);
+            if (reading.Failed)
+            {
+                Debug.WriteLine($"Microphone preview failed: {reading.Status}");
+                _microphonePreviewTimer.Stop();
+                _ = ReleaseFailedMicrophonePreviewAsync(monitor);
+            }
+        }
+    }
+
+    private async Task ReleaseFailedMicrophonePreviewAsync(MicrophoneInputMonitor monitor)
+    {
+        await _microphonePreviewGate.WaitAsync();
+        try
+        {
+            if (ReferenceEquals(_microphonePreview, monitor))
+            {
+                _microphonePreview = null;
+                _previewMicrophoneId = null;
+                await Task.Run(monitor.Dispose);
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Microphone preview cleanup failed: {ex}");
+            if (!_closed)
+            {
+                ShowMicrophoneInputReading(new(0, "Microphone preview couldn't stop. Close setup and try again.", true));
+            }
+        }
+        finally
+        {
+            _microphonePreviewGate.Release();
+        }
+    }
 
     private void OnPreviewSourceChanged(object? sender, EventArgs e) => _ = RefreshSetupPreviewAsync();
+
+    private void ShowMicrophoneInputReading(MicrophoneInputReading? reading)
+    {
+        if (AudioDevices.ShowMicrophoneInput(reading) && !_closed)
+        {
+            ResizeToContent();
+        }
+    }
 
     private async Task RefreshSetupPreviewAsync()
     {
@@ -753,7 +929,12 @@ public sealed partial class RecordingSetupWindow : Window
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _closed = true;
+        ++_microphonePreviewRevision;
+        _microphonePreviewTimer.Stop();
+        _microphonePreviewTimer.Tick -= OnMicrophonePreviewTick;
+        Activated -= OnSetupActivated;
         AudioDevices.MicrophoneToggleRequested -= OnMicrophoneToggleRequested;
+        AudioDevices.MicrophoneSourceChanged -= OnMicrophoneSourceChanged;
         WebcamOptions.WebcamToggleRequested -= OnWebcamToggleRequested;
         WebcamOptions.PreviewSourceChanged -= OnPreviewSourceChanged;
         AudioDevices.ReadinessChanged -= OnSelectionReadinessChanged;
@@ -773,6 +954,21 @@ public sealed partial class RecordingSetupWindow : Window
     {
         try
         {
+            await _microphonePreviewGate.WaitAsync();
+            try
+            {
+                var microphone = _microphonePreview;
+                _microphonePreview = null;
+                if (microphone is not null)
+                {
+                    await Task.Run(microphone.Dispose);
+                }
+            }
+            finally
+            {
+                _microphonePreviewGate.Release();
+            }
+
             await _previewGate.WaitAsync();
             try
             {

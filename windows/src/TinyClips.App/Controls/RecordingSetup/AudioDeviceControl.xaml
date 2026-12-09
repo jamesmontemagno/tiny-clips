@@ -56,6 +56,31 @@
             </Grid>
         </ToggleButton>
 
+        <!--  Live microphone level before recording. Collapsed unless the preview is running or
+              has an error to report; status lives in the tooltip and the toggle's help text.  -->
+        <Grid
+            x:Name="MicrophoneInputMeter"
+            Width="4"
+            Height="22"
+            Margin="-4,0,0,0"
+            VerticalAlignment="Center"
+            AutomationProperties.AccessibilityView="Raw"
+            Background="{ThemeResource ControlStrongFillColorDisabledBrush}"
+            CornerRadius="2"
+            Visibility="Collapsed">
+            <Border
+                x:Name="MicrophoneInputLevelFill"
+                Height="0"
+                VerticalAlignment="Bottom"
+                Background="{ThemeResource AccentFillColorDefaultBrush}"
+                CornerRadius="2" />
+            <Border
+                x:Name="MicrophoneInputErrorFill"
+                Background="{ThemeResource SystemFillColorCriticalBrush}"
+                CornerRadius="2"
+                Visibility="Collapsed" />
+        </Grid>
+
         <DropDownButton
             x:Name="MicrophoneDeviceButton"
             AutomationProperties.AutomationId="SetupMicrophoneDeviceButton"

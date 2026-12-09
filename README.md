@@ -25,6 +25,11 @@ video (MP4), and animated GIFs of a selected screen region — on **macOS** and 
 - **Region Selection** — Drag to select any portion of a screen; press **M** to toggle a pixel-grid magnifier, or **S** to snap to windows (and, on Windows, app panes and web content). Snapping resets after each selection.
   Turn off **Show region capture instructions** in Settings → General to hide hints, coordinates, and dimensions while keeping the crosshair, selection border, and magnifier. Instructions are on by default.
 - **Global Hotkeys** — Quick capture from anywhere
+- **Microphone Input Check** — On macOS and Windows, video, Studio, and camera-only setup
+  show live input levels when the microphone is enabled. Speak before recording to check
+  the selected input. Quiet input and permission/device problems have separate messages;
+  hover for the full status. Preview audio is not saved or played back, and monitoring stops
+  before recording or when setup closes. This preflight feedback is UI-only, not an Agent API.
 - **Configurable** — Save location, clipboard, reveal-in-Finder/Explorer, GIF quality, trimmer toggles, and more
 - **Illustrated Guide** — Open Guide from the menu bar or tray for offline feature overviews and practical steps in **Capture**, **Editor**, **Recording**, **Studio**, **Library**, **Agents**, and **Help** tabs. Theme-aware drawings explain the workflows; Help shows your current shortcuts. Each topic scrolls separately, with links to the full website documentation.
 
