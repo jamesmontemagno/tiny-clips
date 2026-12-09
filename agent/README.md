@@ -34,12 +34,14 @@ CLI and MCP requests normally time out after 150 seconds; `studio.export` and `e
 The package is also an MCP server (`tinyclips mcp`, stdio):
 
 ```json
-{ "mcpServers": { "tinyclips": { "command": "dotnet", "args": ["dnx", "TinyClips", "--verbosity", "quiet", "--yes", "--", "mcp"] } } }
+{ "mcpServers": { "tinyclips": { "command": "dotnet", "args": ["dnx", "TinyClips@0.4.0", "--verbosity", "quiet", "--yes", "--", "mcp"] } } }
 ```
 
 Each contract command becomes a `tinyclips_<domain>_<verb>` tool, plus `tinyclips_status`. Pair with the CLI first; the MCP server uses the same saved token.
 
 `dotnet dnx` avoids the Windows `dnx.cmd` wrapper, and quiet restore keeps NuGet text out of MCP's stdout. MCP uses the official [`modelcontextprotocol/csharp-sdk`](https://github.com/modelcontextprotocol/csharp-sdk), through its `ModelContextProtocol.Core` package. The SDK owns stdio framing, lifecycle, version negotiation, request cancellation, and protocol errors. Tiny Clips supplies contract-driven tools and forwards calls to the app; SDK logs go to stderr, never protocol stdout.
+
+The plugin pins `TinyClips@<plugin-version>` to prevent an older cached CLI from supplying outdated tools. For manual setup, use the pin from the current root `mcp.json` (0.4.0 in the example). Update the plugin with `copilot plugin update tinyclips`, then restart its MCP connection or start a fresh agent session. Unversioned standalone `dnx` commands above are convenient but do not guarantee a new release; use the same explicit pin when you need matching commands. Configured NuGet feeds are preserved. If a proxy has not mirrored the pinned version, wait for it to synchronize or deliberately configure an approved source; do not downgrade silently or clear all caches.
 
 ## Skills
 
@@ -85,9 +87,9 @@ They inspect the actual `.nupkg`, install it into an isolated tool directory, an
 
 [`agent-build.yml`](../.github/workflows/agent-build.yml) packs the candidate once on Linux, then builds, tests, and runs smoke tests against that same package on Linux, Windows, Apple silicon macOS, and Intel macOS. Relevant PRs and pushes to `main`/`develop` run these jobs; manual dispatch always runs them. The stable **Agent CLI result** check succeeds on an intentional skip but fails on failed detection or validation. Agent/plugin Markdown is included because it ships in the package or supplies workflow Skills.
 
-[`agent-release.yml`](../.github/workflows/agent-release.yml) publishes only on **`agent-v<version>` tags**, independently of the macOS and Windows app tags. Before tagging, update `PackageVersion` in the CLI project, `version` in the root [`plugin.json`](../plugin.json), and both versions in `agent/src/TinyClips.Cli/.mcp/server.json` to the same value. The tag must match those committed versions. The release reuses the full CI matrix, publishes the tested Linux `.nupkg`, and attaches that package and a portable plugin ZIP to a separate GitHub release. Prerelease tags such as `agent-v0.2.0-preview.1` create prereleases. Merging a PR alone does not publish.
+[`agent-release.yml`](../.github/workflows/agent-release.yml) publishes only on **`agent-v<version>` tags**, independently of the macOS and Windows app tags. Before tagging, run `node agent/scripts/bump-version.mjs <version>` to synchronize `PackageVersion` in the CLI project, the root [`plugin.json`](../plugin.json), both versions in `agent/src/TinyClips.Cli/.mcp/server.json`, and the `TinyClips@<version>` launch pin in [`mcp.json`](../mcp.json). The marketplace intentionally stays pinned to the latest published stable release; its one-time 0.4.0 bootstrap pin is refreshed onto a commit reachable from the default branch, and after NuGet publication the release workflow opens a PR to advance the source to the new release tag and commit. Do not bump the marketplace to an unpublished version. The tag must match the committed Agent package metadata and the marketplace must remain pinned to a published-compatible source; CI and tag scripts reject drift. The release reuses the full CI matrix, publishes the tested Linux `.nupkg`, and attaches that package and a portable plugin ZIP to a separate GitHub release. Prerelease tags such as `agent-v0.2.0-preview.1` create prereleases but do not move the stable marketplace pin. Merging a PR alone does not publish.
 
-The Release Hub's Agent tab can run `node agent/scripts/bump-version.mjs <version>` on an isolated release branch and open a version-bump PR. After merging it, update your local `main` and use the separately confirmed **Publish tag** action. The script can also be run manually from the repository root.
+The Release Hub's Agent tab can run `node agent/scripts/bump-version.mjs <version>` on an isolated release branch and open a version-bump PR. After merging it, update your local `main` and use the separately confirmed **Publish tag** action. The release workflow then opens a second PR to move the marketplace to the newly published stable version. The script can also be run manually from the repository root.
 
 Configure [NuGet.org Trusted Publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing) with:
 

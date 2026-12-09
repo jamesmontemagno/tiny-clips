@@ -38,7 +38,7 @@ Connect an AI agent to Tiny Clips on macOS or Windows with bundled MCP tools and
 https://github.com/jamesmontemagno/tiny-clips.git
 ```
 
-No manual clone is required for VS Code. With GitHub Copilot CLI, register the Tiny Clips marketplace and install the plugin:
+No manual clone is required for VS Code. In this repository, Copilot CLI reads the shared repository settings to register the Tiny Clips marketplace. Install the plugin explicitly; in other repositories, register the marketplace first:
 
 ```sh
 copilot plugin marketplace add jamesmontemagno/tiny-clips

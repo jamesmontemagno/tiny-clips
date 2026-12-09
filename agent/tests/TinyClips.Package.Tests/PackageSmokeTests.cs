@@ -109,8 +109,9 @@ public class PackageSmokeTests
                 executable = server["command"]!.GetValue<string>();
                 var pluginArgs = server["args"]!.AsArray().Select(a => a!.GetValue<string>()).ToArray();
                 Assert.Equal("dnx", pluginArgs[0]);
+                Assert.Equal($"TinyClips@{PackageVersion}", pluginArgs[1]);
                 Assert.Equal("mcp", pluginArgs[^1]);
-                prefix = [.. pluginArgs[..2], "--version", PackageVersion, "--source", PackageDirectory,
+                prefix = [.. pluginArgs[..2], "--source", PackageDirectory,
                     "--configfile", config, "--no-http-cache", .. pluginArgs[2..^1]];
             }
             else

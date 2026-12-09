@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { getSettings } from "./settings.mjs";
+import { isPinnedMarketplaceRelease } from "../../../agent/scripts/update-marketplace-release.mjs";
 
 const execFileAsync = promisify(execFile);
 const TAG_PATTERNS = {
@@ -195,24 +196,38 @@ async function readMacVersion(root) {
     return match?.[1] ?? "unknown";
 }
 
-async function readAgentVersions(root) {
-    const [project, pluginText, registryText] = await Promise.all([
+export async function readAgentVersions(root) {
+    const [project, pluginText, registryText, marketplaceText, mcpText] = await Promise.all([
         readFile(`${root}/agent/src/TinyClips.Cli/TinyClips.Cli.csproj`, "utf8"),
         readFile(`${root}/plugin.json`, "utf8"),
         readFile(`${root}/agent/src/TinyClips.Cli/.mcp/server.json`, "utf8"),
+        readFile(`${root}/.github/plugin/marketplace.json`, "utf8"),
+        readFile(`${root}/mcp.json`, "utf8"),
     ]);
     const registry = JSON.parse(registryText);
+    const marketplace = JSON.parse(marketplaceText);
+    const entries = Array.isArray(marketplace.plugins)
+        ? marketplace.plugins.filter((entry) => entry?.name === "tinyclips") : [];
+    const server = JSON.parse(mcpText).mcpServers?.tinyclips;
     const versions = {
         cli: project.match(/<PackageVersion>([^<]+)<\/PackageVersion>/)?.[1] ?? null,
         plugin: JSON.parse(pluginText).version ?? null,
         registry: registry.version ?? null,
         package: registry.packages?.[0]?.version ?? null,
+        marketplace: entries?.length === 1 ? entries[0].version ?? null : null,
+        launch: server?.command === "dotnet" && Array.isArray(server.args) &&
+            server.args[0] === "dnx" && typeof server.args[1] === "string" &&
+            JSON.stringify(server.args.slice(2)) === JSON.stringify(["--verbosity", "quiet", "--yes", "--", "mcp"])
+            ? server.args[1].match(/^TinyClips@([^@\s]+)$/)?.[1] ?? null : null,
     };
-    const values = Object.values(versions);
+    const packageVersions = [versions.cli, versions.plugin, versions.registry, versions.package, versions.launch];
+    const marketplacePinned = entries.length === 1 && isPinnedMarketplaceRelease(entries[0]);
     return {
-        version: values[0] ?? null,
+        version: versions.cli ?? null,
         versions,
-        consistent: Boolean(values[0]) && values.every((value) => value === values[0]),
+        marketplacePinned,
+        consistent: Boolean(packageVersions[0]) && packageVersions.every((value) => value === packageVersions[0]) &&
+            marketplacePinned,
     };
 }
 
@@ -728,7 +743,7 @@ export async function generateReleaseNotes(platform, version) {
                 "Run without installing globally:",
                 "",
                 "```text",
-                "dnx TinyClips status",
+                `dnx TinyClips@${tag.replace(/^agent-v/, "")} status`,
                 "```",
                 "",
                 "Or install the .NET tool:",
@@ -738,7 +753,7 @@ export async function generateReleaseNotes(platform, version) {
                 "```",
                 "",
                 "## Release validation",
-                "- The agent CLI, plugin, and MCP metadata versions match the release tag.",
+                "- The Agent CLI and pinned MCP launch match the release tag; the marketplace remains on the latest published plugin until its post-publish update PR is merged.",
                 "- The candidate package is tested on Linux, Windows, macOS Apple silicon, and macOS Intel.",
                 "- NuGet Trusted Publishing exchanges the GitHub OIDC token for a short-lived API key.",
             ];
@@ -835,6 +850,7 @@ export async function getReleaseSnapshot() {
             packageVersion: platform === "agent" ? agentVersions.version : null,
             packageVersions: platform === "agent" ? agentVersions.versions : null,
             packageVersionsConsistent: platform === "agent" ? agentVersions.consistent : null,
+            marketplacePinned: platform === "agent" ? agentVersions.marketplacePinned : null,
             agentReleasePullRequests: platform === "agent" ? agentReleasePullRequests : null,
             changelog: config.changelog,
             unreleasedNotes: extractSection(markdown, config.unreleasedHeading),
@@ -949,6 +965,7 @@ export async function performReleaseAction(action, input) {
                 "agent/CHANGELOG.md",
                 "agent/src/TinyClips.Cli/TinyClips.Cli.csproj",
                 "plugin.json",
+                "mcp.json",
                 "agent/src/TinyClips.Cli/.mcp/server.json",
             ], { cwd: checkout });
             await run("git", ["-c", `user.name=${authorName}`, "-c", `user.email=${authorEmail}`, "commit", "-m", `Bump agent version for ${input.tag}\n\nCo-authored-by: copilot-swe-agent[bot] <198982749+Copilot@users.noreply.github.com>`], { cwd: checkout });
@@ -956,7 +973,7 @@ export async function performReleaseAction(action, input) {
             await run("gh", [
                 "pr", "create", "--base", "main", "--head", releaseBranch(input.tag),
                 "--title", `Release ${input.tag}`,
-                "--body", `Updates the CLI, plugin, and MCP metadata to ${input.tag.slice("agent-v".length)}. After this PR merges, publish ${input.tag} from the Release Hub.`,
+                "--body", `Updates the CLI, plugin, MCP metadata, and MCP launch pin to ${input.tag.slice("agent-v".length)}. The marketplace remains pinned to the latest published release and is updated by the release workflow after NuGet publication.`,
             ], { cwd: checkout });
         } finally {
             await rm(temporaryDirectory, { recursive: true, force: true });
@@ -993,7 +1010,7 @@ export async function performReleaseAction(action, input) {
         }
         const expectedVersion = input.tag.slice("agent-v".length);
         if (!versions.consistent || versions.version !== expectedVersion) {
-            throw new Error(`Agent tag ${input.tag} does not match the committed CLI, plugin, and MCP versions.`);
+            throw new Error(`Agent tag ${input.tag} does not match the committed CLI, plugin, MCP metadata, and MCP launch versions, or the marketplace is not pinned to a published release.`);
         }
         if (localTag.ok) {
             throw new Error(`Local tag ${input.tag} already exists. Publish or remove it explicitly before retrying.`);

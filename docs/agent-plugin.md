@@ -4,7 +4,7 @@ A portable [Agent Plugin](https://agent-plugins.org/) (spec 1.0.0) that connects
 
 | Component | What it adds |
 |---|---|
-| `mcp.json` | The `tinyclips` stdio MCP server, launched with `dotnet dnx TinyClips --verbosity quiet --yes -- mcp` |
+| `mcp.json` | The `tinyclips` stdio MCP server, launched with `dotnet dnx TinyClips@<plugin-version> --verbosity quiet --yes -- mcp` |
 | `skills/` | `tinyclips-setup`, `tinyclips-capture`, `tinyclips-record-demo`, `tinyclips-library`, `tinyclips-studio` |
 
 ## Before you install
@@ -30,7 +30,7 @@ For local development, you can enter the absolute path to the repository root in
 
 ### GitHub Copilot CLI
 
-Register the Tiny Clips marketplace, then install the plugin:
+When you use Copilot CLI in this repository, `.github/copilot/settings.json` makes the Tiny Clips marketplace available. It does not install or enable the plugin automatically: Tiny Clips requires the local app, Agent Control, and pairing, so opt in explicitly. In other repositories, register the marketplace once first:
 
 ```sh
 copilot plugin marketplace add jamesmontemagno/tiny-clips
@@ -49,3 +49,9 @@ For another Agent Plugins-compatible client, use that client's plugin install fl
 The plugin uses the same permissions as the CLI. Tiny Clips enforces scopes and asks before deleting or discarding anything.
 
 The `dotnet dnx` form works without launching a Windows `.cmd` wrapper. Quiet restore is required to keep NuGet installation messages off MCP's JSON-RPC stdout stream.
+
+The marketplace source is pinned by commit SHA. The initial 0.4.0 entry uses the reviewed version-sync commit that added the matching `dnx` pin; after merge, a bootstrap workflow opens a small PR to move that pin onto a commit reachable from the default branch. Later stable releases use their release tag and exact commit SHA. The release workflow opens a marketplace update PR only after publishing the matching NuGet package; prereleases do not move the stable marketplace. Run `copilot plugin update tinyclips` to update an existing install, then restart its MCP connection or start a fresh agent session. For manual MCP setup or matching terminal commands, copy the version from the current repository `mcp.json`. An unversioned `dnx TinyClips` is not a reliable update check.
+
+Configured NuGet feeds are not overridden. If your proxy/feed has not mirrored the pinned release, wait for synchronization or deliberately configure an approved source. Do not silently substitute an older package. Updating the global `tinyclips` tool does not change the plugin's pinned CLI or upgrade the desktop app.
+
+VS Code's direct **Install Plugin from Source** flow uses the repository's default branch rather than the release-pinned marketplace entry. For Copilot CLI, prefer the marketplace install when you need the latest stable published plugin; use direct source installation as a compatibility fallback or for development.

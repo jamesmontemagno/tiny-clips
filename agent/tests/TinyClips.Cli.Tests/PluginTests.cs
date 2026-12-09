@@ -22,7 +22,7 @@ public class PluginTests
     static JsonObject Read(string file) => JsonNode.Parse(File.ReadAllText(Path.Combine(PluginRoot, file)))!.AsObject();
 
     [Fact]
-    public void ManifestTargetsAgentPlugins1AndMatchesTheToolVersion()
+    public void ManifestTargetsAgentPlugins1AndHasAReleasePinnedMarketplaceSource()
     {
         var manifest = Read("plugin.json");
         string[] allowed = ["$schema", "name", "version", "description", "author", "homepage", "repository", "license", "keywords", "extensions"];
@@ -39,6 +39,25 @@ public class PluginTests
         var package = Assert.Single(registry["packages"]!.AsArray());
         Assert.Equal("TinyClips", (string?)package!["identifier"]);
         Assert.Equal(packageVersion, (string?)package["version"]);
+        var marketplace = Read(Path.Combine(".github", "plugin", "marketplace.json"));
+        var entry = Assert.Single(marketplace["plugins"]!.AsArray(), p => (string?)p!["name"] == "tinyclips");
+        Assert.Matches(@"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$", (string?)entry!["version"]);
+        var source = entry["source"]!.AsObject();
+        Assert.Equal("github", (string?)source["source"]);
+        Assert.Equal("jamesmontemagno/tiny-clips", (string?)source["repo"]);
+        Assert.Equal(".", (string?)source["path"]);
+        Assert.Contains((string?)source["ref"], new[] { "main", $"agent-v{(string?)entry["version"]}" });
+        Assert.Matches("^[0-9a-f]{40}$", (string?)source["sha"]);
+    }
+
+    [Fact]
+    public void RepositorySettingsRegisterMarketplaceWithoutEnablingThePlugin()
+    {
+        var settings = Read(Path.Combine(".github", "copilot", "settings.json"));
+        var marketplace = settings["extraKnownMarketplaces"]!["tinyclips"]!;
+        Assert.Equal("github", (string?)marketplace["source"]!["source"]);
+        Assert.Equal("jamesmontemagno/tiny-clips", (string?)marketplace["source"]!["repo"]);
+        Assert.False(settings.ContainsKey("enabledPlugins"));
     }
 
     [Fact]
@@ -50,7 +69,8 @@ public class PluginTests
         var server = mcp["mcpServers"]!["tinyclips"]!.AsObject();
         Assert.Equal("stdio", (string?)server["type"]);
         Assert.Equal("dotnet", (string?)server["command"]);
-        Assert.Equal(["dnx", "TinyClips", "--verbosity", "quiet", "--yes", "--", "mcp"],
+        var version = (string)Read("plugin.json")["version"]!;
+        Assert.Equal(["dnx", $"TinyClips@{version}", "--verbosity", "quiet", "--yes", "--", "mcp"],
             server["args"]!.AsArray().Select(a => (string)a!));
     }
 

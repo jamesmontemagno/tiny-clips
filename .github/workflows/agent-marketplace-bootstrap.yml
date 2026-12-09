@@ -1,0 +1,41 @@
+name: Agent marketplace bootstrap
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/plugin/marketplace.json
+      - plugin.json
+      - mcp.json
+      - agent/src/TinyClips.Cli/TinyClips.Cli.csproj
+      - agent/src/TinyClips.Cli/.mcp/server.json
+
+permissions:
+  contents: read
+
+jobs:
+  bootstrap:
+    name: Refresh the initial marketplace commit pin
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+      - name: Pin the bootstrap source to a durable main commit
+        run: node agent/scripts/update-marketplace-bootstrap.mjs
+      - name: Create marketplace bootstrap update pull request
+        uses: peter-evans/create-pull-request@v8
+        with:
+          base: ${{ github.event.repository.default_branch }}
+          branch: agent-marketplace-bootstrap
+          delete-branch: true
+          commit-message: "Refresh Tiny Clips marketplace bootstrap pin"
+          title: "Refresh Tiny Clips marketplace bootstrap pin"
+          body: |
+            Pins the initial marketplace source to a commit reachable from the default branch. The current stable release is unchanged.
+          add-paths: .github/plugin/marketplace.json
