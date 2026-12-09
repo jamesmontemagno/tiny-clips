@@ -105,8 +105,8 @@ public static class RegionSelectController
             }
         }
 
-        bool CanHandleKeyboard(RegionSelectWindow window) =>
-            selectionOwner is not null ? selectionOwner == window : initialActive == window;
+        RegionSelectWindow? KeyboardOwner() =>
+            completed != 0 ? null : selectionOwner ?? initialActive;
 
         bool TryClaimMonitor(RegionSelectWindow window)
         {
@@ -362,7 +362,7 @@ public static class RegionSelectController
                 windows.Add(new RegionSelectWindow(
                     monitor, backdrops[i], Complete, OnMagnifierKeyDown, OnDeactivated,
                     OnSnapKeyDown, OnHover, OnSnapStep, OnSnapWheel, OnSnapCommit,
-                    CanHandleKeyboard, TryClaimMonitor, OnKeyboardSelectionStarted, OnMouseSelectionReview,
+                    KeyboardOwner, TryClaimMonitor, OnKeyboardSelectionStarted, OnMouseSelectionReview,
                     confirmMouseDrag, showInstructions, initialX, initialY));
             }
 

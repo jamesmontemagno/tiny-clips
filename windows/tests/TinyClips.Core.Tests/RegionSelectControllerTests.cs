@@ -140,6 +140,36 @@ namespace TinyClips.Core.Tests
         }
 
         [Fact]
+        public async Task KeysOnAnyOverlayRouteToTheSelectionOwner()
+        {
+            var frame = new CapturedFrame(new byte[4], 1, 1);
+            using var services = new ServiceCollection()
+                .AddSingleton<ICaptureSettings>(new CaptureSettings(new MemorySettings()))
+                .AddSingleton<IScreenCaptureService>(new FakeCapture(frame, frame))
+                .BuildServiceProvider();
+            TinyClips.App.App.Services = services;
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            RegionSelectWindow.Windows.Clear();
+            var selection = RegionSelectController.RunAsync(new[] { Monitor(0, 1), Monitor(800, 2) }, cancellation.Token);
+            var left = RegionSelectWindow.Windows[0];
+            var right = RegionSelectWindow.Windows[1];
+
+            // Windows may leave focus on either overlay; both must reach the initial input owner.
+            var initial = Assert.Single(RegionSelectWindow.Windows, window => window.IsInputOwner);
+            Assert.Same(initial, left.KeyboardOwner);
+            Assert.Same(initial, right.KeyboardOwner);
+
+            var other = initial == left ? right : left;
+            Assert.True(other.TryClaim());
+            Assert.Same(other, left.KeyboardOwner);
+            Assert.Same(other, right.KeyboardOwner);
+
+            cancellation.Cancel();
+            Assert.Null(await selection);
+            Assert.Null(left.KeyboardOwner);
+        }
+
+        [Fact]
         public async Task SnapCanMoveToAnotherMonitorBeforeTheFirstCorner()
         {
             var frame = new CapturedFrame(new byte[4], 1, 1);
@@ -369,6 +399,7 @@ namespace TinyClips.App
         private readonly Action<RegionSelectWindow, int, int> _hover;
         private readonly Func<RegionSelectWindow, int, bool> _snapWheel;
         private readonly Action _enter;
+        private readonly Func<RegionSelectWindow?> _keyboardOwner;
         private readonly Func<RegionSelectWindow, bool> _tryClaimMonitor;
         private readonly Action<RegionSelectWindow> _keyboardSelectionStarted;
         private readonly Action _mouseSelectionReview;
@@ -395,7 +426,7 @@ namespace TinyClips.App
             Action<bool> magnifierKey, Action deactivated, Action<bool> snapKey,
             Action<RegionSelectWindow, int, int> hover, Action<int> step,
             Func<RegionSelectWindow, int, bool> snapWheel, Action enter,
-            Func<RegionSelectWindow, bool> canHandleKeyboard,
+            Func<RegionSelectWindow?> keyboardOwner,
             Func<RegionSelectWindow, bool> tryClaimMonitor,
             Action<RegionSelectWindow> keyboardSelectionStarted,
             Action mouseSelectionReview,
@@ -409,6 +440,7 @@ namespace TinyClips.App
             _hover = hover;
             _snapWheel = snapWheel;
             _enter = enter;
+            _keyboardOwner = keyboardOwner;
             _tryClaimMonitor = tryClaimMonitor;
             _keyboardSelectionStarted = keyboardSelectionStarted;
             _mouseSelectionReview = mouseSelectionReview;
@@ -438,6 +470,7 @@ namespace TinyClips.App
         public void MagnifierKey() => _magnifierKey(false);
         public void SnapKey() => _snapKey(false);
         public bool TryClaim() => _tryClaimMonitor(this);
+        public RegionSelectWindow? KeyboardOwner => _keyboardOwner();
         public void StartKeyboardSelection() => _keyboardSelectionStarted(this);
         public void StartMouseReview() => _mouseSelectionReview();
         public bool SnapWheel(int delta) => _snapWheel(this, delta);

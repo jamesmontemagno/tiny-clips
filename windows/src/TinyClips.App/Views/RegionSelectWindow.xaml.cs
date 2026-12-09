@@ -50,7 +50,7 @@ public sealed partial class RegionSelectWindow : Window
     private readonly Action<int> _onSnapStep;
     private readonly Func<RegionSelectWindow, int, bool> _onSnapWheel;
     private readonly Action _onSnapCommit;
-    private readonly Func<RegionSelectWindow, bool> _canHandleKeyboard;
+    private readonly Func<RegionSelectWindow?> _keyboardOwner;
     private readonly Func<RegionSelectWindow, bool> _tryClaimMonitor;
     private readonly Action<RegionSelectWindow> _onKeyboardSelectionStarted;
     private readonly Action _onMouseSelectionReview;
@@ -90,7 +90,7 @@ public sealed partial class RegionSelectWindow : Window
         Action<int> onSnapStep,
         Func<RegionSelectWindow, int, bool> onSnapWheel,
         Action onSnapCommit,
-        Func<RegionSelectWindow, bool> canHandleKeyboard,
+        Func<RegionSelectWindow?> keyboardOwner,
         Func<RegionSelectWindow, bool> tryClaimMonitor,
         Action<RegionSelectWindow> onKeyboardSelectionStarted,
         Action onMouseSelectionReview,
@@ -109,7 +109,7 @@ public sealed partial class RegionSelectWindow : Window
         _onSnapStep = onSnapStep;
         _onSnapWheel = onSnapWheel;
         _onSnapCommit = onSnapCommit;
-        _canHandleKeyboard = canHandleKeyboard;
+        _keyboardOwner = keyboardOwner;
         _tryClaimMonitor = tryClaimMonitor;
         _onKeyboardSelectionStarted = onKeyboardSelectionStarted;
         _onMouseSelectionReview = onMouseSelectionReview;
@@ -661,7 +661,24 @@ public sealed partial class RegionSelectWindow : Window
             return;
         }
 
-        if (!_canHandleKeyboard(this) || _completed || _closedByController)
+        if (_completed || _closedByController || _keyboardOwner() is not { } owner)
+        {
+            return;
+        }
+
+        // Windows can leave focus on another display's overlay after they are all shown, so keys
+        // go to the overlay that owns the selection and focus follows them there.
+        if (owner != this)
+        {
+            owner.Activate();
+        }
+
+        owner.HandleKeyDown(e);
+    }
+
+    private void HandleKeyDown(KeyRoutedEventArgs e)
+    {
+        if (_completed || _closedByController)
         {
             return;
         }

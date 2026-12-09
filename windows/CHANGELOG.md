@@ -5,6 +5,9 @@ own `CHANGELOG.md` at the repository root.
 
 ## [Unreleased]
 
+### Fixed
+- Region selection on multiple displays: **S** (snap), **M** (magnifier), the arrow keys, **Space**, and **Enter** work again when you start on one display and Windows leaves keyboard focus on another display's overlay. Previously only **Esc** worked.
+
 ## [v2.4.0-windows] - 2026-12-08
 
 ### Added
