@@ -13,7 +13,7 @@ enum AutomationAnnotations {
     private static let allowedKeys: Set<String> = [
         "type", "bounds", "points", "text", "color", "textColor", "fillColor",
         "lineWidth", "fontSize", "redactionLevel", "redactionStyle", "emoji",
-        "pointerStyle", "opacity", "shadow", "calloutShape", "pointerWidth", "cornerRadius", "padding",
+        "pointerStyle", "opacity", "shadow", "calloutShape", "pointerWidth", "cornerRadius", "padding", "zoom", "glassOptics",
     ]
 
     /// Validates every annotation against `imagePixelSize` and returns editor annotations in
@@ -65,8 +65,9 @@ enum AutomationAnnotations {
         case "emoji": tool = .emoji
         case "redact": tool = .blur
         case "pointer": tool = .pointer
+        case "magnify": tool = .magnify
         default:
-            throw fail("type must be rectangle, ellipse, arrow, line, pen, text, callout, number, emoji, redact, or pointer.")
+            throw fail("type must be rectangle, ellipse, arrow, line, pen, text, callout, number, emoji, redact, pointer, or magnify.")
         }
 
         let bounds = try parseBounds(object["bounds"], imagePixelSize: size, label: label)
@@ -136,6 +137,28 @@ enum AutomationAnnotations {
             text: "",
             points: points.map { CGPoint(x: $0.x / size.width, y: $0.y / size.height) }
         )
+
+        if tool == .magnify {
+            guard bounds.size.width >= 1, bounds.size.width == bounds.size.height else {
+                throw fail("bounds must be square and at least one pixel wide for magnify.")
+            }
+            if let key = object.keys.first(where: { !["type", "bounds", "zoom", "glassOptics"].contains($0) }) {
+                throw fail("\(key) is not used by magnify.")
+            }
+            if let value = object["zoom"] {
+                guard let zoom = AutomationValue.double(value), zoom.isFinite, MagnifyLens.zoomRange.contains(CGFloat(zoom)) else {
+                    throw fail("zoom must be a number from 1 to 5.")
+                }
+                annotation.lens.zoom = CGFloat(zoom)
+            }
+            if let value = object["glassOptics"] {
+                guard let enabled = AutomationValue.bool(value) else { throw fail("glassOptics must be true or false.") }
+                annotation.lens.glassOptics = enabled
+            }
+            annotation.lineWidth = 0
+        } else if object["zoom"] != nil || object["glassOptics"] != nil {
+            throw fail("zoom and glassOptics are only used by magnify.")
+        }
 
         let text = try optionalString(object["text"], key: "text", label: label)
         switch tool {
@@ -367,6 +390,8 @@ enum AutomationAnnotations {
             imagePixelSize: CGSize(width: rep.pixelsWide, height: rep.pixelsHigh)
         )
         viewModel.annotations = annotations
+        // Agent bounds are in-image; a lens shadow must not shift the origin of the result.
+        if annotations.contains(where: { $0.tool == .magnify }) { viewModel.expandsCanvasForAnnotations = false }
         guard let url = viewModel.save(to: destination(viewModel.saveFormat.rawValue)) else {
             throw AutomationError(.internal, "Could not save the annotated screenshot.")
         }

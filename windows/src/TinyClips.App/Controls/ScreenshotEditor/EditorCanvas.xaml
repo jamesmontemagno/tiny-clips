@@ -100,6 +100,8 @@
                         StrokeDashArray="4,2"
                         StrokeThickness="1.5"
                         Visibility="Collapsed" />
+                    <Ellipse x:Name="LensSelectionRing" Canvas.ZIndex="10000" IsHitTestVisible="False"
+                             Stroke="{ThemeResource AccentFillColorDefaultBrush}" StrokeThickness="1.5" Visibility="Collapsed" />
                     <Rectangle x:Name="TopLeftResizeHandle" Canvas.ZIndex="10001" Width="10" Height="10"
                                Fill="{ThemeResource ControlSolidFillColorDefaultBrush}" IsHitTestVisible="False"
                                Stroke="{ThemeResource AccentFillColorDefaultBrush}" StrokeThickness="2" Visibility="Collapsed" />

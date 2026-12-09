@@ -11,6 +11,7 @@ internal enum AnnotationResizeHandle
     TopRight,
     BottomLeft,
     BottomRight,
+    LensRim,
 }
 
 /// <summary>

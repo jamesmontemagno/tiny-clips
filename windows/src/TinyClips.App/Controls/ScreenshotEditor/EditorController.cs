@@ -1226,6 +1226,44 @@ internal sealed class EditorController : IDisposable
         return ann;
     }
 
+    private MagnifyLens _lensDefault = MagnifyLens.Default;
+    private double _lensSizeDefault = MagnifyLens.DefaultSizePercent;
+
+    public MagnifyLens LensForInspector => SelectedAnnotation is { Tool: EditTool.Magnify } ann ? ann.Lens : _lensDefault;
+    public double LensSizePercent => SelectedAnnotation is { Tool: EditTool.Magnify } ann && _bitmap is not null
+        ? ann.Bounds.Width * 100 / Math.Min(_bitmap.PixelWidth, _bitmap.PixelHeight) : _lensSizeDefault;
+
+    public void PlaceLens(Point? focus = null)
+    {
+        if (_bitmap is null) return;
+        var center = focus ?? new Point(_bitmap.PixelWidth / 2d, _bitmap.PixelHeight / 2d);
+        CommitManualAnnotation(new Annotation
+        {
+            Tool = EditTool.Magnify,
+            Lens = _lensDefault,
+            Bounds = MagnifyLens.Place(center, _lensSizeDefault, _bitmap.PixelWidth, _bitmap.PixelHeight),
+        });
+    }
+
+    public void UpdateLens(MagnifyLens lens, double? sizePercent = null)
+    {
+        if (SelectedAnnotation is not { Tool: EditTool.Magnify } ann || _bitmap is null)
+        {
+            _lensDefault = lens;
+            if (sizePercent.HasValue) _lensSizeDefault = sizePercent.Value;
+            return;
+        }
+        var b = ann.Bounds;
+        var center = new Point(b.X + b.Width / 2, b.Y + b.Height / 2);
+        var bounds = sizePercent.HasValue
+            ? MagnifyLens.Place(center, sizePercent.Value, _bitmap.PixelWidth, _bitmap.PixelHeight) : b;
+        if (lens == ann.Lens && bounds == b) return;
+        ann.Lens = lens;
+        ann.Bounds = bounds;
+        MarkDirty();
+        AnnotationVisualInvalidated?.Invoke(this, ann);
+    }
+
     // -- Pointer annotations -----------------------------------------------------------------
 
     /// <summary>The selected pointer's appearance, or the default for the next one.</summary>
@@ -1838,9 +1876,12 @@ internal sealed class EditorController : IDisposable
 
     public void EndAnnotationEdit()
     {
+        var wasEditing = _isLayoutFrozen;
         _annotationHistory.EndGroup();
         _isLayoutFrozen = false;
         RefreshAnnotationOverflow();
+        if (wasEditing && SelectedAnnotation is { Tool: EditTool.Magnify } ann)
+            AnnotationVisualInvalidated?.Invoke(this, ann);
     }
 
     public void MoveCalloutTip(Annotation ann, Point point)
@@ -1875,7 +1916,14 @@ internal sealed class EditorController : IDisposable
 
     public void MoveAnnotationBy(Annotation ann, double dx, double dy)
     {
-        if (_bitmap is not null && (ann.Tool == EditTool.Callout ? ann.Points.Count == 1
+        if (_bitmap is not null && ann.Tool == EditTool.Magnify)
+        {
+            var center = ToRectD(ann.Bounds).Center;
+            dx = Math.Clamp(dx, -center.X, _bitmap.PixelWidth - center.X);
+            dy = Math.Clamp(dy, -center.Y, _bitmap.PixelHeight - center.Y);
+            if (dx == 0 && dy == 0) return;
+        }
+        else if (_bitmap is not null && (ann.Tool == EditTool.Callout ? ann.Points.Count == 1
             : ExpandCanvasForAnnotations && ann.Tool.CanOverflowImage()))
         {
             // Callouts always stay inside their limit; other vector annotations stay within the
@@ -1906,6 +1954,12 @@ internal sealed class EditorController : IDisposable
         AnnotationResizeHandle handle,
         Point pixelPoint)
     {
+        if (ann.Tool == EditTool.Magnify && _bitmap is not null)
+        {
+            var radius = RotatableAnnotationGeometry.Distance(ToRectD(originalBounds).Center, new(pixelPoint.X, pixelPoint.Y));
+            UpdateLens(ann.Lens, radius * 200 / Math.Min(_bitmap.PixelWidth, _bitmap.PixelHeight));
+            return;
+        }
         if (ann.Tool == EditTool.Callout && _bitmap is not null)
         {
             var local = RotatableAnnotationGeometry.Rotate(new PointD(pixelPoint.X, pixelPoint.Y),
@@ -2489,8 +2543,15 @@ internal sealed class EditorController : IDisposable
         var outW = (float)frame.FrameSize.Width;
         var outH = (float)frame.FrameSize.Height;
 
-        // Record logical-size composition without an intermediate bitmap/readback. Replay once
-        // into the final-sized target, preserving clipping, effects and list-order annotations.
+        var annotations = state.Annotations;
+        Rect[] masks = [];
+        if (annotations.Any(a => a.Tool == EditTool.Magnify))
+        {
+            masks = annotations.Where(a => a.Tool == EditTool.Redact).Select(NormalizedBounds).ToArray();
+            annotations = annotations.OrderBy(a => a.Tool != EditTool.Magnify).ToImmutableArray();
+        }
+
+        // Replay the logical-size composition once into the final-sized target.
         using var commands = new CanvasCommandList(device);
         using (var ds = commands.CreateDrawingSession())
         {
@@ -2526,7 +2587,7 @@ internal sealed class EditorController : IDisposable
             if (!state.IncludeBackground)
             {
                 ds.DrawImage(source);
-                foreach (var ann in state.Annotations) DrawAnnotation(ds, source, ann);
+                foreach (var ann in annotations) DrawAnnotation(ds, source, ann, masks, cancellationToken);
             }
             else
             {
@@ -2564,24 +2625,13 @@ internal sealed class EditorController : IDisposable
                     ds.Transform = Matrix3x2.Identity;
                 }
 
-                // List order is kept: image-only annotations (redaction) stay inside the rounded card,
-                // while vector annotations may reach into the frame when expansion is on.
-                foreach (var ann in state.Annotations)
+                foreach (var ann in annotations)
                 {
-                    if (state.AllowsAnnotationOverflow && ann.Tool.CanOverflowImage())
-                    {
-                        ds.Transform = imageTransform;
-                        DrawAnnotation(ds, source, ann);
-                        ds.Transform = Matrix3x2.Identity;
-                        continue;
-                    }
-
-                    using (ds.CreateLayer(1f, cardGeo))
-                    {
-                        ds.Transform = imageTransform;
-                        DrawAnnotation(ds, source, ann);
-                        ds.Transform = Matrix3x2.Identity;
-                    }
+                    using var clip = state.AllowsAnnotationOverflow && ann.Tool.CanOverflowImage()
+                        ? null : ds.CreateLayer(1f, cardGeo);
+                    ds.Transform = imageTransform;
+                    DrawAnnotation(ds, source, ann, masks, cancellationToken);
+                    ds.Transform = Matrix3x2.Identity;
                 }
             }
         }
@@ -2908,15 +2958,58 @@ internal sealed class EditorController : IDisposable
         ds.DrawImage(effect, rect, rect);
     }
 
-    /// <summary>
-    /// Single dispatch point used by every bake/flatten/export/crop pass so redactions and normal
-    /// annotations are drawn in one stable list-order walk instead of two separate passes (which
-    /// used to draw every redaction underneath every other annotation regardless of list order,
-    /// mismatching the canvas's live list-order stacking).
-    /// </summary>
-    private static void DrawAnnotation(CanvasDrawingSession ds, CanvasBitmap source, AnnotationSnapshot ann)
+    internal sealed record LensPreview(Rect Bounds, MagnifyLens Lens, int Side, Rect[] Masks, CancellationToken Document)
     {
-        if (ann.Tool == EditTool.Redact)
+        public bool SameSource(LensPreview other) => Document == other.Document && Masks.AsSpan().SequenceEqual(other.Masks);
+    }
+
+    internal LensPreview CaptureLensPreview(Annotation ann)
+    {
+        var redactions = _annotations.Where(a => a.Tool == EditTool.Redact);
+        if (ActiveAnnotation is { Tool: EditTool.Redact } drawing) redactions = redactions.Append(drawing);
+        var limit = _isLayoutFrozen && ReferenceEquals(ann, SelectedAnnotation) ? 512 : 2048;
+        var side = Math.Min(limit, (int)Math.Ceiling(MagnifyLens.VisualBounds(ann.Bounds).Width));
+        return new(ann.Bounds, ann.Lens, side, redactions.Select(NormalizedBounds).ToArray(), _documentCancellation.Token);
+    }
+
+    internal async Task<byte[]> RenderLensPreviewAsync(LensPreview request)
+    {
+        using var image = _imageOwner!.Acquire();
+        var token = request.Document;
+        await _renderGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(() => RenderLens(image.Value.GetCanvasSource(CanvasDevice.GetSharedDevice()),
+                request.Bounds, request.Lens, request.Side, request.Masks, token), token).ConfigureAwait(false);
+        }
+        finally
+        {
+            _renderGate.Release();
+        }
+    }
+
+    private static byte[] RenderLens(CanvasBitmap source, Rect bounds, MagnifyLens lens, int side,
+        Rect[] masks, CancellationToken token)
+    {
+        var size = source.SizeInPixels;
+        var region = lens.SampleRegion(bounds, (int)size.Width, (int)size.Height);
+        var pixels = source.GetPixelBytes((int)region.X, (int)region.Y, (int)region.Width, (int)region.Height);
+        return lens.Render(pixels, region, bounds, masks, side, token);
+    }
+
+    private static void DrawAnnotation(CanvasDrawingSession ds, CanvasBitmap source, AnnotationSnapshot ann,
+        Rect[] masks, CancellationToken token)
+    {
+        if (ann.Tool == EditTool.Magnify)
+        {
+            var bounds = MagnifyLens.VisualBounds(ann.Bounds);
+            var side = (int)Math.Ceiling(bounds.Width);
+            var pixels = RenderLens(source, ann.Bounds, ann.Lens, side, masks, token);
+            using var bitmap = CanvasBitmap.CreateFromBytes(ds, pixels, side, side,
+                Windows.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized);
+            ds.DrawImage(bitmap, bounds, new Rect(0, 0, side, side));
+        }
+        else if (ann.Tool == EditTool.Redact)
         {
             DrawRedaction(ds, source, ann);
         }

@@ -1,0 +1,47 @@
+{
+  "description": "Source sampling scales at fractions of the Magnify lens radius.",
+  "cases": [
+    {
+      "radius": 0,
+      "zoom": 2,
+      "glassOptics": true,
+      "scale": 0.5,
+      "fringe": 0.0
+    },
+    {
+      "radius": 0.76,
+      "zoom": 3.1,
+      "glassOptics": true,
+      "scale": 0.3225806451612903,
+      "fringe": 0.0
+    },
+    {
+      "radius": 0.88,
+      "zoom": 2,
+      "glassOptics": true,
+      "scale": 0.488125,
+      "fringe": 0.001125
+    },
+    {
+      "radius": 0.98,
+      "zoom": 5,
+      "glassOptics": true,
+      "scale": 0.18403472222222222,
+      "fringe": 0.0015124999999999997
+    },
+    {
+      "radius": 1,
+      "zoom": 1,
+      "glassOptics": true,
+      "scale": 0.905,
+      "fringe": 0.009
+    },
+    {
+      "radius": 1,
+      "zoom": 2,
+      "glassOptics": false,
+      "scale": 0.5,
+      "fringe": 0.0
+    }
+  ]
+}

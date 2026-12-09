@@ -182,6 +182,7 @@
                         <ComboBoxItem Content="Counter" />
                         <ComboBoxItem Content="Emoji" />
                         <ComboBoxItem Content="Pointer" />
+                        <ComboBoxItem Content="Magnify" />
                         <ComboBoxItem Content="Redact" />
                     </ComboBox>
                 </controls:SettingsCard>

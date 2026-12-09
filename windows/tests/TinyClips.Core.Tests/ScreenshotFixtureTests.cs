@@ -69,6 +69,20 @@ public sealed class ScreenshotFixtureTests
     }
 
     [Fact]
+    public void MagnifyUsesTheSameSamplingAcrossPlatforms()
+    {
+        var cases = Cases("magnify", "lens.json").ToArray();
+        Assert.NotEmpty(cases);
+        foreach (var (_, item) in cases)
+        {
+            var lens = new MagnifyLens(item.GetProperty("zoom").GetDouble(), item.GetProperty("glassOptics").GetBoolean());
+            var (scale, fringe) = lens.Sampling(item.GetProperty("radius").GetSingle());
+            Assert.Equal(item.GetProperty("scale").GetDouble(), scale, Tolerance);
+            Assert.Equal(item.GetProperty("fringe").GetDouble(), fringe, Tolerance);
+        }
+    }
+
+    [Fact]
     public void SharedPointerFixturesMatchWindowsImplementation()
     {
         var cases = Cases("pointer", "pointer.json").ToArray();

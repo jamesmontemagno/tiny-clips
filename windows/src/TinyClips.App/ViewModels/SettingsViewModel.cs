@@ -61,6 +61,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         EditTool.Counter,
         EditTool.Emoji,
         EditTool.Pointer,
+        EditTool.Magnify,
         EditTool.Redact,
     ];
     private bool _loading;

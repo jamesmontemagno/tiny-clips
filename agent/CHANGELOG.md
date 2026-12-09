@@ -4,6 +4,9 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 
 ## Unreleased
 
+### Added
+- `editor.annotate` supports `magnify` on macOS and Windows through the CLI and MCP. Give a lens square bounds in image pixels, a `zoom` factor (1–5), and optional `glassOptics`. `magnify` is also a screenshot editor default-tool choice.
+
 ## 0.4.1 - 2026-12-09
 
 ### Fixed

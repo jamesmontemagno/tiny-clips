@@ -66,6 +66,25 @@ final class ScreenshotFixtureTests: XCTestCase {
         XCTAssertNil(CalloutGeometry.attachment(body: body, tip: CGPoint(x: 0, y: -10), cornerRadius: .infinity, pointerWidth: 10))
     }
 
+    func testSharedMagnifySampling() throws {
+        struct Sample: Decodable {
+            let zoom: CGFloat
+            let glassOptics: Bool
+            let radius: Float
+            let scale: Float
+            let fringe: Float
+        }
+        struct Fixture: Decodable { let cases: [Sample] }
+        let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: fixtureURL("magnify", "lens.json")))
+        XCTAssertFalse(fixture.cases.isEmpty)
+        for sample in fixture.cases {
+            let lens = MagnifyLens(zoom: sample.zoom, glassOptics: sample.glassOptics)
+            let actual = lens.sampling(radius: sample.radius)
+            XCTAssertEqual(actual.scale, sample.scale, accuracy: Float(tolerance))
+            XCTAssertEqual(actual.fringe, sample.fringe, accuracy: Float(tolerance))
+        }
+    }
+
     func testSharedPointerFixtures() throws {
         let file = fixtureURL("pointer", "pointer.json")
         let fixture = try JSONDecoder().decode(PointerFixture.self, from: Data(contentsOf: file))

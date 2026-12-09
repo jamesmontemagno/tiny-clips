@@ -333,6 +333,8 @@ public class ContractTests
 
     [Theory]
     [InlineData("""{"path":"shot.png","annotations":[]}""", "at least 1")]
+    [InlineData("""{"path":"shot.png","annotations":[{"type":"magnify","bounds":{"x":0,"y":20,"width":80,"height":80},"zoom":2.5,"glassOptics":false}]}""", null)]
+    [InlineData("""{"path":"shot.png","annotations":[{"type":"magnify","bounds":{"x":0,"y":20,"width":80,"height":80},"zoom":5.1}]}""", "at most")]
     [InlineData("""{"path":"shot.png","annotations":[{"type":"unknown","bounds":{"x":0,"y":0,"width":5,"height":5}}]}""", "one of")]
     [InlineData("""{"path":"shot.png","annotations":[{"type":"rectangle","bounds":{"x":0,"y":0,"width":0,"height":5}}]}""", null)]
     [InlineData("""{"path":"shot.png","annotations":[{"type":"rectangle","bounds":{"x":0,"width":5,"height":5}}]}""", "Missing required")]

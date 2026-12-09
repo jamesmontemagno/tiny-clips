@@ -1,0 +1,126 @@
+import CoreGraphics
+import Dispatch
+import simd
+
+struct MagnifyLens: Equatable, Sendable {
+    static let zoomRange: ClosedRange<CGFloat> = 1...5
+    static let sizeRange: ClosedRange<CGFloat> = 5...100
+    static let defaultSizePercent: CGFloat = 30
+
+    var zoom: CGFloat = 2
+    var glassOptics = true
+
+    static func place(at center: CGPoint, percent: CGFloat, imageSize: CGSize) -> CGRect {
+        let percent = min(sizeRange.upperBound, max(sizeRange.lowerBound, percent))
+        let side = max(1, min(imageSize.width, imageSize.height) * percent / 100)
+        return EmojiAnnotationMath.normalizedRect(centeredAt: center, sidePixels: side, imageSize: imageSize)
+    }
+
+    static func moved(_ rect: CGRect, dx: CGFloat, dy: CGFloat) -> CGRect {
+        rect.offsetBy(dx: min(1 - rect.midX, max(-rect.midX, dx)), dy: min(1 - rect.midY, max(-rect.midY, dy)))
+    }
+
+    static func visualBounds(_ pixelRect: CGRect) -> CGRect {
+        let margin = ceil(pixelRect.width * 0.08)
+        return pixelRect.insetBy(dx: -margin, dy: -margin)
+    }
+
+    func sampling(radius: Float) -> (scale: Float, fringe: Float) {
+        let edge = glassOptics ? max(0, min(1, (radius - 0.76) / 0.24)) : 0
+        let bend = edge * edge
+        return ((1 - 0.095 * bend) / Float(zoom), 0.009 * bend / Float(zoom))
+    }
+}
+
+/// Immutable inputs shared by the preview worker and export. All rects are top-left image pixels.
+struct MagnifyRaster: Equatable, Sendable {
+    let bounds: CGRect
+    let lens: MagnifyLens
+    let masks: [CGRect]
+    let side: Int
+
+    func render(source: CGImage) -> CGImage? {
+        // All three channels bend inwards. One extra pixel covers bilinear filtering.
+        let reach = bounds.width / (2 * lens.zoom) + 1
+        let region = CGRect(x: bounds.midX - reach, y: bounds.midY - reach, width: 2 * reach, height: 2 * reach)
+            .integral.intersection(CGRect(x: 0, y: 0, width: source.width, height: source.height))
+        guard !region.isEmpty, let crop = source.cropping(to: region),
+              let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        func bitmap(_ width: Int, _ height: Int) -> CGContext? {
+            CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                      space: space, bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue)
+        }
+        guard let input = bitmap(crop.width, crop.height), let output = bitmap(side, side),
+              let pixels = input.data?.assumingMemoryBound(to: SIMD4<UInt8>.self),
+              let result = output.data?.assumingMemoryBound(to: SIMD4<UInt8>.self) else { return nil }
+        input.setBlendMode(.copy)
+        input.interpolationQuality = .none
+        input.draw(crop, in: CGRect(origin: .zero, size: region.size))
+        // Mask before resampling, even for a redaction drawn after the lens.
+        input.setFillColor(gray: 0, alpha: 1)
+        for mask in masks {
+            let covered = mask.integral.intersection(region)
+            if !covered.isEmpty {
+                input.fill(CGRect(x: covered.minX - region.minX, y: region.maxY - covered.maxY,
+                                  width: covered.width, height: covered.height))
+            }
+        }
+
+        let width = crop.width, height = crop.height
+        let radius = Float(bounds.width / 2)
+        let center = SIMD2<Float>(Float(bounds.midX - region.minX), Float(bounds.midY - region.minY))
+        let step = Float(MagnifyLens.visualBounds(bounds).width) / Float(side)
+        let rimWidth = max(1.25, radius * 0.012)
+        withExtendedLifetime(input) {
+            DispatchQueue.concurrentPerform(iterations: side) { y in
+                for x in 0..<side {
+                    let offset = SIMD2<Float>(Float(x) + 0.5 - Float(side) / 2, Float(y) + 0.5 - Float(side) / 2) * step
+                    let r = simd_length(offset) / radius
+                    let inset = (1 - r) * radius
+                    let coverage = min(1, max(0, 0.5 + inset / step))
+                    var color = SIMD4<Float>.zero
+                    if coverage > 0 {
+                        let (scale, fringe) = lens.sampling(radius: r)
+                        func sample(_ factor: Float) -> SIMD4<Float> {
+                            Self.sample(pixels, width: width, height: height, at: center + offset * factor)
+                        }
+                        color = sample(scale)
+                        if fringe > 0 {
+                            color.x = min(color.w, sample(scale + fringe).x)
+                            color.z = min(color.w, sample(scale - fringe).z)
+                            let light = -(0.6 * offset.x + 0.8 * offset.y) / radius
+                            let bevel = (0.24 * light - 0.10) * min(1, max(0, (r - 0.90) / 0.10))
+                            let shade = bevel > 0 ? SIMD4<Float>(repeating: 255) : SIMD4<Float>(18, 27, 44, 255)
+                            color += (shade - color) * abs(bevel)
+                            let glint = max(0, 1 - abs(inset / rimWidth - 0.65)) * (0.42 + 0.4 * abs(light))
+                            color += (SIMD4<Float>(245, 250, 255, 255) - color) * glint
+                        }
+                        color *= coverage
+                    }
+                    if coverage < 1 {
+                        let shadow = min(1, max(0, (1.16 - r) / 0.16))
+                        color.w += 255 * (1 - coverage) * (0.28 + 0.12 * offset.y / radius) * shadow * shadow
+                    }
+                    result[y * side + x] = SIMD4<UInt8>(UInt8(color.x + 0.5), UInt8(color.y + 0.5),
+                                                        UInt8(color.z + 0.5), UInt8(color.w + 0.5))
+                }
+            }
+        }
+        return output.makeImage()
+    }
+
+    private static func sample(_ pixels: UnsafePointer<SIMD4<UInt8>>, width: Int, height: Int,
+                               at position: SIMD2<Float>) -> SIMD4<Float> {
+        guard position.x >= 0, position.y >= 0, position.x < Float(width), position.y < Float(height) else { return .zero }
+        let x = max(0, position.x - 0.5), y = max(0, position.y - 0.5)
+        let x0 = Int(x), y0 = Int(y)
+        let x1 = min(x0 + 1, width - 1), y1 = min(y0 + 1, height - 1)
+        func row(_ index: Int) -> SIMD4<Float> {
+            let a = SIMD4<Float>(pixels[index * width + x0])
+            let b = SIMD4<Float>(pixels[index * width + x1])
+            return a + (b - a) * (x - Float(x0))
+        }
+        let a = row(y0), b = row(y1)
+        return a + (b - a) * (y - Float(y0))
+    }
+}
