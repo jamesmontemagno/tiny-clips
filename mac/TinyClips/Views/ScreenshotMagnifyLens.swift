@@ -71,6 +71,7 @@ struct MagnifyRaster: Equatable, Sendable {
         let center = SIMD2<Float>(Float(bounds.midX - region.minX), Float(bounds.midY - region.minY))
         let step = Float(MagnifyLens.visualBounds(bounds).width) / Float(side)
         let rimWidth = max(1.25, radius * 0.012)
+        // Workers share read-only source pixels and each writes one disjoint row before either context is released.
         withExtendedLifetime(input) {
             DispatchQueue.concurrentPerform(iterations: side) { y in
                 for x in 0..<side {
@@ -81,13 +82,12 @@ struct MagnifyRaster: Equatable, Sendable {
                     var color = SIMD4<Float>.zero
                     if coverage > 0 {
                         let (scale, fringe) = lens.sampling(radius: r)
-                        func sample(_ factor: Float) -> SIMD4<Float> {
-                            Self.sample(pixels, width: width, height: height, at: center + offset * factor)
-                        }
-                        color = sample(scale)
+                        color = Self.sample(pixels, width: width, height: height, at: center + offset * scale)
                         if fringe > 0 {
-                            color.x = min(color.w, sample(scale + fringe).x)
-                            color.z = min(color.w, sample(scale - fringe).z)
+                            let red = Self.sample(pixels, width: width, height: height, at: center + offset * (scale + fringe))
+                            let blue = Self.sample(pixels, width: width, height: height, at: center + offset * (scale - fringe))
+                            color.x = min(color.w, red.x)
+                            color.z = min(color.w, blue.z)
                             let light = -(0.6 * offset.x + 0.8 * offset.y) / radius
                             let bevel = (0.24 * light - 0.10) * min(1, max(0, (r - 0.90) / 0.10))
                             let shade = bevel > 0 ? SIMD4<Float>(repeating: 255) : SIMD4<Float>(18, 27, 44, 255)
