@@ -33,6 +33,7 @@ class StartRecordingPanel: NSPanel {
     private var onStart: ((Bool, MicrophoneSelection, WebcamSelection, Bool, Int) -> Void)?
     private var onCancel: (() -> Void)?
     private let microphonePreview = MicrophoneSetupMonitor()
+    private var isDismissed = false
 
     /// `forStudio` says the recording was started with Studio Recording. The panel shows that
     /// and does not change it.
@@ -120,6 +121,7 @@ class StartRecordingPanel: NSPanel {
                 panel.orderOut(nil)
                 Task { @MainActor in
                     await panel.microphonePreview.finish()
+                    guard !panel.isDismissed else { return }
                     onStart(systemAudio, microphone, webcam, mouseClicksEnabled, videoTimeLimitMinutes)
                 }
             },
@@ -130,6 +132,7 @@ class StartRecordingPanel: NSPanel {
                 panel.orderOut(nil)
                 Task { @MainActor in
                     await panel.microphonePreview.finish()
+                    guard !panel.isDismissed else { return }
                     onCancel()
                 }
             }
@@ -151,6 +154,8 @@ class StartRecordingPanel: NSPanel {
     }
 
     func dismiss() {
+        // A Record/Cancel still awaiting preview cleanup must not act on a replacement setup.
+        isDismissed = true
         orderOut(nil)
         let preview = microphonePreview
         Task { @MainActor in await preview.finish() }

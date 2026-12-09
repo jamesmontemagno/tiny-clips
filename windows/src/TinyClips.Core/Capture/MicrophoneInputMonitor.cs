@@ -109,17 +109,23 @@ public sealed class MicrophoneInputMonitor : IDisposable
             }
 
             double squares = 0;
-            var samples = count / bytesPerSample;
-            for (var offset = 0; offset < count; offset += bytesPerSample)
+            // Recording keeps only channels 0 and 1 (AudioCaptureService.ToStereo48k), so measure the same.
+            var measuredChannels = Math.Min(format.Channels, 2);
+            var samples = 0;
+            for (var frame = 0; frame < count; frame += format.BlockAlign)
             {
-                var sample = DecodeSample(data.AsSpan(offset, bytesPerSample), format);
-                if (!double.IsFinite(sample))
+                for (var channel = 0; channel < measuredChannels; channel++)
                 {
-                    _error = "Microphone data couldn't be read. Choose another input.";
-                    return;
-                }
+                    var sample = DecodeSample(data.AsSpan(frame + channel * bytesPerSample, bytesPerSample), format);
+                    if (!double.IsFinite(sample))
+                    {
+                        _error = "Microphone data couldn't be read. Choose another input.";
+                        return;
+                    }
 
-                squares += sample * sample;
+                    squares += sample * sample;
+                    samples++;
+                }
             }
 
             var rms = samples == 0 ? 0 : Math.Sqrt(squares / samples);

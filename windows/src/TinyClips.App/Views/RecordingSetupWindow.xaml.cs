@@ -70,6 +70,7 @@ public sealed partial class RecordingSetupWindow : Window
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _microphonePreviewTimer;
     private MicrophoneInputMonitor? _microphonePreview;
     private string? _previewMicrophoneId;
+    private bool _reopenDefaultMicrophonePreview;
     private int _microphonePreviewRevision;
     private bool _microphoneAccessDenied;
 
@@ -584,6 +585,9 @@ public sealed partial class RecordingSetupWindow : Window
             {
                 _microphoneAccessDenied = false;
             }
+            // System default may have changed in Windows Settings; reopen so the meter follows
+            // the endpoint recording will resolve.
+            _reopenDefaultMicrophonePreview = true;
             _ = RefreshMicrophonePreviewAsync();
         }
     }
@@ -603,7 +607,9 @@ public sealed partial class RecordingSetupWindow : Window
                 && AudioDevices.RecordMicrophone && AudioDevices.IsMicrophoneSelectionReady
                 && !_microphonePermissionPending && !_webcamPermissionPending;
             var deviceId = AudioDevices.SelectedMicrophoneId;
-            if (enabled && _microphonePreview is not null && _previewMicrophoneId == deviceId
+            var reopenDefault = _reopenDefaultMicrophonePreview && string.IsNullOrEmpty(deviceId);
+            _reopenDefaultMicrophonePreview = false;
+            if (enabled && !reopenDefault && _microphonePreview is not null && _previewMicrophoneId == deviceId
                 && _mediaPermissions.HasMicrophoneAccess)
             {
                 return;

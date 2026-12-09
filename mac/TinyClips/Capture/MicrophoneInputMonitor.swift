@@ -94,8 +94,13 @@ final class MicrophoneSetupMonitor: ObservableObject {
     func update(enabled: Bool, deviceID: String) {
         guard !finished else { return }
         let authorized = AVCaptureDevice.authorizationStatus(for: .audio)
-        let nextRequest = "\(enabled):\(authorized.rawValue):\(deviceID)"
-        guard nextRequest != request else { return }
+        // System Default follows the current default input, so key on what it resolves to.
+        let resolvedDevice = enabled && deviceID.isEmpty
+            ? AVCaptureDevice.default(for: .audio)?.uniqueID ?? ""
+            : deviceID
+        let nextRequest = "\(enabled):\(authorized.rawValue):\(deviceID):\(resolvedDevice)"
+        // A failed preview has released its session, so the same request may retry.
+        guard nextRequest != request || reading.failed else { return }
         request = nextRequest
         revision += 1
         let currentRevision = revision

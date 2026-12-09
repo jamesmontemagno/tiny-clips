@@ -35,6 +35,18 @@ public sealed class MicrophoneInputMonitorTests
     }
 
     [Fact]
+    public void MeasuresOnlyTheChannelsRecordingKeeps()
+    {
+        var source = new FakeSource { WaveFormat = WaveFormat.CreateIeeeFloatWaveFormat(48000, 4) };
+        using var monitor = new MicrophoneInputMonitor(() => source, new Clock());
+        monitor.Start();
+        source.Send(FloatSamples(0, 0, 0.5f, 0.5f));
+        Assert.Equal(0, monitor.Read().Level);
+        source.Send(FloatSamples(0.01f, -0.01f, 0, 0));
+        Assert.Equal(1.0 / 3, monitor.Read().Level, 6);
+    }
+
+    [Fact]
     public void QuietInputIsInformationalAndRecoversImmediately()
     {
         var source = new FakeSource();
