@@ -181,7 +181,9 @@ test("Agent readiness rejects an invalid marketplace pin and MCP launch drift", 
     assert.equal((await readAgentVersions(root)).consistent, true);
     const marketplacePath = join(root, ".github/plugin/marketplace.json");
     const marketplace = readFileSync(marketplacePath, "utf8");
-    writeFileSync(marketplacePath, marketplace.replace('"ref": "main"', '"ref": "agent-v0.1.0"'));
+    const mismatchedPin = JSON.parse(marketplace);
+    mismatchedPin.plugins.find((entry) => entry.name === "tinyclips").source.ref = "agent-v0.1.0";
+    writeFileSync(marketplacePath, JSON.stringify(mismatchedPin, null, 2) + "\n");
     assert.equal((await readAgentVersions(root)).consistent, false);
     writeFileSync(marketplacePath, marketplace);
     const mcpPath = join(root, "mcp.json");
