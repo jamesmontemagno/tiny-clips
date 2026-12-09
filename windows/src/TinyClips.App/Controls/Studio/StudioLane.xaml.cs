@@ -124,6 +124,14 @@ public abstract partial class StudioLane : UserControl
     /// <summary>The length of the recording the blocks were last laid out for.</summary>
     protected double Duration => _duration;
 
+    private protected virtual bool UsesProjectTime => false;
+
+    private void Scrub(double time)
+    {
+        if (UsesProjectTime) ViewModel.ScrubProject(time);
+        else ViewModel.Scrub(time);
+    }
+
     // What the lane's blocks stand for
 
     /// <summary>
@@ -201,7 +209,7 @@ public abstract partial class StudioLane : UserControl
         }
 
         _press = TakeHold(x);
-        ViewModel.Scrub(GetTime(x));
+        Scrub(GetTime(x));
     }
 
     /// <summary>
@@ -218,7 +226,7 @@ public abstract partial class StudioLane : UserControl
 
         if (press.Index is null)
         {
-            ViewModel.Scrub(GetTime(x));
+            Scrub(GetTime(x));
             return;
         }
 
@@ -356,6 +364,14 @@ public abstract partial class StudioLane : UserControl
         {
             Refresh();
         }
+        else if (UsesProjectTime && e.PropertyName == nameof(StudioViewModel.NarrationPeaks))
+        {
+            PlaceBlocks();
+        }
+        else if (this is StudioSoundLane && e.PropertyName == nameof(StudioViewModel.HasSelectedSound) && HasSelection)
+        {
+            StartBringIntoView();
+        }
         else if (e.PropertyName == SelectedIndexPropertyName)
         {
             ShowSelection();
@@ -384,7 +400,7 @@ public abstract partial class StudioLane : UserControl
     private void Refresh()
     {
         var items = Items;
-        var duration = ViewModel.SourceDuration;
+        var duration = UsesProjectTime ? ViewModel.ProjectDuration : ViewModel.SourceDuration;
         if (!ReferenceEquals(items, _items) || duration != _duration)
         {
             _items = items;
@@ -457,7 +473,8 @@ public abstract partial class StudioLane : UserControl
     private void PlacePlayhead()
     {
         PlayheadLine.Height = Root.ActualHeight;
-        Canvas.SetLeft(PlayheadLine, StudioTimelineMetrics.GetX(ViewModel.Playhead, _duration, Root.ActualWidth) - (PlayheadLine.Width / 2));
+        var time = UsesProjectTime ? ViewModel.ProjectPlayhead : ViewModel.Playhead;
+        Canvas.SetLeft(PlayheadLine, StudioTimelineMetrics.GetX(time, _duration, Root.ActualWidth) - (PlayheadLine.Width / 2));
     }
 
     // The pointer

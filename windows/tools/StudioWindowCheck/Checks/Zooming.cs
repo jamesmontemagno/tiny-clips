@@ -116,6 +116,7 @@ internal sealed partial class WindowChecks
     {
         var stops = new List<string>();
         if (Find(editor, "StudioAddClipButton", 0.5)?.IsEnabled == true) { stops.Add("StudioAddClipButton"); }
+        if (Find(editor, "StudioAddNarrationButton", 0.5)?.IsEnabled == true) { stops.Add("StudioAddNarrationButton"); }
         if (Find(editor, "StudioClipMenuButton", 0.5)?.IsEnabled == true) { stops.Add("StudioClipMenuButton"); }
         stops.Add("StudioClip_0");
         return [.. stops];

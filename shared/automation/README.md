@@ -20,6 +20,9 @@ The CLI and MCP use the contract's `platforms` field; check `session.hello.comma
 the import command to read arbitrary files. Import and recording recheck access and both optimistic
 concurrency tokens at commit. Removing a clip never deletes source media. See the
 [timeline command reference](../../docs/agent-integration.md#assemble-a-studio-timeline).
+`studio.timeline.audio` needs `edit` and both tokens. It edits original clip mutes, gain and silences,
+or moves, trims, mutes, adjusts or removes an existing narration. Recording and importing
+narration are UI-only. Discovery returns narration IDs and timing without offering access to input devices or files.
 
 `studio.plan.*` plans a Studio video as an ordered list of segments, each recorded or imported as
 takes, on macOS and Windows. Reading a plan or its templates needs `read`; planning, choosing a

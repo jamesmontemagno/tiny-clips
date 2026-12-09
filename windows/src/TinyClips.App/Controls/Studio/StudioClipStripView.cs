@@ -26,6 +26,9 @@ public sealed partial class StudioClipStripView : UserControl
     private readonly StudioClipTrack _track;
     private readonly DropDownButton _addButton;
     private readonly DropDownButton _clipButton;
+    private readonly Button _narrate = new();
+    private readonly StackPanel _soundLanes = new();
+    private readonly ScrollViewer _narrationScroll = new() { MaxHeight = 60, Visibility = Visibility.Collapsed };
     private readonly ProgressBar _progress;
     private readonly Slider _playhead;
     private readonly TextBlock _heading;
@@ -99,16 +102,23 @@ public sealed partial class StudioClipStripView : UserControl
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Grid.SetColumn(_addButton, 1);
-        Grid.SetColumn(_clipButton, 2);
+        Grid.SetColumn(_narrate, 2);
+        Grid.SetColumn(_clipButton, 3);
+        AutomationProperties.SetAutomationId(_narrate, "StudioAddNarrationButton");
+        StudioNarrationFlyout.Attach(_narrate, viewModel);
         header.Children.Add(_heading);
         header.Children.Add(_addButton);
+        header.Children.Add(_narrate);
         header.Children.Add(_clipButton);
+        AutomationProperties.SetName(_narrationScroll, "Narration");
+        _narrationScroll.Content = _soundLanes;
 
         Content = new StackPanel
         {
             Spacing = 6,
-            Children = { header, _progress, _track, _playhead },
+            Children = { header, _progress, _track, _playhead, _narrationScroll },
         };
 
         Loaded += (_, _) =>
@@ -214,12 +224,30 @@ public sealed partial class StudioClipStripView : UserControl
         _addButton.IsEnabled = canAdd;
         _clipButton.IsEnabled = _viewModel.IsReady && _viewModel.CanEditClips;
         _progress.Visibility = _viewModel.IsAddingClips ? Visibility.Visible : Visibility.Collapsed;
-        _playhead.Visibility = _viewModel.ClipStrip.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        var hasVoice = _viewModel.Narrations.Length > 0;
+        _heading.Text = hasVoice ? "Clips and narration" : "Clips";
+        _playhead.Visibility = _viewModel.ClipStrip.Count > 1 || hasVoice ? Visibility.Visible : Visibility.Collapsed;
+        _narrationScroll.Visibility = hasVoice ? Visibility.Visible : Visibility.Collapsed;
+        var count = _viewModel.NarrationRows.Count;
+        if (hasVoice && count == 0)
+        {
+            if (_narrationScroll.Content is not HyperlinkButton)
+            {
+                var link = new HyperlinkButton { Content = "Narration starts past the end of the video. Edit in Audio" };
+                link.Click += (_, _) => _viewModel.SelectSound(_viewModel.Narrations[0].Id);
+                _narrationScroll.Content = link;
+            }
+        }
+        else if (!ReferenceEquals(_narrationScroll.Content, _soundLanes)) _narrationScroll.Content = _soundLanes;
+        while (_soundLanes.Children.Count > count) _soundLanes.Children.RemoveAt(_soundLanes.Children.Count - 1);
+        while (_soundLanes.Children.Count < count) _soundLanes.Children.Add(new StudioSoundLane(_viewModel, _soundLanes.Children.Count));
+        if (hasVoice) _ = _viewModel.LoadNarrationPeaksAsync();
         UpdatePlayhead();
     }
 
     private void UpdatePlayhead()
     {
+        _narrate.IsEnabled = _viewModel.CanAddNarration;
         if (_playhead.Visibility != Visibility.Visible)
         {
             return;

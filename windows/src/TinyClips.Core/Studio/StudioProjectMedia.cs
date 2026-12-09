@@ -68,6 +68,11 @@ internal static class StudioProjectMedia
         }
         if (project.Canvas.Background.Image is { } background)
             Add(background, true, "canvas.background.image");
+        foreach (var source in project.Timeline?.AudioSources ?? [])
+        {
+            if (seen.Contains(source.File)) throw StudioProjectFolderException.SameFileTwice(source.File);
+            Add(source.File, true, "timeline.audioSources[].file");
+        }
         Add(StudioProjectStore.PosterFileName, false, "poster");
         return names.Select(pair => (pair.Key, pair.Value)).ToArray();
     }

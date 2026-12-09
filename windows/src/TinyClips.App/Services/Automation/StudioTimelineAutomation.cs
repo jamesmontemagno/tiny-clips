@@ -111,10 +111,22 @@ internal sealed class StudioTimelineAutomation(
                 else if (landsTake) plan["takeId"] = landedTakeId;
                 return plan;
             }
-            if (!addingMedia && !removesMedia && ReferenceEquals(current, Edit(current)))
-                return Result(current);
-
             var editor = editorFor(id);
+            if (!addingMedia && !removesMedia)
+            {
+                var checkedEdit = Edit(current);
+                if (ReferenceEquals(current, checkedEdit)) return Result(current);
+                // Legacy whole-clip gain and mute need neither a migration nor a copy of an external video.
+                if (command == "studio.timeline.audio" && current.SchemaVersion == 1 && checkedEdit.SchemaVersion == 2)
+                {
+                    var updated = current with { Audio = checkedEdit.Timeline!.Clips[0].Audio! };
+                    _ = CheckedTimelineProject(request);
+                    if (editor is null) return Result(store.Save(updated, StudioEditableState.From(current)));
+                    if (!editor.ApplyAutomationProject(updated, current.ModifiedAt)) throw EditorNotReady();
+                    return Result(store.Load(id));
+                }
+            }
+
             var start = editor?.BeginTimelineChange();
             if (start is { Succeeded: false })
                 throw EditorFailure(start.Failure, start.Message);

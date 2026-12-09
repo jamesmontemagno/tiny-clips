@@ -62,7 +62,7 @@ enum StudioInspectorPanel: String, CaseIterable, Identifiable {
         case .speed: return "Speed changes"
         case .annotate: return "Annotations: arrows, callouts, text, shapes, emoji, and redaction"
         case .captions: return "Captions: import, edit, and export"
-        case .audio: return "Audio: mute and volumes"
+        case .audio: return "Audio: narration, silences, mute and volume"
         case .project: return "Project: save, storage, and delete"
         }
     }
@@ -108,6 +108,7 @@ enum StudioTimelineLane: CaseIterable {
     case cut
     case speed
     case annotate
+    case silence
 
     /// Whether the lane shows. The scene lane needs a camera and more than one scene: one scene
     /// has nothing to choose between, and its panel still edits it.
@@ -123,6 +124,8 @@ enum StudioTimelineLane: CaseIterable {
             return !project.edits.speed.isEmpty
         case .annotate:
             return !project.overlays.annotations.isEmpty
+        case .silence:
+            return !project.audio.silences.isEmpty
         }
     }
 
@@ -138,7 +141,7 @@ enum StudioTimelineLane: CaseIterable {
         switch self {
         case .scene: return 24
         case .zoom: return 26
-        case .cut, .speed, .annotate: return 22
+        case .cut, .speed, .annotate, .silence: return 22
         }
     }
 
@@ -164,6 +167,8 @@ enum StudioSymbol {
     static let addZoom = StudioInspectorPanel.zoom.symbolName
     static let addCut = StudioInspectorPanel.cut.symbolName
     static let addSpeed = StudioInspectorPanel.speed.symbolName
+    static let addNarration = "mic"
+    static let addSilence = "speaker.slash"
     static let addArrow = "arrow.up.right"
     static let addCallout = "text.bubble"
     static let addText = "textformat"
@@ -199,7 +204,7 @@ enum StudioSymbol {
     static var all: [String] {
         StudioInspectorPanel.allCases.map(\.symbolName) + [
             splitScene, addZoom, addCut, addSpeed, addArrow, addCallout, addText, addRectangle, addEllipse, addRedaction, addEmoji, bringForward, sendBack, suggestZooms, removeSuggestions, delete,
-            trimStart, trimEnd, resetCrop, showScene, saveDefaultLook, saveRecording,
+            trimStart, trimEnd, resetCrop, showScene, saveDefaultLook, saveRecording, addNarration, addSilence,
             generateCaptions, noSpeech, importCaptions, exportCaptions, splitCaption, mergeCaption,
             captionProblem, autoFixCaptions, nextCaptionProblem, searchCaptions,
         ]

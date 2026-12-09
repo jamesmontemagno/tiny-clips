@@ -381,15 +381,39 @@ final class StudioProjectTests: XCTestCase {
         """))
     }
 
+    func testNarrationStaysInProjectTimeAndSilencesFollowTheOriginalClip() throws {
+        let file = StudioPlanFixtures.repositoryRoot.appendingPathComponent("shared/studio/fixtures/timeline/narration.json")
+        let json = try String(contentsOf: file, encoding: .utf8)
+        var project = try decodeProject(json)
+        let timeline = try XCTUnwrap(project.timeline)
+        XCTAssertEqual(try StudioTimelineMap(project: project)?.duration, 4)
+        let ranges = StudioTimelineSound.audible(2, 4, silences: try XCTUnwrap(timeline.clips.first?.audio?.silences))
+        XCTAssertEqual(ranges, [StudioTimeRange(start: 2, end: 2.25), StudioTimeRange(start: 3.75, end: 4)])
+        XCTAssertEqual(StudioTimelineSound.rows(timeline.audioClips).count, 2)
+        project.timeline = try XCTUnwrap(StudioTimelineEditing.splitClip(id: "a", at: 3, in: timeline))
+        let edited = try StudioTimelineSound.edit(project, clipID: "first", muted: true)
+        let encoded = try StudioJSON.makeEncoder().encode(edited)
+        let read = try XCTUnwrap(StudioJSON.makeDecoder().decode(StudioProject.self, from: encoded).timeline)
+        XCTAssertEqual(read.clips[1].audio?.silences.count, 2)
+        XCTAssertTrue(read.audioClips[0].muted)
+        XCTAssertEqual(read.audioClips[0].projectEnd, 4.5)
+        XCTAssertEqual(read.audioClips[1].volume, 1)
+        XCTAssertEqual(read.audioClips[0].extra["futureClip"], .bool(true))
+        XCTAssertThrowsError(try StudioTimelineSound.edit(project, clipID: "a", remove: true))
+        XCTAssertThrowsError(try StudioTimelineSound.edit(project, clipID: "first", sourceEnd: 6))
+        XCTAssertThrowsError(try decodeProject(json.replacingOccurrences(of: "narration-test.wav", with: "../outside.wav")))
+        XCTAssertThrowsError(try decodeProject(json.replacingOccurrences(of: "\"schemaVersion\": 3", with: "\"schemaVersion\": 2")))
+    }
+
     func testRequiredPropertiesAndUnsupportedSchemaVersion() {
         XCTAssertThrowsError(try decodeProject("""
         { "schemaVersion": 1, "sources": { "screen": { "width": 1, "height": 1, "duration": 1 } } }
         """))
 
         XCTAssertThrowsError(try decodeProject("""
-        { "schemaVersion": 3, "id": "\(validID)", "sources": { "screen": { "width": 1, "height": 1, "duration": 1 } } }
+        { "schemaVersion": 4, "id": "\(validID)", "sources": { "screen": { "width": 1, "height": 1, "duration": 1 } } }
         """)) { error in
-            XCTAssertEqual(error as? StudioProjectError, .unsupportedVersion(3))
+            XCTAssertEqual(error as? StudioProjectError, .unsupportedVersion(4))
         }
     }
 

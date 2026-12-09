@@ -53,6 +53,7 @@ public static class StudioProjectJson
                 LastOpenedAt = defaults.HasLastOpenedAt ? project.LastOpenedAt : DateTimeOffset.UnixEpoch,
             };
             project = ApplyDefaults(project, json);
+            StudioTimelineSound.Validate(project);
             if (project.SchemaVersion >= 2 && project.Timeline is { Clips.Length: > 0 } timeline)
             {
                 _ = new StudioTimelineMap(timeline, project.MediaSources!);
@@ -620,14 +621,23 @@ public static class StudioProjectJson
             return null;
         }
 
-        if (!root.TryGetProperty("timeline", out var timelineElement)
-            || timelineElement.ValueKind != JsonValueKind.Object
-            || !timelineElement.TryGetProperty("clips", out var clipsElement))
+        var element = root.GetProperty("timeline");
+        StudioAudioClip[]? audioClips = null;
+        if (timeline.AudioClips is not null)
         {
-            return timeline with { Clips = NonNullItems(timeline.Clips) };
+            var items = NonNullArrayElements(element.GetProperty("audioClips"));
+            audioClips = NonNullItems(timeline.AudioClips).Select((clip, index) => clip with
+            {
+                Name = clip.Name ?? string.Empty,
+                Volume = HasNonNull(items[index], "volume") ? clip.Volume : 1,
+            }).ToArray();
         }
-
-        return timeline with { Clips = NormalizeClips(timeline.Clips, clipsElement) };
+        return timeline with
+        {
+            Clips = element.TryGetProperty("clips", out var clips) ? NormalizeClips(timeline.Clips, clips) : [],
+            AudioSources = timeline.AudioSources is null ? null : NonNullItems(timeline.AudioSources),
+            AudioClips = audioClips,
+        };
     }
 
     private static StudioTimelineClip[] NormalizeClips(StudioTimelineClip[]? values, JsonElement clipsElement)
@@ -904,6 +914,7 @@ public static class StudioProjectJson
             Volume = HasNonNull(root, "audio", "volume") ? audio.Volume : 1,
             SystemVolume = HasNonNull(root, "audio", "systemVolume") ? audio.SystemVolume : 1,
             MicrophoneVolume = HasNonNull(root, "audio", "microphoneVolume") ? audio.MicrophoneVolume : 1,
+            Silences = audio.Silences is null ? null : NonNullItems(audio.Silences),
         };
     }
 

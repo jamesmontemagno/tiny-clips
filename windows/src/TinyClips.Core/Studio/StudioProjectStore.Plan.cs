@@ -15,7 +15,7 @@ public sealed partial class StudioProjectStore
             var now = _timeProvider.GetUtcNow().ToUniversalTime();
             var project = new StudioProject
             {
-                SchemaVersion = StudioProject.SupportedSchemaVersion,
+                SchemaVersion = 2,
                 Id = Guid.NewGuid().ToString("D"),
                 Name = string.IsNullOrWhiteSpace(name) ? template?.Name ?? UntitledPlanName : name.Trim(),
                 CreatedAt = now,
@@ -56,6 +56,7 @@ public sealed partial class StudioProjectStore
             throw new StudioProjectInvalidException("Removing media cannot add or change the recordings that stay.");
         }
 
+        RequireSameNarrationSources(expected, proposal);
         var allowed = StudioProjectDestination.OwnedFiles(expected);
 
         lock (_sync)

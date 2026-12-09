@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using TinyClips.App.Controls.Studio;
+using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 using TinyClips.Tools.StudioWindowCheck.Automation;
 using TinyClips.Tools.StudioWindowCheck.Host;
@@ -17,6 +18,67 @@ namespace TinyClips.Tools.StudioWindowCheck.Checks;
 internal sealed partial class WindowChecks
 {
     private const string VolumeSliderId = "StudioVolumeSlider";
+
+    private void NarrationLanes()
+    {
+        var source = new StudioNarrationSource { Id = "voice", File = "narration-check.wav", Duration = 4 };
+        var folder = NewCameraProject("Studio audio", project =>
+        {
+            var basis = StudioTimelineEditing.ToTimelineProject(WithScenesZoomsAndCuts(project));
+            var updated = StudioTimelineSound.Add(basis, source, "First take", 1);
+            var voice = updated.Timeline!.AudioClips![0];
+            return updated with { Timeline = updated.Timeline with
+            {
+                AudioClips = [voice, voice with { Name = "Second take", Id = "second", ProjectStart = 3 }],
+            } };
+        });
+        using (var file = new NAudio.Wave.WaveFileWriter(Path.Combine(folder.Paths.ProjectDirectory, source.File), new NAudio.Wave.WaveFormat(48000, 16, 2)))
+        {
+            for (var i = 0; i < 48000 * 4; i++)
+            {
+                var value = (float)(0.35 * Math.Sin(i * 0.05) * Math.Sin(i * 0.0003));
+                file.WriteSample(value);
+                file.WriteSample(value);
+            }
+        }
+        if (OpenReady(folder, "narration") is not { } editor) return;
+        try
+        {
+            var model = editor.Window.ViewModel;
+            var peaks = Until(() => OnUi(() => model.NarrationPeaks.ContainsKey(source.Id)), found => found, 5);
+            OnUi(() => { model.Scrub(6); model.AddSilence(); });
+            var silence = LaneItems(editor, "StudioSilenceLane").SingleOrDefault();
+            _report.Check("a source silence is named and selectable through UI Automation", silence?.Select() == true);
+            var voice = LaneItems(editor, "StudioNarrationLane_1").SingleOrDefault();
+            _report.Check("overlapping narration has its own selectable waveform row", peaks && voice?.Select() == true);
+            var toggle = Find(editor, "StudioMuteNarration");
+            var muted = toggle?.Toggle() == true && Until(() => OnUi(() => model.SelectedNarration?.Muted == true && !model.IsMuted), value => value, 2);
+            _report.Check("muting narration does not mute the clip", muted);
+            OnUi(() =>
+            {
+                var lane = Descendant<StudioSoundLane>(editor.Window.Content, "StudioNarrationLane_1")!;
+                var x = StudioTimelineMetrics.GetX(4, model.ProjectDuration, lane.ActualWidth);
+                lane.PressAt(x);
+                lane.DragTo(StudioTimelineMetrics.GetX(5, model.ProjectDuration, lane.ActualWidth));
+                lane.DragTo(StudioTimelineMetrics.GetX(7, model.ProjectDuration, lane.ActualWidth));
+                lane.EndPress();
+                _report.Check("dragging a narration past its neighbor frees the extra row", model.NarrationRows.Count == 1 && model.SelectedNarration!.ProjectStart > 5);
+                model.Undo();
+                _report.Check("the whole drag undoes once and the overlap comes back", model.NarrationRows.Count == 2 && model.SelectedNarration?.ProjectStart == 3);
+            });
+            foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })
+            {
+                OnUi(() => ((FrameworkElement)editor.Window.Content).RequestedTheme = theme);
+                Resize(editor, SmallestWindowWidth, SmallestWindowHeight);
+                var shot = editor.Camera.Take();
+                shot?.Save(Path.Combine(_output, $"studio-narration-{theme}.png"));
+                _report.Check($"the audio lanes and preview fit the smallest {theme} window",
+                    shot != null && Find(editor, "StudioPreview")?.Bounds.Height >= 180 * editor.Scale
+                    && Find(editor, "StudioNarrationLane_1")?.Bounds.Height > 0);
+            }
+        }
+        finally { CloseQuietly(editor); }
+    }
 
     /// <summary>The project is not muted when this starts, and not when it ends. It leaves the volume at 35%.</summary>
     private void VolumeSlider(Editor editor)

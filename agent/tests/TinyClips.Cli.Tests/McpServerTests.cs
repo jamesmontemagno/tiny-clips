@@ -112,7 +112,7 @@ public class McpServerTests
     [Fact]
     public async Task TimelineRecordingRequiresRecordAndEditAndForwardsTarget()
     {
-        var commands = new[] { "get", "import", "insert", "move", "record", "remove", "split", "transition", "trim" };
+        var commands = new[] { "audio", "get", "import", "insert", "move", "record", "remove", "split", "transition", "trim" };
         foreach (var platform in new[] { "macos", "windows" })
         {
             const string prefix = "tinyclips_studio_timeline_";

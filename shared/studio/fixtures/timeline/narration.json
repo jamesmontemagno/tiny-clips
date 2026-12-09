@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 3,
+  "id": "f2b88be7-4e93-431c-80f0-57faca61d144",
+  "sources": { "screen": { "width": 640, "height": 360, "duration": 6 } },
+  "mediaSources": [
+    { "id": "screen", "kind": "flatVideo", "sources": { "screen": { "width": 640, "height": 360, "duration": 6 } } }
+  ],
+  "timeline": {
+    "clips": [
+      { "id": "a", "sourceId": "screen", "sourceStart": 0, "sourceEnd": 4,
+        "edits": { "cuts": [{ "start": 1, "end": 2 }] },
+        "audio": { "silences": [{ "start": 2.25, "end": 3.5 }, { "start": 3, "end": 3.75 }] } },
+      { "id": "b", "sourceId": "screen", "sourceStart": 4, "sourceEnd": 6, "transitionIn": "crossDissolve",
+        "edits": { "speed": [{ "start": 5, "end": 6, "rate": 2 }] } }
+    ],
+    "audioSources": [{ "id": "voice", "file": "narration-test.wav", "duration": 5, "futureSource": 1 }],
+    "audioClips": [
+      { "id": "first", "sourceId": "voice", "name": "Intro", "projectStart": 1, "sourceStart": 0.5, "sourceEnd": 4, "volume": 0.5, "futureClip": true },
+      { "id": "second", "sourceId": "voice", "projectStart": 2, "sourceStart": 4, "sourceEnd": 5 }
+    ]
+  }
+}

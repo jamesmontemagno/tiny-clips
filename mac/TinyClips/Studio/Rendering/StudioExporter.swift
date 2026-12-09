@@ -95,7 +95,7 @@ enum StudioExporter {
             throw Error.outputNameTaken(outputURL.lastPathComponent)
         }
 
-        let framesPerSecond = project.schemaVersion == 2
+        let framesPerSecond = project.schemaVersion >= 2
             ? 1 / build.videoComposition.frameDuration.seconds : project.sources.screen.frameRate
         let codec = try await StudioExportWriteJob.codec(
             renderSize: renderSize,
@@ -178,7 +178,7 @@ enum StudioExporter {
         }
         // Stay a little inside the end, where there is still a frame to draw.
         let requestedTime: CMTime
-        if project.schemaVersion == 2 {
+        if project.schemaVersion >= 2 {
             let step = build.videoComposition.frameDuration
             let frameCount = build.duration.convertScale(step.timescale, method: .roundTowardPositiveInfinity).value
             let last = CMTime(value: max(0, frameCount - 1), timescale: step.timescale)

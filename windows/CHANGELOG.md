@@ -5,6 +5,9 @@ own `CHANGELOG.md` at the repository root.
 
 ## [Unreleased]
 
+### Added
+- Record microphone narration while a Studio video plays or import a spoken recording. Move, trim, mix and mute overlapping narrations, and silence passages of the original audio without cutting the picture. Using either new edit upgrades the project to v3; older apps will not open it. Editable copies retain the original sound.
+
 ### Changed
 - Updated the Windows app to .NET 11, C# 15, and Windows App SDK 2.7.0. Direct installers remain self-contained CoreCLR packages; Store builds remain framework-dependent. No new Agent Control commands or project-format changes.
 - Studio audio mixing reuses bounded, owned decoder-block buffers instead of allocating a copy for every normal block, preserving exact samples and seek behavior.

@@ -167,6 +167,20 @@
       "decision": "missing_scope"
     },
     {
+      "name": "reading a timeline cannot unmute a recording",
+      "enabled": true,
+      "scopes": ["read"],
+      "command": "studio.timeline.audio",
+      "decision": "missing_scope"
+    },
+    {
+      "name": "editing existing audio does not need device access",
+      "enabled": true,
+      "scopes": ["edit"],
+      "command": "studio.timeline.audio",
+      "decision": "allow"
+    },
+    {
       "name": "reading a timeline does not grant clip removal",
       "enabled": true,
       "scopes": ["read"],

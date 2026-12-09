@@ -25,8 +25,7 @@ internal sealed class StudioAudioMixSource : IStudioPcmSource, IDisposable
 
     public StudioAudioFormat Format { get; }
 
-    public static StudioAudioMixSource? TryOpen(string path, string description, double duration, StudioAudioFormat? requestedFormat = null,
-        StudioScreenSource? screen = null, StudioAudio? audio = null)
+    internal static List<SourceReaderIndex> AudioStreams(string path, bool audioOnly)
     {
         using var reader = MediaFactory.MFCreateSourceReaderFromURL(path, null!);
         var streams = new List<SourceReaderIndex>();
@@ -35,16 +34,22 @@ internal sealed class StudioAudioMixSource : IStudioPcmSource, IDisposable
             try
             {
                 using var native = reader.GetNativeMediaType((SourceReaderIndex)index, 0);
-                if (native.GetGUID(MediaTypeAttributeKeys.MajorType) == MediaTypeGuids.Audio)
-                {
-                    streams.Add((SourceReaderIndex)index);
-                }
+                var type = native.GetGUID(MediaTypeAttributeKeys.MajorType);
+                if (audioOnly && type == MediaTypeGuids.Video)
+                    throw new StudioProjectInvalidException("Choose an audio-only recording, not a video.");
+                if (type == MediaTypeGuids.Audio) streams.Add((SourceReaderIndex)index);
             }
             catch (SharpGenException ex) when (ex.HResult == StudioMediaFoundation.InvalidStreamNumber)
             {
-                break;
+                return streams;
             }
         }
+    }
+
+    public static StudioAudioMixSource? TryOpen(string path, string description, double duration, StudioAudioFormat? requestedFormat = null,
+        StudioScreenSource? screen = null, StudioAudio? audio = null)
+    {
+        var streams = AudioStreams(path, audioOnly: false);
         if (streams.Count == 0)
         {
             return null;

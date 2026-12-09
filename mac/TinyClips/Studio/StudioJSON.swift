@@ -84,7 +84,7 @@ enum StudioProjectError: Error, Equatable, LocalizedError {
 // MARK: - Helpers
 
 enum StudioJSON {
-    static let supportedSchemaVersion = 2
+    static let supportedSchemaVersion = 3
     static let supportedEventsSchemaVersion = 1
 
     static func makeDecoder() -> JSONDecoder {

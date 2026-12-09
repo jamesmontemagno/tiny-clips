@@ -62,6 +62,7 @@
     -->
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.cs" Link="Studio\StudioViewModel.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Annotation.cs" Link="Studio\StudioViewModel.Annotation.cs" />
+    <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Audio.cs" Link="Studio\StudioViewModel.Audio.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Clipboard.cs" Link="Studio\StudioViewModel.Clipboard.cs" />
     <Compile Include="..\..\src\TinyClips.App\Services\Studio\StudioAnnotationClipboardService.cs" Link="Studio\StudioAnnotationClipboardService.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Cut.cs" Link="Studio\StudioViewModel.Cut.cs" />

@@ -341,13 +341,13 @@ public sealed class StudioProjectJsonTests
     {
         var ex = Assert.Throws<StudioUnsupportedSchemaVersionException>(() => StudioProjectJson.ReadProject("""
             {
-              "schemaVersion": 3,
+              "schemaVersion": 4,
               "id": "p",
               "sources": { "screen": { "width": 1, "height": 1, "duration": 1 } }
             }
             """));
 
-        Assert.Equal(3, ex.SchemaVersion);
+        Assert.Equal(4, ex.SchemaVersion);
     }
 
     [Fact]

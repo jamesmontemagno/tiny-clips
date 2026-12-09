@@ -1,0 +1,319 @@
+import SwiftUI
+
+struct StudioAddNarration: View {
+    @ObservedObject var viewModel: StudioViewModel
+    @State private var shown = false
+    @State private var devices: [MicrophoneDeviceOption] = []
+    @State private var deviceID = CaptureSettings.shared.selectedMicrophoneID
+
+    var body: some View {
+        Button("Add Narration", systemImage: StudioSymbol.addNarration) {
+            viewModel.pause()
+            devices = [MicrophoneDeviceOption(id: "", name: "System default")] + MicrophoneDeviceCatalog.availableOptions()
+            shown = true
+        }
+        .disabled(!viewModel.canAddNarration)
+        .help("Record or import speech at the project playhead. Move before the end of the video to add narration.")
+        .popover(isPresented: $shown) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Narrate from \(StudioEditorModel.formattedTime(viewModel.projectPlayhead))").font(.headline)
+                let chosen = devices.first { $0.id == deviceID }
+                Picker("Microphone", selection: $deviceID) {
+                    if chosen == nil { Text("Unavailable").tag(deviceID) }
+                    ForEach(devices) { Text($0.name).tag($0.id) }
+                }
+                Text("The video plays without sound while you record. Its original audio stays in the mix unless you mute it.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button("Record Microphone", systemImage: "record.circle") {
+                    if let chosen { shown = false; viewModel.recordNarration(chosen) }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(chosen == nil)
+                Divider()
+                Button("Import Spoken Recording…", systemImage: "waveform") {
+                    shown = false
+                    viewModel.importNarration()
+                }
+            }
+            .padding(16).frame(width: 300)
+        }
+    }
+}
+
+struct StudioNarrationTransport: View {
+    @ObservedObject var viewModel: StudioViewModel
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Label("Recording narration", systemImage: "record.circle.fill").font(.headline)
+            Text(viewModel.narrationInput).lineLimit(1).frame(maxWidth: 155)
+            ProgressView(value: viewModel.narrationLevel).frame(width: 80).accessibilityLabel("Microphone level")
+            Text(StudioEditorModel.formattedTime(viewModel.narrationElapsed)).monospacedDigit()
+            Button("Stop", systemImage: "stop.fill") { viewModel.stopNarration() }
+                .buttonStyle(.borderedProminent).help("Keep this recording (Space)")
+            Button("Cancel") { viewModel.cancelAssembly() }.help("Discard this recording (Escape)")
+        }
+        .padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+struct StudioAudioInspector<Original: View>: View {
+    @ObservedObject var viewModel: StudioViewModel
+    @ViewBuilder let original: () -> Original
+
+    var body: some View {
+        StudioAddNarration(viewModel: viewModel)
+        if !viewModel.narration.isEmpty {
+            Picker("Edit sound", selection: Binding(get: { viewModel.selectedNarration?.id ?? "" }, set: {
+                viewModel.selectSound(narrationID: $0.isEmpty ? nil : $0)
+            })) {
+                Text("Original audio").tag("")
+                ForEach(viewModel.narration) { clip in
+                    Text("\(clip.title) · \(StudioEditorModel.formattedTime(clip.projectStart))\(clip.muted ? " · Muted" : "")\(clip.projectEnd > viewModel.videoDuration ? " · Past end" : "")").tag(clip.id)
+                }
+            }.labelsHidden().accessibilityLabel("Edit sound")
+        }
+        if let clip = viewModel.selectedNarration {
+            narrationControls(clip).id(clip.id)
+        } else {
+            StudioInspectorSection(title: "Original audio") { original() }
+            silenceControls.id(viewModel.selectedClipID)
+        }
+    }
+
+    private func narrationControls(_ clip: StudioAudioClip) -> some View {
+        StudioInspectorSection(title: "Narration") {
+            Toggle("Mute narration", isOn: Binding(get: { clip.muted }, set: { viewModel.editNarration(clip.id, muted: $0) }))
+            StudioSliderRow(title: "Volume", accessibilityTitle: "Narration volume", value: clip.volume, range: 0...1,
+                            step: 0.01, valueText: "\(Int((clip.volume * 100).rounded()))%",
+                            onChange: { viewModel.editNarration(clip.id, volume: $0) },
+                            onEditingChanged: { if $0 { viewModel.beginGesture() } else { viewModel.endGesture() } })
+                .disabled(clip.muted)
+            time("Video start", clip.projectStart) { viewModel.editNarration(clip.id, projectStart: $0) }
+            time("Audio in", clip.sourceStart) { viewModel.editNarration(clip.id, sourceStart: $0) }
+            time("Audio out", clip.sourceEnd) { viewModel.editNarration(clip.id, sourceEnd: $0) }
+            Text(clip.projectEnd > viewModel.videoDuration ? "Audio past the end of the video is kept but not played."
+                 : "Video start stays fixed when you edit the picture.").font(.caption).foregroundStyle(.secondary)
+            Button("Remove Narration", systemImage: "minus.circle") { viewModel.editNarration(clip.id, remove: true) }
+                .help("Remove this narration from the mix, not the project files")
+        }
+    }
+
+    private var silenceControls: some View {
+        StudioInspectorSection(title: "Silences") {
+            Button("Add Silence", systemImage: StudioSymbol.addSilence) { viewModel.addSilence() }
+                .disabled(!viewModel.canAssemble || viewModel.playhead >= (viewModel.editor?.sourceDuration ?? 0))
+            let ranges = viewModel.silences
+            if !ranges.isEmpty {
+                let index = min(viewModel.selectedSilenceIndex ?? 0, ranges.count - 1)
+                Picker("Silence", selection: Binding(get: { index }, set: { viewModel.selectSound(silence: $0) })) {
+                    ForEach(ranges.indices, id: \.self) { i in
+                        Text("\(i + 1) · \(StudioEditorModel.formattedTime(ranges[i].start))").tag(i)
+                    }
+                }
+                time("Silence start", ranges[index].start) { viewModel.editSilence(index, start: $0) }
+                time("Silence end", ranges[index].end) { viewModel.editSilence(index, end: $0) }
+                Button("Remove Silence", systemImage: "minus.circle") { viewModel.editSilence(index, remove: true) }
+            }
+            Text("Silences follow this clip’s source time. They don’t mute narration, remove captions, or erase the original recording.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func time(_ label: String, _ value: Double, set: @escaping (Double) -> Void) -> some View {
+        HStack {
+            Text(label)
+            Spacer(minLength: 4)
+            TextField(label, value: Binding(get: { value }, set: set), format: .number.precision(.fractionLength(0...5)))
+                .multilineTextAlignment(.trailing).monospacedDigit().frame(width: 82)
+                .accessibilityLabel("\(label) in seconds")
+            Text("s").foregroundStyle(.secondary)
+        }
+    }
+}
+
+private extension StudioAudioClip {
+    var title: String { name.isEmpty ? "Narration" : name }
+}
+
+struct StudioNarrationLanes: View {
+    @ObservedObject var viewModel: StudioViewModel
+
+    var body: some View {
+        let rows = StudioTimelineSound.rows(viewModel.narration.filter { $0.projectStart < viewModel.videoDuration })
+        if !viewModel.narration.isEmpty {
+            HStack(alignment: .top) {
+                Button("Narration") { viewModel.selectSound(narrationID: viewModel.narration.first?.id) }
+                    .buttonStyle(.link).font(.caption).frame(width: 64, height: 26, alignment: .leading)
+                    .help("Show all narration in Audio")
+                if rows.isEmpty {
+                    Text("Narration starts past the end of the video.").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                } else {
+                    ScrollView(.vertical) {
+                        VStack(spacing: 0) {
+                            ForEach(rows.indices, id: \.self) { row in
+                                StudioSoundLane(viewModel: viewModel, recordings: rows[row]).frame(height: 28)
+                            }
+                        }
+                    }.frame(height: CGFloat(min(rows.count, 2) * 28))
+                }
+            }
+            .task(id: viewModel.narration.map(\.sourceId)) { await viewModel.loadNarrationPeaks() }
+        }
+    }
+}
+
+struct StudioSoundLane: View {
+    @ObservedObject var viewModel: StudioViewModel
+    let recordings: [StudioAudioClip]?
+
+    var body: some View {
+        GeometryReader { proxy in
+            let duration = max(0.00001, recordings == nil ? viewModel.editor?.sourceDuration ?? 0 : viewModel.videoDuration)
+            let inset = StudioTimelineMetrics.edgeInset
+            let scale = max(1, proxy.size.width - 2 * inset) / duration
+            let playhead = recordings == nil ? viewModel.playhead : viewModel.projectPlayhead
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.06))
+                    .contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                        let time = (drag.location.x - inset) / scale
+                        if recordings == nil { viewModel.scrub(to: time) } else { viewModel.scrubProject(to: time) }
+                    }).accessibilityHidden(true)
+                if let recordings {
+                    ForEach(recordings) { clip in
+                        StudioSoundBlock(viewModel: viewModel, clip: clip, index: nil, start: clip.projectStart, end: clip.projectEnd,
+                                         duration: duration, scale: scale, height: proxy.size.height - 4)
+                    }
+                } else {
+                    ForEach(Array(viewModel.silences.enumerated()), id: \.offset) { i, range in
+                        StudioSoundBlock(viewModel: viewModel, clip: nil, index: i, start: range.start, end: range.end,
+                                         duration: duration, scale: scale, height: proxy.size.height - 4)
+                            .zIndex(viewModel.selectedSilenceIndex == i ? 1 : 0)
+                    }
+                }
+                Rectangle().fill(Color.primary).frame(width: 1.5).offset(x: inset + playhead * scale)
+                    .allowsHitTesting(false).accessibilityHidden(true).zIndex(2)
+            }.coordinateSpace(.named("soundLane"))
+        }
+    }
+}
+
+private struct StudioSoundBlock: View {
+    @ObservedObject var viewModel: StudioViewModel
+    let clip: StudioAudioClip?
+    let index: Int?
+    let start: Double
+    let end: Double
+    let duration: Double
+    let scale: CGFloat
+    let height: CGFloat
+    @State private var part: StudioLaneBlockPart?
+    @State private var delta = 0.0
+    @State private var hovering = false
+
+    private var selected: Bool {
+        viewModel.inspectorPanel == .audio && (clip.map { viewModel.selectedNarrationID == $0.id }
+            ?? (index == viewModel.selectedSilenceIndex))
+    }
+    private var source: StudioAudioSource? { viewModel.manifest?.timeline?.audioSources.first { $0.id == clip?.sourceId } }
+    private var label: String {
+        let name = clip.map { $0.title + ($0.muted ? ", muted" : "") } ?? "Silence"
+        return "\(name), \(StudioEditorModel.formattedTime(start)) to \(StudioEditorModel.formattedTime(end))"
+            + (end > duration ? ", audio past the end is not played" : "")
+    }
+
+    var body: some View {
+        let a = start + (part == .end ? 0 : delta)
+        let b = min(duration, end + (part == .start ? 0 : delta))
+        let width = max(10, CGFloat(b - a) * scale)
+        let x = StudioTimelineMetrics.edgeInset + CGFloat(a) * scale
+        let outset = CGFloat(StudioEditorModel.laneHandleOutset(blockWidth: Double(width), isSelected: selected))
+        ZStack {
+            RoundedRectangle(cornerRadius: 4).fill(Color.accentColor.opacity(selected ? 0.26 : 0.13))
+            if let clip, let source, let peaks = viewModel.narrationPeaks[clip.sourceId] {
+                let offset = clip.sourceStart + (part == .start ? delta : 0)
+                StudioWaveform(peaks: peaks, start: offset / source.duration, length: (b - a) / source.duration)
+                    .opacity(clip.muted ? 0.22 : 0.65)
+            }
+            if width >= 26 {
+                HStack(spacing: 3) {
+                    Image(systemName: clip?.muted == false ? StudioSymbol.addNarration : StudioSymbol.addSilence)
+                    if width > 90 { Text(clip?.title ?? "Silence").lineLimit(1).frame(maxWidth: width * 0.5, alignment: .leading) }
+                    if end > duration, width > 62 { Image(systemName: "ellipsis") }
+                }.font(.caption2).padding(.horizontal, 3).background(Color(nsColor: .controlBackgroundColor))
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 7)
+            }
+            if selected { RoundedRectangle(cornerRadius: 4).strokeBorder(Color.accentColor, lineWidth: 2) }
+            StudioLaneBlockHandles(blockWidth: width, height: height, fill: Color.accentColor, foreground: .primary,
+                                   isSelected: selected, isHovering: hovering)
+        }
+        .frame(width: width, height: height).frame(width: width + 2 * outset).contentShape(Rectangle())
+        .onHover { hovering = $0 }.offset(x: x - outset)
+        .gesture(gesture(x: x, width: width))
+        .help(label + ". Drag to move; drag either edge to trim.")
+        .accessibilityElement(children: .ignore).accessibilityLabel(label).accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(selected ? .isSelected : []).accessibilityAction { select() }
+    }
+
+    private func select() { viewModel.selectSound(narrationID: clip?.id, silence: index) }
+
+    private func gesture(x: CGFloat, width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named("soundLane"))
+            .onChanged { drag in
+                if part == nil {
+                    part = StudioEditorModel.laneBlockPart(x: Double(drag.startLocation.x - x), blockWidth: Double(width), isSelected: selected)
+                    viewModel.pause()
+                    select()
+                }
+                guard abs(drag.translation.width) >= 2 else { delta = 0; return }
+                let amount = Double(drag.translation.width / scale)
+                let minimum = min(0.01, min(duration, end) - start)
+                switch part {
+                case .body: delta = min(max(amount, -start), duration - (clip == nil ? end : start + minimum))
+                case .start: delta = min(max(amount, -min(start, clip?.sourceStart ?? start)), min(duration, end) - start - minimum)
+                case .end:
+                    let room = (source?.duration ?? duration) - (clip?.sourceEnd ?? end)
+                    delta = min(max(amount + min(duration - end, 0), start + minimum - end), room)
+                case nil: break
+                }
+            }
+            .onEnded { _ in
+                defer { part = nil; delta = 0 }
+                guard delta != 0 else { return }
+                let moved = start + (part == .end ? 0 : delta)
+                if let clip {
+                    viewModel.editNarration(clip.id, projectStart: moved,
+                                            sourceStart: clip.sourceStart + (part == .start ? delta : 0),
+                                            sourceEnd: clip.sourceEnd + (part == .end ? delta : 0))
+                } else if let index {
+                    viewModel.editSilence(index, start: moved, end: end + (part == .start ? 0 : delta))
+                }
+            }
+    }
+}
+
+private struct StudioWaveform: View {
+    let peaks: [Float]
+    let start: Double
+    let length: Double
+
+    var body: some View {
+        Canvas { context, size in
+            guard !peaks.isEmpty else { return }
+            let count = max(1, Int(size.width / 2))
+            func slot(_ i: Int) -> Int {
+                min(peaks.count - 1, max(0, Int((start + length * Double(i) / Double(count)) * Double(peaks.count))))
+            }
+            var path = Path()
+            for i in 0..<count {
+                let peak = peaks[slot(i)...slot(i + 1)].max() ?? 0
+                let half = max(0.5, size.height * 0.42 * CGFloat(peak.squareRoot()))
+                let x = (CGFloat(i) + 0.5) * size.width / CGFloat(count)
+                path.move(to: CGPoint(x: x, y: size.height / 2 - half))
+                path.addLine(to: CGPoint(x: x, y: size.height / 2 + half))
+            }
+            context.stroke(path, with: .color(.primary), lineWidth: 1)
+        }
+    }
+}

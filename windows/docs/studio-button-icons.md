@@ -76,6 +76,7 @@ as well, as the rail's are.
 | Add zoom | timeline row, Zoom panel | the Zoom panel's, U+E8A3 ZoomIn | the Zoom panel's | `AddZoom` |
 | Cut, Add cut | timeline row, Cut panel | the Cut panel's, U+E8C6 Cut | the Cut panel's | `AddCut` |
 | Speed, Add speed change | timeline row, Speed panel | the Speed panel's, U+EC4A SpeedHigh | the Speed panel's | `AddSpeed` |
+| Add narration, Add silence | clip strip, Audio panel | U+E720 Microphone, U+E74F Mute | `mic`, `speaker.slash` | `AddNarration`, `AddSilence` |
 | Start here | timeline row | U+EA52 ImportMirrored, an arrow up to a line on its left | `arrow.left.to.line` | `TrimStart` |
 | End here | timeline row | U+E8B5 Import, an arrow up to a line on its right | `arrow.right.to.line` | `TrimEnd` |
 | Suggest zooms | Zoom panel | U+E794 Effects, the mark a suggested zoom has on its block | `sparkles` | `SuggestZooms` |

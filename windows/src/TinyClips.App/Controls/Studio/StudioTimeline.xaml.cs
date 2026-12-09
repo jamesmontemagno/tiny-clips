@@ -24,6 +24,7 @@ public sealed partial class StudioTimeline : UserControl
         CutLaneHost.Child = new StudioCutLane(viewModel);
         SpeedLaneHost.Child = new StudioSpeedLane(viewModel);
         AnnotationLaneHost.Child = new StudioAnnotationLane(viewModel);
+        SilenceLaneHost.Child = new StudioSoundLane(viewModel);
         ClipStrip = new StudioClipStripView(viewModel);
         ClipStripHost.Child = ClipStrip;
         StudioGlyphRow.Attach(TransportRow);
@@ -55,15 +56,32 @@ public sealed partial class StudioTimeline : UserControl
         }
     }
 
+    private XamlRoot? _root;
+
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+        _root = XamlRoot;
+        _root.Changed += OnRootChanged;
         UpdateTrimBar();
         UpdateMinimumDetailHeight();
     }
 
-    private void OnUnloaded(object sender, RoutedEventArgs e) =>
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
         ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        if (_root is not null) _root.Changed -= OnRootChanged;
+        _root = null;
+    }
+
+    private void OnRootChanged(XamlRoot sender, XamlRootChangedEventArgs args) => FitAudioTimeline();
+
+    private void FitAudioTimeline()
+    {
+        // Keep the transport, inspector and picture usable even with every detail lane and two waveforms.
+        LaneViewport.MaxHeight = _root is not null && ViewModel.HasAudioTimeline
+            ? Math.Max(180, _root.Size.Height - 400) : double.PositiveInfinity;
+    }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -96,6 +114,7 @@ public sealed partial class StudioTimeline : UserControl
 
     private void UpdateMinimumDetailHeight()
     {
+        FitAudioTimeline();
         DetailLanesStack.MinHeight = ViewModel.Manifest is { } project
             ? StudioTimelineLayout.MinimumDetailHeight(
                 project,
@@ -112,6 +131,7 @@ public sealed partial class StudioTimeline : UserControl
         StudioTimelineLane.Cut => ChildHeight(CutLaneHost),
         StudioTimelineLane.Speed => ChildHeight(SpeedLaneHost),
         StudioTimelineLane.Annotate => ChildHeight(AnnotationLaneHost),
+        StudioTimelineLane.Silence => ChildHeight(SilenceLaneHost),
         _ => 0,
     };
 

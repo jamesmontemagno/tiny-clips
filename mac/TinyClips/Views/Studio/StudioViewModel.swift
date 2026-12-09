@@ -37,6 +37,14 @@ final class StudioViewModel: ObservableObject {
         didSet { followPlayheadIntoScene() }
     }
     @Published private(set) var isPlaying = false
+    @Published private(set) var narrationPlayer: AVPlayer?
+    @Published private(set) var narrationLevel = 0.0
+    @Published private(set) var narrationElapsed = 0.0
+    @Published private(set) var selectedNarrationID: String?
+    @Published private(set) var selectedSilenceIndex: Int?
+    @Published private(set) var narrationPeaks: [String: [Float]] = [:]
+    private(set) var narrationInput = ""
+    private var finishNarration = false
     @Published private(set) var isExporting = false
     @Published private(set) var exportProgress: Double = 0
 
@@ -440,6 +448,7 @@ final class StudioViewModel: ObservableObject {
     }
 
     private func clearClipSelection() {
+        selectedSilenceIndex = nil
         selectedZoomIndex = nil
         selectedCutIndex = nil
         selectedSpeedIndex = nil
@@ -597,7 +606,7 @@ final class StudioViewModel: ObservableObject {
     }
 
     @discardableResult
-    private func runAssembly(message: String, prepare: @escaping (StudioProject) async throws ->
+    private func runAssembly(message: String, didCommit: (() -> Void)? = nil, prepare: @escaping (StudioProject) async throws ->
                              (StudioProject, String, [StudioPreparedTimelineBase])?) -> Task<Void, Never>? {
         guard canAssemble else { return nil }
         commitCaptionText()
@@ -615,6 +624,7 @@ final class StudioViewModel: ObservableObject {
                 }
                 try commitAssembly(updated, selecting: selection)
                 prepared.forEach { $0.finalize() }
+                didCommit?()
                 if let take = recordedTake { showTakeNotice(for: take) }
             } catch is CancellationError {
                 return
@@ -1806,6 +1816,182 @@ final class StudioViewModel: ObservableObject {
         editCurrentScene { model in
             let side = model.currentScene.split.cameraSide
             model.setSideBySide(cameraSide: side, fraction: fraction)
+        }
+    }
+
+    var narration: [StudioAudioClip] { manifest?.timeline?.audioClips ?? [] }
+    var selectedNarration: StudioAudioClip? { narration.first { $0.id == selectedNarrationID } }
+    var silences: [StudioTimeRange] { project?.audio.silences ?? [] }
+    var videoDuration: Double { timelineMap?.duration ?? editor?.outputDuration ?? 0 }
+    var canAddNarration: Bool { canAssemble && !isPlanOnly && projectPlayhead < videoDuration }
+
+    func selectSound(narrationID: String? = nil, silence: Int? = nil) {
+        selectNothing()
+        selectedNarrationID = narrationID
+        selectedSilenceIndex = silence
+        showInspectorPanel(.audio)
+    }
+
+    func editNarration(_ id: String, muted: Bool? = nil, volume: Double? = nil, projectStart: Double? = nil,
+                       sourceStart: Double? = nil, sourceEnd: Double? = nil, remove: Bool = false) {
+        guard isEditable, let manifest else { return }
+        do {
+            let updated = try StudioTimelineSound.edit(manifest, clipID: id, muted: muted, volume: volume, projectStart: projectStart,
+                                                       sourceStart: sourceStart, sourceEnd: sourceEnd, remove: remove)
+            edit { $0.applyAutomationProject(updated) }
+            if remove { selectSound(); announce("Narration removed from the video.") }
+        } catch { assemblyError = error.localizedDescription }
+    }
+
+    func addSilence() {
+        guard let duration = editor?.sourceDuration, playhead < duration else { return }
+        setSilences(silences + [StudioTimeRange(start: playhead, end: min(duration, playhead + 1))], selecting: silences.count)
+    }
+
+    func editSilence(_ index: Int, start: Double? = nil, end: Double? = nil, remove: Bool = false) {
+        var ranges = silences
+        guard ranges.indices.contains(index) else { return }
+        if let start { ranges[index].start = start }
+        if let end { ranges[index].end = end }
+        if remove { ranges.remove(at: index) }
+        setSilences(ranges, selecting: remove ? nil : index)
+    }
+
+    private func setSilences(_ ranges: [StudioTimeRange], selecting index: Int?) {
+        guard canAssemble, let manifest else { return }
+        if let id = selectedClipID {
+            do {
+                let updated = try StudioTimelineSound.edit(manifest, clipID: id, silences: ranges)
+                edit { $0.applyAutomationProject(updated) }
+                selectSound(silence: index)
+            } catch { assemblyError = error.localizedDescription }
+        } else {
+            let time = playhead
+            runAssembly(message: "Adding silence…", didCommit: { [self] in
+                seek(to: time)
+                selectSound(silence: index)
+            }) { [self] destination in
+                let prepared = try await store.prepareTimelineBase(destination: destination)
+                guard let id = prepared.base.timeline?.clips.first?.id else { throw StudioEditorInputError("No video to silence.") }
+                let updated = try StudioTimelineSound.edit(prepared.base, clipID: id, silences: ranges)
+                return (updated, id, [prepared])
+            }
+        }
+    }
+
+    func importNarration() {
+        guard canAddNarration else { return }
+        pause()
+        let picker = NSOpenPanel()
+        picker.title = "Import Spoken Recording"
+        picker.allowedContentTypes = StudioNarrationMedia.extensions.compactMap { UTType(filenameExtension: $0) }
+        picker.canChooseDirectories = false
+        guard picker.runModal() == .OK, let url = picker.url else { return }
+        addNarration(url: url, microphone: nil)
+    }
+
+    func recordNarration(_ microphone: MicrophoneDeviceOption) { addNarration(url: nil, microphone: microphone) }
+    func stopNarration() { finishNarration = true }
+
+    private func addNarration(url: URL?, microphone: MicrophoneDeviceOption?) {
+        guard canAddNarration else { return }
+        let start = projectPlayhead
+        let selected = selectedClipID
+        runAssembly(message: microphone == nil ? "Importing narration…" : "Preparing microphone…", didCommit: { [self] in
+            seekProject(to: start, preferring: selected)
+            selectSound(narrationID: narration.last?.id)
+            announce("Narration added at \(StudioEditorModel.formattedTime(start)).")
+        }) { [self] destination in
+            let input = url ?? FileManager.default.temporaryDirectory.appendingPathComponent("tinyclips-narration-\(UUID().uuidString).wav")
+            let scoped = url?.startAccessingSecurityScopedResource() ?? false
+            defer {
+                if scoped { input.stopAccessingSecurityScopedResource() }
+                if url == nil { try? FileManager.default.removeItem(at: input) }
+            }
+            if let microphone {
+                try await captureNarration(destination, microphone: microphone, start: start, url: input)
+                busyMessage = "Saving narration…"
+            }
+            try Task.checkCancellation()
+            let name = url?.deletingPathExtension().lastPathComponent ?? "Narration \((destination.timeline?.audioSources.count ?? 0) + 1)"
+            let prepared = try await store.prepareNarration(destination: destination, url: input, name: name, start: start)
+            guard let id = selected ?? prepared.base.timeline?.clips.first?.id else { throw StudioEditorInputError("No video to narrate.") }
+            return (prepared.base, id, [prepared])
+        }
+    }
+
+    private func captureNarration(_ project: StudioProject, microphone: MicrophoneDeviceOption, start: Double, url: URL) async throws {
+        guard let manager = CaptureManager.current, let paths else { throw StudioEditorInputError("Open the project before recording.") }
+        try manager.beginStudioNarration()
+        defer { manager.endStudioNarration() }
+        guard await PermissionManager.shared.requestMicrophonePermission() else {
+            throw StudioEditorInputError("Allow microphone access in System Settings → Privacy & Security, then try again.")
+        }
+        try Task.checkCancellation()
+        // Use the edited composition even for v1, whose normal player seeks over cuts in source time.
+        let preview = StudioPlayback(project: project, events: events, paths: paths, renderSize: previewSize)
+        let item = try await preview.makePlayerItem()
+        let transport = preview.player
+        transport.isMuted = true
+        transport.automaticallyWaitsToMinimizeStalling = false
+        let time = CMTime(seconds: start, preferredTimescale: 48_000)
+        guard await transport.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) else {
+            throw StudioEditorInputError("Could not position the video for recording.")
+        }
+        let previousClip = selectedClipID
+        let previousTime = playhead
+        let duration = videoDuration - start
+        let recorder = StudioNarrationRecorder()
+        defer {
+            transport.pause()
+            narrationPlayer = nil
+            if !isTornDown {
+                if timelineMap != nil { showProjectPosition(start, preferring: previousClip) }
+                playhead = previousTime
+            }
+        }
+        do {
+            try Task.checkCancellation()
+            try await recorder.prepare(deviceID: microphone.id, url: url)
+            try Task.checkCancellation()
+            finishNarration = false
+            narrationInput = microphone.name
+            narrationElapsed = 0
+            narrationLevel = 0
+            narrationPlayer = transport
+            let origin = recorder.begin(duration: duration)
+            transport.setRate(1, time: time, atHostTime: origin)
+            announce("Recording narration. Stop to keep it, or cancel to discard it.")
+            repeat {
+                try await Task.sleep(nanoseconds: 40_000_000)
+                let elapsed = (CMClockGetTime(CMClockGetHostTimeClock()) - origin).seconds
+                narrationElapsed = min(duration, max(0, elapsed))
+                narrationLevel = try recorder.level(at: narrationElapsed)
+                if item.status == .failed || abs(transport.currentTime().seconds - start - narrationElapsed) > 0.5 {
+                    throw StudioEditorInputError("Playback was interrupted. Try recording the narration again.")
+                }
+                if timelineMap != nil { showProjectPosition(start + narrationElapsed) }
+                else if let editor { playhead = editor.sourceTime(forOutputTime: start + narrationElapsed) }
+            } while !finishNarration && narrationElapsed < duration
+            transport.pause()
+            try await recorder.finish(at: narrationElapsed)
+        } catch {
+            await recorder.close()
+            throw error
+        }
+        await recorder.close()
+    }
+
+    func loadNarrationPeaks() async {
+        guard let paths, let lane = manifest?.timeline else { return }
+        let used = Set(lane.audioClips.map(\.sourceId))
+        for source in lane.audioSources where used.contains(source.id) && narrationPeaks[source.id] == nil {
+            do {
+                let peaks = try await StudioNarrationMedia.peaks(for: source, directory: paths.projectDirectory)
+                try Task.checkCancellation()
+                narrationPeaks[source.id] = peaks
+            } catch is CancellationError { return }
+            catch { assemblyError = error.localizedDescription; return }
         }
     }
 
@@ -3039,7 +3225,8 @@ final class StudioViewModel: ObservableObject {
     // MARK: - Transport
 
     func togglePlayback() {
-        guard isReady, !isExporting, !isPlanOnly, let player, let editor else { return }
+        guard isEditable, !isPlanOnly, let player, let editor else { return }
+        if !isPlaying, editor.manifest.schemaVersion >= 3, isRefreshingPreview { return }
         if isPlaying {
             pause()
             return
@@ -3930,7 +4117,14 @@ final class StudioViewModel: ObservableObject {
             }
         } catch {
             guard !isTornDown else { return }
-            SaveService.shared.showError("Studio preview failed: \(error.localizedDescription)")
+            // An earlier composition must never play sound a newly added silence removes.
+            if model.manifest.schemaVersion >= 3 {
+                pause()
+                player?.replaceCurrentItem(with: nil)
+                becomeUnavailable("Studio preview failed: \(error.localizedDescription)")
+            } else {
+                SaveService.shared.showError("Studio preview failed: \(error.localizedDescription)")
+            }
         }
     }
 

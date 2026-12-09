@@ -181,7 +181,7 @@ public sealed partial class StudioEditorSession
     public bool IsTimeline => Model?.IsTimeline ?? false;
 
     /// <summary>The live preview, for the view that shows it. Null until the session is ready, and while it is being reopened.</summary>
-    public IStudioPreview? Preview => _preview;
+    public IStudioPreview? Preview => _narrationPreview ?? _preview;
 
     /// <summary>
     /// Where the editor is in the active clip's recording, in source time. It moves at once when
@@ -2213,6 +2213,8 @@ public sealed partial class StudioEditorSession
         {
             await DisposeQuietlyAsync(preview).ConfigureAwait(false);
         }
+
+        await WaitQuietlyAsync(_audioTask).ConfigureAwait(false);
 
         // A screen recording that is being saved as a video is waited for; that never fails.
         // The session has not closed before the save has said what came of it, so whoever

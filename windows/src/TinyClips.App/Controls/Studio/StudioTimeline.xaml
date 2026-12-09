@@ -144,33 +144,33 @@
             </Button>
         </Grid>
 
-        <!--
-            The clips of the project in the order they play, in project time. The lanes under it
-            are in the source time of the clip that is selected here.
-        -->
-        <Border x:Name="ClipStripHost" />
-
-        <!--
-            The scenes, the zooms, the cuts, the speed changes, the annotations and the trim, one
-            above the other on the same time scale. A lane shows only with something on it
-            (StudioTimelineLanes), so the first one of a kind is added with the buttons, the keys
-            or the inspector. The trim bar always shows.
-        -->
-        <StackPanel x:Name="DetailLanesStack" Spacing="4">
-            <Border x:Name="SceneLaneHost" Visibility="{x:Bind ViewModel.IsSceneLaneShown, Mode=OneWay}" />
-            <Border x:Name="ZoomLaneHost" Visibility="{x:Bind ViewModel.IsZoomLaneShown, Mode=OneWay}" />
-            <Border x:Name="CutLaneHost" Visibility="{x:Bind ViewModel.IsCutLaneShown, Mode=OneWay}" />
-            <Border x:Name="SpeedLaneHost" Visibility="{x:Bind ViewModel.IsSpeedLaneShown, Mode=OneWay}" />
-            <Border x:Name="AnnotationLaneHost" Visibility="{x:Bind ViewModel.IsAnnotationLaneShown, Mode=OneWay}" />
-            <local:StudioTrimBar
-                x:Name="TrimBar"
-                AutomationProperties.AutomationId="StudioTrimBar"
-                AutomationProperties.Name="Trim bar"
-                GestureCompleted="OnTrimGestureCompleted"
-                GestureStarted="OnTrimGestureStarted"
-                ScrubRequested="OnScrubRequested"
-                TrimEndRequested="OnTrimEndRequested"
-                TrimStartRequested="OnTrimStartRequested" />
-        </StackPanel>
+        <ScrollViewer
+            x:Name="LaneViewport"
+            AutomationProperties.Name="Timeline lanes"
+            HorizontalScrollMode="Disabled"
+            IsTabStop="False"
+            VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="12">
+                <!-- Clips and narration use project time. Detail lanes use the selected clip's source time. -->
+                <Border x:Name="ClipStripHost" />
+                <StackPanel x:Name="DetailLanesStack" Spacing="4">
+                    <Border x:Name="SceneLaneHost" Visibility="{x:Bind ViewModel.IsSceneLaneShown, Mode=OneWay}" />
+                    <Border x:Name="ZoomLaneHost" Visibility="{x:Bind ViewModel.IsZoomLaneShown, Mode=OneWay}" />
+                    <Border x:Name="CutLaneHost" Visibility="{x:Bind ViewModel.IsCutLaneShown, Mode=OneWay}" />
+                    <Border x:Name="SpeedLaneHost" Visibility="{x:Bind ViewModel.IsSpeedLaneShown, Mode=OneWay}" />
+                    <Border x:Name="AnnotationLaneHost" Visibility="{x:Bind ViewModel.IsAnnotationLaneShown, Mode=OneWay}" />
+                    <Border x:Name="SilenceLaneHost" Visibility="{x:Bind ViewModel.IsSilenceLaneShown, Mode=OneWay}" />
+                    <local:StudioTrimBar
+                        x:Name="TrimBar"
+                        AutomationProperties.AutomationId="StudioTrimBar"
+                        AutomationProperties.Name="Trim bar"
+                        GestureCompleted="OnTrimGestureCompleted"
+                        GestureStarted="OnTrimGestureStarted"
+                        ScrubRequested="OnScrubRequested"
+                        TrimEndRequested="OnTrimEndRequested"
+                        TrimStartRequested="OnTrimStartRequested" />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
     </StackPanel>
 </UserControl>

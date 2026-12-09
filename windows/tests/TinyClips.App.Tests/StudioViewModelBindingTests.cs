@@ -489,6 +489,51 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         Assert.Empty(_controls.OutOfStep());
     }
 
+    [Fact]
+    public async Task ASelectedNarrationHasIndependentBoundVolumeAndMuteAndUndoesBackToTheOriginal()
+    {
+        var id = CreateProject(camera: false);
+        var model = await OpenAsync(id, _controls, enableTimelineImports: true);
+        var file = Path.Combine(Projects.GetPaths(Projects.Load(id)).ProjectDirectory, "sample.wav");
+        using (var writer = new NAudio.Wave.WaveFileWriter(file, new NAudio.Wave.WaveFormat(48000, 16, 2)))
+            writer.Write(new byte[48000 * 4].AsSpan());
+        model.Scrub(2);
+        await model.AddNarrationAsync(file, null, TestContext.Current.CancellationToken);
+        Pump();
+        Assert.False(model.HasError, model.ErrorMessage);
+        Assert.Equal(2, model.SelectedNarration!.ProjectStart);
+        _controls.Move(nameof(StudioViewModel.NarrationVolume), 0.35);
+        _controls.Move(nameof(StudioViewModel.NarrationMuted), true);
+        Pump();
+        Assert.True(model.SelectedNarration.Muted);
+        Assert.Equal(0.35, model.Manifest!.Timeline!.AudioClips![0].Volume);
+        Assert.False(model.IsMuted);
+        Assert.Equal(1, model.Volume);
+        model.Undo();
+        model.Undo();
+        Pump();
+        Assert.False(model.NarrationMuted);
+        Assert.Equal(1, model.NarrationVolume);
+        model.Undo();
+        Pump();
+        Assert.Equal(1, model.Manifest!.SchemaVersion);
+        Assert.Empty(_controls.OutOfStep());
+    }
+
+    [Fact]
+    public async Task DeniedNarrationLeavesTheEditorReadyAndTheProjectUnchanged()
+    {
+        var model = await OpenAsync(CreateProject(), enableTimelineImports: true);
+        model.RecordNarration = (vm, input, cancel) => vm.RecordNarrationAsync(input, () => Task.FromResult(false), cancel);
+        await model.AddNarrationAsync(null, new("", "Test input"), TestContext.Current.CancellationToken);
+        Pump();
+        Assert.Contains("microphone access", model.ErrorMessage);
+        Assert.False(model.IsAddingNarration);
+        Assert.True(model.CanAddNarration);
+        Assert.False(model.CanUndo);
+        Assert.Equal(1, model.Manifest!.SchemaVersion);
+    }
+
     // ---- Selecting, stepping and playing
 
     [Fact]
@@ -835,9 +880,9 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         var viewModel = await OpenAsync(CreateEditedProject(), _controls);
         foreach (var binding in _controls.Bindings)
         {
-            if (binding.Property == nameof(StudioViewModel.HasError))
+            if (binding.Property is nameof(StudioViewModel.HasError) or nameof(StudioViewModel.NarrationMuted) or nameof(StudioViewModel.NarrationVolume))
             {
-                // The message bar's close button: it has its own test below.
+                // The message bar and controls that require a selected narration have separate tests.
                 continue;
             }
 

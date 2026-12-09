@@ -667,8 +667,23 @@ class CaptureManager: ObservableObject {
         captureHotKeyRegistrationError
     }
 
+    private(set) var isNarratingStudio = false
+
+    func beginStudioNarration() throws {
+        guard !isAnyCaptureInProgress else {
+            throw StudioEditorInputError("Finish the current capture before recording narration.")
+        }
+        isNarratingStudio = true
+    }
+
+    func endStudioNarration() {
+        isNarratingStudio = false
+        scheduleStoreReviewWhenCaptureIsIdle()
+    }
+
     var isCaptureActionInProgress: Bool {
-        studioSegmentReceiver != nil
+        isNarratingStudio
+            || studioSegmentReceiver != nil
             || cameraTakeSession != nil
             || isDiscardingRecording
             || isOCRInFlight
@@ -696,7 +711,8 @@ class CaptureManager: ObservableObject {
         isCaptureActionInProgress || isRecording || isFinalizingRecording
     }
     var isCaptureWorkActive: Bool {
-        isOCRInFlight
+        isNarratingStudio
+            || isOCRInFlight
             || cameraTakeSession != nil
             || isCapturePreparationInProgress
             || isScreenshotCaptureInProgress

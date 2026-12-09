@@ -21,6 +21,33 @@ public sealed partial class StudioWindow
         var strip = _timeline.ClipStrip;
         strip.AddRequested += OnClipAddRequested;
         strip.CanRecordSegment = CanRecordSegment;
+        ViewModel.AddNarrationRequested += OnAddNarration;
+    }
+
+    private async void OnAddNarration(TinyClips.Core.Services.AudioInputDevice? input)
+    {
+        if (_isClosed || _isPromptOpen || !ViewModel.CanAddNarration) return;
+        var token = _clipsLifetime.Token;
+        try
+        {
+            string? path = null;
+            if (input is null)
+            {
+                _isPromptOpen = true;
+                try { path = await StudioWindowService.PickNarrationAsync(this); }
+                finally { _isPromptOpen = false; }
+                if (path is null || _isClosed) return;
+            }
+            await ViewModel.AddNarrationAsync(path, input, token);
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or IOException or UnauthorizedAccessException)
+        {
+            ViewModel.ShowError($"Could not open the spoken recording: {ex.Message}");
+        }
+        finally
+        {
+            if (!_isClosed) RequestFocus(FocusRequest.Opened);
+        }
     }
 
     private void OnClipAddRequested(object? sender, StudioClipAddRequest request) => _ = AddClipsAsync(request);

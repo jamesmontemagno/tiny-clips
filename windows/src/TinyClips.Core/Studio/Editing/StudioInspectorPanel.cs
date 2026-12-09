@@ -134,7 +134,7 @@ public static class StudioInspectorPanels
 
     /// <summary>
     /// What the panel holds, for the help of its rail item. On Windows a recording has its sound
-    /// in one track, so the Audio panel holds Mute and one volume, of the whole video.
+    /// in one track. Its mute and volume are independent of added narration.
     /// </summary>
     public static string GetSummary(StudioInspectorPanel panel) => panel switch
     {
@@ -147,7 +147,7 @@ public static class StudioInspectorPanels
         StudioInspectorPanel.Speed => "Speed changes",
         StudioInspectorPanel.Annotate => "Annotations: arrows, callouts, text, shapes, emoji, and redaction",
         StudioInspectorPanel.Captions => "Captions: import, edit, and export",
-        StudioInspectorPanel.Audio => "Audio: mute and volume",
+        StudioInspectorPanel.Audio => "Audio: narration, silences, mute and volume",
         StudioInspectorPanel.Project => "Project: badge, storage, and default look",
         _ => string.Empty,
     };

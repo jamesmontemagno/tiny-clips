@@ -116,6 +116,31 @@ public sealed class StudioTimelineEditingTests
     }
 
     [Fact]
+    public void NarrationStaysInProjectTimeAndSilencesFollowTheOriginalClip()
+    {
+        var json = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "StudioFixtures", "timeline", "narration.json"));
+        var project = StudioProjectJson.ReadProject(json);
+        Assert.Equal(4, StudioTimelineProjection.Duration(project));
+        var local = StudioTimelineProjection.ProjectForClip(project, "a");
+        var plan = TinyClips.Core.Studio.Rendering.StudioRenderingMath.BuildAudioPlan(local, 100);
+        Assert.Equal(300, plan.TotalSamples);
+        Assert.Equal(new long[] { 0, 100, 275 }, plan.Ranges.Select(range => range.OutputStartSample));
+        Assert.Equal(new long[] { 100, 225, 400 }, plan.Ranges.Select(range => range.SourceEndSample));
+        var split = StudioTimelineEditing.Split(project.Timeline!, "a", 3)!;
+        var edited = StudioTimelineSound.Edit(project with { Timeline = split }, "first", muted: true);
+        var read = StudioProjectJson.ReadProject(StudioProjectJson.WriteProject(edited)).Timeline!;
+        Assert.Equal(2, read.Clips[1].Audio!.Silences!.Length);
+        Assert.True(read.AudioClips![0].Muted);
+        Assert.Equal(4.5, read.AudioClips[0].ProjectEnd);
+        Assert.Equal(1, read.AudioClips[1].Volume);
+        Assert.True(read.AudioClips[0].ExtensionData["futureClip"].GetBoolean());
+        Assert.Throws<StudioProjectInvalidException>(() => StudioTimelineSound.Edit(project, "a", remove: true));
+        Assert.Throws<StudioProjectInvalidException>(() => StudioTimelineSound.Edit(project, "first", sourceEnd: 6));
+        Assert.Throws<StudioProjectInvalidException>(() => StudioProjectJson.ReadProject(json.Replace("narration-test.wav", "../outside.wav")));
+        Assert.Throws<StudioProjectInvalidException>(() => StudioProjectJson.ReadProject(json.Replace("\"schemaVersion\": 3", "\"schemaVersion\": 2")));
+    }
+
+    [Fact]
     public void EditsRefuseRemovingTheLastClipAndUnplayableRanges()
     {
         var clip = new StudioTimelineClip

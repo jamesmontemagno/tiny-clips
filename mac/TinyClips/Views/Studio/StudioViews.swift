@@ -182,6 +182,9 @@ private struct StudioEditorView: View {
     @ViewBuilder private var overlayContent: some View {
         if viewModel.isExporting {
             StudioExportOverlay(progress: viewModel.exportProgress) { viewModel.cancelExport() }
+        } else if viewModel.narrationPlayer != nil {
+            StudioNarrationTransport(viewModel: viewModel)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         } else if let message = viewModel.busyMessage {
             StudioBusyOverlay(message: message, showsCancel: viewModel.canCancelAssembly) { viewModel.cancelAssembly() }
         }
@@ -496,7 +499,7 @@ private struct StudioPreviewView: View {
             ZStack(alignment: .topLeading) {
                 Color.clear
 
-                StudioPlayerView(player: viewModel.player)
+                StudioPlayerView(player: viewModel.narrationPlayer ?? viewModel.player)
                     .frame(width: CGFloat(canvasRect.width), height: CGFloat(canvasRect.height))
                     .accessibilityElement()
                     .accessibilityLabel("Preview")
@@ -1019,9 +1022,13 @@ private struct StudioInspectorView: View {
     /// that does not say, has Mute and the one volume.
     @ViewBuilder
     private var audioPanel: some View {
-        Toggle("Mute", isOn: muteBinding)
+        StudioAudioInspector(viewModel: viewModel) { originalAudioControls }
+    }
+
+    @ViewBuilder private var originalAudioControls: some View {
+        Toggle("Mute original audio", isOn: muteBinding)
             .toggleStyle(.checkbox)
-            .help("Export the video without sound")
+            .help("Silence this video clip without muting narration")
         StudioSliderRow(
             title: "Volume",
             value: volume,
@@ -1863,6 +1870,7 @@ private struct StudioTimelineView: View {
         case .cut: StudioCutLane(viewModel: viewModel)
         case .speed: StudioSpeedLane(viewModel: viewModel)
         case .annotate: StudioAnnotationLane(viewModel: viewModel)
+        case .silence: StudioSoundLane(viewModel: viewModel, recordings: nil)
         }
     }
 }
@@ -1904,6 +1912,7 @@ private struct StudioClipStrip: View {
                 }
                 .fixedSize()
                 .disabled(!viewModel.canAssemble)
+                StudioAddNarration(viewModel: viewModel).fixedSize()
                 GeometryReader { geometry in
                     ScrollView(.horizontal) {
                         HStack(spacing: 3) {
@@ -1973,13 +1982,14 @@ private struct StudioClipStrip: View {
             }
             if viewModel.timelineMap != nil, total > 0 {
                 HStack {
-                    Text("Project").font(.caption).foregroundStyle(.secondary)
+                    Text("Project").font(.caption).foregroundStyle(.secondary).frame(width: 64, alignment: .leading)
                     Slider(value: Binding(get: { viewModel.projectPlayhead }, set: { viewModel.scrubProject(to: $0) }),
                            in: 0...total)
                         .controlSize(.small)
                         .accessibilityLabel("Project playhead")
                         .accessibilityValue(viewModel.timeText)
                 }
+                StudioNarrationLanes(viewModel: viewModel)
             }
         }
     }

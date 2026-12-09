@@ -53,6 +53,7 @@ public sealed partial class StudioInspector : UserControl
         ViewModel = viewModel;
         InitializeComponent();
         StudioGlyphRow.Attach(ZoomAddRow);
+        StudioNarrationFlyout.Attach(InspectorNarrationButton, viewModel);
 
         foreach (var layout in Enum.GetValues<StudioLayout>())
         {
@@ -118,6 +119,7 @@ public sealed partial class StudioInspector : UserControl
         // The project may have loaded before this subscribed, so the list is filled here too.
         SyncCaptionList();
         SyncCaptionStates();
+        SyncAudio();
         SyncPanels();
         BuildAnnotationStyleChips();
         BuildAnnotationEmojiChoices();
@@ -170,6 +172,7 @@ public sealed partial class StudioInspector : UserControl
         if (string.IsNullOrEmpty(e.PropertyName))
         {
             SyncPanels();
+            SyncAudio();
             SyncAnnotationLayers();
             SyncAnnotationText();
             SyncAnnotationEmoji();

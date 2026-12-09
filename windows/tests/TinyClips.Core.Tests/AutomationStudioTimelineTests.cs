@@ -35,6 +35,22 @@ public sealed class AutomationStudioTimelineTests
     }
 
     [Fact]
+    public void AudioEditUsesStableIdsAndCannotReplaceMedia()
+    {
+        var project = StudioProjectJson.ReadProject(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "StudioFixtures", "timeline", "narration.json")));
+        var read = AutomationStudioTimeline.Describe(project, Paths);
+        Assert.Equal(2, read["clips"]![0]!["audio"]!["silences"]!.AsArray().Count);
+        var clip = read["audioClips"]![0]!;
+        var args = new JsonObject { ["clipId"] = (string)clip["clipId"]!, ["projectStart"] = 0.25, ["muted"] = true };
+        var updated = AutomationStudioTimeline.Edit("studio.timeline.audio", project, args);
+        Assert.True(updated.Timeline!.AudioClips![0].Muted);
+        Assert.Equal(0.25, updated.Timeline.AudioClips[0].ProjectStart);
+        Assert.Same(project.Timeline!.AudioSources, updated.Timeline.AudioSources);
+        args["path"] = "another.wav";
+        Assert.Equal("invalid_params", Assert.Throws<AutomationException>(() => AutomationStudioTimeline.Edit("studio.timeline.audio", updated, args)).Code);
+    }
+
+    [Fact]
     public void DiscoveryKeepsTheFlatOriginOfAPortableV1Project()
     {
         var project = StudioProjectJson.ReadProject("""

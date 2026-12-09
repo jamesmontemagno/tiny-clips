@@ -107,6 +107,7 @@ public enum StudioShortcutAction
     /// with whatever closing asks first: an editor cannot close its window.
     /// </summary>
     RequestClose,
+    RemoveSelectedSound,
 }
 
 /// <summary>One key press, and what the editor was doing when it arrived.</summary>
@@ -162,6 +163,7 @@ public readonly record struct StudioShortcutInput(
 
     /// <summary>Whether an annotation is selected. Delete removes it.</summary>
     public bool HasSelectedAnnotation { get; init; }
+    public bool HasSelectedSound { get; init; }
 
     public bool CanCopyAnnotation { get; init; }
     public bool CanPasteAnnotation { get; init; }
@@ -360,6 +362,7 @@ public static class StudioShortcuts
             StudioShortcutKey.X => StudioShortcutAction.AddCut,
             StudioShortcutKey.Z => StudioShortcutAction.AddZoom,
             StudioShortcutKey.Delete when input.IsSceneFocused => StudioShortcutAction.RemoveCurrentScene,
+            StudioShortcutKey.Delete when input.HasSelectedSound => StudioShortcutAction.RemoveSelectedSound,
             StudioShortcutKey.Delete when input.HasSelectedCut => StudioShortcutAction.RemoveSelectedCut,
             StudioShortcutKey.Delete when input.HasSelectedSpeed => StudioShortcutAction.RemoveSelectedSpeed,
             StudioShortcutKey.Delete when input.HasSelectedAnnotation => StudioShortcutAction.RemoveSelectedAnnotation,

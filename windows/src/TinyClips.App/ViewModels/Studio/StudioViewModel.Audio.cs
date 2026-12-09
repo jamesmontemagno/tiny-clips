@@ -1,0 +1,230 @@
+using TinyClips.Core.Services;
+using TinyClips.Core.Studio;
+using TinyClips.Core.Studio.Editing;
+using TinyClips.Core.Studio.Rendering;
+
+namespace TinyClips.App.ViewModels.Studio;
+
+public sealed partial class StudioViewModel
+{
+    internal IAudioDeviceService? Microphones { get; set; }
+    internal Func<StudioViewModel, AudioInputDevice, CancellationToken, Task>? RecordNarration { get; set; }
+    internal event Action<AudioInputDevice?>? AddNarrationRequested;
+    internal void RequestNarration(AudioInputDevice? device) => AddNarrationRequested?.Invoke(device);
+    internal string MicrophoneId => _settings.SelectedMicrophoneId;
+
+    private CancellationTokenSource? _audioCancel;
+    private CancellationTokenSource? _audioStop;
+    private string? _voiceId;
+    private string? _silenceClipId;
+    private int? _silenceIndex;
+    public bool CanAddNarration => _session.CanAddNarration && !IsAddingClips && !IsAddingNarration;
+    public bool CanAddSilence => IsEditable && (IsTimeline || CanAddClips) && !IsPlanOnly && Playhead < SourceDuration;
+    public bool IsAddingNarration => _audioCancel is not null;
+    public bool IsRecordingNarration { get; private set; }
+    public string NarrationStatus { get; private set; } = string.Empty;
+    public string NarrationElapsed { get; private set; } = string.Empty;
+    public double NarrationLevel { get; private set; }
+    internal bool HasAudioTimeline => _session.Model?.Manifest.SchemaVersion >= 3;
+    public bool IsSilenceLaneShown => IsLaneShown(StudioTimelineLane.Silence);
+    public StudioAudioClip[] Narrations => _session.Model?.Manifest.Timeline?.AudioClips ?? [];
+    public StudioTimeRange[] Silences => Project?.Audio.Silences ?? [];
+    public StudioAudioClip? SelectedNarration => Narrations.FirstOrDefault(clip => clip.Id == _voiceId);
+    public int? SelectedSilenceIndex => _silenceClipId == SelectedClipId && _silenceIndex < Silences.Length ? _silenceIndex : null;
+    public bool HasSelectedSound => InspectorPanel == StudioInspectorPanel.Audio && (SelectedNarration != null || SelectedSilenceIndex.HasValue);
+    internal StudioNarrationSource SourceOf(StudioAudioClip clip) => _session.Model!.Manifest.Timeline!.AudioSources!.First(s => s.Id == clip.SourceId);
+    internal static string NarrationTitle(StudioAudioClip clip) => string.IsNullOrEmpty(clip.Name) ? "Narration" : clip.Name;
+
+    internal void SelectSound(string? voiceId = null, int? silence = null)
+    {
+        SelectNothing();
+        _silenceClipId = SelectedClipId;
+        _silenceIndex = silence;
+        _voiceId = voiceId;
+        ShowInspectorPanel(StudioInspectorPanel.Audio);
+        OnPropertyChanged(string.Empty);
+        OnPropertyChanged(nameof(HasSelectedSound));
+    }
+
+    public bool NarrationMuted
+    {
+        get => SelectedNarration?.Muted == true;
+        set { if (SelectedNarration is { } clip && value != clip.Muted) EditVoice(clip.Id, muted: value); }
+    }
+
+    public double NarrationVolume
+    {
+        get => SelectedNarration?.Volume ?? 1;
+        set { if (SelectedNarration is { } clip && IsRequest(value, clip.Volume)) EditVoice(clip.Id, volume: value); }
+    }
+
+    public string NarrationVolumeText => StudioEditorText.GetPercentText(NarrationVolume);
+
+    internal void EditVoice(string id, bool? muted = null, double? volume = null, double? start = null,
+        double? audioIn = null, double? audioOut = null, bool remove = false)
+    {
+        if (!IsEditable) return;
+        try
+        {
+            _session.EditNarration(id, muted, volume, start, audioIn, audioOut, remove);
+            if (remove)
+            {
+                SelectSound();
+                Announce("Narration removed from the video.", "StudioAudio", StudioAnnouncementKind.Information);
+            }
+        }
+        catch (StudioProjectInvalidException ex) { ShowError(ex.Message); OnPropertyChanged(string.Empty); }
+    }
+
+    public void AddSilence()
+    {
+        if (!CanAddSilence) return;
+        Pause();
+        _ = SetSilencesAsync([.. Silences, new() { Start = Playhead, End = Math.Min(SourceDuration, Playhead + 1) }], Silences.Length);
+    }
+
+    internal void EditSilence(int index, double? start = null, double? end = null, bool remove = false)
+    {
+        var ranges = Silences.ToList();
+        if (!IsEditable || index < 0 || index >= ranges.Count) return;
+        var old = ranges[index];
+        if (remove) ranges.RemoveAt(index);
+        else ranges[index] = old with { Start = start ?? old.Start, End = end ?? old.End };
+        _ = SetSilencesAsync(ranges.ToArray(), remove ? null : index);
+    }
+
+    public void RemoveSelectedSound()
+    {
+        if (SelectedNarration is { } voice) EditVoice(voice.Id, remove: true);
+        else if (SelectedSilenceIndex is { } index) EditSilence(index, remove: true);
+    }
+
+    private async Task SetSilencesAsync(StudioTimeRange[] ranges, int? index)
+    {
+        CommitCaptionText();
+        try
+        {
+            await _session.SetSilencesAsync(ranges);
+            if (!_session.IsClosed && !IsInGesture) SelectSound(silence: index);
+        }
+        catch (OperationCanceledException) when (_session.IsClosed) { }
+        catch (Exception ex) when (IsAudioError(ex)) { ShowError(ex.Message); OnPropertyChanged(string.Empty); }
+    }
+
+    internal async Task AddNarrationAsync(string? path, AudioInputDevice? device, CancellationToken token)
+    {
+        if (!CanAddNarration) { ShowError("Move the playhead before the end of the video."); return; }
+        CommitCaptionText();
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using var stop = new CancellationTokenSource();
+        _audioCancel = cancel;
+        _audioStop = stop;
+        NarrationStatus = device is null ? "Importing narration\u2026" : "Preparing microphone\u2026";
+        OnPropertyChanged(string.Empty);
+        try
+        {
+            if (device is null) await _session.ImportNarrationAsync(path!, cancel.Token);
+            else if (RecordNarration is { } record) await record(this, device, cancel.Token);
+            else throw new InvalidOperationException("Microphone recording is not available.");
+            if (!_session.IsClosed)
+            {
+                SelectSound(voiceId: Narrations[^1].Id);
+                Announce("Narration added at the playhead.", "StudioAudio", StudioAnnouncementKind.Information);
+            }
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested || _session.IsClosed) { }
+        catch (Exception ex) when (IsAudioError(ex)) { ShowError($"Could not add narration: {ex.Message}"); }
+        finally
+        {
+            _audioCancel = _audioStop = null;
+            IsRecordingNarration = false;
+            OnPropertyChanged(string.Empty);
+        }
+    }
+
+    internal Task RecordNarrationAsync(AudioInputDevice input, Func<Task<bool>> permission, CancellationToken cancel) =>
+        _session.RecordNarrationAsync(input.Id, level =>
+        {
+            if (_audioStop?.IsCancellationRequested != false) return;
+            NarrationElapsed = StudioEditorModel.FormatTime(level.Seconds);
+            NarrationLevel = level.Peak;
+            OnPropertyChanged(nameof(NarrationElapsed));
+            OnPropertyChanged(nameof(NarrationLevel));
+            if (!IsRecordingNarration)
+            {
+                IsRecordingNarration = true;
+                NarrationStatus = $"Recording narration: {input.Name}";
+                OnPropertyChanged(nameof(NarrationStatus));
+                OnPropertyChanged(nameof(IsRecordingNarration));
+                Announce("Recording narration. Stop to keep it, or cancel to discard it.", "StudioAudio", StudioAnnouncementKind.Information);
+            }
+        }, permission, _audioStop!.Token, cancel);
+
+    public void StopNarration()
+    {
+        _audioStop?.Cancel();
+        IsRecordingNarration = false;
+        NarrationStatus = "Saving narration\u2026";
+        OnPropertyChanged(nameof(NarrationStatus));
+        OnPropertyChanged(nameof(IsRecordingNarration));
+    }
+
+    public void CancelNarration() => _audioCancel?.Cancel();
+
+    private static bool IsAudioError(Exception ex) => ex is StudioProjectInvalidException or StudioProjectFolderException
+        or StudioExportException or IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException
+        or NotSupportedException or InvalidOperationException or System.Runtime.InteropServices.COMException or SharpGen.Runtime.SharpGenException;
+
+    private StudioAudioClip[]? _packed;
+    private double _packedDuration;
+    private bool _narrationLayoutHeld;
+    private List<List<StudioAudioClip>> _rows = [];
+
+    // Keep a dragged item on the same lane until the pointer releases it.
+    internal IReadOnlyList<List<StudioAudioClip>> NarrationRows
+    {
+        get
+        {
+            var clips = Narrations;
+            var duration = ProjectDuration;
+            if (_packed == clips && _packedDuration == duration && (!_narrationLayoutHeld || IsInGesture)) return _rows;
+            _narrationLayoutHeld = IsInGesture && _packed is not null && _packedDuration == duration && _packed.Length == clips.Length;
+            _packed = clips;
+            _packedDuration = duration;
+            if (_narrationLayoutHeld)
+            {
+                var byId = clips.ToDictionary(clip => clip.Id);
+                _rows = _rows.Select(row => row.Select(clip => byId[clip.Id]).ToList()).ToList();
+                return _rows;
+            }
+            _rows = [];
+            foreach (var clip in clips.Where(clip => clip.ProjectStart < duration).OrderBy(clip => clip.ProjectStart))
+            {
+                var row = _rows.FirstOrDefault(items => items[^1].ProjectEnd <= clip.ProjectStart);
+                if (row is null) _rows.Add([clip]);
+                else row.Add(clip);
+            }
+            return _rows;
+        }
+    }
+
+    internal Dictionary<string, float[]> NarrationPeaks { get; } = [];
+    private bool _loadingPeaks;
+
+    internal async Task LoadNarrationPeaksAsync()
+    {
+        if (_loadingPeaks || _session.IsClosed) return;
+        _loadingPeaks = true;
+        try
+        {
+            while (!_session.IsClosed && Narrations.FirstOrDefault(c => !NarrationPeaks.ContainsKey(c.SourceId)) is { } clip)
+            {
+                NarrationPeaks[clip.SourceId] = await _session.ReadNarrationPeaksAsync(SourceOf(clip));
+                OnPropertyChanged(nameof(NarrationPeaks));
+            }
+        }
+        catch (OperationCanceledException) when (_session.IsClosed) { }
+        catch (Exception ex) when (IsAudioError(ex)) { ShowError($"Could not read narration: {ex.Message}"); }
+        finally { _loadingPeaks = false; }
+    }
+}

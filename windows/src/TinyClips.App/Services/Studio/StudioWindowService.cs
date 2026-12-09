@@ -260,6 +260,17 @@ public sealed class StudioWindowService : IStudioProjectHost
     public Func<StudioSegmentRecordingRequest, CancellationToken, Task<string?>> RecordStudioCameraTake { get; set; } =
         static (_, _) => throw new InvalidOperationException("Recording a camera take is not available.");
 
+    internal IAudioDeviceService? Microphones { get; set; }
+    internal Func<StudioViewModel, AudioInputDevice, CancellationToken, Task>? RecordNarration { get; set; }
+
+    internal static async Task<string?> PickNarrationAsync(Window owner)
+    {
+        var picker = new FileOpenPicker { ViewMode = PickerViewMode.List };
+        foreach (var extension in new[] { ".wav", ".m4a", ".aac", ".mp3" }) picker.FileTypeFilter.Add(extension);
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(owner));
+        return (await picker.PickSingleFileAsync())?.Path;
+    }
+
     // The editor that is put away while its take is recorded. Its project is open all the while.
     private StudioWindow? _editorHiddenForRecording;
 
@@ -520,6 +531,8 @@ public sealed class StudioWindowService : IStudioProjectHost
             viewModel.CaptionNotificationRequested += OnCaptionNotificationRequested;
             viewModel.StateChanged += OnEditorStateChanged;
             viewModel.Templates = PlanTemplates;
+            viewModel.Microphones = Microphones;
+            viewModel.RecordNarration = RecordNarration;
             global::TinyClips.Core.Capture.CaptureFlowTrace.Mark("studio window: view model created");
 
             // The preview opens on worker threads and only comes back to this thread through a

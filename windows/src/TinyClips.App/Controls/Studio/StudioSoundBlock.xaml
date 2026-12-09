@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<local:StudioRangeBlock
+    x:Class="TinyClips.App.Controls.Studio.StudioSoundBlock"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:TinyClips.App.Controls.Studio"
+    IsTabStop="False">
+    <Grid>
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup x:Name="SelectionStates">
+                <VisualState x:Name="Unselected" />
+                <VisualState x:Name="Selected">
+                    <VisualState.Setters>
+                        <Setter Target="Outline.BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                        <Setter Target="Outline.BorderThickness" Value="2" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+        <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" />
+        <Canvas IsHitTestVisible="False">
+            <Path x:Name="Waveform" Stroke="{ThemeResource TextFillColorPrimaryBrush}" StrokeThickness="1" />
+        </Canvas>
+        <StackPanel x:Name="LabelPlate" Margin="9,0" Padding="2,0" HorizontalAlignment="Left" VerticalAlignment="Center"
+                    Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Orientation="Horizontal" Spacing="3">
+            <FontIcon x:Name="SoundIcon" FontSize="12" />
+            <TextBlock x:Name="Label" Style="{StaticResource CaptionTextBlockStyle}" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+        <Border x:Name="Outline" CornerRadius="4" BorderThickness="1" BorderBrush="{ThemeResource TextFillColorSecondaryBrush}" />
+        <local:StudioLaneBlockHandles
+            x:Name="BlockHandles"
+            GripBrush="{ThemeResource TextFillColorPrimaryBrush}"
+            PlateBrush="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+            SelectedGripBrush="{ThemeResource TextFillColorPrimaryBrush}"
+            TabBrush="{ThemeResource TextFillColorPrimaryBrush}"
+            TabGripBrush="{ThemeResource SolidBackgroundFillColorBaseBrush}" />
+    </Grid>
+</local:StudioRangeBlock>

@@ -359,6 +359,47 @@ final class StudioTimelineRenderingTests: XCTestCase {
     }
 
     @MainActor
+    func testNarrationMixAndSilencesInPreviewAndWrittenMovie() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.copyItem(at: paths.projectDirectory, to: folder)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let owned = StudioProjectPaths(id: paths.id, projectDirectory: folder, projectJSONURL: paths.projectJSONURL,
+                                       screenURL: paths.screenURL, cameraURL: nil, eventsURL: paths.eventsURL, posterURL: paths.posterURL)
+        let wav = folder.appendingPathComponent("test.wav")
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44100))
+        let channel = try XCTUnwrap(buffer.floatChannelData?[0])
+        buffer.frameLength = buffer.frameCapacity
+        for index in 0..<44100 { channel[index] = Float(0.15 * sin(2 * Double.pi * 1200 * Double(index) / 44100)) }
+        let input = try AVAudioFile(forWriting: wav, settings: format.settings)
+        try input.write(from: buffer)
+        input.close()
+        let source = try await StudioNarrationMedia.copy(from: wav, into: folder)
+        let peaks = try await StudioNarrationMedia.peaks(for: source, directory: folder)
+        XCTAssertGreaterThan(peaks[20], 0.05)
+        var project = try manifest()
+        let playback = StudioPlayback(project: project, paths: owned, renderSize: size)
+        let before = try await playback.makePlayerItem()
+        project = try StudioTimelineSound.edit(project, clipID: "native", silences: [StudioTimeRange(start: 0.05, end: 0.25)])
+        project = try StudioTimelineSound.edit(project, clipID: "rotated", muted: true)
+        project = try StudioTimelineSound.add(project, source: source, name: "First", start: 0.3)
+        project.timeline?.audioClips.append(StudioAudioClip(id: "second", sourceId: source.id, projectStart: 0.55,
+                                                          sourceStart: 0.25, sourceEnd: source.duration))
+        let item = try await playback.apply(project: project)
+        XCTAssertFalse(item === before)
+        let duration = try await item.asset.load(.duration)
+        XCTAssertEqual(duration.seconds, 1, accuracy: 0.0001)
+        let output = folder.appendingPathComponent("output.mp4")
+        try await StudioExporter.export(project: project, events: StudioEvents(), paths: owned, outputURL: output,
+                                        renderSize: size, codec: .h264, quality: .standard)
+        let sound = try await readSound(AVURLAsset(url: output), windows: [0.01..<0.04, 0.11..<0.19, 0.34..<0.44, 0.7..<0.8])
+        XCTAssertGreaterThan(sound[0].rms, 0.001)
+        XCTAssertLessThan(sound[1].rms, 0.001)
+        XCTAssertEqual(Double(sound[2].crossings), 120, accuracy: 3)
+        XCTAssertEqual(sound[3].rms / sound[2].rms, 2, accuracy: 0.15)
+    }
+
+    @MainActor
     func testColorFadesAndDissolveInPreviewAndWrittenMovie() async throws {
         var project = try manifest()
         func clip(_ id: String, _ source: String, _ entry: StudioClipTransition = .cut) -> StudioTimelineClip {

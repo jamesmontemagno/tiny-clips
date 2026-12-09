@@ -3466,6 +3466,19 @@ public partial class App : Application
             _studioWindows.CanRecordStudioSegment = CanRecordStudioSegment;
             _studioWindows.RecordStudioSegment = RecordStudioSegmentAsync;
             _studioWindows.RecordStudioCameraTake = RecordStudioCameraTakeAsync;
+            _studioWindows.Microphones = Services.GetRequiredService<IAudioDeviceService>();
+            _studioWindows.RecordNarration = async (editor, device, token) =>
+            {
+                if (!CanRecordStudioSegment()) throw new InvalidOperationException("Finish the current capture before recording narration.");
+                using var flow = CancellationTokenSource.CreateLinkedTokenSource(token);
+                _captureFlowCts = flow;
+                try
+                {
+                    await editor.RecordNarrationAsync(device,
+                        Services.GetRequiredService<IMediaDevicePermissionService>().RequestMicrophoneAccessAsync, flow.Token);
+                }
+                finally { _captureFlowCts = null; }
+            };
             _studioWindows.PlanTemplates = Services.GetRequiredService<StudioPlanTemplateStore>();
 #if TINYCLIPS_STORE_BUILD
             _studioWindows.EditorClosed += OnStudioEditorClosed;
