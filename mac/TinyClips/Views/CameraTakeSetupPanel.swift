@@ -9,6 +9,7 @@ final class CameraTakeSetupPanel: NSPanel {
     private var onRecord: ((CameraTakeSetupChoice) -> Void)?
     private var onCancel: (() -> Void)?
     private var livePreview: WebcamSetupPreviewView?
+    private let microphonePreview = MicrophoneSetupMonitor()
 
     override var canBecomeKey: Bool { true }
 
@@ -41,6 +42,7 @@ final class CameraTakeSetupPanel: NSPanel {
         self.sharingType = .none
 
         let hostingView = NSHostingView(rootView: CameraTakeSetupView(
+            microphonePreview: microphonePreview,
             cue: cue,
             hasScript: hasScript,
             notices: notices,
@@ -81,6 +83,7 @@ final class CameraTakeSetupPanel: NSPanel {
         let preview = livePreview
         livePreview = nil
         contentView = nil
+        await microphonePreview.finish()
         // The countdown may be off. Wait for device release, not just for the panel to disappear.
         if let preview {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
@@ -92,6 +95,7 @@ final class CameraTakeSetupPanel: NSPanel {
 
 private struct CameraTakeSetupView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @ObservedObject var microphonePreview: MicrophoneSetupMonitor
 
     private enum CameraAccess {
         case unknown
@@ -122,6 +126,7 @@ private struct CameraTakeSetupView: View {
     @State private var pendingMicrophoneEnable = false
 
     init(
+        microphonePreview: MicrophoneSetupMonitor,
         cue: String,
         hasScript: Bool,
         notices: [String],
@@ -132,6 +137,7 @@ private struct CameraTakeSetupView: View {
         onRecord: @escaping (CameraTakeSetupChoice) -> Void,
         onCancel: @escaping () -> Void
     ) {
+        self.microphonePreview = microphonePreview
         self.cue = cue
         self.hasScript = hasScript
         self.notices = notices
@@ -235,9 +241,13 @@ private struct CameraTakeSetupView: View {
         }
         .task {
             await prepareInputs()
+            updateMicrophonePreview()
         }
+        .onChange(of: microphoneEnabled) { _, _ in updateMicrophonePreview() }
+        .onChange(of: selectedMicrophoneID) { _, _ in updateMicrophonePreview() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshAfterReturn()
+            updateMicrophonePreview()
         }
         .onReceive(
             NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification)
@@ -330,10 +340,14 @@ private struct CameraTakeSetupView: View {
                 .help(microphoneEnabled ? "Microphone: ON" : "Microphone: OFF")
                 .accessibilityHint("Records sound from the microphone with this take.")
             if microphoneEnabled {
+                MicrophoneInputMeter(monitor: microphonePreview)
                 Picker("Microphone input", selection: $selectedMicrophoneID) {
                     Text("System Default").tag("")
                     ForEach(microphones) { device in
                         Text(device.name).tag(device.id)
+                    }
+                    if !selectedMicrophoneID.isEmpty, !microphones.contains(where: { $0.id == selectedMicrophoneID }) {
+                        Text("Unavailable microphone").tag(selectedMicrophoneID)
                     }
                 }
                 .labelsHidden()
@@ -382,6 +396,10 @@ private struct CameraTakeSetupView: View {
         )
     }
 
+    private func updateMicrophonePreview() {
+        microphonePreview.update(enabled: microphoneEnabled, deviceID: selectedMicrophoneID)
+    }
+
     private func record() {
         onRecord(CameraTakeSetupChoice(
             cameraID: selectedCameraID,
@@ -420,6 +438,7 @@ private struct CameraTakeSetupView: View {
                 microphoneEnabled = granted
                 microphoneNotice = granted ? nil : Self.microphoneDeniedNotice
                 pendingMicrophoneEnable = !granted
+                updateMicrophonePreview()
             }
         default:
             microphoneEnabled = false
@@ -441,9 +460,6 @@ private struct CameraTakeSetupView: View {
         microphones = MicrophoneDeviceCatalog.availableOptions()
         if !selectedCameraID.isEmpty, !cameras.contains(where: { $0.id == selectedCameraID }) {
             selectedCameraID = ""
-        }
-        if !selectedMicrophoneID.isEmpty, !microphones.contains(where: { $0.id == selectedMicrophoneID }) {
-            selectedMicrophoneID = ""
         }
     }
 }

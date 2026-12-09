@@ -43,6 +43,12 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   apply while the panel has focus; use its buttons after clicking into the page.
 - **Video recording** → hardware-accelerated **H.264 MP4** (configurable frame rate, audio sources,
   microphone device, mouse-click visuals, and time limit before each recording).
+  With the microphone enabled, a slim level bar beside the microphone button shows live input
+  so you can speak and check the selected device before starting. This also applies to Studio
+  and camera-only takes. Hover the bar for its status: **No input detected** means the device is
+  quiet; permission and device failures turn the bar red with a separate message. Preview audio is never saved or played back,
+  and monitoring stops before recording or when setup closes. This local feedback is UI-only;
+  Agent Control continues to bypass interactive setup.
 - **GIF recording** → animated GIF (frame rate, max-width downscale, infinite loop).
 - **Recording indicator** — a floating always-on-top panel shows the elapsed time and a Stop button
   (with the stop hotkey) while recording.

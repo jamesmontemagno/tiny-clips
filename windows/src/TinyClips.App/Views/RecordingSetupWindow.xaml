@@ -181,6 +181,7 @@
 
                     <Button
                         x:Name="StartButton"
+                        VerticalAlignment="Center"
                         AutomationProperties.AutomationId="StartRecordingButton"
                         AutomationProperties.Name="Start recording"
                         Click="OnStart"
