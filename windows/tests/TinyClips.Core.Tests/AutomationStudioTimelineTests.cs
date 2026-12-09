@@ -9,6 +9,7 @@ public sealed class AutomationStudioTimelineTests
     private static StudioProject Project() => StudioProjectJson.ReadProject(File.ReadAllText(
         Path.Combine(AppContext.BaseDirectory, "StudioFixtures", "timeline", "two-clips-native-flat.json")));
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "WFO2000", Justification = "Creates independent fixture values; reference identity is not part of this fixture's contract.")]
     private static StudioProjectPaths Paths => new("p", ".", "project.json", "screen.mp4", null, "events.json", "poster.jpg");
 
     [Fact]

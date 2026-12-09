@@ -6,12 +6,12 @@
     Target: Windows 11 21H2 (22000+) for winget validation compatibility.
   -->
   <PropertyGroup>
-    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.22000.0</TargetPlatformMinVersion>
     <Platforms>x64;ARM64</Platforms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <LangVersion>latest</LangVersion>
+    <LangVersion>15.0</LangVersion>
     <Authors>Refractored</Authors>
     <Company>Refractored</Company>
     <Product>Tiny Clips</Product>

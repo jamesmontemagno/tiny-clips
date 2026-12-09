@@ -6,6 +6,7 @@ namespace TinyClips.Core.Tests;
 /// <summary>Every edit the session offers reaches the project, and so the preview and the disk.</summary>
 public sealed class StudioEditorSessionEditCoverageTests : StudioEditorSessionTestBase
 {
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "WFO2000", Justification = "xUnit member data intentionally returns independent mutable theory data on each discovery.")]
     public static TheoryData<string, Action<StudioEditorSession>, Func<StudioProject, bool>> Edits => new()
     {
         { "layout", s => s.SetLayout(StudioLayout.SideBySide), p => p.Scenes[0].Layout == StudioLayout.SideBySide },

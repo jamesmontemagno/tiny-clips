@@ -74,6 +74,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
+          global-json-file: global.json
           dotnet-version: 10.0.x
       - name: Pack tool
         run: dotnet pack agent/src/TinyClips.Cli/TinyClips.Cli.csproj -c Release -o agent/out
@@ -142,6 +143,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
+          global-json-file: global.json
           dotnet-version: 10.0.x
       - name: Restore
         run: dotnet restore agent/TinyClips.Agent.slnx

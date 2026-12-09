@@ -154,8 +154,8 @@ internal sealed partial class HeadlessChecks
                 try
                 {
                     var c = CultureInfo.InvariantCulture;
-                    var stream = TestMedia.Run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=start_time,time_base,r_frame_rate,avg_frame_rate,nb_frames", "-of", "default=nw=1", path]);
-                    var packets = TestMedia.Run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0", path])
+                    var stream = TestMedia.Run("ffprobe", (string[])["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=start_time,time_base,r_frame_rate,avg_frame_rate,nb_frames", "-of", "default=nw=1", path]);
+                    var packets = TestMedia.Run("ffprobe", (string[])["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0", path])
                         .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                         .Select(line => line.TrimEnd(','))
                         .Where(line => double.TryParse(line, NumberStyles.Float, c, out _))

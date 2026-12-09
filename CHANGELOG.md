@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 ### Changed
+- Repository .NET builds now select stable SDK 11.0.101. The Windows app targets .NET 11; the Agent CLI remains a .NET 10 tool, with both SDKs installed in Agent CI.
 - What's New highlights Studio Plan Mode, multi-clip timelines, and the new screenshot drawing and annotation tools in Tiny Clips 2.4.
 
 ### Fixed

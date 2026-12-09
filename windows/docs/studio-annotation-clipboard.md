@@ -68,7 +68,7 @@ editing runtime configuration files:
 ```sh
 dotnet build windows/tests/TinyClips.Core.Tests/TinyClips.Core.Tests.csproj \
   -p:EnableWindowsTargeting=true -p:DisableTransitiveFrameworkReferences=true -p:Platform=ARM64
-dotnet windows/tests/TinyClips.Core.Tests/bin/ARM64/Debug/net10.0-windows10.0.26100.0/TinyClips.Core.Tests.dll \
+dotnet windows/tests/TinyClips.Core.Tests/bin/ARM64/Debug/net11.0-windows10.0.26100.0/TinyClips.Core.Tests.dll \
   -class '*StudioAnnotationClipboardTests' \
   -class '*StudioAnnotationTransferModelTests' \
   -class '*StudioAnnotationTransferSessionTests'

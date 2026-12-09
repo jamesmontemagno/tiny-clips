@@ -79,7 +79,7 @@ From the repository root. The tool is not in `TinyClips.Windows.slnx`.
 
 ```powershell
 dotnet build windows\tools\StudioWindowCheck\StudioWindowCheck.csproj -c Debug -p:Platform=x64
-windows\tools\StudioWindowCheck\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64\StudioWindowCheck.exe
+windows\tools\StudioWindowCheck\bin\x64\Debug\net11.0-windows10.0.26100.0\win-x64\StudioWindowCheck.exe
 ```
 
 A full run took about four minutes and fifty seconds in each of three runs on 5 October
@@ -98,6 +98,14 @@ It exits with 0 when every check passed and with 1 when one did not, after print
 | `--late-drags <n>` | in the `scene` group, how often a drag is begun in the last frame of a scene (default 20, at least 2): see "Something dragged while the preview plays" |
 | `--as-before` | judge the three checks that failed on 5 October 2026 as they did then, and say what the tool's way would have read: see "Three checks on a smaller preview". (`--as-prepared`, which asked for the tool's way before it was that, is taken and does nothing) |
 | `--memory` | run none of the groups: open and close windows with one thing done to each, and say which are still in memory afterwards: see "A closed window that stays in memory" |
+| `--xaml-changes a,b` | test-only, case-sensitive opt-ins before `Application.Start`: `DeferContextFlyoutInit`, `IconNoGridOptimization`, `OptimizeApplyStyles`, `DefaultStyleOptimizations`. Default: none. Unknown names fail before any windows are opened. |
+
+For .NET 11 / Windows App SDK 2.x comparisons, run `--only open` first without opt-ins, then
+with one `--xaml-changes` name at a time. Use identical media, build configuration and machine
+settings; alternate at least five pairs and retain full reports, not just the fastest result.
+The reported ready time includes project loading, not just XAML construction. Check the winning
+combination with `accessibility`, `themes`, `inspector` and `window-memory` before considering it
+for the app. A successful experiment does not enable these flags in the shipping entry point.
 
 Groups: `open transport inspector trim export close windows accessibility themes zoom zoom-drag crop scene cut speed project annotation annotation-drag captions window-memory`.
 

@@ -63,6 +63,24 @@ try {
     $null = Require-File 'hostfxr.dll'
     $null = Require-File 'hostpolicy.dll'
 
+    $runtimeConfigFile = Require-File 'TinyClips.App.runtimeconfig.json'
+    $runtimeOptions = (Get-Content $runtimeConfigFile.FullName -Raw | ConvertFrom-Json).runtimeOptions
+    if ($runtimeOptions.tfm -ne 'net11.0' -or $runtimeOptions.framework -or $runtimeOptions.frameworks) {
+        throw "Direct package must target net11.0 with included frameworks, not machine-installed frameworks."
+    }
+    $includedCoreRuntime = @($runtimeOptions.includedFrameworks | Where-Object { $_.name -eq 'Microsoft.NETCore.App' })
+    if ($includedCoreRuntime.Count -ne 1 -or $includedCoreRuntime[0].version -notmatch '^11\.0\.\d+$') {
+        throw "Direct package must include a stable .NET 11.0 Core runtime."
+    }
+    $coreClrVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($coreClr.FullName)
+    if ($coreClrVersion.ProductMajorPart -ne 11 -or $coreClrVersion.ProductMinorPart -ne 0) {
+        throw "Bundled coreclr.dll is not .NET 11.0: '$($coreClrVersion.ProductVersion)'."
+    }
+    $skia = Require-File 'libSkiaSharp.dll'
+    if (-not (Test-Path -LiteralPath (Join-Path $appExecutable.DirectoryName 'Assets\Studio\selfie_segmentation.onnx') -PathType Leaf)) {
+        throw "Direct package is missing the bundled Studio segmentation model."
+    }
+
     # Whisper.net looks for its native libraries in runtimes/<rid> beside the app, and a package
     # without them still builds and runs until someone generates captions.
     $whisperRid = if ($Architecture -eq 'arm64') { 'win-arm64' } else { 'win-x64' }
@@ -75,7 +93,7 @@ try {
 
     Add-Type -AssemblyName System.Reflection.Metadata
     $expectedMachine = if ($Architecture -eq 'arm64') { 'Arm64' } else { 'Amd64' }
-    foreach ($nativeFile in @($appExecutable, $coreClr)) {
+    foreach ($nativeFile in @($appExecutable, $coreClr, $skia)) {
         $stream = [IO.File]::OpenRead($nativeFile.FullName)
         $peReader = $null
         try {
@@ -102,6 +120,7 @@ try {
     $expandedBytes = (Get-ChildItem $verifyDirectory -Recurse -File | Measure-Object Length -Sum).Sum
     [pscustomobject]@{
         Architecture = $Architecture
+        DotNetRuntime = $includedCoreRuntime[0].version
         MsixMiB = [Math]::Round($msix.Length / 1MB, 2)
         ExpandedMiB = [Math]::Round($expandedBytes / 1MB, 2)
         ManagedAppMiB = [Math]::Round($managedApp.Length / 1MB, 2)

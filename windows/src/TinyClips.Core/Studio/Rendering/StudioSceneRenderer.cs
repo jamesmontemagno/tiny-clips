@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.Versioning;
@@ -692,8 +693,9 @@ public sealed partial class StudioSceneRenderer : IDisposable
     /// </summary>
     private long BackgroundImageStamp(string path)
     {
-        var now = Environment.TickCount64;
-        if (string.Equals(path, _stampPath, StringComparison.OrdinalIgnoreCase) && now - _stampCheckedAt < BackgroundImageCheckInterval)
+        var now = Stopwatch.GetTimestamp();
+        if (string.Equals(path, _stampPath, StringComparison.OrdinalIgnoreCase)
+            && Stopwatch.GetElapsedTime(_stampCheckedAt, now).TotalMilliseconds < BackgroundImageCheckInterval)
         {
             return _stamp;
         }

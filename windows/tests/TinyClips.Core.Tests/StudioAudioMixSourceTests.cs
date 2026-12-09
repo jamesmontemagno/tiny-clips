@@ -57,6 +57,71 @@ public sealed class StudioAudioMixSourceTests
         Assert.Equal<short>([10, 20, 100, 200, 330, 440], MemoryMarshal.Cast<byte, short>(pcm).ToArray());
     }
 
+    [Fact]
+    public void BorrowedBlocksKeepTheirValuesAcrossReadsOversizedBlocksAndSeek()
+    {
+        using var mixer = new StudioAudioMixSource(
+            [new ReusingSource((4095, 10), (9000, 20), (2, 30))],
+            new StudioAudioFormat(48000, 1), 13097);
+
+        for (var pass = 0; pass < 2; pass++)
+        {
+            long position = 0;
+            while (mixer.TryRead(out var start, out var pcm))
+            {
+                Assert.Equal(position, start);
+                foreach (var value in MemoryMarshal.Cast<byte, short>(pcm))
+                {
+                    Assert.Equal(position < 4095 ? 10 : position < 13095 ? 20 : 30, value);
+                    position++;
+                }
+            }
+            Assert.Equal(13097, position);
+            mixer.Seek(0);
+        }
+    }
+
+    [Fact]
+    public void RepeatedNormalBlocksDoNotAllocateASeparateCopyPerRead()
+    {
+        using var mixer = new StudioAudioMixSource(
+            [new ReusingSource(Enumerable.Repeat((4096, (short)100), 128).ToArray())],
+            new StudioAudioFormat(48000, 1), 4096 * 128);
+        Assert.True(mixer.TryRead(out _, out _));
+        var correct = true;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var blocks = 0;
+        while (mixer.TryRead(out _, out var pcm))
+        {
+            correct &= MemoryMarshal.Cast<byte, short>(pcm)[0] == 100;
+            blocks++;
+        }
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(127, blocks);
+        Assert.True(correct);
+        Assert.True(allocated < 64 * 1024, $"Steady-state mixing allocated {allocated} bytes.");
+    }
+
+    private sealed class ReusingSource(params (int Count, short Value)[] blocks) : IStudioPcmSource
+    {
+        private readonly short[] _buffer = new short[blocks.Max(block => block.Count)];
+        private int _index;
+        private long _position;
+        public void Seek(long sample) { _index = 0; _position = 0; }
+        public bool TryRead(out long startSample, out ReadOnlySpan<byte> pcm)
+        {
+            startSample = _position;
+            pcm = default;
+            if (_index == blocks.Length) return false;
+            var block = blocks[_index++];
+            _buffer.AsSpan().Fill(block.Value);
+            pcm = MemoryMarshal.AsBytes(_buffer.AsSpan(0, block.Count));
+            _position += block.Count;
+            return true;
+        }
+    }
+
     private sealed class Source(params (long Start, short[] Values)[] blocks) : IStudioPcmSource
     {
         private int _index;

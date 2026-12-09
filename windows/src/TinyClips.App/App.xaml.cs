@@ -337,7 +337,8 @@ public partial class App : Application
             return;
         }
 
-        if (Environment.TickCount64 - _trayLastShownTicks > (long)TrayRefreshActiveWindow.TotalMilliseconds)
+        // QPC includes sleep on Windows; .NET 11 TickCount64 no longer expires this idle window while asleep.
+        if (Stopwatch.GetElapsedTime(_trayLastShownTicks) > TrayRefreshActiveWindow)
         {
             sender.Stop();
             return;
@@ -358,7 +359,7 @@ public partial class App : Application
     /// </summary>
     private void ResumeTrayRefresh()
     {
-        _trayLastShownTicks = Environment.TickCount64;
+        _trayLastShownTicks = Stopwatch.GetTimestamp();
         if (_isExiting || _trayRefreshTimer is not { IsRunning: false } timer)
         {
             return;

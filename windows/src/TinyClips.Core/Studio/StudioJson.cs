@@ -786,8 +786,29 @@ public static class StudioProjectJson
             TrimStart = HasNonNull(root, "edits", "trimStart") ? edits.TrimStart : 0,
             TrimEnd = Has(root, "edits", "trimEnd") ? edits.TrimEnd : null,
             Cuts = HasNonNull(root, "edits", "cuts") ? NonNullItems(edits.Cuts) : [],
-            Speed = HasNonNull(root, "edits", "speed") ? NonNullItems(edits.Speed) : [],
+            Speed = NormalizeSpeedRanges(edits.Speed, root),
         };
+    }
+
+    private static StudioSpeedRange[] NormalizeSpeedRanges(StudioSpeedRange[]? speed, JsonElement root)
+    {
+        if (speed is null || speed.Length == 0 || !HasNonNull(root, "edits", "speed"))
+        {
+            return [];
+        }
+
+        var elements = NonNullArrayElements(root.GetProperty("edits").GetProperty("speed"));
+        var values = NonNullItems(speed);
+        for (var i = 0; i < values.Length; i++)
+        {
+            var element = i < elements.Length ? elements[i] : default;
+            if (!HasNonNull(element, "rate"))
+            {
+                values[i] = values[i] with { Rate = 1 };
+            }
+        }
+
+        return values;
     }
 
     private static StudioZoom[] NormalizeZooms(StudioZoom[]? zooms, JsonElement root)

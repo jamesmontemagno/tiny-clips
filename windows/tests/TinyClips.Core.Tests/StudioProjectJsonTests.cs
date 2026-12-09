@@ -28,6 +28,25 @@ public sealed class StudioProjectJsonTests
         Assert.Null(project.Sources.Camera);
     }
 
+    [Theory]
+    [InlineData("{}", 1)]
+    [InlineData("""{"rate": null}""", 1)]
+    [InlineData("""{"rate": 0}""", 0)]
+    [InlineData("""{"rate": 2.5}""", 2.5)]
+    public void SpeedRate_DefaultsNullAndMissingWithoutReplacingExplicitValues(string speed, double expected)
+    {
+        var project = StudioProjectJson.ReadProject($$"""
+            {
+              "id": "p",
+              "sources": { "screen": { "width": 1, "height": 1, "duration": 1 } },
+              "edits": { "speed": [null, {{speed}}] }
+            }
+            """);
+
+        Assert.Equal(expected, Assert.Single(project.Edits.Speed).Rate);
+        Assert.Equal(expected, Assert.Single(StudioProjectJson.ReadProject(StudioProjectJson.WriteProject(project)).Edits.Speed).Rate);
+    }
+
     [Fact]
     public void BackgroundGradientDirection_RoundTrips()
     {

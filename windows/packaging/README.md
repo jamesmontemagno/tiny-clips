@@ -85,7 +85,7 @@ Direct GitHub Release and winget artifacts use the `TinyClipsDirectReleaseBuild=
 | MSBuild property | Direct release effect |
 |---|---|
 | `PublishAot=false` | Direct releases run on CoreCLR, the same code path as the Store flavor. NativeAOT shipped in 1.8.0 and 1.8.1 and failed at runtime in the screenshot editor, recording setup, and Clips Library; the build did not flag any of it. |
-| `SelfContained=true` | Bundles the .NET 10 runtime, so no machine-installed .NET runtime is used. |
+| `SelfContained=true` | Bundles the .NET 11 runtime, so no machine-installed .NET runtime is used. |
 | `WindowsAppSDKSelfContained=true` | Includes WinUI 3 and Windows App SDK runtime files inside the MSIX instead of declaring `Microsoft.WindowsAppRuntime` as a framework dependency. |
 | `PublishTrimmed=false` | Trimming is off: WinUI 3, H.NotifyIcon, and NAudio rely on reflection that trimming breaks. |
 
@@ -97,6 +97,8 @@ clean machine.
 
 - `TinyClips.App.exe` and `coreclr.dll` built for the requested architecture;
 - bundled `TinyClips.App.dll`, `coreclr.dll`, `hostfxr.dll`, and `hostpolicy.dll`;
+- a self-contained `net11.0` runtime configuration and a stable .NET 11.0 CoreCLR payload;
+- architecture-matching `libSkiaSharp.dll`, native Whisper libraries, and the bundled Studio segmentation model;
 - bundled `Microsoft.WindowsAppRuntime.dll` and `Microsoft.UI.Xaml.dll`;
 - no `Microsoft.WindowsAppRuntime` framework dependency;
 - no embedded App Installer configuration (`uap13:AutoUpdate` or an `.appinstaller` file); and
@@ -222,7 +224,7 @@ pilot. Keep the optimization opt-in pending more comparable measurements.
 #### Verifying on a real clean machine
 
 On a normal Windows 11 machine, direct MSIX and winget installation should not prompt for or install
-.NET 10 Desktop Runtime or Windows App Runtime. A pass is the app process running with the tray icon
+.NET 11 Desktop Runtime or Windows App Runtime. A pass is the app process running with the tray icon
 present. The winget installer manifest intentionally has no runtime `PackageDependencies`.
 
 Required repository secrets:
@@ -290,6 +292,14 @@ This check requires both x64 and ARM64 packages and the matching `TinyClips.App.
 `TinyClips.Core.pdb` symbols. Missing or mismatched symbols stop publication rather than
 silently producing a Store submission without app symbols. The checks do not submit anything
 to Partner Center and can also be run against a downloaded `windows-store-package` artifact.
+
+Store bundle resource indexing can emit `PRI249` for the `TINYCLIPS-PLAN` qualifier in the
+three bundled `.tinyclips-plan.json` filenames. This is an intentional, narrowly accepted
+packaging warning, not a compiler/analyzer suppression: the names are part of the shared
+template format, and the files are loaded directly rather than through resource lookup.
+The .NET 11 migration upload was inspected to confirm all three templates match the source
+bytes in **both** architecture payloads. Keep that payload check when changing resource
+indexing or template packaging; do not rename the shared files just to silence the warning.
 
 Submit the complete `.msixupload`, not just its `.msixbundle`, to retain symbols for
 [Partner Center crash analytics](https://learn.microsoft.com/windows/msix/package/packaging-uwp-apps).

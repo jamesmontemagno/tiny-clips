@@ -585,6 +585,7 @@ public sealed partial class StudioEditorModel
     public StudioLayout EffectiveLayout => HasCamera ? CurrentScene.Layout : StudioLayout.Screen;
 
     /// <summary>The styling to save as a default. A look never carries a crop.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "WFO2000", Justification = "A snapshot of the current editable project; caching would retain stale styles.")]
     public StudioLook CurrentLook => new(
         Project.Canvas with { Size = null },
         Project.Screen with { Crop = null },
@@ -616,6 +617,7 @@ public sealed partial class StudioEditorModel
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "WFO2000", Justification = "The map must reflect the current edits and source duration, not a cached project.")]
     public StudioTimeMap TimeMap => new(SourceDuration, Project.Edits);
 
     public double OutputDuration => TimeMap.OutputDuration;

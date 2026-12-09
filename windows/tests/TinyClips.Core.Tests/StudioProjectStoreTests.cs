@@ -29,6 +29,7 @@ public sealed class StudioProjectStoreTests : IDisposable
         Assert.Equal(1, store.Load(project.Id).Edits.TrimStart);
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "WFO2000", Justification = "xUnit member data intentionally returns independent mutable theory data on each discovery.")]
     public static TheoryData<string, Action<StudioProjectStore, string>> IdValidatingMethods => new()
     {
         { "CompleteRecording", (store, id) => store.CompleteRecording(id, CreateRequest()) },

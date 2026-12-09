@@ -12,6 +12,7 @@ public sealed class ScRgbConverterTests
     private const float SdrWhite216Nits = 2.70f;
 
     // Measured scRGB value -> the sRGB gray the page actually draws.
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "WFO2000", Justification = "xUnit member data intentionally returns independent mutable theory data on each discovery.")]
     public static TheoryData<float, byte> MeasuredGrays => new()
     {
         { 0.1384f, 64 },   // page background #404040

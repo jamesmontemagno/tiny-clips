@@ -6,8 +6,8 @@ one command. Use it before tagging a Windows release and before opening a winget
 What it checks, in order:
 
 1. Fresh Windows (Sandbox), with networking disabled so App Installer cannot acquire dependencies.
-2. Reports whether .NET 10 Desktop Runtime or Windows App Runtime 1.8 happens to be present; it
-   deliberately installs neither.
+2. Inventories all .NET framework versions in standard native, x86 and emulated-x64 install
+   locations and all registered Windows App Runtime packages; it deliberately installs neither.
 3. Validates and installs the self-contained MSIX (`Add-AppxPackage`).
 4. Launches `TinyClips.App.exe` by full path from `C:\Program Files\WindowsApps\…` with an unrelated
    working directory (`C:\Windows\Temp`) — exactly how the winget harness starts the app.
@@ -22,7 +22,7 @@ What it checks, in order:
 - Windows 10/11 Pro/Enterprise with **Windows Sandbox** enabled
   (*Turn Windows features on or off → Windows Sandbox*). Sandbox is x64-only.
 - Windows 10/11 SDK (for `signtool.exe`) — needed for `-Source Build`.
-- .NET 10 SDK — needed for `-Source Build`.
+- The .NET 11 SDK selected by the repository's `global.json` — needed for `-Source Build`.
 - `gh` CLI, authenticated — needed for `-Source Release`.
 - **No other Sandbox instance running.** Only one can run at a time; the script refuses to start
   if one is open. If you close the window mid-run, re-run the script from scratch.

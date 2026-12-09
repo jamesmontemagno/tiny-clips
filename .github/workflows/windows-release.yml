@@ -50,7 +50,7 @@ jobs:
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: 10.0.x
+          global-json-file: global.json
 
       - name: Set release version
         shell: pwsh
@@ -89,7 +89,7 @@ jobs:
           "| Architecture | Compressed size |" >> $env:GITHUB_STEP_SUMMARY
           "|---|---:|" >> $env:GITHUB_STEP_SUMMARY
 
-          # Direct release packages bundle the .NET 10 runtime and the Windows App SDK runtime and run
+          # Direct release packages bundle the .NET 11 runtime and the Windows App SDK runtime and run
           # on CoreCLR, like the Store flavor (no NativeAOT, no trimming).
           # Keep build + MSIX packaging in this one invocation so the executable retains the
           # registration-free WinRT activatable-class metadata required on clean machines.
@@ -382,7 +382,7 @@ jobs:
 
           $notes += ""
           $notes += "## Release validation"
-          $notes += "- Direct packages are self-contained for both .NET 10 and Windows App SDK and run on CoreCLR."
+          $notes += "- Direct packages are self-contained for both .NET 11 and Windows App SDK and run on CoreCLR."
           $notes += "- Package inspection confirmed architecture, bundled .NET and WinUI/Windows App SDK runtime files, no WindowsAppRuntime framework dependency, and no embedded App Installer configuration."
           $notes += "- Azure Artifact Signing completed for x64 and ARM64 MSIX packages."
           $notes += "- SignTool verification passed for x64 and ARM64 MSIX packages."
