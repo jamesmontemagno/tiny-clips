@@ -1654,6 +1654,21 @@ private struct StudioInspectorRailButton: View {
 
 enum StudioTimelineMetrics {
     static let edgeInset: CGFloat = 12
+    static let iconColumnWidth: CGFloat = 24
+}
+
+private extension View {
+    func studioLaneLabel(_ title: String, symbol: String) -> some View {
+        HStack(spacing: 0) {
+            Image(systemName: symbol)
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .frame(width: StudioTimelineMetrics.iconColumnWidth)
+                .help(title)
+                .accessibilityHidden(true)
+            self
+        }
+    }
 }
 
 /// The handles at the two ends of a block on the zoom, cut, or speed lane: what is dragged to
@@ -1768,6 +1783,26 @@ private struct StudioTimelineToggleBar: View {
     }
 }
 
+struct StudioDragTiming: View {
+    let range: StudioTimeRange
+    let part: StudioLaneBlockPart
+    let scale: CGFloat
+    let usable: CGFloat
+
+    var body: some View {
+        let handle = CGFloat(part == .end ? range.end : range.start) * scale
+        let after = handle < usable / 2
+        Text("\(range.start, specifier: "%.1f") – \(range.end, specifier: "%.1f") s")
+            .font(.caption.monospacedDigit()).foregroundStyle(.primary)
+            .padding(.horizontal, 5).padding(.vertical, 1)
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 4))
+            .fixedSize()
+            .frame(width: usable, alignment: after ? .leading : .trailing)
+            .offset(x: StudioTimelineMetrics.edgeInset + (after ? handle + 12 : handle - usable - 12))
+            .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 private struct StudioTimelineView: View {
     @ObservedObject var viewModel: StudioViewModel
 
@@ -1848,19 +1883,82 @@ private struct StudioTimelineView: View {
                 .help("End the video at the playhead (O)")
             }
 
-            VStack(spacing: StudioTimelineLane.spacing) {
-                ForEach(viewModel.project.map(StudioTimelineLane.shown(in:)) ?? [], id: \.self) { lane in
-                    detailLane(lane)
-                        .frame(height: lane.height)
-                }
-
+            VStack(spacing: 0) {
+                lanes
                 StudioTrimBar(viewModel: viewModel)
                     .frame(height: StudioTimelineLane.trimHeight)
+                    .studioLaneLabel("Trim selected clip", symbol: "timeline.selection")
             }
             .frame(minHeight: viewModel.minimumTimelineDetailHeight, alignment: .bottom)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
+    }
+
+    private enum Row: Hashable {
+        case narration(Int)
+        case detail(StudioTimelineLane)
+    }
+
+    @ViewBuilder private var lanes: some View {
+        let details = viewModel.project.map(StudioTimelineLane.shown(in:)) ?? []
+        let recordings = viewModel.narrationRows
+        let rows = recordings.indices.map(Row.narration) + details.map(Row.detail)
+        let reserved = viewModel.minimumTimelineDetailHeight.map { $0 - StudioTimelineLane.trimHeight }
+        if !rows.isEmpty {
+            ScrollViewReader { proxy in
+                ScrollView(.vertical) {
+                    VStack(spacing: 0) {
+                        ForEach(rows, id: \.self) { row in
+                            Group {
+                                switch row {
+                                case .narration(let index):
+                                    StudioNarrationRow(viewModel: viewModel, row: index, recordings: recordings[index])
+                                case .detail(let lane):
+                                    detailLane(lane)
+                                        .frame(height: lane.height)
+                                        .studioLaneLabel(lane.label.title, symbol: lane.label.symbol)
+                                        .accessibilityElement(children: .contain)
+                                        .accessibilityLabel(lane.label.title)
+                                }
+                            }
+                            .frame(height: StudioTimelineLane.rowHeight)
+                            .id(row)
+                        }
+                    }.scrollTargetLayout()
+                }
+                .scrollTargetBehavior(.viewAligned)
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: reserved ?? StudioTimelineLane.viewportHeight(rows: rows.count))
+                .accessibilityLabel("Timeline lanes")
+                .accessibilityHint("Scroll vertically for more lanes. Narration uses project time; other lanes use the selected clip’s source time.")
+                .onChange(of: inspectorRow(in: rows), initial: true) { _, row in
+                    if let row { proxy.scrollTo(row) }
+                }
+            }
+            .task(id: viewModel.narration.map(\.sourceId)) { await viewModel.loadNarrationPeaks() }
+        }
+    }
+
+    private func inspectorRow(in rows: [Row]) -> Row? {
+        let row: Row
+        switch viewModel.inspectorPanel {
+        case .scene: row = .detail(.scene)
+        case .zoom: row = .detail(.zoom)
+        case .cut: row = .detail(.cut)
+        case .speed: row = .detail(.speed)
+        case .annotate: row = .detail(.annotate)
+        case .audio:
+            if let id = viewModel.selectedNarrationID, let index = viewModel.narrationRows.firstIndex(where: { $0.contains { $0.id == id } }) {
+                row = .narration(index)
+            } else if viewModel.selectedSilenceIndex != nil {
+                row = .detail(.silence)
+            } else {
+                return nil
+            }
+        default: return nil
+        }
+        return rows.contains(row) ? row : nil
     }
 
     @ViewBuilder private func detailLane(_ lane: StudioTimelineLane) -> some View {
@@ -1981,15 +2079,12 @@ private struct StudioClipStrip: View {
                 .accessibilityLabel("Selected clip actions")
             }
             if viewModel.timelineMap != nil, total > 0 {
-                HStack {
-                    Text("Project").font(.caption).foregroundStyle(.secondary).frame(width: 64, alignment: .leading)
-                    Slider(value: Binding(get: { viewModel.projectPlayhead }, set: { viewModel.scrubProject(to: $0) }),
-                           in: 0...total)
-                        .controlSize(.small)
-                        .accessibilityLabel("Project playhead")
-                        .accessibilityValue(viewModel.timeText)
-                }
-                StudioNarrationLanes(viewModel: viewModel)
+                Slider(value: Binding(get: { viewModel.projectPlayhead }, set: { viewModel.scrubProject(to: $0) }),
+                       in: 0...total)
+                    .controlSize(.small)
+                    .accessibilityLabel("Project playhead")
+                    .accessibilityValue(viewModel.timeText)
+                    .studioLaneLabel("Project playhead", symbol: "stopwatch")
             }
         }
     }

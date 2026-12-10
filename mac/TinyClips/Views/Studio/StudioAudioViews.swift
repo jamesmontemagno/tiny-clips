@@ -111,23 +111,29 @@ struct StudioAudioInspector<Original: View>: View {
                         Text("\(i + 1) · \(StudioEditorModel.formattedTime(ranges[i].start))").tag(i)
                     }
                 }
-                time("Silence start", ranges[index].start) { viewModel.editSilence(index, start: $0) }
-                time("Silence end", ranges[index].end) { viewModel.editSilence(index, end: $0) }
-                Button("Remove Silence", systemImage: "minus.circle") { viewModel.editSilence(index, remove: true) }
+                time("Silence start", ranges[index].start, tenths: true) { viewModel.editSilence(index, part: .start, to: $0) }
+                time("Silence end", ranges[index].end, tenths: true) { viewModel.editSilence(index, part: .end, to: $0) }
+                Button("Remove Silence", systemImage: "minus.circle") { viewModel.removeSilence(index) }
             }
             Text("Silences follow this clip’s source time. They don’t mute narration, remove captions, or erase the original recording.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private func time(_ label: String, _ value: Double, set: @escaping (Double) -> Void) -> some View {
-        HStack {
+    private func time(_ label: String, _ value: Double, tenths: Bool = false, set: @escaping (Double) -> Void) -> some View {
+        let shown = tenths ? (value * 10).rounded() / 10 : value
+        let binding = Binding(get: { shown }, set: { if $0 != shown { set($0) } })
+        return HStack {
             Text(label)
             Spacer(minLength: 4)
-            TextField(label, value: Binding(get: { value }, set: set), format: .number.precision(.fractionLength(0...5)))
-                .multilineTextAlignment(.trailing).monospacedDigit().frame(width: 82)
+            TextField(label, value: binding, format: .number.precision(.fractionLength(tenths ? 1...1 : 0...5)))
+                .multilineTextAlignment(.trailing).monospacedDigit().frame(width: tenths ? 62 : 82)
                 .accessibilityLabel("\(label) in seconds")
             Text("s").foregroundStyle(.secondary)
+            if tenths {
+                Stepper(label, value: binding, step: 0.1).labelsHidden()
+                    .accessibilityLabel("Adjust \(label.lowercased()) in tenths of a second")
+            }
         }
     }
 }
@@ -136,30 +142,30 @@ private extension StudioAudioClip {
     var title: String { name.isEmpty ? "Narration" : name }
 }
 
-struct StudioNarrationLanes: View {
+struct StudioNarrationRow: View {
     @ObservedObject var viewModel: StudioViewModel
+    let row: Int
+    let recordings: [StudioAudioClip]
 
     var body: some View {
-        let rows = StudioTimelineSound.rows(viewModel.narration.filter { $0.projectStart < viewModel.videoDuration })
-        if !viewModel.narration.isEmpty {
-            HStack(alignment: .top) {
-                Button("Narration") { viewModel.selectSound(narrationID: viewModel.narration.first?.id) }
-                    .buttonStyle(.link).font(.caption).frame(width: 64, height: 26, alignment: .leading)
-                    .help("Show all narration in Audio")
-                if rows.isEmpty {
-                    Text("Narration starts past the end of the video.").font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                } else {
-                    ScrollView(.vertical) {
-                        VStack(spacing: 0) {
-                            ForEach(rows.indices, id: \.self) { row in
-                                StudioSoundLane(viewModel: viewModel, recordings: rows[row]).frame(height: 28)
-                            }
-                        }
-                    }.frame(height: CGFloat(min(rows.count, 2) * 28))
-                }
+        HStack(spacing: 0) {
+            Button {
+                viewModel.selectSound(narrationID: recordings.first?.id ?? viewModel.narration.first?.id)
+            } label: {
+                Image(systemName: StudioSymbol.addNarration)
+                    .font(.body)
+                    .frame(width: StudioTimelineMetrics.iconColumnWidth, height: 24)
+                    .contentShape(Rectangle())
             }
-            .task(id: viewModel.narration.map(\.sourceId)) { await viewModel.loadNarrationPeaks() }
+            .buttonStyle(.link)
+            .accessibilityLabel("Show narration row \(row + 1) in Audio")
+            .help("Show narration row \(row + 1) in Audio")
+            if recordings.isEmpty {
+                Text("Narration starts past the end of the video.").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+            } else {
+                StudioSoundLane(viewModel: viewModel, recordings: recordings).frame(height: 28)
+            }
         }
     }
 }
@@ -211,6 +217,8 @@ private struct StudioSoundBlock: View {
     let height: CGFloat
     @State private var part: StudioLaneBlockPart?
     @State private var delta = 0.0
+    @State private var silenceDraft: StudioTimeRange?
+    @GestureState private var holdingBlock = false
     @State private var hovering = false
 
     private var selected: Bool {
@@ -225,8 +233,8 @@ private struct StudioSoundBlock: View {
     }
 
     var body: some View {
-        let a = start + (part == .end ? 0 : delta)
-        let b = min(duration, end + (part == .start ? 0 : delta))
+        let a = silenceDraft?.start ?? (start + (part == .end ? 0 : delta))
+        let b = silenceDraft?.end ?? min(duration, end + (part == .start ? 0 : delta))
         let width = max(10, CGFloat(b - a) * scale)
         let x = StudioTimelineMetrics.edgeInset + CGFloat(a) * scale
         let outset = CGFloat(StudioEditorModel.laneHandleOutset(blockWidth: Double(width), isSelected: selected))
@@ -252,6 +260,13 @@ private struct StudioSoundBlock: View {
         .frame(width: width, height: height).frame(width: width + 2 * outset).contentShape(Rectangle())
         .onHover { hovering = $0 }.offset(x: x - outset)
         .gesture(gesture(x: x, width: width))
+        .overlay(alignment: .leading) {
+            if let silenceDraft, let part {
+                StudioDragTiming(range: silenceDraft, part: part, scale: scale, usable: CGFloat(duration) * scale)
+            }
+        }
+        .onChange(of: holdingBlock) { _, active in if !active { endDrag() } }
+        .onDisappear(perform: endDrag)
         .help(label + ". Drag to move; drag either edge to trim.")
         .accessibilityElement(children: .ignore).accessibilityLabel(label).accessibilityAddTraits(.isButton)
         .accessibilityAddTraits(selected ? .isSelected : []).accessibilityAction { select(at: start) }
@@ -264,35 +279,52 @@ private struct StudioSoundBlock: View {
 
     private func gesture(x: CGFloat, width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named("soundLane"))
+            .updating($holdingBlock) { _, held, _ in held = true }
             .onChanged { drag in
                 if part == nil {
                     part = StudioEditorModel.laneBlockPart(x: Double(drag.startLocation.x - x), blockWidth: Double(width), isSelected: selected)
                     select(at: Double((drag.startLocation.x - StudioTimelineMetrics.edgeInset) / scale))
                 }
-                guard abs(drag.translation.width) >= 2 else { delta = 0; return }
+                guard let part else { return }
+                guard silenceDraft != nil || abs(drag.translation.width) >= 2 else { delta = 0; return }
                 let amount = Double(drag.translation.width / scale)
+                guard let clip else {
+                    if silenceDraft == nil { viewModel.beginGesture() }
+                    let time = (part == .end ? end : start) + amount
+                    let draft = StudioTimelineSound.silenceTiming(StudioTimeRange(start: start, end: end), part: part, time: time, duration: duration)
+                    if draft != silenceDraft { silenceDraft = draft }
+                    return
+                }
                 let minimum = min(0.01, min(duration, end) - start)
                 switch part {
-                case .body: delta = min(max(amount, -start), duration - (clip == nil ? end : start + minimum))
-                case .start: delta = min(max(amount, -min(start, clip?.sourceStart ?? start)), min(duration, end) - start - minimum)
+                case .body: delta = min(max(amount, -start), duration - (start + minimum))
+                case .start: delta = min(max(amount, -min(start, clip.sourceStart)), min(duration, end) - start - minimum)
                 case .end:
-                    let room = (source?.duration ?? duration) - (clip?.sourceEnd ?? end)
+                    let room = (source?.duration ?? duration) - clip.sourceEnd
                     delta = min(max(amount + min(duration - end, 0), start + minimum - end), room)
-                case nil: break
                 }
             }
-            .onEnded { _ in
-                defer { part = nil; delta = 0 }
-                guard delta != 0 else { return }
-                let moved = start + (part == .end ? 0 : delta)
-                if let clip {
-                    viewModel.editNarration(clip.id, projectStart: moved,
-                                            sourceStart: clip.sourceStart + (part == .start ? delta : 0),
-                                            sourceEnd: clip.sourceEnd + (part == .end ? delta : 0))
-                } else if let index {
-                    viewModel.editSilence(index, start: moved, end: end + (part == .start ? 0 : delta))
+            .onEnded { drag in
+                if silenceDraft != nil, let index, let part, selected {
+                    let time = (part == .end ? end : start) + Double(drag.translation.width / scale)
+                    endDrag()
+                    viewModel.editSilence(index, part: part, to: time)
+                } else {
+                    if let clip, delta != 0 {
+                        viewModel.editNarration(clip.id, projectStart: start + (part == .end ? 0 : delta),
+                                                sourceStart: clip.sourceStart + (part == .start ? delta : 0),
+                                                sourceEnd: clip.sourceEnd + (part == .end ? delta : 0))
+                    }
+                    endDrag()
                 }
             }
+    }
+
+    private func endDrag() {
+        if silenceDraft != nil { viewModel.endGesture() }
+        silenceDraft = nil
+        part = nil
+        delta = 0
     }
 }
 

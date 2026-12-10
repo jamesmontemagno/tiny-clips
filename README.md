@@ -186,7 +186,11 @@ Onboarding offers only Screenshot, Record Video, and Record GIF.
 
 To edit an existing MP4 or MOV in Studio, right-click it in Finder or File Explorer and choose **Open With → Tiny Clips**. On Windows, choose **Just once** if prompted. Tiny Clips opens the video in Studio without changing your default player.
 
-To narrate an edit, position the playhead and choose **Add Narration**. Record the microphone while the edited picture plays, or import a spoken recording. Move and trim overlapping narrations on the project timeline. In **Audio**, mute each independently or add silences to the selected clip’s **Original audio**. Narration stays in place when the video is edited; silences follow the footage. These new edits require [Studio project format v3](docs/studio-project-format.md#18-narration-and-original-audio-silences-v3). Mutes affect preview and export, not the media or captions in an editable copy.
+To narrate an edit, position the playhead and choose **Add Narration**. Record the microphone while the edited picture plays, or import a spoken recording. Move and trim overlapping narrations on the project timeline. In **Audio**, mute each independently or add silences to the selected clip’s **Original audio**. Narration stays in place when the video is edited; silences follow the footage. These new edits require [Studio project format v3](docs/studio-project-format.md#18-narration-and-original-audio-silences-v3).
+
+The timeline shows up to three narration and clip-edit lanes together. Hover over a lane’s icon on the left for its name. Scroll up or down to reach the other lanes; the clip strip, playhead and trim bar stay put. Drag a silence or annotation to see its timing, then release to apply it. Silence edits snap to 0.1 seconds.
+
+**Generate Captions** listens to the selected clip’s original recording, not the assembled video or added narration. Mutes affect preview and export, not the source or captions. Review captions before sharing a video with muted speech.
 
 On macOS, opening the same unchanged video from Finder, the trimmer or Clips Library returns to the same draft. The Mac App Store build keeps its own copy so it can reopen the draft after access to the original ends.
 

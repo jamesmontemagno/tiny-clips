@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file.
 - Pre-recording setup shows a slim live microphone level bar beside the microphone control for video, Studio, and camera-only takes. Speak to check the selected input before recording; hover the bar for status, where quiet input and permission/device problems have separate messages. Preview audio is not saved, and the microphone is released before recording starts. This feedback is UI-only.
 
 ### Changed
+- Studio shows up to three narration and editing lanes at once, each with an icon on the left. Scroll for more without moving the clip strip or trim bar. Silence and annotation drags show their timing and apply on release; silence controls use tenths of a second.
 - Repository .NET builds now select stable SDK 11.0.101. The Windows app targets .NET 11; the Agent CLI remains a .NET 10 tool, with both SDKs installed in Agent CI.
 - What's New highlights Studio Plan Mode, multi-clip timelines, and the new screenshot drawing and annotation tools in Tiny Clips 2.4.
 

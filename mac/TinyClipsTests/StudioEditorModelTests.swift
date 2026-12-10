@@ -30,6 +30,20 @@ final class StudioEditorModelTests: XCTestCase {
         XCTAssertFalse(model.canRedo)
     }
 
+    func testInteractiveSilenceTimesSnapWithoutChangingTheOtherEdgeOrLosingTheEndOfTheRecording() {
+        let added = StudioTimelineSound.silence(at: 1.246, duration: 4.03)
+        XCTAssertEqual(added, StudioTimeRange(start: 1.2, end: 2.2))
+        XCTAssertEqual(StudioTimelineSound.silenceTiming(added, part: .start, time: 5, duration: 4.03).start, 2.1)
+        XCTAssertEqual(StudioTimelineSound.silenceTiming(added, part: .end, time: 4.03, duration: 4.03).end, 4.03)
+        let precise = StudioTimeRange(start: 1.237, end: 1.912)
+        let resized = StudioTimelineSound.silenceTiming(precise, part: .end, time: 2.265, duration: 4.03)
+        XCTAssertEqual(resized, StudioTimeRange(start: 1.237, end: 2.3))
+        let moved = StudioTimelineSound.silenceTiming(precise, part: .body, time: 1.74, duration: 4.03)
+        XCTAssertEqual(moved.start, 1.7)
+        XCTAssertEqual(moved.end - moved.start, precise.end - precise.start, accuracy: 1e-9)
+        XCTAssertEqual(StudioTimelineSound.silence(at: 0.055, duration: 0.061), StudioTimeRange(start: 0, end: 0.061))
+    }
+
     func testNarrationVolumeDragUndoesAsOneStepWithoutLosingThePreviousEdit() throws {
         let timeline = StudioTimelineEditing.timelineProject(from: makeProject())
         let source = StudioAudioSource(id: "voice", file: "narration-voice.wav", duration: 3)

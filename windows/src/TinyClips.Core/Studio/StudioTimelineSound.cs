@@ -57,6 +57,32 @@ public static class StudioTimelineSound
         }
     }
 
+    // Only interactive edits use the tenth-second grid. Reading, undo and automation keep exact source times.
+    private static double Tenth(double time) => Math.Round(time * 10, MidpointRounding.AwayFromZero) / 10;
+    private static double LatestStart(double end) => Math.Max(0, (Math.Floor(end * 10 + 1e-9) - 1) / 10);
+
+    public static StudioTimeRange SilenceAt(double playhead, double duration)
+    {
+        var start = Math.Clamp(Tenth(playhead), 0, LatestStart(duration));
+        return new() { Start = start, End = Math.Min(duration, Tenth(start + 1)) };
+    }
+
+    public static (double Start, double End) SilenceTiming(StudioTimeRange range, StudioLaneBlockPart part, double time, double duration)
+    {
+        if (time == (part == StudioLaneBlockPart.End ? range.End : range.Start)) return (range.Start, range.End);
+        if (part == StudioLaneBlockPart.Start) return (Math.Clamp(Tenth(time), 0, LatestStart(range.End)), range.End);
+        if (part == StudioLaneBlockPart.End)
+        {
+            var earliest = (Math.Ceiling(range.Start * 10 - 1e-9) + 1) / 10;
+            return (range.Start, time >= duration ? duration : Math.Min(duration, Math.Max(earliest, Tenth(time))));
+        }
+        var length = range.End - range.Start;
+        var last = duration - length;
+        if (time >= last || Tenth(time) >= last) return (last, duration);
+        var start = Math.Max(0, Tenth(time));
+        return (start, start + length);
+    }
+
     private static bool ValidInterval(double start, double end, double duration) =>
         double.IsFinite(start) && double.IsFinite(end) && start >= 0 && end > start && end <= duration;
 

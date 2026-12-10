@@ -472,7 +472,12 @@ not the package version, when replacing the highlights.
   silently, or imports a spoken WAV, M4A, AAC or MP3 at the project playhead. Narrations can
   overlap, move and trim independently and have their own volume and mute. The picture sets
   the end of playback. A silence or narration upgrades the project to v3; older builds cannot
-  open it. Portable copies still contain original media, and silencing audio does not edit captions.
+  open it. **Generate captions** listens to the selected clip's original tracks, not the edited
+  mix or narration. Portable copies still contain original media and mutes do not redact captions.
+  The timeline shows up to three narration and clip-edit lanes. Hover over an icon on the left
+  for the lane name. Scroll to reach the other lanes; the clip strip, playhead and trim stay put.
+  Drag an annotation or silence to see its timing, then release to apply it. Silence edits snap
+  to tenths of a second.
   **Keep this project**, in the Project panel, pins a project against the storage
   cleanup; it is written at once and is not undone by `Ctrl+Z`.
   A project the editor cannot show says why, and where its screen recording is still there,

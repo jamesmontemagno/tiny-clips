@@ -194,12 +194,14 @@ final class StudioInspectorPanelTests: XCTestCase {
         b.overlays = StudioOverlays(annotations: [StudioAnnotation(end: 1)])
         project.timeline = StudioTimeline(clips: [b, a])
         // A: trim + zoom + cut; B: trim + annotation.
-        XCTAssertEqual(StudioTimelineLane.minimumStackHeight(in: project), 92)
+        XCTAssertEqual(StudioTimelineLane.minimumStackHeight(in: project), 96)
+        XCTAssertEqual(StudioTimelineLane.minimumStackHeight(in: project, narrationRows: 1), 126)
+        XCTAssertEqual(StudioTimelineLane.minimumStackHeight(in: project, narrationRows: 4), 126)
 
         a.zooms = []
         a.edits = StudioEdits()
         project.timeline = StudioTimeline(clips: [a, b])
-        XCTAssertEqual(StudioTimelineLane.minimumStackHeight(in: project), 62)
+        XCTAssertEqual(StudioTimelineLane.minimumStackHeight(in: project), 66)
         b.overlays = StudioOverlays()
         project.timeline = StudioTimeline(clips: [a, b])
         XCTAssertEqual(StudioTimelineLane.minimumStackHeight(in: project), 36)

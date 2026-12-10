@@ -12,6 +12,22 @@ public sealed class StudioSoundTests : StudioEditorSessionTestBase
 {
     private const string Minimal = """ "id": "p", "sources": { "screen": { "width": 1920, "height": 1080, "duration": 10 } } """;
 
+    [Fact]
+    public void InteractiveSilenceTimesSnapWithoutChangingTheOtherEdgeOrLosingTheEndOfTheRecording()
+    {
+        var added = StudioTimelineSound.SilenceAt(1.246, 4.03);
+        Assert.Equal((1.2, 2.2), (added.Start, added.End));
+        Assert.Equal((2.1, 2.2), StudioTimelineSound.SilenceTiming(added, StudioLaneBlockPart.Start, 5, 4.03));
+        Assert.Equal((1.2, 4.03), StudioTimelineSound.SilenceTiming(added, StudioLaneBlockPart.End, 4.03, 4.03));
+        var precise = added with { Start = 1.237, End = 1.912 };
+        Assert.Equal((1.237, 2.3), StudioTimelineSound.SilenceTiming(precise, StudioLaneBlockPart.End, 2.265, 4.03));
+        var moved = StudioTimelineSound.SilenceTiming(precise, StudioLaneBlockPart.Body, 1.74, 4.03);
+        Assert.Equal(1.7, moved.Start);
+        Assert.Equal(precise.End - precise.Start, moved.End - moved.Start, 9);
+        var shortClip = StudioTimelineSound.SilenceAt(0.055, 0.061);
+        Assert.Equal((0d, 0.061), (shortClip.Start, shortClip.End));
+    }
+
     // The value in use
 
     [Theory]

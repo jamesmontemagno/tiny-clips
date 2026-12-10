@@ -25,7 +25,6 @@ public sealed partial class StudioViewModel
     public string NarrationStatus { get; private set; } = string.Empty;
     public string NarrationElapsed { get; private set; } = string.Empty;
     public double NarrationLevel { get; private set; }
-    internal bool HasAudioTimeline => _session.Model?.Manifest.SchemaVersion >= 3;
     public bool IsSilenceLaneShown => IsLaneShown(StudioTimelineLane.Silence);
     public StudioAudioClip[] Narrations => _session.Model?.Manifest.Timeline?.AudioClips ?? [];
     public StudioTimeRange[] Silences => Project?.Audio.Silences ?? [];
@@ -85,23 +84,35 @@ public sealed partial class StudioViewModel
     {
         if (!CanAddSilence) return;
         Pause();
-        _ = SetSilencesAsync([.. Silences, new() { Start = Playhead, End = Math.Min(SourceDuration, Playhead + 1) }], Silences.Length);
+        _ = SetSilencesAsync([.. Silences, StudioTimelineSound.SilenceAt(Playhead, SourceDuration)], Silences.Length);
     }
 
-    internal void EditSilence(int index, double? start = null, double? end = null, bool remove = false)
+    internal void EditSilence(int index, StudioLaneBlockPart part, double time)
     {
-        var ranges = Silences.ToList();
-        if (!IsEditable || index < 0 || index >= ranges.Count) return;
-        var old = ranges[index];
-        if (remove) ranges.RemoveAt(index);
-        else ranges[index] = old with { Start = start ?? old.Start, End = end ?? old.End };
-        _ = SetSilencesAsync(ranges.ToArray(), remove ? null : index);
+        if (!IsEditable || index < 0 || index >= Silences.Length) return;
+        if (!double.IsFinite(time))
+        {
+            ShowError("Enter a silence time in seconds.");
+            return;
+        }
+        var old = Silences[index];
+        var (start, end) = StudioTimelineSound.SilenceTiming(old, part, time, SourceDuration);
+        if (old.Start == start && old.End == end) return;
+        var ranges = Silences.ToArray();
+        ranges[index] = old with { Start = start, End = end };
+        _ = SetSilencesAsync(ranges, index);
+    }
+
+    internal void RemoveSilence(int index)
+    {
+        if (IsEditable && index >= 0 && index < Silences.Length)
+            _ = SetSilencesAsync([.. Silences.Where((_, i) => i != index)], null);
     }
 
     public void RemoveSelectedSound()
     {
         if (SelectedNarration is { } voice) EditVoice(voice.Id, remove: true);
-        else if (SelectedSilenceIndex is { } index) EditSilence(index, remove: true);
+        else if (SelectedSilenceIndex is { } index) RemoveSilence(index);
     }
 
     private async Task SetSilencesAsync(StudioTimeRange[] ranges, int? index)

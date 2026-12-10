@@ -1020,7 +1020,7 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
                     return true
                 }
                 if let index = viewModel.selectedSilenceIndex {
-                    if changesProject { viewModel.editSilence(index, remove: true) }
+                    if changesProject { viewModel.removeSilence(index) }
                     return true
                 }
             }

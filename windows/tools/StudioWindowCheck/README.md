@@ -107,7 +107,7 @@ The reported ready time includes project loading, not just XAML construction. Ch
 combination with `accessibility`, `themes`, `inspector` and `window-memory` before considering it
 for the app. A successful experiment does not enable these flags in the shipping entry point.
 
-Groups: `open transport inspector trim export close windows accessibility themes zoom zoom-drag crop scene cut speed project annotation annotation-drag captions window-memory`.
+Groups: `open transport inspector trim export close windows accessibility themes zoom zoom-drag crop scene cut speed project annotation annotation-drag captions audio window-memory`.
 
 `--only zoom-drag` measures 60 zoom-focus updates, including UI layout, in single-recording
 and two-clip editors. It rejects full-editor refreshes during the drag and a p95 UI-update
@@ -149,8 +149,14 @@ criterion for these checks.
 The region selector's magnifier must also detach its Win2D `Draw` handler on close;
 `RemoveFromVisualTree` alone releases rendering resources but left these windows retained.
 
-`--only annotation-drag` measures 60 annotation moves through the real editor, checks that
+`--only annotation-drag` measures 60 annotation moves on the preview, checks that
 the selection handle follows without being replaced, and checks one-step undo. It does not use the clipboard.
+
+`--only audio` checks narration and silence selection, the shared three-row viewport, lane
+icons and track alignment, and silence precision in the inspector. It measures 60 timeline handle
+moves each for a silence and an annotation, including layout. The block and its times must move
+without publishing intermediate project edits or full refreshes. Release commits one undo step;
+cancellation keeps redo history.
 
 The `annotation` group (`Checks\Annotations.cs`) adds arrows, callouts, text, shapes, redactions and
 emoji with the keys and the header's tools; follows the lane that comes with the first and goes with the last; types, styles, moves
@@ -501,8 +507,8 @@ Someone may be working on the machine while the tool runs, so:
   hosts XAML in a window are left out.
 - `themes`: the pictures, and that each is what its name says. For the window with scenes,
   zooms, cuts and speed changes, at both sizes: the ten items of the transport row are on one
-  row in their order, the four lanes and the trim bar are one above the other and equally wide,
-  all of it whole inside the window, and the canvas is at least 400 × 225. For the Project
+  row in their order, the four lanes scroll above the fixed trim bar, all tracks align after
+  the icon column and fit in the window, and the canvas is at least 400 × 225. For the Project
   panel: Tiny Clips badge, Keep this project and Save as default look are whole in the picture,
   one under the other. For each panel of the inspector: its name is over the inspector and a
   control it always has is in the window, which says the picture is of that panel and

@@ -95,7 +95,7 @@ internal sealed partial class WindowChecks
         // Everything of the transport row and the timeline, as UI Automation places it on the screen.
         var window = (X: (double)sight.Shot.ScreenX, Y: (double)sight.Shot.ScreenY, Right: (double)sight.Shot.ScreenX + sight.Shot.Width, Bottom: (double)sight.Shot.ScreenY + sight.Shot.Height);
         string[] row = ["StudioPlayPauseButton", "StudioPreviousFrameButton", "StudioNextFrameButton", "StudioTimeText", "StudioSplitSceneButton", "StudioAddZoomButton", "StudioAddCutButton", "StudioAddSpeedButton", "StudioStartHereButton", "StudioEndHereButton"];
-        string[] lanes = [SceneLane, ZoomLane, CutLane, SpeedLane, "StudioTrimBar"];
+        string[] lanes = ["StudioLaneViewport", "StudioTrimBar"];
         var wrong = new List<string>();
         (string Id, int X, int Y, int Width, int Height)[] Placed(string[] ids) => [.. ids.Select(id => (Id: id, Bounds: Find(editor, id, 0.5)?.Bounds ?? default)).Select(found => (found.Id, found.Bounds.X, found.Bounds.Y, found.Bounds.Width, found.Bounds.Height))];
         void Inside((string Id, int X, int Y, int Width, int Height) element)
@@ -128,13 +128,12 @@ internal sealed partial class WindowChecks
         }
 
         var stacked = Placed(lanes);
-        foreach (var element in stacked)
+        foreach (var element in stacked) Inside(element);
+        var (viewport, trim) = (stacked[0], stacked[1]);
+        var gutter = TinyClips.App.Controls.Studio.StudioTimelineLayout.IconColumnWidth * editor.Scale;
+        if (Math.Abs(trim.X - viewport.X - gutter) > 1 || Math.Abs(viewport.Width - trim.Width - gutter) > 1)
         {
-            Inside(element);
-            if (element.X != stacked[^1].X || element.Width != stacked[^1].Width)
-            {
-                wrong.Add($"{element.Id} is {element.Width} wide at x {element.X}, and the trim bar {stacked[^1].Width} at x {stacked[^1].X}");
-            }
+            wrong.Add($"the lane viewport is {viewport.Width} wide at x {viewport.X} including its icons, and the trim bar {trim.Width} at x {trim.X}");
         }
 
         for (var index = 1; index < stacked.Length; index++)
@@ -163,8 +162,9 @@ internal sealed partial class WindowChecks
         var cutLane = LaneText(editor, CutLane);
         var speedLane = LaneText(editor, SpeedLane);
         _report.Check(
-            $"the window with three scenes, two zooms, two cuts and two speed changes in the {name} theme at {size}, {wantedWidth} × {wantedHeight}: the ten items of the transport row are on one row in their order, the four lanes and the trim bar are one above the other and equally wide, all of it and the header's controls whole inside the window, and the preview shows the playhead's frame as its scene has it, on a canvas at least 400 wide and 225 high",
+            $"the window with three scenes, two zooms, two cuts and two speed changes in the {name} theme at {size}, {wantedWidth} × {wantedHeight}: the transport, scrollable lanes and pinned trim bar fit, with a preview at least 400 wide and 225 high",
             Math.Abs(width - wantedWidth) <= 1 && Math.Abs(height - wantedHeight) <= 1 && wrong.Count == 0 && layout is null && cutSelected && canvas.Width >= 400 && canvas.Height >= 225
+                && OnUi(() => Descendant<Microsoft.UI.Xaml.Controls.ScrollViewer>(editor.Window.Content, "StudioLaneViewport")?.ScrollableHeight > 0)
                 && LaneItems(editor, SceneLane).Count == 3 && LaneItems(editor, ZoomLane).Count == 2 && LaneItems(editor, CutLane).Count == 2 && LaneItems(editor, SpeedLane).Count == 2,
             $"the window is {F(width, "0")} × {F(height, "0")} effective pixels; the canvas {F(canvas.Width, "0")} × {F(canvas.Height, "0")}; "
                 + (wrong.Count == 0 ? $"the row runs from x {inRow[0].X} to x {inRow[^1].X + inRow[^1].Width} and the lanes from y {stacked[0].Y} to y {stacked[^1].Y + stacked[^1].Height}, in a window from ({window.X:0},{window.Y:0}) to ({window.Right:0},{window.Bottom:0})" : string.Join("; ", wrong))

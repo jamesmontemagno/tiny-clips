@@ -134,8 +134,22 @@ enum StudioTimelineLane: CaseIterable {
         allCases.filter { $0.isShown(in: project) }
     }
 
-    static let spacing: CGFloat = 4
+    static let visibleRows = 3
+    static let rowHeight: CGFloat = 30
     static let trimHeight: CGFloat = 36
+
+    static func viewportHeight(rows: Int) -> CGFloat { CGFloat(min(visibleRows, rows)) * rowHeight }
+
+    var label: (title: String, symbol: String) {
+        switch self {
+        case .scene: return ("Scenes", StudioSymbol.showScene)
+        case .zoom: return ("Zooms", StudioSymbol.addZoom)
+        case .cut: return ("Cuts", StudioSymbol.addCut)
+        case .speed: return ("Speed changes", StudioSymbol.addSpeed)
+        case .annotate: return ("Annotations", StudioInspectorPanel.annotate.symbolName)
+        case .silence: return ("Original audio silences", StudioSymbol.addSilence)
+        }
+    }
 
     var height: CGFloat {
         switch self {
@@ -147,15 +161,17 @@ enum StudioTimelineLane: CaseIterable {
 
     /// Only the active clip's lanes are drawn. Reserve the tallest actual stack, not the
     /// union of all lane types, so changing clips doesn't resize the preview or waste space.
-    static func minimumStackHeight(in manifest: StudioProject) -> CGFloat? {
+    static func minimumStackHeight(in manifest: StudioProject, narrationRows: Int = 0) -> CGFloat? {
         guard let clips = manifest.timeline?.clips, clips.count > 1, let sources = manifest.mediaSources else { return nil }
         let sourcesByID = Dictionary(uniqueKeysWithValues: sources.map { ($0.id, $0) })
-        return clips.reduce(trimHeight) { tallest, clip in
-            guard let source = sourcesByID[clip.sourceId] else { return tallest }
+        var rows = narrationRows
+        for clip in clips {
+            if rows >= visibleRows { break }
+            guard let source = sourcesByID[clip.sourceId] else { continue }
             let local = clip.resolvedProject(in: manifest, source: source)
-            let height = shown(in: local).reduce(trimHeight) { $0 + spacing + $1.height }
-            return max(tallest, height)
+            rows = max(rows, narrationRows + shown(in: local).count)
         }
+        return trimHeight + viewportHeight(rows: rows)
     }
 }
 

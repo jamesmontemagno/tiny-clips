@@ -2,12 +2,25 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using TinyClips.App.ViewModels.Studio;
 using TinyClips.Core.Studio;
+using Windows.Globalization.NumberFormatting;
 
 namespace TinyClips.App.Controls.Studio;
 
 public sealed partial class StudioInspector
 {
     private bool _syncingSound;
+
+    private void ConfigureSilenceTimes()
+    {
+        var tenths = new DecimalFormatter
+        {
+            IntegerDigits = 1,
+            FractionDigits = 1,
+            NumberRounder = new IncrementNumberRounder { Increment = 0.1, RoundingAlgorithm = RoundingAlgorithm.RoundHalfAwayFromZero },
+        };
+        SilenceIn.NumberFormatter = tenths;
+        SilenceOut.NumberFormatter = tenths;
+    }
 
     private void SyncAudio()
     {
@@ -43,8 +56,9 @@ public sealed partial class StudioInspector
             var labels = ranges.Select((range, i) => $"Silence {i + 1} \u00b7 {StudioEditorModel.FormatTime(range.Start)}").ToArray();
             if (SilenceChoice.ItemsSource is not string[] old || !labels.SequenceEqual(old)) SilenceChoice.ItemsSource = labels;
             SilenceChoice.SelectedIndex = index;
-            SilenceIn.Value = ranges[index].Start;
-            SilenceOut.Value = ranges[index].End;
+            // Tab through rounded fields without writing their displayed values back over exact intervals.
+            SilenceIn.Value = Math.Round(ranges[index].Start, 1, MidpointRounding.AwayFromZero);
+            SilenceOut.Value = Math.Round(ranges[index].End, 1, MidpointRounding.AwayFromZero);
         }
         finally { _syncingSound = false; }
     }
@@ -70,9 +84,12 @@ public sealed partial class StudioInspector
             else if (sender == VoiceIn) ViewModel.EditVoice(voice.Id, audioIn: e.NewValue);
             else if (sender == VoiceOut) ViewModel.EditVoice(voice.Id, audioOut: e.NewValue);
         }
-        else if (sender == SilenceIn) ViewModel.EditSilence(SilenceChoice.SelectedIndex, start: e.NewValue);
-        else if (sender == SilenceOut) ViewModel.EditSilence(SilenceChoice.SelectedIndex, end: e.NewValue);
+        else if (sender == SilenceIn || sender == SilenceOut)
+        {
+            ViewModel.EditSilence(SilenceChoice.SelectedIndex, sender == SilenceIn ? StudioLaneBlockPart.Start : StudioLaneBlockPart.End, e.NewValue);
+            SyncAudio();
+        }
     }
 
-    private void OnRemoveSilence(object sender, RoutedEventArgs e) => ViewModel.EditSilence(SilenceChoice.SelectedIndex, remove: true);
+    private void OnRemoveSilence(object sender, RoutedEventArgs e) => ViewModel.RemoveSilence(SilenceChoice.SelectedIndex);
 }

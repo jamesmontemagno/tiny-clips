@@ -39,9 +39,9 @@ public abstract partial class StudioRangeLane : StudioLane
             var (start, end) = GetRange(block.Index);
 
             // Read before the press selects the block: a narrow block has handles only once it is selected.
-            var part = GetPart(x - Canvas.GetLeft(block), block.Width, block.IsSelected);
+            var part = StudioEditorModel.GetLaneBlockPart(x - Canvas.GetLeft(block), block.Width, block.IsSelected);
             Select(block.Index);
-            return new StudioLanePress(block.Index, part, start, end, x);
+            return new StudioLanePress(block.Index, part, start, end, x) { OriginalItems = Items };
         }
 
         // Not only this lane's selection: a zoom, a cut or a speed change is selected, never two of them.
@@ -49,20 +49,13 @@ public abstract partial class StudioRangeLane : StudioLane
         return StudioLanePress.OnTheLane(x);
     }
 
-    private protected sealed override int? Drag(StudioLanePress press, double seconds)
-    {
-        if (press.Index is not { } index)
+    private protected sealed override int? Drag(StudioLanePress press, double time) =>
+        press.Index is not { } index ? null : press.Part switch
         {
-            return null;
-        }
-
-        return press.Part switch
-        {
-            StudioLanePart.Start => MoveStart(index, press.Start + seconds),
-            StudioLanePart.End => MoveEnd(index, press.End + seconds),
-            _ => Move(index, press.Start + seconds),
+            StudioLaneBlockPart.Start => MoveStart(index, time),
+            StudioLaneBlockPart.End => MoveEnd(index, time),
+            _ => Move(index, time),
         };
-    }
 
     /// <summary>
     /// The block a press at a place along the lane is on. The selected block comes first: it is
@@ -82,12 +75,4 @@ public abstract partial class StudioRangeLane : StudioLane
 
         return FindBlockAt(x);
     }
-
-    private static StudioLanePart GetPart(double xInBlock, double blockWidth, bool isSelected) =>
-        StudioEditorModel.GetLaneBlockPart(xInBlock, blockWidth, isSelected) switch
-        {
-            StudioLaneBlockPart.Start => StudioLanePart.Start,
-            StudioLaneBlockPart.End => StudioLanePart.End,
-            _ => StudioLanePart.Body,
-        };
 }

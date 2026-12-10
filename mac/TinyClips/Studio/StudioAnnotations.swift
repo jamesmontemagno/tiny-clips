@@ -1316,28 +1316,40 @@ extension StudioEditorModel {
         StudioAnnotationEditResult(changed: false, index: hasAnnotation(index) ? index : nil)
     }
 
-    /// Moves when an annotation starts, up to the shortest it can be.
-    mutating func setAnnotationStart(at index: Int, to sourceTime: Double) -> StudioAnnotationEditResult {
-        guard sourceTime.isFinite else { return annotationUnchanged(index) }
-        return editAnnotation(at: index) { $0.start = max(0, min(sourceTime, $0.end - Self.minimumAnnotationDuration)) }
+    /// The same bounds for transient lane feedback and the committed edit.
+    static func annotationTiming(_ annotation: StudioAnnotation, part: StudioLaneBlockPart, time: Double, duration: Double) -> StudioTimeRange {
+        switch part {
+        case .start:
+            return StudioTimeRange(start: max(0, min(time, annotation.end - minimumAnnotationDuration)), end: annotation.end)
+        case .end:
+            return StudioTimeRange(start: annotation.start, end: min(duration, max(time, annotation.start + minimumAnnotationDuration)))
+        case .body:
+            let length = annotation.end - annotation.start
+            let start = max(0, min(time, duration - length))
+            return StudioTimeRange(start: start, end: start + length)
+        }
     }
 
-    /// Moves when an annotation ends, down to the shortest it can be.
-    mutating func setAnnotationEnd(at index: Int, to sourceTime: Double) -> StudioAnnotationEditResult {
-        guard sourceTime.isFinite else { return annotationUnchanged(index) }
-        let duration = sourceDuration
-        return editAnnotation(at: index) { $0.end = min(duration, max(sourceTime, $0.start + Self.minimumAnnotationDuration)) }
-    }
-
-    /// Moves a whole annotation so it starts at `sourceTime`, keeping its length.
-    mutating func moveAnnotation(at index: Int, to sourceTime: Double) -> StudioAnnotationEditResult {
+    private mutating func retimeAnnotation(at index: Int, part: StudioLaneBlockPart, to sourceTime: Double) -> StudioAnnotationEditResult {
         guard sourceTime.isFinite else { return annotationUnchanged(index) }
         let duration = sourceDuration
         return editAnnotation(at: index) {
-            let length = $0.end - $0.start
-            $0.start = max(0, min(sourceTime, duration - length))
-            $0.end = $0.start + length
+            let range = Self.annotationTiming($0, part: part, time: sourceTime, duration: duration)
+            $0.start = range.start
+            $0.end = range.end
         }
+    }
+
+    mutating func setAnnotationStart(at index: Int, to sourceTime: Double) -> StudioAnnotationEditResult {
+        retimeAnnotation(at: index, part: .start, to: sourceTime)
+    }
+
+    mutating func setAnnotationEnd(at index: Int, to sourceTime: Double) -> StudioAnnotationEditResult {
+        retimeAnnotation(at: index, part: .end, to: sourceTime)
+    }
+
+    mutating func moveAnnotation(at index: Int, to sourceTime: Double) -> StudioAnnotationEditResult {
+        retimeAnnotation(at: index, part: .body, to: sourceTime)
     }
 
     /// Sets what a callout or a text box says. Text typed with no other edit in between is one

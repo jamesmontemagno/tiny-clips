@@ -47,10 +47,27 @@ internal sealed partial class WindowChecks
             var model = editor.Window.ViewModel;
             var peaks = Until(() => OnUi(() => model.NarrationPeaks.ContainsKey(source.Id)), found => found, 5);
             OnUi(() => { model.Scrub(6); model.AddSilence(); });
+            var viewport = OnUi(() => Descendant<ScrollViewer>(editor.Window.Content, "StudioLaneViewport")!);
+            var bottom = Until(() => OnUi(() => viewport.VerticalOffset > 0 && viewport.VerticalOffset >= viewport.ScrollableHeight - 2), shown => shown, 2);
+            _report.Check("the new silence is revealed in the shared three-row lane viewport", bottom && OnUi(() =>
+                Math.Abs(viewport.ViewportHeight - 3 * StudioTimelineLayout.RowHeight) <= 1 && viewport.ScrollableHeight > 0),
+                OnUi(() => $"viewport {viewport.ViewportHeight:0.0}, offset {viewport.VerticalOffset:0.0} of {viewport.ScrollableHeight:0.0}"));
+            OnUi(() =>
+            {
+                var end = (NumberBox)((StudioInspector)InspectorOf(editor.Window)!).FindName("SilenceOut");
+                end.Value = 7.246;
+                _report.Check("the inspector uses tenths of a second for silence edits",
+                    model.Silences[0].End == 7.2 && Same(end.Value, 7.2) && Same(end.SmallChange, 0.1),
+                    $"text {end.Text}, stored {model.Silences[0].End:R}, field {end.Value:R}, step {end.SmallChange:R}");
+                model.Undo();
+            });
             var silence = LaneItems(editor, "StudioSilenceLane").SingleOrDefault();
             _report.Check("a source silence is named and selectable through UI Automation", silence?.Select() == true);
             var voice = LaneItems(editor, "StudioNarrationLane_1").SingleOrDefault();
             _report.Check("overlapping narration has its own selectable waveform row", peaks && voice?.Select() == true);
+            var top = Until(() => OnUi(() => viewport.VerticalOffset <= StudioTimelineLayout.RowHeight + 1), shown => shown, 2);
+            _report.Check("selecting narration scrolls back up and leaves the project playhead and trim bar visible",
+                top && Find(editor, "StudioProjectPlayheadSlider") is { IsOffscreen: false } && Find(editor, "StudioTrimBar") is { IsOffscreen: false });
             var toggle = Find(editor, "StudioMuteNarration");
             var muted = toggle?.Toggle() == true && Until(() => OnUi(() => model.SelectedNarration?.Muted == true && !model.IsMuted), value => value, 2);
             _report.Check("muting narration does not mute the clip", muted);
@@ -90,8 +107,86 @@ internal sealed partial class WindowChecks
                 _report.Check($"clicking empty space on {id} clears the selection and leaves Delete inactive",
                     cleared && Key(editor, StudioShortcutKey.Delete) == StudioShortcutAction.None);
             }
+            OnUi(() =>
+            {
+                model.Scrub(2);
+                model.AddArrowAtPlayhead();
+                CheckLaneDrag(editor, "StudioSilenceLane", () => model.Silences[0].End);
+                CheckLaneDrag(editor, AnnotationLane, () => model.Annotations[0].End);
+            });
+            OnUi(() => CheckLaneIcons(editor));
         }
         finally { CloseQuietly(editor); }
+    }
+
+    private void CheckLaneIcons(Editor editor)
+    {
+        var root = editor.Window.Content;
+        root.UpdateLayout();
+        var trim = Descendant<StudioTrimBar>(root, "StudioTrimBar")!;
+        string[] tracks = ["StudioProjectPlayheadSlider", "StudioNarrationLane_0", "StudioNarrationLane_1",
+            SceneLane, ZoomLane, CutLane, SpeedLane, AnnotationLane, "StudioSilenceLane", "StudioTrimBar"];
+        var glyphs = new HashSet<string>();
+        var wrong = new List<string>();
+        foreach (var id in tracks)
+        {
+            var track = Descendant<FrameworkElement>(root, id);
+            if (track?.Parent is not Grid row || row.Children.OfType<FontIcon>().SingleOrDefault() is not { ActualWidth: > 0 } icon
+                || string.IsNullOrEmpty(icon.Glyph) || ToolTipService.GetToolTip(icon) is null
+                || icon.TransformToVisual(track).TransformPoint(default).X + icon.ActualWidth > 1
+                || Math.Abs(track.TransformToVisual(trim).TransformPoint(default).X) > 1 || Math.Abs(track.ActualWidth - trim.ActualWidth) > 1)
+            {
+                wrong.Add(id);
+                continue;
+            }
+            if (id.StartsWith("StudioNarrationLane_", StringComparison.Ordinal) && icon.Glyph != StudioGlyphs.AddNarration) wrong.Add(id);
+            glyphs.Add(icon.Glyph);
+        }
+        _report.Check("each lane kind has a distinct named icon left of the aligned tracks, including both narration rows",
+            wrong.Count == 0 && glyphs.Count == tracks.Length - 1,
+            $"{glyphs.Count} distinct icons across {tracks.Length} tracks; misaligned or missing: {string.Join(", ", wrong)}");
+    }
+
+    private void CheckLaneDrag(Editor editor, string id, Func<double> readEnd)
+    {
+        var model = editor.Window.ViewModel;
+        var lane = LaneOf(editor, id)!;
+        lane.Select(0);
+        editor.Window.Content.UpdateLayout();
+        var block = lane.SelectedBlock!;
+        var before = readEnd();
+        var width = block.Width;
+        var x = Canvas.GetLeft(block) + width - 1;
+        lane.PressAt(x);
+        var refreshes = 0;
+        void Changed(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (string.IsNullOrEmpty(e.PropertyName)) refreshes++;
+        }
+        model.PropertyChanged += Changed;
+        var times = new List<double>();
+        for (var sample = 1; sample <= 60; sample++)
+        {
+            var tick = System.Diagnostics.Stopwatch.GetTimestamp();
+            lane.DragTo(x + sample * 2);
+            editor.Window.Content.UpdateLayout();
+            times.Add(System.Diagnostics.Stopwatch.GetElapsedTime(tick).TotalMilliseconds);
+        }
+        model.PropertyChanged -= Changed;
+        var badge = (Border)lane.FindName("DragTiming");
+        _report.Check($"{id} resizes and shows timing without publishing intermediate edits",
+            block.Width > width && badge.Visibility == Visibility.Visible && readEnd() == before && refreshes == 0,
+            $"60 updates including layout: median {times.Order().ElementAt(30):F2} ms, p95 {times.Order().ElementAt(56):F2} ms; {refreshes} full refreshes");
+        lane.EndPress();
+        var after = readEnd();
+        model.Undo();
+        _report.Check($"{id} commits the resize on release and undoes in one step",
+            badge.Visibility == Visibility.Collapsed && after > before && readEnd() == before);
+        lane.PressAt(Canvas.GetLeft(block) + block.Width / 2);
+        lane.DragTo(x + 60);
+        lane.EndPress(cancel: true);
+        _report.Check($"canceling a {id} move leaves the edit and redo history alone",
+            !model.IsInGesture && model.CanRedo && readEnd() == before && badge.Visibility == Visibility.Collapsed);
     }
 
     /// <summary>The project is not muted when this starts, and not when it ends. It leaves the volume at 35%.</summary>

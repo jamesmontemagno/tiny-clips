@@ -1009,9 +1009,15 @@ final class StudioViewModel: ObservableObject {
         }
     }
 
+    private(set) var narrationRows: [[StudioAudioClip]] = []
+
     private func updateTimeline(_ map: StudioTimelineMap?, for manifest: StudioProject) {
         timelineMap = map
-        minimumTimelineDetailHeight = StudioTimelineLane.minimumStackHeight(in: manifest)
+        let clips = manifest.timeline?.audioClips ?? []
+        narrationRows = StudioTimelineSound.rows(clips.filter { $0.projectStart < (map?.duration ?? 0) })
+        // Reserve one row for the editing link when all narration falls past the video end.
+        if narrationRows.isEmpty, !clips.isEmpty { narrationRows = [[]] }
+        minimumTimelineDetailHeight = StudioTimelineLane.minimumStackHeight(in: manifest, narrationRows: narrationRows.count)
     }
 
     private func commitAssembly(_ updated: StudioProject, selecting id: String?) throws {
@@ -1846,16 +1852,24 @@ final class StudioViewModel: ObservableObject {
 
     func addSilence() {
         guard let duration = editor?.sourceDuration, playhead < duration else { return }
-        setSilences(silences + [StudioTimeRange(start: playhead, end: min(duration, playhead + 1))], selecting: silences.count)
+        setSilences(silences + [StudioTimelineSound.silence(at: playhead, duration: duration)], selecting: silences.count)
     }
 
-    func editSilence(_ index: Int, start: Double? = nil, end: Double? = nil, remove: Bool = false) {
+    func editSilence(_ index: Int, part: StudioLaneBlockPart, to time: Double) {
+        var ranges = silences
+        guard let duration = editor?.sourceDuration, ranges.indices.contains(index) else { return }
+        guard time.isFinite else { assemblyError = "Enter a silence time in seconds."; return }
+        let updated = StudioTimelineSound.silenceTiming(ranges[index], part: part, time: time, duration: duration)
+        guard updated != ranges[index] else { return }
+        ranges[index] = updated
+        setSilences(ranges, selecting: index)
+    }
+
+    func removeSilence(_ index: Int) {
         var ranges = silences
         guard ranges.indices.contains(index) else { return }
-        if let start { ranges[index].start = start }
-        if let end { ranges[index].end = end }
-        if remove { ranges.remove(at: index) }
-        setSilences(ranges, selecting: remove ? nil : index)
+        ranges.remove(at: index)
+        setSilences(ranges, selecting: nil)
     }
 
     private func setSilences(_ ranges: [StudioTimeRange], selecting index: Int?) {

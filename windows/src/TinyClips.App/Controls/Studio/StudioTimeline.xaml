@@ -7,7 +7,7 @@
     xmlns:local="using:TinyClips.App.Controls.Studio"
     IsTabStop="False">
 
-    <StackPanel Padding="16,12" Spacing="12">
+    <StackPanel Padding="16,8" Spacing="6">
         <Grid x:Name="TransportRow" ColumnSpacing="8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -144,33 +144,47 @@
             </Button>
         </Grid>
 
-        <ScrollViewer
-            x:Name="LaneViewport"
-            AutomationProperties.Name="Timeline lanes"
-            HorizontalScrollMode="Disabled"
-            IsTabStop="False"
-            VerticalScrollBarVisibility="Auto">
-            <StackPanel Spacing="12">
-                <!-- Clips and narration use project time. Detail lanes use the selected clip's source time. -->
-                <Border x:Name="ClipStripHost" />
-                <StackPanel x:Name="DetailLanesStack" Spacing="4">
-                    <Border x:Name="SceneLaneHost" Visibility="{x:Bind ViewModel.IsSceneLaneShown, Mode=OneWay}" />
-                    <Border x:Name="ZoomLaneHost" Visibility="{x:Bind ViewModel.IsZoomLaneShown, Mode=OneWay}" />
-                    <Border x:Name="CutLaneHost" Visibility="{x:Bind ViewModel.IsCutLaneShown, Mode=OneWay}" />
-                    <Border x:Name="SpeedLaneHost" Visibility="{x:Bind ViewModel.IsSpeedLaneShown, Mode=OneWay}" />
-                    <Border x:Name="AnnotationLaneHost" Visibility="{x:Bind ViewModel.IsAnnotationLaneShown, Mode=OneWay}" />
-                    <Border x:Name="SilenceLaneHost" Visibility="{x:Bind ViewModel.IsSilenceLaneShown, Mode=OneWay}" />
-                    <local:StudioTrimBar
-                        x:Name="TrimBar"
-                        AutomationProperties.AutomationId="StudioTrimBar"
-                        AutomationProperties.Name="Trim bar"
-                        GestureCompleted="OnTrimGestureCompleted"
-                        GestureStarted="OnTrimGestureStarted"
-                        ScrubRequested="OnScrubRequested"
-                        TrimEndRequested="OnTrimEndRequested"
-                        TrimStartRequested="OnTrimStartRequested" />
+        <Border x:Name="ClipStripHost" />
+        <StackPanel>
+            <ScrollViewer
+                x:Name="LaneViewport"
+                Height="0"
+                AutomationProperties.AutomationId="StudioLaneViewport"
+                AutomationProperties.Name="Timeline lanes"
+                AutomationProperties.HelpText="Scroll vertically for more lanes. Narration uses project time; other lanes use the selected clip's source time."
+                HorizontalScrollMode="Disabled"
+                IsTabStop="False"
+                VerticalScrollBarVisibility="Auto"
+                VerticalSnapPointsType="Mandatory">
+                <StackPanel x:Name="LanesStack">
+                    <!-- Waveform rows are inserted before the source-time lanes. -->
+                    <Grid x:Name="PastEndNarration" Visibility="Collapsed">
+                        <HyperlinkButton
+                            Grid.Column="1"
+                            Padding="8,0"
+                            Click="OnPastEndNarrationClick"
+                            Content="Narration starts past the end of the video. Edit in Audio" />
+                    </Grid>
+                    <Grid x:Name="SceneLaneHost" Visibility="{x:Bind ViewModel.IsSceneLaneShown, Mode=OneWay}" />
+                    <Grid x:Name="ZoomLaneHost" Visibility="{x:Bind ViewModel.IsZoomLaneShown, Mode=OneWay}" />
+                    <Grid x:Name="CutLaneHost" Visibility="{x:Bind ViewModel.IsCutLaneShown, Mode=OneWay}" />
+                    <Grid x:Name="SpeedLaneHost" Visibility="{x:Bind ViewModel.IsSpeedLaneShown, Mode=OneWay}" />
+                    <Grid x:Name="AnnotationLaneHost" Visibility="{x:Bind ViewModel.IsAnnotationLaneShown, Mode=OneWay}" />
+                    <Grid x:Name="SilenceLaneHost" Visibility="{x:Bind ViewModel.IsSilenceLaneShown, Mode=OneWay}" />
                 </StackPanel>
-            </StackPanel>
-        </ScrollViewer>
+            </ScrollViewer>
+            <Grid x:Name="TrimRow">
+                <local:StudioTrimBar
+                    x:Name="TrimBar"
+                    Grid.Column="1"
+                    AutomationProperties.AutomationId="StudioTrimBar"
+                    AutomationProperties.Name="Trim bar"
+                    GestureCompleted="OnTrimGestureCompleted"
+                    GestureStarted="OnTrimGestureStarted"
+                    ScrubRequested="OnScrubRequested"
+                    TrimEndRequested="OnTrimEndRequested"
+                    TrimStartRequested="OnTrimStartRequested" />
+            </Grid>
+        </StackPanel>
     </StackPanel>
 </UserControl>

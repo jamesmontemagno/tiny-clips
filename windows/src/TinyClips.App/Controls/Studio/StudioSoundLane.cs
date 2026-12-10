@@ -11,7 +11,7 @@ internal sealed partial class StudioSoundLane : StudioRangeLane
 
     internal StudioSoundLane(StudioViewModel model, int? row = null)
         : base(model, row is null ? "StudioSilenceLane" : $"StudioNarrationLane_{row}",
-            row is null ? "Original audio silences" : $"Narration row {row + 1}", row is null ? 24 : 30) => _row = row;
+            row is null ? "Original audio silences" : $"Narration row {row + 1}", row is null ? 24 : StudioTimelineLayout.RowHeight) => _row = row;
 
     private protected override bool UsesProjectTime => _row.HasValue;
     private List<StudioAudioClip> Voices => _row is { } row && row < ViewModel.NarrationRows.Count ? ViewModel.NarrationRows[row] : [];
@@ -62,40 +62,43 @@ internal sealed partial class StudioSoundLane : StudioRangeLane
         ((StudioSoundBlock)block).Update(index, width, isSelected, start, end, voice, source, peaks);
     }
 
+    private protected override (double Start, double End)? PreviewTiming(int index, StudioLaneBlockPart part, double time) =>
+        UsesProjectTime ? null : StudioTimelineSound.SilenceTiming(ViewModel.Silences[index], part, time, Duration);
+
     protected override int? Move(int index, double time)
     {
-        var (start, end) = GetRange(index);
-        var length = end - start;
-        var moved = Math.Clamp(time, 0, Math.Max(0, Duration - (UsesProjectTime ? Math.Min(0.01, length) : length)));
-        if (UsesProjectTime) ViewModel.EditVoice(Voices[index].Id, start: moved);
-        else ViewModel.EditSilence(index, moved, Math.Min(Duration, moved + length));
+        if (UsesProjectTime)
+        {
+            var (start, end) = GetRange(index);
+            var moved = Math.Clamp(time, 0, Math.Max(0, Duration - Math.Min(0.01, end - start)));
+            ViewModel.EditVoice(Voices[index].Id, start: moved);
+        }
+        else ViewModel.EditSilence(index, StudioLaneBlockPart.Body, time);
         return index;
     }
 
     protected override int? MoveStart(int index, double time)
     {
-        var (start, end) = GetRange(index);
-        var latest = Math.Max(start, end - 0.01);
         if (UsesProjectTime)
         {
+            var (start, end) = GetRange(index);
             var voice = Voices[index];
-            var from = Math.Clamp(time, Math.Max(0, start - voice.SourceStart), latest);
+            var from = Math.Clamp(time, Math.Max(0, start - voice.SourceStart), Math.Max(start, end - 0.01));
             ViewModel.EditVoice(voice.Id, start: from, audioIn: Math.Max(0, voice.SourceStart + (from - start)));
         }
-        else ViewModel.EditSilence(index, start: Math.Clamp(time, 0, latest));
+        else ViewModel.EditSilence(index, StudioLaneBlockPart.Start, time);
         return index;
     }
 
     protected override int? MoveEnd(int index, double time)
     {
-        var (start, end) = GetRange(index);
         if (UsesProjectTime)
         {
             var voice = Voices[index];
-            ViewModel.EditVoice(voice.Id, audioOut: Math.Clamp(voice.SourceStart + (time - start),
+            ViewModel.EditVoice(voice.Id, audioOut: Math.Clamp(voice.SourceStart + (time - voice.ProjectStart),
                 Math.Min(voice.SourceEnd, voice.SourceStart + 0.01), ViewModel.SourceOf(voice).Duration));
         }
-        else ViewModel.EditSilence(index, end: Math.Clamp(time, Math.Min(end, start + 0.01), Duration));
+        else ViewModel.EditSilence(index, StudioLaneBlockPart.End, time);
         return index;
     }
 }

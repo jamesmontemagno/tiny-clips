@@ -90,7 +90,7 @@ public sealed partial class StudioSceneLane : StudioLane
             var line = GetX(start);
             if (x >= line - Reach(line - GetX(earlierStart)) && x <= line + Reach(GetX(end) - line))
             {
-                return new StudioLanePress(index, StudioLanePart.Start, start, end, x);
+                return new StudioLanePress(index, Core.Studio.StudioLaneBlockPart.Start, start, end, x);
             }
         }
 
@@ -99,8 +99,8 @@ public sealed partial class StudioSceneLane : StudioLane
 
     // Its neighbors keep a scene in its place in the list while its start is dragged, and the
     // playhead follows the start: the editor does both.
-    private protected override int? Drag(StudioLanePress press, double seconds) =>
-        press.Index is { } index ? ViewModel.SetSceneStart(index, press.Start + seconds).Index : null;
+    private protected override int? Drag(StudioLanePress press, double time) =>
+        press.Index is { } index ? ViewModel.SetSceneStart(index, time).Index : null;
 
     protected override bool ShowPrevious() => ViewModel.ShowPreviousScene();
 

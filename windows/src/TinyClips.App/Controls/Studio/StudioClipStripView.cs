@@ -27,10 +27,9 @@ public sealed partial class StudioClipStripView : UserControl
     private readonly DropDownButton _addButton;
     private readonly DropDownButton _clipButton;
     private readonly Button _narrate = new();
-    private readonly StackPanel _soundLanes = new();
-    private readonly ScrollViewer _narrationScroll = new() { MaxHeight = 60, Visibility = Visibility.Collapsed };
     private readonly ProgressBar _progress;
     private readonly Slider _playhead;
+    private readonly Grid _playheadRow = new() { Visibility = Visibility.Collapsed };
     private readonly TextBlock _heading;
     private MenuFlyoutItem? _recordItem;
     private MenuFlyoutItem? _recordAtPlayheadItem;
@@ -90,13 +89,15 @@ public sealed partial class StudioClipStripView : UserControl
             StepFrequency = 0.01,
             SmallChange = 0.1,
             LargeChange = 1,
-            Visibility = Visibility.Collapsed,
             ThumbToolTipValueConverter = SecondsConverter.Instance,
         };
         AutomationProperties.SetName(_playhead, "Project playhead");
         AutomationProperties.SetAutomationId(_playhead, "StudioProjectPlayheadSlider");
         AutomationProperties.SetHelpText(_playhead, "Move the playhead along the whole timeline, across clips.");
         _playhead.ValueChanged += OnPlayheadChanged;
+        StudioTimeline.AddTrackIcon(_playheadRow, "\uE916", AutomationProperties.GetName(_playhead));
+        Grid.SetColumn(_playhead, 1);
+        _playheadRow.Children.Add(_playhead);
 
         var header = new Grid { ColumnSpacing = 8 };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -112,13 +113,10 @@ public sealed partial class StudioClipStripView : UserControl
         header.Children.Add(_addButton);
         header.Children.Add(_narrate);
         header.Children.Add(_clipButton);
-        AutomationProperties.SetName(_narrationScroll, "Narration");
-        _narrationScroll.Content = _soundLanes;
-
         Content = new StackPanel
         {
             Spacing = 6,
-            Children = { header, _progress, _track, _playhead, _narrationScroll },
+            Children = { header, _progress, _track, _playheadRow },
         };
 
         Loaded += (_, _) =>
@@ -226,29 +224,14 @@ public sealed partial class StudioClipStripView : UserControl
         _progress.Visibility = _viewModel.IsAddingClips ? Visibility.Visible : Visibility.Collapsed;
         var hasVoice = _viewModel.Narrations.Length > 0;
         _heading.Text = hasVoice ? "Clips and narration" : "Clips";
-        _playhead.Visibility = _viewModel.ClipStrip.Count > 1 || hasVoice ? Visibility.Visible : Visibility.Collapsed;
-        _narrationScroll.Visibility = hasVoice ? Visibility.Visible : Visibility.Collapsed;
-        var count = _viewModel.NarrationRows.Count;
-        if (hasVoice && count == 0)
-        {
-            if (_narrationScroll.Content is not HyperlinkButton)
-            {
-                var link = new HyperlinkButton { Content = "Narration starts past the end of the video. Edit in Audio" };
-                link.Click += (_, _) => _viewModel.SelectSound(_viewModel.Narrations[0].Id);
-                _narrationScroll.Content = link;
-            }
-        }
-        else if (!ReferenceEquals(_narrationScroll.Content, _soundLanes)) _narrationScroll.Content = _soundLanes;
-        while (_soundLanes.Children.Count > count) _soundLanes.Children.RemoveAt(_soundLanes.Children.Count - 1);
-        while (_soundLanes.Children.Count < count) _soundLanes.Children.Add(new StudioSoundLane(_viewModel, _soundLanes.Children.Count));
-        if (hasVoice) _ = _viewModel.LoadNarrationPeaksAsync();
+        _playheadRow.Visibility = _viewModel.ClipStrip.Count > 1 || hasVoice ? Visibility.Visible : Visibility.Collapsed;
         UpdatePlayhead();
     }
 
     private void UpdatePlayhead()
     {
         _narrate.IsEnabled = _viewModel.CanAddNarration;
-        if (_playhead.Visibility != Visibility.Visible)
+        if (_playheadRow.Visibility != Visibility.Visible)
         {
             return;
         }

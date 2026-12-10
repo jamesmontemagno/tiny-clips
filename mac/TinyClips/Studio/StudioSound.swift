@@ -164,6 +164,38 @@ enum StudioTimelineSound {
         return rows
     }
 
+    // Only interactive edits use the tenth-second grid. Reading, undo and automation keep exact source times.
+    private static func tenth(_ time: Double) -> Double { (time * 10).rounded() / 10 }
+    private static func latestStart(_ end: Double) -> Double { max(0, (floor(end * 10 + 1e-9) - 1) / 10) }
+
+    static func silence(at playhead: Double, duration: Double) -> StudioTimeRange {
+        let start = min(max(0, tenth(playhead)), latestStart(duration))
+        return StudioTimeRange(start: start, end: min(duration, tenth(start + 1)))
+    }
+
+    static func silenceTiming(_ range: StudioTimeRange, part: StudioLaneBlockPart, time: Double, duration: Double) -> StudioTimeRange {
+        if time == (part == .end ? range.end : range.start) { return range }
+        var result = range
+        switch part {
+        case .start:
+            result.start = min(max(0, tenth(time)), latestStart(range.end))
+        case .end:
+            let earliest = (ceil(range.start * 10 - 1e-9) + 1) / 10
+            result.end = time >= duration ? duration : min(duration, max(earliest, tenth(time)))
+        case .body:
+            let length = range.end - range.start
+            let last = duration - length
+            if time >= last || tenth(time) >= last {
+                result.start = last
+                result.end = duration
+            } else {
+                result.start = max(0, tenth(time))
+                result.end = result.start + length
+            }
+        }
+        return result
+    }
+
     private static func validInterval(_ start: Double, _ end: Double, _ duration: Double) -> Bool {
         start.isFinite && end.isFinite && start >= 0 && end > start && end <= duration
     }

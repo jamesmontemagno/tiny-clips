@@ -54,6 +54,7 @@ public sealed partial class StudioInspector : UserControl
         InitializeComponent();
         StudioGlyphRow.Attach(ZoomAddRow);
         StudioNarrationFlyout.Attach(InspectorNarrationButton, viewModel);
+        ConfigureSilenceTimes();
 
         foreach (var layout in Enum.GetValues<StudioLayout>())
         {

@@ -1327,7 +1327,7 @@ A summary names the findings by count, in the order of the table, joined by `, `
 
 **Generating** replaces `captions.cues` with what speech recognition heard, and sets `captions.language` to the language it heard, or null if it does not say, as one undoable edit. Other properties of `captions` stay. A cue's times, and those of its `words`, are source time, so generating listens to the whole recording, including what is cut, muted, or trimmed away, and an edit made while it runs is kept. Recognition breaks its cues at word boundaries, at most 84 characters long, and then the safe fixes of section 15.6 are made. A recording in which nothing is heard is an error and leaves the captions as they were, and so does stopping.
 
-The speech recognition is the platform's own, so two platforms need not make the same cues from the same sound.
+On a timeline, recognition reads the selected clip’s original screen file, not other clips or added narration. Windows mixes all the file’s audio tracks. macOS prefers labeled microphone tracks and otherwise uses all tracks. Both ignore playback gains and silences. The platforms use different speech engines, so the same sound need not produce identical cues.
 
 ## 16. Multi-clip projects (v2)
 
@@ -1466,5 +1466,7 @@ V3 uses the v2 video timeline and optional plan. Adding narration or a silence u
 - `timeline.clips[].audio.silences` (default `[]`): `{ start, end }` intervals in **source seconds**, with `0 <= start < end <=` the original recording's duration. They belong to a video clip, including when stashed, never to the root audio defaults. Splitting or trimming may leave intervals outside a clip's current bounds; keep them. All original tracks of that clip are silent in the union of `[start, end)`. Other clips, including the other side of a dissolve, are unaffected.
 
 At edited project time `t` in `[projectStart, projectStart + sourceEnd - sourceStart)`, an unmuted narration plays its source at `sourceStart + t - projectStart` at its own volume. Add all such contributions to the edited original sound. Narration never inherits the video clip's mute, volume, speed or dissolve. Editing the video does not move narration. The video alone sets the duration: trim playback at its end but preserve unplayed material, including when a planned timeline temporarily has no video. The shared example is [narration.json](../shared/studio/fixtures/timeline/narration.json).
+
+The editor snaps new silence timings to tenths of a second. It can still reach the exact end of a recording, and moving a range preserves its length. This is a UI increment, not a format restriction: readers, undo, and Agent Control retain precise intervals.
 
 **A silence is not a deletion.** It affects preview and rendered audio, not source files, existing captions or portable project copies. Share a rendered video rather than a project to withhold original speech; review captions separately.
