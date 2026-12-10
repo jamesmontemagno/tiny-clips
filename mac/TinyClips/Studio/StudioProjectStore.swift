@@ -1651,7 +1651,7 @@ final class StudioProjectStore {
                     if !owned.contains(name) {
                         // Undo can leave an immutable import beside a linked save. Redo may
                         // reference the same bytes again, but must never overwrite this file.
-                        guard name.hasPrefix("media-"),
+                        guard name.hasPrefix("media-") || StudioBackgroundImageImporter.isContentFileName(name),
                               fileManager.contentsEqual(atPath: destination.path, andPath: staging.appendingPathComponent(name).path)
                         else { throw StudioProjectFolderError.destinationExists }
                         reusable.insert(name)
@@ -2334,6 +2334,7 @@ enum StudioBackgroundImageError: LocalizedError, Equatable {
     case unsupported
     case animated
     case tooLarge
+    case damaged
     case missingProjectFolder
 
     var errorDescription: String? {
@@ -2341,6 +2342,7 @@ enum StudioBackgroundImageError: LocalizedError, Equatable {
         case .unsupported: "Choose a still PNG, JPEG, or WebP image."
         case .animated: "Animated images can't be used as a background. Choose a still image."
         case .tooLarge: "Choose a background image of 32 megapixels or less."
+        case .damaged: "The background image is incomplete or damaged."
         case .missingProjectFolder: "The Studio project folder is missing."
         }
     }
@@ -2350,6 +2352,16 @@ enum StudioBackgroundImageError: LocalizedError, Equatable {
 enum StudioBackgroundImageImporter {
     static let fileNamePrefix = "background-"
     static let maximumPixels = 32_000_000
+
+    /// Whether `name` has the form of an imported background: `background-`, 16 hex digits and an image extension.
+    static func isContentFileName(_ name: String) -> Bool {
+        guard name.hasPrefix(fileNamePrefix) else { return false }
+        let url = URL(fileURLWithPath: name)
+        let hash = url.deletingPathExtension().lastPathComponent.dropFirst(fileNamePrefix.count)
+        return ["png", "jpg", "webp"].contains(url.pathExtension)
+            && hash.count == 16
+            && hash.allSatisfy { "0123456789abcdef".contains($0) }
+    }
 
     /// Checks that `source` is a still PNG, JPEG, or WebP image of 32 megapixels or less and
     /// copies it into `projectDirectory`. The copy is named after its content, so choosing the
@@ -2403,6 +2415,13 @@ enum StudioBackgroundImageImporter {
             throw StudioBackgroundImageError.unsupported
         }
         guard width * height <= maximumPixels else { throw StudioBackgroundImageError.tooLarge }
+        // A readable header does not promise readable pixels: decode them as the renderer will.
+        guard CGImageSourceGetStatus(source) == .statusComplete,
+              CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete,
+              CGImageSourceCreateImageAtIndex(
+                source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) != nil else {
+            throw StudioBackgroundImageError.damaged
+        }
         return fileExtension
     }
 }

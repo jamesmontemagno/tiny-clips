@@ -36,7 +36,7 @@ public static class ScreenshotBackgroundDecoder
 
     /// <summary>
     /// Checks that <paramref name="stream"/> holds a still PNG, JPEG, or WebP image of at most
-    /// <see cref="MaximumPixels"/>, without decoding its pixels. Throws <see cref="InvalidDataException"/> otherwise.
+    /// <see cref="MaximumPixels"/> whose pixels decode in full. Throws <see cref="InvalidDataException"/> otherwise.
     /// </summary>
     public static SKEncodedImageFormat Validate(Stream stream, CancellationToken cancellationToken = default)
     {
@@ -50,6 +50,13 @@ public static class ScreenshotBackgroundDecoder
         ValidateDimensions(codec.Info.Width, codec.Info.Height);
         if (codec.FrameCount > 1)
             throw new InvalidDataException("Animated backgrounds are not supported. Choose a still image.");
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // A readable header does not promise readable pixels: decode them as the renderer will.
+        var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        using var decoded = new SKBitmap(info);
+        if (codec.GetPixels(info, decoded.GetPixels()) != SKCodecResult.Success)
+            throw new InvalidDataException("The background image is incomplete or damaged.");
         return codec.EncodedFormat;
     }
 

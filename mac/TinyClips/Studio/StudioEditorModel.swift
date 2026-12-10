@@ -502,7 +502,20 @@ struct StudioEditorModel: Equatable, Sendable {
     var effectiveLayout: StudioLayout { hasCamera ? currentScene.layout : .screen }
 
     var currentLook: StudioLook {
-        StudioLook(canvas: project.canvas, screen: project.screen, camera: project.camera).stylingOnly
+        var look = StudioLook(canvas: project.canvas, screen: project.screen, camera: project.camera).stylingOnly
+        look.canvas.background = Self.withoutImage(look.canvas.background)
+        return look
+    }
+
+    /// A default look can't carry a file from this project folder, so an image background falls back to its colors.
+    private static func withoutImage(_ background: StudioBackground) -> StudioBackground {
+        var copy = background
+        if copy.style == .image {
+            copy.style = copy.secondary == nil ? .solid : .gradient
+            copy.preset = nil
+        }
+        copy.image = nil
+        return copy
     }
 
     // MARK: - Time

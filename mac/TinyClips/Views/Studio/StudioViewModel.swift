@@ -1748,10 +1748,25 @@ final class StudioViewModel: ObservableObject {
     }
 
     func importBackgroundImage(from url: URL, into directory: URL) {
-        let hasAccess = url.startAccessingSecurityScopedResource()
-        defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
+        guard isEditable else { return }
+        // Editing, export and save wait while the image is checked and copied off the main thread.
+        busyMessage = "Adding background image…"
+        Task { [weak self] in
+            let result: Result<String, Error> = await Task.detached(priority: .userInitiated) {
+                let hasAccess = url.startAccessingSecurityScopedResource()
+                defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
+                return Result { try StudioBackgroundImageImporter.importImage(from: url, into: directory) }
+            }.value
+            guard let self else { return }
+            self.busyMessage = nil
+            self.applyImportedBackgroundImage(result)
+        }
+    }
+
+    private func applyImportedBackgroundImage(_ result: Result<String, Error>) {
         do {
-            let name = try StudioBackgroundImageImporter.importImage(from: url, into: directory)
+            let name = try result.get()
+            guard isEditable, editor != nil else { return }
             edit {
                 let current = $0.project.canvas.background
                 $0.setBackground(
@@ -3128,8 +3143,11 @@ final class StudioViewModel: ObservableObject {
 
     func saveDefaultLook() {
         guard let editor else { return }
+        let hasImage = editor.project.canvas.background.style == .image
         CaptureSettings.shared.studioDefaultLook = editor.currentLook
-        SaveService.shared.showNotice("Saved. New Studio recordings will start with this look.")
+        SaveService.shared.showNotice(hasImage
+            ? "Saved. New Studio recordings will start with this look, using the background colors: the image stays in this project."
+            : "Saved. New Studio recordings will start with this look.")
     }
 
     // MARK: - Transport

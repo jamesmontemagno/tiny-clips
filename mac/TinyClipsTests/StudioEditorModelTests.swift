@@ -1177,6 +1177,22 @@ final class StudioEditorModelTests: XCTestCase {
         XCTAssertEqual(natural.height, 270, accuracy: 1e-9)
     }
 
+    func testADefaultLookKeepsTheBackgroundColorsButNotTheImage() {
+        var model = StudioEditorModel(project: makeProject(camera: false))
+        model.setBackground(
+            style: .image, preset: nil, primary: "#112233", secondary: "#445566",
+            image: "background-0123456789abcdef.png", gradientDirectionDegrees: 90
+        )
+
+        let background = model.currentLook.canvas.background
+
+        XCTAssertEqual(background.style, .gradient)
+        XCTAssertNil(background.image)
+        XCTAssertEqual(background.primary, model.project.canvas.background.primary)
+        XCTAssertEqual(background.secondary, model.project.canvas.background.secondary)
+        XCTAssertEqual(model.project.canvas.background.image, "background-0123456789abcdef.png")
+    }
+
     func testCropsCanBeClearedAndUndoneAndStayOutOfASavedLook() {
         var model = StudioEditorModel(project: makeProject())
         model.setScreenCrop(StudioRect(x: 0.1, y: 0.1, width: 0.5, height: 0.5))

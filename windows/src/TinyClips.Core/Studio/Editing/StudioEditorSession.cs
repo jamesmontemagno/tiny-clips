@@ -88,6 +88,10 @@ public sealed partial class StudioEditorSession
     // Closing a saved project asks about changes since then, and Don't save goes back to it.
     private StudioEditableState? _projectSaveBaseline;
     private bool _isClosed;
+
+    // Holds the editor while a background image is copied, so that an export, a save or another
+    // edit cannot start before the image is taken in.
+    private bool _isImportingBackground;
     private int? _selectedZoomIndex;
     private bool _zoomFocusDragChanged;
     private double _playhead;
@@ -237,7 +241,7 @@ public sealed partial class StudioEditorSession
     /// saved as a folder, not closed, and not held for a change to the timeline that is being
     /// prepared (<see cref="BeginTimelineChange"/>).
     /// </summary>
-    public bool IsEditable => IsReady && !IsExporting && !IsSavingProjectFolder && !_isClosed && _timelineLease is null;
+    public bool IsEditable => IsReady && !IsExporting && !IsSavingProjectFolder && !_isClosed && _timelineLease is null && !_isImportingBackground;
 
     public bool CanUndo => IsEditable && Model is { CanUndo: true };
 
@@ -778,21 +782,42 @@ public sealed partial class StudioEditorSession
 
     /// <summary>
     /// Copies the image at <paramref name="sourcePath"/> into the project folder and fills the
-    /// canvas with it as one edit. Throws <see cref="InvalidDataException"/> for an image Studio
-    /// cannot use.
+    /// canvas with it as one edit. The editor is held while the image is copied: nothing else can
+    /// be edited, exported or saved until it is taken in. Throws <see cref="InvalidDataException"/>
+    /// for an image Studio cannot use. Returns false when the editor could not take it, because
+    /// it was busy or closed.
     /// </summary>
-    public async Task ImportBackgroundImageAsync(string sourcePath, CancellationToken cancellationToken = default)
+    public async Task<bool> ImportBackgroundImageAsync(string sourcePath, CancellationToken cancellationToken = default)
     {
-        if (!IsEditable || _paths is not { } paths)
+        if (!IsEditable || IsInGesture || _paths is not { } paths)
         {
-            return;
+            return false;
         }
 
-        var fileName = await Task.Run(
-            () => StudioBackgroundImageImporter.Import(sourcePath, paths.ProjectDirectory, cancellationToken),
-            cancellationToken);
+        PausePreview();
+        _isImportingBackground = true;
+        RaiseChanged(StudioEditorChanges.State);
+        string fileName;
+        try
+        {
+            fileName = await Task.Run(
+                () => StudioBackgroundImageImporter.Import(sourcePath, paths.ProjectDirectory, cancellationToken),
+                cancellationToken);
+        }
+        finally
+        {
+            _isImportingBackground = false;
+            RaiseChanged(StudioEditorChanges.State);
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
+        if (!IsEditable)
+        {
+            return false;
+        }
+
         SetBackgroundImage(fileName);
+        return true;
     }
 
     /// <summary>

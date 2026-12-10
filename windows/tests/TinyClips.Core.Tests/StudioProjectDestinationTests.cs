@@ -182,6 +182,40 @@ public sealed class StudioProjectDestinationTests : StudioProjectFolderTestBase
     }
 
     [Fact]
+    public void LinkedSaveReusesAnEarlierBackgroundImageThatUndoBroughtBack()
+    {
+        var (folder, file) = SaveNewProject("Demo");
+        var opened = Open(file);
+        var directory = Store.GetPaths(opened).ProjectDirectory;
+        const string first = "background-0123456789abcdef.png";
+        const string second = "background-fedcba9876543210.png";
+        const string third = "background-00000000000000ff.png";
+        File.WriteAllText(Path.Combine(directory, first), "image A");
+        File.WriteAllText(Path.Combine(directory, second), "image B");
+        File.WriteAllText(Path.Combine(directory, third), "image C");
+        StudioProject WithImage(string image) => opened with { Canvas = opened.Canvas with
+        {
+            Background = opened.Canvas.Background with { Style = StudioBackgroundStyle.Image, Image = image },
+        } };
+
+        foreach (var image in new[] { first, second, first })
+        {
+            Store.Save(WithImage(image));
+            StudioProjectDestination.Update(Store, opened.Id, file, cancellationToken: TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal(first, StudioProjectFolder.ReadProjectFile(file).Canvas.Background.Image);
+        Assert.Equal("image A", File.ReadAllText(Path.Combine(folder, first)));
+
+        // A file of the same form but other bytes is still not Studio's to take or replace.
+        File.WriteAllText(Path.Combine(folder, third), "unrelated");
+        Store.Save(WithImage(third));
+        Assert.Throws<IOException>(() => StudioProjectDestination.Update(Store, opened.Id, file,
+            cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal("unrelated", File.ReadAllText(Path.Combine(folder, third)));
+    }
+
+    [Fact]
     public void NewAssetCannotOverwriteAnUnrelatedFile()
     {
         var (folder, file) = SaveNewProject("Demo");

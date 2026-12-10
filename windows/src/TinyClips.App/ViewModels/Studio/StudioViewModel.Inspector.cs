@@ -12,6 +12,8 @@ namespace TinyClips.App.ViewModels.Studio;
 public sealed partial class StudioViewModel
 {
     private const string DefaultLookSavedText = "Saved. New Studio recordings will start with this look.";
+    private const string DefaultLookSavedWithoutImageText =
+        "Saved. New Studio recordings will start with this look, using the background colors: the image stays in this project.";
 
     private StudioEditableState? _defaultLookState;
     private bool _isInspectorExpanded = true;
@@ -221,7 +223,10 @@ public sealed partial class StudioViewModel
         IsChoosingBackgroundImage = true;
         try
         {
-            await _session.ImportBackgroundImageAsync(path, cancellationToken);
+            if (!await _session.ImportBackgroundImageAsync(path, cancellationToken) && !_session.IsClosed)
+            {
+                ShowError("Couldn't use that background image. Studio is busy; try again when it has finished.");
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -676,8 +681,9 @@ public sealed partial class StudioViewModel
 
         _session.SaveDefaultLook();
         _defaultLookState = model.EditableState;
-        DefaultLookStatus = DefaultLookSavedText;
-        Announce(DefaultLookSavedText, "StudioDefaultLookSaved", StudioAnnouncementKind.Completed);
+        var text = IsImageBackground ? DefaultLookSavedWithoutImageText : DefaultLookSavedText;
+        DefaultLookStatus = text;
+        Announce(text, "StudioDefaultLookSaved", StudioAnnouncementKind.Completed);
     }
 
     private void SetLayoutFromKey(StudioLayout layout)
