@@ -21,6 +21,7 @@ public enum EditTool
     Redact,
     Pointer,
     Callout,
+    Magnify,
 }
 
 public enum RedactionLevel
@@ -227,12 +228,12 @@ public static class EditToolExtensions
     public static bool StoresRotation(this EditTool tool) => tool.SupportsRotation() && tool != EditTool.Pen;
 
     /// <summary>
-    /// Vector annotations that may extend past the screenshot edge and grow the exported canvas.
-    /// Tools that sample source pixels (redaction) stay clipped to the image.
+    /// Annotations that may extend past the screenshot edge and grow the exported canvas.
+    /// Redactions stay clipped to the image.
     /// </summary>
     public static bool CanOverflowImage(this EditTool tool) =>
         tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Arrow or EditTool.Line or EditTool.Pen
-            or EditTool.Text or EditTool.Counter or EditTool.Emoji or EditTool.Pointer or EditTool.Callout;
+            or EditTool.Text or EditTool.Counter or EditTool.Emoji or EditTool.Pointer or EditTool.Callout or EditTool.Magnify;
 
     /// <summary>The tool's name in Agent Control settings, shared with the Mac app.</summary>
     public static string SettingId(this EditTool tool) => tool switch
@@ -295,6 +296,7 @@ public class ScreenshotAnnotation
     public Color OutlineColor { get; set; } = Color.FromArgb(255, 0, 0, 0);
     public double OutlineWidth { get; set; }
     public PointerAppearance Pointer { get; set; } = PointerAppearance.Default;
+    public MagnifyLens Lens { get; set; } = MagnifyLens.Default;
     /// <summary>Width of the callout pointer base in source-image pixels.</summary>
     public double PointerWidth { get; set; } = 24;
     public bool HasExplicitCalloutPointerWidth { get; set; }
@@ -313,7 +315,7 @@ public class ScreenshotAnnotation
         FontSize, FontFamily, Bold, Italic, Underline, Strikethrough, TextBoxStyle, Rotation,
         StartCap, EndCap, LineJoin, StrokeAlignment, OutlineColor, OutlineWidth,
         Tool == EditTool.Pointer ? Pointer : null, PointerWidth, CalloutMinimumHeight, CalloutShape, CalloutInk,
-        IsCalloutAutoWidth, UsesCalloutSoftWrap, HasExplicitCalloutPointerWidth);
+        IsCalloutAutoWidth, UsesCalloutSoftWrap, HasExplicitCalloutPointerWidth) { Lens = Lens };
 
     public void RestoreSnapshot(AnnotationSnapshot snapshot)
     {
@@ -346,6 +348,7 @@ public class ScreenshotAnnotation
         OutlineColor = snapshot.OutlineColor;
         OutlineWidth = snapshot.OutlineWidth;
         Pointer = snapshot.Pointer ?? PointerAppearance.Default;
+        Lens = snapshot.Lens;
         PointerWidth = snapshot.PointerWidth;
         HasExplicitCalloutPointerWidth = snapshot.HasExplicitCalloutPointerWidth;
         CalloutMinimumHeight = snapshot.CalloutMinimumHeight;
@@ -394,6 +397,7 @@ public sealed record AnnotationSnapshot(
     bool UsesCalloutSoftWrap = false,
     bool HasExplicitCalloutPointerWidth = false)
 {
+    public MagnifyLens Lens { get; init; } = MagnifyLens.Default;
     public bool IsRotated => Tool.StoresRotation() && Math.Abs(Rotation) > 0.001;
 }
 

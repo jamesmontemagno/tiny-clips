@@ -1508,6 +1508,7 @@ struct ScreenshotEditorView: View {
         _ title: String,
         value: Binding<CGFloat>,
         range: ClosedRange<CGFloat>,
+        step: CGFloat? = nil,
         displayValue: String,
         onEditingChanged: @escaping (Bool) -> Void
     ) -> some View {
@@ -1520,14 +1521,57 @@ struct ScreenshotEditorView: View {
                     .font(.caption.monospacedDigit())
                     .accessibilityHidden(true)
             }
-            Slider(value: value, in: range, onEditingChanged: onEditingChanged)
-                .accessibilityLabel(title)
-                .accessibilityValue(displayValue)
+            Group {
+                if let step {
+                    Slider(value: value, in: range, step: step, onEditingChanged: onEditingChanged)
+                } else {
+                    Slider(value: value, in: range, onEditingChanged: onEditingChanged)
+                }
+            }
+            .accessibilityLabel(title)
+            .accessibilityValue(displayValue)
+        }
+    }
+
+    private var lensControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            annotationSlider("Zoom", value: Binding(
+                get: { viewModel.lensForInspector.zoom },
+                set: { value in
+                    var lens = viewModel.lensForInspector
+                    lens.zoom = (value * 10).rounded() / 10
+                    viewModel.updateLens(lens)
+                }), range: MagnifyLens.zoomRange, step: 0.1,
+                displayValue: String(format: "%.1f×", viewModel.lensForInspector.zoom),
+                onEditingChanged: viewModel.setAdjustingLens)
+                .accessibilityHint("Magnification inside the lens, not the editor view.")
+            annotationSlider("Size", value: Binding(
+                get: { viewModel.lensSizePercent },
+                set: { viewModel.updateLens(viewModel.lensForInspector, sizePercent: $0) }),
+                range: MagnifyLens.sizeRange, step: 1, displayValue: "\(Int(viewModel.lensSizePercent.rounded()))%",
+                onEditingChanged: viewModel.setAdjustingLens)
+                .accessibilityHint("Lens diameter as a percentage of the shorter image side.")
+            Text("Diameter as a percentage of the shorter image side.")
+                .font(.caption).foregroundStyle(.secondary)
+            Toggle("Glass optics", isOn: Binding(
+                get: { viewModel.lensForInspector.glassOptics },
+                set: { enabled in
+                    var lens = viewModel.lensForInspector
+                    lens.glassOptics = enabled
+                    viewModel.updateLens(lens)
+                }))
+                .toggleStyle(.switch)
+            Text("Bend light and add a subtle color fringe at the rim. Turn off for a plain lens.")
+                .font(.caption).foregroundStyle(.secondary)
+            if viewModel.selectedLensPreviewFailed {
+                Text("Could not preview the lens. Try a smaller size.").font(.caption).foregroundStyle(.red)
+            }
         }
     }
 
     private var styleControls: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if inspectorTool == .magnify { lensControls }
             if inspectorTool == .pointer {
                 segmentedPicker("Pointer style", selection: pointerBinding(\.style), options: PointerAnnotationStyle.allCases, label: \.label)
                 let range = viewModel.pointerSizeRange

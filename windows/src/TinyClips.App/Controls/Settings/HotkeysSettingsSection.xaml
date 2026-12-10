@@ -408,8 +408,8 @@
                     <controls:SettingsCard Header="Arrow / line / pen / text">
                         <TextBlock FontFamily="Consolas" Text="A / L / D / T" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Counter / emoji / redact">
-                        <TextBlock FontFamily="Consolas" Text="N / E / B" />
+                    <controls:SettingsCard Header="Counter / emoji / magnify / redact">
+                        <TextBlock FontFamily="Consolas" Text="N / E / M / B" />
                     </controls:SettingsCard>
                     <controls:SettingsCard Header="Pan / delete annotation">
                         <TextBlock FontFamily="Consolas" Text="Hold Space / Delete or Backspace" />

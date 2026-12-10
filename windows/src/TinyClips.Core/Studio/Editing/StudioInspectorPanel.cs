@@ -145,7 +145,7 @@ public static class StudioInspectorPanels
         StudioInspectorPanel.Zoom => "Zooms",
         StudioInspectorPanel.Cut => "Cuts",
         StudioInspectorPanel.Speed => "Speed changes",
-        StudioInspectorPanel.Annotate => "Annotations: arrows, callouts, text, shapes, emoji, and redaction",
+        StudioInspectorPanel.Annotate => "Annotations: arrows, callouts, text, shapes, emoji, redaction, and magnifying lenses",
         StudioInspectorPanel.Captions => "Captions: import, edit, and export",
         StudioInspectorPanel.Audio => "Audio: narration, silences, mute and volume",
         StudioInspectorPanel.Project => "Project: badge, storage, and default look",

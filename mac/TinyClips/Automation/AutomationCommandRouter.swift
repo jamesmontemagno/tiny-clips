@@ -903,6 +903,7 @@ final class AutomationCommandRouter {
         if current.schemaVersion >= 2 && Set(patch.keys) != ["canvas"] {
             throw AutomationError(.notSupported, "Only the project canvas can be patched globally on a multi-clip project; other fields are clip-local.")
         }
+        try Self.validateAnnotationLenses(in: patch)
         do {
             updated = try applyingStudioPatch(patch, to: current)
         } catch {
@@ -1266,6 +1267,31 @@ final class AutomationCommandRouter {
     private static let studioEditableProjectKeys: Set<String> = [
         "canvas", "screen", "camera", "scenes", "zooms", "edits", "audio", "overlays", "captions"
     ]
+
+    static func validateAnnotationLenses(in patch: [String: Any]) throws {
+        guard let overlays = patch["overlays"] as? [String: Any], let items = overlays["annotations"] as? [Any] else { return }
+        for case let item as [String: Any] in items {
+            guard item["zoom"] != nil || item["diameter"] != nil || item["glassOptics"] != nil else { continue }
+            let kind = item["kind"] as? String ?? StudioAnnotationKind.arrow
+            guard StudioAnnotationKind.isKnown(kind) else { continue }
+            guard kind == StudioAnnotationKind.magnify else {
+                throw AutomationError(.invalidParams, "zoom, diameter and glassOptics are only used by magnify.")
+            }
+            if let value = item["zoom"] {
+                guard let zoom = AutomationValue.double(value), zoom.isFinite, MagnifyLens.zoomRange.contains(CGFloat(zoom)) else {
+                    throw AutomationError(.invalidParams, "Lens zoom must be between 1 and 5.")
+                }
+            }
+            if let value = item["diameter"] {
+                guard let diameter = AutomationValue.double(value), diameter.isFinite, (StudioAnnotation.minimumLensDiameter...1).contains(diameter) else {
+                    throw AutomationError(.invalidParams, "Lens diameter must be between 0.05 and 1.")
+                }
+            }
+            if let value = item["glassOptics"], AutomationValue.bool(value) == nil {
+                throw AutomationError(.invalidParams, "glassOptics must be true or false.")
+            }
+        }
+    }
 
     private func applyingStudioPatch(_ patch: [String: Any], to project: StudioProject) throws -> StudioProject {
         var object = try studioProjectObject(project)

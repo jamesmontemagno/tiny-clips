@@ -105,11 +105,18 @@ public sealed partial class EditorInspector : UserControl
         InitializeBackgroundControls();
         InitializeEmojiControls();
 
+        foreach (var slider in new[] { LensZoomSlider, LensSizeSlider })
+        {
+            slider.GestureStarted += (_, _) => controller.BeginAnnotationEdit();
+            slider.GestureCompleted += (_, _) => controller.EndAnnotationEdit();
+            slider.RegisterPropertyChangedCallback(Controls.Studio.StudioSliderRow.ValueProperty, OnLensSliderChanged);
+        }
         controller.ToolChanged += (_, tool) => ShowForTool(tool);
         controller.EmojiChanged += (_, emoji) => SyncEmojiSelection(emoji);
         controller.PointerAppearanceChanged += (_, _) => SyncPointerControls();
         controller.AnnotationVisualInvalidated += (_, ann) =>
         {
+            if (ann.Tool == EditTool.Magnify && ReferenceEquals(ann, _controller.SelectedAnnotation)) SyncLensControls();
             if (ann.Tool == EditTool.Pointer && ReferenceEquals(ann, _controller.SelectedAnnotation)
                 && PointerSizeSlider.Value != ann.Bounds.Width)
             {
@@ -378,6 +385,8 @@ public sealed partial class EditorInspector : UserControl
         SensitiveTextSection.Visibility = showsRedact ? Visibility.Visible : Visibility.Collapsed;
         EmojiSection.Visibility = showsEmoji ? Visibility.Visible : Visibility.Collapsed;
         PointerSection.Visibility = showsPointer ? Visibility.Visible : Visibility.Collapsed;
+        MagnifySection.Visibility = tool == EditTool.Magnify ? Visibility.Visible : Visibility.Collapsed;
+        if (tool == EditTool.Magnify) SyncLensControls();
         PointerPlaceAtCenterButton.Visibility = Visibility.Visible;
         BackgroundSection.Visibility = showsBackground ? Visibility.Visible : Visibility.Collapsed;
         RotationSection.Visibility = Visibility.Collapsed;
@@ -440,6 +449,7 @@ public sealed partial class EditorInspector : UserControl
             EditTool.Counter => "Number badge",
             EditTool.Emoji => "Emoji",
             EditTool.Pointer => "Pointer",
+            EditTool.Magnify => "Magnify",
             EditTool.Redact => "Redact",
             _ => "Tool",
         };
@@ -480,6 +490,8 @@ public sealed partial class EditorInspector : UserControl
         SensitiveTextSection.Visibility = _controller.Tool == EditTool.Redact ? Visibility.Visible : Visibility.Collapsed;
         EmojiSection.Visibility = isEmoji ? Visibility.Visible : Visibility.Collapsed;
         PointerSection.Visibility = isPointer ? Visibility.Visible : Visibility.Collapsed;
+        MagnifySection.Visibility = ann.Tool == EditTool.Magnify ? Visibility.Visible : Visibility.Collapsed;
+        if (ann.Tool == EditTool.Magnify) SyncLensControls();
         PointerPlaceAtCenterButton.Visibility = _controller.Tool == EditTool.Pointer ? Visibility.Visible : Visibility.Collapsed;
         if (isPointer)
         {
@@ -539,6 +551,35 @@ public sealed partial class EditorInspector : UserControl
         SyncFillOpacityControls();
         UpdateInspectorHeaders();
         _inspectorInitializing = false;
+    }
+
+    private void SyncLensControls()
+    {
+        var wasInitializing = _inspectorInitializing;
+        _inspectorInitializing = true;
+        var lens = _controller.LensForInspector;
+        LensZoomSlider.Value = lens.Zoom;
+        LensZoomSlider.ValueText = $"{lens.Zoom:0.#}×";
+        LensSizeSlider.Value = _controller.LensSizePercent;
+        LensSizeSlider.ValueText = $"{LensSizeSlider.Value:0}%";
+        LensOpticsSwitch.IsOn = lens.GlassOptics;
+        _inspectorInitializing = wasInitializing;
+    }
+
+    private void OnLensSliderChanged(DependencyObject sender, DependencyProperty property)
+    {
+        if (_inspectorInitializing) return;
+        if (sender == LensSizeSlider)
+            _controller.UpdateLens(_controller.LensForInspector, LensSizeSlider.Value);
+        else
+            _controller.UpdateLens(_controller.LensForInspector with { Zoom = LensZoomSlider.Value });
+        SyncLensControls();
+    }
+
+    private void OnLensOpticsChanged(object sender, RoutedEventArgs e)
+    {
+        if (!_inspectorInitializing)
+            _controller.UpdateLens(_controller.LensForInspector with { GlassOptics = LensOpticsSwitch.IsOn });
     }
 
     private void SyncPointerControls()

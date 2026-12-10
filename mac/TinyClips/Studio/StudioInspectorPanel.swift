@@ -60,7 +60,7 @@ enum StudioInspectorPanel: String, CaseIterable, Identifiable {
         case .zoom: return "Zooms"
         case .cut: return "Cuts"
         case .speed: return "Speed changes"
-        case .annotate: return "Annotations: arrows, callouts, text, shapes, emoji, and redaction"
+        case .annotate: return "Annotations: arrows, callouts, text, shapes, emoji, redaction, and magnifying lenses"
         case .captions: return "Captions: import, edit, and export"
         case .audio: return "Audio: narration, silences, mute and volume"
         case .project: return "Project: save, storage, and delete"
@@ -176,6 +176,7 @@ enum StudioSymbol {
     static let addEllipse = "oval"
     static let addRedaction = "eye.slash"
     static let addEmoji = "face.smiling"
+    static let addMagnify = "magnifyingglass"
     static let bringForward = "arrow.up"
     static let sendBack = "arrow.down"
     /// The same mark a suggested zoom has on its block.
@@ -203,7 +204,7 @@ enum StudioSymbol {
     /// Every symbol the editor names, the rail's included.
     static var all: [String] {
         StudioInspectorPanel.allCases.map(\.symbolName) + [
-            splitScene, addZoom, addCut, addSpeed, addArrow, addCallout, addText, addRectangle, addEllipse, addRedaction, addEmoji, bringForward, sendBack, suggestZooms, removeSuggestions, delete,
+            splitScene, addZoom, addCut, addSpeed, addArrow, addCallout, addText, addRectangle, addEllipse, addRedaction, addEmoji, addMagnify, bringForward, sendBack, suggestZooms, removeSuggestions, delete,
             trimStart, trimEnd, resetCrop, showScene, saveDefaultLook, saveRecording, addNarration, addSilence,
             generateCaptions, noSpeech, importCaptions, exportCaptions, splitCaption, mergeCaption,
             captionProblem, autoFixCaptions, nextCaptionProblem, searchCaptions,

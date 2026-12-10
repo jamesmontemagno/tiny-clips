@@ -905,16 +905,21 @@ public sealed partial class StudioInspector : UserControl
                 items.Add(new ListViewItem());
             }
 
-            for (var row = 0; row < annotations.Count; row++)
+            var row = annotations.Count;
+            var selected = -1;
+            foreach (var index in StudioAnnotationGeometry.DrawOrder(annotations))
             {
-                var annotation = annotations[annotations.Count - 1 - row];
+                row--;
+                if (index == ViewModel.SelectedAnnotationIndex) selected = row;
+                var annotation = annotations[index];
                 var item = (ListViewItem)items[row];
+                item.Tag = index;
                 item.Content = StudioEditorText.GetAnnotationLabel(annotation);
                 AutomationProperties.SetName(item, StudioEditorText.GetAnnotationDescription(annotation));
                 AutomationProperties.SetAutomationId(item, string.Create(CultureInfo.InvariantCulture, $"StudioAnnotationLayer_{row}"));
             }
 
-            AnnotationLayerList.SelectedIndex = ViewModel.SelectedAnnotationIndex is { } index ? annotations.Count - 1 - index : -1;
+            AnnotationLayerList.SelectedIndex = selected;
             AnnotationLayerList.Visibility = annotations.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
         finally
@@ -925,9 +930,9 @@ public sealed partial class StudioInspector : UserControl
 
     private void OnAnnotationLayerSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_isSyncingAnnotations && AnnotationLayerList.SelectedIndex is >= 0 and var row)
+        if (!_isSyncingAnnotations && AnnotationLayerList.SelectedItem is ListViewItem { Tag: int index })
         {
-            ViewModel.SelectAnnotationInView(ViewModel.Annotations.Count - 1 - row);
+            ViewModel.SelectAnnotationInView(index);
         }
     }
 

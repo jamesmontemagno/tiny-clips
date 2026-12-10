@@ -30,7 +30,7 @@ public static class AutomationAnnotationParser
     {
         "type", "bounds", "points", "text", "color", "textColor", "fillColor", "lineWidth",
         "fontSize", "redactionLevel", "redactionStyle", "emoji", "pointerStyle", "opacity", "shadow",
-        "pointerWidth", "cornerRadius", "padding", "calloutShape",
+        "pointerWidth", "cornerRadius", "padding", "calloutShape", "zoom", "glassOptics",
     };
 
     private static readonly string[] RectKeys = ["x", "y", "width", "height"];
@@ -131,8 +131,11 @@ public static class AutomationAnnotationParser
             "emoji" => EditTool.Emoji,
             "redact" => EditTool.Redact,
             "pointer" => EditTool.Pointer,
-            _ => throw Invalid($"{path}.type must be one of rectangle, ellipse, arrow, line, pen, text, callout, number, emoji, redact, pointer."),
+            "magnify" => EditTool.Magnify,
+            _ => throw Invalid($"{path}.type must be one of rectangle, ellipse, arrow, line, pen, text, callout, number, emoji, redact, pointer, magnify."),
         };
+        if (tool != EditTool.Magnify && (obj.ContainsKey("zoom") || obj.ContainsKey("glassOptics")))
+            throw Invalid($"{path}.zoom and glassOptics are only used by magnify.");
 
         var bounds = ParseBounds(obj["bounds"], $"{path}.bounds");
         var points = ParsePoints(obj["points"], $"{path}.points");
@@ -225,6 +228,21 @@ public static class AutomationAnnotationParser
                     annotation.FillColor = fill;
                 }
 
+                break;
+
+            case EditTool.Magnify:
+                RequireArea(bounds, path);
+                if (bounds.Width != bounds.Height) throw Invalid($"{path}.bounds must be square for magnify.");
+                foreach (var (key, value) in obj)
+                {
+                    if (key is not ("type" or "bounds" or "zoom" or "glassOptics"))
+                        throw Invalid($"{path}.{key} is not used by magnify.");
+                    if (value is null) throw Invalid($"{path}.{key} cannot be null.");
+                }
+                annotation.Lens = new MagnifyLens(
+                    OptionalNumber(obj, "zoom", path, MagnifyLens.MinimumZoom, MagnifyLens.MaximumZoom) ?? MagnifyLens.Default.Zoom,
+                    OptionalBool(obj, "glassOptics", path) ?? MagnifyLens.Default.GlassOptics);
+                annotation.Thickness = 0;
                 break;
 
             case EditTool.Redact:

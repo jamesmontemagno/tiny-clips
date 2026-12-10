@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using TinyClips.Core.Automation;
 using TinyClips.Core.Studio;
 
 namespace TinyClips.Core.Tests;
@@ -120,7 +121,7 @@ public sealed class StudioAnnotationTests
         var frame = StudioLayoutResolver.Resolve(project, time, width, height);
 
         var actual = new List<StudioResolvedAnnotation>();
-        for (var index = 0; index < project.Overlays.Annotations.Length; index++)
+        foreach (var index in StudioAnnotationGeometry.DrawOrder(project.Overlays.Annotations))
         {
             if (StudioAnnotationGeometry.TryResolve(project.Overlays.Annotations[index], index, frame, time, width, height, out var resolved))
             {
@@ -142,6 +143,13 @@ public sealed class StudioAnnotationTests
             Assert.True(entry["textColor"]!.GetValue<string>() == item.TextColor, $"{label} textColor");
             Near(label, "opacity", entry["opacity"], item.Opacity);
             NearPoint(label, "anchor", entry["anchor"], item.Anchor);
+            if (item.Kind == StudioAnnotationKinds.Magnify)
+            {
+                NearRect(label, "rect", entry["rect"], item.Rect);
+                Near(label, "zoom", entry["zoom"], item.Lens.Zoom);
+                Assert.Equal(entry["glassOptics"]!.GetValue<bool>(), item.Lens.GlassOptics);
+                continue;
+            }
             if (item.IsArea)
             {
                 NearRect(label, "rect", entry["rect"], item.Rect);
@@ -319,6 +327,18 @@ public sealed class StudioAnnotationTests
         Assert.Equal((StudioAnnotationKinds.Redact, 0.3, 0.2, StudioRedactStyle.Solid, StudioRedactLevel.Light),
             (annotations[1].Kind, annotations[1].Width, annotations[1].Height, annotations[1].RedactStyle, annotations[1].RedactLevel));
         Assert.True(JsonNode.Parse(saved)!["overlays"]!["annotations"]![0]!["future"]!["kept"]!.GetValue<bool>());
+    }
+
+    [Theory]
+    [InlineData("""{"kind":"magnify","zoom":5.1}""")]
+    [InlineData("""{"kind":"magnify","diameter":0.01}""")]
+    [InlineData("""{"kind":"magnify","glassOptics":1}""")]
+    [InlineData("""{"kind":"emoji","zoom":2}""")]
+    public void AgentRejectsInvalidLensValues(string json)
+    {
+        var patch = new JsonObject { ["overlays"] = new JsonObject { ["annotations"] = new JsonArray(JsonNode.Parse(json)) } };
+        var error = Assert.Throws<AutomationException>(() => AutomationStudioTimeline.ValidateAnnotationLenses(patch));
+        Assert.Equal(AutomationErrorCodes.InvalidParams, error.Code);
     }
 
     [Fact]

@@ -126,6 +126,7 @@
 		B10000000000000000000033 /* AnalyticsSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000033 /* AnalyticsSettingsSection.swift */; };
 		B10000000000000000000034 /* ScreenshotEditorScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000034 /* ScreenshotEditorScene.swift */; };
 		B10000000000000000000035 /* ScreenshotEditorModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000035 /* ScreenshotEditorModels.swift */; };
+		A61550000000000000000002 /* ScreenshotMagnifyLens.swift in Sources */ = {isa = PBXBuildFile; fileRef = A61550000000000000000001 /* ScreenshotMagnifyLens.swift */; };
 		7EDAC7000000000000000002 /* ScreenshotRedactionRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EDAC7000000000000000001 /* ScreenshotRedactionRenderer.swift */; };
 		B10000000000000000000036 /* ScreenshotEditorControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000036 /* ScreenshotEditorControls.swift */; };
 		B10000000000000000000037 /* ScreenshotEditorCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000037 /* ScreenshotEditorCanvas.swift */; };
@@ -181,6 +182,7 @@
 		B20000000000000000000033 /* AnalyticsSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000033 /* AnalyticsSettingsSection.swift */; };
 		B20000000000000000000034 /* ScreenshotEditorScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000034 /* ScreenshotEditorScene.swift */; };
 		B20000000000000000000035 /* ScreenshotEditorModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000035 /* ScreenshotEditorModels.swift */; };
+		A61550000000000000000003 /* ScreenshotMagnifyLens.swift in Sources */ = {isa = PBXBuildFile; fileRef = A61550000000000000000001 /* ScreenshotMagnifyLens.swift */; };
 		7EDAC7000000000000000003 /* ScreenshotRedactionRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EDAC7000000000000000001 /* ScreenshotRedactionRenderer.swift */; };
 		B20000000000000000000036 /* ScreenshotEditorControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000036 /* ScreenshotEditorControls.swift */; };
 		B20000000000000000000037 /* ScreenshotEditorCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000037 /* ScreenshotEditorCanvas.swift */; };
@@ -294,6 +296,10 @@
 		AA00C4A1B0000000000000E3 /* StudioAppleSpeechGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00C4A1B0000000000000E1 /* StudioAppleSpeechGenerator.swift */; };
 		AA00C4A1B0000000000000B1 /* StudioCaptionPainter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00C4A1B0000000000000A1 /* StudioCaptionPainter.swift */; };
 		AA00C4A1B0000000000000B2 /* StudioCaptionPainter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00C4A1B0000000000000A1 /* StudioCaptionPainter.swift */; };
+		B61550000000000000000002 /* StudioMagnifyKernel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B61550000000000000000001 /* StudioMagnifyKernel.swift */; };
+		B61550000000000000000003 /* StudioMagnifyKernel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B61550000000000000000001 /* StudioMagnifyKernel.swift */; };
+		B61550000000000000000005 /* StudioMagnify.hlsl in Resources */ = {isa = PBXBuildFile; fileRef = B61550000000000000000004 /* StudioMagnify.hlsl */; };
+		B61550000000000000000006 /* StudioMagnify.hlsl in Resources */ = {isa = PBXBuildFile; fileRef = B61550000000000000000004 /* StudioMagnify.hlsl */; };
 		F7EE90646BDD9AC23B804EF0 /* StudioCompositor.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE54467E687EC983845F1A47 /* StudioCompositor.swift */; };
 		C15E5D215EE86B4B5BC530DC /* StudioCompositor.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE54467E687EC983845F1A47 /* StudioCompositor.swift */; };
 		3E2067888B99235F7647F19F /* StudioExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A70E12611BB3087DAEE68C93 /* StudioExporter.swift */; };
@@ -441,6 +447,7 @@
 		A10000000000000000000033 /* AnalyticsSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalyticsSettingsSection.swift; sourceTree = "<group>"; };
 		A10000000000000000000034 /* ScreenshotEditorScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotEditorScene.swift; sourceTree = "<group>"; };
 		A10000000000000000000035 /* ScreenshotEditorModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotEditorModels.swift; sourceTree = "<group>"; };
+		A61550000000000000000001 /* ScreenshotMagnifyLens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotMagnifyLens.swift; sourceTree = "<group>"; };
 		7EDAC7000000000000000001 /* ScreenshotRedactionRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotRedactionRenderer.swift; sourceTree = "<group>"; };
 		A10000000000000000000036 /* ScreenshotEditorControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotEditorControls.swift; sourceTree = "<group>"; };
 		A10000000000000000000037 /* ScreenshotEditorCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotEditorCanvas.swift; sourceTree = "<group>"; };
@@ -514,6 +521,8 @@
 		D21626B58213C824573007D7 /* StudioCompositionBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioCompositionBuilder.swift; sourceTree = "<group>"; };
 		AA00C4A1B0000000000000E1 /* StudioAppleSpeechGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioAppleSpeechGenerator.swift; sourceTree = "<group>"; };
 		AA00C4A1B0000000000000A1 /* StudioCaptionPainter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioCaptionPainter.swift; sourceTree = "<group>"; };
+		B61550000000000000000001 /* StudioMagnifyKernel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioMagnifyKernel.swift; sourceTree = "<group>"; };
+		B61550000000000000000004 /* StudioMagnify.hlsl */ = {isa = PBXFileReference; lastKnownFileType = text; name = StudioMagnify.hlsl; path = ../shared/studio/StudioMagnify.hlsl; sourceTree = SOURCE_ROOT; };
 		FE54467E687EC983845F1A47 /* StudioCompositor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioCompositor.swift; sourceTree = "<group>"; };
 		A70E12611BB3087DAEE68C93 /* StudioExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioExporter.swift; sourceTree = "<group>"; };
 		8570D0C6EFBF2099DAE2F7E3 /* StudioPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPlayback.swift; sourceTree = "<group>"; };
@@ -633,6 +642,7 @@
 				A10000000000000000000011 /* ScreenshotEditorWindow.swift */,
 				A10000000000000000000034 /* ScreenshotEditorScene.swift */,
 				A10000000000000000000035 /* ScreenshotEditorModels.swift */,
+				A61550000000000000000001 /* ScreenshotMagnifyLens.swift */,
 				7EDAC7000000000000000001 /* ScreenshotRedactionRenderer.swift */,
 				A10000000000000000000036 /* ScreenshotEditorControls.swift */,
 				A10000000000000000000037 /* ScreenshotEditorCanvas.swift */,
@@ -831,6 +841,8 @@
 				AA00C4A1B0000000000000E1 /* StudioAppleSpeechGenerator.swift */,
 				AA00C4A1B0000000000000A1 /* StudioCaptionPainter.swift */,
 				FE54467E687EC983845F1A47 /* StudioCompositor.swift */,
+				B61550000000000000000001 /* StudioMagnifyKernel.swift */,
+				B61550000000000000000004 /* StudioMagnify.hlsl */,
 				A70E12611BB3087DAEE68C93 /* StudioExporter.swift */,
 				A400000000000000000000F8 /* StudioExportWriteJob.swift */,
 				8570D0C6EFBF2099DAE2F7E3 /* StudioPlayback.swift */,
@@ -968,6 +980,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				AB700000000000000000001E /* commands.json in Resources */,
+				B61550000000000000000005 /* StudioMagnify.hlsl in Resources */,
 				B1000000000000000000000B /* Assets.xcassets in Resources */,
 				BFB235822D6F16066CBE6B53 /* basic-video.tinyclips-plan.json in Resources */,
 				D120151F56F0AC8ABBD4F348 /* tutorial.tinyclips-plan.json in Resources */,
@@ -980,6 +993,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				AC700000000000000000001E /* commands.json in Resources */,
+				B61550000000000000000006 /* StudioMagnify.hlsl in Resources */,
 				B2000000000000000000000B /* Assets.xcassets in Resources */,
 				235F3D6ADCBABC7B6EE35BE7 /* basic-video.tinyclips-plan.json in Resources */,
 				810CE2A92E49E1CA32FC5AFF /* tutorial.tinyclips-plan.json in Resources */,
@@ -1028,6 +1042,7 @@
 				B1000000000000000000000E /* ScreenshotEditorWindow.swift in Sources */,
 				B10000000000000000000034 /* ScreenshotEditorScene.swift in Sources */,
 				B10000000000000000000035 /* ScreenshotEditorModels.swift in Sources */,
+				A61550000000000000000002 /* ScreenshotMagnifyLens.swift in Sources */,
 				7EDAC7000000000000000002 /* ScreenshotRedactionRenderer.swift in Sources */,
 				B10000000000000000000036 /* ScreenshotEditorControls.swift in Sources */,
 				B10000000000000000000037 /* ScreenshotEditorCanvas.swift in Sources */,
@@ -1100,6 +1115,7 @@
 				AA00C4A1B0000000000000E2 /* StudioAppleSpeechGenerator.swift in Sources */,
 				AA00C4A1B0000000000000B1 /* StudioCaptionPainter.swift in Sources */,
 				F7EE90646BDD9AC23B804EF0 /* StudioCompositor.swift in Sources */,
+				B61550000000000000000002 /* StudioMagnifyKernel.swift in Sources */,
 				3E2067888B99235F7647F19F /* StudioExporter.swift in Sources */,
 				F8CFD962B25E6731B8E26193 /* StudioPlayback.swift in Sources */,
 				75EAE17CAD57EB4AC17976E3 /* StudioRecordingCoordinator.swift in Sources */,
@@ -1171,6 +1187,7 @@
 				B2000000000000000000000E /* ScreenshotEditorWindow.swift in Sources */,
 				B20000000000000000000034 /* ScreenshotEditorScene.swift in Sources */,
 				B20000000000000000000035 /* ScreenshotEditorModels.swift in Sources */,
+				A61550000000000000000003 /* ScreenshotMagnifyLens.swift in Sources */,
 				7EDAC7000000000000000003 /* ScreenshotRedactionRenderer.swift in Sources */,
 				B20000000000000000000036 /* ScreenshotEditorControls.swift in Sources */,
 				B20000000000000000000037 /* ScreenshotEditorCanvas.swift in Sources */,
@@ -1243,6 +1260,7 @@
 				AA00C4A1B0000000000000E3 /* StudioAppleSpeechGenerator.swift in Sources */,
 				AA00C4A1B0000000000000B2 /* StudioCaptionPainter.swift in Sources */,
 				C15E5D215EE86B4B5BC530DC /* StudioCompositor.swift in Sources */,
+				B61550000000000000000003 /* StudioMagnifyKernel.swift in Sources */,
 				07CED5D8E70FC72F8BFDD16A /* StudioExporter.swift in Sources */,
 				1DA46A23D7166ABB620684BA /* StudioPlayback.swift in Sources */,
 				0DBC2497957460ED836EDEBF /* StudioRecordingCoordinator.swift in Sources */,

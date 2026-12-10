@@ -2,8 +2,8 @@ using TinyClips.Core.Studio.Preview;
 using TinyClips.Core.Studio.Rendering;
 namespace TinyClips.Core.Studio.Editing;
 
-// Annotations. An index is an annotation's place in Project.Overlays.Annotations, which is the order
-// they are drawn in. One can be selected, in place of a zoom, a cut or a speed change. An edit to the
+// An index is an annotation's place in Project.Overlays.Annotations, not its displayed layer row.
+// One can be selected, in place of a zoom, a cut or a speed change. An edit to the
 // selected one takes the selection with it, and so does adding one. Through every other edit, and
 // undo and redo, the selection follows its annotation as StudioEditorModel.FindAnnotationFollowing
 // finds it, or lets go when it is gone.
@@ -172,6 +172,9 @@ public sealed partial class StudioEditorSession
     public StudioAnnotationEditResult SetAnnotationScale(int index, double scale) =>
         EditAnnotation(index, model => model.SetAnnotationScale(index, scale));
 
+    public StudioAnnotationEditResult SetAnnotationLens(int index, double? zoom = null, double? diameter = null, bool? glassOptics = null) =>
+        EditAnnotation(index, model => model.SetAnnotationLens(index, zoom, diameter, glassOptics));
+
     public StudioAnnotationEditResult SetAnnotationRotation(int index, double rotation) =>
         EditAnnotation(index, model => model.SetAnnotationRotation(index, rotation));
 
@@ -227,14 +230,14 @@ public sealed partial class StudioEditorSession
         var project = model.Project;
         var frame = StudioLayoutResolver.Resolve(project, _events, Playhead, canvasWidth, canvasHeight);
         var handles = new List<StudioAnnotationHandle>();
-        for (var index = 0; index < project.Overlays.Annotations.Length; index++)
+        foreach (var index in StudioAnnotationGeometry.DrawOrder(project.Overlays.Annotations))
         {
             if (!StudioAnnotationGeometry.TryResolve(project.Overlays.Annotations[index], index, frame, Playhead, canvasWidth, canvasHeight, out var resolved))
             {
                 continue;
             }
 
-            var handle = resolved.IsArea
+            var handle = resolved.IsArea || resolved.Kind == StudioAnnotationKinds.Magnify
                 ? new StudioAnnotationHandle(index, resolved.Kind, resolved.Anchor, null, resolved.Stroke, resolved.Rect, resolved.Radius)
                 : resolved.IsArrow
                 ? new StudioAnnotationHandle(index, resolved.Kind, resolved.Anchor, resolved.Tail, resolved.Stroke, null, 0)

@@ -32,7 +32,7 @@
             HorizontalScrollMode="Disabled"
             VerticalScrollBarVisibility="Auto"
             ZoomMode="Disabled">
-            <StackPanel HorizontalAlignment="Center" Spacing="4">
+            <StackPanel HorizontalAlignment="Center" Spacing="2">
                 <ToggleButton
                     x:Name="ToolSelect"
                     AutomationProperties.AutomationId="EditorToolSelect"
@@ -147,6 +147,15 @@
                     Tag="Pointer"
                     ToolTipService.ToolTip="Pointer (P)">
                     <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE7C9;" />
+                </ToggleButton>
+                <ToggleButton
+                    x:Name="ToolMagnify"
+                    AutomationProperties.AutomationId="EditorToolMagnify"
+                    AutomationProperties.Name="Magnify"
+                    Click="OnToolClick"
+                    Tag="Magnify"
+                    ToolTipService.ToolTip="Magnify (M) — click to place a lens">
+                    <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE721;" />
                 </ToggleButton>
                 <ToggleButton
                     x:Name="ToolRedact"

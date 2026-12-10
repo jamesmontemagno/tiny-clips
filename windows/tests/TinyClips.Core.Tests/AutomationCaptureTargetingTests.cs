@@ -186,6 +186,21 @@ public sealed class AutomationCaptureTargetingTests
     }
 
     [Fact]
+    public void Annotations_MapMagnifyInSourcePixels()
+    {
+        var parsed = Parse("""
+            [
+              {"type":"magnify","bounds":{"x":10,"y":20,"width":40,"height":40}},
+              {"type":"magnify","bounds":{"x":50,"y":20,"width":40,"height":40},"zoom":3.5,"glassOptics":false}
+            ]
+            """);
+        Assert.Equal(EditTool.Magnify, parsed[0].Tool);
+        Assert.Equal(new Windows.Foundation.Rect(10, 20, 40, 40), parsed[0].Bounds);
+        Assert.Equal(MagnifyLens.Default, parsed[0].Lens);
+        Assert.Equal(new MagnifyLens(3.5, false), parsed[1].CaptureSnapshot().Lens);
+    }
+
+    [Fact]
     public void Annotations_MapPointerWithDefaultsAndOverrides()
     {
         var parsed = Parse("""
@@ -372,6 +387,12 @@ public sealed class AutomationCaptureTargetingTests
     [InlineData("""[{"type":"redact","bounds":{"x":0,"y":0,"width":1,"height":1},"redactionLevel":"extreme"}]""")]
     [InlineData("""[{"type":"redact","bounds":{"x":0,"y":0,"width":1,"height":1},"redactionStyle":"smudge"}]""")]
     [InlineData("""[{"type":"pointer","bounds":{"x":0,"y":0,"width":0,"height":10}}]""")]
+    [InlineData("""[{"type":"magnify","bounds":{"x":0,"y":0,"width":10,"height":11}}]""")]
+    [InlineData("""[{"type":"magnify","bounds":{"x":0,"y":0,"width":10,"height":10},"zoom":5.1}]""")]
+    [InlineData("""[{"type":"magnify","bounds":{"x":0,"y":0,"width":10,"height":10},"zoom":null}]""")]
+    [InlineData("""[{"type":"magnify","bounds":{"x":0,"y":0,"width":10,"height":10},"glassOptics":1}]""")]
+    [InlineData("""[{"type":"magnify","bounds":{"x":0,"y":0,"width":10,"height":10},"color":"#FFFFFF"}]""")]
+    [InlineData("""[{"type":"rectangle","bounds":{"x":0,"y":0,"width":10,"height":10},"zoom":2}]""")]
     [InlineData("""[{"type":"pointer","bounds":{"x":0,"y":0,"width":10,"height":10},"pointerStyle":"crosshair"}]""")]
     [InlineData("""[{"type":"pointer","bounds":{"x":0,"y":0,"width":10,"height":10},"opacity":1.5}]""")]
     [InlineData("""[{"type":"pointer","bounds":{"x":0,"y":0,"width":10,"height":10},"shadow":"yes"}]""")]
@@ -395,6 +416,7 @@ public sealed class AutomationCaptureTargetingTests
         AssertInvalid(() => AutomationAnnotationParser.ValidateStructure(JsonNode.Parse(json)));
 
     [Theory]
+    [InlineData("""[{"type":"magnify","bounds":{"x":195,"y":0,"width":10,"height":10}}]""")]
     [InlineData("""[{"type":"rectangle","bounds":{"x":-1,"y":0,"width":10,"height":10}}]""")]
     [InlineData("""[{"type":"rectangle","bounds":{"x":0,"y":0,"width":201,"height":10}}]""")]
     [InlineData("""[{"type":"rectangle","bounds":{"x":150,"y":95,"width":10,"height":10}}]""")]

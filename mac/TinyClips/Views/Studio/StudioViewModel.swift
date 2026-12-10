@@ -2783,6 +2783,11 @@ final class StudioViewModel: ObservableObject {
         editAnnotation(at: index) { $0.setAnnotationScale(at: index, to: scale) }
     }
 
+    func setSelectedAnnotationLens(zoom: Double? = nil, diameter: Double? = nil, glassOptics: Bool? = nil) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotation(at: index) { $0.setAnnotationLens(at: index, zoom: zoom, diameter: diameter, glassOptics: glassOptics) }
+    }
+
     func setSelectedAnnotationRotation(_ rotation: Double) {
         guard let index = selectedAnnotationIndex else { return }
         editAnnotation(at: index) { $0.setAnnotationRotation(at: index, to: rotation) }
@@ -2967,7 +2972,7 @@ final class StudioViewModel: ObservableObject {
             if resolved.isArrow {
                 return StudioAnnotationHandle(index: resolved.index, kind: resolved.kind, tip: resolved.anchor, tail: resolved.tail, stroke: resolved.stroke, rotation: resolved.rotation)
             }
-            if resolved.isArea {
+            if resolved.isArea || resolved.kind == StudioAnnotationKind.magnify {
                 return StudioAnnotationHandle(index: resolved.index, kind: resolved.kind, tip: resolved.anchor, radius: resolved.radius, area: resolved.rect, rotation: resolved.rotation)
             }
             if resolved.kind == StudioAnnotationKind.emoji {

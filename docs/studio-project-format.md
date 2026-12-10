@@ -172,7 +172,7 @@ A crop is **valid** when `x >= 0`, `y >= 0`, `width >= 0.05`, `height >= 0.05`, 
 | `overlays.clicks.opacity` | number | 0.85 | |
 | `overlays.clicks.duration` | number | 0.45 | Seconds |
 | `overlays.branding` | bool | false | |
-| `overlays.annotations` | Annotation[] | `[]` | Arrows, callouts, text, rectangles, ellipses, and redactions over the picture. The last in the list is on top. See below and section 6.10 |
+| `overlays.annotations` | Annotation[] | `[]` | Timed lenses and markup over the picture. Lenses are below other annotations. See below and section 6.10 |
 | `overlays.captions.enabled` | bool | false | Draw the captions into the video (section 15.4) |
 | `overlays.captions.size` | enum | `medium` | `small`, `medium`, `large` |
 | `overlays.captions.position` | enum | `bottom` | `bottom`, `top` |
@@ -186,10 +186,10 @@ A crop is **valid** when `x >= 0`, `y >= 0`, `width >= 0.05`, `height >= 0.05`, 
 | Property | Type | Default | Clamp | Notes |
 |---|---|---|---|---|
 | `id` | string | `""` | | Names the annotation for an editor between edits. It has no effect on the picture |
-| `kind` | string | `arrow` | | `arrow`, `callout`, `text`, `rectangle`, `ellipse`, `redact`, or `emoji`. **A kind the reader does not know is kept as it is and not drawn.** This is the one enumeration that does not read as its default: a later kind drawn and saved as an arrow would be lost |
+| `kind` | string | `arrow` | | `arrow`, `callout`, `text`, `rectangle`, `ellipse`, `redact`, `emoji`, or `magnify`. **A kind the reader does not know is kept as it is and not drawn.** This is the one enumeration that does not read as its default: a later kind drawn and saved as an arrow would be lost |
 | `attach` | enum | `screen` | | `screen`: `x` and `y` are normalized in the screen frame, like a click. `frame`: they are normalized in the canvas |
 | `start`, `end` | number | 0 | | Source time. Shown while `start <= t < end`, so without an `end` it is never shown |
-| `x`, `y` | number | 0.5 | 0 to 1 | What an arrow or a callout points at, the center of a text box or an emoji, or the center of a rectangle, an ellipse, or a redaction |
+| `x`, `y` | number | 0.5 | 0 to 1 | What an arrow or a callout points at, the center of a text box or an emoji, or the center of a rectangle, ellipse, redaction, or lens |
 | `offsetX`, `offsetY` | number | -0.12, 0.12 | -1 to 1 | In canvas short sides, from `x`, `y`. Where an arrow's tail is, or the center of a callout's box. Text, emoji, and the area kinds do not use them |
 | `width`, `height` | number | 0.2, 0.15 | 0 to 1 | The size of a rectangle, an ellipse, or a redaction, normalized like `x` and `y`: in the screen frame for `screen`, in the canvas for `frame`. Other kinds do not use them |
 | `cornerRadius` | number | 0 | 0 to 0.5 | A rectangle's corner radius, in canvas short sides. Other kinds do not use it |
@@ -199,7 +199,10 @@ A crop is **valid** when `x >= 0`, `y >= 0`, `width >= 0.05`, `height >= 0.05`, 
 | `redactLevel` | enum | `medium` | | `light`, `medium`, or `heavy`: how strongly `blur` and `pixelate` hide. Only a redaction uses it |
 | `text` | string | `""` | | What a callout or a text box says, with `\n` for a new line, or an emoji's emoji. With nothing but white space it is not drawn. An arrow does not use it |
 | `shadow` | boolean | false | | A soft drop shadow under an emoji. Anything but `true` reads as false. Other kinds do not use it |
-| `rotation` | number | 0 | normalized to (-180, 180] when drawn | Clockwise degrees about the resolved `x`, `y` anchor, after layout. Applies to every kind, in preview and export |
+| `rotation` | number | 0 | normalized to (-180, 180] when drawn | Clockwise degrees about the resolved `x`, `y` anchor, after layout. Ignored for `magnify` |
+| `zoom` | number | 2 | 1 to 5 | `magnify` only: factor relative to the composed picture |
+| `diameter` | number | 0.3 | 0.05 to 1 | `magnify` only: fraction of the shorter **canvas** side for either attachment |
+| `glassOptics` | bool | true | | `magnify` only: refraction, color fringe and highlight at the rim. Both modes have a soft shadow |
 | `style` | enum | `red` | | `red`, `blue`, `yellow`, `white`, or `dark` (section 6.10) |
 | `size` | enum | `medium` | | `small`, `medium`, or `large` (section 6.10) |
 | `fill` | string | `""` | | `#RRGGBB` in place of the style's fill, in either case. Anything else, an empty text included, leaves the style's |
@@ -210,11 +213,11 @@ A crop is **valid** when `x >= 0`, `y >= 0`, `width >= 0.05`, `height >= 0.05`, 
 
 Studio's **Copy Annotation** / **Paste Annotation** controls (Command-C/V on macOS, Ctrl-C/V on Windows outside text fields) transfer one selected annotation between clips, projects, and open windows. This does not change the project schema or convert v1 projects to v2. The custom clipboard type on both platforms is `com.tinyclips.studio.annotation.v1`; plain text is not treated as annotation JSON.
 
-The UTF-8 JSON envelope is `{ "version": 1, "annotation": <Annotation>, "outputDurationSeconds": <number> }`, bounded to 1 MiB. It contains the complete Annotation fields above, preserving extension properties but no source paths/media. Version 1 accepts known annotation kinds and enum values, finite numeric values, `end > start`, and positive finite `outputDurationSeconds`. It preserves values outside the renderer's documented clamps, including a negative start, just as project files do. Missing required fields, unsupported types, and malformed custom data fail explicitly without editing a project.
+The UTF-8 JSON envelope is `{ "version": 1, "annotation": <Annotation>, "outputDurationSeconds": <number> }`, bounded to 1 MiB. It contains the complete Annotation fields above, preserving extension properties but no source paths/media. Version 1 accepts known annotation kinds and enum values, finite numeric values, `end > start`, and positive finite `outputDurationSeconds`. It preserves values outside the renderer's documented clamps, including a negative start, just as project files do. The three lens fields are optional so earlier clipboard payloads remain valid. Missing required fields, unsupported types, and malformed custom data fail explicitly without editing a project.
 
 Copy computes the remaining playback duration through the selected clip's section 7 time map: `sourceToOutput(end) - sourceToOutput(start)`. Paste starts on the destination playhead's displayed kept frame and preserves that duration in destination output time, clamping to the clip's edited end before converting back to source seconds. A range ending exactly at a cut keeps the preceding kept edge. If the minimum editable annotation duration cannot fit, Paste reports no room instead of moving earlier. Joins retain their normal clip-local blending behavior.
 
-Paste preserves normalized geometry and screen/frame attachment exactly, generates a fresh ID, and appends on top as one undoable edit. It never nudges or converts screen attachment when the destination lacks a visible screen. Existing not-drawn rules still apply. Duplicate remains a separate operation with its original timing and positional nudge. Clipboard access is UI-only; cross-device clipboard synchronization is not guaranteed.
+Paste preserves normalized geometry and screen/frame attachment exactly, generates a fresh ID, and appends at the top of its layer group as one undoable edit. It never nudges or converts screen attachment when the destination lacks a visible screen. Existing not-drawn rules still apply. Duplicate remains a separate operation with its original timing and positional nudge. Clipboard access is UI-only; cross-device clipboard synchronization is not guaranteed.
 
 ### Captions
 
@@ -583,9 +586,9 @@ A layer that only F has stays exactly as it is in F, with `opacity` `1 - k`. A l
 
 ### 6.10 Annotations
 
-Annotations are drawn over the camera and under the badge, in the order of the list, so the last is on top. They are not part of the resolved frame of section 6.6: they are worked out from it, for the same `t` and canvas.
+Annotations are drawn over the camera and under the badge. Draw `magnify` entries first, then all other kinds. Within each group the last entry in the array is on top. Preview hit testing and layer reordering respect these groups. They are not part of the resolved frame of section 6.6: they are worked out from it, for the same `t` and canvas.
 
-Layout below is in unrotated canvas coordinates. `rotation` then turns the complete annotation clockwise about its resolved anchor, including an arrow's tail, a callout's box and pointer, and an emoji's shadow. Omitted rotation is zero, so older projects keep their appearance. The selection outline and grips use the same transform. Corner grips resize areas in their local axes, holding the opposite corner fixed; for arrows, callouts, text and emoji they uniformly change `scale` about the anchor (and multiply an arrow/callout's offsets by the same factor). Every kind has a rotation grip and a keyboard-accessible Rotation slider. Emoji use one Size slider; a legacy `size` preset is still honored without a second control.
+Layout below is in unrotated canvas coordinates. `rotation` then turns the complete annotation clockwise about its resolved anchor, including an arrow's tail, a callout's box and pointer, and an emoji's shadow. Omitted rotation is zero, so older projects keep their appearance. The selection outline and grips use the same transform. Corner grips resize areas in their local axes, holding the opposite corner fixed; for arrows, callouts, text and emoji they uniformly change `scale` about the anchor (and multiply an arrow/callout's offsets by the same factor). All kinds except `magnify` have a rotation grip and a keyboard-accessible Rotation slider. Emoji use one Size slider; a legacy `size` preset is still honored without a second control.
 
 A rotated blur or pixelation keeps the underlying image stationary: its sample region is the whole-pixel, canvas-clipped bounding rectangle of the rotated area, and the filtered pixels are composited through only the rotated coverage mask. The pixels themselves are not rotated. An unrotated redaction keeps the sampling rules below.
 
@@ -695,6 +698,10 @@ otherwise: the left edge when anchor.x < box.x, otherwise the right edge
 ```
 
 **Opacity and drawing.** An annotation below an opacity of 1 is put together by itself and laid on the frame that much see-through, so its parts do not show through one another (section 6.7). A renderer may let a pointer or a shaft run a pixel or more into the shape it joins, so no seam shows, and may move a box to whole pixels.
+
+**Magnify.** A lens uses the point anchor and opacity above. Its diameter is `clamp(diameter, 0.05, 1) * m`, independent of the screen's crop, zoom and aspect. Its rim grip resizes around the anchor. It is clipped at the canvas edge, never rotated, and ignores `width`, `height`, `scale`, `size`, `style` and `shadow`.
+
+Each frame, take the visible picture (background, screen, clicks and camera) before any annotations. In the lens input only, cover all active redactions in opaque black, even blur, pixelate, or fading redactions. Expand each resolved rectangle by two render pixels before rotating to cover partially sampled edge pixels. Every lens reads this same safe picture, never another lens. For an offset `d` from the center, sample at `anchor + d / zoom`; glass bends the samples inward in the outer 24% of the radius only. See the [sampling fixture](../shared/screenshot/fixtures/magnify/lens.json) and [shared GPU shader](../shared/studio/StudioMagnify.hlsl). Composite the lens and shadow with the resolved opacity, draw other annotations normally, then branding and captions. At a dissolve, compose both clips independently before blending.
 
 **Areas: rectangle, ellipse, and redact.** These cover an area instead of pointing at a place. They follow the rules above for which are drawn, except that they have no text, and they have this area in place of an anchor:
 

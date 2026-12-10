@@ -288,6 +288,26 @@ public class ContractTests
     }
 
     [Fact]
+    public void StudioLensPatchReachesBothMcpSchemasAndValidatesTheDiameterUnit()
+    {
+        var command = Contract.Current.Find("studio.project.edit")!;
+        var patch = JsonNode.Parse("""
+            {"projectId":"p","expectedModifiedAt":"now","expectedRevision":"rev","patch":{"overlays":{"annotations":[
+              {"kind":"magnify","start":1,"end":4,"zoom":3,"diameter":0.5,"glassOptics":false},
+              {"kind":"future","extra":42}
+            ]}}}
+            """)!.AsObject();
+        Assert.Null(Contract.Validate(command, patch));
+        patch["patch"]!["overlays"]!["annotations"]![0]!["diameter"] = 50d;
+        Assert.Contains("diameter", Contract.Validate(command, patch));
+        foreach (var platform in new[] { "macos", "windows" })
+        {
+            var tool = McpServer.ListTools(platform).Single(item => item.Name == "tinyclips_studio_project_edit");
+            Assert.True(JsonNode.DeepEquals(Contract.InputSchema(command), JsonNode.Parse(tool.InputSchema.GetRawText())));
+        }
+    }
+
+    [Fact]
     public void StudioPlanCommandsNeedOptimisticTokensAndRecordingNeedsEdit()
     {
         var contract = Contract.Current;
@@ -349,6 +369,8 @@ public class ContractTests
 
     [Theory]
     [InlineData("""{"path":"shot.png","annotations":[]}""", "at least 1")]
+    [InlineData("""{"path":"shot.png","annotations":[{"type":"magnify","bounds":{"x":0,"y":20,"width":80,"height":80},"zoom":2.5,"glassOptics":false}]}""", null)]
+    [InlineData("""{"path":"shot.png","annotations":[{"type":"magnify","bounds":{"x":0,"y":20,"width":80,"height":80},"zoom":5.1}]}""", "at most")]
     [InlineData("""{"path":"shot.png","annotations":[{"type":"unknown","bounds":{"x":0,"y":0,"width":5,"height":5}}]}""", "one of")]
     [InlineData("""{"path":"shot.png","annotations":[{"type":"rectangle","bounds":{"x":0,"y":0,"width":0,"height":5}}]}""", null)]
     [InlineData("""{"path":"shot.png","annotations":[{"type":"rectangle","bounds":{"x":0,"width":5,"height":5}}]}""", "Missing required")]

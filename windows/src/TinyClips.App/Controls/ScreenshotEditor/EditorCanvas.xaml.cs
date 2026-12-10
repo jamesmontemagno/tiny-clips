@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.InteropServices.WindowsRuntime;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -50,6 +52,8 @@ public sealed partial class EditorCanvas : UserControl
         public SolidColorBrush? StrokeBrush;
         public SolidColorBrush? FillBrush;
         public SolidColorBrush? TextBrush;
+        public EditorController.LensPreview? LensRequest;
+        public bool RenderingLens;
         // Arrows and lines hold their body and outline in one container, so the outline can
         // move behind the body for an outside stroke.
         public Canvas? Group;
@@ -160,6 +164,7 @@ public sealed partial class EditorCanvas : UserControl
         {
             PositionMarquee(ann);
             UpdateCanvasAccessibleName(ann);
+            if (ann?.Tool == EditTool.Magnify) OverlayCanvas.Focus(FocusState.Programmatic);
             UpdateHint();
         };
         _controller.ToolChanged += OnControllerToolChanged;
@@ -224,6 +229,7 @@ public sealed partial class EditorCanvas : UserControl
             return;
         }
 
+        if (ann.Tool == EditTool.Redact) RefreshLenses();
         UpdateVisual(ann);
         if (ReferenceEquals(ann, _controller.SelectedAnnotation))
         {
@@ -242,6 +248,11 @@ public sealed partial class EditorCanvas : UserControl
                 EditorController.ToRectD(ann.Bounds).Center, ann.Rotation);
             name = $"{shape}: {ann.Text}. Body {ann.Bounds.X:0}, {ann.Bounds.Y:0}, width {ann.Bounds.Width:0}. Tip {tip.X:0}, {tip.Y:0}.";
         }
+        if (ann is { Tool: EditTool.Magnify })
+        {
+            var center = EditorController.ToRectD(ann.Bounds).Center;
+            name = $"Lens at {center.X:0}, {center.Y:0}. Zoom {ann.Lens.Zoom:0.#}×. Diameter {ann.Bounds.Width:0} pixels.";
+        }
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(OverlayCanvas, name);
     }
 
@@ -251,6 +262,13 @@ public sealed partial class EditorCanvas : UserControl
         // to Annotations/undo history) — just drop the now-orphaned retained preview visual, if
         // one was created for it, so nothing keeps rendering it.
         RemoveVisual(ann);
+        if (ann.Tool == EditTool.Redact) RefreshLenses();
+    }
+
+    private void RefreshLenses()
+    {
+        foreach (var ann in _controller.Annotations)
+            if (ann.Tool == EditTool.Magnify) UpdateVisual(ann);
     }
 
     /// <summary>
@@ -349,6 +367,7 @@ public sealed partial class EditorCanvas : UserControl
         {
             HintText.Text = tool switch
             {
+                _ when _controller.SelectedAnnotation.Tool == EditTool.Magnify => "Drag the lens to move it, or pull the rim handle to resize. Arrow keys nudge it.",
                 EditTool.Select => "Drag the selection or its handles to adjust it. Right-click to clear the selection.",
                 EditTool.Text when _controller.SelectedAnnotation.Tool == EditTool.Callout => "Drag the body or tip to move it. Double-click to edit text; right-click for tool defaults.",
                 EditTool.Text => "Drag the selection to move it; double-click text to edit. Right-click for tool defaults.",
@@ -367,6 +386,7 @@ public sealed partial class EditorCanvas : UserControl
             EditTool.Counter => "Click to add a badge. Drag the selected badge to move it, or click elsewhere for the next number.",
             EditTool.Emoji => "Click to place an emoji. Drag it or its handles to adjust it; click elsewhere to place another.",
             EditTool.Pointer => "Click where the pointer should point. Drag it or its handles to adjust it; click elsewhere to place another.",
+            EditTool.Magnify => "Click a detail or focus the canvas and press Enter to place a lens. Ctrl+Tab selects the next lens.",
             EditTool.Pen => "Drag to draw freehand.",
             EditTool.Redact => "Drag over content to redact it.",
             EditTool.Rectangle or EditTool.Ellipse => "Drag to draw. Hold Shift for a perfect shape.",
@@ -782,7 +802,7 @@ public sealed partial class EditorCanvas : UserControl
         {
             if (ReferenceEquals(list[i], ann))
             {
-                return i;
+                return ann.Tool == EditTool.Magnify ? i - list.Count : i;
             }
         }
 
@@ -941,6 +961,12 @@ public sealed partial class EditorCanvas : UserControl
                 });
                 AnnotationLayer.Children.Add(grid);
                 return new AnnotationVisual { Primary = grid };
+            }
+            case EditTool.Magnify:
+            {
+                var image = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false };
+                AnnotationLayer.Children.Add(image);
+                return new AnnotationVisual { Primary = image };
             }
             case EditTool.Pointer:
             {
@@ -1125,6 +1151,62 @@ public sealed partial class EditorCanvas : UserControl
             case EditTool.Pointer:
                 PositionPointer(ann, visual, scale, offX, offY);
                 break;
+            case EditTool.Magnify:
+                PositionLens(ann, visual, scale, offX, offY);
+                break;
+        }
+    }
+
+    private async void PositionLens(Annotation ann, AnnotationVisual visual, double scale, double offX, double offY)
+    {
+        var image = (Image)visual.Primary;
+        var bounds = MagnifyLens.VisualBounds(ann.Bounds);
+        image.Width = image.Height = bounds.Width * scale;
+        Canvas.SetLeft(image, offX + bounds.X * scale);
+        Canvas.SetTop(image, offY + bounds.Y * scale);
+        if (!_controller.CanExport) return;
+
+        var next = _controller.CaptureLensPreview(ann);
+        if (visual.LensRequest is { } previous && previous.SameSource(next))
+        {
+            if (previous.Bounds == next.Bounds && previous.Lens == next.Lens && previous.Side == next.Side) return;
+        }
+        else
+        {
+            // Never retain or publish a frame sampled before the current redactions.
+            image.Source = null;
+        }
+        visual.LensRequest = next;
+        if (visual.RenderingLens) return;
+        visual.RenderingLens = true;
+        try
+        {
+            // One worker per visible lens, with just the latest drag position queued behind it.
+            do
+            {
+                next = visual.LensRequest;
+                var pixels = await _controller.RenderLensPreviewAsync(next);
+                if (next.Document.IsCancellationRequested || _visuals.GetValueOrDefault(ann) != visual) return;
+                if (!next.SameSource(visual.LensRequest)) continue;
+                if (image.Source is not WriteableBitmap bitmap || bitmap.PixelWidth != next.Side)
+                    bitmap = new WriteableBitmap(next.Side, next.Side);
+                using (var stream = bitmap.PixelBuffer.AsStream()) stream.Write(pixels);
+                bitmap.Invalidate();
+                image.Source = bitmap;
+            }
+            while (!ReferenceEquals(next, visual.LensRequest));
+        }
+        catch (OperationCanceledException) when (next.Document.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or IOException or ArgumentException or OutOfMemoryException)
+        {
+            image.Source = null;
+            visual.LensRequest = null;
+            HintText.Text = "Could not preview the lens. Try a smaller size.";
+            System.Diagnostics.Debug.WriteLine($"Lens preview failed: {ex}");
+        }
+        finally
+        {
+            visual.RenderingLens = false;
         }
     }
 
@@ -1447,6 +1529,18 @@ public sealed partial class EditorCanvas : UserControl
         var b = EditorController.NormalizedBounds(ann);
         var tl = ToCanvas(new Point(b.X, b.Y), scale, offX, offY);
 
+        if (ann.Tool == EditTool.Magnify)
+        {
+            SelectionMarquee.Visibility = Visibility.Collapsed;
+            Canvas.SetLeft(LensSelectionRing, tl.X);
+            Canvas.SetTop(LensSelectionRing, tl.Y);
+            LensSelectionRing.Width = LensSelectionRing.Height = b.Width * scale;
+            LensSelectionRing.Visibility = Visibility.Visible;
+            PositionHandle(EndEndpointHandle, ToCanvas(LensHandle(b), scale, offX, offY));
+            EndEndpointHandle.Visibility = Visibility.Visible;
+            return;
+        }
+
         if (EditorController.RotationFrame(ann) is { } frame)
         {
             PositionRotatedMarquee(frame.Bounds, frame.Rotation, scale, offX, offY);
@@ -1482,8 +1576,13 @@ public sealed partial class EditorCanvas : UserControl
         }
     }
 
+    private Point LensHandle(Rect bounds) => new(
+        !_controller.ExpandCanvasForAnnotations && bounds.Right > _controller.Bitmap!.PixelWidth ? bounds.Left : bounds.Right,
+        bounds.Y + bounds.Height / 2);
+
     private void HideSelectionHandles()
     {
+        LensSelectionRing.Visibility = Visibility.Collapsed;
         TopLeftResizeHandle.Visibility = Visibility.Collapsed;
         TopRightResizeHandle.Visibility = Visibility.Collapsed;
         BottomLeftResizeHandle.Visibility = Visibility.Collapsed;
@@ -1580,6 +1679,13 @@ public sealed partial class EditorCanvas : UserControl
         }
         var (scale, offX, offY) = HostLayout();
 
+        if (ann.Tool == EditTool.Magnify)
+        {
+            var rim = ToCanvas(LensHandle(ann.Bounds), scale, offX, offY);
+            var centerX = offX + (ann.Bounds.X + ann.Bounds.Width / 2) * scale;
+            return Math.Abs(point.X - rim.X) <= Math.Min(10, Math.Abs(point.X - centerX)) && Math.Abs(point.Y - rim.Y) <= 10
+                ? AnnotationResizeHandle.LensRim : null;
+        }
         if (ann.Tool is EditTool.Emoji or EditTool.Pointer || ann.IsRotated)
         {
             var (stickerBounds, _) = CanvasStickerGeometry(EditorController.InteractionBounds(ann), scale, offX, offY);
@@ -1734,7 +1840,8 @@ public sealed partial class EditorCanvas : UserControl
         }
 
         var hit = _controller.HitTest(_controller.Tool, pixel);
-        if (_controller.Tool == EditTool.Select || (_controller.Tool == EditTool.Text && hit is not null))
+        if (hit?.Tool == EditTool.Magnify && !_controller.ExpandCanvasForAnnotations && !IsInsideScreenshot(pixel)) hit = null;
+        if (_controller.Tool == EditTool.Select || (_controller.Tool is EditTool.Text or EditTool.Magnify && hit is not null))
             _controller.Select(hit);
         if (hit is null) return false;
         if (_controller.Tool == EditTool.Select && TryBeginEndpointDrag(p, hit, allowBend: false))
@@ -1762,27 +1869,44 @@ public sealed partial class EditorCanvas : UserControl
             ImageHost.ActualWidth, ImageHost.ActualHeight));
     }
 
-    internal bool HandleTextKey(object source, Windows.System.VirtualKey key, bool ctrl, bool shift, bool alt)
+    private bool IsInsideScreenshot(Point point) => _controller.Bitmap is { } bitmap
+        && new Rect(0, 0, bitmap.PixelWidth, bitmap.PixelHeight).Contains(point);
+
+    internal bool HandleAnnotationKey(object source, Windows.System.VirtualKey key, bool ctrl, bool shift, bool alt, bool isRepeat)
     {
         if (!ReferenceEquals(source, OverlayCanvas)) return false;
-        if (ctrl && key == Windows.System.VirtualKey.Tab)
+        if (key == Windows.System.VirtualKey.Enter && !ctrl && !shift && !alt
+            && _controller.Tool == EditTool.Magnify && _controller.Bitmap is { } bitmap)
         {
-            var labels = _controller.Annotations.Where(a => a.Tool is EditTool.Text or EditTool.Callout).ToArray();
-            if (labels.Length == 0) return false;
-            var index = Array.IndexOf(labels, _controller.SelectedAnnotation);
-            _controller.Select(labels[shift ? (Math.Max(0, index) - 1 + labels.Length) % labels.Length : (index + 1) % labels.Length]);
+            if (!isRepeat && _capturedPointer is null)
+                _controller.PlaceLens(new Point(bitmap.PixelWidth / 2.0, bitmap.PixelHeight / 2.0));
             return true;
         }
-        if (_controller.SelectedAnnotation is not { Tool: EditTool.Callout or EditTool.Text } ann || ctrl) return false;
-        if (key == Windows.System.VirtualKey.Enter)
+        if (ctrl && key == Windows.System.VirtualKey.Tab)
+        {
+            var items = _controller.Annotations.Where(a => _controller.Tool == EditTool.Magnify
+                ? a.Tool == EditTool.Magnify : a.Tool is EditTool.Text or EditTool.Callout).ToArray();
+            if (items.Length == 0) return false;
+            var index = Array.IndexOf(items, _controller.SelectedAnnotation);
+            _controller.Select(items[shift ? (Math.Max(0, index) - 1 + items.Length) % items.Length : (index + 1) % items.Length]);
+            return true;
+        }
+        if (_controller.SelectedAnnotation is not { Tool: EditTool.Callout or EditTool.Text or EditTool.Magnify } ann || ctrl) return false;
+        if (key == Windows.System.VirtualKey.Enter && ann.Tool != EditTool.Magnify)
         {
             EditTextAnnotation(ann);
             return true;
         }
-        if (ann.Tool != EditTool.Callout) return false;
+        if (ann.Tool == EditTool.Text) return false;
         var dx = key == Windows.System.VirtualKey.Left ? -1 : key == Windows.System.VirtualKey.Right ? 1 : 0;
         var dy = key == Windows.System.VirtualKey.Up ? -1 : key == Windows.System.VirtualKey.Down ? 1 : 0;
         if (dx == 0 && dy == 0) return false;
+        if (ann.Tool == EditTool.Magnify)
+        {
+            if (alt) return false;
+            _controller.MoveAnnotationBy(ann, shift ? dx * 10 : dx, shift ? dy * 10 : dy);
+            return true;
+        }
         if (alt)
         {
             var b = ann.Bounds;
@@ -1891,6 +2015,12 @@ public sealed partial class EditorCanvas : UserControl
         if (tool == EditTool.Pointer)
         {
             _controller.AddPointerAnnotation(pixel);
+            return;
+        }
+
+        if (tool == EditTool.Magnify)
+        {
+            if (IsInsideScreenshot(pixel)) _controller.PlaceLens(pixel);
             return;
         }
 

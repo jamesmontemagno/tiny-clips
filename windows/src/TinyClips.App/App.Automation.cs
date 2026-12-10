@@ -599,6 +599,7 @@ public partial class App : IAutomationAppActions
                         "The Studio project changed since it was read. Get it again before editing.");
                 }
 
+                AutomationStudioTimeline.ValidateAnnotationLenses(patch);
                 StudioTimelineAutomation.MergeEditableFields(patch, currentNode);
                 StudioProject updated;
                 try

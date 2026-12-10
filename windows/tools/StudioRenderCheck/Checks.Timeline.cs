@@ -55,6 +55,10 @@ internal static class TimelineChecks
                         Id = "redaction", Kind = StudioAnnotationKinds.Redact, Attach = StudioAnnotationAttach.Frame,
                         Start = 0, End = 2, X = .5, Y = .72, Width = .2, Height = .12,
                         RedactStyle = StudioRedactStyle.Solid, Fill = "#000000",
+                    }, new StudioAnnotation
+                    {
+                        Id = "lens", Kind = StudioAnnotationKinds.Magnify, Attach = StudioAnnotationAttach.Frame,
+                        Start = 0, End = 2, X = .5, Y = .66, Diameter = .48,
                     }] },
                 }, new StudioTimelineClip
                 {
@@ -99,6 +103,8 @@ internal static class TimelineChecks
             if (join is StudioClipTransition.FadeThroughBlack or StudioClipTransition.FadeThroughWhite && time is >= 1.75 and < 2.25)
                 redaction = redaction.Mix(join == StudioClipTransition.FadeThroughWhite ? new Rgb(255, 255, 255) : new Rgb(0, 0, 0), 1 - Math.Abs(time - 2) / .25);
             context.Expect(picture.Average(320, 346, 2).Distance(redaction) < 15, $"frame {index}: outgoing redaction remains local before/during/after join");
+            // Outside the redaction itself, the outgoing lens must enlarge only the masked copy.
+            context.Expect(picture.Average(320, 398, 2).Distance(redaction) < 15, $"frame {index}: outgoing lens is masked before blending");
         }
         // The coded frames distinguish a new source and its trim, not just its background.
         context.Expect(FrameCode.Decode(decoded[15], screen.Spec, ClipMap.Identity) == 15, "outgoing source frame is 15");
@@ -148,6 +154,8 @@ internal static class TimelineChecks
             await Task.Delay(80, timeout.Token);
             var got = surface.Picture!.Average(480, 360, 3);
             context.Expect(got.Distance(decoded[index].Average(480, 360, 3)) < 15, $"preview frame {index} agrees with export");
+            context.Expect(surface.Picture!.Average(320, 398, 2).Distance(decoded[index].Average(320, 398, 2)) < 15,
+                $"preview lens at frame {index} agrees with export");
         }
         preview.Seek(1.4);
         preview.Play();

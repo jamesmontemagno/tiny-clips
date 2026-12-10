@@ -758,6 +758,11 @@ public sealed partial class StudioViewModel : ObservableObject
             if (e.Includes(StudioEditorChanges.AnnotationGeometry))
             {
                 OnPropertyChanged(nameof(AnnotationHandles));
+                if (HasAnnotationLens)
+                {
+                    OnPropertyChanged(nameof(AnnotationLensDiameter));
+                    OnPropertyChanged(nameof(AnnotationLensDiameterText));
+                }
             }
 
             if (e.Includes(StudioEditorChanges.ZoomFocus))

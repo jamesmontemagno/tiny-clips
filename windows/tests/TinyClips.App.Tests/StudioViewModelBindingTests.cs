@@ -1077,7 +1077,8 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         }
         else if (property.StartsWith("Annotation", StringComparison.Ordinal))
         {
-            viewModel.SelectAnnotation(0);
+            viewModel.SelectAnnotation(property is nameof(StudioViewModel.AnnotationLensZoom)
+                or nameof(StudioViewModel.AnnotationLensDiameter) or nameof(StudioViewModel.AnnotationGlassOptics) ? 1 : 0);
         }
         else if (property.StartsWith("Scene", StringComparison.Ordinal) && viewModel.CurrentSceneIndex != 1)
         {
@@ -1125,7 +1126,11 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         },
         Overlays = project.Overlays with
         {
-            Annotations = [new StudioAnnotation { Id = "a", Kind = StudioAnnotationKinds.Callout, Start = 2, End = 4, X = 0.4, Y = 0.4, OffsetX = 0.1, OffsetY = 0.1, Text = "Note" }],
+            Annotations =
+            [
+                new StudioAnnotation { Id = "a", Kind = StudioAnnotationKinds.Callout, Start = 2, End = 4, X = 0.4, Y = 0.4, OffsetX = 0.1, OffsetY = 0.1, Text = "Note" },
+                new StudioAnnotation { Id = "lens", Kind = StudioAnnotationKinds.Magnify, Start = 2, End = 4 },
+            ],
         },
     });
 

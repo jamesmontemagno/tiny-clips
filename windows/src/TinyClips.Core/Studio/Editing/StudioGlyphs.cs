@@ -50,6 +50,8 @@ public static class StudioGlyphs
     /// <summary>Emoji, in the Annotate panel: a smiling face (Emoji2).</summary>
     public static string AddEmoji => "\uE76E";
 
+    public static string AddMagnify => "\uE721";
+
     /// <summary>Bring forward: an arrow up (Up).</summary>
     public static string BringForward => "\uE74A";
 
@@ -102,7 +104,7 @@ public static class StudioGlyphs
     public static IReadOnlyList<string> All =>
     [
         .. StudioInspectorPanels.All.Select(StudioInspectorPanels.GetGlyph),
-        SplitScene, AddZoom, AddCut, AddSpeed, AddArrow, AddCallout, AddText, AddRectangle, AddEllipse, AddRedaction, AddEmoji, BringForward, SendBack, SuggestZooms, RemoveSuggestions, Delete, MergeCaptions,
+        SplitScene, AddZoom, AddCut, AddSpeed, AddArrow, AddCallout, AddText, AddRectangle, AddEllipse, AddRedaction, AddEmoji, AddMagnify, BringForward, SendBack, SuggestZooms, RemoveSuggestions, Delete, MergeCaptions,
         TrimStart, TrimEnd, ResetCrop, ShowScene, SaveDefaultLook, SaveRecording, AddSilence, AddNarration,
         OpenProject, OpenRecentProject, SaveProject, DeleteProject,
     ];

@@ -24,7 +24,8 @@ LINE_DIR = FIXTURES / "line"
 PEN_DIR = FIXTURES / "pen"
 POINTER_DIR = FIXTURES / "pointer"
 CALLOUT_DIR = FIXTURES / "callout"
-FIXTURE_DIRS = [ARROW_DIR, ALIGNMENT_DIR, LINE_DIR, PEN_DIR, POINTER_DIR, CALLOUT_DIR]
+MAGNIFY_DIR = FIXTURES / "magnify"
+FIXTURE_DIRS = [ARROW_DIR, ALIGNMENT_DIR, LINE_DIR, PEN_DIR, POINTER_DIR, CALLOUT_DIR, MAGNIFY_DIR]
 
 # Arrow geometry. Points are y-down; widths are in source-image pixels and `scale` is the
 # caller's units per image pixel. An arrow is one filled outline: a tapered shaft along a
@@ -805,8 +806,20 @@ def generate_clouds():
     }
 
 
+def generate_magnify():
+    cases = []
+    for radius, zoom, glass in [(0, 2, True), (0.76, 3.1, True), (0.88, 2, True),
+                                (0.98, 5, True), (1, 1, True), (1, 2, False)]:
+        bend = clamp((radius - 0.76) / 0.24, 0, 1) ** 2 if glass else 0
+        cases.append({
+            "radius": radius, "zoom": zoom, "glassOptics": glass,
+            "scale": (1 - 0.095 * bend) / zoom, "fringe": 0.009 * bend / zoom,
+        })
+    return {"description": "Source sampling scales at fractions of the Magnify lens radius.", "cases": cases}
+
+
 def generated_files():
-    files = {}
+    files = {Path("magnify") / "lens.json": generate_magnify()}
     for filename, fixture in generate_arrows().items():
         files[Path("arrow") / filename] = fixture
     for filename, fixture in generate_pens().items():

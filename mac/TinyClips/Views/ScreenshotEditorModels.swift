@@ -192,6 +192,7 @@ enum EditTool: String, CaseIterable {
     case emoji = "face.smiling"
     case blur = "eye.slash"
     case pointer = "cursorarrow"
+    case magnify = "magnifyingglass"
 
     // Callout remains an annotation and a persisted setting, but is a choice inside Text.
     static let toolbarTools = allCases.filter { $0 != .callout }
@@ -213,6 +214,7 @@ enum EditTool: String, CaseIterable {
         case .emoji: return "Emoji"
         case .blur: return "Redact"
         case .pointer: return "Pointer"
+        case .magnify: return "Magnify"
         }
     }
 
@@ -220,7 +222,7 @@ enum EditTool: String, CaseIterable {
     /// Redactions only cover image pixels, and crop selects part of the image.
     var canOverflowImage: Bool {
         switch self {
-        case .rectangle, .circle, .arrow, .line, .pencil, .text, .callout, .number, .emoji, .pointer: return true
+        case .rectangle, .circle, .arrow, .line, .pencil, .text, .callout, .number, .emoji, .pointer, .magnify: return true
         case .move, .background, .crop, .blur: return false
         }
     }
@@ -230,7 +232,7 @@ enum EditTool: String, CaseIterable {
     var supportsRotation: Bool {
         switch self {
         case .emoji, .text, .callout, .rectangle, .circle, .pencil, .pointer: return true
-        case .move, .background, .crop, .arrow, .line, .number, .blur: return false
+        case .move, .background, .crop, .arrow, .line, .number, .blur, .magnify: return false
         }
     }
 
@@ -252,6 +254,7 @@ enum EditTool: String, CaseIterable {
         case .emoji: return "emoji"
         case .blur: return "redact"
         case .pointer: return "pointer"
+        case .magnify: return "magnify"
         }
     }
 
@@ -810,6 +813,7 @@ struct ScreenshotAnnotation: Identifiable {
     var outlineColor: Color = .black
     var outlineWidth: CGFloat = 0
     var pointer = PointerAppearance()
+    var lens = MagnifyLens()
     /// Clockwise rotation in radians around the center of `rect` for tools where `tool.storesRotation`.
     var rotation: CGFloat = 0
 
@@ -1045,10 +1049,11 @@ extension Array where Element == ScreenshotAnnotation {
         return layers
     }
 
-    /// Stronger redactions occupy later redaction slots; other annotation slots stay unchanged.
-    /// Opaque redactions stay on top. Preview, export, and hit-testing share this order.
+    /// Lenses sit below other markup. Stronger redactions occupy later redaction slots,
+    /// with opaque redactions on top. Preview, export, and hit-testing share this order.
     var drawOrderIndices: [Int] {
-        var order = indices.filter { !self[$0].isOpaqueRedaction }
+        var order = indices.filter { self[$0].tool == .magnify }
+        order += indices.filter { self[$0].tool != .magnify && !self[$0].isOpaqueRedaction }
         let redactionSlots = order.indices.filter { self[order[$0]].tool == .blur }
         let redactions = redactionSlots.map { order[$0] }.sorted {
             let lhs = self[$0].redactionBlurPreset.drawingPriority
