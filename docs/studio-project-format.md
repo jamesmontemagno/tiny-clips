@@ -1368,7 +1368,7 @@ A v2 project may carry a **plan**: an ordered list of segments that are written 
 
 | Property | Type | Notes |
 |---|---|---|
-| `plan` | `Plan` | Optional root object. Only in schema 2. |
+| `plan` | `Plan` | Optional root object. Requires schema 2 or later. |
 | `plan.segments` | `Segment[]` | Ordered as they play. May be empty. |
 | `timeline.clips[].segmentId` | string | Optional. The segment the clip belongs to. |
 | `timeline.clips[].takeId` | string | Optional. The take of that segment the clip came from. |

@@ -39,7 +39,7 @@ internal static class StudioNarrationMedia
 
     internal static void Validate(WaveFileReader reader, StudioNarrationSource source)
     {
-        var format = reader.WaveFormat;
+        var format = reader.WaveFormat is WaveFormatExtensible extended ? extended.ToStandardWaveFormat() : reader.WaveFormat;
         if (format.BitsPerSample != 16 || format.SampleRate != SampleRate || format.Channels != 2
             || format.Encoding != WaveFormatEncoding.Pcm || reader.Length / Format.BlockAlign != Math.Round(source.Duration * SampleRate))
             throw new StudioProjectInvalidException($"The format or length of {source.File} changed.");

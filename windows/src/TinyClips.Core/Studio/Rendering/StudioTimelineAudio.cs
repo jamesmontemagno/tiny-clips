@@ -29,7 +29,7 @@ internal sealed class StudioTimelineAudio : IStudioPcmSource, IDisposable
             var offset = StudioRenderingMath.SecondsToSamples(clip.ProjectStart, Format.SampleRate);
             var ranges = StudioRenderingMath.BuildAudioPlan(local, Format.SampleRate).Ranges
                 .Select(range => range with { OutputStartSample = range.OutputStartSample + offset }).ToArray();
-            if (ranges.Length > 0)
+            if (ranges.Length > 0 || project.SchemaVersion < 3)
                 entries.Add(new(clip.ClipId, path, local.Sources.Screen.Duration, StudioSound.Volume(local.Audio), ranges, clip, local));
         }
         TotalSamples = StudioRenderingMath.SecondsToSamples(map.Duration, Format.SampleRate);

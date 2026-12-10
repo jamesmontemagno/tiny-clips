@@ -683,7 +683,7 @@ extension StudioCompositionBuilder {
             }
         }
         try StudioTimelineSound.validate(project)
-        let narration = timeline.audioClips.filter { !$0.muted && time(min(map.duration, $0.projectEnd)) > time($0.projectStart) }
+        let narration = timeline.audioClips.filter { !$0.muted && $0.projectStart < map.duration }
         let audioByID = Dictionary(uniqueKeysWithValues: timeline.audioSources.map { ($0.id, $0) })
         for row in StudioTimelineSound.rows(narration) {
             var lane = try LaneTrack(in: composition, type: .audio)

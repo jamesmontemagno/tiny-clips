@@ -644,6 +644,8 @@ public sealed partial class StudioEditorSession
         State = StudioEditorLoadState.Unavailable;
         UnavailableMessage = string.IsNullOrWhiteSpace(message) ? "The project could not be opened." : message;
         HasScreenRecordingToSave = FindScreenRecordingQuietly();
+        if (HasScreenRecordingToSave && Model?.Manifest.SchemaVersion >= 3)
+            UnavailableMessage += " Saving the screen recording recovers the unedited original, including muted sound, without narration.";
         IsPlaying = false;
         RaiseChanged(StudioEditorChanges.All);
     }

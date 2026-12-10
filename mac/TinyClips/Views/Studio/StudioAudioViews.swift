@@ -253,18 +253,20 @@ private struct StudioSoundBlock: View {
         .gesture(gesture(x: x, width: width))
         .help(label + ". Drag to move; drag either edge to trim.")
         .accessibilityElement(children: .ignore).accessibilityLabel(label).accessibilityAddTraits(.isButton)
-        .accessibilityAddTraits(selected ? .isSelected : []).accessibilityAction { select() }
+        .accessibilityAddTraits(selected ? .isSelected : []).accessibilityAction { select(at: start) }
     }
 
-    private func select() { viewModel.selectSound(narrationID: clip?.id, silence: index) }
+    private func select(at time: Double) {
+        if clip != nil { viewModel.scrubProject(to: time) } else { viewModel.scrub(to: time) }
+        viewModel.selectSound(narrationID: clip?.id, silence: index)
+    }
 
     private func gesture(x: CGFloat, width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named("soundLane"))
             .onChanged { drag in
                 if part == nil {
                     part = StudioEditorModel.laneBlockPart(x: Double(drag.startLocation.x - x), blockWidth: Double(width), isSelected: selected)
-                    viewModel.pause()
-                    select()
+                    select(at: Double((drag.startLocation.x - StudioTimelineMetrics.edgeInset) / scale))
                 }
                 guard abs(drag.translation.width) >= 2 else { delta = 0; return }
                 let amount = Double(drag.translation.width / scale)

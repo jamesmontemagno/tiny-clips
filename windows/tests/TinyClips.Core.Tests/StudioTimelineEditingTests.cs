@@ -134,6 +134,13 @@ public sealed class StudioTimelineEditingTests
         Assert.Equal(4.5, read.AudioClips[0].ProjectEnd);
         Assert.Equal(1, read.AudioClips[1].Volume);
         Assert.True(read.AudioClips[0].ExtensionData["futureClip"].GetBoolean());
+        var planned = StudioPlanEditing.CreatePlan(edited);
+        var segment = Assert.Single(planned.Plan!.Segments);
+        var skipped = StudioPlanEditing.SetSegmentInclusion(planned, segment.Id, StudioSegmentInclusion.Skip);
+        Assert.Empty(skipped.Timeline!.Clips);
+        var reopened = StudioProjectJson.ReadProject(StudioProjectJson.WriteProject(skipped));
+        var restored = StudioPlanEditing.SetSegmentInclusion(reopened, segment.Id, StudioSegmentInclusion.Include);
+        Assert.True(StudioEditableState.From(planned).ContentEquals(StudioEditableState.From(restored)));
         Assert.Throws<StudioProjectInvalidException>(() => StudioTimelineSound.Edit(project, "a", remove: true));
         Assert.Throws<StudioProjectInvalidException>(() => StudioTimelineSound.Edit(project, "first", sourceEnd: 6));
         Assert.Throws<StudioProjectInvalidException>(() => StudioProjectJson.ReadProject(json.Replace("narration-test.wav", "../outside.wav")));

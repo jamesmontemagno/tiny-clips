@@ -132,7 +132,10 @@ public sealed partial class StudioViewModel
                 Announce("Narration added at the playhead.", "StudioAudio", StudioAnnouncementKind.Information);
             }
         }
-        catch (OperationCanceledException) when (cancel.IsCancellationRequested || _session.IsClosed) { }
+        catch (OperationCanceledException ex) when (cancel.IsCancellationRequested || ex.CancellationToken.IsCancellationRequested || _session.IsClosed)
+        {
+            if (!_session.IsClosed) Announce("Narration canceled.", "StudioAudio", StudioAnnouncementKind.Information);
+        }
         catch (Exception ex) when (IsAudioError(ex)) { ShowError($"Could not add narration: {ex.Message}"); }
         finally
         {

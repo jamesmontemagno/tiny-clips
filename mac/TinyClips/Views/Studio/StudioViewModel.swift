@@ -1123,7 +1123,8 @@ final class StudioViewModel: ObservableObject {
     /// now, so that the message can offer to save it.
     private func becomeUnavailable(_ message: String) {
         canSaveScreenRecording = store.screenRecordingURL(id: projectID) != nil
-        state = .unavailable(message)
+        let warn = canSaveScreenRecording && (manifest?.schemaVersion ?? 1) >= 3
+        state = .unavailable(warn ? message + " Saving the screen recording recovers the unedited original, including muted sound, without narration." : message)
     }
 
     /// Saves the screen recording of a project that cannot be shown as an ordinary video, and
