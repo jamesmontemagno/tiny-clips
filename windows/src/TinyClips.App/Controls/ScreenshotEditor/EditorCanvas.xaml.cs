@@ -386,7 +386,7 @@ public sealed partial class EditorCanvas : UserControl
             EditTool.Counter => "Click to add a badge. Drag the selected badge to move it, or click elsewhere for the next number.",
             EditTool.Emoji => "Click to place an emoji. Drag it or its handles to adjust it; click elsewhere to place another.",
             EditTool.Pointer => "Click where the pointer should point. Drag it or its handles to adjust it; click elsewhere to place another.",
-            EditTool.Magnify => "Click a detail to magnify it. Ctrl+Tab selects the next lens.",
+            EditTool.Magnify => "Click a detail or focus the canvas and press Enter to place a lens. Ctrl+Tab selects the next lens.",
             EditTool.Pen => "Drag to draw freehand.",
             EditTool.Redact => "Drag over content to redact it.",
             EditTool.Rectangle or EditTool.Ellipse => "Drag to draw. Hold Shift for a perfect shape.",
@@ -1872,9 +1872,16 @@ public sealed partial class EditorCanvas : UserControl
     private bool IsInsideScreenshot(Point point) => _controller.Bitmap is { } bitmap
         && new Rect(0, 0, bitmap.PixelWidth, bitmap.PixelHeight).Contains(point);
 
-    internal bool HandleAnnotationKey(object source, Windows.System.VirtualKey key, bool ctrl, bool shift, bool alt)
+    internal bool HandleAnnotationKey(object source, Windows.System.VirtualKey key, bool ctrl, bool shift, bool alt, bool isRepeat)
     {
         if (!ReferenceEquals(source, OverlayCanvas)) return false;
+        if (key == Windows.System.VirtualKey.Enter && !ctrl && !shift && !alt
+            && _controller.Tool == EditTool.Magnify && _controller.Bitmap is { } bitmap)
+        {
+            if (!isRepeat && _capturedPointer is null)
+                _controller.PlaceLens(new Point(bitmap.PixelWidth / 2.0, bitmap.PixelHeight / 2.0));
+            return true;
+        }
         if (ctrl && key == Windows.System.VirtualKey.Tab)
         {
             var items = _controller.Annotations.Where(a => _controller.Tool == EditTool.Magnify

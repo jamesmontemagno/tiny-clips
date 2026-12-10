@@ -311,6 +311,43 @@ final class ScreenshotRedactionTests: XCTestCase {
     }
 
     @MainActor
+    func testLargeLensPreviewRerendersWhenRedactionIsRevertedBeforeCompletion() async throws {
+        let source = try makeColorQuadrants(width: 800, height: 800)
+        let (editor, cleanup) = try makeEditor(source: source)
+        defer { cleanup() }
+        editor.selectedTool = .magnify
+        editor.updateLens(MagnifyLens(), sizePercent: 80)
+        editor.placeLens(at: CGPoint(x: 0.5, y: 0.5))
+        let lens = try XCTUnwrap(editor.annotations.first)
+        XCTAssertGreaterThan(editor.lensRaster(for: lens, preview: true).side, 512)
+
+        func expectPreview(_ description: String) -> (XCTestExpectation, AnyCancellable) {
+            let ready = expectation(description: description)
+            let subscription = editor.objectWillChange.sink {
+                if editor.lensPreview(for: lens) != nil { ready.fulfill() }
+            }
+            return (ready, subscription)
+        }
+
+        let (initial, initialSubscription) = expectPreview("initial large lens preview")
+        XCTAssertNil(editor.lensPreview(for: lens))
+        await fulfillment(of: [initial], timeout: 10)
+        initialSubscription.cancel()
+        let original = try XCTUnwrap(editor.lensPreview(for: lens))
+
+        editor.annotations.append(ScreenshotAnnotation(tool: .blur, rect: CGRect(x: 0.45, y: 0.45, width: 0.1, height: 0.1),
+                                                       color: .black, lineWidth: 0, text: "", points: [], isOpaqueRedaction: true))
+        XCTAssertNil(editor.lensPreview(for: lens), "Changing masks must immediately hide the old frame")
+        editor.annotations.removeLast()
+        let (restored, restoredSubscription) = expectPreview("restored large lens preview")
+        defer { restoredSubscription.cancel() }
+        XCTAssertNil(editor.lensPreview(for: lens))
+        await fulfillment(of: [restored], timeout: 10)
+        let preview = try XCTUnwrap(editor.lensPreview(for: lens))
+        XCTAssertEqual(preview.dataProvider?.data as Data?, original.dataProvider?.data as Data?)
+    }
+
+    @MainActor
     func testOverlappingRedactionsKeepTheStrongerPixelsInEitherOrder() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }

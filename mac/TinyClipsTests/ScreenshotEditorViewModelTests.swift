@@ -787,6 +787,40 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testLensKeyboardActionsPlaceAndCycleWithoutSelectingOtherAnnotations() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.selectedTool = .rectangle
+        XCTAssertFalse(editor.placeLensAtCenter())
+        XCTAssertFalse(editor.cycleLensSelection())
+
+        editor.selectedTool = .magnify
+        XCTAssertTrue(editor.placeLensAtCenter())
+        let first = try XCTUnwrap(editor.annotations.first)
+        XCTAssertEqual(first.rect.midX, 0.5, accuracy: 1e-8)
+        XCTAssertEqual(first.rect.midY, 0.5, accuracy: 1e-8)
+        XCTAssertEqual(editor.selectedAnnotationIndex, 0)
+
+        editor.selectedTool = .rectangle
+        editor.handleDrag(start: CGPoint(x: 0.1, y: 0.1), current: CGPoint(x: 0.3, y: 0.3))
+        editor.handleDragEnd(start: CGPoint(x: 0.1, y: 0.1), end: CGPoint(x: 0.3, y: 0.3))
+        XCTAssertEqual(editor.annotations.map(\.tool), [.magnify, .rectangle])
+        editor.selectedTool = .magnify
+        XCTAssertTrue(editor.placeLensAtCenter())
+        XCTAssertEqual(editor.selectedAnnotationIndex, 2)
+
+        XCTAssertTrue(editor.cycleLensSelection())
+        XCTAssertEqual(editor.selectedAnnotationIndex, 0)
+        XCTAssertTrue(editor.cycleLensSelection(backwards: true))
+        XCTAssertEqual(editor.selectedAnnotationIndex, 2)
+        XCTAssertTrue(editor.clearAnnotationSelection())
+        XCTAssertTrue(editor.cycleLensSelection(backwards: true))
+        XCTAssertEqual(editor.selectedAnnotationIndex, 2)
+        editor.undo()
+        XCTAssertEqual(editor.annotations.map(\.tool), [.magnify, .rectangle])
+    }
+
+    @MainActor
     func testPointerPlacementKeepsHotspotAtTheImageEdgeAndUndoRestoresAppearance() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }

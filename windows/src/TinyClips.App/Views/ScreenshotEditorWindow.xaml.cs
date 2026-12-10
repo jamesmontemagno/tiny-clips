@@ -623,7 +623,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         var alt = Microsoft.UI.Input.InputKeyboardSource
             .GetKeyStateForCurrentThread(Windows.System.VirtualKey.Menu)
             .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-        if (Canvas.HandleAnnotationKey(e.OriginalSource, e.Key, ctrl, shift, alt))
+        if (Canvas.HandleAnnotationKey(e.OriginalSource, e.Key, ctrl, shift, alt, e.KeyStatus.WasKeyDown))
         {
             e.Handled = true;
             return;

@@ -697,6 +697,27 @@ class ScreenshotEditorViewModel: ObservableObject {
                                               lineWidth: 0, text: "", points: [], lens: lensDefault))
     }
 
+    @discardableResult
+    func placeLensAtCenter() -> Bool {
+        guard selectedTool == .magnify, canvasDrag == nil, originalImage != nil else { return false }
+        placeLens(at: CGPoint(x: 0.5, y: 0.5))
+        return true
+    }
+
+    @discardableResult
+    func cycleLensSelection(backwards: Bool = false) -> Bool {
+        guard canvasDrag == nil else { return false }
+        let lenses = annotations.indices.filter { annotations[$0].tool == .magnify }
+        guard !lenses.isEmpty else { return false }
+        if let index = selectedLensIndex, let current = lenses.firstIndex(of: index) {
+            let step = backwards ? -1 : 1
+            selectedAnnotationIndex = lenses[(current + step + lenses.count) % lenses.count]
+        } else {
+            selectedAnnotationIndex = backwards ? lenses.last : lenses.first
+        }
+        return true
+    }
+
     func setAdjustingLens(_ adjusting: Bool) {
         isAdjustingLens = adjusting
         didRecordLensAdjustment = false
@@ -3099,7 +3120,10 @@ class ScreenshotEditorViewModel: ObservableObject {
         if preview.requested == raster { return preview.image }
         lensPreviews[id] = preview
         // A frame sampled before a redaction must disappear immediately, even during a drag.
-        if preview.requested?.masks != raster.masks { preview.image = nil }
+        if preview.requested?.masks != raster.masks {
+            preview.image = nil
+            preview.rendered = nil
+        }
         preview.requested = raster
         guard let source = annotationSource else { return preview.image }
         if raster.side <= Self.inlineLensPreviewSide {
