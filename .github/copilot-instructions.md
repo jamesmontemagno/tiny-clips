@@ -44,6 +44,8 @@ Do not mix platform-specific implementation patterns:
 
 ### macOS (always validate both schemes for mac changes)
 
+Run both Debug builds below once as a final validation pass after all macOS app source and build configuration edits are complete, rather than after each change. If a Swift or Xcode project edit lands after that pass, the earlier success no longer validates the final state; rerun both schemes before finishing.
+
 ```bash
 xcodebuild test -project mac/TinyClips.xcodeproj -scheme TinyClips -configuration Debug \
   CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO

@@ -689,12 +689,33 @@ class ScreenshotEditorViewModel: ObservableObject {
         return String(format: "%.1f× at %.0f, %.0f", annotation.lens.zoom, rect.midX, rect.midY)
     }
 
-    func placeLens(at center: CGPoint = CGPoint(x: 0.5, y: 0.5)) {
+    func placeLens(at center: CGPoint) {
         guard imagePixelSize.width > 0, imagePixelSize.height > 0,
               (0...1).contains(center.x), (0...1).contains(center.y) else { return }
         let rect = MagnifyLens.place(at: center, percent: lensSizeDefault, imageSize: imagePixelSize)
         commitAnnotation(ScreenshotAnnotation(tool: .magnify, rect: rect, color: .clear,
                                               lineWidth: 0, text: "", points: [], lens: lensDefault))
+    }
+
+    @discardableResult
+    func placeLensAtCenter() -> Bool {
+        guard selectedTool == .magnify, canvasDrag == nil, originalImage != nil else { return false }
+        placeLens(at: CGPoint(x: 0.5, y: 0.5))
+        return true
+    }
+
+    @discardableResult
+    func cycleLensSelection(backwards: Bool = false) -> Bool {
+        guard canvasDrag == nil else { return false }
+        let lenses = annotations.indices.filter { annotations[$0].tool == .magnify }
+        guard !lenses.isEmpty else { return false }
+        if let index = selectedLensIndex, let current = lenses.firstIndex(of: index) {
+            let step = backwards ? -1 : 1
+            selectedAnnotationIndex = lenses[(current + step + lenses.count) % lenses.count]
+        } else {
+            selectedAnnotationIndex = backwards ? lenses.last : lenses.first
+        }
+        return true
     }
 
     func setAdjustingLens(_ adjusting: Bool) {
@@ -3072,16 +3093,21 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     private final class LensPreview {
         var requested: MagnifyRaster?
+        var rendered: MagnifyRaster?
         var image: CGImage?
         var rendering = false
     }
+
+    /// Frames up to this side render in a few milliseconds, so they are drawn inline. This keeps a dragged lens's
+    /// contents in step with the pointer instead of trailing it by an asynchronous frame and a second redraw.
+    private static let inlineLensPreviewSide = 512
 
     func lensRaster(for annotation: ScreenshotAnnotation, preview: Bool) -> MagnifyRaster {
         let bounds = scaledRect(annotation.rect, imageSize: imagePixelSize, origin: .zero)
         var masks = annotations.filter { $0.tool == .blur }.map(\.rect)
         if preview, let currentAnnotation, currentAnnotation.tool == .blur { masks.append(currentAnnotation.rect) }
         let adjusting = frozenAnnotationOverflow != nil && selectedLensIndex.map { annotations[$0].id } == annotation.id
-        let limit = preview ? (adjusting ? 512 : 2048) : Int.max
+        let limit = preview ? (adjusting ? Self.inlineLensPreviewSide : 2048) : Int.max
         return MagnifyRaster(bounds: bounds, lens: annotation.lens,
                              masks: masks.map { scaledRect($0.standardized, imageSize: imagePixelSize, origin: .zero) },
                              side: min(limit, Int(ceil(MagnifyLens.visualBounds(bounds).width))))
@@ -3094,21 +3120,34 @@ class ScreenshotEditorViewModel: ObservableObject {
         if preview.requested == raster { return preview.image }
         lensPreviews[id] = preview
         // A frame sampled before a redaction must disappear immediately, even during a drag.
-        if preview.requested?.masks != raster.masks { preview.image = nil }
+        if preview.requested?.masks != raster.masks {
+            preview.image = nil
+            preview.rendered = nil
+        }
         preview.requested = raster
-        if !preview.rendering, let source = annotationSource {
+        guard let source = annotationSource else { return preview.image }
+        if raster.side <= Self.inlineLensPreviewSide {
+            preview.image = raster.render(source: source)
+            preview.rendered = raster
+            if preview.image == nil { NSLog("Could not render screenshot lens preview") }
+            return preview.image
+        }
+        if !preview.rendering {
             preview.rendering = true
             Task { [weak self] in
                 defer { preview.rendering = false }
-                while let request = preview.requested {
+                while let request = preview.requested, request != preview.rendered {
                     let frame = await Task.detached(priority: .userInitiated) { request.render(source: source) }.value
                     guard let self, self.lensPreviews[id] === preview else { return }
-                    if request.masks == preview.requested?.masks {
+                    // An inline frame may have caught up while this one rendered; never replace it with an older one.
+                    guard preview.requested != preview.rendered else { return }
+                    // A superseded frame shows stale geometry or zoom; drop it and render the latest request instead.
+                    if request == preview.requested {
                         preview.image = frame
+                        preview.rendered = request
                         if frame == nil { NSLog("Could not render screenshot lens preview") }
                         self.objectWillChange.send()
                     }
-                    if request == preview.requested { return }
                 }
             }
         }
@@ -3122,8 +3161,7 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     private func exportedLens(for annotation: ScreenshotAnnotation, source: CGImage) -> CGImage? {
         let raster = lensRaster(for: annotation, preview: false)
-        if let preview = lensPreviews[annotation.id], !preview.rendering,
-           preview.requested == raster, let image = preview.image { return image }
+        if let preview = lensPreviews[annotation.id], preview.rendered == raster, let image = preview.image { return image }
         return raster.render(source: source)
     }
 

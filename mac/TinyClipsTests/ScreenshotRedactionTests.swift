@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import XCTest
 @testable import TinyClips
 
@@ -261,6 +262,89 @@ final class ScreenshotRedactionTests: XCTestCase {
         XCTAssertLessThan(try luminance(crop, x: 5, y: 5), 0.01)
         editor.undo()
         XCTAssertEqual(editor.annotations.last?.rect, lens.rect)
+    }
+
+    @MainActor
+    func testDraggedLensPreviewTracksThePointerWithoutWaiting() throws {
+        let source = try makeColorQuadrants(width: 200, height: 100)
+        let (editor, cleanup) = try makeEditor(source: source)
+        defer { cleanup() }
+        editor.selectedTool = .magnify
+        editor.placeLens(at: CGPoint(x: 0.25, y: 0.25))
+        editor.handleDrag(start: CGPoint(x: 0.25, y: 0.25), current: CGPoint(x: 0.75, y: 0.25))
+        let moved = try XCTUnwrap(editor.annotations.first)
+        // The frame for the new position is ready during the same draw, not after a background render.
+        let preview = try XCTUnwrap(editor.lensPreview(for: moved))
+        let expected = try XCTUnwrap(editor.lensRaster(for: moved, preview: true).render(source: source))
+        XCTAssertEqual(preview.dataProvider?.data as Data?, expected.dataProvider?.data as Data?)
+        editor.handleDragEnd(start: CGPoint(x: 0.25, y: 0.25), end: CGPoint(x: 0.75, y: 0.25))
+    }
+
+    @MainActor
+    func testSupersededLargeLensPreviewIsNeverShown() async throws {
+        let source = try makeColorQuadrants(width: 2000, height: 1000)
+        let (editor, cleanup) = try makeEditor(source: source)
+        defer { cleanup() }
+        editor.selectedTool = .magnify
+        editor.updateLens(MagnifyLens(), sizePercent: 80)
+        editor.placeLens(at: CGPoint(x: 0.3, y: 0.5))
+        let first = try XCTUnwrap(editor.annotations.first)
+        XCTAssertGreaterThan(editor.lensRaster(for: first, preview: true).side, 512)
+        XCTAssertNil(editor.lensPreview(for: first))
+        // Let the background render of the first position start before the lens moves.
+        await Task.yield()
+
+        editor.annotations[0].rect = first.rect.offsetBy(dx: 0.4, dy: 0)
+        let moved = editor.annotations[0]
+        let expected = try XCTUnwrap(editor.lensRaster(for: moved, preview: true).render(source: source))
+        var shown: [Data?] = []
+        let rendered = expectation(description: "latest lens frame")
+        let subscription = editor.objectWillChange.sink {
+            let data = editor.lensPreview(for: moved)?.dataProvider?.data as Data?
+            shown.append(data)
+            if data == expected.dataProvider?.data as Data? { rendered.fulfill() }
+        }
+        defer { subscription.cancel() }
+        _ = editor.lensPreview(for: moved)
+        await fulfillment(of: [rendered], timeout: 10)
+        XCTAssertEqual(shown, [expected.dataProvider?.data as Data?])
+    }
+
+    @MainActor
+    func testLargeLensPreviewRerendersWhenRedactionIsRevertedBeforeCompletion() async throws {
+        let source = try makeColorQuadrants(width: 800, height: 800)
+        let (editor, cleanup) = try makeEditor(source: source)
+        defer { cleanup() }
+        editor.selectedTool = .magnify
+        editor.updateLens(MagnifyLens(), sizePercent: 80)
+        editor.placeLens(at: CGPoint(x: 0.5, y: 0.5))
+        let lens = try XCTUnwrap(editor.annotations.first)
+        XCTAssertGreaterThan(editor.lensRaster(for: lens, preview: true).side, 512)
+
+        func expectPreview(_ description: String) -> (XCTestExpectation, AnyCancellable) {
+            let ready = expectation(description: description)
+            let subscription = editor.objectWillChange.sink {
+                if editor.lensPreview(for: lens) != nil { ready.fulfill() }
+            }
+            return (ready, subscription)
+        }
+
+        let (initial, initialSubscription) = expectPreview("initial large lens preview")
+        XCTAssertNil(editor.lensPreview(for: lens))
+        await fulfillment(of: [initial], timeout: 10)
+        initialSubscription.cancel()
+        let original = try XCTUnwrap(editor.lensPreview(for: lens))
+
+        editor.annotations.append(ScreenshotAnnotation(tool: .blur, rect: CGRect(x: 0.45, y: 0.45, width: 0.1, height: 0.1),
+                                                       color: .black, lineWidth: 0, text: "", points: [], isOpaqueRedaction: true))
+        XCTAssertNil(editor.lensPreview(for: lens), "Changing masks must immediately hide the old frame")
+        editor.annotations.removeLast()
+        let (restored, restoredSubscription) = expectPreview("restored large lens preview")
+        defer { restoredSubscription.cancel() }
+        XCTAssertNil(editor.lensPreview(for: lens))
+        await fulfillment(of: [restored], timeout: 10)
+        let preview = try XCTUnwrap(editor.lensPreview(for: lens))
+        XCTAssertEqual(preview.dataProvider?.data as Data?, original.dataProvider?.data as Data?)
     }
 
     @MainActor

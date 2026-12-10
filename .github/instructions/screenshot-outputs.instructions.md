@@ -62,3 +62,7 @@ Explicit editor/recovery **Save As** is different: preserve an existing destinat
 - Test routing and policy logic with fakes and an isolated temporary directory. Do not capture real screens or read or write the real clipboard in tests.
 - When adding a new post-capture feature, test at least these combinations: save only, clipboard only, editor only, and all three. Also test a failed output followed by recovery.
 - Validate both platforms when the flow changes. The build and test commands are in `.github/copilot-instructions.md`.
+
+## Learnings
+
+- **macOS Magnify:** During a drag, resize, or slider adjustment, render the bounded lens preview (currently 512 px per side) in the same canvas draw as the new geometry; moving the lens outline first and filling it with background-rendered pixels makes the contents trail the pointer. Keep larger idle previews asynchronous, and publish a completed frame only if its full raster request still matches the latest one, not just its redaction masks. Mask source pixels before resampling and clear cached previews immediately when masks change. Keep the same-draw and superseded-frame regression tests in [ScreenshotRedactionTests.swift](../../mac/TinyClipsTests/ScreenshotRedactionTests.swift), and manually check drag responsiveness on a large screenshot when changing the preview path.

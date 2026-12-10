@@ -1233,10 +1233,9 @@ internal sealed class EditorController : IDisposable
     public double LensSizePercent => SelectedAnnotation is { Tool: EditTool.Magnify } ann && _bitmap is not null
         ? ann.Bounds.Width * 100 / Math.Min(_bitmap.PixelWidth, _bitmap.PixelHeight) : _lensSizeDefault;
 
-    public void PlaceLens(Point? focus = null)
+    public void PlaceLens(Point center)
     {
         if (_bitmap is null) return;
-        var center = focus ?? new Point(_bitmap.PixelWidth / 2d, _bitmap.PixelHeight / 2d);
         CommitManualAnnotation(new Annotation
         {
             Tool = EditTool.Magnify,

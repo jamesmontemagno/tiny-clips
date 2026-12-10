@@ -448,11 +448,6 @@
                             Text="Bend light and add a subtle color fringe at the rim. Turn off for a plain lens."
                             TextWrapping="Wrap" />
                     </StackPanel>
-                    <Button
-                        x:Name="PlaceLensButton"
-                        AutomationProperties.AutomationId="EditorPlaceLens"
-                        Click="OnPlaceLensClick"
-                        Content="Add lens at center" />
                 </StackPanel>
 
                 <!--  Pointer (item order matches PointerStyle)  -->
