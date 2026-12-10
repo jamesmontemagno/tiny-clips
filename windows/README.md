@@ -468,7 +468,7 @@ not the package version, when replacing the highlights.
   people are found on this PC with the MediaPipe Selfie Segmentation model, which ships with the
   app under the Apache License 2.0 (**Settings › About › Third-party notices**).
   **Audio → Original audio** mutes, lowers or silences part of the selected video clip without
-  changing the picture. **Add narration** records the microphone while the edited video plays
+  changing the picture. **Audio → Add narration** records the microphone while the edited video plays
   silently, or imports a spoken WAV, M4A, AAC or MP3 at the project playhead. Narrations can
   overlap, move and trim independently and have their own volume and mute. The picture sets
   the end of playback. A silence or narration upgrades the project to v3; older builds cannot
@@ -507,7 +507,7 @@ not the package version, when replacing the highlights.
   Saving the project again preserves exported videos and unrelated content beside it.
   While idle, Tiny Clips does not reserve a Stop recording shortcut; `Ctrl+Shift+S` reaches
   Save as in Studio or the foreground app normally.
-- **Multi-clip timelines**: **Add clip** in the clip strip adds video files, a video from the
+- **Multi-clip timelines**: **Add clip** at the left of the clip strip adds video files, a video from the
   Clips Library, or **Record another segment** (the editor is hidden while the take is recorded
   and comes back with it). Additions go at the end, or at the playhead with **Insert at
   playhead**; video files dropped on the strip go where they are dropped. The first addition
@@ -516,8 +516,10 @@ not the package version, when replacing the highlights.
   clips. Added media is copied into the project, and the originals are never changed. Each
   join has a transition button: Cut, Fade Through Black, Fade Through White, or
   Cross-Dissolve. Selecting a clip edits it in the inspectors in its own time, while the
-  playhead and transport follow the whole project. The **Clip** menu splits the selected clip
-  at the playhead, moves it (`Alt+Shift+Left`/`Alt+Shift+Right`) or removes it (`Delete`).
+  playhead and transport follow the whole project. **Clip** beside **Add zoom** splits the selected
+  clip at the playhead, moves it (`Alt+Shift+Left`/`Alt+Shift+Right`) or removes it (`Delete`).
+  If the editing buttons show only icons, hover to see what they do or widen the window
+  to restore their labels.
   Each addition or change is one Undo step, and a choice that cannot be read adds nothing.
   Paired agents can do the same with the `studio.timeline.*` commands
   ([`docs/agent-integration.md`](../docs/agent-integration.md)).

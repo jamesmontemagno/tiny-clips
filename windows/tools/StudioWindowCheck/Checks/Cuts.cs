@@ -529,11 +529,7 @@ internal sealed partial class WindowChecks
             "StudioPreviousCutButton", "StudioNextCutButton", "StudioCutSectionAddButton", "StudioCutStartEarlierButton", "StudioCutStartLaterButton", "StudioCutStartAtPlayheadButton",
             "StudioCutEndEarlierButton", "StudioCutEndLaterButton", "StudioCutEndAtPlayheadButton", "StudioDeleteCutButton",
         ];
-        string[] timeline =
-        [
-            "StudioPlayPauseButton", "StudioPreviousFrameButton", "StudioNextFrameButton", "StudioAddZoomButton", "StudioAddCutButton", "StudioAddSpeedButton", "StudioStartHereButton", "StudioEndHereButton",
-            .. ClipStripStops(editor), .. LanesShown(editor), "StudioTrimStart", "StudioTrimEnd", "StudioPlayhead",
-        ];
+        var timeline = TimelineStops(editor);
         var at = order.IndexOf(section[0]);
         var sectionTogether = at >= 0 && order.Skip(at).Take(section.Length).SequenceEqual(section);
         var afterZoom = order.IndexOf("StudioZoomSectionAddButton") is >= 0 and var zoom && zoom < at;

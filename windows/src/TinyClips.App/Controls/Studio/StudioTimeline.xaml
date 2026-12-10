@@ -8,12 +8,13 @@
     IsTabStop="False">
 
     <StackPanel Padding="16,8" Spacing="6">
-        <Grid x:Name="TransportRow" ColumnSpacing="8">
+        <Grid x:Name="TransportRow" ColumnSpacing="6">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
@@ -68,10 +69,8 @@
             <!--
                 Scenes are for a recording with a camera: without one every layout is the screen alone.
 
-                Each of the six buttons that edit has a glyph before its words, one of
-                StudioGlyphs, and says its words as its name. Where the row has no room for
-                the six glyphs, as at a large text size, they give way and the words stay
-                (StudioGlyphRow, in the code behind).
+                StudioGlyphRow drops decorative icons first. If the words alone would crowd
+                the time or Clip menu, the six edit buttons show only their icons.
             -->
             <Button
                 x:Name="SplitSceneButton"
@@ -85,9 +84,21 @@
                 Visibility="{x:Bind ViewModel.HasCamera, Mode=OneWay}">
                 <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.SplitScene}" Text="Split" />
             </Button>
+            <DropDownButton
+                Grid.Column="5"
+                AutomationProperties.AutomationId="StudioClipMenuButton"
+                AutomationProperties.HelpText="Split, move or remove the selected clip."
+                AutomationProperties.Name="Clip"
+                Content="Clip"
+                IsEnabled="{x:Bind ViewModel.CanEditClips, Mode=OneWay}"
+                ToolTipService.ToolTip="Split, move or remove the selected clip">
+                <DropDownButton.Flyout>
+                    <MenuFlyout Opening="OnClipMenuOpening" Placement="BottomEdgeAlignedLeft" />
+                </DropDownButton.Flyout>
+            </DropDownButton>
             <Button
                 x:Name="AddZoomButton"
-                Grid.Column="5"
+                Grid.Column="6"
                 AutomationProperties.AutomationId="StudioAddZoomButton"
                 AutomationProperties.Name="Add zoom"
                 Click="{x:Bind ViewModel.AddZoomAtPlayhead}"
@@ -97,7 +108,7 @@
             </Button>
             <Button
                 x:Name="AddCutButton"
-                Grid.Column="6"
+                Grid.Column="7"
                 AutomationProperties.AutomationId="StudioAddCutButton"
                 AutomationProperties.Name="Add cut"
                 Click="{x:Bind ViewModel.AddCutAtPlayhead}"
@@ -107,7 +118,7 @@
             </Button>
             <Button
                 x:Name="AddSpeedButton"
-                Grid.Column="7"
+                Grid.Column="8"
                 AutomationProperties.AutomationId="StudioAddSpeedButton"
                 AutomationProperties.Name="Add speed change"
                 Click="{x:Bind ViewModel.AddSpeedAtPlayhead}"
@@ -116,7 +127,7 @@
                 <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.AddSpeed}" Text="Speed" />
             </Button>
             <Button
-                Grid.Column="8"
+                Grid.Column="9"
                 AutomationProperties.AutomationId="StudioStartHereButton"
                 AutomationProperties.Name="Start here"
                 Click="{x:Bind ViewModel.SetTrimStartAtPlayhead}"
@@ -124,7 +135,7 @@
                 <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.TrimStart}" Text="Start here" />
             </Button>
             <Button
-                Grid.Column="9"
+                Grid.Column="10"
                 AutomationProperties.AutomationId="StudioEndHereButton"
                 AutomationProperties.Name="End here"
                 Click="{x:Bind ViewModel.SetTrimEndAtPlayhead}"
@@ -135,7 +146,7 @@
             <!--  Puts the timeline away, to leave the room to the preview and the plan. The window shows a bar in its place.  -->
             <Button
                 x:Name="HideTimelineButton"
-                Grid.Column="10"
+                Grid.Column="11"
                 AutomationProperties.AutomationId="StudioHideTimelineButton"
                 AutomationProperties.Name="{x:Bind ViewModel.TimelineToggleLabel, Mode=OneWay}"
                 Click="{x:Bind ViewModel.ToggleTimeline}"

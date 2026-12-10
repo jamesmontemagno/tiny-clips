@@ -12,6 +12,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 - Studio shows up to three narration and editing lanes at once, each with an icon on the left. Scroll for more without moving the clip strip or trim bar. Silence and annotation drags show their timing and apply on release; silence controls use tenths of a second.
+- Studio’s timeline uses one fewer row. **Add Clip** sits left of the clips, and a lone clip fills the strip. **Clip** sits beside **Add Zoom**; edit buttons switch to icons with tooltips when their names won’t fit. Find **Add Narration** in the **Audio** inspector.
 - Repository .NET builds now select stable SDK 11.0.101. The Windows app targets .NET 11; the Agent CLI remains a .NET 10 tool, with both SDKs installed in Agent CI.
 - What's New highlights Studio Plan Mode, multi-clip timelines, and the new screenshot drawing and annotation tools in Tiny Clips 2.4.
 

@@ -107,19 +107,15 @@ internal sealed partial class WindowChecks
     private const string CutLane = "StudioCutLane";
     private const string SpeedLane = "StudioSpeedLane";
 
-    /// <summary>
-    /// The clip strip's stops, which sit between the transport row and the lanes: Add clip when the
-    /// window can add (these projects' store cannot, so it is disabled and no stop), the Clip menu,
-    /// and the one clip a single recording shows.
-    /// </summary>
-    private static string[] ClipStripStops(Editor editor)
+    /// <summary>The timeline's tab stops for a single recording, from the transport row down.</summary>
+    private string[] TimelineStops(Editor editor)
     {
-        var stops = new List<string>();
-        if (Find(editor, "StudioAddClipButton", 0.5)?.IsEnabled == true) { stops.Add("StudioAddClipButton"); }
-        if (Find(editor, "StudioAddNarrationButton", 0.5)?.IsEnabled == true) { stops.Add("StudioAddNarrationButton"); }
-        if (Find(editor, "StudioClipMenuButton", 0.5)?.IsEnabled == true) { stops.Add("StudioClipMenuButton"); }
-        stops.Add("StudioClip_0");
-        return [.. stops];
+        var stops = new List<string> { "StudioPlayPauseButton", "StudioPreviousFrameButton", "StudioNextFrameButton" };
+        if (editor.Expected.Sources.Camera is not null) stops.Add("StudioSplitSceneButton");
+        stops.AddRange(["StudioClipMenuButton", "StudioAddZoomButton", "StudioAddCutButton", "StudioAddSpeedButton",
+            "StudioStartHereButton", "StudioEndHereButton", "StudioHideTimelineButton"]);
+        if (Find(editor, "StudioAddClipButton", 0.5)?.IsEnabled == true) stops.Add("StudioAddClipButton");
+        return [.. stops, "StudioClip_0", .. LanesShown(editor), "StudioTrimStart", "StudioTrimEnd", "StudioPlayhead"];
     }
 
     /// <summary>The lanes that show for what the editor holds, from the top down. A lane with nothing on it takes no room and no stop.</summary>

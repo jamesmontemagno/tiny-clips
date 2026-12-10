@@ -26,7 +26,7 @@ public sealed partial class StudioTimeline : UserControl
         AddTrackIcon(TrimRow, "\uE78A", "Trim selected clip");
         ClipStrip = new StudioClipStripView(viewModel);
         ClipStripHost.Child = ClipStrip;
-        StudioGlyphRow.Attach(TransportRow);
+        StudioGlyphRow.Attach(TransportRow, allowIconOnly: true);
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
     }
@@ -135,6 +135,14 @@ public sealed partial class StudioTimeline : UserControl
     }
 
     private void OnPastEndNarrationClick(object sender, RoutedEventArgs e) => ViewModel.SelectSound(ViewModel.Narrations[0].Id);
+
+    private void OnClipMenuOpening(object sender, object e)
+    {
+        if (ClipStrip.Track.SelectedItem is { } clip)
+        {
+            ClipStrip.Track.FillClipMenu((MenuFlyout)sender, clip);
+        }
+    }
 
     // A paused playhead goes on to where the new scene has been entered, and no scene can be
     // split again that close to its end. Split is then switched off by what it did. The focus

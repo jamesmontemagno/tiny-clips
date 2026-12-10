@@ -152,7 +152,10 @@ The region selector's magnifier must also detach its Win2D `Draw` handler on clo
 `--only annotation-drag` measures 60 annotation moves on the preview, checks that
 the selection handle follows without being replaced, and checks one-step undo. It does not use the clipboard.
 
-`--only audio` checks narration and silence selection, the shared three-row viewport, lane
+`--only audio` checks the clip controls and single-clip width at both window sizes, then splits
+from the Clip menu and undoes it. It simulates 200% text in the test window's toolbar to check
+icon-only buttons, accessible names, Tab order, time and label recovery without changing Windows
+settings. It also checks narration and silence selection, the shared three-row viewport, lane
 icons and track alignment, and silence precision in the inspector. It measures 60 timeline handle
 moves each for a silence and an annotation, including layout. The block and its times must move
 without publishing intermediate project edits or full refreshes. Release commits one undo step;

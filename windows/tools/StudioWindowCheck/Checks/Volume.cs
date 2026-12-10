@@ -83,6 +83,7 @@ internal sealed partial class WindowChecks
                 model.Undo();
                 _report.Check("the whole drag undoes once and the overlap comes back", model.NarrationRows.Count == 2 && model.SelectedNarration?.ProjectStart == 3);
             });
+            OnUi(() => CheckClipLayout(editor));
             foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })
             {
                 OnUi(() => ((FrameworkElement)editor.Window.Content).RequestedTheme = theme);
@@ -114,7 +115,13 @@ internal sealed partial class WindowChecks
                 CheckLaneDrag(editor, "StudioSilenceLane", () => model.Silences[0].End);
                 CheckLaneDrag(editor, AnnotationLane, () => model.Annotations[0].End);
             });
-            OnUi(() => CheckLaneIcons(editor));
+            OnUi(() =>
+            {
+                CheckLaneIcons(editor);
+                CheckClipLayout(editor);
+                CheckClipSplit(editor);
+                CheckCompactToolbar(editor);
+            });
         }
         finally { CloseQuietly(editor); }
     }

@@ -172,11 +172,7 @@ private struct StudioEditorView: View {
             StudioInspectorView(viewModel: viewModel)
         }
         Divider()
-        StudioTimelineToggleBar(viewModel: viewModel)
-        if viewModel.isTimelineExpanded {
-            Divider()
-            StudioTimelineView(viewModel: viewModel)
-        }
+        StudioTimelineView(viewModel: viewModel)
     }
 
     @ViewBuilder private var overlayContent: some View {
@@ -1747,39 +1743,32 @@ struct StudioLaneBlockHandles: View {
     }
 }
 
-/// The strip above the timeline. It stays when the timeline is collapsed, so the timeline can be
-/// brought back from it.
-private struct StudioTimelineToggleBar: View {
+private struct StudioTimelineToggle: View {
     @ObservedObject var viewModel: StudioViewModel
     @FocusState private var isToggleFocused: Bool
 
     var body: some View {
-        HStack(spacing: 0) {
-            Button {
-                viewModel.toggleTimeline()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: viewModel.isTimelineExpanded ? "chevron.down" : "chevron.up")
-                        .frame(width: 12)
-                    Text("Timeline")
-                }
-                .font(.caption)
-                .padding(.horizontal, 8)
-                .frame(height: 22)
-                .contentShape(Rectangle())
+        Button {
+            viewModel.toggleTimeline()
+        } label: {
+            HStack(spacing: 6) {
+                if !viewModel.isTimelineExpanded { Text("Timeline") }
+                Image(systemName: viewModel.isTimelineExpanded ? "chevron.down" : "chevron.up")
+                    .frame(width: 12)
             }
-            .buttonStyle(.borderless)
-            .focused($isToggleFocused)
-            .help("\(viewModel.timelineToggleLabel) (Option-Command-T)")
-            .accessibilityLabel(viewModel.timelineToggleLabel)
-            .accessibilityIdentifier("StudioTimelineToggle")
-            .onChange(of: viewModel.isTimelineExpanded) { _, expanded in
-                if !expanded { isToggleFocused = true }
-            }
-            Spacer(minLength: 0)
+            .font(.caption)
+            .padding(.horizontal, 8)
+            .frame(height: 22)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 8)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .buttonStyle(.borderless)
+        .focused($isToggleFocused)
+        .help("\(viewModel.timelineToggleLabel) (Option-Command-T)")
+        .accessibilityLabel(viewModel.timelineToggleLabel)
+        .accessibilityIdentifier("StudioTimelineToggle")
+        .onChange(of: viewModel.isTimelineExpanded) { _, expanded in
+            if !expanded { isToggleFocused = true }
+        }
     }
 }
 
@@ -1807,92 +1796,121 @@ private struct StudioTimelineView: View {
     @ObservedObject var viewModel: StudioViewModel
 
     var body: some View {
-        VStack(spacing: 10) {
-            StudioClipStrip(viewModel: viewModel)
-            HStack(spacing: 10) {
-                Button {
-                    viewModel.togglePlayback()
-                } label: {
-                    Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
-                        .frame(width: 16)
-                }
-                .accessibilityLabel(viewModel.isPlaying ? "Pause" : "Play")
-                .help("Play or pause (Space)")
-
-                Button {
-                    viewModel.stepFrame(by: -1)
-                } label: {
-                    Image(systemName: "backward.frame.fill")
-                }
-                .accessibilityLabel("Previous frame")
-                .help("Previous frame (Left Arrow). Shift-Left goes back one second, Home to the start.")
-
-                Button {
-                    viewModel.stepFrame(by: 1)
-                } label: {
-                    Image(systemName: "forward.frame.fill")
-                }
-                .accessibilityLabel("Next frame")
-                .help("Next frame (Right Arrow). Shift-Right goes forward one second, End to the end.")
-
-                Text(viewModel.timeText)
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("Time")
-                    .accessibilityValue(viewModel.timeText)
-
-                Spacer()
-
-                if viewModel.hasCamera {
-                    Button("Split", systemImage: StudioSymbol.splitScene) {
-                        viewModel.splitSceneAtPlayhead()
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                if viewModel.isTimelineExpanded {
+                    ViewThatFits(in: .horizontal) {
+                        transport(spacing: 8)
+                        transport(spacing: 6).labelStyle(.titleOnly)
+                        transport(spacing: 4).labelStyle(.iconOnly).controlSize(.small)
                     }
-                    .disabled(!viewModel.canSplitSceneAtPlayhead)
-                    .help(viewModel.splitSceneExplanation ?? "Start a new scene at the playhead (S)")
-                    .accessibilityLabel("Split scene")
+                } else {
+                    Spacer(minLength: 0)
                 }
-
-                Button("Add Zoom", systemImage: StudioSymbol.addZoom) {
-                    viewModel.addZoomAtPlayhead()
-                }
-                .disabled(!viewModel.canAddZoomAtPlayhead)
-                .help("Add a zoom at the playhead (Z)")
-
-                Button("Cut", systemImage: StudioSymbol.addCut) {
-                    viewModel.addCutAtPlayhead()
-                }
-                .disabled(!viewModel.canAddCutAtPlayhead)
-                .help("Cut a second out of the video at the playhead (X)")
-                .accessibilityLabel("Add cut")
-
-                Button("Speed", systemImage: StudioSymbol.addSpeed) {
-                    viewModel.addSpeedAtPlayhead()
-                }
-                .disabled(!viewModel.canAddSpeedAtPlayhead)
-                .help("Play two seconds of the video twice as fast from the playhead (R)")
-                .accessibilityLabel("Add speed change")
-
-                Button("Start Here", systemImage: StudioSymbol.trimStart) {
-                    viewModel.setTrimStartAtPlayhead()
-                }
-                .help("Start the video at the playhead (I)")
-
-                Button("End Here", systemImage: StudioSymbol.trimEnd) {
-                    viewModel.setTrimEndAtPlayhead()
-                }
-                .help("End the video at the playhead (O)")
+                StudioTimelineToggle(viewModel: viewModel)
             }
-
-            VStack(spacing: 0) {
-                lanes
-                StudioTrimBar(viewModel: viewModel)
-                    .frame(height: StudioTimelineLane.trimHeight)
-                    .studioLaneLabel("Trim selected clip", symbol: "timeline.selection")
+            if viewModel.isTimelineExpanded {
+                StudioClipStrip(viewModel: viewModel)
+                VStack(spacing: 0) {
+                    lanes
+                    StudioTrimBar(viewModel: viewModel)
+                        .frame(height: StudioTimelineLane.trimHeight)
+                        .studioLaneLabel("Trim selected clip", symbol: "timeline.selection")
+                }
+                .frame(minHeight: viewModel.minimumTimelineDetailHeight, alignment: .bottom)
             }
-            .frame(minHeight: viewModel.minimumTimelineDetailHeight, alignment: .bottom)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.vertical, viewModel.isTimelineExpanded ? 8 : 0)
+    }
+
+    private func transport(spacing: CGFloat) -> some View {
+        HStack(spacing: spacing) {
+            Button {
+                viewModel.togglePlayback()
+            } label: {
+                Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
+                    .frame(width: 16)
+            }
+            .accessibilityLabel(viewModel.isPlaying ? "Pause" : "Play")
+            .help("Play or pause (Space)")
+
+            Button {
+                viewModel.stepFrame(by: -1)
+            } label: {
+                Image(systemName: "backward.frame.fill")
+            }
+            .accessibilityLabel("Previous frame")
+            .help("Previous frame (Left Arrow). Shift-Left goes back one second, Home to the start.")
+
+            Button {
+                viewModel.stepFrame(by: 1)
+            } label: {
+                Image(systemName: "forward.frame.fill")
+            }
+            .accessibilityLabel("Next frame")
+            .help("Next frame (Right Arrow). Shift-Right goes forward one second, End to the end.")
+
+            Text(viewModel.timeText)
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .fixedSize()
+                .accessibilityLabel("Time")
+                .accessibilityValue(viewModel.timeText)
+
+            Spacer(minLength: 0)
+
+            if viewModel.hasCamera {
+                Button("Split", systemImage: StudioSymbol.splitScene) {
+                    viewModel.splitSceneAtPlayhead()
+                }
+                .disabled(!viewModel.canSplitSceneAtPlayhead)
+                .help(viewModel.splitSceneExplanation ?? "Start a new scene at the playhead (S)")
+                .accessibilityLabel("Split scene")
+            }
+
+            Menu("Clip") {
+                let id = viewModel.selectedClipID ?? viewModel.projectID
+                let clips = viewModel.manifest?.timeline?.clips
+                StudioClipCommands(viewModel: viewModel, id: id, index: clips?.firstIndex { $0.id == id } ?? 0,
+                                   count: clips?.count ?? 1)
+            }
+            .labelStyle(.titleOnly)
+            .fixedSize()
+            .disabled(!viewModel.canAssemble)
+            .help("Split, trim, move or remove the selected clip")
+            .accessibilityLabel("Selected clip actions")
+
+            Button("Add Zoom", systemImage: StudioSymbol.addZoom) {
+                viewModel.addZoomAtPlayhead()
+            }
+            .disabled(!viewModel.canAddZoomAtPlayhead)
+            .help("Add a zoom at the playhead (Z)")
+
+            Button("Cut", systemImage: StudioSymbol.addCut) {
+                viewModel.addCutAtPlayhead()
+            }
+            .disabled(!viewModel.canAddCutAtPlayhead)
+            .help("Cut a second out of the video at the playhead (X)")
+            .accessibilityLabel("Add cut")
+
+            Button("Speed", systemImage: StudioSymbol.addSpeed) {
+                viewModel.addSpeedAtPlayhead()
+            }
+            .disabled(!viewModel.canAddSpeedAtPlayhead)
+            .help("Play two seconds of the video twice as fast from the playhead (R)")
+            .accessibilityLabel("Add speed change")
+
+            Button("Start Here", systemImage: StudioSymbol.trimStart) {
+                viewModel.setTrimStartAtPlayhead()
+            }
+            .help("Start the video at the playhead (I)")
+
+            Button("End Here", systemImage: StudioSymbol.trimEnd) {
+                viewModel.setTrimEndAtPlayhead()
+            }
+            .help("End the video at the playhead (O)")
+        }
     }
 
     private enum Row: Hashable {
@@ -2010,8 +2028,8 @@ private struct StudioClipStrip: View {
                 }
                 .fixedSize()
                 .disabled(!viewModel.canAssemble)
-                StudioAddNarration(viewModel: viewModel).fixedSize()
                 GeometryReader { geometry in
+                    let tileSpace = max(1, geometry.size.width - CGFloat(clips.count - 1) * (Self.joinWidth + 6))
                     ScrollView(.horizontal) {
                         HStack(spacing: 3) {
                             ForEach(Array(clips.enumerated()), id: \.element.id) { index, clip in
@@ -2020,7 +2038,7 @@ private struct StudioClipStrip: View {
                                 }
                                 let nextStart = index + 1 < clips.count ? clips[index + 1].start : total
                                 let fraction = (nextStart - clip.start) / max(0.001, total)
-                                let width = max(88, fraction * max(1, geometry.size.width - CGFloat(clips.count - 1) * (Self.joinWidth + 6)))
+                                let width = clips.count == 1 ? geometry.size.width : max(88, CGFloat(fraction) * tileSpace)
                                 let selected = clip.id == viewModel.selectedClipID || viewModel.timelineMap == nil
                                 Button {
                                     viewModel.selectTimelineClip(clip.id)
@@ -2040,7 +2058,9 @@ private struct StudioClipStrip: View {
                                 .accessibilityLabel("Clip \(index + 1) of \(clips.count): \(clip.name)")
                                 .accessibilityAddTraits(selected ? .isSelected : [])
                                 .accessibilityValue("\(StudioEditorModel.formattedTime(clip.end - clip.start)) duration")
-                                .contextMenu { clipCommands(id: clip.id, index: index, count: clips.count) }
+                                .contextMenu {
+                                    StudioClipCommands(viewModel: viewModel, id: clip.id, index: index, count: clips.count)
+                                }
                                 .onDrag {
                                     let provider = NSItemProvider()
                                     provider.registerDataRepresentation(forTypeIdentifier: StudioClipDrop.clipType.identifier,
@@ -2068,15 +2088,6 @@ private struct StudioClipStrip: View {
                         .padding(.vertical, 2)
                     }
                 }.frame(height: 36)
-                Menu {
-                    if !clips.isEmpty {
-                        let index = clips.firstIndex { $0.id == viewModel.selectedClipID } ?? 0
-                        clipCommands(id: clips[index].id, index: index, count: clips.count)
-                    }
-                } label: { Image(systemName: "ellipsis.circle") }
-                .fixedSize()
-                .disabled(clips.isEmpty)
-                .accessibilityLabel("Selected clip actions")
             }
             if viewModel.timelineMap != nil, total > 0 {
                 Slider(value: Binding(get: { viewModel.projectPlayhead }, set: { viewModel.scrubProject(to: $0) }),
@@ -2119,8 +2130,15 @@ private struct StudioClipStrip: View {
         Button("Choose from Clips Library…", systemImage: "photo.on.rectangle") { viewModel.addClip(.library, at: time) }
         Button("Record Another Segment…", systemImage: "record.circle") { viewModel.addClip(.recording, at: time) }
     }
+}
 
-    @ViewBuilder private func clipCommands(id: String, index: Int, count: Int) -> some View {
+private struct StudioClipCommands: View {
+    @ObservedObject var viewModel: StudioViewModel
+    let id: String
+    let index: Int
+    let count: Int
+
+    var body: some View {
         let active = viewModel.selectedClipID == id || viewModel.timelineMap == nil
         Button("Split Clip at Playhead") { viewModel.splitTimelineClip() }.disabled(!active || !viewModel.canSplitTimelineClip)
         Button("Trim Clip Start to Playhead") { viewModel.setTrimStartAtPlayhead() }.disabled(!active)

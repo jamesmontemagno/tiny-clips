@@ -16,12 +16,14 @@ internal static class StudioGlyphRow
     /// Watches a row, which is a grid with an item to a column or a stack, and everything in it,
     /// for a change of size: of the window, of the text size, or of what an item says.
     /// </summary>
-    public static void Attach(Panel row)
+    public static void Attach(Panel row, bool allowIconOnly = false)
     {
-        void OnSizeChanged(object sender, SizeChangedEventArgs e) => Apply(row);
+        void OnSizeChanged(object sender, SizeChangedEventArgs e) => Apply(row, allowIconOnly);
 
         row.SizeChanged += OnSizeChanged;
-        row.RegisterPropertyChangedCallback(FrameworkElement.MaxWidthProperty, static (sender, _) => Apply((Panel)sender));
+        row.RegisterPropertyChangedCallback(FrameworkElement.MaxWidthProperty, allowIconOnly
+            ? static (sender, _) => Apply((Panel)sender, allowIconOnly: true)
+            : static (sender, _) => Apply((Panel)sender, allowIconOnly: false));
         foreach (var item in row.Children.OfType<FrameworkElement>())
         {
             item.SizeChanged += OnSizeChanged;
@@ -35,7 +37,7 @@ internal static class StudioGlyphRow
         }
     }
 
-    private static void Apply(Panel row)
+    private static void Apply(Panel row, bool allowIconOnly)
     {
         var labels = new List<StudioButtonLabel>();
         var (itemsWidth, glyphsWidth, items) = (0.0, 0.0, 0);
@@ -67,17 +69,26 @@ internal static class StudioGlyphRow
             StackPanel stack => stack.Spacing * Math.Max(0, items - 1),
             _ => 0,
         };
-        var shown = labels[0].ShowsGlyph;
         // A horizontal stack can report its children's desired width even when MaxWidth clips it.
         var room = Math.Min(row.ActualWidth, row.MaxWidth);
-        var show = StudioGlyphRowLayout.ShowsGlyphs(room, itemsWidth + gaps, glyphsWidth, shown);
-        if (show != shown)
+        var needed = itemsWidth + gaps;
+        var shown = labels[0].ShowsGlyph;
+        var iconOnly = false;
+        if (allowIconOnly)
         {
-            foreach (var label in labels)
+            // Replace each label's drawn width with its measured text, keeping the time,
+            // drop-down, button padding and all other controls in the fit calculation.
+            var wordsOnly = needed + labels.Sum(label => label.TextWidth - label.ActualWidth);
+            var wasIconOnly = labels[0].IconOnly;
+            iconOnly = wordsOnly + (wasIconOnly ? StudioGlyphRowLayout.RoomToComeBack : 0) > room;
+            if (wasIconOnly)
             {
-                label.ShowsGlyph = show;
+                needed = wordsOnly;
+                shown = false;
             }
         }
+        var showGlyph = iconOnly || StudioGlyphRowLayout.ShowsGlyphs(room, needed, glyphsWidth, shown);
+        foreach (var label in labels) label.SetRowLayout(showGlyph, iconOnly);
     }
 
     // An item is as wide as it is drawn. One that takes what the others leave, as the time of

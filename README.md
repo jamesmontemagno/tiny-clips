@@ -186,7 +186,9 @@ Onboarding offers only Screenshot, Record Video, and Record GIF.
 
 To edit an existing MP4 or MOV in Studio, right-click it in Finder or File Explorer and choose **Open With → Tiny Clips**. On Windows, choose **Just once** if prompted. Tiny Clips opens the video in Studio without changing your default player.
 
-To narrate an edit, position the playhead and choose **Add Narration**. Record the microphone while the edited picture plays, or import a spoken recording. Move and trim overlapping narrations on the project timeline. In **Audio**, mute each independently or add silences to the selected clip’s **Original audio**. Narration stays in place when the video is edited; silences follow the footage. These new edits require [Studio project format v3](docs/studio-project-format.md#18-narration-and-original-audio-silences-v3).
+Use **Add Clip** at the left of the clip strip to bring in another video. To split, move or remove the selected clip, open **Clip** beside **Add Zoom** in the row above. If the editing buttons show only icons, hover to see what they do or widen the window to restore their labels.
+
+To narrate an edit, position the playhead and choose **Audio → Add Narration** in the inspector on the right. Record the microphone while the edited picture plays, or import a spoken recording. Move and trim overlapping narrations on the project timeline. In **Audio**, mute each independently or add silences to the selected clip’s **Original audio**. Narration stays in place when the video is edited; silences follow the footage. These new edits require [Studio project format v3](docs/studio-project-format.md#18-narration-and-original-audio-silences-v3).
 
 The timeline shows up to three narration and clip-edit lanes together. Hover over a lane’s icon on the left for its name. Scroll up or down to reach the other lanes; the clip strip, playhead and trim bar stay put. Drag a silence or annotation to see its timing, then release to apply it. Silence edits snap to 0.1 seconds.
 

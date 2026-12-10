@@ -444,11 +444,7 @@ internal sealed partial class WindowChecks
         // after it. And the timeline:
         // its row from left to right, then the lanes that show from top to bottom, each one stop,
         // and the trim bar.
-        string[] timeline =
-        [
-            "StudioPlayPauseButton", "StudioPreviousFrameButton", "StudioNextFrameButton", "StudioSplitSceneButton", "StudioAddZoomButton", "StudioAddCutButton", "StudioAddSpeedButton", "StudioStartHereButton", "StudioEndHereButton",
-            .. ClipStripStops(editor), .. LanesShown(editor), "StudioTrimStart", "StudioTrimEnd", "StudioPlayhead",
-        ];
+        var timeline = TimelineStops(editor);
         string[] wanted =
         [
             InspectorRailId, "StudioPreviousSceneButton", "StudioNextSceneButton", "StudioLayoutChoice", "StudioSceneSectionSplitButton", "StudioSceneEntryChoice", "StudioSceneMoveSlider",
