@@ -2415,13 +2415,66 @@ enum StudioBackgroundImageImporter {
             throw StudioBackgroundImageError.unsupported
         }
         guard width * height <= maximumPixels else { throw StudioBackgroundImageError.tooLarge }
-        // A readable header does not promise readable pixels: decode them as the renderer will.
-        guard CGImageSourceGetStatus(source) == .statusComplete,
+        // A readable header does not promise readable pixels: ImageIO fills a cut-short file with gray,
+        // so check the file reaches its end before decoding the pixels as the renderer will.
+        guard hasCompleteStructure(data, type: type),
+              CGImageSourceGetStatus(source) == .statusComplete,
               CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete,
               CGImageSourceCreateImageAtIndex(
                 source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) != nil else {
             throw StudioBackgroundImageError.damaged
         }
         return fileExtension
+    }
+
+    private static func hasCompleteStructure(_ data: Data, type: String) -> Bool {
+        let bytes = [UInt8](data)
+        switch type {
+        case "public.png": return pngReachesEnd(bytes)
+        case "public.jpeg": return jpegReachesEnd(bytes)
+        case "org.webmproject.webp": return webpReachesEnd(bytes)
+        default: return false
+        }
+    }
+
+    private static func pngReachesEnd(_ bytes: [UInt8]) -> Bool {
+        var offset = 8
+        while offset + 12 <= bytes.count {
+            let length = bytes[offset..<offset + 4].reduce(0) { $0 << 8 | Int($1) }
+            let isEnd = bytes[offset + 4..<offset + 8].elementsEqual(Array("IEND".utf8))
+            offset += 12 + length
+            if offset > bytes.count { return false }
+            if isEnd { return true }
+        }
+        return false
+    }
+
+    /// Walks the header segments to the first scan, then looks for the end-of-image marker.
+    /// Scan data stuffs any 0xFF byte, so an 0xFFD9 after it can only be the real end.
+    private static func jpegReachesEnd(_ bytes: [UInt8]) -> Bool {
+        guard bytes.count >= 4, bytes[0] == 0xFF, bytes[1] == 0xD8 else { return false }
+        var offset = 2
+        while offset + 4 <= bytes.count {
+            guard bytes[offset] == 0xFF else { return false }
+            let marker = bytes[offset + 1]
+            if marker == 0xFF { offset += 1; continue }
+            let length = Int(bytes[offset + 2]) << 8 | Int(bytes[offset + 3])
+            offset += 2 + length
+            if offset > bytes.count { return false }
+            if marker == 0xDA { break }
+        }
+        guard offset < bytes.count else { return false }
+        var index = offset
+        while index + 1 < bytes.count {
+            if bytes[index] == 0xFF && bytes[index + 1] == 0xD9 { return true }
+            index += 1
+        }
+        return false
+    }
+
+    private static func webpReachesEnd(_ bytes: [UInt8]) -> Bool {
+        guard bytes.count >= 12 else { return false }
+        let size = bytes[4..<8].reversed().reduce(0) { $0 << 8 | Int($1) }
+        return size + 8 <= bytes.count
     }
 }
