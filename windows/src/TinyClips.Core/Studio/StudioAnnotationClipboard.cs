@@ -10,10 +10,7 @@ public static class StudioAnnotationClipboard
     public const string Format = "com.tinyclips.studio.annotation.v1";
     public const int MaximumPayloadBytes = 1024 * 1024;
 
-    public static bool IsSupportedKind(string? kind) => kind is
-        StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Callout or StudioAnnotationKinds.Text
-        or StudioAnnotationKinds.Rectangle or StudioAnnotationKinds.Ellipse
-        or StudioAnnotationKinds.Redact or StudioAnnotationKinds.Emoji;
+    public static bool IsSupportedKind(string? kind) => StudioAnnotationKinds.IsKnown(kind);
 
     public static byte[] Encode(StudioAnnotationTransfer transfer)
     {
@@ -109,6 +106,11 @@ public static class StudioAnnotationClipboard
         {
             throw Invalid("Invalid annotation shadow.");
         }
+
+        if (annotation.TryGetProperty("glassOptics", out var glass) && glass.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            throw Invalid("Invalid annotation glass optics.");
+        if (annotation.TryGetProperty("zoom", out _)) _ = Number(annotation, "zoom");
+        if (annotation.TryGetProperty("diameter", out _)) _ = Number(annotation, "diameter");
 
         var start = Number(annotation, "start");
         if (Number(annotation, "end") <= start)

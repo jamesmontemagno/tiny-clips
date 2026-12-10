@@ -371,6 +371,11 @@ final class StudioTimelineRenderingTests: XCTestCase {
                              x: 0.5, y: 0.5, fill: "#000000", width: 1, height: 1, redactStyle: .solid)
         ])
         var incoming = clip("d", "import")
+        // Enlarge the blue portrait picture into its left black bar, above the vertical midpoint.
+        incoming.overlays = StudioOverlays(annotations: [
+            StudioAnnotation(id: "lens", kind: StudioAnnotationKind.magnify, attach: .frame, end: 1,
+                             x: 42.0 / 96, y: 0.25, zoom: 4, diameter: 0.85)
+        ])
         // A source cut inside the dissolve must not restart its ramp. A later slow
         // piece makes up the cut's duration so both source cards still last one second.
         incoming.edits = StudioEdits(cuts: [.init(start: 0.1875, end: 0.3125)], speed: [.init(start: 0.625, end: 0.75, rate: 0.5)])
@@ -414,13 +419,16 @@ final class StudioTimelineRenderingTests: XCTestCase {
             generator.requestedTimeToleranceAfter = .zero
             for (frame, rgb) in samples {
                 let image = try await generator.image(at: CMTime(value: Int64(frame), timescale: 30)).image
-                var pixel = [UInt8](repeating: 0, count: 4)
-                context.render(CIImage(cgImage: image), toBitmap: &pixel, rowBytes: 4,
-                               bounds: CGRect(x: 48, y: 32, width: 1, height: 1), format: .RGBA8,
-                               colorSpace: CGColorSpaceCreateDeviceRGB())
-                for channel in 0..<3 {
-                    XCTAssertEqual(Double(pixel[channel]), Double(rgb[channel]), accuracy: 28,
-                                   "\(generator === preview ? "Preview" : "Export") frame \(frame): \(pixel)")
+                let points = frame >= 75 ? [(48, 32), (25, 48)] : [(48, 32)]
+                for (x, y) in points {
+                    var pixel = [UInt8](repeating: 0, count: 4)
+                    context.render(CIImage(cgImage: image), toBitmap: &pixel, rowBytes: 4,
+                                   bounds: CGRect(x: x, y: y, width: 1, height: 1), format: .RGBA8,
+                                   colorSpace: CGColorSpaceCreateDeviceRGB())
+                    for channel in 0..<3 {
+                        XCTAssertEqual(Double(pixel[channel]), Double(rgb[channel]), accuracy: 28,
+                                       "\(generator === preview ? "Preview" : "Export") frame \(frame) at \(x), \(y): \(pixel)")
+                    }
                 }
             }
         }

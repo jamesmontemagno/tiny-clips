@@ -505,7 +505,7 @@ public sealed record StudioOverlays
     public StudioClickOverlay Clicks { get; init; } = new();
     public bool Branding { get; init; }
 
-    /// <summary>What is drawn over the picture, bottom first (section 6.10 of the project format).</summary>
+    /// <summary>What is drawn over the picture, bottom first within each group (section 6.10).</summary>
     public StudioAnnotation[] Annotations { get; init; } = [];
 
     public StudioCaptionOverlay Captions { get; init; } = new();

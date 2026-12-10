@@ -447,6 +447,12 @@ not the package version, when replacing the highlights.
   the first and the last; on the scene lane, `Delete` removes the scene the playhead is in.
   While something is being dragged, the keys that change the project do nothing; `Space` and
   the arrow keys still work.
+  **Annotate → Magnify** adds a live circular lens for up to 3 seconds of the current clip.
+  Drag to move it, resize from the rim, and trim it on the timeline. Set **Zoom** (1–5×),
+  **Size** (5–100% of the shorter frame side), or turn off **Glass optics** for a plain lens.
+  **Advanced → Attach to** pins it to a point on the recording (**Screen**) or to a spot in the
+  output (**Frame**). The lens includes the visible camera and click rings, masks redacted pixels,
+  and stays below other annotations. In Studio, `M` still adds an emoji.
   Text-entry controls retain native text copy/paste. Annotation clipboard actions are UI-only,
   not Agent API commands, and are unavailable during playback, dragging, export, or project save.
   Paste preserves position, size, attachment, style, and edited playback duration, clamping to

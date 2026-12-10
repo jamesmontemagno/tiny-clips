@@ -251,6 +251,7 @@ struct StudioAnnotationLane: View {
         case StudioAnnotationKind.ellipse: return StudioSymbol.addEllipse
         case StudioAnnotationKind.redact: return StudioSymbol.addRedaction
         case StudioAnnotationKind.emoji: return StudioSymbol.addEmoji
+        case StudioAnnotationKind.magnify: return StudioSymbol.addMagnify
         default: return StudioInspectorPanel.annotate.symbolName
         }
     }
@@ -446,6 +447,9 @@ struct StudioAnnotationInspectorSection: View {
             StudioAnnotationToolTile(title: "Emoji", name: "Add emoji", help: "Add an emoji at the playhead (M)", symbol: StudioSymbol.addEmoji) {
                 viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.emoji)
             }
+            StudioAnnotationToolTile(title: "Magnify", name: "Add magnifying lens", help: "Magnify a detail at the playhead", symbol: StudioSymbol.addMagnify) {
+                viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.magnify)
+            }
         }
         .disabled(!viewModel.canAddAnnotation)
     }
@@ -460,10 +464,12 @@ struct StudioAnnotationInspectorSection: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             if let index = viewModel.selectedAnnotationIndex, viewModel.selectedAnnotation != nil {
-                headerButton("Bring forward", symbol: StudioSymbol.bringForward, help: "Draw this annotation over the one above it in the list", isEnabled: index + 1 < viewModel.annotations.count) {
+                headerButton("Bring forward", symbol: StudioSymbol.bringForward, help: "Draw this annotation over the one above it in the list",
+                             isEnabled: StudioAnnotationGeometry.layerNeighbor(viewModel.annotations, index: index, direction: 1) != nil) {
                     viewModel.bringSelectedAnnotationForward()
                 }
-                headerButton("Send back", symbol: StudioSymbol.sendBack, help: "Draw this annotation under the one below it in the list", isEnabled: index > 0) {
+                headerButton("Send back", symbol: StudioSymbol.sendBack, help: "Draw this annotation under the one below it in the list",
+                             isEnabled: StudioAnnotationGeometry.layerNeighbor(viewModel.annotations, index: index, direction: -1) != nil) {
                     viewModel.sendSelectedAnnotationBack()
                 }
                 Divider().frame(height: 14).padding(.horizontal, 2)
@@ -512,8 +518,9 @@ struct StudioAnnotationInspectorSection: View {
         if !viewModel.annotations.isEmpty {
             ScrollView {
                 VStack(spacing: 2) {
-                    ForEach(Array(viewModel.annotations.enumerated().reversed()), id: \.offset) { index, annotation in
-                        layerRow(index: index, annotation: annotation)
+                    let items = viewModel.annotations
+                    ForEach(StudioAnnotationGeometry.drawOrder(items).reversed(), id: \.self) { index in
+                        layerRow(index: index, annotation: items[index])
                     }
                 }
                 .padding(3)
@@ -533,7 +540,7 @@ struct StudioAnnotationInspectorSection: View {
         } label: {
             HStack(spacing: 8) {
                 Circle()
-                    .fill(Self.color(colors.fill))
+                    .fill(annotation.kind == StudioAnnotationKind.magnify ? Color.clear : Self.color(colors.fill))
                     .overlay(Circle().strokeBorder(Color.primary.opacity(0.25), lineWidth: 0.5))
                     .frame(width: 10, height: 10)
                 Image(systemName: StudioAnnotationLane.symbol(for: annotation.kind))
@@ -574,10 +581,12 @@ struct StudioAnnotationInspectorSection: View {
                 areaSize(annotation)
             } else if annotation.kind == StudioAnnotationKind.emoji {
                 emojiAppearance(annotation)
+            } else if annotation.kind == StudioAnnotationKind.magnify {
+                lensAppearance(annotation)
             } else if isKnown {
                 appearance(annotation)
             }
-            if isKnown {
+            if isKnown, annotation.kind != StudioAnnotationKind.magnify {
                 slider("Rotation", StudioAnnotationGeometry.normalizeRotation(annotation.rotation), -180...180, step: 1, accessibilityTitle: "Annotation rotation") {
                     viewModel.setSelectedAnnotationRotation($0)
                 }
@@ -724,6 +733,24 @@ struct StudioAnnotationInspectorSection: View {
                 .accessibilityLabel("Redaction strength")
             }
             note(Self.redactionNote)
+        }
+    }
+
+    private func lensAppearance(_ annotation: StudioAnnotation) -> some View {
+        let zoom = Double(annotation.lens.zoom)
+        return VStack(alignment: .leading, spacing: 10) {
+            slider("Zoom", zoom, 1...5, step: 0.1, accessibilityTitle: "Lens zoom", valueText: StudioEditorModel.zoomScaleText(zoom)) {
+                viewModel.setSelectedAnnotationLens(zoom: $0)
+            }
+            slider("Size", annotation.lensDiameter, StudioAnnotation.minimumLensDiameter...1,
+                   accessibilityTitle: "Lens diameter as a percentage of the shorter frame side") {
+                viewModel.setSelectedAnnotationLens(diameter: $0)
+            }
+            note("Size is a share of the shorter frame side. Lenses sit below other annotations.")
+            Toggle("Glass optics", isOn: Binding(get: { annotation.lens.glassOptics },
+                                                 set: { viewModel.setSelectedAnnotationLens(glassOptics: $0) }))
+                .toggleStyle(.switch)
+                .help("Bend light at the rim. Turn off for a plain lens.")
         }
     }
 
@@ -897,6 +924,7 @@ struct StudioAnnotationInspectorSection: View {
         _ range: ClosedRange<Double>,
         step: Double = 0.01,
         accessibilityTitle: String? = nil,
+        valueText: String? = nil,
         _ onChange: @escaping (Double) -> Void
     ) -> some View {
         StudioSliderRow(
@@ -905,7 +933,7 @@ struct StudioAnnotationInspectorSection: View {
             value: value,
             range: range,
             step: step,
-            valueText: "\(Int((value * 100).rounded()))%",
+            valueText: valueText ?? "\(Int((value * 100).rounded()))%",
             onChange: onChange,
             onEditingChanged: { isEditing in
                 if isEditing {
@@ -1131,6 +1159,11 @@ struct StudioAnnotationPreviewLayer: View {
 
     private func selectionPath(_ handle: StudioAnnotationHandle) -> Path {
         let rect = handle.selectionBounds
+        if handle.kind == StudioAnnotationKind.magnify {
+            let origin = view(StudioAnnotationPoint(x: rect.x, y: rect.y))
+            let side = rect.width / geometry.canvasPixelsPerViewPoint
+            return Path(ellipseIn: CGRect(origin: origin, size: CGSize(width: side, height: side)))
+        }
         return Path { path in
             path.move(to: view(handle.rotated(StudioAnnotationPoint(x: rect.x, y: rect.y))))
             path.addLine(to: view(handle.rotated(StudioAnnotationPoint(x: rect.maxX, y: rect.y))))
@@ -1142,8 +1175,19 @@ struct StudioAnnotationPreviewLayer: View {
 
     @ViewBuilder
     private func selection(_ handle: StudioAnnotationHandle) -> some View {
-        let rect = handle.selectionBounds
         selectionPath(handle).stroke(Color.accentColor, lineWidth: 1.5).allowsHitTesting(false)
+        if handle.kind == StudioAnnotationKind.magnify {
+            let rect = handle.selectionBounds
+            let x = rect.maxX <= Double(canvasSize.width) ? rect.maxX : rect.x
+            dot(handle, part: .lensRim, at: StudioAnnotationPoint(x: x, y: handle.tip.y))
+        } else {
+            markupGrips(handle)
+        }
+    }
+
+    @ViewBuilder
+    private func markupGrips(_ handle: StudioAnnotationHandle) -> some View {
+        let rect = handle.selectionBounds
         corner(handle, part: .topLeft, at: handle.rotated(StudioAnnotationPoint(x: rect.x, y: rect.y)))
         corner(handle, part: .topRight, at: handle.rotated(StudioAnnotationPoint(x: rect.maxX, y: rect.y)))
         corner(handle, part: .bottomLeft, at: handle.rotated(StudioAnnotationPoint(x: rect.x, y: rect.maxY)))
@@ -1197,8 +1241,8 @@ struct StudioAnnotationPreviewLayer: View {
             .frame(width: target, height: target)
             .contentShape(Circle())
             .offset(x: center.x - target / 2, y: center.y - target / 2)
-            .pointerStyle(.grabIdle)
-            .gesture(dragGesture(handle, part: part, gripPoint: part == .rotate ? point : nil))
+            .pointerStyle(part == .lensRim ? .frameResize(position: .trailing) : .grabIdle)
+            .gesture(dragGesture(handle, part: part, gripPoint: part == .rotate || part == .lensRim ? point : nil))
     }
 
     /// The center lines of the canvas, while what is dragged has settled on one.

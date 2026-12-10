@@ -240,6 +240,17 @@ internal static partial class RendererChecks
         var wanted = new Rgb(under.R + ((255 - under.R) * opacity), under.G + ((255 - under.G) * opacity), under.B + ((255 - under.B) * opacity));
         context.Expect(mixed.Distance(wanted) <= 4, $"a screen annotation at opacity {opacity:0.###}: {mixed}, expected {wanted}");
         ExpectColor(context, fixedBox, x, sampleY, "#FFFFFF", "a frame annotation stays whole");
+
+        var lens = attached with { Kind = StudioAnnotationKinds.Magnify };
+        var fadingLens = bench.Render(WithAnnotations(baseProject, lens), time: 5.5);
+        var fullLens = bench.Render(WithAnnotations(baseProject, lens with { Attach = StudioAnnotationAttach.Frame, X = x / 1920, Y = y / 1080 }), time: 5.5);
+        for (var dx = -165; dx <= 165; dx += 5)
+        {
+            var px = (int)x + dx;
+            var py = (int)y;
+            var expected = plain.Pixel(px, py).Mix(fullLens.Pixel(px, py), opacity);
+            context.Expect(fadingLens.Pixel(px, py).Distance(expected) <= 2, $"lens fades with the screen at {px},{py}");
+        }
     }
 
     /// <summary>

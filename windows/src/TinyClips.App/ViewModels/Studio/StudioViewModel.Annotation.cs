@@ -28,6 +28,13 @@ public sealed partial class StudioViewModel
         nameof(AnnotationText),
         nameof(HasAnnotationText),
         nameof(HasAnnotationStyle),
+        nameof(HasAnnotationPosition),
+        nameof(HasAnnotationLens),
+        nameof(AnnotationLensZoom),
+        nameof(AnnotationLensZoomText),
+        nameof(AnnotationLensDiameter),
+        nameof(AnnotationLensDiameterText),
+        nameof(AnnotationGlassOptics),
         nameof(HasAnnotationOffset),
         nameof(IsAnnotationNotDrawn),
         nameof(AnnotationOffsetXTitle),
@@ -88,7 +95,7 @@ public sealed partial class StudioViewModel
     private bool _couldSelectPreviousAnnotation;
     private bool _couldSelectNextAnnotation;
 
-    /// <summary>The project's annotations, bottom first. The same list for as long as none of them changes.</summary>
+    /// <summary>The selected clip's annotations, in project order.</summary>
     public IReadOnlyList<StudioAnnotation> Annotations => Project?.Overlays.Annotations ?? NoAnnotations;
 
     public int? SelectedAnnotationIndex => _session.SelectedAnnotationIndex;
@@ -141,11 +148,13 @@ public sealed partial class StudioViewModel
 
     // Which controls the selected annotation has
 
-    private bool IsSelectedKnown =>
-        SelectedAnnotation?.Kind is StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Callout or StudioAnnotationKinds.Text
-            or StudioAnnotationKinds.Rectangle or StudioAnnotationKinds.Ellipse or StudioAnnotationKinds.Redact or StudioAnnotationKinds.Emoji;
+    private bool IsSelectedKnown => StudioAnnotationKinds.IsKnown(SelectedAnnotation?.Kind);
 
-    public bool HasAnnotationStyle => IsSelectedKnown;
+    public bool HasAnnotationPosition => IsSelectedKnown;
+
+    public bool HasAnnotationLens => SelectedAnnotation?.Kind == StudioAnnotationKinds.Magnify;
+
+    public bool HasAnnotationStyle => IsSelectedKnown && !HasAnnotationLens;
 
     public bool IsAnnotationNotDrawn => HasSelectedAnnotation && !IsSelectedKnown;
 
@@ -170,10 +179,10 @@ public sealed partial class StudioViewModel
     public bool HasAnnotationEmoji => SelectedAnnotation?.Kind == StudioAnnotationKinds.Emoji;
 
     /// <summary>A blurred or pixelated redaction shows what is under it, and an emoji has its own colors.</summary>
-    public bool HasAnnotationColor => IsSelectedKnown && !HasAnnotationRedactLevel && !HasAnnotationEmoji;
+    public bool HasAnnotationColor => HasAnnotationStyle && !HasAnnotationRedactLevel && !HasAnnotationEmoji;
 
     /// <summary>A redaction has nothing that the size of the others makes thicker or bigger.</summary>
-    public bool HasAnnotationScale => IsSelectedKnown && !HasAnnotationRedaction;
+    public bool HasAnnotationScale => HasAnnotationStyle && !HasAnnotationRedaction;
 
     public string AnnotationScaleTitle => HasAnnotationShape ? "Outline width" : "Size";
 
@@ -241,6 +250,41 @@ public sealed partial class StudioViewModel
         if (HasAnnotationEmoji && SelectedAnnotationIndex is { } index)
         {
             _session.SetAnnotationEmoji(index, emoji);
+        }
+    }
+
+    public double AnnotationLensZoom
+    {
+        get => SelectedAnnotation?.Lens.Zoom ?? TinyClips.Core.Editing.MagnifyLens.Default.Zoom;
+        set
+        {
+            if (HasAnnotationLens && SelectedAnnotationIndex is { } index && IsRequest(value, AnnotationLensZoom))
+                _session.SetAnnotationLens(index, zoom: value);
+        }
+    }
+
+    public string AnnotationLensZoomText => StudioEditorText.GetZoomScaleText(AnnotationLensZoom);
+
+    public double AnnotationLensDiameter
+    {
+        get => SelectedAnnotation?.LensDiameter ?? TinyClips.Core.Editing.MagnifyLens.DefaultSizePercent / 100;
+        set
+        {
+            if (HasAnnotationLens && SelectedAnnotationIndex is { } index && IsRequest(value, AnnotationLensDiameter))
+                _session.SetAnnotationLens(index, diameter: value);
+        }
+    }
+
+    public string AnnotationLensDiameterText => PercentText(AnnotationLensDiameter);
+
+    public bool AnnotationGlassOptics
+    {
+        get => SelectedAnnotation?.Lens.GlassOptics ?? true;
+        set
+        {
+            if (HasAnnotationLens && SelectedAnnotationIndex is { } index && value != AnnotationGlassOptics)
+                _session.SetAnnotationLens(index, glassOptics: value);
+            ResyncIfDifferent(value, AnnotationGlassOptics);
         }
     }
 
@@ -565,9 +609,11 @@ public sealed partial class StudioViewModel
 
     public string AnnotationEndAccessibleName => $"End {AnnotationEndText}";
 
-    public bool CanBringAnnotationForward => SelectedAnnotationIndex is { } index && index + 1 < Annotations.Count;
+    public bool CanBringAnnotationForward => SelectedAnnotationIndex is { } index
+        && StudioAnnotationGeometry.LayerNeighbor(Annotations, index, 1).HasValue;
 
-    public bool CanSendAnnotationBack => SelectedAnnotationIndex is > 0;
+    public bool CanSendAnnotationBack => SelectedAnnotationIndex is { } index
+        && StudioAnnotationGeometry.LayerNeighbor(Annotations, index, -1).HasValue;
 
     // Commands
 
@@ -630,6 +676,8 @@ public sealed partial class StudioViewModel
     public void AddRedactionAtPlayhead() => AddAnnotationAtPlayhead(StudioAnnotationKinds.Redact);
 
     public void AddEmojiAtPlayhead() => AddAnnotationAtPlayhead(StudioAnnotationKinds.Emoji);
+
+    public void AddMagnifyAtPlayhead() => AddAnnotationAtPlayhead(StudioAnnotationKinds.Magnify);
 
     /// <summary>Copies the selected annotation a little right and down, above it, and selects the copy.</summary>
     public void DuplicateSelectedAnnotation()

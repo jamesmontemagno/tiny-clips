@@ -1286,7 +1286,7 @@ struct StudioAudio: Codable, Equatable, Sendable {
 struct StudioOverlays: Codable, Equatable, Sendable {
     var clicks: StudioClickOverlay
     var branding: Bool
-    /// What is drawn over the picture, bottom first (section 6.10 of the project format).
+    /// What is drawn over the picture, bottom first within each group (section 6.10).
     var annotations: [StudioAnnotation]
     var captions: StudioCaptionOverlay
     var extra: [String: StudioJSONValue]

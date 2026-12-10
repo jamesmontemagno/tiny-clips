@@ -13,6 +13,8 @@ bindings. An unassigned Stop Recording shortcut does not disable `recording.stop
 Studio Recording has a separate optional UI shortcut, unassigned by default. Agents continue
 to start editable recordings with `recording.startVideo studio=true`; no shortcut is required.
 
+On single-source Studio projects, `studio.project.edit` accepts `kind: "magnify"` in `patch.overlays.annotations`. Preserve the rest of the array, use clip-source seconds and normalized positions, and give `diameter` as a share of the shorter frame side, not screenshot pixels. Existing scope and revision checks apply. Global annotation edits remain unsupported on multi-clip timelines.
+
 On macOS and Windows, `studio.timeline.*` assembles a sequential lane without driving its editor.
 The CLI and MCP use the contract's `platforms` field; check `session.hello.commands` for live support.
 `studio.timeline.get` is read-only (including on v1). Import/insert/move/split/trim/transition/remove need `edit`;

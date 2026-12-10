@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- Studio’s **Annotate → Magnify** adds a timed lens over the live video. Pin it to the screen or frame, adjust zoom and diameter, and switch between glass and plain optics. It stays editable on each clip and appears in the export.
 - **Magnify** (`M`) highlights screenshot details with movable, resizable lenses. Adjust zoom or turn off glass optics for a plain lens. Saved and copied images include the lenses, which mask redacted pixels. Also available through Agent Control.
 
 ### Changed

@@ -21,6 +21,7 @@ public sealed class StudioAnnotationClipboardTests
     [InlineData("ellipse")]
     [InlineData("redact")]
     [InlineData("emoji")]
+    [InlineData("magnify")]
     public void AllKinds_RoundtripAllFieldsIncludingExtensions(string kind)
     {
         var node = JsonNode.Parse(FixtureBytes())!;

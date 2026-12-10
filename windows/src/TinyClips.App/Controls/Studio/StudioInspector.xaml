@@ -61,7 +61,7 @@
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
             <Setter Property="MinHeight" Value="56" />
-            <Setter Property="Padding" Value="4,8" />
+            <Setter Property="Padding" Value="0,8" />
             <Setter Property="CornerRadius" Value="6" />
         </Style>
 
@@ -1764,6 +1764,20 @@
                                     <TextBlock FontSize="12" Text="Emoji" />
                                 </StackPanel>
                             </Button>
+                            <Button
+                                Grid.Row="1"
+                                Grid.Column="3"
+                                AutomationProperties.AutomationId="StudioAddMagnifyButton"
+                                AutomationProperties.Name="Add magnifying lens"
+                                Click="{x:Bind ViewModel.AddMagnifyAtPlayhead}"
+                                IsEnabled="{x:Bind ViewModel.CanAddAnnotation, Mode=OneWay}"
+                                Style="{StaticResource StudioAnnotationToolTileStyle}"
+                                ToolTipService.ToolTip="Magnify a detail at the playhead">
+                                <StackPanel Spacing="4">
+                                    <FontIcon FontSize="16" Glyph="{x:Bind editing:StudioGlyphs.AddMagnify}" />
+                                    <TextBlock FontSize="12" Text="Magnify" />
+                                </StackPanel>
+                            </Button>
                         </Grid>
 
                         <StackPanel Spacing="8">
@@ -1911,6 +1925,38 @@
                                     Header="Shadow"
                                     IsOn="{x:Bind ViewModel.AnnotationShadow, Mode=TwoWay}"
                                     ToolTipService.ToolTip="A soft shadow under the emoji" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.HasAnnotationLens, Mode=OneWay}">
+                                <local:StudioSliderRow
+                                    Title="Zoom"
+                                    AccessibleName="Lens zoom"
+                                    GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                    GestureStarted="{x:Bind ViewModel.BeginGesture}"
+                                    Maximum="5"
+                                    Minimum="1"
+                                    SliderAutomationId="StudioAnnotationLensZoomSlider"
+                                    Step="0.1"
+                                    ValueText="{x:Bind ViewModel.AnnotationLensZoomText, Mode=OneWay}"
+                                    Value="{x:Bind ViewModel.AnnotationLensZoom, Mode=TwoWay}" />
+                                <local:StudioSliderRow
+                                    Title="Size"
+                                    AccessibleName="Lens diameter as a percentage of the shorter frame side"
+                                    GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                    GestureStarted="{x:Bind ViewModel.BeginGesture}"
+                                    Maximum="1"
+                                    Minimum="0.05"
+                                    SliderAutomationId="StudioAnnotationLensSizeSlider"
+                                    Step="0.01"
+                                    ValueText="{x:Bind ViewModel.AnnotationLensDiameterText, Mode=OneWay}"
+                                    Value="{x:Bind ViewModel.AnnotationLensDiameter, Mode=TwoWay}" />
+                                <TextBlock Style="{StaticResource StudioNoteStyle}" Text="Size is a share of the shorter frame side. Lenses sit below other annotations." />
+                                <ToggleSwitch
+                                    AutomationProperties.AutomationId="StudioAnnotationLensOpticsToggle"
+                                    AutomationProperties.Name="Glass optics"
+                                    Header="Glass optics"
+                                    IsOn="{x:Bind ViewModel.AnnotationGlassOptics, Mode=TwoWay}"
+                                    ToolTipService.ToolTip="Bend light at the rim. Turn off for a plain lens." />
                             </StackPanel>
 
                             <StackPanel Spacing="12" Visibility="{x:Bind ViewModel.HasAnnotationStyle, Mode=OneWay}">
@@ -2084,7 +2130,7 @@
                                 Expanding="OnAnnotationAdvancedExpanding"
                                 Header="Advanced">
                                 <StackPanel Spacing="16">
-                                    <StackPanel Spacing="4" Visibility="{x:Bind ViewModel.HasAnnotationStyle, Mode=OneWay}">
+                                    <StackPanel Spacing="4" Visibility="{x:Bind ViewModel.HasAnnotationPosition, Mode=OneWay}">
                                         <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Attach to" />
                                         <local:StudioSegmented
                                             HorizontalAlignment="Stretch"
@@ -2098,7 +2144,7 @@
                                         </local:StudioSegmented>
                                     </StackPanel>
 
-                            <StackPanel Spacing="4" Visibility="{x:Bind ViewModel.HasAnnotationStyle, Mode=OneWay}">
+                            <StackPanel Spacing="4" Visibility="{x:Bind ViewModel.HasAnnotationPosition, Mode=OneWay}">
                                 <TextBlock Style="{StaticResource StudioSectionHeadingStyle}" Text="Position" />
                                 <local:StudioSliderRow
                                     Title="Horizontal"

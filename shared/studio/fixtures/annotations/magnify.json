@@ -1,0 +1,36 @@
+{
+  "description": "A lens follows its screen point but not the size of a zoom. A frame lens stays round on wide and tall canvases and clips at the edge. Out-of-view and ended lenses disappear.",
+  "project": {
+    "schemaVersion": 1,
+    "id": "00000000-0000-0000-0000-000000000001",
+    "sources": { "screen": { "width": 1920, "height": 1080, "duration": 20 } },
+    "canvas": { "padding": 0 },
+    "scenes": [{ "start": 0, "layout": "screen" }],
+    "overlays": { "annotations": [
+      { "kind": "magnify", "start": 1, "end": 11, "x": 0.375, "y": 0.5 },
+      { "kind": "magnify", "start": 5, "end": 15, "attach": "frame", "x": 1, "y": 0.5, "zoom": 3.5, "diameter": 0.5, "glassOptics": false },
+      { "kind": "magnify", "start": 5, "end": 11, "x": 0.125, "y": 0.5 }
+    ] },
+    "zooms": [{ "start": 5, "end": 15, "scale": 2, "focus": { "mode": "point", "x": 0.5, "y": 0.5 }, "easeIn": 0, "easeOut": 0 }]
+  },
+  "cases": [
+    { "time": 1, "canvas": { "width": 1920, "height": 1080 }, "textSize": { "width": 0, "height": 0 },
+      "expected": [
+        { "index": 0, "kind": "magnify", "anchor": { "x": 720, "y": 540 }, "rect": { "x": 558, "y": 378, "width": 324, "height": 324 },
+          "opacity": 1, "fill": "#FF453A", "textColor": "#FFFFFF", "zoom": 2, "glassOptics": true }
+      ] },
+    { "time": 10, "canvas": { "width": 1920, "height": 1080 }, "textSize": { "width": 0, "height": 0 },
+      "expected": [
+        { "index": 0, "kind": "magnify", "anchor": { "x": 480, "y": 540 }, "rect": { "x": 318, "y": 378, "width": 324, "height": 324 },
+          "opacity": 1, "fill": "#FF453A", "textColor": "#FFFFFF", "zoom": 2, "glassOptics": true },
+        { "index": 1, "kind": "magnify", "anchor": { "x": 1920, "y": 540 }, "rect": { "x": 1650, "y": 270, "width": 540, "height": 540 },
+          "opacity": 1, "fill": "#FF453A", "textColor": "#FFFFFF", "zoom": 3.5, "glassOptics": false }
+      ] },
+    { "time": 11, "canvas": { "width": 720, "height": 1280 }, "textSize": { "width": 0, "height": 0 },
+      "expected": [
+        { "index": 1, "kind": "magnify", "anchor": { "x": 720, "y": 640 }, "rect": { "x": 540, "y": 460, "width": 360, "height": 360 },
+          "opacity": 1, "fill": "#FF453A", "textColor": "#FFFFFF", "zoom": 3.5, "glassOptics": false }
+      ] },
+    { "time": 15, "canvas": { "width": 1920, "height": 1080 }, "textSize": { "width": 0, "height": 0 }, "expected": [] }
+  ]
+}

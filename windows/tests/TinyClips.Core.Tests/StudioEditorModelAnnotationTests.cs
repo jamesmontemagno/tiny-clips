@@ -66,6 +66,53 @@ public sealed class StudioEditorModelAnnotationTests
     }
 
     [Fact]
+    public void LensRimResizesAroundTheFocusAndHistoryAndLayersStayIndependent()
+    {
+        var model = Model();
+        model.AddAnnotation(StudioAnnotationKinds.Magnify, 1, null);
+        var first = List(model)[0];
+        model.BeginEditingGroup();
+        model.SetAnnotationLens(0, zoom: 3, glassOptics: false);
+        var drag = StudioAnnotationGeometry.Transform(first, StudioAnnotationPart.LensRim, new(960, 540),
+            new(1122, 540), new(1284, 540));
+        model.MoveAnnotation(0, drag!.Value);
+        model.CommitEditingGroup();
+        var resized = List(model)[0];
+        Assert.Equal((first.X, first.Y, 0.6), (resized.X, resized.Y, resized.LensDiameter));
+        model.Undo();
+        Assert.Equal(first, List(model)[0]);
+        model.Redo();
+        Assert.Equal(resized, List(model)[0]);
+
+        model.AddAnnotation(StudioAnnotationKinds.Arrow, 1, null);
+        model.AddAnnotation(StudioAnnotationKinds.Magnify, 1, null);
+        Assert.False(model.MoveAnnotationLayer(1, -1).Changed);
+        Assert.Equal(2, model.MoveAnnotationLayer(0, 1).Index);
+        Assert.Equal(first.Id, List(model)[2].Id);
+        Assert.Equal([0, 2, 1], StudioAnnotationGeometry.DrawOrder(List(model)));
+    }
+
+    [Fact]
+    public void SplitKeepsEachClipsLensEditableAndClipboardRetainsOptics()
+    {
+        var model = Model();
+        model.AddAnnotation(StudioAnnotationKinds.Magnify, 1, null);
+        model.SetAnnotationLens(0, zoom: 3.5, diameter: 0.42, glassOptics: false);
+        var transfer = model.CopyAnnotation(0);
+        Assert.True(model.SplitClip(2));
+        model.SetAnnotationLens(0, zoom: 4);
+        model.PasteAnnotation(transfer, 5);
+
+        var saved = StudioProjectJson.ReadProject(StudioProjectJson.WriteProject(model.Manifest));
+        var before = Assert.Single(saved.Timeline!.Clips[0].Overlays!.Annotations);
+        var after = saved.Timeline.Clips[1].Overlays!.Annotations;
+        Assert.Equal(3.5, before.Lens.Zoom);
+        Assert.Equal(4, after[0].Lens.Zoom);
+        Assert.NotEqual(before.Id, after[1].Id);
+        Assert.Equal((5, 8, 0.42, 3.5, false), (after[1].Start, after[1].End, after[1].LensDiameter, after[1].Lens.Zoom, after[1].Lens.GlassOptics));
+    }
+
+    [Fact]
     public void AddingAnArea_FollowsTheScreen_AndLooksTheSameSizeInAZoom()
     {
         var zoom = new StudioZoom { Start = 5, End = 15, Scale = 2, Focus = new StudioZoomFocus { X = 0.25, Y = 0.25 }, EaseIn = 0, EaseOut = 0 };

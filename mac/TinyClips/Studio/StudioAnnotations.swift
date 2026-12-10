@@ -263,7 +263,7 @@ struct StudioAnnotationPoint: Codable, Equatable, Sendable {
 /// One annotation at one moment, in canvas pixels, before any text is measured (section 6.10 of
 /// the project format). The arrow's values are 0 for a box, and the box's are 0 for an arrow.
 struct StudioResolvedAnnotation: Equatable, Sendable {
-    /// Its place in the project's list, which is also its place from the bottom.
+    /// Its place in the clip's annotation list.
     var index: Int
     var kind: String
     var opacity: Double
@@ -318,6 +318,7 @@ enum StudioAnnotationPart: Equatable, Sendable {
     case bottomLeft
     case bottomRight
     case rotate
+    case lensRim
 
     var isCorner: Bool { self == .topLeft || self == .topRight || self == .bottomLeft || self == .bottomRight }
 }
@@ -336,6 +337,7 @@ struct StudioAnnotationMove: Equatable, Sendable {
     var height: Double? = nil
     var scale: Double? = nil
     var rotation: Double? = nil
+    var diameter: Double? = nil
 }
 
 /// Where a box goes once its text has been measured.
@@ -381,7 +383,11 @@ enum StudioAnnotationGeometry {
         guard distanceSquared.isFinite, distanceSquared >= 1, dx.isFinite, dy.isFinite else { return nil }
         var move = StudioAnnotationMove(x: start.x, y: start.y, offsetX: start.offsetX, offsetY: start.offsetY,
                                         isOnVerticalCenter: false, isOnHorizontalCenter: false)
-        if part == .rotate {
+        if start.kind == StudioAnnotationKind.magnify {
+            guard part == .lensRim else { return nil }
+            let diameter = start.lensDiameter * sqrt((dx * dx + dy * dy) / distanceSquared)
+            move.diameter = StudioCanvasMath.clamped(diameter, StudioAnnotation.minimumLensDiameter, 1)
+        } else if part == .rotate {
             move.rotation = normalizeRotation(start.rotation + (atan2(dy, dx) - atan2(y, x)) * 180 / .pi)
         } else {
             let scale = StudioCanvasMath.clamped(start.scale * max(0.01, (x * dx + y * dy) / distanceSquared), minimumScale, maximumScale)
@@ -688,6 +694,24 @@ enum StudioAnnotationGeometry {
         return move
     }
 
+    /// Bottom first, retaining project indices. Lenses can stack, but never cover other markup.
+    static func drawOrder(_ annotations: [StudioAnnotation]) -> [Int] {
+        annotations.indices.filter { annotations[$0].kind == StudioAnnotationKind.magnify }
+            + annotations.indices.filter { annotations[$0].kind != StudioAnnotationKind.magnify }
+    }
+
+    static func layerNeighbor(_ annotations: [StudioAnnotation], index: Int, direction: Int) -> Int? {
+        guard annotations.indices.contains(index), direction != 0 else { return nil }
+        let lens = annotations[index].kind == StudioAnnotationKind.magnify
+        let step = direction.signum()
+        var next = index + step
+        while annotations.indices.contains(next) {
+            if (annotations[next].kind == StudioAnnotationKind.magnify) == lens { return next }
+            next += step
+        }
+        return nil
+    }
+
     /// What the project's annotations draw at `time`, bottom first.
     static func resolveAll(
         project: StudioProject,
@@ -696,8 +720,9 @@ enum StudioAnnotationGeometry {
         canvasWidth: Double,
         canvasHeight: Double
     ) -> [StudioResolvedAnnotation] {
-        project.overlays.annotations.enumerated().compactMap { index, annotation in
-            resolve(annotation, index: index, frame: frame, time: time, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
+        let annotations = project.overlays.annotations
+        return drawOrder(annotations).compactMap { index in
+            resolve(annotations[index], index: index, frame: frame, time: time, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
         }
     }
 
@@ -1120,6 +1145,12 @@ struct StudioAnnotationTransfer: Codable, Equatable, Sendable {
               case .string(let redactStyle) = annotation["redactStyle"], StudioRedactStyle(rawValue: redactStyle) != nil,
               case .string(let redactLevel) = annotation["redactLevel"], StudioRedactLevel(rawValue: redactLevel) != nil,
               case .bool = annotation["shadow"] else { throw StudioAnnotationTransferError.invalid }
+        if let optics = annotation["glassOptics"] {
+            guard case .bool = optics else { throw StudioAnnotationTransferError.invalid }
+        }
+        for key in ["zoom", "diameter"] where annotation[key] != nil {
+            guard case .number(let value) = annotation[key], value.isFinite else { throw StudioAnnotationTransferError.invalid }
+        }
         var numbers: [String: Double] = [:]
         for key in ["start", "end", "x", "y", "offsetX", "offsetY", "scale", "rotation", "width", "height", "cornerRadius", "shapeFillOpacity"] {
             guard case .number(let value) = annotation[key], value.isFinite else { throw StudioAnnotationTransferError.invalid }
@@ -1143,9 +1174,7 @@ struct StudioAnnotationEditResult: Equatable, Sendable {
     var index: Int?
 }
 
-// Annotations are stored in source time, like zooms, and may overlap. The list is the order they
-// are drawn in, bottom first, so an edit leaves an annotation at its place in the list and only
-// changing its layer moves it there. The same on Windows (`StudioEditorModel.Annotations.cs`).
+// Annotations use source time and may overlap. List order is bottom first within lenses and markup.
 extension StudioEditorModel {
     /// The shortest annotation the editor makes, in seconds of the recording.
     static let minimumAnnotationDuration = 0.1
@@ -1218,7 +1247,9 @@ extension StudioEditorModel {
         let start = min(max(0, sourceTime), sourceDuration - Self.minimumAnnotationDuration)
         let canvas = StudioCanvasMath.naturalCanvas(project: project)
         let frame = StudioLayoutResolver.resolve(project: project, time: start, canvasWidth: canvas.width, canvasHeight: canvas.height, events: events)
-        let attach: StudioAnnotationAttach = kind != StudioAnnotationKind.text && frame.screen != nil ? .screen : .frame
+        let isLens = kind == StudioAnnotationKind.magnify
+        let canAttach = isLens ? (frame.screen?.opacity ?? 0) > 0 : frame.screen != nil
+        let attach: StudioAnnotationAttach = kind != StudioAnnotationKind.text && canAttach ? .screen : .frame
         let point = StudioAnnotationGeometry.centerInView(attach: attach, frame: frame)
         let isArea = StudioAnnotationKind.isArea(kind)
         let style: StudioAnnotationStyle
@@ -1235,7 +1266,7 @@ extension StudioEditorModel {
             end: min(start + Self.newAnnotationDuration, sourceDuration),
             x: point.x,
             y: point.y,
-            text: kind == StudioAnnotationKind.arrow || isArea ? "" : kind == StudioAnnotationKind.emoji ? Self.newEmoji : Self.newAnnotationText,
+            text: kind == StudioAnnotationKind.arrow || isArea || isLens ? "" : kind == StudioAnnotationKind.emoji ? Self.newEmoji : Self.newAnnotationText,
             style: style
         )
         if isArea {
@@ -1448,6 +1479,17 @@ extension StudioEditorModel {
         editAnnotation(at: index) { $0.shadow = shadow }
     }
 
+    mutating func setAnnotationLens(at index: Int, zoom: Double? = nil, diameter: Double? = nil,
+                                    glassOptics: Bool? = nil) -> StudioAnnotationEditResult {
+        guard hasAnnotation(index), project.overlays.annotations[index].kind == StudioAnnotationKind.magnify,
+              zoom?.isFinite != false, diameter?.isFinite != false else { return annotationUnchanged(index) }
+        return editAnnotation(at: index) {
+            if let zoom { $0.zoom = StudioCanvasMath.clamped(zoom, Double(MagnifyLens.zoomRange.lowerBound), Double(MagnifyLens.zoomRange.upperBound)) }
+            if let diameter { $0.diameter = StudioCanvasMath.clamped(diameter, StudioAnnotation.minimumLensDiameter, 1) }
+            if let glassOptics { $0.glassOptics = glassOptics }
+        }
+    }
+
     /// Where a drag on the preview leaves an annotation.
     mutating func moveAnnotation(at index: Int, to move: StudioAnnotationMove) -> StudioAnnotationEditResult {
         editAnnotation(at: index) {
@@ -1457,6 +1499,7 @@ extension StudioEditorModel {
             $0.offsetY = move.offsetY
             if let scale = move.scale { $0.scale = scale }
             if let rotation = move.rotation { $0.rotation = rotation }
+            if let diameter = move.diameter { $0.diameter = diameter }
             if let width = move.width { $0.width = width }
             if let height = move.height { $0.height = height }
         }
@@ -1507,8 +1550,9 @@ extension StudioEditorModel {
     /// Moves an annotation one place up (1) or down (-1) in the drawing order. Nothing past either end.
     mutating func moveAnnotationLayer(at index: Int, by places: Int) -> StudioAnnotationEditResult {
         guard hasAnnotation(index) else { return StudioAnnotationEditResult(changed: false, index: nil) }
-        let target = index + places.signum()
-        guard target != index, hasAnnotation(target) else { return StudioAnnotationEditResult(changed: false, index: index) }
+        guard let target = StudioAnnotationGeometry.layerNeighbor(project.overlays.annotations, index: index, direction: places) else {
+            return annotationUnchanged(index)
+        }
         mutate { $0.overlays.annotations.swapAt(index, target) }
         return StudioAnnotationEditResult(changed: true, index: target)
     }
@@ -1554,7 +1598,7 @@ extension StudioEditorModel {
 // MARK: - Words
 
 extension StudioEditorModel {
-    static let annotationEmptyHint = "Press A, C, T, H, E, B, or M, or use the tools above, to add an arrow, a callout, text, a rectangle, an ellipse, a redaction, or an emoji at the playhead."
+    static let annotationEmptyHint = "Choose a tool above to add an annotation at the playhead. Drag it in the preview and trim it on the timeline."
     static let selectAnnotationHint = "Select an annotation on the timeline or in the list, or step to one with the arrows above."
     static let annotationNotDrawnNote = "This annotation comes from a newer version of Tiny Clips, so it is not drawn here. You can still change when it shows, or delete it."
     static let annotationDeletedMessage = "Annotation deleted."
@@ -1571,6 +1615,7 @@ extension StudioEditorModel {
         case StudioAnnotationKind.ellipse: return "Ellipse"
         case StudioAnnotationKind.redact: return "Redaction"
         case StudioAnnotationKind.emoji: return "Emoji"
+        case StudioAnnotationKind.magnify: return "Magnify"
         default: return "Annotation"
         }
     }
@@ -1611,6 +1656,7 @@ extension StudioEditorModel {
     /// and on one line.
     static func annotationLabel(_ annotation: StudioAnnotation) -> String {
         let name = annotationKindName(annotation.kind)
+        if annotation.kind == StudioAnnotationKind.magnify { return "\(name) · \(zoomScaleText(Double(annotation.lens.zoom)))" }
         let words = annotation.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         guard annotation.kind != StudioAnnotationKind.arrow, !StudioAnnotationKind.isArea(annotation.kind), !words.isEmpty else { return name }
         guard words.count > annotationLabelLength else { return "\(name): \(words)" }

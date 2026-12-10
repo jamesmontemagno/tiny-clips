@@ -109,7 +109,9 @@ public sealed partial class StudioPreviewOverlay
         }
 
         var box = handle.Box.GetValueOrDefault();
-        var area = NextVisual(() => new Rectangle { Fill = _hitBrush, RenderTransform = new RotateTransform() }, isGrip: true);
+        Shape area = handle.Kind == StudioAnnotationKinds.Magnify
+            ? NextVisual(() => new Ellipse { Fill = _hitBrush, RenderTransform = new RotateTransform() }, isGrip: true)
+            : NextVisual(() => new Rectangle { Fill = _hitBrush, RenderTransform = new RotateTransform() }, isGrip: true);
         area.Width = box.Width / pixelsPerDip;
         area.Height = box.Height / pixelsPerDip;
         Canvas.SetLeft(area, box.X / pixelsPerDip);
@@ -125,6 +127,18 @@ public sealed partial class StudioPreviewOverlay
     private void UpdateSelection(StudioAnnotationHandle handle, double pixelsPerDip)
     {
         var box = StudioAnnotationGeometry.SelectionBounds(handle);
+        if (handle.Kind == StudioAnnotationKinds.Magnify)
+        {
+            var ring = NextVisual(() => new Ellipse { StrokeThickness = 1.5, IsHitTestVisible = false }, isGrip: false);
+            ring.Stroke = AnnotationGuideVertical.Fill;
+            ring.Width = ring.Height = box.Width / pixelsPerDip;
+            Canvas.SetLeft(ring, box.X / pixelsPerDip);
+            Canvas.SetTop(ring, box.Y / pixelsPerDip);
+            var rim = new StudioPoint(box.X + box.Width <= _viewModel.CanvasWidth ? box.X + box.Width : box.X, handle.Tip.Y);
+            UpdateGrip(rim, new AnnotationGrip(handle.Index, StudioAnnotationPart.LensRim,
+                Anchor: handle.Tip, HandlePoint: rim), pixelsPerDip);
+            return;
+        }
         var corners = new[]
         {
             new StudioPoint(box.X, box.Y), new StudioPoint(box.X + box.Width, box.Y),
@@ -185,7 +199,7 @@ public sealed partial class StudioPreviewOverlay
         {
             AutomationProperties.SetAutomationId(target, $"StudioAnnotation{grip.Part}Handle");
             ToolTipService.SetToolTip(target, grip.Part == StudioAnnotationPart.Rotate ? "Drag to rotate" :
-                grip.Part is StudioAnnotationPart.TopLeft or StudioAnnotationPart.TopRight or StudioAnnotationPart.BottomLeft or StudioAnnotationPart.BottomRight
+                grip.Part is StudioAnnotationPart.LensRim or StudioAnnotationPart.TopLeft or StudioAnnotationPart.TopRight or StudioAnnotationPart.BottomLeft or StudioAnnotationPart.BottomRight
                     ? "Drag to resize" : "Drag to move");
         }
         target.Tag = grip;
@@ -197,6 +211,7 @@ public sealed partial class StudioPreviewOverlay
             StudioAnnotationPart.TopLeft or StudioAnnotationPart.BottomRight => InputSystemCursorShape.SizeNorthwestSoutheast,
             StudioAnnotationPart.TopRight or StudioAnnotationPart.BottomLeft => InputSystemCursorShape.SizeNortheastSouthwest,
             StudioAnnotationPart.Rotate => InputSystemCursorShape.Cross,
+            StudioAnnotationPart.LensRim => InputSystemCursorShape.SizeWestEast,
             _ => InputSystemCursorShape.SizeAll,
         } : InputSystemCursorShape.SizeAll);
 
