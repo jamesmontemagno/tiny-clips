@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AB9100000000000000000001 /* MicrophoneInputMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA9100000000000000000001 /* MicrophoneInputMonitor.swift */; };
+		AC9100000000000000000001 /* MicrophoneInputMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA9100000000000000000001 /* MicrophoneInputMonitor.swift */; };
 		5FB04CC8BAA6FDD5785E4A30 /* CameraTakeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57FF824D33F0BA70A32FEB9B /* CameraTakeTests.swift */; };
 		087294778C1A67F2FC4459BE /* CameraTakeStopPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C518198642F94FCDE292EAD3 /* CameraTakeStopPanel.swift */; };
 		A14A255232E8AA6F7E6D2001 /* CameraTakeStopPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C518198642F94FCDE292EAD3 /* CameraTakeStopPanel.swift */; };
@@ -394,6 +396,7 @@
 		A10000000000000000000005 /* RegionSelector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegionSelector.swift; sourceTree = "<group>"; };
 		A10000000000000000000006 /* ScreenshotCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotCapture.swift; sourceTree = "<group>"; };
 		A10000000000000000000007 /* VideoRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoRecorder.swift; sourceTree = "<group>"; };
+		AA9100000000000000000001 /* MicrophoneInputMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MicrophoneInputMonitor.swift; sourceTree = "<group>"; };
 		A10000000000000000000008 /* GifWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifWriter.swift; sourceTree = "<group>"; };
 		D61700000000000000000003 /* GifTiming.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifTiming.swift; sourceTree = "<group>"; };
 		A10000000000000000000009 /* SaveService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaveService.swift; sourceTree = "<group>"; };
@@ -690,6 +693,7 @@
 				A10000000000000000000005 /* RegionSelector.swift */,
 				A10000000000000000000006 /* ScreenshotCapture.swift */,
 				A10000000000000000000007 /* VideoRecorder.swift */,
+				AA9100000000000000000001 /* MicrophoneInputMonitor.swift */,
 				A10000000000000000000008 /* GifWriter.swift */,
 				D61700000000000000000003 /* GifTiming.swift */,
 				A10000000000000000000023 /* MouseClickOverlayProcessor.swift */,
@@ -1016,6 +1020,7 @@
 				B10000000000000000000005 /* RegionSelector.swift in Sources */,
 				B10000000000000000000006 /* ScreenshotCapture.swift in Sources */,
 				B10000000000000000000007 /* VideoRecorder.swift in Sources */,
+				AB9100000000000000000001 /* MicrophoneInputMonitor.swift in Sources */,
 				B10000000000000000000008 /* GifWriter.swift in Sources */,
 				D61700000000000000000001 /* GifTiming.swift in Sources */,
 				B10000000000000000000009 /* SaveService.swift in Sources */,
@@ -1158,6 +1163,7 @@
 				B20000000000000000000005 /* RegionSelector.swift in Sources */,
 				B20000000000000000000006 /* ScreenshotCapture.swift in Sources */,
 				B20000000000000000000007 /* VideoRecorder.swift in Sources */,
+				AC9100000000000000000001 /* MicrophoneInputMonitor.swift in Sources */,
 				B20000000000000000000008 /* GifWriter.swift in Sources */,
 				D61700000000000000000002 /* GifTiming.swift in Sources */,
 				B20000000000000000000009 /* SaveService.swift in Sources */,
