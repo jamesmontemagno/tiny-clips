@@ -603,13 +603,18 @@ struct StudioEditorModel: Equatable, Sendable {
     /// Puts back an earlier state, such as the one last saved to the project folder. It is one
     /// step that can be undone.
     mutating func restore(_ state: StudioEditableState) {
+        commitEditingGroup()
+        applyManifestEdit(state)
+    }
+
+    /// Unlike a restore, a project-wide edit can be part of the current gesture.
+    mutating func applyManifestEdit(_ state: StudioEditableState) {
         typingInAnnotation = nil
         choosingColorInAnnotation = nil
-        commitEditingGroup()
         let current = editableState
         guard state != current else { return }
         manifest = state.applied(to: manifest)
-        pushUndo(current)
+        if !isGroupingEdits { pushUndo(current) }
     }
 
     /// Takes back the last step. In the middle of a gesture, what the gesture has done so far is

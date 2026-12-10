@@ -22,6 +22,20 @@ final class StudioInspectorPanelTests: XCTestCase {
     }
 
     @MainActor
+    func testClearingTimelineSelectionLeavesNoSoundTargetInTheAudioInspector() {
+        let viewModel = StudioViewModel(projectID: UUID().uuidString)
+        defer { viewModel.tearDown() }
+        viewModel.selectSound(narrationID: "voice")
+        viewModel.selectNothing()
+        XCTAssertNil(viewModel.selectedNarrationID)
+
+        viewModel.selectSound(silence: 0)
+        viewModel.selectNothing()
+        XCTAssertNil(viewModel.selectedSilenceIndex)
+        XCTAssertEqual(viewModel.inspectorPanel, .audio)
+    }
+
+    @MainActor
     func testTheTimelineStartsShownAndTogglesWithoutTouchingTheProject() {
         let viewModel = StudioViewModel(projectID: UUID().uuidString)
         defer { viewModel.tearDown() }

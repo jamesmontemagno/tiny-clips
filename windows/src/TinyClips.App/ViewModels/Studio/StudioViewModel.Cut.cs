@@ -115,8 +115,12 @@ public sealed partial class StudioViewModel
 
     // Commands
 
-    /// <summary>Lets go of whatever is selected: a zoom, a cut or a speed change. The playhead stays.</summary>
-    public void SelectNothing() => _session.SelectNothing();
+    /// <summary>Clears the timeline selection without moving the playhead.</summary>
+    public void SelectNothing()
+    {
+        _session.SelectNothing();
+        if (_voiceId is not null || _silenceIndex.HasValue) SetSoundSelection(null, null);
+    }
 
     /// <summary>Selects a cut, or none. The playhead stays.</summary>
     public void SelectCut(int? index) => _session.SelectCut(index);

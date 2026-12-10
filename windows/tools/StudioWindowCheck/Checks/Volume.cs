@@ -76,6 +76,20 @@ internal sealed partial class WindowChecks
                     shot != null && Find(editor, "StudioPreview")?.Bounds.Height >= 180 * editor.Scale
                     && Find(editor, "StudioNarrationLane_1")?.Bounds.Height > 0);
             }
+            foreach (var id in new[] { "StudioNarrationLane_1", "StudioSilenceLane" })
+            {
+                var cleared = OnUi(() =>
+                {
+                    var lane = LaneOf(editor, id)!;
+                    lane.Select(0);
+                    var selected = lane.SelectedBlock;
+                    lane.PressAt(0);
+                    lane.EndPress();
+                    return selected is { IsSelected: false } && !model.HasSelectedSound && model.InspectorPanel == StudioInspectorPanel.Audio;
+                });
+                _report.Check($"clicking empty space on {id} clears the selection and leaves Delete inactive",
+                    cleared && Key(editor, StudioShortcutKey.Delete) == StudioShortcutAction.None);
+            }
         }
         finally { CloseQuietly(editor); }
     }

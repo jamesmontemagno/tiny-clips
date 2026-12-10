@@ -177,6 +177,7 @@ struct StudioSoundLane: View {
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.06))
                     .contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                        viewModel.selectNothing()
                         let time = (drag.location.x - inset) / scale
                         if recordings == nil { viewModel.scrub(to: time) } else { viewModel.scrubProject(to: time) }
                     }).accessibilityHidden(true)

@@ -30,6 +30,30 @@ final class StudioEditorModelTests: XCTestCase {
         XCTAssertFalse(model.canRedo)
     }
 
+    func testNarrationVolumeDragUndoesAsOneStepWithoutLosingThePreviousEdit() throws {
+        let timeline = StudioTimelineEditing.timelineProject(from: makeProject())
+        let source = StudioAudioSource(id: "voice", file: "narration-voice.wav", duration: 3)
+        let project = try StudioTimelineSound.add(timeline, source: source, name: "Voice", start: 1)
+        let id = try XCTUnwrap(project.timeline?.audioClips.first?.id)
+        var model = StudioEditorModel(project: project)
+        model.setMuted(true)
+        let beforeDrag = model.editableState
+
+        model.beginEditingGroup()
+        for volume in [0.8, 0.6, 0.4] {
+            let updated = try StudioTimelineSound.edit(model.manifest, clipID: id, volume: volume)
+            model.applyManifestEdit(StudioEditableState(project: updated))
+        }
+        model.commitEditingGroup()
+        model.undo()
+        XCTAssertEqual(model.editableState, beforeDrag)
+        model.redo()
+        XCTAssertEqual(model.manifest.timeline?.audioClips.first?.volume, 0.4)
+        model.undo()
+        model.undo()
+        XCTAssertEqual(model.manifest, project)
+    }
+
     func testRestorePutsBackTheSavedStateAsOneUndoStep() {
         var model = StudioEditorModel(project: makeProject())
         model.setCanvasPadding(0.12)

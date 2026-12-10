@@ -1839,7 +1839,7 @@ final class StudioViewModel: ObservableObject {
         do {
             let updated = try StudioTimelineSound.edit(manifest, clipID: id, muted: muted, volume: volume, projectStart: projectStart,
                                                        sourceStart: sourceStart, sourceEnd: sourceEnd, remove: remove)
-            edit { $0.applyAutomationProject(updated) }
+            edit { $0.applyManifestEdit(StudioEditableState(project: updated)) }
             if remove { selectSound(); announce("Narration removed from the video.") }
         } catch { assemblyError = error.localizedDescription }
     }
@@ -2083,14 +2083,14 @@ final class StudioViewModel: ObservableObject {
         }
     }
 
-    /// Lets go of whatever is selected: a zoom, a cut, a speed change, or an annotation. The playhead stays. A
-    /// press on an empty part of a lane does this: selecting no zoom alone would leave a selected
-    /// cut as it is.
+    /// Clears the timeline selection without moving the playhead.
     func selectNothing() {
         setSelectedZoomIndex(nil)
         setSelectedCutIndex(nil)
         setSelectedSpeedIndex(nil)
         setSelectedAnnotationIndex(nil)
+        if selectedNarrationID != nil { selectedNarrationID = nil }
+        if selectedSilenceIndex != nil { selectedSilenceIndex = nil }
     }
 
     /// Selects a zoom and moves the playhead to where it has moved in.

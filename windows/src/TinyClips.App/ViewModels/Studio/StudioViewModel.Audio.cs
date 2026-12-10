@@ -37,11 +37,16 @@ public sealed partial class StudioViewModel
 
     internal void SelectSound(string? voiceId = null, int? silence = null)
     {
-        SelectNothing();
-        _silenceClipId = SelectedClipId;
+        _session.SelectNothing();
+        ShowInspectorPanel(StudioInspectorPanel.Audio);
+        SetSoundSelection(voiceId, silence);
+    }
+
+    private void SetSoundSelection(string? voiceId, int? silence)
+    {
+        _silenceClipId = silence.HasValue ? SelectedClipId : null;
         _silenceIndex = silence;
         _voiceId = voiceId;
-        ShowInspectorPanel(StudioInspectorPanel.Audio);
         OnPropertyChanged(string.Empty);
         OnPropertyChanged(nameof(HasSelectedSound));
     }
