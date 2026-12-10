@@ -101,6 +101,8 @@ A recording's frames are not always evenly spaced. The macOS recorder writes a f
 
 Background drawing: `none` is black. `solid` fills with `primary`. `gradient` uses `gradientDirectionDegrees` from `primary` to `secondary`, matching the screenshot editors. `image` is aspect-filled and falls back to `primary` if the file is missing.
 
+The Studio inspector copies a chosen image into the project folder as `background-<hash>.<png|jpg|webp>`, where `<hash>` is the first 16 lowercase hex digits of the file's SHA-256. Only still PNG, JPEG, and WebP images of 32 megapixels or less are accepted. Choosing the same image again reuses the copy, and a replaced image stays in the folder so Undo can return to it. Switching between `solid` and `gradient` keeps `background.image`; choosing a preset clears it.
+
 ### ScreenStyle
 
 | Property | Type | Default | Clamp | Notes |

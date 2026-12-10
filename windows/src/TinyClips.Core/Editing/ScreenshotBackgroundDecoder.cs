@@ -34,6 +34,25 @@ public static class ScreenshotBackgroundDecoder
             throw new InvalidDataException($"Choose a background image no wider or taller than {maximumDimension:N0} pixels for this graphics device.");
     }
 
+    /// <summary>
+    /// Checks that <paramref name="stream"/> holds a still PNG, JPEG, or WebP image of at most
+    /// <see cref="MaximumPixels"/>, without decoding its pixels. Throws <see cref="InvalidDataException"/> otherwise.
+    /// </summary>
+    public static SKEncodedImageFormat Validate(Stream stream, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        cancellationToken.ThrowIfCancellationRequested();
+        RejectAnimatedPng(stream, cancellationToken);
+        using var codec = SKCodec.Create(stream)
+            ?? throw new InvalidDataException("The background image could not be read. Choose a PNG, JPEG, or WebP image.");
+        if (codec.EncodedFormat is not (SKEncodedImageFormat.Png or SKEncodedImageFormat.Jpeg or SKEncodedImageFormat.Webp))
+            throw new InvalidDataException("Choose a PNG, JPEG, or WebP background image.");
+        ValidateDimensions(codec.Info.Width, codec.Info.Height);
+        if (codec.FrameCount > 1)
+            throw new InvalidDataException("Animated backgrounds are not supported. Choose a still image.");
+        return codec.EncodedFormat;
+    }
+
     public static ScreenshotBackgroundPixels Decode(string path, CancellationToken cancellationToken = default,
         int maximumDimension = int.MaxValue)
     {

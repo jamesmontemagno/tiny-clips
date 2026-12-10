@@ -1,4 +1,5 @@
 import AVFoundation
+import CryptoKit
 import Darwin
 import Foundation
 import ImageIO
@@ -2324,5 +2325,84 @@ enum StudioScreenRecording {
             try? fileManager.removeItem(at: stagedURL)
             throw error
         }
+    }
+}
+
+// MARK: - Background Images
+
+enum StudioBackgroundImageError: LocalizedError, Equatable {
+    case unsupported
+    case animated
+    case tooLarge
+    case missingProjectFolder
+
+    var errorDescription: String? {
+        switch self {
+        case .unsupported: "Choose a still PNG, JPEG, or WebP image."
+        case .animated: "Animated images can't be used as a background. Choose a still image."
+        case .tooLarge: "Choose a background image of 32 megapixels or less."
+        case .missingProjectFolder: "The Studio project folder is missing."
+        }
+    }
+}
+
+/// Copies an image the user chose into a Studio project folder for the canvas background.
+enum StudioBackgroundImageImporter {
+    static let fileNamePrefix = "background-"
+    static let maximumPixels = 32_000_000
+
+    /// Checks that `source` is a still PNG, JPEG, or WebP image of 32 megapixels or less and
+    /// copies it into `projectDirectory`. The copy is named after its content, so choosing the
+    /// same image again reuses it, and a copy an undo may still point at is never overwritten.
+    /// Returns the plain file name.
+    static func importImage(from source: URL, into projectDirectory: URL) throws -> String {
+        let fileManager = FileManager.default
+        var isDirectory: ObjCBool = false
+        guard fileManager.fileExists(atPath: projectDirectory.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            throw StudioBackgroundImageError.missingProjectFolder
+        }
+
+        let data = try Data(contentsOf: source, options: .mappedIfSafe)
+        let fileExtension = try validate(data)
+        let hash = String(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined().prefix(16))
+        let fileName = fileNamePrefix + hash + "." + fileExtension
+        let destination = projectDirectory.appendingPathComponent(fileName)
+        if fileManager.fileExists(atPath: destination.path) {
+            return fileName
+        }
+
+        let staging = projectDirectory.appendingPathComponent(".\(fileName).\(UUID().uuidString).tmp")
+        defer { try? fileManager.removeItem(at: staging) }
+        try data.write(to: staging)
+        do {
+            try fileManager.moveItem(at: staging, to: destination)
+        } catch where fileManager.fileExists(atPath: destination.path) {
+            // Another import of the same image finished first; its copy has the same bytes.
+        }
+        return fileName
+    }
+
+    /// Returns the file extension for a still PNG, JPEG, or WebP image Studio can draw.
+    static func validate(_ data: Data) throws -> String {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let type = CGImageSourceGetType(source) as String? else {
+            throw StudioBackgroundImageError.unsupported
+        }
+        let fileExtension: String
+        switch type {
+        case "public.png": fileExtension = "png"
+        case "public.jpeg": fileExtension = "jpg"
+        case "org.webmproject.webp": fileExtension = "webp"
+        default: throw StudioBackgroundImageError.unsupported
+        }
+        guard CGImageSourceGetCount(source) == 1 else { throw StudioBackgroundImageError.animated }
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        guard let width = properties?[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties?[kCGImagePropertyPixelHeight] as? Int,
+              width > 0, height > 0 else {
+            throw StudioBackgroundImageError.unsupported
+        }
+        guard width * height <= maximumPixels else { throw StudioBackgroundImageError.tooLarge }
+        return fileExtension
     }
 }

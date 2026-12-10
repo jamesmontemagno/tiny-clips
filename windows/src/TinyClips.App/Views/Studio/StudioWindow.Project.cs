@@ -176,6 +176,38 @@ public sealed partial class StudioWindow
         }
     }
 
+    private async void OnBackgroundImageRequested(object? sender, EventArgs e)
+    {
+        if (_isClosed || _isPromptOpen)
+        {
+            return;
+        }
+
+        try
+        {
+            var picker = new Windows.Storage.Pickers.FileOpenPicker
+            {
+                SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.PicturesLibrary,
+                ViewMode = Windows.Storage.Pickers.PickerViewMode.Thumbnail,
+            };
+            foreach (var extension in new[] { ".png", ".jpg", ".jpeg", ".webp" })
+            {
+                picker.FileTypeFilter.Add(extension);
+            }
+
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+            var file = await picker.PickSingleFileAsync();
+            if (file is not null && !_isClosed)
+            {
+                await ViewModel.ImportBackgroundImageAsync(file.Path);
+            }
+        }
+        catch (Exception ex)
+        {
+            Say($"The background image could not be chosen: {ex.Message}");
+        }
+    }
+
     /// <summary>
     /// Opens a saved project from its <c>.tinyclips</c> file in an editor of its own. This
     /// editor stays as it is. Why a project could not be opened is said in this window's

@@ -132,6 +132,7 @@ public sealed partial class StudioWindow : Window
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         ViewModel.TimelineToggled += OnTimelineToggled;
         ViewModel.OpenProjectRequested += OnOpenProjectRequested;
+        ViewModel.BackgroundImageRequested += OnBackgroundImageRequested;
         ViewModel.SaveProjectRequested += OnSaveProjectRequested;
         ViewModel.SaveProjectAsRequested += OnSaveProjectAsRequested;
         ViewModel.ChooseExportFile = ChooseExportFileAsync;
@@ -967,6 +968,7 @@ public sealed partial class StudioWindow : Window
         ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
         ViewModel.TimelineToggled -= OnTimelineToggled;
         ViewModel.OpenProjectRequested -= OnOpenProjectRequested;
+        ViewModel.BackgroundImageRequested -= OnBackgroundImageRequested;
         ViewModel.SaveProjectRequested -= OnSaveProjectRequested;
         ViewModel.SaveProjectAsRequested -= OnSaveProjectAsRequested;
         ViewModel.ChooseExportFile = null;

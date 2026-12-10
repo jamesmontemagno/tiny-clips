@@ -745,25 +745,30 @@ private struct StudioInspectorView: View {
                 Picker("Background style", selection: backgroundStyleBinding) {
                     Text("Solid").tag(StudioBackgroundStyle.solid)
                     Text("Gradient").tag(StudioBackgroundStyle.gradient)
+                    Text("Image").tag(StudioBackgroundStyle.image)
                 }
                 .pickerStyle(.segmented)
-                swatchGrid(title: "Solid", presets: StudioBackgroundPresets.solid)
-                swatchGrid(title: "Gradient", presets: StudioBackgroundPresets.gradient)
-                ColorPicker("Color", selection: backgroundPrimaryColorBinding, supportsOpacity: false)
-                if background.style == .gradient {
-                    let direction = StudioRenderGeometry.clampedGradientDirectionDegrees(background.gradientDirectionDegrees)
-                    ColorPicker("Color 2", selection: backgroundSecondaryColorBinding, supportsOpacity: false)
-                    StudioSliderRow(
-                        title: "Direction",
-                        value: background.gradientDirectionDegrees,
-                        range: 0...360,
-                        step: 1,
-                        valueText: "\(Int(direction))°",
-                        onChange: { viewModel.setGradientDirectionDegrees($0) },
-                        onEditingChanged: { gestureChanged($0) }
-                    )
-                    .accessibilityLabel("Gradient direction")
-                    .help("0° is left to right; 90° is top to bottom")
+                if background.style == .image {
+                    backgroundImageSection
+                } else {
+                    swatchGrid(title: "Solid", presets: StudioBackgroundPresets.solid)
+                    swatchGrid(title: "Gradient", presets: StudioBackgroundPresets.gradient)
+                    ColorPicker("Color", selection: backgroundPrimaryColorBinding, supportsOpacity: false)
+                    if background.style == .gradient {
+                        let direction = StudioRenderGeometry.clampedGradientDirectionDegrees(background.gradientDirectionDegrees)
+                        ColorPicker("Color 2", selection: backgroundSecondaryColorBinding, supportsOpacity: false)
+                        StudioSliderRow(
+                            title: "Direction",
+                            value: background.gradientDirectionDegrees,
+                            range: 0...360,
+                            step: 1,
+                            valueText: "\(Int(direction))°",
+                            onChange: { viewModel.setGradientDirectionDegrees($0) },
+                            onEditingChanged: { gestureChanged($0) }
+                        )
+                        .accessibilityLabel("Gradient direction")
+                        .help("0° is left to right; 90° is top to bottom")
+                    }
                 }
             }
         }
@@ -777,6 +782,43 @@ private struct StudioInspectorView: View {
             onEditingChanged: { gestureChanged($0) }
         )
         .help("The space between the edge of the video and the screen")
+    }
+
+    @ViewBuilder
+    private var backgroundImageSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let image = viewModel.backgroundImageThumbnail {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 110)
+                    .clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.3)))
+                    .accessibilityHidden(true)
+                Text("The image covers the whole canvas.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text(background.image == nil ? "No image chosen." : "The image is missing from the project folder.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            HStack {
+                Button(viewModel.backgroundImageURL == nil ? "Choose Image…" : "Replace Image…") {
+                    viewModel.chooseBackgroundImage()
+                }
+                .accessibilityLabel(viewModel.backgroundImageURL == nil ? "Choose background image" : "Replace background image")
+                .help("Still PNG, JPEG, or WebP; up to 32 megapixels")
+                Button("Remove") {
+                    viewModel.removeBackgroundImage()
+                }
+                .accessibilityLabel("Remove background image")
+                .help("Remove the image and go back to the default gradient")
+            }
+            .disabled(!viewModel.isEditable)
+        }
     }
 
     @ViewBuilder
@@ -1268,7 +1310,12 @@ private struct StudioInspectorView: View {
 
     private var backgroundStyleBinding: Binding<StudioBackgroundStyle> {
         Binding(
-            get: { background.style == .gradient ? .gradient : .solid },
+            get: {
+                switch background.style {
+                case .gradient, .image: background.style
+                default: .solid
+                }
+            },
             set: { viewModel.setBackgroundStyle($0) }
         )
     }

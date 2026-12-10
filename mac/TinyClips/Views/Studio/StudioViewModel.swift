@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -1671,8 +1672,25 @@ final class StudioViewModel: ObservableObject {
     }
 
     func setBackgroundStyle(_ style: StudioBackgroundStyle) {
-        guard style == .solid || style == .gradient,
-              let current = project?.canvas.background else { return }
+        guard let current = project?.canvas.background else { return }
+        if style == .image {
+            if let name = current.image, backgroundImageURL != nil {
+                edit {
+                    $0.setBackground(
+                        style: .image,
+                        preset: nil,
+                        primary: current.primary,
+                        secondary: current.secondary,
+                        image: name,
+                        gradientDirectionDegrees: current.gradientDirectionDegrees
+                    )
+                }
+            } else {
+                chooseBackgroundImage()
+            }
+            return
+        }
+        guard style == .solid || style == .gradient else { return }
         let secondary = style == .gradient ? current.secondary ?? "#2EE0BF" : current.secondary
         edit {
             $0.setBackground(
@@ -1680,9 +1698,82 @@ final class StudioViewModel: ObservableObject {
                 preset: nil,
                 primary: current.primary,
                 secondary: secondary,
+                // Kept so that going back to Image shows the same picture again.
+                image: current.image,
                 gradientDirectionDegrees: current.gradientDirectionDegrees
             )
         }
+    }
+
+    /// The background image file in the project folder, when the project names one that is there.
+    var backgroundImageURL: URL? {
+        guard let name = project?.canvas.background.image,
+              StudioJSON.isPlainFileName(name),
+              let directory = paths?.projectDirectory else { return nil }
+        let url = directory.appendingPathComponent(name)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    private var backgroundThumbnailCache: (url: URL, image: NSImage?)?
+
+    /// A small, upright copy of the background image for the inspector.
+    var backgroundImageThumbnail: NSImage? {
+        guard let url = backgroundImageURL else { return nil }
+        if let cached = backgroundThumbnailCache, cached.url == url { return cached.image }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 480,
+        ]
+        let image = CGImageSourceCreateWithURL(url as CFURL, nil)
+            .flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options as CFDictionary) }
+            .map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
+        backgroundThumbnailCache = (url, image)
+        return image
+    }
+
+    /// Asks for a still image, copies it into the project folder and fills the canvas with it.
+    func chooseBackgroundImage() {
+        guard isEditable, let directory = paths?.projectDirectory else { return }
+        pause()
+        let panel = NSOpenPanel()
+        panel.title = "Choose Background Image"
+        panel.prompt = "Choose"
+        panel.allowedContentTypes = [.png, .jpeg, UTType("org.webmproject.webp")].compactMap { $0 }
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        importBackgroundImage(from: url, into: directory)
+    }
+
+    func importBackgroundImage(from url: URL, into directory: URL) {
+        let hasAccess = url.startAccessingSecurityScopedResource()
+        defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let name = try StudioBackgroundImageImporter.importImage(from: url, into: directory)
+            edit {
+                let current = $0.project.canvas.background
+                $0.setBackground(
+                    style: .image,
+                    preset: nil,
+                    primary: current.primary,
+                    secondary: current.secondary,
+                    image: name,
+                    gradientDirectionDegrees: current.gradientDirectionDegrees
+                )
+            }
+            announce("Background image set")
+        } catch {
+            SaveService.shared.showError("Couldn't use that background image. \(error.localizedDescription)")
+        }
+    }
+
+    /// Goes back to the default gradient. The image file stays in the folder so Undo can bring it back.
+    func removeBackgroundImage() {
+        guard let preset = StudioBackgroundPresets.gradient.first(where: { $0.id == "ocean" })
+            ?? StudioBackgroundPresets.gradient.first else { return }
+        applyBackgroundPreset(preset)
     }
 
     func setBackgroundPrimaryColor(_ color: Color) {

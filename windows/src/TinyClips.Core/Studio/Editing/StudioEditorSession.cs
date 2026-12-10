@@ -152,6 +152,18 @@ public sealed partial class StudioEditorSession
 
     public string ProjectId { get; }
 
+    /// <summary>The project's folder once it has loaded.</summary>
+    public string? ProjectDirectory => _paths?.ProjectDirectory;
+
+    /// <summary>The background image's full path, when the project names one that is in its folder.</summary>
+    public string? BackgroundImagePath =>
+        Model?.Project.Canvas.Background.Image is { } name
+        && StudioProjectJson.IsPlainFileName(name)
+        && _paths is { } paths
+        && File.Exists(Path.Combine(paths.ProjectDirectory, name))
+            ? Path.Combine(paths.ProjectDirectory, name)
+            : null;
+
     public StudioEditorLoadState State { get; private set; } = StudioEditorLoadState.Loading;
 
     /// <summary>Why the project cannot be shown. Empty unless <see cref="State"/> is Unavailable.</summary>
@@ -732,17 +744,55 @@ public sealed partial class StudioEditorSession
         string? preset,
         string primary,
         string? secondary = null,
-        double? gradientDirectionDegrees = null)
+        double? gradientDirectionDegrees = null,
+        string? image = null)
     {
         switch (style)
         {
             case StudioBackgroundStyle.Solid:
-                Edit(model => model.SetBackground(StudioBackgroundStyle.Solid, preset, primary, secondary, gradientDirectionDegrees: gradientDirectionDegrees));
+                Edit(model => model.SetBackground(StudioBackgroundStyle.Solid, preset, primary, secondary, image, gradientDirectionDegrees));
                 break;
             case StudioBackgroundStyle.Gradient:
-                Edit(model => model.SetBackground(StudioBackgroundStyle.Gradient, preset, primary, secondary, gradientDirectionDegrees: gradientDirectionDegrees));
+                Edit(model => model.SetBackground(StudioBackgroundStyle.Gradient, preset, primary, secondary, image, gradientDirectionDegrees));
                 break;
         }
+    }
+
+    /// <summary>
+    /// Fills the canvas with <paramref name="fileName"/>, an image already in the project folder.
+    /// The colors stay in the project, for a missing image and for going back to a color.
+    /// </summary>
+    public void SetBackgroundImage(string fileName)
+    {
+        if (!StudioProjectJson.IsPlainFileName(fileName))
+        {
+            return;
+        }
+
+        Edit(model =>
+        {
+            var current = model.Project.Canvas.Background;
+            model.SetBackground(StudioBackgroundStyle.Image, null, current.Primary, current.Secondary, fileName);
+        });
+    }
+
+    /// <summary>
+    /// Copies the image at <paramref name="sourcePath"/> into the project folder and fills the
+    /// canvas with it as one edit. Throws <see cref="InvalidDataException"/> for an image Studio
+    /// cannot use.
+    /// </summary>
+    public async Task ImportBackgroundImageAsync(string sourcePath, CancellationToken cancellationToken = default)
+    {
+        if (!IsEditable || _paths is not { } paths)
+        {
+            return;
+        }
+
+        var fileName = await Task.Run(
+            () => StudioBackgroundImageImporter.Import(sourcePath, paths.ProjectDirectory, cancellationToken),
+            cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        SetBackgroundImage(fileName);
     }
 
     /// <summary>
