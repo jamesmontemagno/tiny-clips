@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 - Record microphone narration while a Studio video plays or import a spoken recording. Move, trim, mix and mute overlapping narrations, and silence passages of the original audio without cutting the picture. Using either new edit upgrades the project to v3; older apps will not open it. Editable copies retain the original sound.
+- Pre-recording setup shows a slim live microphone level bar beside the microphone control for video, Studio, and camera-only takes. Speak to check the selected input before recording; hover the bar for status, where quiet input and permission/device problems have separate messages. Preview audio is not saved, and the microphone is released before recording starts. This feedback is UI-only.
 
 ### Changed
 - Repository .NET builds now select stable SDK 11.0.101. The Windows app targets .NET 11; the Agent CLI remains a .NET 10 tool, with both SDKs installed in Agent CI.

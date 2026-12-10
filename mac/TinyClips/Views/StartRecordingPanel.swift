@@ -32,6 +32,8 @@ class StartRecordingPanel: NSPanel {
     /// time limit in minutes.
     private var onStart: ((Bool, MicrophoneSelection, WebcamSelection, Bool, Int) -> Void)?
     private var onCancel: (() -> Void)?
+    private let microphonePreview = MicrophoneSetupMonitor()
+    private var isDismissed = false
 
     /// `forStudio` says the recording was started with Studio Recording. The panel shows that
     /// and does not change it.
@@ -94,6 +96,7 @@ class StartRecordingPanel: NSPanel {
             availableWebcams.contains { $0.id == id } ? id : nil
         }
         let hostingView = NSHostingView(rootView: StartRecordingView(
+            microphonePreview: microphonePreview,
             captureType: captureType,
             systemAudio: segment?.systemAudio ?? settings.recordAudio,
             microphone: segment?.microphone ?? settings.recordMicrophone,
@@ -115,13 +118,23 @@ class StartRecordingPanel: NSPanel {
                 guard let panel = self, let onStart = panel.onStart else { return }
                 panel.onStart = nil
                 panel.onCancel = nil
-                onStart(systemAudio, microphone, webcam, mouseClicksEnabled, videoTimeLimitMinutes)
+                panel.orderOut(nil)
+                Task { @MainActor in
+                    await panel.microphonePreview.finish()
+                    guard !panel.isDismissed else { return }
+                    onStart(systemAudio, microphone, webcam, mouseClicksEnabled, videoTimeLimitMinutes)
+                }
             },
             onCancel: { [weak self] in
                 guard let panel = self, let onCancel = panel.onCancel else { return }
                 panel.onStart = nil
                 panel.onCancel = nil
-                onCancel()
+                panel.orderOut(nil)
+                Task { @MainActor in
+                    await panel.microphonePreview.finish()
+                    guard !panel.isDismissed else { return }
+                    onCancel()
+                }
             }
         ))
         let fittingSize = hostingView.fittingSize
@@ -141,12 +154,17 @@ class StartRecordingPanel: NSPanel {
     }
 
     func dismiss() {
+        // A Record/Cancel still awaiting preview cleanup must not act on a replacement setup.
+        isDismissed = true
         orderOut(nil)
+        let preview = microphonePreview
+        Task { @MainActor in await preview.finish() }
     }
 }
 
 private struct StartRecordingView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @ObservedObject var microphonePreview: MicrophoneSetupMonitor
 
     let captureType: CaptureType
     @State var systemAudio: Bool
@@ -240,6 +258,7 @@ private struct StartRecordingView: View {
         .padding(.vertical, 8)
         .fixedSize()
         .onAppear {
+            updateMicrophonePreview()
             // Pre-warm permissions for any inputs that are already enabled (e.g. from
             // saved settings) so the system prompt doesn't interrupt the countdown.
             if microphone {
@@ -249,10 +268,13 @@ private struct StartRecordingView: View {
                 prewarmCameraPermission()
             }
         }
+        .onChange(of: microphone) { _, _ in updateMicrophonePreview() }
+        .onChange(of: selectedMicrophoneID) { _, _ in updateMicrophonePreview() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             // The user may have flipped a permission in System Settings; re-apply any
             // toggle they intended to enable once access has been granted.
             reapplyPendingPermissionsOnReturn()
+            updateMicrophonePreview()
         }
         .background {
             RoundedRectangle(cornerRadius: 10)
@@ -289,6 +311,7 @@ private struct StartRecordingView: View {
                 Button {
                     if microphone {
                         microphone = false
+                        pendingMicrophoneEnable = false
                     } else {
                         enableMicrophoneRequestingPermission(openSettingsIfDenied: true)
                     }
@@ -305,6 +328,11 @@ private struct StartRecordingView: View {
                 .accessibilityLabel("Microphone")
                 .accessibilityValue(microphone ? "On" : "Off")
                 .accessibilityHint("Toggles microphone recording.")
+
+                if captureType == .video && (microphone || pendingMicrophoneEnable) {
+                    MicrophoneInputMeter(monitor: microphonePreview)
+                        .padding(.leading, -4)
+                }
 
                 if microphone {
                     Picker("Mic", selection: $selectedMicrophoneID) {
@@ -498,6 +526,10 @@ private struct StartRecordingView: View {
 
     // MARK: - Permission Handling
 
+    private func updateMicrophonePreview() {
+        microphonePreview.update(enabled: captureType == .video && microphone, deviceID: selectedMicrophoneID)
+    }
+
     /// Enables the microphone toggle, requesting permission first. If access was
     /// previously denied, optionally routes the user to System Settings since the
     /// system can no longer present the prompt.
@@ -508,6 +540,8 @@ private struct StartRecordingView: View {
         case .notDetermined:
             Task { @MainActor in
                 microphone = await PermissionManager.shared.requestMicrophonePermission()
+                pendingMicrophoneEnable = !microphone
+                updateMicrophonePreview()
             }
         case .denied, .restricted:
             microphone = false
@@ -567,6 +601,8 @@ private struct StartRecordingView: View {
         if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
             Task { @MainActor in
                 microphone = await PermissionManager.shared.requestMicrophonePermission()
+                pendingMicrophoneEnable = !microphone
+                updateMicrophonePreview()
             }
         }
     }

@@ -482,6 +482,47 @@ final class CaptureMathTests: XCTestCase {
         XCTAssertEqual(try floatSamples(from: resumed), [0.25, 0.5])
     }
 
+    func testMicrophoneInputLevelMeasuresBothChannelsAndRejectsUnreadableFormats() throws {
+        let mono = try makeFloatAudioSampleBuffer(samples: [0.25, -0.25])
+        XCTAssertEqual(try XCTUnwrap(MicrophoneInputLevel.rms(from: mono)), 0.25, accuracy: 0.000001)
+        let stereo = try makeFloatAudioSampleBuffer(samples: [0, 0.5], channelCount: 2)
+        XCTAssertEqual(try XCTUnwrap(MicrophoneInputLevel.rms(from: stereo)), sqrt(0.125), accuracy: 0.000001)
+        let invalid = try makeFloatAudioSampleBuffer(samples: [.nan])
+        XCTAssertNil(MicrophoneInputLevel.rms(from: invalid))
+        let nonInterleaved = try makeFloatAudioSampleBuffer(samples: [0, 0.5], channelCount: 2, isNonInterleaved: true)
+        XCTAssertNil(MicrophoneInputLevel.rms(from: nonInterleaved))
+        let bigEndian = try makeFloatAudioSampleBuffer(samples: [0.5], isBigEndian: true)
+        XCTAssertNil(MicrophoneInputLevel.rms(from: bigEndian))
+    }
+
+    func testMicrophonePreviewDistinguishesQuietFromDeviceLossAndRecoversOnSignal() {
+        var state = MicrophoneInputState(now: 0)
+        XCTAssertEqual(state.read(now: 0, running: true).status, "Starting microphone...")
+        state.receive(rms: 0, now: 2.9)
+        XCTAssertEqual(state.read(now: 2.9, running: true).status, "Listening")
+        state.receive(rms: 0.001, now: 3)
+        let quiet = state.read(now: 3, running: true)
+        XCTAssertEqual(quiet.status, "No input detected")
+        XCTAssertFalse(quiet.failed)
+        state.receive(rms: 0.01, now: 3.1)
+        let signal = state.read(now: 3.1, running: true)
+        XCTAssertEqual(signal.status, "Listening")
+        XCTAssertEqual(signal.level, 1.0 / 3, accuracy: 0.000001)
+        XCTAssertTrue(state.read(now: 5.2, running: true).failed)
+        XCTAssertTrue(state.read(now: 3.2, running: false).failed)
+    }
+
+    func testMicrophonePreviewClampsAndDecaysWithoutRetainingAudio() {
+        var state = MicrophoneInputState(now: 0)
+        state.receive(rms: 2, now: 0)
+        XCTAssertEqual(state.read(now: 0, running: true).level, 1)
+        state.receive(rms: 0, now: 0.1)
+        XCTAssertEqual(state.read(now: 0.1, running: true).level, 0.75)
+        state = MicrophoneInputState(now: 1)
+        state.receive(rms: 0.00001, now: 1)
+        XCTAssertEqual(state.read(now: 1, running: true).level, 0)
+    }
+
     private func makeFloatAudioSampleBuffer(
         samples: [Float],
         channelCount: Int = 1,

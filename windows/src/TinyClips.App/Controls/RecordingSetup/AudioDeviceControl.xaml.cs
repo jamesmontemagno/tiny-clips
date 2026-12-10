@@ -4,6 +4,7 @@ using System.Linq;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using TinyClips.Core.Capture;
 using TinyClips.Core.Services;
 
 namespace TinyClips.App.RecordingSetup;
@@ -54,6 +55,8 @@ public sealed partial class AudioDeviceControl : UserControl
     /// happens: the microphone toggle, loading state, a permission outcome, or device-list
     /// reconciliation. The host uses this to keep its Start button's enabled state current.</summary>
     public event EventHandler? ReadinessChanged;
+
+    public event EventHandler? MicrophoneSourceChanged;
 
     public bool RecordSystemAudio => _recordSystemAudio;
 
@@ -133,6 +136,24 @@ public sealed partial class AudioDeviceControl : UserControl
         UpdateMicrophoneVisual();
         UpdateMicrophonePickerEnabled();
         ReadinessChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Shows the pre-recording microphone level beside the toggle, or hides it when
+    /// <paramref name="reading"/> is null. Returns true when the meter's visibility changed.</summary>
+    public bool ShowMicrophoneInput(MicrophoneInputReading? reading)
+    {
+        var visibility = reading.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        var visibilityChanged = MicrophoneInputMeter.Visibility != visibility;
+        MicrophoneInputMeter.Visibility = visibility;
+
+        var failed = reading?.Failed == true;
+        MicrophoneInputErrorFill.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
+        MicrophoneInputLevelFill.Height = failed ? 0 : Math.Clamp(reading?.Level ?? 0, 0, 1) * MicrophoneInputMeter.Height;
+
+        var status = reading?.Status;
+        ToolTipService.SetToolTip(MicrophoneInputMeter, string.IsNullOrEmpty(status) ? null : status);
+        AutomationProperties.SetHelpText(MicrophoneToggle, status ?? string.Empty);
+        return visibilityChanged;
     }
 
     public void SetMicrophoneLoading(bool loading)
@@ -219,6 +240,7 @@ public sealed partial class AudioDeviceControl : UserControl
         {
             _selectedMicrophoneId = device.Id;
             UpdateMicrophoneSelectionVisuals();
+            MicrophoneSourceChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 
