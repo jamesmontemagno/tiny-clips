@@ -1,3 +1,4 @@
+import ImageIO
 import XCTest
 @testable import TinyClips
 
@@ -121,6 +122,92 @@ final class StudioProjectFolderTests: XCTestCase {
             try Data(contentsOf: try store.paths(forID: imported.id).projectDirectory.appendingPathComponent("backdrop.png")),
             Data("image".utf8)
         )
+    }
+
+    func testAChosenBackgroundImageIsCopiedUnderItsContentAndReused() throws {
+        let id = try makeProject(camera: false)
+        let directory = try store.paths(forID: id).projectDirectory
+        let source = outsideURL.appendingPathComponent("Beach photo.png")
+        try pngData(width: 4, height: 3).write(to: source)
+        let copy = outsideURL.appendingPathComponent("copy.png")
+        try fileManager.copyItem(at: source, to: copy)
+
+        let name = try StudioBackgroundImageImporter.importImage(from: source, into: directory)
+
+        XCTAssertTrue(name.hasPrefix("background-"))
+        XCTAssertTrue(name.hasSuffix(".png"))
+        XCTAssertTrue(StudioJSON.isPlainFileName(name))
+        XCTAssertEqual(try Data(contentsOf: directory.appendingPathComponent(name)), try Data(contentsOf: source))
+        XCTAssertEqual(try StudioBackgroundImageImporter.importImage(from: copy, into: directory), name)
+        XCTAssertEqual(try names(in: directory).filter { $0.hasPrefix("background-") || $0.hasSuffix(".tmp") }, [name])
+    }
+
+    func testABackgroundImageStudioCannotDrawIsRefusedAndNothingIsCopied() throws {
+        let id = try makeProject(camera: false)
+        let directory = try store.paths(forID: id).projectDirectory
+        let damaged = outsideURL.appendingPathComponent("damaged.png")
+        try Data([1, 2, 3]).write(to: damaged)
+
+        XCTAssertThrowsError(try StudioBackgroundImageImporter.importImage(from: damaged, into: directory)) {
+            XCTAssertEqual($0 as? StudioBackgroundImageError, .unsupported)
+        }
+        XCTAssertFalse(try names(in: directory).contains { $0.hasPrefix("background-") })
+    }
+
+    func testABackgroundImageWhosePixelsAreCutShortIsRefused() throws {
+        let id = try makeProject(camera: false)
+        let directory = try store.paths(forID: id).projectDirectory
+        let full = try imageData(width: 256, height: 256, type: "public.jpeg", noisy: true)
+        let truncated = outsideURL.appendingPathComponent("truncated.jpg")
+        try full.prefix(full.count / 2).write(to: truncated)
+
+        XCTAssertThrowsError(try StudioBackgroundImageImporter.importImage(from: truncated, into: directory)) {
+            XCTAssertEqual($0 as? StudioBackgroundImageError, .damaged)
+        }
+        XCTAssertFalse(try names(in: directory).contains { $0.hasPrefix("background-") })
+    }
+
+    func testOnlyImportedBackgroundNamesCountAsContentNamed() {
+        XCTAssertTrue(StudioBackgroundImageImporter.isContentFileName("background-0123456789abcdef.png"))
+        XCTAssertTrue(StudioBackgroundImageImporter.isContentFileName("background-0123456789abcdef.webp"))
+        XCTAssertFalse(StudioBackgroundImageImporter.isContentFileName("background-0123456789ABCDEF.png"))
+        XCTAssertFalse(StudioBackgroundImageImporter.isContentFileName("background-0123456789abcde.png"))
+        XCTAssertFalse(StudioBackgroundImageImporter.isContentFileName("background-0123456789abcdef.gif"))
+        XCTAssertFalse(StudioBackgroundImageImporter.isContentFileName("backdrop.png"))
+    }
+
+    private func pngData(width: Int, height: Int) throws -> Data {
+        try imageData(width: width, height: height, type: "public.png", noisy: false)
+    }
+
+    private func imageData(width: Int, height: Int, type: String, noisy: Bool) throws -> Data {
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        if noisy {
+            // Noise keeps the compressed pixels large enough that half the file is missing real image data.
+            var generator = SystemRandomNumberGenerator()
+            for y in 0..<height {
+                for x in 0..<width {
+                    context.setFillColor(CGColor(
+                        red: .random(in: 0...1, using: &generator),
+                        green: .random(in: 0...1, using: &generator),
+                        blue: .random(in: 0...1, using: &generator),
+                        alpha: 1
+                    ))
+                    context.fill(CGRect(x: x, y: y, width: 1, height: 1))
+                }
+            }
+        }
+        let image = try XCTUnwrap(context.makeImage())
+        let data = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, type as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        return data as Data
     }
 
     func testSavingOverSomethingThatIsNotASavedProjectIsRefusedAndLeavesItAlone() throws {

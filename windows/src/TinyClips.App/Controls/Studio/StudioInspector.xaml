@@ -153,11 +153,11 @@
             <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Hidden" />
         </Style>
         <Style x:Key="StudioSwatchItemStyle" BasedOn="{StaticResource DefaultGridViewItemStyle}" TargetType="GridViewItem">
-            <Setter Property="Width" Value="22" />
-            <Setter Property="Height" Value="22" />
+            <Setter Property="Width" Value="26" />
+            <Setter Property="Height" Value="26" />
             <Setter Property="MinWidth" Value="0" />
             <Setter Property="MinHeight" Value="0" />
-            <Setter Property="Margin" Value="0.5" />
+            <Setter Property="Margin" Value="3" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="VerticalContentAlignment" Value="Stretch" />
@@ -522,52 +522,99 @@
                                     AutomationProperties.AutomationId="StudioBackgroundStyleChoice"
                                     AutomationProperties.Name="Background style"
                                     SelectedIndex="{x:Bind ViewModel.BackgroundStyleIndex, Mode=TwoWay}">
-                                    <controls:SegmentedItem AutomationProperties.AutomationId="StudioBackgroundStyleSolid" Content="Solid color" />
+                                    <controls:SegmentedItem AutomationProperties.AutomationId="StudioBackgroundStyleSolid" Content="Solid" />
                                     <controls:SegmentedItem AutomationProperties.AutomationId="StudioBackgroundStyleGradient" Content="Gradient" />
+                                    <controls:SegmentedItem AutomationProperties.AutomationId="StudioBackgroundStyleImage" Content="Image" />
                                 </local:StudioSegmented>
                             </StackPanel>
-                            <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="Color" />
-                            <color:SwatchColorPicker
-                                x:Name="BackgroundPrimaryColorPicker"
-                                AutomationProperties.AutomationId="StudioBackgroundPrimaryColorPicker"
-                                AutomationProperties.Name="Background color"
-                                Color="{x:Bind ViewModel.BackgroundPrimaryColor, Mode=OneWay}"
-                                ColorChanged="OnBackgroundPrimaryColorChanged" />
-                            <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.IsGradientBackground, Mode=OneWay}">
-                                <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="Color 2" />
-                                <color:SwatchColorPicker
-                                    x:Name="BackgroundSecondaryColorPicker"
-                                    AutomationProperties.AutomationId="StudioBackgroundSecondaryColorPicker"
-                                    AutomationProperties.Name="Second gradient color"
-                                    Color="{x:Bind ViewModel.BackgroundSecondaryColor, Mode=OneWay}"
-                                    ColorChanged="OnBackgroundSecondaryColorChanged" />
-                                <local:StudioSliderRow
-                                    Title="Direction"
-                                    AccessibleName="Gradient direction"
-                                    GestureCompleted="{x:Bind ViewModel.EndGesture}"
-                                    GestureStarted="{x:Bind ViewModel.BeginGesture}"
-                                    Maximum="360"
-                                    Minimum="0"
-                                    SliderAutomationId="StudioGradientDirectionSlider"
-                                    Step="1"
-                                    ToolTipService.ToolTip="0° is left to right; 90° is top to bottom"
-                                    ValueText="{x:Bind ViewModel.GradientDirectionText, Mode=OneWay}"
-                                    Value="{x:Bind ViewModel.GradientDirectionDegrees, Mode=TwoWay}" />
+                            <!--  Image: a picture from a file, copied into the project and cropped to cover the canvas.  -->
+                            <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.IsImageBackground, Mode=OneWay}">
+                                <Border
+                                    Height="120"
+                                    HorizontalAlignment="Stretch"
+                                    Background="{ThemeResource ControlAltFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="{StaticResource OverlayCornerRadius}">
+                                    <Image
+                                        x:Name="BackgroundImagePreview"
+                                        AutomationProperties.AccessibilityView="Raw"
+                                        Stretch="UniformToFill" />
+                                </Border>
+                                <TextBlock
+                                    AutomationProperties.AutomationId="StudioBackgroundImageStatus"
+                                    Style="{StaticResource StudioNoteStyle}"
+                                    Text="{x:Bind ViewModel.BackgroundImageStatusText, Mode=OneWay}" />
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button
+                                        HorizontalAlignment="Stretch"
+                                        AutomationProperties.AutomationId="StudioChooseBackgroundImageButton"
+                                        AutomationProperties.Name="Choose or replace background image"
+                                        Click="{x:Bind ViewModel.ChooseBackgroundImage}"
+                                        Content="{x:Bind ViewModel.ChooseBackgroundImageText, Mode=OneWay}"
+                                        IsEnabled="{x:Bind ViewModel.CanChooseBackgroundImage, Mode=OneWay}"
+                                        ToolTipService.ToolTip="Still PNG, JPEG, or WebP; up to 32 megapixels" />
+                                    <Button
+                                        Grid.Column="1"
+                                        AutomationProperties.AutomationId="StudioRemoveBackgroundImageButton"
+                                        AutomationProperties.Name="Remove background image"
+                                        Click="{x:Bind ViewModel.RemoveBackgroundImage}"
+                                        IsEnabled="{x:Bind ViewModel.CanChooseBackgroundImage, Mode=OneWay}"
+                                        ToolTipService.ToolTip="Remove the image and go back to the default gradient">
+                                        <FontIcon FontSize="14" Glyph="{x:Bind editing:StudioGlyphs.Delete}" />
+                                    </Button>
+                                </Grid>
                             </StackPanel>
-                            <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="Solid" />
-                            <GridView
-                                x:Name="SolidSwatches"
-                                AutomationProperties.AutomationId="StudioSolidSwatches"
-                                AutomationProperties.Name="Solid backgrounds"
-                                SelectionChanged="OnSwatchSelectionChanged"
-                                Style="{StaticResource StudioSwatchGridStyle}" />
-                            <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="Gradient presets" />
-                            <GridView
-                                x:Name="GradientSwatches"
-                                AutomationProperties.AutomationId="StudioGradientSwatches"
-                                AutomationProperties.Name="Gradient backgrounds"
-                                SelectionChanged="OnSwatchSelectionChanged"
-                                Style="{StaticResource StudioSwatchGridStyle}" />
+                            <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.IsColorBackground, Mode=OneWay}">
+                                <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="Color" />
+                                <color:SwatchColorPicker
+                                    x:Name="BackgroundPrimaryColorPicker"
+                                    AutomationProperties.AutomationId="StudioBackgroundPrimaryColorPicker"
+                                    AutomationProperties.Name="Background color"
+                                    Color="{x:Bind ViewModel.BackgroundPrimaryColor, Mode=OneWay}"
+                                    ColorChanged="OnBackgroundPrimaryColorChanged" />
+                                <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.IsGradientBackground, Mode=OneWay}">
+                                    <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="Color 2" />
+                                    <color:SwatchColorPicker
+                                        x:Name="BackgroundSecondaryColorPicker"
+                                        AutomationProperties.AutomationId="StudioBackgroundSecondaryColorPicker"
+                                        AutomationProperties.Name="Second gradient color"
+                                        Color="{x:Bind ViewModel.BackgroundSecondaryColor, Mode=OneWay}"
+                                        ColorChanged="OnBackgroundSecondaryColorChanged" />
+                                    <local:StudioSliderRow
+                                        Title="Direction"
+                                        AccessibleName="Gradient direction"
+                                        GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                        GestureStarted="{x:Bind ViewModel.BeginGesture}"
+                                        Maximum="360"
+                                        Minimum="0"
+                                        SliderAutomationId="StudioGradientDirectionSlider"
+                                        Step="1"
+                                        ToolTipService.ToolTip="0° is left to right; 90° is top to bottom"
+                                        ValueText="{x:Bind ViewModel.GradientDirectionText, Mode=OneWay}"
+                                        Value="{x:Bind ViewModel.GradientDirectionDegrees, Mode=TwoWay}" />
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="Solid" />
+                                <GridView
+                                    x:Name="SolidSwatches"
+                                    AutomationProperties.AutomationId="StudioSolidSwatches"
+                                    Margin="-3"
+                                    AutomationProperties.Name="Solid backgrounds"
+                                    SelectionChanged="OnSwatchSelectionChanged"
+                                    Style="{StaticResource StudioSwatchGridStyle}" />
+                                <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="Gradient presets" />
+                                <GridView
+                                    x:Name="GradientSwatches"
+                                    AutomationProperties.AutomationId="StudioGradientSwatches"
+                                    Margin="-3"
+                                    AutomationProperties.Name="Gradient backgrounds"
+                                    SelectionChanged="OnSwatchSelectionChanged"
+                                    Style="{StaticResource StudioSwatchGridStyle}" />
+                            </StackPanel>
                         </StackPanel>
                         <local:StudioSliderRow
                             Title="Padding"

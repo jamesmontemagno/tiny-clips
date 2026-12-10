@@ -119,6 +119,15 @@ public static class StudioProjectDestination
 
                     var destination = Path.Combine(folder, name);
                     var exists = File.Exists(destination);
+                    if (exists && !owned.Contains(name) && !StudioProjectFolder.IsLink(destination)
+                        && StudioBackgroundImageImporter.IsContentFileName(name)
+                        && StudioBackgroundImageImporter.HasSameBytes(asset.Source, destination, cancellationToken))
+                    {
+                        // A background image an earlier save left behind, which Undo has brought back:
+                        // it is named after its bytes, and they are the same.
+                        continue;
+                    }
+
                     if (Directory.Exists(destination) || StudioProjectFolder.IsLink(destination) || (exists && !owned.Contains(name)))
                     {
                         throw new IOException($"The project was not saved because {name} is not a replaceable project file. Use Save as.");

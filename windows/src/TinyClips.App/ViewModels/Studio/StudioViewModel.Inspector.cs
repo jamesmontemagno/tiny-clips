@@ -12,6 +12,8 @@ namespace TinyClips.App.ViewModels.Studio;
 public sealed partial class StudioViewModel
 {
     private const string DefaultLookSavedText = "Saved. New Studio recordings will start with this look.";
+    private const string DefaultLookSavedWithoutImageText =
+        "Saved. New Studio recordings will start with this look, using the background colors: the image stays in this project.";
 
     private StudioEditableState? _defaultLookState;
     private bool _isInspectorExpanded = true;
@@ -124,7 +126,12 @@ public sealed partial class StudioViewModel
 
     public int BackgroundStyleIndex
     {
-        get => Background.Style == StudioBackgroundStyle.Gradient ? 1 : 0;
+        get => Background.Style switch
+        {
+            StudioBackgroundStyle.Gradient => 1,
+            StudioBackgroundStyle.Image => 2,
+            _ => 0,
+        };
         set
         {
             if (value is 0 or 1 && value != BackgroundStyleIndex)
@@ -135,7 +142,20 @@ public sealed partial class StudioViewModel
                     var secondary = style == StudioBackgroundStyle.Gradient
                         ? Background.Secondary ?? "#2EE0BF"
                         : Background.Secondary;
-                    _session.SetBackground(style, null, Background.Primary, secondary, Background.GradientDirectionDegrees);
+                    _session.SetBackground(style, null, Background.Primary, secondary, Background.GradientDirectionDegrees, Background.Image);
+                }
+            }
+            else if (value == 2 && value != BackgroundStyleIndex)
+            {
+                // The image the canvas last had comes back. Without one, the window asks for a
+                // file, and the choice shows the style it was on until an image is in the project.
+                if (BackgroundImagePath is not null)
+                {
+                    _session.SetBackgroundImage(Background.Image!);
+                }
+                else
+                {
+                    ChooseBackgroundImage();
                 }
             }
 
@@ -144,6 +164,91 @@ public sealed partial class StudioViewModel
     }
 
     public bool IsGradientBackground => Background.Style == StudioBackgroundStyle.Gradient;
+
+    public bool IsImageBackground => Background.Style == StudioBackgroundStyle.Image;
+
+    /// <summary>Whether the colors and the color presets apply: a solid or gradient background.</summary>
+    public bool IsColorBackground => Background.Style is StudioBackgroundStyle.Solid or StudioBackgroundStyle.Gradient;
+
+    /// <summary>Raised when the Image style is chosen and the project has no image to show yet.</summary>
+    public event EventHandler? BackgroundImageRequested;
+
+    /// <summary>The background image's full path, when the project names one that is in its folder.</summary>
+    public string? BackgroundImagePath => _session.BackgroundImagePath;
+
+    public bool HasBackgroundImage => IsImageBackground && BackgroundImagePath is not null;
+
+    public string BackgroundImageStatusText =>
+        IsChoosingBackgroundImage ? "Adding image…"
+        : HasBackgroundImage ? "The image fills the canvas and is cropped to cover it."
+        : IsImageBackground ? "The image is missing. The background color shows instead."
+        : string.Empty;
+
+    public string ChooseBackgroundImageText => HasBackgroundImage ? "Replace image…" : "Choose image…";
+
+    private bool _isChoosingBackgroundImage;
+
+    public bool IsChoosingBackgroundImage
+    {
+        get => _isChoosingBackgroundImage;
+        private set
+        {
+            if (SetProperty(ref _isChoosingBackgroundImage, value))
+            {
+                OnPropertyChanged(nameof(CanChooseBackgroundImage));
+                OnPropertyChanged(nameof(BackgroundImageStatusText));
+            }
+        }
+    }
+
+    public bool CanChooseBackgroundImage => !IsChoosingBackgroundImage;
+
+    /// <summary>Asks the window for an image file to fill the canvas with.</summary>
+    public void ChooseBackgroundImage()
+    {
+        if (CanChooseBackgroundImage)
+        {
+            BackgroundImageRequested?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>Copies the chosen file into the project and fills the canvas with it, as one edit.</summary>
+    public async Task ImportBackgroundImageAsync(string path, CancellationToken cancellationToken = default)
+    {
+        if (IsChoosingBackgroundImage)
+        {
+            return;
+        }
+
+        IsChoosingBackgroundImage = true;
+        try
+        {
+            if (!await _session.ImportBackgroundImageAsync(path, cancellationToken) && !_session.IsClosed)
+            {
+                ShowError("Couldn't use that background image. Studio is busy; try again when it has finished.");
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            ShowError($"Couldn't use that background image. {ex.Message}");
+        }
+        finally
+        {
+            IsChoosingBackgroundImage = false;
+        }
+    }
+
+    /// <summary>Takes the image away and fills the canvas with the default gradient again.</summary>
+    public void RemoveBackgroundImage()
+    {
+        if (IsImageBackground && StudioSwatch.Find(StudioSwatch.DefaultPresetId) is { } swatch)
+        {
+            SelectSwatch(swatch);
+        }
+    }
 
     public Color BackgroundPrimaryColor => ParseBackgroundColor(Background.Primary);
 
@@ -576,8 +681,9 @@ public sealed partial class StudioViewModel
 
         _session.SaveDefaultLook();
         _defaultLookState = model.EditableState;
-        DefaultLookStatus = DefaultLookSavedText;
-        Announce(DefaultLookSavedText, "StudioDefaultLookSaved", StudioAnnouncementKind.Completed);
+        var text = IsImageBackground ? DefaultLookSavedWithoutImageText : DefaultLookSavedText;
+        DefaultLookStatus = text;
+        Announce(text, "StudioDefaultLookSaved", StudioAnnouncementKind.Completed);
     }
 
     private void SetLayoutFromKey(StudioLayout layout)

@@ -114,6 +114,7 @@ public sealed partial class StudioInspector : UserControl
     {
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         SyncSwatches();
+        SyncBackgroundImagePreview();
         FocusPad.Update(ViewModel.ZoomPad);
         // The project may have loaded before this subscribed, so the list is filled here too.
         SyncCaptionList();
@@ -139,6 +140,11 @@ public sealed partial class StudioInspector : UserControl
         if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(StudioViewModel.BackgroundPresetId))
         {
             SyncSwatches();
+        }
+
+        if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(StudioViewModel.BackgroundImagePath))
+        {
+            SyncBackgroundImagePreview();
         }
 
         if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(StudioViewModel.ZoomPad))
@@ -1485,6 +1491,38 @@ public sealed partial class StudioInspector : UserControl
 
     private void OnBackgroundSecondaryColorChanged(object? sender, Color color) =>
         ViewModel.SetBackgroundSecondaryColor(color);
+
+    private string? _backgroundImagePreviewPath;
+
+    // The thumbnail is built here rather than in the view model so it stays free of WinUI types.
+    private void SyncBackgroundImagePreview()
+    {
+        var path = ViewModel.BackgroundImagePath;
+        if (string.Equals(path, _backgroundImagePreviewPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _backgroundImagePreviewPath = path;
+        if (path is null)
+        {
+            BackgroundImagePreview.Source = null;
+            return;
+        }
+
+        try
+        {
+            BackgroundImagePreview.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(path))
+            {
+                DecodePixelWidth = 480,
+                DecodePixelType = Microsoft.UI.Xaml.Media.Imaging.DecodePixelType.Logical,
+            };
+        }
+        catch (Exception ex) when (ex is UriFormatException or ArgumentException)
+        {
+            BackgroundImagePreview.Source = null;
+        }
+    }
 
     private void SyncSwatches()
     {

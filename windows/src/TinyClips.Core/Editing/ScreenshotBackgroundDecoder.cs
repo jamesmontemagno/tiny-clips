@@ -34,6 +34,32 @@ public static class ScreenshotBackgroundDecoder
             throw new InvalidDataException($"Choose a background image no wider or taller than {maximumDimension:N0} pixels for this graphics device.");
     }
 
+    /// <summary>
+    /// Checks that <paramref name="stream"/> holds a still PNG, JPEG, or WebP image of at most
+    /// <see cref="MaximumPixels"/> whose pixels decode in full. Throws <see cref="InvalidDataException"/> otherwise.
+    /// </summary>
+    public static SKEncodedImageFormat Validate(Stream stream, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        cancellationToken.ThrowIfCancellationRequested();
+        RejectAnimatedPng(stream, cancellationToken);
+        using var codec = SKCodec.Create(stream)
+            ?? throw new InvalidDataException("The background image could not be read. Choose a PNG, JPEG, or WebP image.");
+        if (codec.EncodedFormat is not (SKEncodedImageFormat.Png or SKEncodedImageFormat.Jpeg or SKEncodedImageFormat.Webp))
+            throw new InvalidDataException("Choose a PNG, JPEG, or WebP background image.");
+        ValidateDimensions(codec.Info.Width, codec.Info.Height);
+        if (codec.FrameCount > 1)
+            throw new InvalidDataException("Animated backgrounds are not supported. Choose a still image.");
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // A readable header does not promise readable pixels: decode them as the renderer will.
+        var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        using var decoded = new SKBitmap(info);
+        if (codec.GetPixels(info, decoded.GetPixels()) != SKCodecResult.Success)
+            throw new InvalidDataException("The background image is incomplete or damaged.");
+        return codec.EncodedFormat;
+    }
+
     public static ScreenshotBackgroundPixels Decode(string path, CancellationToken cancellationToken = default,
         int maximumDimension = int.MaxValue)
     {

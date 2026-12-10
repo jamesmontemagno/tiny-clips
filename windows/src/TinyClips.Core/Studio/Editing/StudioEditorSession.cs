@@ -88,6 +88,10 @@ public sealed partial class StudioEditorSession
     // Closing a saved project asks about changes since then, and Don't save goes back to it.
     private StudioEditableState? _projectSaveBaseline;
     private bool _isClosed;
+
+    // Holds the editor while a background image is copied, so that an export, a save or another
+    // edit cannot start before the image is taken in.
+    private bool _isImportingBackground;
     private int? _selectedZoomIndex;
     private bool _zoomFocusDragChanged;
     private double _playhead;
@@ -151,6 +155,18 @@ public sealed partial class StudioEditorSession
     // State
 
     public string ProjectId { get; }
+
+    /// <summary>The project's folder once it has loaded.</summary>
+    public string? ProjectDirectory => _paths?.ProjectDirectory;
+
+    /// <summary>The background image's full path, when the project names one that is in its folder.</summary>
+    public string? BackgroundImagePath =>
+        Model?.Project.Canvas.Background.Image is { } name
+        && StudioProjectJson.IsPlainFileName(name)
+        && _paths is { } paths
+        && File.Exists(Path.Combine(paths.ProjectDirectory, name))
+            ? Path.Combine(paths.ProjectDirectory, name)
+            : null;
 
     public StudioEditorLoadState State { get; private set; } = StudioEditorLoadState.Loading;
 
@@ -225,7 +241,7 @@ public sealed partial class StudioEditorSession
     /// saved as a folder, not closed, and not held for a change to the timeline that is being
     /// prepared (<see cref="BeginTimelineChange"/>).
     /// </summary>
-    public bool IsEditable => IsReady && !IsExporting && !IsSavingProjectFolder && !_isClosed && _timelineLease is null;
+    public bool IsEditable => IsReady && !IsExporting && !IsSavingProjectFolder && !_isClosed && _timelineLease is null && !_isImportingBackground;
 
     public bool CanUndo => IsEditable && Model is { CanUndo: true };
 
@@ -732,17 +748,76 @@ public sealed partial class StudioEditorSession
         string? preset,
         string primary,
         string? secondary = null,
-        double? gradientDirectionDegrees = null)
+        double? gradientDirectionDegrees = null,
+        string? image = null)
     {
         switch (style)
         {
             case StudioBackgroundStyle.Solid:
-                Edit(model => model.SetBackground(StudioBackgroundStyle.Solid, preset, primary, secondary, gradientDirectionDegrees: gradientDirectionDegrees));
+                Edit(model => model.SetBackground(StudioBackgroundStyle.Solid, preset, primary, secondary, image, gradientDirectionDegrees));
                 break;
             case StudioBackgroundStyle.Gradient:
-                Edit(model => model.SetBackground(StudioBackgroundStyle.Gradient, preset, primary, secondary, gradientDirectionDegrees: gradientDirectionDegrees));
+                Edit(model => model.SetBackground(StudioBackgroundStyle.Gradient, preset, primary, secondary, image, gradientDirectionDegrees));
                 break;
         }
+    }
+
+    /// <summary>
+    /// Fills the canvas with <paramref name="fileName"/>, an image already in the project folder.
+    /// The colors stay in the project, for a missing image and for going back to a color.
+    /// </summary>
+    public void SetBackgroundImage(string fileName)
+    {
+        if (!StudioProjectJson.IsPlainFileName(fileName))
+        {
+            return;
+        }
+
+        Edit(model =>
+        {
+            var current = model.Project.Canvas.Background;
+            model.SetBackground(StudioBackgroundStyle.Image, null, current.Primary, current.Secondary, fileName);
+        });
+    }
+
+    /// <summary>
+    /// Copies the image at <paramref name="sourcePath"/> into the project folder and fills the
+    /// canvas with it as one edit. The editor is held while the image is copied: nothing else can
+    /// be edited, exported or saved until it is taken in. Throws <see cref="InvalidDataException"/>
+    /// for an image Studio cannot use. Returns false when the editor could not take it, because
+    /// it was busy or closed.
+    /// </summary>
+    public async Task<bool> ImportBackgroundImageAsync(string sourcePath, CancellationToken cancellationToken = default)
+    {
+        if (!IsEditable || IsInGesture || _paths is not { } paths)
+        {
+            return false;
+        }
+
+        PausePreview();
+        _isImportingBackground = true;
+        RaiseChanged(StudioEditorChanges.State);
+        string fileName;
+        try
+        {
+            fileName = await Task.Run(
+                () => StudioBackgroundImageImporter.Import(sourcePath, paths.ProjectDirectory, cancellationToken),
+                cancellationToken);
+        }
+        finally
+        {
+            _isImportingBackground = false;
+            RaiseChanged(StudioEditorChanges.State);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!IsEditable)
+        {
+            return false;
+        }
+
+        SetBackgroundImage(fileName);
+        return true;
     }
 
     /// <summary>

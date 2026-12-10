@@ -1,4 +1,5 @@
 import AVFoundation
+import CryptoKit
 import Darwin
 import Foundation
 import ImageIO
@@ -1650,7 +1651,7 @@ final class StudioProjectStore {
                     if !owned.contains(name) {
                         // Undo can leave an immutable import beside a linked save. Redo may
                         // reference the same bytes again, but must never overwrite this file.
-                        guard name.hasPrefix("media-"),
+                        guard name.hasPrefix("media-") || StudioBackgroundImageImporter.isContentFileName(name),
                               fileManager.contentsEqual(atPath: destination.path, andPath: staging.appendingPathComponent(name).path)
                         else { throw StudioProjectFolderError.destinationExists }
                         reusable.insert(name)
@@ -2324,5 +2325,156 @@ enum StudioScreenRecording {
             try? fileManager.removeItem(at: stagedURL)
             throw error
         }
+    }
+}
+
+// MARK: - Background Images
+
+enum StudioBackgroundImageError: LocalizedError, Equatable {
+    case unsupported
+    case animated
+    case tooLarge
+    case damaged
+    case missingProjectFolder
+
+    var errorDescription: String? {
+        switch self {
+        case .unsupported: "Choose a still PNG, JPEG, or WebP image."
+        case .animated: "Animated images can't be used as a background. Choose a still image."
+        case .tooLarge: "Choose a background image of 32 megapixels or less."
+        case .damaged: "The background image is incomplete or damaged."
+        case .missingProjectFolder: "The Studio project folder is missing."
+        }
+    }
+}
+
+/// Copies an image the user chose into a Studio project folder for the canvas background.
+enum StudioBackgroundImageImporter {
+    static let fileNamePrefix = "background-"
+    static let maximumPixels = 32_000_000
+
+    /// Whether `name` has the form of an imported background: `background-`, 16 hex digits and an image extension.
+    static func isContentFileName(_ name: String) -> Bool {
+        guard name.hasPrefix(fileNamePrefix) else { return false }
+        let url = URL(fileURLWithPath: name)
+        let hash = url.deletingPathExtension().lastPathComponent.dropFirst(fileNamePrefix.count)
+        return ["png", "jpg", "webp"].contains(url.pathExtension)
+            && hash.count == 16
+            && hash.allSatisfy { "0123456789abcdef".contains($0) }
+    }
+
+    /// Checks that `source` is a still PNG, JPEG, or WebP image of 32 megapixels or less and
+    /// copies it into `projectDirectory`. The copy is named after its content, so choosing the
+    /// same image again reuses it, and a copy an undo may still point at is never overwritten.
+    /// Returns the plain file name.
+    static func importImage(from source: URL, into projectDirectory: URL) throws -> String {
+        let fileManager = FileManager.default
+        var isDirectory: ObjCBool = false
+        guard fileManager.fileExists(atPath: projectDirectory.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            throw StudioBackgroundImageError.missingProjectFolder
+        }
+
+        let data = try Data(contentsOf: source, options: .mappedIfSafe)
+        let fileExtension = try validate(data)
+        let hash = String(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined().prefix(16))
+        let fileName = fileNamePrefix + hash + "." + fileExtension
+        let destination = projectDirectory.appendingPathComponent(fileName)
+        if fileManager.fileExists(atPath: destination.path) {
+            return fileName
+        }
+
+        let staging = projectDirectory.appendingPathComponent(".\(fileName).\(UUID().uuidString).tmp")
+        defer { try? fileManager.removeItem(at: staging) }
+        try data.write(to: staging)
+        do {
+            try fileManager.moveItem(at: staging, to: destination)
+        } catch where fileManager.fileExists(atPath: destination.path) {
+            // Another import of the same image finished first; its copy has the same bytes.
+        }
+        return fileName
+    }
+
+    /// Returns the file extension for a still PNG, JPEG, or WebP image Studio can draw.
+    static func validate(_ data: Data) throws -> String {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let type = CGImageSourceGetType(source) as String? else {
+            throw StudioBackgroundImageError.unsupported
+        }
+        let fileExtension: String
+        switch type {
+        case "public.png": fileExtension = "png"
+        case "public.jpeg": fileExtension = "jpg"
+        case "org.webmproject.webp": fileExtension = "webp"
+        default: throw StudioBackgroundImageError.unsupported
+        }
+        guard CGImageSourceGetCount(source) == 1 else { throw StudioBackgroundImageError.animated }
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        guard let width = properties?[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties?[kCGImagePropertyPixelHeight] as? Int,
+              width > 0, height > 0 else {
+            throw StudioBackgroundImageError.unsupported
+        }
+        guard width * height <= maximumPixels else { throw StudioBackgroundImageError.tooLarge }
+        // A readable header does not promise readable pixels: ImageIO fills a cut-short file with gray,
+        // so check the file reaches its end before decoding the pixels as the renderer will.
+        guard hasCompleteStructure(data, type: type),
+              CGImageSourceGetStatus(source) == .statusComplete,
+              CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete,
+              CGImageSourceCreateImageAtIndex(
+                source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) != nil else {
+            throw StudioBackgroundImageError.damaged
+        }
+        return fileExtension
+    }
+
+    private static func hasCompleteStructure(_ data: Data, type: String) -> Bool {
+        let bytes = [UInt8](data)
+        switch type {
+        case "public.png": return pngReachesEnd(bytes)
+        case "public.jpeg": return jpegReachesEnd(bytes)
+        case "org.webmproject.webp": return webpReachesEnd(bytes)
+        default: return false
+        }
+    }
+
+    private static func pngReachesEnd(_ bytes: [UInt8]) -> Bool {
+        var offset = 8
+        while offset + 12 <= bytes.count {
+            let length = bytes[offset..<offset + 4].reduce(0) { $0 << 8 | Int($1) }
+            let isEnd = bytes[offset + 4..<offset + 8].elementsEqual(Array("IEND".utf8))
+            offset += 12 + length
+            if offset > bytes.count { return false }
+            if isEnd { return true }
+        }
+        return false
+    }
+
+    /// Walks the header segments to the first scan, then looks for the end-of-image marker.
+    /// Scan data stuffs any 0xFF byte, so an 0xFFD9 after it can only be the real end.
+    private static func jpegReachesEnd(_ bytes: [UInt8]) -> Bool {
+        guard bytes.count >= 4, bytes[0] == 0xFF, bytes[1] == 0xD8 else { return false }
+        var offset = 2
+        while offset + 4 <= bytes.count {
+            guard bytes[offset] == 0xFF else { return false }
+            let marker = bytes[offset + 1]
+            if marker == 0xFF { offset += 1; continue }
+            let length = Int(bytes[offset + 2]) << 8 | Int(bytes[offset + 3])
+            offset += 2 + length
+            if offset > bytes.count { return false }
+            if marker == 0xDA { break }
+        }
+        guard offset < bytes.count else { return false }
+        var index = offset
+        while index + 1 < bytes.count {
+            if bytes[index] == 0xFF && bytes[index + 1] == 0xD9 { return true }
+            index += 1
+        }
+        return false
+    }
+
+    private static func webpReachesEnd(_ bytes: [UInt8]) -> Bool {
+        guard bytes.count >= 12 else { return false }
+        let size = bytes[4..<8].reversed().reduce(0) { $0 << 8 | Int($1) }
+        return size + 8 <= bytes.count
     }
 }

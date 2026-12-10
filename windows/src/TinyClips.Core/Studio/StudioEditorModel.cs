@@ -584,12 +584,24 @@ public sealed partial class StudioEditorModel
     /// </summary>
     public StudioLayout EffectiveLayout => HasCamera ? CurrentScene.Layout : StudioLayout.Screen;
 
-    /// <summary>The styling to save as a default. A look never carries a crop.</summary>
+    /// <summary>
+    /// The styling to save as a default. A look never carries a crop, nor a background image: the
+    /// image is a file in this project's folder, so a look made over one keeps its colors instead.
+    /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "WFO2000", Justification = "A snapshot of the current editable project; caching would retain stale styles.")]
     public StudioLook CurrentLook => new(
-        Project.Canvas with { Size = null },
+        Project.Canvas with { Size = null, Background = WithoutImage(Project.Canvas.Background) },
         Project.Screen with { Crop = null },
         Project.Camera with { Crop = null });
+
+    private static StudioBackground WithoutImage(StudioBackground background) => background.Style == StudioBackgroundStyle.Image
+        ? background with
+        {
+            Style = background.Secondary is null ? StudioBackgroundStyle.Solid : StudioBackgroundStyle.Gradient,
+            Preset = null,
+            Image = null,
+        }
+        : background with { Image = null };
 
     // Time
 
