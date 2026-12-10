@@ -12,9 +12,9 @@ own `CHANGELOG.md` at the repository root.
 - Video, Studio, and camera-only setup now show a slim live microphone level bar beside the microphone button. Hover it for status: quiet input and permission/device problems have separate messages, and problems turn the bar red. It appears only while the microphone is on, without adding a row or shifting the toolbar. Preview audio is not saved, and the microphone is released before recording starts. This feedback is UI-only.
 
 ### Changed
-- Studio shows up to three narration and editing lanes at once, each with an icon on the left. Scroll for more without moving the clip strip or trim bar. Silence and annotation drags show their timing and apply on release; silence controls use tenths of a second.
 - Updated the Windows app to .NET 11, C# 15, and Windows App SDK 2.7.0. Direct installers remain self-contained CoreCLR packages; Store builds remain framework-dependent. No new Agent Control commands or project-format changes.
 - Studio audio mixing reuses bounded, owned decoder-block buffers instead of allocating a copy for every normal block, preserving exact samples and seek behavior.
+- Studio shows up to three narration and editing lanes at once, each with an icon on the left. Scroll for more without moving the clip strip or trim bar. Silence and annotation drags show their timing and apply on release; silence controls use tenths of a second.
 
 ### Fixed
 - Restored validation of historical self-contained .NET 10 releases in Sandbox, launch smoke, and WinGet submission, while retaining strict .NET 11 and media-payload checks for current builds.
