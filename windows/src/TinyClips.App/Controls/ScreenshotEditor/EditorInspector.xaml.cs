@@ -563,7 +563,6 @@ public sealed partial class EditorInspector : UserControl
         LensSizeSlider.Value = _controller.LensSizePercent;
         LensSizeSlider.ValueText = $"{LensSizeSlider.Value:0}%";
         LensOpticsSwitch.IsOn = lens.GlassOptics;
-        PlaceLensButton.Visibility = _controller.Tool == EditTool.Magnify ? Visibility.Visible : Visibility.Collapsed;
         _inspectorInitializing = wasInitializing;
     }
 
@@ -582,8 +581,6 @@ public sealed partial class EditorInspector : UserControl
         if (!_inspectorInitializing)
             _controller.UpdateLens(_controller.LensForInspector with { GlassOptics = LensOpticsSwitch.IsOn });
     }
-
-    private void OnPlaceLensClick(object sender, RoutedEventArgs e) => _controller.PlaceLens();
 
     private void SyncPointerControls()
     {

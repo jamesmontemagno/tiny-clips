@@ -1563,20 +1563,6 @@ struct ScreenshotEditorView: View {
                 .toggleStyle(.switch)
             Text("Bend light and add a subtle color fringe at the rim. Turn off for a plain lens.")
                 .font(.caption).foregroundStyle(.secondary)
-            if viewModel.selectedTool == .magnify {
-                Button("Add lens at center") { viewModel.placeLens() }
-                    .help("Or click a detail on the image. Drag the lens to move it, or drag its rim handle to resize.")
-                let indices = viewModel.annotations.indices.filter { viewModel.annotations[$0].tool == .magnify }
-                if !indices.isEmpty {
-                    Menu("Select lens") {
-                        ForEach(indices, id: \.self) { index in
-                            Button("\(index + 1): \(viewModel.lensDescription(viewModel.annotations[index]))") {
-                                viewModel.selectedAnnotationIndex = index
-                            }
-                        }
-                    }
-                }
-            }
             if viewModel.selectedLensPreviewFailed {
                 Text("Could not preview the lens. Try a smaller size.").font(.caption).foregroundStyle(.red)
             }

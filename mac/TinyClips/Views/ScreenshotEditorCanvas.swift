@@ -598,7 +598,7 @@ struct ScreenshotEditorCanvasView: View {
     private var canvasAccessibilityHint: String {
         switch viewModel.selectedTool {
         case .magnify:
-            return "Click a detail to magnify it. Drag the lens to move it, or pull its rim handle to resize. Select a lens in the sidebar to adjust it with the keyboard."
+            return "Click a detail to magnify it. Drag the lens to move it, or pull its rim handle to resize. Click a lens to select it, then use the arrow keys to nudge it."
         case .move:
             return "Select an annotation, drag inside it to move, drag a corner handle to resize, or drag the rotation grip above it to rotate. Right-click to clear the selection."
         case .background:

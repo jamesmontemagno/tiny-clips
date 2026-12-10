@@ -774,7 +774,7 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         XCTAssertEqual(editor.annotations[0].lens, initial.lens)
         editor.redo()
         XCTAssertEqual(editor.annotations[0].lens.zoom, 4)
-        editor.placeLens()
+        editor.placeLens(at: CGPoint(x: 0.5, y: 0.5))
         XCTAssertEqual(editor.annotations[1].lens, initial.lens)
         XCTAssertEqual(editor.annotations[1].rect.size, initial.rect.size)
         editor.handleDragEnd(start: focus, end: focus)
