@@ -55,7 +55,8 @@ enum StudioAnnotationKind {
     static let redact = "redact"
     static let emoji = "emoji"
 
-    static let known: [String] = [arrow, callout, text, rectangle, ellipse, redact, emoji]
+    static let magnify = "magnify"
+    static let known: [String] = [arrow, callout, text, rectangle, ellipse, redact, emoji, magnify]
 
     static func isKnown(_ kind: String) -> Bool { known.contains(kind) }
 
@@ -66,8 +67,7 @@ enum StudioAnnotationKind {
     static func isShape(_ kind: String) -> Bool { kind == rectangle || kind == ellipse }
 }
 
-/// An arrow, a callout, a text box, an emoji, or an area (a rectangle, an ellipse, or a redaction)
-/// over the picture for a stretch of the recording.
+/// Timed markup or a magnifying lens over a clip's picture.
 struct StudioAnnotation: Codable, Equatable, Sendable {
     var id: String
     /// Text and not an enumeration, so that a kind from a later version stays what it is through
@@ -101,7 +101,22 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
     var redactLevel: StudioRedactLevel
     /// A soft drop shadow under an emoji.
     var shadow: Bool
+    var zoom: Double?
+    var diameter: Double?
+    var glassOptics: Bool?
     var extra: [String: StudioJSONValue]
+
+    var lens: MagnifyLens {
+        let defaults = MagnifyLens()
+        let factor = zoom.map { CGFloat($0) } ?? defaults.zoom
+        return MagnifyLens(zoom: min(MagnifyLens.zoomRange.upperBound, max(MagnifyLens.zoomRange.lowerBound, factor)),
+                           glassOptics: glassOptics ?? defaults.glassOptics)
+    }
+
+    static let minimumLensDiameter = Double(MagnifyLens.sizeRange.lowerBound) / 100
+    var lensDiameter: Double {
+        StudioCanvasMath.clamped(diameter ?? Double(MagnifyLens.defaultSizePercent) / 100, Self.minimumLensDiameter, 1)
+    }
 
     static let defaultWidth = 0.2
     static let defaultHeight = 0.15
@@ -132,6 +147,9 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         redactStyle: StudioRedactStyle = .blur,
         redactLevel: StudioRedactLevel = .medium,
         shadow: Bool = false,
+        zoom: Double? = nil,
+        diameter: Double? = nil,
+        glassOptics: Bool? = nil,
         extra: [String: StudioJSONValue] = [:]
     ) {
         self.id = id
@@ -158,6 +176,9 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         self.redactStyle = redactStyle
         self.redactLevel = redactLevel
         self.shadow = shadow
+        self.zoom = zoom
+        self.diameter = diameter
+        self.glassOptics = glassOptics
         self.extra = extra
     }
 
@@ -189,7 +210,11 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         // Anything but JSON true reads as false, a string such as "yes" included.
         let shadowValue = try? container.decodeIfPresent(Bool.self, forKey: StudioJSONKey("shadow"))
         shadow = shadowValue == true
+        zoom = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("zoom"))
+        diameter = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("diameter"))
+        glassOptics = try container.decodeIfPresent(Bool.self, forKey: StudioJSONKey("glassOptics"))
         extra = try StudioJSON.decodeExtra(from: container, excluding: [
+            "zoom", "diameter", "glassOptics",
             "id", "kind", "attach", "start", "end", "x", "y", "offsetX", "offsetY", "text", "style", "size", "fill", "textColor", "scale",
             "width", "height", "cornerRadius", "shapeFill", "shapeFillOpacity", "redactStyle", "redactLevel", "shadow", "rotation",
         ])
@@ -222,6 +247,9 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         try container.encode(redactStyle, forKey: StudioJSONKey("redactStyle"))
         try container.encode(redactLevel, forKey: StudioJSONKey("redactLevel"))
         try container.encode(shadow, forKey: StudioJSONKey("shadow"))
+        try container.encodeIfPresent(zoom, forKey: StudioJSONKey("zoom"))
+        try container.encodeIfPresent(diameter, forKey: StudioJSONKey("diameter"))
+        try container.encodeIfPresent(glassOptics, forKey: StudioJSONKey("glassOptics"))
     }
 }
 
@@ -255,8 +283,9 @@ struct StudioResolvedAnnotation: Equatable, Sendable {
     var maxTextWidth: Double = 0
     var radius: Double = 0
     var text: String = ""
-    /// Where a rectangle, an ellipse, or a redaction is on the canvas.
+    /// Bounds of a shape, a redaction or the circular lens.
     var rect = StudioRect()
+    var lens = MagnifyLens()
     /// The inside fill of a rectangle or an ellipse, as `#RRGGBB`, or "" for none.
     var shapeFill: String = ""
     var shapeFillOpacity: Double = 0
@@ -682,7 +711,7 @@ enum StudioAnnotationGeometry {
         canvasHeight: Double
     ) -> StudioResolvedAnnotation? {
         guard var resolved = resolveUnrotated(annotation, index: index, frame: frame, time: time, canvasWidth: canvasWidth, canvasHeight: canvasHeight) else { return nil }
-        resolved.rotation = normalizeRotation(annotation.rotation)
+        if annotation.kind != StudioAnnotationKind.magnify { resolved.rotation = normalizeRotation(annotation.rotation) }
         return resolved
     }
 
@@ -697,7 +726,7 @@ enum StudioAnnotationGeometry {
         if StudioAnnotationKind.isArea(kind) {
             return resolveArea(annotation, index: index, frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
         }
-        if !isArrow, isBlank(annotation.text) { return nil }
+        if !isArrow, kind != StudioAnnotationKind.magnify, isBlank(annotation.text) { return nil }
         guard let (anchor, opacity) = anchorAndOpacity(annotation, frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight),
               opacity > 0 else {
             return nil
@@ -713,6 +742,15 @@ enum StudioAnnotationGeometry {
         let offsetX = StudioCanvasMath.clamped(annotation.offsetX, -1, 1) * shortSide
         let offsetY = StudioCanvasMath.clamped(annotation.offsetY, -1, 1) * shortSide
         var resolved = StudioResolvedAnnotation(index: index, kind: kind, opacity: opacity, fill: fill, textColor: textColor, anchor: anchor)
+
+        if kind == StudioAnnotationKind.magnify {
+            let side = shortSide * annotation.lensDiameter
+            resolved.boxCenter = anchor
+            resolved.radius = side / 2
+            resolved.rect = StudioRect(x: anchor.x - side / 2, y: anchor.y - side / 2, width: side, height: side)
+            resolved.lens = annotation.lens
+            return resolved
+        }
 
         if kind == StudioAnnotationKind.emoji {
             resolved.boxCenter = anchor

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using TinyClips.Core.Editing;
 
 namespace TinyClips.Core.Studio;
 
@@ -565,7 +566,7 @@ public sealed record StudioCaptionWord
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
 }
 
-/// <summary>An arrow, a callout, a text box, a shape, a redaction, or an emoji over the picture for a stretch of the recording.</summary>
+/// <summary>Timed markup or a magnifying lens over a clip's picture.</summary>
 public sealed record StudioAnnotation
 {
     public string Id { get; init; } = string.Empty;
@@ -602,6 +603,25 @@ public sealed record StudioAnnotation
 
     /// <summary>For an area (rectangle, ellipse, redact): its height as a share of the picture, centered on <see cref="Y"/>.</summary>
     public double Height { get; init; } = 0.15;
+
+    // Omit lens fields from old projects and annotation clipboard payloads.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Zoom { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Diameter { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? GlassOptics { get; init; }
+
+    [JsonIgnore]
+    public MagnifyLens Lens => new(Math.Clamp(Zoom ?? MagnifyLens.Default.Zoom, MagnifyLens.MinimumZoom, MagnifyLens.MaximumZoom),
+        GlassOptics ?? MagnifyLens.Default.GlassOptics);
+
+    [JsonIgnore]
+    public double LensDiameter => Math.Clamp(Diameter ?? MagnifyLens.DefaultSizePercent / 100, MinimumLensDiameter, 1);
+
+    public const double MinimumLensDiameter = 0.05;
 
     /// <summary>For a rectangle: the rounding of its corners as a share of the canvas's short side.</summary>
     public double CornerRadius { get; init; }

@@ -13,6 +13,7 @@ public static class StudioAnnotationKinds
     public const string Ellipse = "ellipse";
     public const string Redact = "redact";
     public const string Emoji = "emoji";
+    public const string Magnify = "magnify";
 
     /// <summary>Whether a kind covers an area (a rectangle, an ellipse or a redaction) instead of pointing at a place.</summary>
     public static bool IsArea(string? kind) => kind is Rectangle or Ellipse or Redact;
@@ -48,8 +49,10 @@ public readonly record struct StudioResolvedAnnotation(
     /// <summary>Whether it covers <see cref="Rect"/> (a rectangle, an ellipse or a redaction).</summary>
     public bool IsArea => StudioAnnotationKinds.IsArea(Kind);
 
-    /// <summary>The area a rectangle, an ellipse or a redaction covers.</summary>
+    /// <summary>Bounds of a shape, a redaction or the circular lens.</summary>
     public StudioFrameRect Rect { get; init; }
+
+    public TinyClips.Core.Editing.MagnifyLens Lens { get; init; }
 
     /// <summary>The inside of a rectangle or an ellipse in <c>#RRGGBB</c>, or empty when it has none.</summary>
     public string ShapeFill { get; init; } = string.Empty;
@@ -229,7 +232,8 @@ public static class StudioAnnotationGeometry
             return false;
         }
 
-        resolved = resolved with { Rotation = NormalizeRotation(annotation.Rotation) };
+        if (annotation.Kind != StudioAnnotationKinds.Magnify)
+            resolved = resolved with { Rotation = NormalizeRotation(annotation.Rotation) };
         return true;
     }
 
@@ -246,13 +250,14 @@ public static class StudioAnnotationGeometry
         }
 
         var isArrow = kind == StudioAnnotationKinds.Arrow;
-        if (!isArrow && kind is not (StudioAnnotationKinds.Callout or StudioAnnotationKinds.Text or StudioAnnotationKinds.Emoji))
+        var isLens = kind == StudioAnnotationKinds.Magnify;
+        if (!isArrow && !isLens && kind is not (StudioAnnotationKinds.Callout or StudioAnnotationKinds.Text or StudioAnnotationKinds.Emoji))
         {
             return false;
         }
 
         if (!(annotation.Start <= time && time < annotation.End)
-            || (!isArrow && IsBlank(annotation.Text))
+            || (!isArrow && !isLens && IsBlank(annotation.Text))
             || !TryAnchor(annotation, frame, canvasWidth, canvasHeight, out var anchor, out var opacity)
             || !(opacity > 0))
         {
@@ -264,6 +269,17 @@ public static class StudioAnnotationGeometry
         var (fontShare, strokeShare) = Sizes(annotation.Size);
         var scale = Math.Clamp(annotation.Scale, MinimumScale, MaximumScale);
         var font = shortSide * fontShare * scale;
+        if (isLens)
+        {
+            var side = shortSide * annotation.LensDiameter;
+            resolved = new StudioResolvedAnnotation(index, kind, opacity, fill, textColor, anchor,
+                0, default, default, 0, false, anchor, 0, 0, side / 2, string.Empty)
+            {
+                Rect = new(anchor.X - side / 2, anchor.Y - side / 2, side, side),
+                Lens = annotation.Lens,
+            };
+            return true;
+        }
         if (kind == StudioAnnotationKinds.Emoji)
         {
             // An emoji does not wrap, so it has no widest line.

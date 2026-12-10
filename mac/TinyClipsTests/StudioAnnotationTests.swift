@@ -148,7 +148,7 @@ final class StudioAnnotationTests: XCTestCase {
             let input = try project(overlays: "{}")
             let frame = StudioLayoutResolver.resolve(project: input, time: 1, canvasWidth: 1000, canvasHeight: 500, events: nil)
             let resolved = try XCTUnwrap(StudioAnnotationGeometry.resolve(again, index: 0, frame: frame, time: 1, canvasWidth: 1000, canvasHeight: 500))
-            XCTAssertEqual(resolved.rotation, 90)
+            XCTAssertEqual(resolved.rotation, kind == StudioAnnotationKind.magnify ? 0 : 90)
             XCTAssertEqual(resolved.anchor, StudioAnnotationPoint(x: 500, y: 250))
         }
     }
@@ -1254,6 +1254,35 @@ final class StudioAnnotationDrawingTests: XCTestCase {
         CIImage(color: CIColor(red: 1, green: 1, blue: 1))
             .cropped(to: CGRect(x: 0, y: 0, width: size.width / 2, height: size.height))
             .composited(over: background)
+    }
+
+    func testMagnifySamplesLivePixelsAndMasksRotatedRedactionsBeforeResampling() throws {
+        let base = CIImage(color: CIColor(red: 0, green: 0, blue: 1)).cropped(to: CGRect(origin: .zero, size: size))
+        let marker = CIImage(color: CIColor(red: 1, green: 0, blue: 0))
+            .cropped(to: CGRect(x: 418, y: 720 - 328, width: 5, height: 5)).composited(over: base)
+        var lens = area(StudioAnnotationKind.magnify, fill: "", rect: StudioRect(x: 292, y: 192, width: 216, height: 216))
+        lens.radius = 108
+        let first = try compositor.drawLenses([lens], over: marker, renderSize: size)
+        assertColor(first, 440, 350, red, "twice the offset from the center")
+        assertColor(try compositor.drawLenses([lens], over: base, renderSize: size), 440, 350, blue, "next frame")
+        var plain = lens
+        plain.lens.glassOptics = false
+        let flat = try compositor.drawLenses([plain], over: marker, renderSize: size)
+        assertColor(flat, 440, 350, red, "same sharp center")
+        XCTAssertNotEqual(pixels(first, x: 506, y: 300), pixels(flat, x: 506, y: 300))
+        plain.lens.zoom = 1
+        assertColor(try compositor.drawLenses([lens, plain], over: marker, renderSize: size), 440, 350, blue, "no recursive zoom")
+
+        var mask = area(StudioAnnotationKind.redact, fill: "#FFFFFF", rect: StudioRect(x: 388, y: 311, width: 44, height: 8))
+        mask.rotation = 45
+        for style in [StudioRedactStyle.blur, .pixelate, .solid] {
+            mask.redactStyle = style
+            for order in [[mask, lens], [lens, mask]] {
+                let safe = try compositor.drawLenses(order, over: marker, renderSize: size)
+                let result = compositor.drawAnnotations(order, over: safe, renderSize: size)
+                assertColor(result, 440, 350, black, "no projected marker outside the redaction")
+            }
+        }
     }
 
     func testARectangleHasItsOutlineOverItsInsideFill() {
