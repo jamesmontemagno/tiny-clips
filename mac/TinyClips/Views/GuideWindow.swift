@@ -192,6 +192,7 @@ private struct GuideWindowView: View {
                     "Crop away distractions. Use Undo to step back, and zoom or pan to work on small details.",
                     "Review the finished image, then copy or save it. Save a separate copy when you want to keep the original."
                 ])
+                feature("Magnify a detail", "Choose Magnify and click the detail, or choose Add lens at center. Drag to move the lens, pull its rim handle to resize, or adjust Zoom and Size in the sidebar. Turn off Glass optics for a plain lens. Select lens lets you choose an existing lens and nudge it with the arrow keys. Unlike view zoom, the lens appears in copies and saved images.")
                 feature("Text and callouts", "Choose Text, then use Callout to pick None, Rectangle, Oval, or Thought bubble. Click the image or choose Add text at center to type. A callout starts in your annotation color and fits its text; pick Solid, Outline, Dark, or Light to restyle it, or open Fill and outline for colors, padding, corner radius, and pointer size. You can change the shape of selected text without retyping. Drag a corner to wrap the text at a new width, or drag the round handle to aim the tail or dots. The same adjustments are in the sidebar under Position and size. C selects Text with a rectangle callout.")
             }
             sectionCard(title: "Hide sensitive details", icon: "eye.slash") {
@@ -245,6 +246,7 @@ private struct GuideWindowView: View {
                 feature("Scenes and zooms", "Scenes change the layout partway through. Add zooms by hand or use Suggest Zooms to propose them from recorded clicks; adjust the ranges and focal points.")
                 feature("Cuts and speed", "Remove a range or speed it up/slow it down. Speed ranges run from 0.25× to 8×; changed-speed stretches play without sound. Select an edit to adjust or delete it.")
                 feature("Annotations", "Add arrows, callouts, text, shapes, emoji, or redactions. Attach them to the recording so they follow zooms, or to the frame so they stay in place.")
+                feature("Magnify a detail", "Choose Annotate → Magnify at the playhead. Drag the lens over a detail, resize it from the rim, and trim its duration on the timeline. Adjust Zoom, Size, and Glass optics. Under Advanced, choose Screen to follow a recorded point or Frame to stay put. Video plays inside the lens, below captions and other markup.")
             }
             sectionCard(title: "Captions and exports", icon: "captions.bubble") {
                 feature("Generate, import, and review", "Generate captions on device on macOS 26 or later with supported hardware, or import SRT/WebVTT. Correct text and timing, split/merge cues, and review Auto Fix results.")

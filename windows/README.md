@@ -69,6 +69,13 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   a **video trimmer**, and a **GIF trimmer**, each openable automatically after capture. `Esc`
   closes each of them, asking first unless **Confirm before closing editors with Esc** is turned
   off in General settings; in the editor it clears a crop selection first.
+  In **Magnify** (`M`), click a detail or choose **Add lens at center**. Drag the lens to
+  refocus or its rim handle to resize. **Zoom** ranges from 1× to 5× (default 2×); **Size** is
+  5–100% of the image’s shorter side (default 30%). Turn off **Glass optics** to remove the
+  refraction and color fringe but keep the soft shadow. With canvas focus, `Ctrl+Tab` cycles
+  lenses and arrows nudge the selected lens (hold `Shift` for ten pixels). Unlike view zoom,
+  the lens is part of the saved or copied image. **Expand canvas to fit annotations** controls
+  whether it can extend past the screenshot. Lenses mask redacted pixels and sit below other markup.
   In **Text** (`T`), click the image or choose **Add text at center**. Type above the live preview:
   `Enter` starts a line; `Ctrl+Enter` applies. **Callout** offers **None** (ordinary text),
   **Rectangle**, **Oval**, and **Thought bubble**. The inspector and dialog have the same shape
@@ -446,6 +453,12 @@ not the package version, when replacing the highlights.
   the first and the last; on the scene lane, `Delete` removes the scene the playhead is in.
   While something is being dragged, the keys that change the project do nothing; `Space` and
   the arrow keys still work.
+  **Annotate → Magnify** adds a live circular lens for up to 3 seconds of the current clip.
+  Drag to move it, resize from the rim, and trim it on the timeline. Set **Zoom** (1–5×),
+  **Size** (5–100% of the shorter frame side), or turn off **Glass optics** for a plain lens.
+  **Advanced → Attach to** pins it to a point on the recording (**Screen**) or to a spot in the
+  output (**Frame**). The lens includes the visible camera and click rings, masks redacted pixels,
+  and stays below other annotations. In Studio, `M` still adds an emoji.
   Text-entry controls retain native text copy/paste. Annotation clipboard actions are UI-only,
   not Agent API commands, and are unavailable during playback, dragging, export, or project save.
   Paste preserves position, size, attachment, style, and edited playback duration, clamping to

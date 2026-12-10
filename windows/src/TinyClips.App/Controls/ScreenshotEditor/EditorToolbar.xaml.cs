@@ -55,6 +55,7 @@ public sealed partial class EditorToolbar : UserControl
         yield return (ToolCounter, EditTool.Counter);
         yield return (ToolEmoji, EditTool.Emoji);
         yield return (ToolPointer, EditTool.Pointer);
+        yield return (ToolMagnify, EditTool.Magnify);
         yield return (ToolRedact, EditTool.Redact);
     }
 }

@@ -411,6 +411,50 @@
                     </StackPanel>
                 </StackPanel>
 
+                <StackPanel x:Name="MagnifySection" Spacing="12" Visibility="Collapsed">
+                    <studio:StudioSliderRow
+                        x:Name="LensZoomSlider"
+                        Title="Zoom"
+                        AccessibleName="Lens zoom"
+                        Maximum="5"
+                        Minimum="1"
+                        SliderAutomationId="EditorLensZoom"
+                        Step="0.1" />
+                    <StackPanel Spacing="2">
+                        <studio:StudioSliderRow
+                            x:Name="LensSizeSlider"
+                            Title="Size"
+                            AccessibleName="Lens diameter as a percentage of the shorter image side"
+                            Maximum="100"
+                            Minimum="5"
+                            SliderAutomationId="EditorLensSize"
+                            Step="1" />
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="Diameter as a percentage of the shorter image side."
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Spacing="2">
+                        <ToggleSwitch
+                            x:Name="LensOpticsSwitch"
+                            AutomationProperties.AutomationId="EditorLensOptics"
+                            AutomationProperties.Name="Glass optics"
+                            Header="Glass optics"
+                            Toggled="OnLensOpticsChanged" />
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="Bend light and add a subtle color fringe at the rim. Turn off for a plain lens."
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                    <Button
+                        x:Name="PlaceLensButton"
+                        AutomationProperties.AutomationId="EditorPlaceLens"
+                        Click="OnPlaceLensClick"
+                        Content="Add lens at center" />
+                </StackPanel>
+
                 <!--  Pointer (item order matches PointerStyle)  -->
                 <StackPanel x:Name="PointerSection" Spacing="8" Visibility="Collapsed">
                     <StackPanel Spacing="4">

@@ -252,8 +252,19 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             return
         }
 
+        do {
+            try render(request, instruction: instruction, to: outputBuffer)
+            request.finish(withComposedVideoFrame: outputBuffer)
+        } catch {
+            request.finish(with: error)
+        }
+    }
+
+    private func render(_ request: AVAsynchronousVideoCompositionRequest, instruction: StudioVideoCompositionInstruction,
+                        to outputBuffer: CVPixelBuffer) throws {
         let extent = CGRect(origin: .zero, size: instruction.renderSize)
-        var output = clipImage(for: instruction.primary, instruction: instruction, request: request)
+        var usesLens = false
+        var output = try clipImage(for: instruction.primary, instruction: instruction, request: request, usesLens: &usesLens)
         func progress(in range: CMTimeRange) -> Double {
             min(1, max(0, (request.compositionTime - range.start).seconds / range.duration.seconds))
         }
@@ -265,16 +276,22 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             let color = CIColor(red: shade, green: shade, blue: shade, alpha: opacity)
             output = CIImage(color: color).cropped(to: extent).composited(over: output)
         case let .dissolve(incoming, range):
-            let image = clipImage(for: incoming, instruction: instruction, request: request)
+            let image = try clipImage(for: incoming, instruction: instruction, request: request, usesLens: &usesLens)
             output = faded(image, opacity: progress(in: range)).composited(over: output)
         }
-        Self.sharedContext.render(output.cropped(to: extent), to: outputBuffer, bounds: extent, colorSpace: nil)
-        request.finish(withComposedVideoFrame: outputBuffer)
+        if usesLens {
+            // Core Image evaluates processors lazily. Propagate a GPU failure to preview/export.
+            let destination = CIRenderDestination(pixelBuffer: outputBuffer)
+            destination.colorSpace = nil
+            _ = try Self.sharedContext.startTask(toRender: output.cropped(to: extent), to: destination).waitUntilCompleted()
+        } else {
+            Self.sharedContext.render(output.cropped(to: extent), to: outputBuffer, bounds: extent, colorSpace: nil)
+        }
     }
 
     /// Compose each clip, including its redactions and captions, before blending pictures.
     private func clipImage(for video: StudioVideoLayer, instruction: StudioVideoCompositionInstruction,
-                           request: AVAsynchronousVideoCompositionRequest) -> CIImage {
+                           request: AVAsynchronousVideoCompositionRequest, usesLens: inout Bool) throws -> CIImage {
         let renderSize = instruction.renderSize
         let snapshot = video.renderState.read()
         let (sourceTime, localTime) = video.position(at: request.compositionTime, map: snapshot.timeMap)
@@ -423,17 +440,18 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             output = whole ? layer : faded(layer, opacity: camera.opacity).composited(over: output)
         }
 
-        output = drawAnnotations(
-            StudioAnnotationGeometry.resolveAll(
-                project: snapshot.project,
-                frame: frame,
-                time: sourceTime,
-                canvasWidth: Double(renderSize.width),
-                canvasHeight: Double(renderSize.height)
-            ),
-            over: output,
-            renderSize: renderSize
+        let annotations = StudioAnnotationGeometry.resolveAll(
+            project: snapshot.project,
+            frame: frame,
+            time: sourceTime,
+            canvasWidth: Double(renderSize.width),
+            canvasHeight: Double(renderSize.height)
         )
+        if annotations.contains(where: { $0.kind == StudioAnnotationKind.magnify }) {
+            usesLens = true
+            output = try drawLenses(annotations, over: output, renderSize: renderSize)
+        }
+        output = drawAnnotations(annotations, over: output, renderSize: renderSize)
 
         if snapshot.project.overlays.branding {
             output = brandingLayer(renderSize: renderSize)
@@ -688,14 +706,33 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
 
     // MARK: - Annotations
 
-    /// Section 6.10 of the project format: over the camera and under the badge, last on top.
+    /// All lenses read the same picture, before any annotations. Mask even partially covered
+    /// texels at rotated edges before the processor interpolates them or separates RGB channels.
+    func drawLenses(_ annotations: [StudioResolvedAnnotation], over image: CIImage, renderSize: CGSize) throws -> CIImage {
+        let canvas = CGRect(origin: .zero, size: renderSize)
+        var source = image
+        for area in annotations where area.kind == StudioAnnotationKind.redact {
+            let rect = StudioRenderGeometry.ciRect(forTopLeftRect: area.rect, renderSize: renderSize)
+            source = CIImage(color: .black).cropped(to: rect.insetBy(dx: -2, dy: -2))
+                .transformed(by: Self.annotationRotation(area, renderSize: renderSize))
+                .composited(over: source)
+        }
+        source = source.cropped(to: canvas).clampedToExtent()
+        var output = image
+        for lens in annotations where lens.kind == StudioAnnotationKind.magnify {
+            output = try StudioMagnifyKernel.layer(lens, from: source, canvas: canvas).composited(over: output)
+        }
+        return output
+    }
+
+    /// Section 6.10 of the project format: above the lenses and under the badge, last on top.
     func drawAnnotations(
         _ annotations: [StudioResolvedAnnotation],
         over image: CIImage,
         renderSize: CGSize
     ) -> CIImage {
         var output = image
-        for annotation in annotations {
+        for annotation in annotations where annotation.kind != StudioAnnotationKind.magnify {
             // A blur or a pixelate redaction hides what is drawn under it so far.
             if annotation.kind == StudioAnnotationKind.redact, annotation.redactStyle != .solid {
                 output = redacted(output, annotation, renderSize: renderSize)

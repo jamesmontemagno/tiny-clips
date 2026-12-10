@@ -261,7 +261,7 @@ public sealed partial class StudioSceneRenderer : IDisposable
                 PrepareCaption(caption, project, width, height);
             }
 
-            PrepareEmojiPictures(project, frame, request.SourceTimeSeconds, width, height);
+            var hasLenses = PrepareAnnotations(project, frame, request.SourceTimeSeconds, width, height);
 
             _context.Target = target;
             var began = false;
@@ -317,7 +317,18 @@ public sealed partial class StudioSceneRenderer : IDisposable
                     }
                 }
 
-                DrawAnnotations(project, frame, request.SourceTimeSeconds, width, height, target);
+                if (hasLenses)
+                {
+                    // Hand the composed picture to D3D only after all Direct2D layers are closed.
+                    _context.EndDraw().CheckError();
+                    began = false;
+                    _context.Target = null;
+                    DrawLenses(target, request.Target, width, height);
+                    _context.Target = target;
+                    _context.BeginDraw();
+                    began = true;
+                }
+                DrawAnnotations(width, height, target);
 
                 if (project.Overlays.Branding)
                 {

@@ -89,11 +89,28 @@ internal sealed partial class WindowChecks
                 vm.Undo();
                 _report.Check("one undo returns the annotation to its original position", vm.Annotations[0] == start, "60 drag samples");
             });
+            CheckLensControls(editor);
         }
         finally
         {
             CloseQuietly(editor);
         }
+    }
+
+    private void CheckLensControls(Editor editor)
+    {
+        var added = Invoke(editor, "StudioAddMagnifyButton");
+        var configured = SetSlider(editor, "StudioAnnotationLensZoomSlider", 2.5)
+            && SetSlider(editor, "StudioAnnotationLensSizeSlider", 0.6)
+            && Find(editor, "StudioAnnotationLensOpticsToggle")?.Toggle() == true;
+        var lens = Until(() => AnnotationsOf(editor).Last(), a => a.GlassOptics == false, 2);
+        _report.Check("Magnify controls edit a lens below the arrow",
+            added && configured && lens.Kind == StudioAnnotationKinds.Magnify && Same(lens.Lens.Zoom, 2.5)
+            && Same(lens.LensDiameter, 0.6) && !lens.Lens.GlassOptics && AnnotationRows(editor) == "Arrow | *Magnify · 2.5×");
+        _report.Check("the lens has only a rim grip and no rotation slider",
+            OnUi(() => Descendant<FrameworkElement>(editor.Window.Content, "StudioAnnotationLensRimHandle") is not null
+                && Descendant<FrameworkElement>(editor.Window.Content, "StudioAnnotationRotateHandle") is null)
+            && Absent(editor, "StudioAnnotationRotationSlider", 0.3));
     }
 
     private void AnnotationTransformControls()
@@ -149,11 +166,12 @@ internal sealed partial class WindowChecks
         SetSlider(editor, "StudioPlayhead", 2.0);
 
         _report.Check(
-            "a recording without annotations has no annotation lane, the header offers the seven tools, and the Annotate panel says how to add one",
+            "a recording without annotations has no annotation lane, the header offers the eight tools, and the Annotate panel says how to add one",
             Absent(editor, AnnotationLane, 0.5) && Find(editor, "StudioAddArrowButton") is { IsEnabled: true, Name: "Add arrow" }
                 && Find(editor, "StudioAddCalloutButton") is { IsEnabled: true, Name: "Add callout" } && Find(editor, "StudioAddTextButton") is { IsEnabled: true, Name: "Add text" }
                 && Find(editor, "StudioAddRectangleButton") is { IsEnabled: true, Name: "Add rectangle" } && Find(editor, "StudioAddEllipseButton") is { IsEnabled: true, Name: "Add ellipse" }
                 && Find(editor, "StudioAddRedactionButton") is { IsEnabled: true, Name: "Add redaction" } && Find(editor, "StudioAddEmojiButton") is { IsEnabled: true, Name: "Add emoji" }
+                && Find(editor, "StudioAddMagnifyButton") is { IsEnabled: true, Name: "Add magnifying lens" }
                 && NameOf(editor, "StudioAnnotationEmptyHint", 1) == StudioEditorText.AnnotationEmptyHint && Absent(editor, "StudioDeleteAnnotationButton", 0.3),
             $"the lane: {LaneText(editor, AnnotationLane)}; the hint: \"{NameOf(editor, "StudioAnnotationEmptyHint", 0.5)}\"");
 
@@ -178,15 +196,15 @@ internal sealed partial class WindowChecks
             return (Width: grid.ActualWidth, Buttons: buttons);
         });
         var tools = toolLayout.Buttons;
-        var toolsFit = tools.Length == 7
+        var toolsFit = tools.Length == 8
             && tools.All(tool => tool.Width > 0 && tool.Height > 0 && tool.X >= -0.5 && tool.X + tool.Width <= toolLayout.Width + 0.5 && tool.LabelFits)
             && tools.Take(4).All(tool => Same(tool.Y, tools[0].Y, 0.5))
             && tools.Skip(4).All(tool => Same(tool.Y, tools[4].Y, 0.5))
             && tools[4].Y >= tools[0].Y + tools[0].Height
             && Enumerable.Range(1, 3).All(index => tools[index].X >= tools[index - 1].X + tools[index - 1].Width - 0.5)
-            && Enumerable.Range(0, 3).All(index => Same(tools[index].X, tools[index + 4].X, 0.5));
+            && Enumerable.Range(0, 4).All(index => Same(tools[index].X, tools[index + 4].X, 0.5));
         _report.Check(
-            "the seven annotation tools fit in four columns and two rows with their labels visible",
+            "the eight annotation tools fit in four columns and two rows with their labels visible",
             toolsFit,
             $"grid width {toolLayout.Width:0.#}; " + string.Join("; ", tools.Select(tool => $"{tool.Width:0.#}x{tool.Height:0.#} at ({tool.X:0.#},{tool.Y:0.#}), label fits {tool.LabelFits}")));
 

@@ -10,25 +10,32 @@ public static class ScreenshotAnnotationHitTest
         where T : ScreenshotAnnotation
     {
         if (tool is EditTool.Crop or EditTool.Background) return null;
-        if (tool is not (EditTool.Select or EditTool.Text))
+        if (tool is not (EditTool.Select or EditTool.Text or EditTool.Magnify))
         {
             // A drawing tool can adjust its selection, never pick another item underneath.
             return selected is not null && Contains(selected, pixel, useLineOutline: true) ? selected : null;
         }
 
+        T? lens = null;
         for (var i = annotations.Count - 1; i >= 0; i--)
         {
             var annotation = annotations[i];
             if (tool == EditTool.Text && annotation.Tool is not (EditTool.Text or EditTool.Callout)) continue;
-            if (Contains(annotation, pixel, useLineOutline: false)) return annotation;
+            if (tool == EditTool.Magnify && annotation.Tool != EditTool.Magnify) continue;
+            if (!Contains(annotation, pixel, useLineOutline: false)) continue;
+            if (annotation.Tool != EditTool.Magnify) return annotation;
+            // Lenses are drawn below all other annotations.
+            lens ??= annotation;
         }
-        return null;
+        return lens;
     }
 
     private static bool Contains(ScreenshotAnnotation ann, Point pixel, bool useLineOutline)
     {
         var b = InteractionBounds(ann);
         var point = new PointD(pixel.X, pixel.Y);
+        if (ann.Tool == EditTool.Magnify)
+            return RotatableAnnotationGeometry.Distance(point, new(b.X + b.Width / 2, b.Y + b.Height / 2)) <= b.Width / 2;
         if (ann.Tool == EditTool.Callout && ann.Points.Count == 1)
         {
             point = RotatableAnnotationGeometry.Rotate(point, new RectD(b.X, b.Y, b.Width, b.Height).Center, -ann.Rotation);

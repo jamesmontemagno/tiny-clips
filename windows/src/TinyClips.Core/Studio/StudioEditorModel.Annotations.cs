@@ -1,3 +1,5 @@
+using TinyClips.Core.Editing;
+
 namespace TinyClips.Core.Studio;
 
 /// <summary>
@@ -7,9 +9,7 @@ namespace TinyClips.Core.Studio;
 /// </summary>
 public readonly record struct StudioAnnotationEditResult(bool Changed, int? Index);
 
-// Annotations: arrows, callouts, text, rectangles, ellipses, redactions and emoji over the picture. They are stored in source time, like
-// zooms, and may overlap. The list is the order they are drawn in, bottom first, so an edit leaves
-// an annotation at its place in the list and only changing its layer moves it there.
+// Annotations use source time and may overlap. List order is bottom first within lenses and markup.
 public sealed partial class StudioEditorModel
 {
     /// <summary>The shortest annotation the editor makes, in seconds of the recording.</summary>
@@ -123,6 +123,7 @@ public sealed partial class StudioEditorModel
             : start;
         var frame = StudioLayoutResolver.Resolve(Project, events, sampleTime, canvas.Width, canvas.Height);
         var attach = kind != StudioAnnotationKinds.Text && frame.Screen is not null
+            && (kind != StudioAnnotationKinds.Magnify || frame.Screen.Value.Opacity > 0)
             ? StudioAnnotationAttach.Screen
             : StudioAnnotationAttach.Frame;
         var point = StudioAnnotationGeometry.GetCenterInView(attach, frame);
@@ -141,7 +142,8 @@ public sealed partial class StudioEditorModel
             End = end,
             X = point.X,
             Y = point.Y,
-            Text = kind == StudioAnnotationKinds.Emoji ? NewAnnotationEmoji : kind == StudioAnnotationKinds.Arrow || isArea ? string.Empty : NewAnnotationText,
+            Text = kind == StudioAnnotationKinds.Emoji ? NewAnnotationEmoji
+                : kind is StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Magnify || isArea ? string.Empty : NewAnnotationText,
             Width = NewAreaWidth * viewWidth,
             Height = NewAreaHeight * viewHeight,
             Style = kind switch
@@ -385,6 +387,18 @@ public sealed partial class StudioEditorModel
             Scale = Math.Clamp(scale, StudioAnnotationGeometry.MinimumScale, StudioAnnotationGeometry.MaximumScale),
         });
 
+    public StudioAnnotationEditResult SetAnnotationLens(int index, double? zoom = null, double? diameter = null, bool? glassOptics = null)
+    {
+        if (!HasAnnotation(index) || Project.Overlays.Annotations[index].Kind != StudioAnnotationKinds.Magnify
+            || !double.IsFinite(zoom ?? 1) || !double.IsFinite(diameter ?? 1)) return AnnotationUnchanged(index);
+        return EditAnnotation(index, annotation => annotation with
+        {
+            Zoom = zoom.HasValue ? Math.Clamp(zoom.Value, MagnifyLens.MinimumZoom, MagnifyLens.MaximumZoom) : annotation.Zoom,
+            Diameter = diameter.HasValue ? Math.Clamp(diameter.Value, StudioAnnotation.MinimumLensDiameter, 1) : annotation.Diameter,
+            GlassOptics = glassOptics ?? annotation.GlassOptics,
+        });
+    }
+
     public StudioAnnotationEditResult SetAnnotationRotation(int index, double rotation) =>
         !double.IsFinite(rotation) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation with
         {
@@ -403,6 +417,7 @@ public sealed partial class StudioEditorModel
             Height = move.Height ?? annotation.Height,
             Scale = move.Scale ?? annotation.Scale,
             Rotation = move.Rotation ?? annotation.Rotation,
+            Diameter = move.Diameter ?? annotation.Diameter,
         });
 
     /// <summary>
@@ -450,8 +465,7 @@ public sealed partial class StudioEditorModel
             return new StudioAnnotationEditResult(false, null);
         }
 
-        var target = index + Math.Sign(places);
-        if (target < 0 || target >= Project.Overlays.Annotations.Length || target == index)
+        if (StudioAnnotationGeometry.LayerNeighbor(Project.Overlays.Annotations, index, places) is not { } target)
         {
             return new StudioAnnotationEditResult(false, index);
         }

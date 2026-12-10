@@ -173,6 +173,52 @@ public sealed class ScreenshotExportTests
     }
 
     [Fact]
+    public void LensMagnifiesTheCenterAndMasksBeforeResampling()
+    {
+        var bounds = new Rect(0, 0, 100, 100);
+        var region = MagnifyLens.Default.SampleRegion(bounds, 100, 100);
+        var side = (int)MagnifyLens.VisualBounds(bounds).Width;
+        byte[] Render(bool glass, bool mask)
+        {
+            var source = new byte[(int)(region.Width * region.Height * 4)];
+            for (var i = 0; i < source.Length; i += 4)
+            {
+                var x = region.X + i / 4 % region.Width;
+                source[i + 2] = x is >= 60 and < 63 ? (byte)255 : (byte)0;
+                source[i + 3] = 255;
+            }
+            return new MagnifyLens(2, glass).Render(source, region, bounds,
+                mask ? [new Rect(60.4, 0, 2.2, 100)] : [], side, TestContext.Current.CancellationToken);
+        }
+        byte Red(byte[] pixels, int offset) => pixels[(side / 2 * side + side / 2 + offset) * 4 + 2];
+
+        var plain = Render(glass: false, mask: false);
+        var glass = Render(glass: true, mask: false);
+        Assert.Equal(0, Red(glass, 11));
+        Assert.Equal(255, Red(glass, 22));
+        Assert.Equal(Red(plain, 22), Red(glass, 22));
+        Assert.NotEqual(Red(plain, 49), Red(glass, 49));
+        var masked = Render(glass: true, mask: true);
+        for (var offset = 19; offset <= 26; offset++) Assert.Equal(0, Red(masked, offset));
+    }
+
+    [Fact]
+    public void LensOutsideTheSourceIsTransparentRatherThanAStretchedEdge()
+    {
+        var lens = new MagnifyLens(2, false);
+        var bounds = MagnifyLens.Place(new Point(0, 50), 100, 200, 100);
+        var region = lens.SampleRegion(bounds, 200, 100);
+        var side = (int)MagnifyLens.VisualBounds(bounds).Width;
+        var source = new byte[(int)(region.Width * region.Height * 4)];
+        Array.Fill(source, (byte)255);
+        var pixels = lens.Render(source, region, bounds, [], side, TestContext.Current.CancellationToken);
+        byte Alpha(int x) => pixels[(side / 2 * side + side / 2 + x) * 4 + 3];
+        Assert.Equal(0, Alpha(-20));
+        Assert.Equal(255, Alpha(20));
+        Assert.InRange(Alpha(52), (byte)1, (byte)100);
+    }
+
+    [Fact]
     public void CaptureSnapshot_PreservesPointerAppearanceAfterFurtherEdits()
     {
         var appearance = PointerAppearance.Default with

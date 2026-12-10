@@ -50,6 +50,29 @@ public sealed class ScreenshotAnnotationHitTestTests
     }
 
     [Fact]
+    public void LensStaysCircularAtTheEdgeAndSelectPicksMarkupAboveIt()
+    {
+        var lens = new ScreenshotAnnotation
+        {
+            Tool = EditTool.Magnify,
+            Bounds = MagnifyLens.Place(new(10, 60), 50, 400, 120),
+            Lens = new MagnifyLens(1.5, false),
+        };
+        var snapshot = lens.CaptureSnapshot();
+        lens.Lens = MagnifyLens.Default;
+        lens.RestoreSnapshot(snapshot);
+        Assert.Equal(new MagnifyLens(1.5, false), lens.Lens);
+        Assert.Equal(new Rect(-20, 30, 60, 60), lens.Bounds);
+        Assert.True(AnnotationOverflowMath.Compute([snapshot], 400, 120).Left > 20);
+
+        var text = new ScreenshotAnnotation { Tool = EditTool.Text, Bounds = new(0, 50, 20, 20) };
+        ScreenshotAnnotation[] items = [text, lens];
+        Assert.Same(text, ScreenshotAnnotationHitTest.FindBody(EditTool.Select, items, null, new(10, 60)));
+        Assert.Same(lens, ScreenshotAnnotationHitTest.FindBody(EditTool.Magnify, items, null, new(10, 60)));
+        Assert.Null(ScreenshotAnnotationHitTest.FindBody(EditTool.Magnify, items, lens, new(39, 89)));
+    }
+
+    [Fact]
     public void DiagonalLineLeavesRoomToDrawInsideItsBoundsButAwayFromItsShaft()
     {
         var line = new ScreenshotAnnotation

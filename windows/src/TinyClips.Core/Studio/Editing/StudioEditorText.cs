@@ -447,7 +447,7 @@ public static class StudioEditorText
     // Annotations
 
     /// <summary>What the Annotate panel says without annotations.</summary>
-    public const string AnnotationEmptyHint = "Press A, C, T, H, E, B, or M, or use the tools above, to add an arrow, a callout, text, a rectangle, an ellipse, a redaction, or an emoji at the playhead.";
+    public const string AnnotationEmptyHint = "Choose a tool above to add an annotation at the playhead. Drag it in the preview and trim it on the timeline.";
 
     /// <summary>What the Annotate panel says when the Windows emoji panel cannot be opened for the emoji box.</summary>
     public const string MoreEmojiHint = "Press Win + . to choose any emoji";
@@ -511,6 +511,7 @@ public static class StudioEditorText
         StudioAnnotationKinds.Ellipse => "Ellipse",
         StudioAnnotationKinds.Redact => "Redaction",
         StudioAnnotationKinds.Emoji => "Emoji",
+        StudioAnnotationKinds.Magnify => "Magnify",
         _ => "Annotation",
     };
 
@@ -525,6 +526,7 @@ public static class StudioEditorText
     {
         ArgumentNullException.ThrowIfNull(annotation);
         var name = GetAnnotationKindName(annotation.Kind);
+        if (annotation.Kind == StudioAnnotationKinds.Magnify) return $"{name} · {GetZoomScaleText(annotation.Lens.Zoom)}";
         var words = string.Join(' ', annotation.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         if (annotation.Kind == StudioAnnotationKinds.Arrow || StudioAnnotationKinds.IsArea(annotation.Kind) || words.Length == 0)
         {

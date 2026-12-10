@@ -129,6 +129,8 @@ public static class AnnotationOverflowMath
                 return Union([new PointD(body.Left, body.Top), new PointD(body.Right, body.Bottom),
                     new PointD(shadowRect.Left, shadowRect.Top), new PointD(shadowRect.Right, shadowRect.Bottom)]);
             }
+            case EditTool.Magnify:
+                return Rect(MagnifyLens.VisualBounds(ann.Bounds));
             case EditTool.Counter:
                 return Rect(ann.Bounds);
             default:

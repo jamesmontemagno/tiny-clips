@@ -41,16 +41,30 @@ public sealed partial class StudioSceneRenderer
     private Crop? _redactCells;
     private AffineTransform2D? _redactGrow;
 
-    private void DrawAnnotations(StudioProject project, in StudioResolvedFrame frame, double time, int width, int height, ID2D1Bitmap1 target)
+    private readonly List<StudioResolvedAnnotation> _annotations = [];
+
+    private bool PrepareAnnotations(StudioProject project, in StudioResolvedFrame frame, double time, int width, int height)
     {
+        _annotations.Clear();
+        var hasLenses = false;
         var annotations = project.Overlays.Annotations;
         for (var index = 0; index < annotations.Length; index++)
         {
-            if (!StudioAnnotationGeometry.TryResolve(annotations[index], index, frame, time, width, height, out var resolved))
+            if (StudioAnnotationGeometry.TryResolve(annotations[index], index, frame, time, width, height, out var resolved))
             {
-                continue;
+                _annotations.Add(resolved);
+                hasLenses |= resolved.Kind == StudioAnnotationKinds.Magnify;
             }
+        }
+        PrepareEmojiPictures();
+        return hasLenses;
+    }
 
+    private void DrawAnnotations(int width, int height, ID2D1Bitmap1 target)
+    {
+        foreach (var resolved in _annotations)
+        {
+            if (resolved.Kind == StudioAnnotationKinds.Magnify) continue;
             if (resolved.Kind == StudioAnnotationKinds.Redact)
             {
                 DrawRedaction(resolved, target, width, height);
@@ -234,16 +248,12 @@ public sealed partial class StudioSceneRenderer
     /// Has the picture of every emoji with a shadow in this frame ready. Outside BeginDraw, because
     /// each is drawn into a target of its own.
     /// </summary>
-    private void PrepareEmojiPictures(StudioProject project, in StudioResolvedFrame frame, double time, int width, int height)
+    private void PrepareEmojiPictures()
     {
-        var annotations = project.Overlays.Annotations;
         HashSet<(string Text, float Font)>? used = null;
-        for (var index = 0; index < annotations.Length; index++)
+        foreach (var emoji in _annotations)
         {
-            if (!annotations[index].Shadow
-                || !StudioAnnotationGeometry.TryResolve(annotations[index], index, frame, time, width, height, out var emoji)
-                || !emoji.IsEmoji
-                || !emoji.HasShadow)
+            if (!emoji.IsEmoji || !emoji.HasShadow)
             {
                 continue;
             }
@@ -610,6 +620,7 @@ public sealed partial class StudioSceneRenderer
         ForgetEmojiPictures();
         _arrowStroke?.Dispose();
         DisposeRedaction();
+        DisposeLenses();
         _annotationWriteFactory?.Dispose();
     }
 

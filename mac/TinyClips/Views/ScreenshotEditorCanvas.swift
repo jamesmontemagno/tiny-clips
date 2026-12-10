@@ -110,6 +110,43 @@ private struct CropSelectionKeyboardTarget: View {
     }
 }
 
+private struct LensSelection: View {
+    @ObservedObject var viewModel: ScreenshotEditorViewModel
+    let annotation: ScreenshotAnnotation
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        Circle()
+            .stroke(Color.accentColor, lineWidth: isFocused ? 2 : 1)
+            .focusable()
+            .focused($isFocused)
+            .focusEffectDisabled()
+            .onAppear { isFocused = true }
+            .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow], phases: [.down, .repeat]) { press in
+                guard press.modifiers.isDisjoint(with: [.command, .control, .option]) else { return .ignored }
+                let step: CGFloat = press.modifiers.contains(.shift) ? 10 : 1
+                switch press.key {
+                case .leftArrow: viewModel.nudgeLens(x: -step)
+                case .rightArrow: viewModel.nudgeLens(x: step)
+                case .upArrow: viewModel.nudgeLens(y: -step)
+                case .downArrow: viewModel.nudgeLens(y: step)
+                default: return .ignored
+                }
+                return .handled
+            }
+            .accessibilityElement()
+            .accessibilityLabel("Selected lens")
+            .accessibilityValue(viewModel.lensDescription(annotation))
+            .accessibilityHint("Arrow keys move the lens one pixel, or ten with Shift. Adjust zoom and size in the inspector.")
+            .accessibilityActions {
+                Button("Move left") { viewModel.nudgeLens(x: -1) }
+                Button("Move right") { viewModel.nudgeLens(x: 1) }
+                Button("Move up") { viewModel.nudgeLens(y: -1) }
+                Button("Move down") { viewModel.nudgeLens(y: 1) }
+            }
+    }
+}
+
 // MARK: - Canvas View
 
 struct ScreenshotEditorCanvasView: View {
@@ -314,6 +351,19 @@ struct ScreenshotEditorCanvasView: View {
                                 .position(ArrowGeometry.handle(start: startPt, end: endPt, bend: ann.arrow.bend))
                                 .allowsHitTesting(false)
                         }
+                    } else if ann.tool == .magnify {
+                        let rect = viewModel.scaledRect(ann.rect, imageSize: imageSize, origin: origin)
+                        LensSelection(viewModel: viewModel, annotation: ann)
+                            .id(ann.id)
+                            .frame(width: rect.width, height: rect.height)
+                            .position(x: rect.midX, y: rect.midY)
+                        Circle()
+                            .fill(Color(nsColor: .controlBackgroundColor))
+                            .stroke(Color.accentColor, lineWidth: 2)
+                            .frame(width: 12, height: 12)
+                            .position(viewModel.scaledPoint(viewModel.lensHandle(ann.rect), imageSize: imageSize, origin: origin))
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
                     } else if let frame = viewModel.rotationFrame(for: ann) {
                         let corners = RotatableAnnotationGeometry.corners(of: frame.rect, rotation: frame.rotation, in: imageSize)
                             .map { CGPoint(x: origin.x + $0.x, y: origin.y + $0.y) }
@@ -547,6 +597,8 @@ struct ScreenshotEditorCanvasView: View {
 
     private var canvasAccessibilityHint: String {
         switch viewModel.selectedTool {
+        case .magnify:
+            return "Click a detail to magnify it. Drag the lens to move it, or pull its rim handle to resize. Select a lens in the sidebar to adjust it with the keyboard."
         case .move:
             return "Select an annotation, drag inside it to move, drag a corner handle to resize, or drag the rotation grip above it to rotate. Right-click to clear the selection."
         case .background:
@@ -734,6 +786,13 @@ struct ScreenshotEditorCanvasView: View {
                 if let placed = PenGeometry.smoothPath(outline).copy(using: &place) {
                     context.fill(Path(placed), with: .color(color))
                 }
+            }
+
+        case .magnify:
+            if let image = viewModel.lensPreview(for: annotation) {
+                let side = viewModel.annotationPixelBounds(annotation).width * pixelScale
+                let rect = CGRect(x: scaledRect.midX - side / 2, y: scaledRect.midY - side / 2, width: side, height: side)
+                context.draw(Image(decorative: image, scale: 1), in: rect)
             }
 
         case .blur:

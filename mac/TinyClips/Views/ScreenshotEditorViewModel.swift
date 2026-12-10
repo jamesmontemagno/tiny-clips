@@ -20,7 +20,7 @@ private enum AnnotationResizeHandle {
 }
 
 private enum AnnotationDragTarget {
-    case body, rotation, start, end, bend, calloutTip
+    case body, rotation, start, end, bend, calloutTip, lensRim
     case corner(AnnotationResizeHandle)
 }
 
@@ -37,6 +37,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         didSet {
             invalidateSensitiveText()
             invalidateRedactionPatches()
+            lensPreviews.removeAll()
         }
     }
     @Published var selectedTool: EditTool = .move {
@@ -58,6 +59,10 @@ class ScreenshotEditorViewModel: ObservableObject {
         didSet {
             invalidateSensitiveText()
             calloutRasters.prune(keeping: annotations)
+            if !lensPreviews.isEmpty {
+                let ids = Set(annotations.map(\.id))
+                lensPreviews = lensPreviews.filter { ids.contains($0.key) }
+            }
         }
     }
     /// Text rasters shared by the preview and the export; not published, so filling it never redraws.
@@ -118,6 +123,8 @@ class ScreenshotEditorViewModel: ObservableObject {
     /// Arrow and line outlines start outside the body, so they frame it rather than cover it.
     @Published var outlineAlignment: StrokeAlignment = .outside
     @Published var selectedEmoji: String = EmojiPalette.defaultEmoji
+    @Published private var lensDefault = MagnifyLens()
+    @Published private var lensSizeDefault = MagnifyLens.defaultSizePercent
     @Published var pointerDefault = PointerAppearance()
     @Published private var defaultPointerSize = PointerGeometry.defaultSidePixels
     @Published var recentEmoji: [String] = []
@@ -144,6 +151,9 @@ class ScreenshotEditorViewModel: ObservableObject {
     private var didRecordFillOpacityAdjustment = false
     private var isAdjustingSelectedArrowShape = false
     private var didRecordArrowShapeAdjustment = false
+    private var isAdjustingLens = false
+    private var didRecordLensAdjustment = false
+    private var lensPreviews: [UUID: LensPreview] = [:]
     private var isAdjustingPointer = false
     private var didRecordPointerAdjustment = false
     private var imagePixelSize: CGSize = .zero
@@ -445,6 +455,10 @@ class ScreenshotEditorViewModel: ObservableObject {
         }
         let size = hitTestImageSize
         let pixelPoint = scaledPoint(point, imageSize: size, origin: .zero)
+        if ann.tool == .magnify {
+            let rect = scaledRect(ann.rect, imageSize: size, origin: .zero)
+            return hypot(pixelPoint.x - rect.midX, pixelPoint.y - rect.midY) <= rect.width / 2
+        }
         if ann.tool == .arrow {
             let line = scaledLinePoints(for: ann, imageSize: size, origin: .zero)
             let distance = ArrowGeometry.distance(from: pixelPoint, start: line.start, end: line.end, bend: ann.arrow.bend)
@@ -655,6 +669,72 @@ class ScreenshotEditorViewModel: ObservableObject {
             points: []
         ))
         rememberRecentEmoji(selectedEmoji)
+    }
+
+    private var selectedLensIndex: Int? {
+        selectedIndex(using: { $0 == .magnify })
+    }
+
+    var lensForInspector: MagnifyLens {
+        selectedLensIndex.map { annotations[$0].lens } ?? lensDefault
+    }
+
+    var lensSizePercent: CGFloat {
+        guard let index = selectedLensIndex else { return lensSizeDefault }
+        return annotations[index].rect.width * imagePixelSize.width * 100 / min(imagePixelSize.width, imagePixelSize.height)
+    }
+
+    func lensDescription(_ annotation: ScreenshotAnnotation) -> String {
+        let rect = scaledRect(annotation.rect, imageSize: imagePixelSize, origin: .zero)
+        return String(format: "%.1f× at %.0f, %.0f", annotation.lens.zoom, rect.midX, rect.midY)
+    }
+
+    func placeLens(at center: CGPoint = CGPoint(x: 0.5, y: 0.5)) {
+        guard imagePixelSize.width > 0, imagePixelSize.height > 0,
+              (0...1).contains(center.x), (0...1).contains(center.y) else { return }
+        let rect = MagnifyLens.place(at: center, percent: lensSizeDefault, imageSize: imagePixelSize)
+        commitAnnotation(ScreenshotAnnotation(tool: .magnify, rect: rect, color: .clear,
+                                              lineWidth: 0, text: "", points: [], lens: lensDefault))
+    }
+
+    func setAdjustingLens(_ adjusting: Bool) {
+        isAdjustingLens = adjusting
+        didRecordLensAdjustment = false
+        frozenAnnotationOverflow = adjusting ? annotationOverflow : nil
+    }
+
+    func updateLens(_ lens: MagnifyLens, sizePercent: CGFloat? = nil) {
+        guard let index = selectedLensIndex else {
+            lensDefault = lens
+            if let sizePercent { lensSizeDefault = sizePercent }
+            return
+        }
+        var item = annotations[index]
+        if let sizePercent {
+            let center = CGPoint(x: item.rect.midX, y: item.rect.midY)
+            item.rect = MagnifyLens.place(at: center, percent: sizePercent, imageSize: imagePixelSize)
+        }
+        guard item.lens != lens || item.rect != annotations[index].rect else { return }
+        if !didRecordLensAdjustment {
+            recordHistory()
+            didRecordLensAdjustment = isAdjustingLens
+        }
+        item.lens = lens
+        annotations[index] = item
+        markDirty()
+    }
+
+    func nudgeLens(x: CGFloat = 0, y: CGFloat = 0) {
+        guard let index = selectedLensIndex, canvasDrag == nil else { return }
+        let moved = MagnifyLens.moved(annotations[index].rect, dx: x / imagePixelSize.width, dy: y / imagePixelSize.height)
+        guard moved != annotations[index].rect else { return }
+        recordHistory()
+        annotations[index].rect = moved
+        markDirty()
+    }
+
+    func lensHandle(_ rect: CGRect) -> CGPoint {
+        CGPoint(x: !expandsCanvasForAnnotations && rect.maxX > 1 ? rect.minX : rect.maxX, y: rect.midY)
     }
 
     private var selectedPointerIndex: Int? {
@@ -899,7 +979,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     var showsAnyStyleControls: Bool {
-        primaryStyleControlsVisible || showsLineWidthControl || showsArrowStyleControl || showsNumberSizeControl || showsRedactionStrengthControl || showsTextStyleControls || showsEmojiPicker || inspectorTool == .pointer || showsRotationControl
+        primaryStyleControlsVisible || showsLineWidthControl || showsArrowStyleControl || showsNumberSizeControl || showsRedactionStrengthControl || showsTextStyleControls || showsEmojiPicker || inspectorTool == .pointer || inspectorTool == .magnify || showsRotationControl
     }
 
     var showsTextStyleControls: Bool {
@@ -910,7 +990,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         switch inspectorTool {
         case .rectangle, .circle, .arrow, .line, .pencil, .text, .callout, .number:
             return true
-        case .move, .background, .crop, .blur, .emoji, .pointer:
+        case .move, .background, .crop, .blur, .emoji, .pointer, .magnify:
             return false
         }
     }
@@ -1368,7 +1448,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             if let handle = handleTarget(at: point, for: annotation, displaySize: displaySize, selected: true) {
                 return .edit(index, handle)
             }
-            if selectedTool != .move, acceptsPress(at: point, for: annotation.tool), contains(point, in: annotation) {
+            if selectedTool != .move, selectedTool != .magnify, acceptsPress(at: point, for: annotation.tool), contains(point, in: annotation) {
                 return .edit(index, .body)
             }
         }
@@ -1376,6 +1456,11 @@ class ScreenshotEditorViewModel: ObservableObject {
         if selectedTool == .move {
             guard let index = annotationIndex(at: point) else { return .tool(.move) }
             return .edit(index, handleTarget(at: point, for: annotations[index], displaySize: displaySize, selected: false) ?? .body)
+        }
+        if selectedTool == .magnify, let index = annotations.indices.reversed().first(where: {
+            annotations[$0].tool == .magnify && contains(point, in: annotations[$0])
+        }) {
+            return .edit(index, .body)
         }
         return .tool(selectedTool)
     }
@@ -1388,8 +1473,13 @@ class ScreenshotEditorViewModel: ObservableObject {
             selectedAnnotationIndex = annotationIndex(at: point)
             return
         }
+        if selectedTool == .magnify, case .edit(let index, _) = canvasDrag {
+            selectedAnnotationIndex = index
+            return
+        }
         guard case .tool(let tool) = canvasDrag else { return }
         switch tool {
+        case .magnify: placeLens(at: point)
         case .text, .callout:
             beginText(at: point)
         case .number: placeNumberAnnotation(at: point)
@@ -1437,8 +1527,14 @@ class ScreenshotEditorViewModel: ObservableObject {
             let dy = current.y - start.y
             switch target {
             case .body:
-                let target = clampedToReach(current, for: annotations[index].tool)
+                let target = annotations[index].tool == .magnify ? current : clampedToReach(current, for: annotations[index].tool)
                 moveAnnotation(at: index, dx: target.x - start.x, dy: target.y - start.y)
+            case .lensRim:
+                let center = CGPoint(x: dragOriginalRect.midX, y: dragOriginalRect.midY)
+                let radius = hypot((current.x - center.x) * imagePixelSize.width, (current.y - center.y) * imagePixelSize.height)
+                let percent = radius * 200 / min(imagePixelSize.width, imagePixelSize.height)
+                annotations[index].rect = MagnifyLens.place(at: center, percent: percent, imageSize: imagePixelSize)
+                markDirty()
             case .rotation: rotateAnnotation(at: index, toward: current, snaps: isAspectLocked)
             case .corner(let handle): resizeAnnotation(at: index, from: handle, to: current)
             case .bend: bendArrow(at: index, toward: current, displaySize: displaySize)
@@ -1487,7 +1583,7 @@ class ScreenshotEditorViewModel: ObservableObject {
                 points: pencilPoints
             )
 
-        case .text, .callout, .number, .emoji, .pointer, .background, .move:
+        case .text, .callout, .number, .emoji, .pointer, .magnify, .background, .move:
             break
 
         default:
@@ -1612,6 +1708,8 @@ class ScreenshotEditorViewModel: ObservableObject {
             let y = max(reach.minY - minY, min(reach.maxY - maxY, dy))
             ann.rect = dragOriginalAnnotationRect.offsetBy(dx: x, dy: y)
             ann.points = [CGPoint(x: tip.x + x, y: tip.y + y)]
+        } else if ann.tool == .magnify {
+            ann.rect = MagnifyLens.moved(dragOriginalRect, dx: dx, dy: dy)
         } else {
             ann.rect = CGRect(
                 x: dragOriginalAnnotationRect.origin.x + dx,
@@ -1629,6 +1727,12 @@ class ScreenshotEditorViewModel: ObservableObject {
         let size = displaySize.width > 0 && displaySize.height > 0 ? displaySize : hitTestImageSize
         let location = scaledPoint(point, imageSize: size, origin: .zero)
         func distance(to p: CGPoint) -> CGFloat { hypot(p.x - location.x, p.y - location.y) }
+        if annotation.tool == .magnify {
+            guard selected else { return nil }
+            let rim = scaledPoint(lensHandle(annotation.rect), imageSize: size, origin: .zero)
+            let center = RotatableAnnotationGeometry.center(of: annotation.rect, in: size)
+            return distance(to: rim) <= min(10, distance(to: center)) ? .lensRim : nil
+        }
         if selected, annotation.tool == .callout, let tip = annotation.points.first,
            distance(to: scaledPoint(tip, imageSize: size, origin: .zero)) <= 9 {
             return .calloutTip
@@ -2058,7 +2162,10 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     func copyToClipboard() {
-        guard let output = buildOutputImage() else { return }
+        guard let output = buildOutputImage() else {
+            SaveService.shared.showError("Could not render the edited image for the clipboard.")
+            return
+        }
 
         if !SaveService.shared.copyImageToClipboard(output.image) {
             SaveService.shared.showError("Could not copy the edited image to the clipboard.")
@@ -2115,10 +2222,10 @@ class ScreenshotEditorViewModel: ObservableObject {
             imagePixelSize = state.imagePixelSize
             originalImage = state.image
         }
-        let selectedTextID = selectedAnnotationIsText ? selectedAnnotationIndex.map { annotations[$0].id } : nil
+        let selectedID = selectedAnnotationIsText || selectedLensIndex != nil ? selectedAnnotationIndex.map { annotations[$0].id } : nil
         annotations = state.annotations
         nextNumberLabel = state.nextNumberLabel
-        selectedAnnotationIndex = selectedTextID.flatMap { id in annotations.firstIndex { $0.id == id } }
+        selectedAnnotationIndex = selectedID.flatMap { id in annotations.firstIndex { $0.id == id } }
         calloutError = nil
         currentAnnotation = nil
         pencilPoints = []
@@ -2325,6 +2432,8 @@ class ScreenshotEditorViewModel: ObservableObject {
         case .text:
             let rect = normalizedTextDecoratedRect(for: annotation)
             return bounds(of: RotatableAnnotationGeometry.corners(of: rect, rotation: annotation.rotation, in: size))
+        case .magnify:
+            return MagnifyLens.visualBounds(scaledRect(annotation.rect, imageSize: size, origin: .zero))
         case .pointer:
             let pointer = annotation.pointer
             let rect = RotatableAnnotationGeometry.scaledRect(annotation.rect.standardized, in: size)
@@ -2959,6 +3068,72 @@ class ScreenshotEditorViewModel: ObservableObject {
         return true
     }
 
+    // MARK: - Magnify pixels
+
+    private final class LensPreview {
+        var requested: MagnifyRaster?
+        var image: CGImage?
+        var rendering = false
+    }
+
+    func lensRaster(for annotation: ScreenshotAnnotation, preview: Bool) -> MagnifyRaster {
+        let bounds = scaledRect(annotation.rect, imageSize: imagePixelSize, origin: .zero)
+        var masks = annotations.filter { $0.tool == .blur }.map(\.rect)
+        if preview, let currentAnnotation, currentAnnotation.tool == .blur { masks.append(currentAnnotation.rect) }
+        let adjusting = frozenAnnotationOverflow != nil && selectedLensIndex.map { annotations[$0].id } == annotation.id
+        let limit = preview ? (adjusting ? 512 : 2048) : Int.max
+        return MagnifyRaster(bounds: bounds, lens: annotation.lens,
+                             masks: masks.map { scaledRect($0.standardized, imageSize: imagePixelSize, origin: .zero) },
+                             side: min(limit, Int(ceil(MagnifyLens.visualBounds(bounds).width))))
+    }
+
+    func lensPreview(for annotation: ScreenshotAnnotation) -> CGImage? {
+        let id = annotation.id
+        let raster = lensRaster(for: annotation, preview: true)
+        let preview = lensPreviews[id] ?? LensPreview()
+        if preview.requested == raster { return preview.image }
+        lensPreviews[id] = preview
+        // A frame sampled before a redaction must disappear immediately, even during a drag.
+        if preview.requested?.masks != raster.masks { preview.image = nil }
+        preview.requested = raster
+        if !preview.rendering, let source = annotationSource {
+            preview.rendering = true
+            Task { [weak self] in
+                defer { preview.rendering = false }
+                while let request = preview.requested {
+                    let frame = await Task.detached(priority: .userInitiated) { request.render(source: source) }.value
+                    guard let self, self.lensPreviews[id] === preview else { return }
+                    if request.masks == preview.requested?.masks {
+                        preview.image = frame
+                        if frame == nil { NSLog("Could not render screenshot lens preview") }
+                        self.objectWillChange.send()
+                    }
+                    if request == preview.requested { return }
+                }
+            }
+        }
+        return preview.image
+    }
+
+    var selectedLensPreviewFailed: Bool {
+        guard let index = selectedLensIndex, let preview = lensPreviews[annotations[index].id] else { return false }
+        return !preview.rendering && preview.image == nil
+    }
+
+    private func exportedLens(for annotation: ScreenshotAnnotation, source: CGImage) -> CGImage? {
+        let raster = lensRaster(for: annotation, preview: false)
+        if let preview = lensPreviews[annotation.id], !preview.rendering,
+           preview.requested == raster, let image = preview.image { return image }
+        return raster.render(source: source)
+    }
+
+    private var annotationSource: CGImage? {
+        if redactionSourceImage == nil {
+            redactionSourceImage = originalImage?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        }
+        return redactionSourceImage
+    }
+
     // MARK: - Redaction pixels
 
     var previewAnnotationsInDrawOrder: [ScreenshotAnnotation] {
@@ -2980,10 +3155,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         let key = RedactionPatchKey(annotation)
         if let cached = redactionPatches[key] { return cached }
 
-        if redactionSourceImage == nil {
-            redactionSourceImage = originalImage?.cgImage(forProposedRect: nil, context: nil, hints: nil)
-        }
-        guard let source = redactionSourceImage,
+        guard let source = annotationSource,
               let patch = ScreenshotRedactionRenderer.patch(
                 normalizedRect: annotation.rect,
                 source: source,
@@ -3157,7 +3329,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         }
 
         // Draw annotations
-        func drawAnnotations() {
+        func drawAnnotations() -> Bool {
             for annotation in annotations.drawOrderIndices.map({ annotations[$0] }) {
                 let clipsToImage = drawsAnnotationsOverCanvas && !annotation.tool.canOverflowImage
                 if clipsToImage {
@@ -3165,7 +3337,7 @@ class ScreenshotEditorViewModel: ObservableObject {
                     context.addPath(imageClipPath)
                     context.clip()
                 }
-                drawAnnotationCG(
+                let drawn = drawAnnotationCG(
                     annotation,
                     in: context,
                     cropOrigin: cropPixelRect.origin,
@@ -3176,9 +3348,12 @@ class ScreenshotEditorViewModel: ObservableObject {
                     sourceCGImage: sourceCGImage
                 )
                 if clipsToImage { context.restoreGState() }
+                if !drawn { return false }
             }
+            return true
         }
-        if !drawsAnnotationsOverCanvas { drawAnnotations() }
+        var drawn = true
+        if !drawsAnnotationsOverCanvas { drawn = drawAnnotations() }
 
         // Remove the card clip before ending the layer so the shadow (applied on
         // composite) is not clipped to the image bounds.
@@ -3187,12 +3362,12 @@ class ScreenshotEditorViewModel: ObservableObject {
         context.restoreGState()
 
         // Over the canvas, annotations sit above the card and do not cast its shadow.
-        if drawsAnnotationsOverCanvas { drawAnnotations() }
+        if drawsAnnotationsOverCanvas { drawn = drawAnnotations() }
 
-        return result
+        return drawn ? result : nil
     }
 
-    private func drawAnnotationCG(_ annotation: ScreenshotAnnotation, in ctx: CGContext, cropOrigin: CGPoint, outputSize: CGSize, fullSize: CGSize, contentOffset: CGPoint, imageHeight: CGFloat, sourceCGImage: CGImage? = nil) {
+    private func drawAnnotationCG(_ annotation: ScreenshotAnnotation, in ctx: CGContext, cropOrigin: CGPoint, outputSize: CGSize, fullSize: CGSize, contentOffset: CGPoint, imageHeight: CGFloat, sourceCGImage: CGImage?) -> Bool {
         let imageOutputHeight = imageHeight
         // Convert normalized rect to pixel coords relative to crop
         let pixelRect = CGRect(
@@ -3346,6 +3521,13 @@ class ScreenshotEditorViewModel: ObservableObject {
                     ctx.fillPath()
                 }
             }
+
+        case .magnify:
+            guard let sourceCGImage, let image = exportedLens(for: annotation, source: sourceCGImage) else {
+                NSLog("Could not render screenshot lens for export")
+                return false
+            }
+            ctx.draw(image, in: MagnifyLens.visualBounds(pixelRect))
 
         case .blur:
             if !annotation.isOpaqueRedaction, let patch = redactionPatch(for: annotation) {
@@ -3504,6 +3686,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         case .crop, .move, .background:
             break
         }
+        return true
     }
 
     private var fullImagePixelRect: CGRect? {

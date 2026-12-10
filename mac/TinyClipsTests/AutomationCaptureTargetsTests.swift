@@ -424,6 +424,18 @@ final class AutomationCaptureTargetsTests: XCTestCase {
         XCTAssertEqual(annotations[3].fontSize, 20 * 800 / 1800, accuracy: 0.001)
     }
 
+    func testParsesMagnifyInSourcePixels() throws {
+        let bounds = ["x": 100, "y": 20, "width": 80, "height": 80]
+        let annotations = try AutomationAnnotations.parse([
+            ["type": "magnify", "bounds": bounds],
+            ["type": "magnify", "bounds": bounds, "zoom": 3.5, "glassOptics": false],
+        ] as [Any], imagePixelSize: imageSize)
+        XCTAssertEqual(annotations[0].tool, .magnify)
+        XCTAssertEqual(annotations[0].rect, CGRect(x: 0.25, y: 0.1, width: 0.2, height: 0.4))
+        XCTAssertEqual(annotations[0].lens, MagnifyLens())
+        XCTAssertEqual(annotations[1].lens, MagnifyLens(zoom: 3.5, glassOptics: false))
+    }
+
     func testParsesPointerDefaultsAndOverrides() throws {
         let annotations = try AutomationAnnotations.parse([
             ["type": "pointer", "bounds": ["x": 40, "y": 20, "width": 24, "height": 36]],
@@ -548,6 +560,12 @@ final class AutomationCaptureTargetsTests: XCTestCase {
             [["type": "redact", "bounds": bounds, "redactionStyle": "smudge"]],
             [["type": "rectangle", "bounds": bounds, "redactionLevel": "light"]],
             [["type": "pointer", "bounds": ["x": 0, "y": 0, "width": 0, "height": 10]]],
+            [["type": "magnify", "bounds": ["x": 0, "y": 0, "width": 10, "height": 11]]],
+            [["type": "magnify", "bounds": bounds, "zoom": 5.1]],
+            [["type": "magnify", "bounds": bounds, "zoom": Double.nan]],
+            [["type": "magnify", "bounds": bounds, "glassOptics": 1]],
+            [["type": "magnify", "bounds": bounds, "color": "#ffffff"]],
+            [["type": "rectangle", "bounds": bounds, "zoom": 2]],
             [["type": "pointer", "bounds": bounds, "pointerStyle": "crosshair"]],
             [["type": "pointer", "bounds": bounds, "opacity": 1.5]],
             [["type": "pointer", "bounds": bounds, "shadow": 1]],

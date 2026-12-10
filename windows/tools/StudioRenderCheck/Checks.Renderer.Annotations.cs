@@ -1,4 +1,5 @@
 using TinyClips.Core.Studio;
+using TinyClips.Core.Studio.Rendering;
 
 namespace TinyClips.Tools.StudioRenderCheck;
 
@@ -20,6 +21,55 @@ internal static partial class RendererChecks
     {
         var (px, py) = ((int)Math.Floor(x), (int)Math.Floor(y));
         context.Expect(picture.Pixel(px, py).Distance(plain.Pixel(px, py)) <= AnnotationColorTolerance, $"{what}: the picture changed at ({x:0.#}, {y:0.#})");
+    }
+
+    private static void AnnotationMagnify(CheckContext context, RenderBench bench)
+    {
+        const int width = 1280, height = 720;
+        var project = bench.Base(StudioLayout.Screen) with { Canvas = new StudioCanvas { Padding = 0 } };
+        var lens = new StudioAnnotation
+        {
+            Kind = StudioAnnotationKinds.Magnify, Attach = StudioAnnotationAttach.Frame,
+            X = 400d / width, Y = 300d / height, Start = 1, End = 3,
+        };
+        var pixels = new byte[width * height * 4];
+        for (var i = 0; i < pixels.Length; i += 4) pixels[i] = pixels[i + 3] = 255;
+        using var empty = bench.Texture(pixels, width, height);
+        for (var y = 323; y < 328; y++)
+        {
+            for (var x = 418; x < 423; x++)
+            {
+                var i = (y * width + x) * 4;
+                pixels[i] = 0;
+                pixels[i + 2] = 255;
+            }
+        }
+        using var marker = bench.Texture(pixels, width, height);
+        Picture Render(StudioAnnotation[] items, double time = 1, bool marked = true, StudioRenderQuality quality = StudioRenderQuality.Preview) =>
+            bench.Render(WithAnnotations(project, items), width, height, time, quality: quality,
+                screen: new StudioGpuVideoFrame(marked ? marker : empty, 0, width, height));
+
+        var first = Render([lens]);
+        ExpectColor(context, first, 440, 350, "#FF0000", "twice the offset from the center");
+        ExpectColor(context, Render([lens], 2, marked: false), 440, 350, "#0000FF", "fresh frame");
+        ExpectColor(context, Render([lens], 3), 440, 350, "#0000FF", "exclusive end");
+        var plain = Render([lens with { GlassOptics = false }], quality: StudioRenderQuality.Export);
+        ExpectUnchanged(context, plain, first, 440, 350, "same sharp center after seeking back");
+        context.Expect(plain.Pixel(506, 300).Distance(first.Pixel(506, 300)) > 10, "glass changes the rim");
+        ExpectColor(context, Render([lens, lens with { Zoom = 1 }]), 440, 350, "#0000FF", "lenses do not sample each other");
+
+        var mask = new StudioAnnotation
+        {
+            Kind = StudioAnnotationKinds.Redact, Attach = StudioAnnotationAttach.Frame, End = 2,
+            X = 410d / width, Y = 315d / height, Width = 44d / width, Height = 8d / height, Rotation = 45,
+        };
+        foreach (var style in Enum.GetValues<StudioRedactStyle>())
+        {
+            mask = mask with { RedactStyle = style };
+            ExpectColor(context, Render([lens, mask]), 440, 350, "#000000", $"{style} blocks the projected copy");
+            ExpectColor(context, Render([mask, lens], quality: StudioRenderQuality.Export), 440, 350, "#000000", $"{style} before the lens");
+        }
+        ExpectColor(context, Render([lens, mask], 2), 440, 350, "#FF0000", "expired mask");
     }
 
     /// <summary>A frame arrow: where section 6.10 says, only while it lasts, and over the camera.</summary>
@@ -190,6 +240,17 @@ internal static partial class RendererChecks
         var wanted = new Rgb(under.R + ((255 - under.R) * opacity), under.G + ((255 - under.G) * opacity), under.B + ((255 - under.B) * opacity));
         context.Expect(mixed.Distance(wanted) <= 4, $"a screen annotation at opacity {opacity:0.###}: {mixed}, expected {wanted}");
         ExpectColor(context, fixedBox, x, sampleY, "#FFFFFF", "a frame annotation stays whole");
+
+        var lens = attached with { Kind = StudioAnnotationKinds.Magnify };
+        var fadingLens = bench.Render(WithAnnotations(baseProject, lens), time: 5.5);
+        var fullLens = bench.Render(WithAnnotations(baseProject, lens with { Attach = StudioAnnotationAttach.Frame, X = x / 1920, Y = y / 1080 }), time: 5.5);
+        for (var dx = -165; dx <= 165; dx += 5)
+        {
+            var px = (int)x + dx;
+            var py = (int)y;
+            var expected = plain.Pixel(px, py).Mix(fullLens.Pixel(px, py), opacity);
+            context.Expect(fadingLens.Pixel(px, py).Distance(expected) <= 2, $"lens fades with the screen at {px},{py}");
+        }
     }
 
     /// <summary>

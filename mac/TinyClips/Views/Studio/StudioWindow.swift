@@ -500,6 +500,7 @@ enum StudioMenuCommands {
         menu.addItem(menuItem("Add Ellipse", action: "studioAddEllipse:"))
         menu.addItem(menuItem("Add Redaction", action: "studioAddRedaction:"))
         menu.addItem(menuItem("Add Emoji", action: "studioAddEmoji:"))
+        menu.addItem(menuItem("Add Magnifying Lens", action: "studioAddMagnify:"))
         menu.addItem(menuItem("Copy Annotation", action: "studioCopyAnnotation:"))
         menu.addItem(menuItem("Paste Annotation", action: "studioPasteAnnotation:"))
         let duplicateItem = menuItem("Duplicate Annotation", action: "studioDuplicateAnnotation:")
@@ -713,6 +714,7 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
     @objc func studioAddEllipse(_ sender: Any?) { viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.ellipse) }
     @objc func studioAddRedaction(_ sender: Any?) { viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.redact) }
     @objc func studioAddEmoji(_ sender: Any?) { viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.emoji) }
+    @objc func studioAddMagnify(_ sender: Any?) { viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.magnify) }
     @objc func studioDuplicateAnnotation(_ sender: Any?) { viewModel.duplicateSelectedAnnotation() }
     @objc func studioCopyAnnotation(_ sender: Any?) { viewModel.copySelectedAnnotation() }
     @objc func studioPasteAnnotation(_ sender: Any?) { viewModel.pasteAnnotation() }
@@ -828,7 +830,8 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
             #selector(studioAddRectangle(_:)),
             #selector(studioAddEllipse(_:)),
             #selector(studioAddRedaction(_:)),
-            #selector(studioAddEmoji(_:)):
+            #selector(studioAddEmoji(_:)),
+            #selector(studioAddMagnify(_:)):
             return viewModel.canAddAnnotation
         case #selector(studioDuplicateAnnotation(_:)):
             // Not while text is being typed, which Command-D would otherwise leave for a copy.

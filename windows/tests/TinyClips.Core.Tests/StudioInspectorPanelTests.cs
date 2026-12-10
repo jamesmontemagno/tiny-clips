@@ -187,7 +187,7 @@ public sealed class StudioInspectorPanelTests
             .ToDictionary(property => property.Name, property => (string)property.GetValue(null)!);
 
         // Every glyph there is a name for is in the list of all of them, after the rail's eleven.
-        Assert.Equal(27, named.Count);
+        Assert.Equal(28, named.Count);
         Assert.Equal(EveryPanel.Select(StudioInspectorPanels.GetGlyph), StudioGlyphs.All.Take(EveryPanel.Length));
         Assert.Equal(named.Values.Order(StringComparer.Ordinal), StudioGlyphs.All.Skip(EveryPanel.Length).Order(StringComparer.Ordinal));
 
@@ -216,7 +216,7 @@ public sealed class StudioInspectorPanelTests
     [InlineData(StudioInspectorPanel.Screen, "Screen", "Screen: corners, shadow, clicks, and crop")]
     [InlineData(StudioInspectorPanel.Camera, "Camera", "Camera: placement, appearance, and crop")]
     [InlineData(StudioInspectorPanel.Zoom, "Zoom", "Zooms")]
-    [InlineData(StudioInspectorPanel.Annotate, "Annotate", "Annotations: arrows, callouts, text, shapes, emoji, and redaction")]
+    [InlineData(StudioInspectorPanel.Annotate, "Annotate", "Annotations: arrows, callouts, text, shapes, emoji, redaction, and magnifying lenses")]
     [InlineData(StudioInspectorPanel.Cut, "Cut", "Cuts")]
     [InlineData(StudioInspectorPanel.Speed, "Speed", "Speed changes")]
     [InlineData(StudioInspectorPanel.Captions, "Captions", "Captions: import, edit, and export")]

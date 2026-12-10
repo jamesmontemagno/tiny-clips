@@ -39,12 +39,62 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertThrowsError(try StudioAnnotationTransfer.decode(Data("plain text".utf8)))
     }
 
+    @MainActor
+    func testAgentLensFieldsUseFactorsAndRejectMalformedOrMisplacedValues() throws {
+        try AutomationCommandRouter.validateAnnotationLenses(in: ["overlays": ["annotations": [
+            ["kind": "magnify", "zoom": 1.5, "diameter": 0.4, "glassOptics": false], ["kind": "future", "extra": 42]
+        ] as [[String: Any]]]])
+        let invalid: [[String: Any]] = [["kind": "magnify", "zoom": 5.1], ["kind": "magnify", "diameter": 0.01],
+                                        ["kind": "magnify", "glassOptics": 1], ["kind": "emoji", "zoom": 2]]
+        for item in invalid {
+            XCTAssertThrowsError(try AutomationCommandRouter.validateAnnotationLenses(in: ["overlays": ["annotations": [item]]])) { error in
+                XCTAssertEqual((error as? AutomationError)?.code, .invalidParams)
+            }
+        }
+    }
+
     func testClipboardPreservesValuesTheRendererClamps() throws {
         let annotation = StudioAnnotation(start: -1, end: 5, x: 2, offsetX: -4, scale: 4, width: 3, shapeFillOpacity: 2)
         let transfer = StudioAnnotationTransfer(annotation: annotation, outputDurationSeconds: 3)
         XCTAssertEqual(try StudioAnnotationTransfer.decode(transfer.encoded()), transfer)
         let editor = model([annotation])
         XCTAssertEqual(try editor.annotationTransfer(at: 0).annotation, annotation)
+    }
+
+    func testLensRimHistoryLayeringAndCrossClipPaste() throws {
+        var editor = model()
+        _ = editor.addAnnotation(kind: StudioAnnotationKind.magnify, at: 1, events: nil)
+        let first = editor.project.overlays.annotations[0]
+        let move = try XCTUnwrap(StudioAnnotationGeometry.transform(first, part: .lensRim, anchor: .init(x: 960, y: 540),
+                                                                     pressed: .init(x: 1122, y: 540), current: .init(x: 1284, y: 540)))
+        editor.beginEditingGroup()
+        _ = editor.setAnnotationLens(at: 0, zoom: 3.5, glassOptics: false)
+        _ = editor.moveAnnotation(at: 0, to: move)
+        editor.commitEditingGroup()
+        let resized = editor.project.overlays.annotations[0]
+        XCTAssertEqual(resized.lensDiameter, 0.6)
+        XCTAssertEqual(resized.x, first.x)
+        editor.undo()
+        XCTAssertEqual(editor.project.overlays.annotations[0], first)
+        editor.redo()
+        XCTAssertEqual(editor.project.overlays.annotations[0], resized)
+        _ = editor.addAnnotation(kind: StudioAnnotationKind.arrow, at: 1, events: nil)
+        _ = editor.addAnnotation(kind: StudioAnnotationKind.magnify, at: 1, events: nil)
+        XCTAssertFalse(editor.moveAnnotationLayer(at: 1, by: -1).changed)
+        XCTAssertEqual(editor.moveAnnotationLayer(at: 0, by: 1).index, 2)
+        XCTAssertEqual(StudioAnnotationGeometry.drawOrder(editor.project.overlays.annotations), [0, 2, 1])
+
+        let transfer = try editor.annotationTransfer(at: 2)
+        var destination = try project(overlays: "{}")
+        destination.edits = StudioEdits(speed: [StudioSpeedRange(start: 0, end: 10, rate: 2)])
+        var other = StudioEditorModel(project: StudioTimelineEditing.timelineProject(from: destination))
+        _ = try other.pasteAnnotation(transfer, at: 2)
+        let reopened = try StudioJSON.makeDecoder().decode(StudioProject.self, from: StudioJSON.makeEncoder().encode(other.manifest))
+        let pasted = try XCTUnwrap(reopened.timeline?.clips.first?.overlays?.annotations.first)
+        XCTAssertEqual(pasted.end, 8, accuracy: 1e-8)
+        XCTAssertNotEqual(pasted.id, first.id)
+        XCTAssertEqual(pasted.lens, MagnifyLens(zoom: 3.5, glassOptics: false))
+        XCTAssertEqual(pasted.lensDiameter, resized.lensDiameter)
     }
 
     func testPastePreservesPlaybackDurationAcrossCutsAndSpeed() throws {
@@ -148,7 +198,7 @@ final class StudioAnnotationTests: XCTestCase {
             let input = try project(overlays: "{}")
             let frame = StudioLayoutResolver.resolve(project: input, time: 1, canvasWidth: 1000, canvasHeight: 500, events: nil)
             let resolved = try XCTUnwrap(StudioAnnotationGeometry.resolve(again, index: 0, frame: frame, time: 1, canvasWidth: 1000, canvasHeight: 500))
-            XCTAssertEqual(resolved.rotation, 90)
+            XCTAssertEqual(resolved.rotation, kind == StudioAnnotationKind.magnify ? 0 : 90)
             XCTAssertEqual(resolved.anchor, StudioAnnotationPoint(x: 500, y: 250))
         }
     }
@@ -235,6 +285,12 @@ final class StudioAnnotationTests: XCTestCase {
             XCTAssertEqual(item.textColor, expected.textColor, "\(name) textColor")
             near(item.opacity, expected.opacity, "\(name) opacity")
             near(item.anchor, expected.anchor, "\(name) anchor")
+            if item.kind == StudioAnnotationKind.magnify {
+                near(item.rect, expected.rect, "\(name) rect")
+                near(Double(item.lens.zoom), expected.zoom ?? .nan, "\(name) zoom")
+                XCTAssertEqual(item.lens.glassOptics, expected.glassOptics, name)
+                continue
+            }
             if item.kind == StudioAnnotationKind.emoji {
                 near(item.font, expected.font ?? .nan, "\(name) font")
                 let textRect = StudioAnnotationGeometry.layoutEmoji(
@@ -397,7 +453,7 @@ final class StudioAnnotationTests: XCTestCase {
         let kinds = [
             StudioAnnotationKind.arrow, StudioAnnotationKind.callout, StudioAnnotationKind.text,
             StudioAnnotationKind.rectangle, StudioAnnotationKind.ellipse,
-            StudioAnnotationKind.redact, StudioAnnotationKind.emoji
+            StudioAnnotationKind.redact, StudioAnnotationKind.emoji, StudioAnnotationKind.magnify
         ]
         for framesPerSecond: Int32 in [24, 30, 60] {
             let frameDuration = CMTime(value: 1, timescale: framesPerSecond)
@@ -1031,6 +1087,8 @@ final class StudioAnnotationTests: XCTestCase {
             var shapeFillOpacity: Double?
             var redactStyle: String?
             var redactAmount: Double?
+            var zoom: Double?
+            var glassOptics: Bool?
             var shadow: Bool?
         }
     }
@@ -1254,6 +1312,38 @@ final class StudioAnnotationDrawingTests: XCTestCase {
         CIImage(color: CIColor(red: 1, green: 1, blue: 1))
             .cropped(to: CGRect(x: 0, y: 0, width: size.width / 2, height: size.height))
             .composited(over: background)
+    }
+
+    func testMagnifySamplesLivePixelsAndMasksRotatedRedactionsBeforeResampling() throws {
+        let base = CIImage(color: CIColor(red: 0, green: 0, blue: 1)).cropped(to: CGRect(origin: .zero, size: size))
+        let marker = CIImage(color: CIColor(red: 1, green: 0, blue: 0))
+            .cropped(to: CGRect(x: 418, y: 720 - 328, width: 5, height: 5)).composited(over: base)
+        var lens = area(StudioAnnotationKind.magnify, fill: "", rect: StudioRect(x: 292, y: 192, width: 216, height: 216))
+        lens.radius = 108
+        let first = try compositor.drawLenses([lens], over: marker, renderSize: size)
+        assertColor(first, 440, 350, red, "twice the offset from the center")
+        assertColor(try compositor.drawLenses([lens], over: base, renderSize: size), 440, 350, blue, "next frame")
+        var fading = lens
+        fading.opacity = 0.5
+        assertColor(try compositor.drawLenses([fading], over: marker, renderSize: size), 440, 350, [128, 0, 128], "screen opacity")
+        var plain = lens
+        plain.lens.glassOptics = false
+        let flat = try compositor.drawLenses([plain], over: marker, renderSize: size)
+        assertColor(flat, 440, 350, red, "same sharp center")
+        XCTAssertNotEqual(pixels(first, x: 506, y: 300), pixels(flat, x: 506, y: 300))
+        plain.lens.zoom = 1
+        assertColor(try compositor.drawLenses([lens, plain], over: marker, renderSize: size), 440, 350, blue, "no recursive zoom")
+
+        var mask = area(StudioAnnotationKind.redact, fill: "#FFFFFF", rect: StudioRect(x: 388, y: 311, width: 44, height: 8))
+        mask.rotation = 45
+        for style in [StudioRedactStyle.blur, .pixelate, .solid] {
+            mask.redactStyle = style
+            for order in [[mask, lens], [lens, mask]] {
+                let safe = try compositor.drawLenses(order, over: marker, renderSize: size)
+                let result = compositor.drawAnnotations(order, over: safe, renderSize: size)
+                assertColor(result, 440, 350, black, "no projected marker outside the redaction")
+            }
+        }
     }
 
     func testARectangleHasItsOutlineOverItsInsideFill() {

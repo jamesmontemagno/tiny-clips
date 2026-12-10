@@ -230,6 +230,40 @@ final class ScreenshotRedactionTests: XCTestCase {
     }
 
     @MainActor
+    func testLensMasksBeforeMagnifyingInPreviewExportAndCrop() throws {
+        let source = try makeColorQuadrants(width: 200, height: 100)
+        let (editor, cleanup) = try makeEditor(source: source)
+        defer { cleanup() }
+        editor.selectedTool = .magnify
+        editor.updateLens(MagnifyLens(), sizePercent: 80)
+        editor.placeLens(at: CGPoint(x: 0.45, y: 0.25))
+        let lens = try XCTUnwrap(editor.annotations.first)
+        let magnified = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
+        // The top-left red quadrant now extends into the green quadrant.
+        let color = try XCTUnwrap(magnified.colorAt(x: 105, y: 25)?.usingColorSpace(.sRGB))
+        XCTAssertGreaterThan(color.redComponent, 0.9)
+        XCTAssertLessThan(color.greenComponent, 0.1)
+
+        let mask = ScreenshotAnnotation(tool: .blur, rect: CGRect(x: 0.48, y: 0.23, width: 0.015, height: 0.04),
+                                        color: .black, lineWidth: 0, text: "", points: [], isOpaqueRedaction: true)
+        for order in [[lens, mask], [mask, lens]] {
+            editor.annotations = order
+            let patch = try XCTUnwrap(editor.lensRaster(for: lens, preview: true).render(source: source))
+            let preview = NSBitmapImageRep(cgImage: patch)
+            XCTAssertLessThan(try luminance(preview, x: patch.width / 2 + 15, y: patch.height / 2), 0.01)
+            let output = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
+            XCTAssertLessThan(try luminance(output, x: 105, y: 25), 0.01)
+        }
+        editor.selectedTool = .crop
+        editor.handleDragEnd(start: CGPoint(x: 0.5, y: 0.2), end: CGPoint(x: 0.8, y: 0.6))
+        XCTAssertTrue(editor.applyCrop())
+        let crop = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
+        XCTAssertLessThan(try luminance(crop, x: 5, y: 5), 0.01)
+        editor.undo()
+        XCTAssertEqual(editor.annotations.last?.rect, lens.rect)
+    }
+
+    @MainActor
     func testOverlappingRedactionsKeepTheStrongerPixelsInEitherOrder() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }
