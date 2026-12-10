@@ -145,7 +145,7 @@
 
         <Style x:Key="StudioSwatchGridStyle" TargetType="GridView">
             <Setter Property="Padding" Value="0" />
-            <Setter Property="Margin" Value="-3,-3,-3,-3" />
+            <Setter Property="Margin" Value="-2,0,-2,0" />
             <Setter Property="IsItemClickEnabled" Value="False" />
             <Setter Property="SelectionMode" Value="Single" />
             <Setter Property="SingleSelectionFollowsFocus" Value="False" />
@@ -602,6 +602,7 @@
                                 <GridView
                                     x:Name="SolidSwatches"
                                     AutomationProperties.AutomationId="StudioSolidSwatches"
+                                    Margin="-3"
                                     AutomationProperties.Name="Solid backgrounds"
                                     SelectionChanged="OnSwatchSelectionChanged"
                                     Style="{StaticResource StudioSwatchGridStyle}" />
@@ -609,6 +610,7 @@
                                 <GridView
                                     x:Name="GradientSwatches"
                                     AutomationProperties.AutomationId="StudioGradientSwatches"
+                                    Margin="-3"
                                     AutomationProperties.Name="Gradient backgrounds"
                                     SelectionChanged="OnSwatchSelectionChanged"
                                     Style="{StaticResource StudioSwatchGridStyle}" />
