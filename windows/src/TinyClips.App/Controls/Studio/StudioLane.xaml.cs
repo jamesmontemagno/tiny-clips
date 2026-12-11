@@ -70,7 +70,7 @@ public abstract partial class StudioLane : UserControl
     private bool _isPointerDown;
 
     internal bool IsTracking => _press is not null || _isPointerDown;
-    internal event Action<bool, double>? RevealRequested;
+    internal event Action<bool, double, double>? RevealRequested;
 
     internal void SetWindow(StudioTimelineViewport viewport)
     {
@@ -508,8 +508,7 @@ public abstract partial class StudioLane : UserControl
         {
             if (!IsLoaded || SelectedIndex is not { } index || index < 0 || index >= ItemCount) return;
             var (start, end) = GetRange(index);
-            if (end <= _window.Start || start >= _window.Start + _window.Span)
-                RevealRequested?.Invoke(UsesProjectTime, start);
+            RevealRequested?.Invoke(UsesProjectTime, start, end);
             (Parent as FrameworkElement ?? this).StartBringIntoView();
         });
     }

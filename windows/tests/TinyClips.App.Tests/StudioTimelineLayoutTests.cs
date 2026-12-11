@@ -24,6 +24,22 @@ public sealed class StudioTimelineLayoutTests : StudioViewModelTestBase
         Assert.Equal(new StudioTimeWindow(0, 3600, 3600), view.Source);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SelectingAtRightEdgeRevealsBothHandlesOnlyOnTheSelectedClock(bool projectTime)
+    {
+        var view = new StudioTimelineViewport();
+        view.Update(new("clip", 8, 16, 0, 0, false));
+        view.Zoom(view.Maximum);
+
+        Assert.True(view.RevealSelection(2, 3, projectTime));
+        var selected = projectTime ? view.Narration : view.Source;
+        Assert.True(selected.Start < 2 && selected.Start + selected.Span > 3);
+        Assert.Equal(0, (projectTime ? view.Source : view.Narration).Start);
+        Assert.False(view.RevealSelection(2, 3, projectTime));
+    }
+
     [Fact]
     public void PanStopsEachClockIndependentlyAndFollowWaitsForPlayOrSeek()
     {

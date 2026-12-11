@@ -35,6 +35,14 @@ internal readonly record struct StudioTimeWindow(double Start, double Span, doub
         return new(Math.Clamp(start, 0, duration - span), span, duration);
     }
 
+    internal StudioTimeWindow RevealSelection(double start, double end)
+    {
+        if (Span <= 0 || (start < Start + Span && end > Start)) return this;
+        // Center the selection, or its first visible page when it is longer than the window.
+        var target = start + Math.Min(end - start, Span) / 2;
+        return Scroll(Fraction(target) - 0.5);
+    }
+
     internal StudioTimeWindow Reveal(double time, bool playing)
     {
         var position = Fraction(time);
@@ -94,10 +102,16 @@ internal sealed class StudioTimelineViewport
         Narration = Narration.Zoom(_last.ProjectDuration, Level, _last.ProjectPlayhead, pointer);
     }
 
-    internal void Reveal(double time, bool projectTime)
+    internal void RevealSource(double time) => Source = Source.Reveal(time, false);
+
+    internal bool RevealSelection(double start, double end, bool projectTime)
     {
-        if (projectTime) Narration = Narration.Reveal(time, false);
-        else Source = Source.Reveal(time, false);
+        var window = projectTime ? Narration : Source;
+        var next = window.RevealSelection(start, end);
+        if (next == window) return false;
+        if (projectTime) Narration = next;
+        else Source = next;
+        return true;
     }
 
     internal void Pan(double pages)

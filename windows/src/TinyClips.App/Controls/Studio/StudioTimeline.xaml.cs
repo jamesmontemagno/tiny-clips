@@ -37,7 +37,7 @@ public sealed partial class StudioTimeline : UserControl
         };
         TrimBar.RevealRequested += time =>
         {
-            _viewport.Reveal(time, projectTime: false);
+            _viewport.RevealSource(time);
             ApplyViewport();
         };
         ClipStripHost.Child = ClipStrip;
@@ -255,11 +255,9 @@ public sealed partial class StudioTimeline : UserControl
 
     private void AddLane(Grid row, StudioLane lane, string glyph)
     {
-        lane.RevealRequested += (projectTime, time) =>
+        lane.RevealRequested += (projectTime, start, end) =>
         {
-            if (!CanNavigate) return;
-            _viewport.Reveal(time, projectTime);
-            ApplyViewport();
+            if (CanNavigate && _viewport.RevealSelection(start, end, projectTime)) ApplyViewport();
         };
         row.Height = StudioTimelineLayout.RowHeight;
         AddTrackIcon(row, glyph, AutomationProperties.GetName(lane));
