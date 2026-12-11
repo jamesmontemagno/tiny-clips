@@ -489,19 +489,44 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         Assert.Empty(_controls.OutOfStep());
     }
 
-    [Fact]
-    public async Task ASelectedNarrationHasIndependentBoundVolumeAndMuteAndUndoesBackToTheOriginal()
+    [Theory]
+    [InlineData(false, 3.375)]
+    [InlineData(true, 5.375)]
+    public async Task NarrationUsesTheEditedPlayheadAndUndoesBackToTheOriginal(bool laterClip, double expectedStart)
     {
-        var id = CreateProject(camera: false);
+        var id = CreateProject(project => project with
+        {
+            Edits = new()
+            {
+                TrimStart = 1, Cuts = [new() { Start = 2, End = 3 }],
+                Speed = [new() { Start = 4, End = 6, Rate = 2 }],
+            },
+        }, camera: false);
+        if (laterClip)
+        {
+            Projects.SaveEvents(id, new StudioEvents());
+            var timeline = StudioTimelineEditing.ToTimelineProject(Projects.Load(id));
+            var lane = timeline.Timeline!;
+            var intro = lane.Clips[0] with { Id = "intro", SourceEnd = 2, Edits = new() };
+            Projects.Save(timeline with { Timeline = lane with { Clips = [intro, lane.Clips[0]] } });
+        }
         var model = await OpenAsync(id, _controls, enableTimelineImports: true);
         var file = Path.Combine(Projects.GetPaths(Projects.Load(id)).ProjectDirectory, "sample.wav");
         using (var writer = new NAudio.Wave.WaveFileWriter(file, new NAudio.Wave.WaveFormat(48000, 16, 2)))
             writer.Write(new byte[48000 * 4].AsSpan());
-        model.Scrub(2);
-        await model.AddNarrationAsync(file, null, TestContext.Current.CancellationToken);
+        if (laterClip) model.ScrubProject(expectedStart);
+        else model.Scrub(6.375);
+        Assert.Equal(6.375, model.Playhead);
+        await model.AddNarrationAsync(() =>
+        {
+            Assert.False(model.IsEditable);
+            model.Scrub(8);
+            return Task.FromResult<string?>(file);
+        }, null, TestContext.Current.CancellationToken);
         Pump();
         Assert.False(model.HasError, model.ErrorMessage);
-        Assert.Equal(2, model.SelectedNarration!.ProjectStart);
+        Assert.Equal(expectedStart, model.SelectedNarration!.ProjectStart);
+        Assert.Equal(expectedStart, model.ProjectPlayhead);
         _controls.Move(nameof(StudioViewModel.NarrationVolume), 0.35);
         _controls.Move(nameof(StudioViewModel.NarrationMuted), true);
         Pump();
@@ -516,7 +541,7 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         Assert.Equal(1, model.NarrationVolume);
         model.Undo();
         Pump();
-        Assert.Equal(1, model.Manifest!.SchemaVersion);
+        Assert.Equal(laterClip ? 2 : 1, model.Manifest!.SchemaVersion);
         Assert.Empty(_controls.OutOfStep());
     }
 

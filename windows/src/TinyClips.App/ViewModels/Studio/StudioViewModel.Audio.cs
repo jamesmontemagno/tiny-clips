@@ -127,7 +127,7 @@ public sealed partial class StudioViewModel
         catch (Exception ex) when (IsAudioError(ex)) { ShowError(ex.Message); OnPropertyChanged(string.Empty); }
     }
 
-    internal async Task AddNarrationAsync(string? path, AudioInputDevice? device, CancellationToken token)
+    internal async Task AddNarrationAsync(Func<Task<string?>>? chooseFile, AudioInputDevice? device, CancellationToken token)
     {
         if (!CanAddNarration) { ShowError("Move the playhead before the end of the video."); return; }
         CommitCaptionText();
@@ -139,8 +139,16 @@ public sealed partial class StudioViewModel
         OnPropertyChanged(string.Empty);
         try
         {
-            if (device is null) await _session.ImportNarrationAsync(path!, cancel.Token);
-            else if (RecordNarration is { } record) await record(this, device, cancel.Token);
+            if (device is null)
+            {
+                if (!await _session.PickAndImportNarrationAsync(chooseFile!, cancel.Token)) return;
+            }
+            else if (RecordNarration is { } record)
+            {
+                _session.NarrationCountingDown += ShowCountdown;
+                try { await record(this, device, cancel.Token); }
+                finally { _session.NarrationCountingDown -= ShowCountdown; }
+            }
             else throw new InvalidOperationException("Microphone recording is not available.");
             if (!_session.IsClosed)
             {
@@ -159,6 +167,13 @@ public sealed partial class StudioViewModel
             IsRecordingNarration = false;
             OnPropertyChanged(string.Empty);
         }
+    }
+
+    private void ShowCountdown(int seconds)
+    {
+        NarrationStatus = $"Recording starts in {seconds}";
+        OnPropertyChanged(nameof(NarrationStatus));
+        Announce(NarrationStatus, "StudioAudio", StudioAnnouncementKind.Information);
     }
 
     internal Task RecordNarrationAsync(AudioInputDevice input, Func<Task<bool>> permission, CancellationToken cancel) =>
@@ -181,6 +196,7 @@ public sealed partial class StudioViewModel
 
     public void StopNarration()
     {
+        if (!IsRecordingNarration) return;
         _audioStop?.Cancel();
         IsRecordingNarration = false;
         NarrationStatus = "Saving narration\u2026";

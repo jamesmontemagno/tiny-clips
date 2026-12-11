@@ -38,6 +38,7 @@ final class StudioViewModel: ObservableObject {
     }
     @Published private(set) var isPlaying = false
     @Published private(set) var narrationPlayer: AVPlayer?
+    @Published private(set) var narrationCountdown: Int?
     @Published private(set) var narrationLevel = 0.0
     @Published private(set) var narrationElapsed = 0.0
     @Published private(set) var selectedNarrationID: String?
@@ -1897,20 +1898,25 @@ final class StudioViewModel: ObservableObject {
     func importNarration() {
         guard canAddNarration else { return }
         pause()
+        let start = projectPlayhead
         let picker = NSOpenPanel()
         picker.title = "Import Spoken Recording"
         picker.allowedContentTypes = StudioNarrationMedia.extensions.compactMap { UTType(filenameExtension: $0) }
         picker.canChooseDirectories = false
         guard picker.runModal() == .OK, let url = picker.url else { return }
-        addNarration(url: url, microphone: nil)
+        addNarration(url: url, microphone: nil, start: start)
     }
 
-    func recordNarration(_ microphone: MicrophoneDeviceOption) { addNarration(url: nil, microphone: microphone) }
-    func stopNarration() { finishNarration = true }
+    func recordNarration(_ microphone: MicrophoneDeviceOption) {
+        addNarration(url: nil, microphone: microphone, start: projectPlayhead)
+    }
 
-    private func addNarration(url: URL?, microphone: MicrophoneDeviceOption?) {
-        guard canAddNarration else { return }
-        let start = projectPlayhead
+    func stopNarration() {
+        if narrationPlayer != nil, narrationCountdown == nil { finishNarration = true }
+    }
+
+    private func addNarration(url: URL?, microphone: MicrophoneDeviceOption?, start: Double) {
+        guard canAssemble, !isPlanOnly, start < videoDuration else { return }
         let selected = selectedClipID
         runAssembly(message: microphone == nil ? "Importing narration…" : "Preparing microphone…", didCommit: { [self] in
             seekProject(to: start, preferring: selected)
@@ -1960,6 +1966,7 @@ final class StudioViewModel: ObservableObject {
         defer {
             transport.pause()
             narrationPlayer = nil
+            narrationCountdown = nil
             if !isTornDown {
                 if timelineMap != nil { showProjectPosition(start, preferring: previousClip) }
                 playhead = previousTime
@@ -1973,9 +1980,16 @@ final class StudioViewModel: ObservableObject {
             narrationInput = microphone.name
             narrationElapsed = 0
             narrationLevel = 0
-            narrationPlayer = transport
-            let origin = recorder.begin(duration: duration)
+            try await StudioNarrationRecorder.countIn { seconds in
+                narrationCountdown = seconds
+                if seconds == 3 { narrationPlayer = transport }
+                announce("Recording starts in \(seconds)")
+            }
+            try Task.checkCancellation()
+            guard item.status != .failed else { throw StudioEditorInputError("Could not start the video for recording.") }
+            let origin = try recorder.begin(duration: duration)
             transport.setRate(1, time: time, atHostTime: origin)
+            narrationCountdown = nil
             announce("Recording narration. Stop to keep it, or cancel to discard it.")
             repeat {
                 try await Task.sleep(nanoseconds: 40_000_000)

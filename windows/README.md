@@ -468,8 +468,9 @@ not the package version, when replacing the highlights.
   people are found on this PC with the MediaPipe Selfie Segmentation model, which ships with the
   app under the Apache License 2.0 (**Settings › About › Third-party notices**).
   **Audio → Original audio** mutes, lowers or silences part of the selected video clip without
-  changing the picture. **Audio → Add narration** records the microphone while the edited video plays
-  silently, or imports a spoken WAV, M4A, AAC or MP3 at the project playhead. Narrations can
+  changing the picture. **Audio → Add narration** holds the playhead for a 3-second countdown
+  (Esc to cancel), then plays the edited video silently while you record from that position.
+  Importing a spoken WAV, M4A, AAC or MP3 places it at the playhead without a countdown. Narrations can
   overlap, move and trim independently and have their own volume and mute. The picture sets
   the end of playback. A silence or narration upgrades the project to v3; older builds cannot
   open it. **Generate captions** listens to the selected clip's original tracks, not the edited

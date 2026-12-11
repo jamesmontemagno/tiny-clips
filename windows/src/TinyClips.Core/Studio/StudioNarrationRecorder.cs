@@ -10,7 +10,8 @@ internal static class StudioNarrationRecorder
 {
     // WASAPI packet timestamps and the silent picture both advance on this QPC clock.
     internal static async Task WriteAsync(AudioCaptureService mic, string path, double duration,
-        Action<RecordingTimeline> play, Action<StudioNarrationLevel> progress, CancellationToken stop, CancellationToken cancel)
+        Func<int, Task> showCountdown, Action<RecordingTimeline> play, Action<StudioNarrationLevel> progress,
+        CancellationToken stop, CancellationToken cancel)
     {
         const int rate = AudioCaptureService.SampleRate;
         var maximum = checked((long)Math.Floor(duration * rate));
@@ -18,7 +19,14 @@ internal static class StudioNarrationRecorder
         using var writer = new WaveFileWriter(stream, new WaveFormat(rate, 16, 2));
         cancel.ThrowIfCancellationRequested();
         if (!mic.TryStart(requireAllSources: true)) throw AudioCaptureService.DeviceFailure(false);
+        for (var seconds = 3; seconds > 0; seconds--)
+        {
+            cancel.ThrowIfCancellationRequested();
+            await showCountdown(seconds).ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromSeconds(1), cancel).ConfigureAwait(false);
+        }
         cancel.ThrowIfCancellationRequested();
+        mic.EnsureRequestedSourcesRunning();
         var clock = RecordingTimeline.StartNow();
         mic.BeginTimeline(clock);
         play(clock);

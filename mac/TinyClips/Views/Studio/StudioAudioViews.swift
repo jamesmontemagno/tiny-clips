@@ -22,7 +22,7 @@ struct StudioAddNarration: View {
                     if chosen == nil { Text("Unavailable").tag(deviceID) }
                     ForEach(devices) { Text($0.name).tag($0.id) }
                 }
-                Text("The video plays without sound while you record. Its original audio stays in the mix unless you mute it.")
+                Text("After a 3-second countdown, the video plays silently from the playhead while you record. Its original audio stays in the mix unless you mute it.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Button("Record Microphone", systemImage: "record.circle") {
                     if let chosen { shown = false; viewModel.recordNarration(chosen) }
@@ -45,12 +45,16 @@ struct StudioNarrationTransport: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Label("Recording narration", systemImage: "record.circle.fill").font(.headline)
-            Text(viewModel.narrationInput).lineLimit(1).frame(maxWidth: 155)
-            ProgressView(value: viewModel.narrationLevel).frame(width: 80).accessibilityLabel("Microphone level")
-            Text(StudioEditorModel.formattedTime(viewModel.narrationElapsed)).monospacedDigit()
-            Button("Stop", systemImage: "stop.fill") { viewModel.stopNarration() }
-                .buttonStyle(.borderedProminent).help("Keep this recording (Space)")
+            if let seconds = viewModel.narrationCountdown {
+                Label("Recording starts in \(seconds)", systemImage: "timer").font(.headline).monospacedDigit()
+            } else {
+                Label("Recording narration", systemImage: "record.circle.fill").font(.headline)
+                Text(viewModel.narrationInput).lineLimit(1).frame(maxWidth: 155)
+                ProgressView(value: viewModel.narrationLevel).frame(width: 80).accessibilityLabel("Microphone level")
+                Text(StudioEditorModel.formattedTime(viewModel.narrationElapsed)).monospacedDigit()
+                Button("Stop", systemImage: "stop.fill") { viewModel.stopNarration() }
+                    .buttonStyle(.borderedProminent).help("Keep this recording (Space)")
+            }
             Button("Cancel") { viewModel.cancelAssembly() }.help("Discard this recording (Escape)")
         }
         .padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))

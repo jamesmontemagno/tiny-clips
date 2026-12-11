@@ -30,15 +30,13 @@ public sealed partial class StudioWindow
         var token = _clipsLifetime.Token;
         try
         {
-            string? path = null;
-            if (input is null)
+            async Task<string?> PickFile()
             {
                 _isPromptOpen = true;
-                try { path = await StudioWindowService.PickNarrationAsync(this); }
+                try { return await StudioWindowService.PickNarrationAsync(this); }
                 finally { _isPromptOpen = false; }
-                if (path is null || _isClosed) return;
             }
-            await ViewModel.AddNarrationAsync(path, input, token);
+            await ViewModel.AddNarrationAsync(input is null ? PickFile : null, input, token);
         }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or IOException or UnauthorizedAccessException)
         {

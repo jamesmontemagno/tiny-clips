@@ -9,6 +9,7 @@ public sealed partial class StudioEditorSession
     private Task _audioTask = Task.CompletedTask;
 
     public bool CanAddNarration => CanAddClips && _preview is not null && ProjectPlayhead < ProjectDuration;
+    public event Action<int>? NarrationCountingDown;
 
     public Task<float[]> ReadNarrationPeaksAsync(StudioNarrationSource source)
     {
@@ -45,14 +46,26 @@ public sealed partial class StudioEditorSession
         if (!outcome.Succeeded) throw new InvalidOperationException(outcome.Message);
     }
 
-    public Task ImportNarrationAsync(string path, CancellationToken token) =>
-        _audioTask = AddNarrationAsync(path, null, null, CancellationToken.None, token);
+    public Task ImportNarrationAsync(string path, CancellationToken token)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        return PickAndImportNarrationAsync(() => Task.FromResult<string?>(path), token);
+    }
+
+    /// <summary>Holds the paused playhead while the user chooses a file. False if the picker was dismissed.</summary>
+    public Task<bool> PickAndImportNarrationAsync(Func<Task<string?>> chooseFile, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(chooseFile);
+        var task = AddNarrationAsync(chooseFile, null, null, CancellationToken.None, token);
+        _audioTask = task;
+        return task;
+    }
 
     public Task RecordNarrationAsync(string microphoneId, Action<StudioNarrationLevel> progress,
         Func<Task<bool>> requestPermission, CancellationToken stop, CancellationToken cancel) =>
         _audioTask = AddNarrationAsync(null, microphoneId, progress, stop, cancel, requestPermission);
 
-    private async Task AddNarrationAsync(string? path, string? microphoneId, Action<StudioNarrationLevel>? progress,
+    private async Task<bool> AddNarrationAsync(Func<Task<string?>>? chooseFile, string? microphoneId, Action<StudioNarrationLevel>? progress,
         CancellationToken stop, CancellationToken cancel, Func<Task<bool>>? requestPermission = null)
     {
         if (!CanAddNarration || _timelineStore is not StudioProjectStore store)
@@ -62,17 +75,25 @@ public sealed partial class StudioEditorSession
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, cancel);
         var token = lifetime.Token;
         var start = ProjectPlayhead;
-        var name = path is null ? $"Narration {(lease.BaseProject.Timeline?.AudioSources?.Length ?? 0) + 1}" : Path.GetFileNameWithoutExtension(path);
         DirectoryInfo? temporary = null;
         try
         {
-            if (path is null)
+            string path, name;
+            if (chooseFile is not null)
+            {
+                var picked = await chooseFile();
+                if (picked is null) return false;
+                path = picked;
+                name = Path.GetFileNameWithoutExtension(path);
+            }
+            else
             {
                 if (!await requestPermission!())
                     throw new UnauthorizedAccessException("Allow microphone access in Windows privacy settings, then try again.");
                 token.ThrowIfCancellationRequested();
                 temporary = Directory.CreateTempSubdirectory("tinyclips-voice-");
                 path = Path.Combine(temporary.FullName, "take.wav");
+                name = $"Narration {(lease.BaseProject.Timeline?.AudioSources?.Length ?? 0) + 1}";
                 await CaptureNarrationAsync(lease.BaseProject, path, start, microphoneId!, progress!, stop, token);
             }
             token.ThrowIfCancellationRequested();
@@ -80,6 +101,7 @@ public sealed partial class StudioEditorSession
             var outcome = CommitTimelineChange(lease, prepared.ProposedProject, proposal => prepared.Commit(proposal, token));
             if (!outcome.Succeeded) throw new InvalidOperationException(outcome.Message);
             ScrubProject(start);
+            return true;
         }
         finally
         {
@@ -112,7 +134,14 @@ public sealed partial class StudioEditorSession
             await Task.Run(async () =>
             {
                 using var mic = new AudioCaptureService(false, true, deviceId, limit);
-                await StudioNarrationRecorder.WriteAsync(mic, path, duration, clock => preview.PlayForNarration(start, clock),
+                await StudioNarrationRecorder.WriteAsync(mic, path, duration,
+                    seconds => PostAsync(() =>
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (Volatile.Read(ref failure) is { } message) throw new IOException(message);
+                        NarrationCountingDown?.Invoke(seconds);
+                    }).WaitAsync(token),
+                    clock => preview.PlayForNarration(start, clock),
                     level =>
                     {
                         if (Volatile.Read(ref failure) is { } message) throw new IOException(message);

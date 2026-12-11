@@ -20,7 +20,7 @@ internal static class StudioNarrationFlyout
         AutomationProperties.SetName(devices, "Microphone input");
         var note = new TextBlock
         {
-            Text = "The video plays without sound while you record. Its original audio stays in the mix unless you mute it.",
+            Text = "After a 3-second countdown, the video plays silently from the playhead while you record. Its original audio stays in the mix unless you mute it.",
             TextWrapping = TextWrapping.Wrap,
         };
         var record = new Button { Content = "Record microphone", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };

@@ -68,6 +68,38 @@ final class StudioEditorModelTests: XCTestCase {
         XCTAssertEqual(model.manifest, project)
     }
 
+    @MainActor
+    func testNarrationCountInHoldsEachNumberBeforeReturning() async throws {
+        let clock = ContinuousClock()
+        var ticks: [Int] = []
+        var times: [ContinuousClock.Instant] = []
+        try await StudioNarrationRecorder.countIn {
+            ticks.append($0)
+            times.append(clock.now)
+        }
+        times.append(clock.now)
+        XCTAssertEqual(ticks, [3, 2, 1])
+        for (start, end) in zip(times, times.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(start.duration(to: end), .seconds(1))
+        }
+    }
+
+    @MainActor
+    func testCancellingTheCountInPreventsRecording() async {
+        var ticks: [Int] = []
+        let take = Task { @MainActor in
+            try await StudioNarrationRecorder.countIn {
+                ticks.append($0)
+                if $0 == 2 { withUnsafeCurrentTask { $0?.cancel() } }
+            }
+        }
+        do {
+            try await take.value
+            XCTFail("The recording start should not be reached.")
+        } catch { XCTAssertTrue(error is CancellationError) }
+        XCTAssertEqual(ticks, [3, 2])
+    }
+
     func testRestorePutsBackTheSavedStateAsOneUndoStep() {
         var model = StudioEditorModel(project: makeProject())
         model.setCanvasPadding(0.12)
