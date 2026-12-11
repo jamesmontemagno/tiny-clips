@@ -150,6 +150,7 @@ struct StudioNarrationRow: View {
     @ObservedObject var viewModel: StudioViewModel
     let row: Int
     let recordings: [StudioAudioClip]
+    let window: StudioTimeWindow
 
     var body: some View {
         HStack(spacing: 0) {
@@ -168,7 +169,7 @@ struct StudioNarrationRow: View {
                 Text("Narration starts past the end of the video.").font(.caption).foregroundStyle(.secondary)
                 Spacer()
             } else {
-                StudioSoundLane(viewModel: viewModel, recordings: recordings).frame(height: 28)
+                StudioSoundLane(viewModel: viewModel, recordings: recordings, window: window).frame(height: 28)
             }
         }
     }
@@ -177,35 +178,38 @@ struct StudioNarrationRow: View {
 struct StudioSoundLane: View {
     @ObservedObject var viewModel: StudioViewModel
     let recordings: [StudioAudioClip]?
+    let window: StudioTimeWindow
 
     var body: some View {
         GeometryReader { proxy in
-            let duration = max(0.00001, recordings == nil ? viewModel.editor?.sourceDuration ?? 0 : viewModel.videoDuration)
-            let inset = StudioTimelineMetrics.edgeInset
-            let scale = max(1, proxy.size.width - 2 * inset) / duration
+            let usable = max(1, proxy.size.width - 2 * StudioTimelineMetrics.edgeInset)
             let playhead = recordings == nil ? viewModel.playhead : viewModel.projectPlayhead
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.06))
                     .contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onChanged { drag in
                         viewModel.selectNothing()
-                        let time = (drag.location.x - inset) / scale
+                        let time = window.time(at: drag.location.x, usable: usable)
                         if recordings == nil { viewModel.scrub(to: time) } else { viewModel.scrubProject(to: time) }
                     }).accessibilityHidden(true)
                 if let recordings {
                     ForEach(recordings) { clip in
                         StudioSoundBlock(viewModel: viewModel, clip: clip, index: nil, start: clip.projectStart, end: clip.projectEnd,
-                                         duration: duration, scale: scale, height: proxy.size.height - 4)
+                                         window: window, usable: usable, height: proxy.size.height - 4)
                     }
                 } else {
                     ForEach(Array(viewModel.silences.enumerated()), id: \.offset) { i, range in
                         StudioSoundBlock(viewModel: viewModel, clip: nil, index: i, start: range.start, end: range.end,
-                                         duration: duration, scale: scale, height: proxy.size.height - 4)
+                                         window: window, usable: usable, height: proxy.size.height - 4)
                             .zIndex(viewModel.selectedSilenceIndex == i ? 1 : 0)
                     }
                 }
-                Rectangle().fill(Color.primary).frame(width: 1.5).offset(x: inset + playhead * scale)
+                Rectangle().fill(Color.primary).frame(width: 1.5).offset(x: window.x(playhead, usable: usable))
                     .allowsHitTesting(false).accessibilityHidden(true).zIndex(2)
-            }.coordinateSpace(.named("soundLane"))
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
+            .clipped()
+            .contentShape(Rectangle())
+            .coordinateSpace(.named("soundLane"))
         }
     }
 }
@@ -216,9 +220,11 @@ private struct StudioSoundBlock: View {
     let index: Int?
     let start: Double
     let end: Double
-    let duration: Double
-    let scale: CGFloat
+    let window: StudioTimeWindow
+    let usable: CGFloat
     let height: CGFloat
+    private var duration: Double { window.duration }
+    private var scale: CGFloat { usable / max(0.00001, window.span) }
     @State private var part: StudioLaneBlockPart?
     @State private var delta = 0.0
     @State private var silenceDraft: StudioTimeRange?
@@ -239,14 +245,16 @@ private struct StudioSoundBlock: View {
     var body: some View {
         let a = silenceDraft?.start ?? (start + (part == .end ? 0 : delta))
         let b = silenceDraft?.end ?? min(duration, end + (part == .start ? 0 : delta))
-        let width = max(10, CGFloat(b - a) * scale)
-        let x = StudioTimelineMetrics.edgeInset + CGFloat(a) * scale
+        let x = window.blockX(a, usable: usable)
+        let right = window.blockX(b, usable: usable)
+        let width = max(10, right - x)
         let outset = CGFloat(StudioEditorModel.laneHandleOutset(blockWidth: Double(width), isSelected: selected))
         ZStack {
             RoundedRectangle(cornerRadius: 4).fill(Color.accentColor.opacity(selected ? 0.26 : 0.13))
-            if let clip, let source, let peaks = viewModel.narrationPeaks[clip.sourceId] {
-                let offset = clip.sourceStart + (part == .start ? delta : 0)
-                StudioWaveform(peaks: peaks, start: offset / source.duration, length: (b - a) / source.duration)
+            if right > x, let clip, let source, let peaks = viewModel.narrationPeaks[clip.sourceId] {
+                let skipped = max(0, (x - window.x(a, usable: usable)) / scale)
+                let offset = clip.sourceStart + (part == .start ? delta : 0) + skipped
+                StudioWaveform(peaks: peaks, start: offset / source.duration, length: (right - x) / scale / source.duration)
                     .opacity(clip.muted ? 0.22 : 0.65)
             }
             if width >= 26 {
@@ -266,7 +274,7 @@ private struct StudioSoundBlock: View {
         .gesture(gesture(x: x, width: width))
         .overlay(alignment: .leading) {
             if let silenceDraft, let part {
-                StudioDragTiming(range: silenceDraft, part: part, scale: scale, usable: CGFloat(duration) * scale)
+                StudioDragTiming(range: silenceDraft, part: part, window: window, usable: usable)
             }
         }
         .onChange(of: holdingBlock) { _, active in if !active { endDrag() } }
@@ -287,7 +295,7 @@ private struct StudioSoundBlock: View {
             .onChanged { drag in
                 if part == nil {
                     part = StudioEditorModel.laneBlockPart(x: Double(drag.startLocation.x - x), blockWidth: Double(width), isSelected: selected)
-                    select(at: Double((drag.startLocation.x - StudioTimelineMetrics.edgeInset) / scale))
+                    select(at: window.time(at: drag.startLocation.x, usable: usable))
                 }
                 guard let part else { return }
                 guard silenceDraft != nil || abs(drag.translation.width) >= 2 else { delta = 0; return }

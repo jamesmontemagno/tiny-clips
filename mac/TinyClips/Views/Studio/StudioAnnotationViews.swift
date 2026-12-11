@@ -12,6 +12,7 @@ import SwiftUI
 /// changes when it starts or stops.
 struct StudioAnnotationLane: View {
     @ObservedObject var viewModel: StudioViewModel
+    let window: StudioTimeWindow
     @State private var drag: AnnotationDrag?
     @State private var isTrackDragging = false
     @State private var hoveredIndex: Int?
@@ -49,24 +50,26 @@ struct StudioAnnotationLane: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let duration = max(viewModel.editor?.sourceDuration ?? 0, 0.0001)
             let width = proxy.size.width
             let usable = max(1, width - StudioTimelineMetrics.edgeInset * 2)
 
-            let placements = placements(width: width, usable: usable, duration: duration)
+            let placements = placements(usable: usable)
 
             ZStack(alignment: .topLeading) {
-                track(usable: usable, duration: duration)
-                blocks(placements: placements, width: width, height: proxy.size.height, usable: usable, duration: duration)
-                playheadLine(usable: usable, duration: duration)
+                track(usable: usable)
+                blocks(placements: placements, width: width, height: proxy.size.height, usable: usable)
+                playheadLine(usable: usable)
             }
             .overlay(alignment: .leading) {
                 if let drag, let draft = drag.draft {
-                    StudioDragTiming(range: draft, part: drag.part, scale: usable / duration, usable: usable)
+                    StudioDragTiming(range: draft, part: drag.part, window: window, usable: usable)
                 }
             }
             .onChange(of: holdingBlock) { _, active in if !active { endDrag() } }
             .onDisappear(perform: endDrag)
+            .frame(width: width, height: proxy.size.height, alignment: .topLeading)
+            .clipped()
+            .contentShape(Rectangle())
             .coordinateSpace(.named(Self.space))
             .popover(
                 item: $chooser,
@@ -80,26 +83,30 @@ struct StudioAnnotationLane: View {
         }
     }
 
-    private func placements(width: CGFloat, usable: CGFloat, duration: Double) -> [Placement] {
+    private func placements(usable: CGFloat) -> [Placement] {
         viewModel.annotations.enumerated().map { index, annotation in
             let draft = drag?.index == index ? drag?.draft : nil
-            let x0 = xPosition(for: draft?.start ?? annotation.start, usable: usable, duration: duration)
-            let x1 = xPosition(for: draft?.end ?? annotation.end, usable: usable, duration: duration)
+            let x0 = window.blockX(draft?.start ?? annotation.start, usable: usable)
+            let x1 = window.blockX(draft?.end ?? annotation.end, usable: usable)
             let drawnWidth = max(10, x1 - x0)
-            let x = min(max((x0 + x1) / 2 - drawnWidth / 2, 0), max(0, width - drawnWidth))
+            let x = (x0 + x1 - drawnWidth) / 2
             return Placement(x: x, width: drawnWidth)
         }
     }
 
-    private static func ranges(_ placements: [Placement]) -> [(left: Double, width: Double)] {
-        placements.map { (left: Double($0.x), width: Double($0.width)) }
+    private static func ranges(_ placements: [Placement], width: CGFloat) -> [(left: Double, width: Double)] {
+        placements.map { block in
+            // Offscreen blocks share a clipped edge but must not join a visible overlap group.
+            if block.x + block.width <= 0 || block.x >= width { return (Double.greatestFiniteMagnitude, 0) }
+            return (Double(block.x), Double(block.width))
+        }
     }
 
     /// Lists the annotations at a place along the lane when more than one is there.
     private func showChooser(at x: CGFloat, placements: [Placement], width: CGFloat) -> Bool {
         let indices = StudioEditorModel.laneBlocks(
             at: Double(x),
-            blocks: Self.ranges(placements),
+            blocks: Self.ranges(placements, width: width),
             selectedIndex: viewModel.selectedAnnotationIndex
         )
         guard indices.count > 1, width > 0 else { return false }
@@ -107,7 +114,7 @@ struct StudioAnnotationLane: View {
         return true
     }
 
-    private func track(usable: CGFloat, duration: Double) -> some View {
+    private func track(usable: CGFloat) -> some View {
         RoundedRectangle(cornerRadius: 5)
             .fill(Color.primary.opacity(0.06))
             .contentShape(Rectangle())
@@ -118,7 +125,7 @@ struct StudioAnnotationLane: View {
                             isTrackDragging = true
                             viewModel.selectNothing()
                         }
-                        viewModel.scrub(to: time(at: value.location.x, usable: usable, duration: duration))
+                        viewModel.scrub(to: window.time(at: value.location.x, usable: usable))
                     }
                     .onEnded { _ in
                         isTrackDragging = false
@@ -127,9 +134,9 @@ struct StudioAnnotationLane: View {
             .accessibilityHidden(true)
     }
 
-    private func blocks(placements: [Placement], width: CGFloat, height: CGFloat, usable: CGFloat, duration: Double) -> some View {
+    private func blocks(placements: [Placement], width: CGFloat, height: CGFloat, usable: CGFloat) -> some View {
         let overlaps = StudioEditorModel.laneOverlaps(
-            blocks: Self.ranges(placements),
+            blocks: Self.ranges(placements, width: width),
             selectedIndex: viewModel.selectedAnnotationIndex
         )
         return ForEach(Array(viewModel.annotations.enumerated()), id: \.offset) { index, annotation in
@@ -178,7 +185,6 @@ struct StudioAnnotationLane: View {
                 x: x,
                 width: drawnWidth,
                 usable: usable,
-                duration: duration,
                 showChooser: { location in _ = showChooser(at: location, placements: placements, width: width) }
             ))
         }
@@ -273,7 +279,6 @@ struct StudioAnnotationLane: View {
         x: CGFloat,
         width: CGFloat,
         usable: CGFloat,
-        duration: Double,
         showChooser: @escaping (CGFloat) -> Void
     ) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
@@ -284,14 +289,14 @@ struct StudioAnnotationLane: View {
                                                                isSelected: viewModel.selectedAnnotationIndex == index)
                     drag = AnnotationDrag(index: index, part: part, original: annotation)
                     viewModel.selectAnnotation(index)
-                    viewModel.scrub(to: time(at: value.location.x, usable: usable, duration: duration))
+                    viewModel.scrub(to: window.time(at: value.location.x, usable: usable))
                 }
                 guard let current = drag else { return }
                 if current.draft == nil {
                     guard abs(value.translation.width) >= 3 else { return }
                     viewModel.beginGesture()
                 }
-                let draft = current.timing(delta: Double(value.translation.width / usable) * duration, duration: duration)
+                let draft = current.timing(delta: Double(value.translation.width / usable) * window.span, duration: window.duration)
                 if draft != current.draft { drag?.draft = draft }
             }
             .onEnded { value in
@@ -299,7 +304,7 @@ struct StudioAnnotationLane: View {
                 defer { endDrag() }
                 guard current.draft != nil else { showChooser(value.location.x); return }
                 guard viewModel.selectedAnnotationIndex == index, viewModel.selectedAnnotation == current.original else { return }
-                let range = current.timing(delta: Double(value.translation.width / usable) * duration, duration: duration)
+                let range = current.timing(delta: Double(value.translation.width / usable) * window.span, duration: window.duration)
                 switch current.part {
                 case .body: viewModel.moveAnnotation(at: index, to: range.start)
                 case .start: viewModel.setAnnotationStart(at: index, to: range.start)
@@ -313,23 +318,13 @@ struct StudioAnnotationLane: View {
         drag = nil
     }
 
-    private func playheadLine(usable: CGFloat, duration: Double) -> some View {
+    private func playheadLine(usable: CGFloat) -> some View {
         Rectangle()
             .fill(Color.primary.opacity(0.5))
             .frame(width: 1)
-            .offset(x: xPosition(for: viewModel.playhead, usable: usable, duration: duration))
+            .offset(x: window.x(viewModel.playhead, usable: usable))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-    }
-
-    private func xPosition(for time: Double, usable: CGFloat, duration: Double) -> CGFloat {
-        let fraction = min(max(time / duration, 0), 1)
-        return StudioTimelineMetrics.edgeInset + CGFloat(fraction) * usable
-    }
-
-    private func time(at x: CGFloat, usable: CGFloat, duration: Double) -> Double {
-        let fraction = Double((x - StudioTimelineMetrics.edgeInset) / usable)
-        return min(max(fraction, 0), 1) * duration
     }
 }
 

@@ -57,12 +57,8 @@ public sealed partial class StudioSceneLane : StudioLane
         ((StudioSceneBlock)block).Update(index, ViewModel.GetSceneLayoutName(index), ViewModel.GetSceneDescription(index), width, isSelected);
 
     /// <summary>A scene's block runs from just after its start to just before its end.</summary>
-    protected override (double Left, double Width) PlaceBlock(double startX, double endX, double laneWidth)
-    {
-        var left = Math.Min(Math.Max(startX + (Gap / 2), 0), Math.Max(0, laneWidth - MinimumBlockWidth));
-        var drawn = Math.Min(Math.Max(MinimumBlockWidth, endX - startX - Gap), Math.Max(MinimumBlockWidth, laneWidth - left));
-        return (left, drawn);
-    }
+    protected override (double Left, double Width) PlaceBlock(double startX, double endX) =>
+        (startX + Gap / 2, Math.Max(MinimumBlockWidth, endX - startX - Gap));
 
     /// <summary>
     /// A press near the line between two scenes takes hold of where the later one starts.

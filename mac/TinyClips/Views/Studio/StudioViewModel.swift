@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import Combine
 import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
@@ -82,6 +83,14 @@ final class StudioViewModel: ObservableObject {
 
     /// Whether the timeline is shown under the preview. Kept per editor, never saved with the project.
     @Published private(set) var isTimelineExpanded = true
+
+    let timelineZoomRequests = PassthroughSubject<Double, Never>()
+    var canNavigateTimeline: Bool { isTimelineExpanded && isEditable && !isPlanOnly && !isInGesture }
+    var timelinePosition: StudioTimelinePositionState {
+        StudioTimelinePositionState(clip: selectedClipID, duration: editor?.sourceDuration ?? 0,
+                                    projectDuration: narration.isEmpty ? 0 : videoDuration,
+                                    playhead: playhead, projectPlayhead: projectPlayhead, playing: isPlaying)
+    }
 
     var timelineToggleLabel: String { isTimelineExpanded ? "Collapse timeline" : "Expand timeline" }
     var timelineMenuTitle: String { isTimelineExpanded ? "Hide Timeline" : "Show Timeline" }
@@ -172,7 +181,7 @@ final class StudioViewModel: ObservableObject {
     private var paths: StudioProjectPaths?
     private var pendingPlaybackPaths: StudioProjectPaths?
     private var playback: StudioPlayback?
-    private var isInGesture = false
+    private(set) var isInGesture = false
     private var needsPreviewRefresh = false
     private var isRefreshingPreview = false
     private var timeObserver: Any?

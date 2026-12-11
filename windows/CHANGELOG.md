@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- Zoom Studio’s timeline with the compact slider, Ctrl-scroll or Ctrl+plus/minus. Scroll over the bottom trim bar to pan, or drag the playhead to either edge to keep scrubbing. The **Fit timeline** icon (Ctrl+0) restores the full view. Navigation changes only your view, not the video or Agent Control edits.
 - Studio backgrounds can now use a picture. Choose **Image** in the Background style control (**Solid · Gradient · Image**) and pick a still PNG, JPEG, or WebP of up to 32 megapixels. Studio copies the image into the project, fills the canvas with it, and includes it in exports and saved project folders. The action is undoable. **Save as Default Look** keeps the background colors but not the image, which stays with its project. This is UI-only and isn't available through Agent Control.
 - Studio’s **Annotate → Magnify** adds a timed lens over the live video. Pin it to the screen or frame, adjust zoom and diameter, and switch between glass and plain optics. It stays editable on each clip and appears in the export.
 - **Magnify** (`M`) highlights screenshot details with movable, resizable lenses. Click the image to place a lens, or focus the canvas and press **Enter** to place it at the image center. Adjust zoom or turn off glass optics for a plain lens. Saved and copied images include the lenses, which mask redacted pixels. Also available through Agent Control.

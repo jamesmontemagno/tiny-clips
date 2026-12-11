@@ -3,8 +3,11 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using TinyClips.App.ViewModels.Studio;
+using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
+using Windows.System;
 
 namespace TinyClips.App.Controls.Studio;
 
@@ -24,7 +27,19 @@ public sealed partial class StudioTimeline : UserControl
         PastEndNarration.Height = StudioTimelineLayout.RowHeight;
         AddTrackIcon(PastEndNarration, StudioGlyphs.AddNarration, "Narration");
         AddTrackIcon(TrimRow, "\uE78A", "Trim selected clip");
-        ClipStrip = new StudioClipStripView(viewModel);
+        ClipStrip = new StudioClipStripView(viewModel, CreateNavigation());
+        LanesStack.PointerWheelChanged += OnTrackWheel;
+        TrimBar.PointerWheelChanged += OnTrackWheel;
+        TrimBar.ScrubScrollRequested += pages =>
+        {
+            _viewport.Pan(pages);
+            ApplyViewport();
+        };
+        TrimBar.RevealRequested += time =>
+        {
+            _viewport.Reveal(time, projectTime: false);
+            ApplyViewport();
+        };
         ClipStripHost.Child = ClipStrip;
         StudioGlyphRow.Attach(TransportRow, allowIconOnly: true);
         Loaded += OnLoaded;
@@ -55,7 +70,137 @@ public sealed partial class StudioTimeline : UserControl
         }
     }
 
+    private readonly StudioTimelineViewport _viewport = new();
+    private readonly Button _earlier = new(), _later = new(), _zoomOut = new(), _zoomIn = new(), _fit = new();
+    private readonly Slider _scale = new()
+    {
+        Width = 116, StepFrequency = 0.01, SmallChange = 0.25, LargeChange = 1,
+        IsThumbToolTipEnabled = false,
+    };
+    private bool _updatingScale;
     private int _narrationRows;
+
+    private FrameworkElement CreateNavigation()
+    {
+        var navigation = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var pan = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center };
+        var zoom = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        navigation.Children.Add(pan);
+        navigation.Children.Add(zoom);
+        AutomationProperties.SetAutomationId(navigation, "StudioTimelineNavigation");
+        static void Add(StackPanel row, Button button, string name, string glyph, string tip, Action click)
+        {
+            button.Style = (Style)Application.Current.Resources["SubtleButtonStyle"];
+            button.Content = new FontIcon { Glyph = glyph, FontSize = 12 };
+            button.Padding = new Thickness(0);
+            button.Width = 28;
+            button.Height = 24;
+            AutomationProperties.SetName(button, name);
+            ToolTipService.SetToolTip(button, tip);
+            button.Click += (_, _) => click();
+            row.Children.Add(button);
+        }
+        Add(pan, _earlier, "Scroll timeline earlier", "\uE76B", "Scroll earlier (Shift + wheel)", () => Pan(-0.75));
+        Add(pan, _later, "Scroll timeline later", "\uE76C", "Scroll later (Shift + wheel)", () => Pan(0.75));
+        Add(pan, _fit, "Fit timeline", "\uE740", "Fit timeline (Ctrl+0)", () => Zoom(0));
+        Add(zoom, _zoomOut, "Zoom timeline out", "\uE738", "Zoom timeline out (Ctrl+-)", () => Zoom(_viewport.Level - 1));
+        AutomationProperties.SetAutomationId(_scale, "StudioTimelineZoom");
+        _scale.ValueChanged += (_, args) => { if (!_updatingScale) Zoom(args.NewValue); };
+        // Preserve the native 32-DIP slider template and its thumb inside the compact row.
+        zoom.Children.Add(new Viewbox { Width = 88, Height = 24, Child = _scale });
+        Add(zoom, _zoomIn, "Zoom timeline in", "\uE710", "Zoom timeline in (Ctrl++)", () => Zoom(_viewport.Level + 1));
+        return navigation;
+    }
+
+    private bool CanNavigate => ViewModel.IsTimelineExpanded && ViewModel.IsEditable && !ViewModel.IsPlanOnly && !ViewModel.IsInGesture
+        && !TrimBar.IsTracking && !Lanes().Any(lane => lane.IsTracking);
+
+    internal bool RunZoomAction(StudioShortcutAction action)
+    {
+        if (!CanNavigate) return false;
+        Zoom(action switch
+        {
+            StudioShortcutAction.ZoomTimelineIn => _viewport.Level + 1,
+            StudioShortcutAction.ZoomTimelineOut => _viewport.Level - 1,
+            _ => 0,
+        });
+        return true;
+    }
+
+    private void Zoom(double level, double? anchor = null)
+    {
+        if (!CanNavigate) return;
+        _viewport.Zoom(level, anchor);
+        ApplyViewport();
+    }
+
+    private void Pan(double pages)
+    {
+        if (!CanNavigate) return;
+        _viewport.Pan(pages);
+        ApplyViewport();
+    }
+
+    private void OnTrackWheel(object sender, PointerRoutedEventArgs e)
+    {
+        var point = e.GetCurrentPoint(TrimBar);
+        e.Handled = HandleWheel(point.Position.X, point.Properties.MouseWheelDelta, point.Properties.IsHorizontalMouseWheel,
+            ReferenceEquals(sender, TrimBar), e.KeyModifiers);
+    }
+
+    internal bool HandleWheel(double x, int wheelDelta, bool horizontal, bool overTrim, VirtualKeyModifiers modifiers)
+    {
+        if (x < 0 || !CanNavigate) return false;
+        var width = StudioTimelineMetrics.GetUsableWidth(TrimBar.ActualWidth);
+        var delta = wheelDelta / 120.0;
+        if (modifiers.HasFlag(VirtualKeyModifiers.Control))
+            Zoom(_viewport.Level + delta * 0.5, (x - StudioTimelineMetrics.EdgeInset) / width);
+        else if (_viewport.Level > 0 && (overTrim || horizontal || modifiers.HasFlag(VirtualKeyModifiers.Shift)))
+            Pan((horizontal ? delta : -delta) * 64 / width);
+        else return false;
+        return true;
+    }
+
+    private void OnPinch(object sender, ManipulationDeltaRoutedEventArgs e)
+    {
+        if (e.Delta.Scale <= 0 || e.Delta.Scale == 1 || !CanNavigate) return;
+        var x = DetailTracks.TransformToVisual(TrimBar).TransformPoint(e.Position).X;
+        Zoom(_viewport.Level + Math.Log2(e.Delta.Scale),
+            (x - StudioTimelineMetrics.EdgeInset) / StudioTimelineMetrics.GetUsableWidth(TrimBar.ActualWidth));
+        e.Handled = true;
+    }
+
+    private IEnumerable<StudioLane> Lanes() => LanesStack.Children.OfType<Grid>().SelectMany(row => row.Children.OfType<StudioLane>());
+
+    private void UpdateViewport(bool refresh)
+    {
+        var source = _viewport.Source;
+        var narration = _viewport.Narration;
+        _viewport.Update(new(ViewModel.SelectedClipId, ViewModel.SourceDuration,
+            _narrationRows > 0 ? ViewModel.ProjectDuration : 0, ViewModel.Playhead, ViewModel.ProjectPlayhead, ViewModel.IsPlaying),
+            ViewModel.IsInGesture);
+        if (refresh || _viewport.Source != source || _viewport.Narration != narration) ApplyViewport();
+    }
+
+    private void ApplyViewport()
+    {
+        TrimBar.SetWindow(_viewport.Source);
+        foreach (var lane in Lanes()) lane.SetWindow(_viewport);
+        _updatingScale = true;
+        _scale.Maximum = _viewport.Maximum;
+        _scale.Value = _viewport.Level;
+        _updatingScale = false;
+        _scale.IsEnabled = _viewport.Maximum > 0;
+        _zoomOut.IsEnabled = _fit.IsEnabled = _viewport.Level > 0;
+        _zoomIn.IsEnabled = _viewport.Level < _viewport.Maximum;
+        _earlier.IsEnabled = _viewport.Source.CanScrollBack || _viewport.Narration.CanScrollBack;
+        _later.IsEnabled = _viewport.Source.CanScrollForward || _viewport.Narration.CanScrollForward;
+        var description = $"Timeline zoom: {StudioEditorModel.FormatTime(_viewport.Source.Span)} visible";
+        if (_viewport.Narration.Span > 0 && _viewport.Narration.Span != _viewport.Source.Span)
+            description += $", narration {StudioEditorModel.FormatTime(_viewport.Narration.Span)}";
+        AutomationProperties.SetName(_scale, description);
+        ToolTipService.SetToolTip(_scale, description);
+    }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
@@ -77,6 +222,7 @@ public sealed partial class StudioTimeline : UserControl
         else if (e.PropertyName == nameof(StudioViewModel.PlayheadText))
         {
             // Raised with the playhead, after it: both are current by now.
+            UpdateViewport(refresh: false);
             TrimBar.UpdatePlayhead(ViewModel.Playhead, ViewModel.PlayheadText);
         }
     }
@@ -107,8 +253,14 @@ public sealed partial class StudioTimeline : UserControl
         row.Children.Add(icon);
     }
 
-    private static void AddLane(Grid row, StudioLane lane, string glyph)
+    private void AddLane(Grid row, StudioLane lane, string glyph)
     {
+        lane.RevealRequested += (projectTime, time) =>
+        {
+            if (!CanNavigate) return;
+            _viewport.Reveal(time, projectTime);
+            ApplyViewport();
+        };
         row.Height = StudioTimelineLayout.RowHeight;
         AddTrackIcon(row, glyph, AutomationProperties.GetName(lane));
         Grid.SetColumn(lane, 1);
@@ -131,6 +283,7 @@ public sealed partial class StudioTimeline : UserControl
         var project = ViewModel.ClipStrip.Count > 1 ? ViewModel.Manifest : ViewModel.Project;
         LaneViewport.Height = project is null ? 0 : StudioTimelineLayout.ViewportHeight(project, pastEnd ? 1 : count);
         LaneViewport.Visibility = LaneViewport.Height > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateViewport(refresh: true);
         if (count > 0) _ = ViewModel.LoadNarrationPeaksAsync();
     }
 

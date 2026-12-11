@@ -9,6 +9,7 @@ import SwiftUI
 /// a pointer.
 struct StudioZoomLane: View {
     @ObservedObject var viewModel: StudioViewModel
+    let window: StudioTimeWindow
     @State private var drag: StudioLaneBlockDrag<StudioZoom>?
     @State private var isTrackDragging = false
     @State private var hoveredIndex: Int?
@@ -18,27 +19,29 @@ struct StudioZoomLane: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let duration = max(viewModel.editor?.sourceDuration ?? 0, 0.0001)
             let width = proxy.size.width
             let usable = max(1, width - StudioTimelineMetrics.edgeInset * 2)
 
             ZStack(alignment: .topLeading) {
-                track(usable: usable, duration: duration)
-                zoomBlocks(width: width, height: proxy.size.height, usable: usable, duration: duration)
-                playheadLine(usable: usable, duration: duration)
+                track(usable: usable)
+                zoomBlocks(height: proxy.size.height, usable: usable)
+                playheadLine(usable: usable)
             }
             .overlay(alignment: .leading) {
                 if let drag, let draft = drag.draft {
-                    StudioDragTiming(range: draft, part: drag.part, scale: usable / duration, usable: usable)
+                    StudioDragTiming(range: draft, part: drag.part, window: window, usable: usable)
                 }
             }
             .onChange(of: holdingBlock) { _, active in if !active { endDrag() } }
             .onDisappear(perform: endDrag)
+            .frame(width: width, height: proxy.size.height, alignment: .topLeading)
+            .clipped()
+            .contentShape(Rectangle())
             .coordinateSpace(.named(Self.space))
         }
     }
 
-    private func track(usable: CGFloat, duration: Double) -> some View {
+    private func track(usable: CGFloat) -> some View {
         RoundedRectangle(cornerRadius: 5)
             .fill(Color.primary.opacity(0.06))
             .contentShape(Rectangle())
@@ -49,7 +52,7 @@ struct StudioZoomLane: View {
                             isTrackDragging = true
                             viewModel.selectNothing()
                         }
-                        viewModel.scrub(to: time(at: value.location.x, usable: usable, duration: duration))
+                        viewModel.scrub(to: window.time(at: value.location.x, usable: usable))
                     }
                     .onEnded { _ in
                         isTrackDragging = false
@@ -58,13 +61,13 @@ struct StudioZoomLane: View {
             .accessibilityHidden(true)
     }
 
-    private func zoomBlocks(width: CGFloat, height: CGFloat, usable: CGFloat, duration: Double) -> some View {
+    private func zoomBlocks(height: CGFloat, usable: CGFloat) -> some View {
         ForEach(Array(viewModel.zooms.enumerated()), id: \.offset) { index, zoom in
             let draft = drag?.index == index ? drag?.draft : nil
-            let x0 = xPosition(for: draft?.start ?? zoom.start, usable: usable, duration: duration)
-            let x1 = xPosition(for: draft?.end ?? zoom.end, usable: usable, duration: duration)
+            let x0 = window.blockX(draft?.start ?? zoom.start, usable: usable)
+            let x1 = window.blockX(draft?.end ?? zoom.end, usable: usable)
             let drawnWidth = max(10, x1 - x0)
-            let x = blockOffset(center: (x0 + x1) / 2, width: drawnWidth, laneWidth: width)
+            let x = (x0 + x1 - drawnWidth) / 2
             let isSelected = viewModel.selectedZoomIndex == index
             let blockHeight = max(0, height - 4)
             // A narrow block that is selected has its handles outside its ends, and is that
@@ -92,7 +95,7 @@ struct StudioZoomLane: View {
             .offset(x: x - outset, y: 2)
             .zIndex(isSelected ? 1 : 0)
             .gesture(
-                blockGesture(index: index, zoom: zoom, x: x, width: drawnWidth, usable: usable, duration: duration)
+                blockGesture(index: index, zoom: zoom, x: x, width: drawnWidth, usable: usable)
             )
         }
     }
@@ -146,8 +149,7 @@ struct StudioZoomLane: View {
         zoom: StudioZoom,
         x: CGFloat,
         width: CGFloat,
-        usable: CGFloat,
-        duration: Double
+        usable: CGFloat
     ) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
             .updating($holdingBlock) { _, held, _ in held = true }
@@ -162,7 +164,7 @@ struct StudioZoomLane: View {
                     )
                     drag = StudioLaneBlockDrag(index: index, part: part, original: zoom, start: zoom.start, end: zoom.end)
                     viewModel.selectZoom(index)
-                    viewModel.scrub(to: time(at: value.location.x, usable: usable, duration: duration))
+                    viewModel.scrub(to: window.time(at: value.location.x, usable: usable))
                 }
 
                 guard var current = drag else { return }
@@ -172,7 +174,7 @@ struct StudioZoomLane: View {
                     viewModel.beginGesture()
                 }
                 // Where the zoom has no room, the last place it could go stays drawn.
-                let time = current.time(delta: Double(value.translation.width / usable) * duration)
+                let time = current.time(delta: Double(value.translation.width / usable) * window.span)
                 if let timing = viewModel.editor?.zoomTiming(at: current.index, part: current.part, to: time) {
                     current.draft = timing
                     current.draftTime = time
@@ -197,27 +199,13 @@ struct StudioZoomLane: View {
         drag = nil
     }
 
-    private func playheadLine(usable: CGFloat, duration: Double) -> some View {
+    private func playheadLine(usable: CGFloat) -> some View {
         Rectangle()
             .fill(Color.primary.opacity(0.5))
             .frame(width: 1)
-            .offset(x: xPosition(for: viewModel.playhead, usable: usable, duration: duration))
+            .offset(x: window.x(viewModel.playhead, usable: usable))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-    }
-
-    private func xPosition(for time: Double, usable: CGFloat, duration: Double) -> CGFloat {
-        let fraction = min(max(time / duration, 0), 1)
-        return StudioTimelineMetrics.edgeInset + CGFloat(fraction) * usable
-    }
-
-    private func time(at x: CGFloat, usable: CGFloat, duration: Double) -> Double {
-        let fraction = Double((x - StudioTimelineMetrics.edgeInset) / usable)
-        return min(max(fraction, 0), 1) * duration
-    }
-
-    private func blockOffset(center: CGFloat, width: CGFloat, laneWidth: CGFloat) -> CGFloat {
-        min(max(center - width / 2, 0), max(0, laneWidth - width))
     }
 }
 

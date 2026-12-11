@@ -653,6 +653,11 @@ public sealed partial class StudioWindow : Window
         };
 
         var action = StudioShortcuts.Resolve(input);
+        if (action is StudioShortcutAction.ZoomTimelineIn or StudioShortcutAction.ZoomTimelineOut or StudioShortcutAction.FitTimeline)
+        {
+            return _timeline.RunZoomAction(action) ? action : StudioShortcutAction.None;
+        }
+
         if (action == StudioShortcutAction.RequestClose)
         {
             // The one key the editor cannot act on itself: it has no window to close.
@@ -701,6 +706,10 @@ public sealed partial class StudioWindow : Window
         VirtualKey.Y => StudioShortcutKey.Y,
         VirtualKey.E => StudioShortcutKey.E,
         VirtualKey.Delete or VirtualKey.Back => StudioShortcutKey.Delete,
+
+        VirtualKey.Add or (VirtualKey)187 => StudioShortcutKey.Plus,
+        VirtualKey.Subtract or (VirtualKey)189 => StudioShortcutKey.Minus,
+        VirtualKey.Number0 or VirtualKey.NumberPad0 => StudioShortcutKey.Digit0,
 
         // The number row, not the number pad.
         VirtualKey.Number1 => StudioShortcutKey.Digit1,

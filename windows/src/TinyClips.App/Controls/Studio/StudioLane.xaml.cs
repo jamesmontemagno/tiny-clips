@@ -64,9 +64,22 @@ public abstract partial class StudioLane : UserControl
     private readonly List<StudioLaneBlock> _blocks = [];
     private object? _items;
     private double _duration;
+    private StudioTimeWindow _window;
     private StudioLanePress? _press;
     private uint _pointerId;
     private bool _isPointerDown;
+
+    internal bool IsTracking => _press is not null || _isPointerDown;
+    internal event Action<bool, double>? RevealRequested;
+
+    internal void SetWindow(StudioTimelineViewport viewport)
+    {
+        var window = UsesProjectTime ? viewport.Narration : viewport.Source;
+        if (_window == window) return;
+        _window = window;
+        if (ReferenceEquals(_items, Items)) PlaceBlocks();
+        PlacePlayhead();
+    }
 
     /// <param name="automationId">The lane's automation id.</param>
     /// <param name="name">What the list is called to a screen reader.</param>
@@ -258,7 +271,7 @@ public abstract partial class StudioLane : UserControl
             ViewModel.BeginGesture();
         }
 
-        var seconds = (x - press.X) / StudioTimelineMetrics.GetUsableWidth(Root.ActualWidth) * _duration;
+        var seconds = (x - press.X) / StudioTimelineMetrics.GetUsableWidth(Root.ActualWidth) * _window.Span;
         var time = (press.Part == StudioLaneBlockPart.End ? press.End : press.Start) + seconds;
         if (PreviewTiming(index, press.Part, time) is not { } draft) return;
         press.DraftTime = time;
@@ -284,9 +297,9 @@ public abstract partial class StudioLane : UserControl
     private protected void DrawBlockAt(int index, (double Start, double End) range)
     {
         var block = _blocks[index];
-        var (left, width) = PlaceBlock(GetX(range.Start), GetX(range.End), Root.ActualWidth);
+        var (left, width) = BlockBounds(range.Start, range.End);
         Canvas.SetLeft(block, left);
-        if (block.Width != width)
+        if (block.Width != width || UsesProjectTime)
         {
             block.Width = width;
             ShowDraftItem(block, index, width, range, index == SelectedIndex);
@@ -358,20 +371,25 @@ public abstract partial class StudioLane : UserControl
     }
 
     /// <summary>Where a source time is along the lane.</summary>
-    protected double GetX(double sourceTime) => StudioTimelineMetrics.GetX(sourceTime, _duration, Root.ActualWidth);
+    protected double GetX(double sourceTime) => StudioTimelineMetrics.GetX(sourceTime, _window, Root.ActualWidth);
 
     /// <summary>The source time at a place along the lane.</summary>
-    protected double GetTime(double x) => StudioTimelineMetrics.GetTime(x, _duration, Root.ActualWidth);
+    protected double GetTime(double x) => StudioTimelineMetrics.GetTime(x, _window, Root.ActualWidth);
+
+    private (double Left, double Width) BlockBounds(double start, double end)
+    {
+        var width = Root.ActualWidth;
+        return PlaceBlock(StudioTimelineMetrics.BlockEdge(GetX(start), width), StudioTimelineMetrics.BlockEdge(GetX(end), width));
+    }
 
     /// <summary>
     /// Where a block is drawn for an item that starts and ends at two places along the lane. A
-    /// block that has to be wider than its item stays centered on it, and inside the lane.
+    /// block that has to be wider than its item stays centered on it.
     /// </summary>
-    protected virtual (double Left, double Width) PlaceBlock(double startX, double endX, double laneWidth)
+    protected virtual (double Left, double Width) PlaceBlock(double startX, double endX)
     {
         var drawn = Math.Max(MinimumBlockWidth, endX - startX);
-        var left = Math.Min(Math.Max(((startX + endX) / 2) - (drawn / 2), 0), Math.Max(0, laneWidth - drawn));
-        return (left, drawn);
+        return ((startX + endX - drawn) / 2, drawn);
     }
 
     /// <summary>A short item in a long recording still has to be wide enough to see and to press.</summary>
@@ -432,6 +450,7 @@ public abstract partial class StudioLane : UserControl
 
     private void OnRootSizeChanged(object sender, SizeChangedEventArgs e)
     {
+        Root.Clip = new Microsoft.UI.Xaml.Media.RectangleGeometry { Rect = new(0, 0, e.NewSize.Width, e.NewSize.Height) };
         PlaceBlocks();
         PlacePlayhead();
     }
@@ -487,7 +506,10 @@ public abstract partial class StudioLane : UserControl
         // A newly added lane can still be collapsed until its visibility binding and layout run.
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
-            if (!IsLoaded || !HasSelection) return;
+            if (!IsLoaded || SelectedIndex is not { } index || index < 0 || index >= ItemCount) return;
+            var (start, end) = GetRange(index);
+            if (end <= _window.Start || start >= _window.Start + _window.Span)
+                RevealRequested?.Invoke(UsesProjectTime, start);
             (Parent as FrameworkElement ?? this).StartBringIntoView();
         });
     }
@@ -507,7 +529,7 @@ public abstract partial class StudioLane : UserControl
         for (var index = 0; index < count; index++)
         {
             var (start, end) = GetRange(index);
-            var (left, drawn) = PlaceBlock(GetX(start), GetX(end), width);
+            var (left, drawn) = BlockBounds(start, end);
             var block = _blocks[index];
             block.Width = drawn;
             block.Height = height;
@@ -537,7 +559,7 @@ public abstract partial class StudioLane : UserControl
     {
         PlayheadLine.Height = Root.ActualHeight;
         var time = UsesProjectTime ? ViewModel.ProjectPlayhead : ViewModel.Playhead;
-        Canvas.SetLeft(PlayheadLine, StudioTimelineMetrics.GetX(time, _duration, Root.ActualWidth) - (PlayheadLine.Width / 2));
+        Canvas.SetLeft(PlayheadLine, GetX(time) - (PlayheadLine.Width / 2));
     }
 
     // The pointer

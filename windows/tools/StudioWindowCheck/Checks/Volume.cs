@@ -7,6 +7,7 @@ using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 using TinyClips.Tools.StudioWindowCheck.Automation;
 using TinyClips.Tools.StudioWindowCheck.Host;
+using Windows.System;
 
 namespace TinyClips.Tools.StudioWindowCheck.Checks;
 
@@ -84,6 +85,7 @@ internal sealed partial class WindowChecks
                 _report.Check("the whole drag undoes once and the overlap comes back", model.NarrationRows.Count == 2 && model.SelectedNarration?.ProjectStart == 3);
             });
             OnUi(() => CheckClipLayout(editor));
+            CheckTimelineScrub(editor);
             foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })
             {
                 OnUi(() => ((FrameworkElement)editor.Window.Content).RequestedTheme = theme);
@@ -114,6 +116,30 @@ internal sealed partial class WindowChecks
                 model.AddArrowAtPlayhead();
                 CheckLaneDrag(editor, "StudioSilenceLane", () => model.Silences[0].End);
                 CheckLaneDrag(editor, AnnotationLane, () => model.Annotations[0].End);
+                var lane = LaneOf(editor, AnnotationLane)!;
+                lane.Select(0);
+                var annotation = model.Annotations[0];
+                model.Scrub((annotation.Start + annotation.End) / 2);
+                var slider = Descendant<Slider>(editor.Window.Content, "StudioTimelineZoom")!;
+                var width = lane.SelectedBlock!.Width;
+                var head = model.Playhead;
+                var edits = StudioEditableState.From(model.Manifest!);
+                slider.Value = 1;
+                editor.Window.Content.UpdateLayout();
+                _report.Check("timeline zoom doubles annotation width without seeking or editing the project",
+                    Math.Abs(lane.SelectedBlock!.Width - width * 2) < 1 && head == model.Playhead && edits.ContentEquals(StudioEditableState.From(model.Manifest!)),
+                    $"width {width} -> {lane.SelectedBlock.Width}, slider {slider.Value} of {slider.Maximum}, playhead {head} -> {model.Playhead}");
+                CheckLaneDrag(editor, AnnotationLane, () => model.Annotations[0].End);
+                slider.Value = slider.Maximum;
+                model.Scrub(annotation.End);
+                editor.Window.Content.UpdateLayout();
+                var cropped = lane.SelectedBlock!;
+                _report.Check("at maximum zoom the annotation's hidden start stays offscreen and the end matches the playhead",
+                    Canvas.GetLeft(cropped) < 0 && Math.Abs(Canvas.GetLeft(cropped) + cropped.Width - lane.PlayheadLineX) < 1);
+                var fit = editor.Window.RunShortcut(StudioShortcutKey.Digit0, true, false, false, false);
+                editor.Window.Content.UpdateLayout();
+                _report.Check("Ctrl+0 restores the original annotation scale", fit == StudioShortcutAction.FitTimeline
+                    && Math.Abs(lane.SelectedBlock!.Width - width) < 1);
                 CheckLaneDrag(editor, ZoomLane, () => model.Zooms[0].End);
                 CheckLaneDrag(editor, CutLane, () => model.Cuts[0].End);
                 CheckLaneDrag(editor, SpeedLane, () => model.SpeedChanges[0].End);
@@ -129,6 +155,42 @@ internal sealed partial class WindowChecks
             });
         }
         finally { CloseQuietly(editor); }
+    }
+
+    private void CheckTimelineScrub(Editor editor)
+    {
+        var model = editor.Window.ViewModel;
+        var (trim, slider) = OnUi(() => (Descendant<StudioTrimBar>(editor.Window.Content, "StudioTrimBar")!,
+            Descendant<Slider>(editor.Window.Content, "StudioTimelineZoom")!));
+        var edgeTime = OnUi(() =>
+        {
+            var root = editor.Window.Content;
+            var head = Descendant<StudioTrimThumb>(root, "StudioPlayhead")!;
+            var timeline = First<TinyClips.App.Controls.Studio.StudioTimeline>(root)!;
+            model.Scrub(4);
+            slider.Value = 1;
+            var before = Canvas.GetLeft(head);
+            var vertical = timeline.HandleWheel(100, -120, false, false, VirtualKeyModifiers.None);
+            var bottom = timeline.HandleWheel(100, -120, false, true, VirtualKeyModifiers.None);
+            var moved = Canvas.GetLeft(head) < before;
+            var shifted = timeline.HandleWheel(100, 120, false, false, VirtualKeyModifiers.Shift);
+            _report.Check("only the trim bar pans on a plain vertical wheel; Shift-wheel still pans over lanes without seeking",
+                !vertical && bottom && moved && shifted && Math.Abs(Canvas.GetLeft(head) - before) < 1 && Same(model.Playhead, 4));
+            trim.BeginScrub(Canvas.GetLeft(head) + head.Width / 2 + 3);
+            _report.Check("grabbing the playhead off center does not move it", Same(model.Playhead, 4));
+            trim.DragScrub(trim.ActualWidth);
+            return model.Playhead;
+        });
+        try
+        {
+            var advanced = Until(() => OnUi(() => model.Playhead), time => time > edgeTime + 0.2, 2);
+            _report.Check("holding the playhead at the right edge keeps scrubbing beyond the initial view",
+                edgeTime > 4 && advanced > edgeTime + 0.2, $"initial edge {edgeTime}, after hold {advanced}");
+        }
+        finally
+        {
+            OnUi(() => { trim.EndScrub(); slider.Value = 0; model.Scrub(4); });
+        }
     }
 
     private void CheckLaneIcons(Editor editor)

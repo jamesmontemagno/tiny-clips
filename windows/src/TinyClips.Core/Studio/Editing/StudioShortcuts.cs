@@ -35,6 +35,9 @@ public enum StudioShortcutKey
     Digit2,
     Digit3,
     Digit4,
+    Plus,
+    Minus,
+    Digit0,
 }
 
 /// <summary>What a key press does in the Studio editor.</summary>
@@ -108,6 +111,9 @@ public enum StudioShortcutAction
     /// </summary>
     RequestClose,
     RemoveSelectedSound,
+    ZoomTimelineIn,
+    ZoomTimelineOut,
+    FitTimeline,
 }
 
 /// <summary>One key press, and what the editor was doing when it arrived.</summary>
@@ -300,6 +306,9 @@ public static class StudioShortcuts
 
     private static StudioShortcutAction ResolveControlKey(StudioShortcutInput input) => input.Key switch
     {
+        StudioShortcutKey.Plus => StudioShortcutAction.ZoomTimelineIn,
+        StudioShortcutKey.Minus when !input.IsShiftDown => StudioShortcutAction.ZoomTimelineOut,
+        StudioShortcutKey.Digit0 when !input.IsShiftDown => StudioShortcutAction.FitTimeline,
         StudioShortcutKey.C when !input.IsShiftDown && !input.IsRepeat && input.CanCopyAnnotation
             && !input.IsTypeToSearchFocused => StudioShortcutAction.CopySelectedAnnotation,
         StudioShortcutKey.V when !input.IsShiftDown && !input.IsRepeat && input.CanPasteAnnotation

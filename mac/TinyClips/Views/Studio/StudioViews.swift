@@ -1695,6 +1695,121 @@ private struct StudioInspectorRailButton: View {
 
 // MARK: - Timeline
 
+struct StudioTimeWindow: Equatable {
+    var start = 0.0
+    var span = 0.0
+    var duration = 0.0
+
+    func time(at x: CGFloat, usable: CGFloat) -> Double {
+        time(Double((x - StudioTimelineMetrics.edgeInset) / usable))
+    }
+
+    func x(_ time: Double, usable: CGFloat) -> CGFloat {
+        StudioTimelineMetrics.edgeInset + CGFloat(fraction(time)) * usable
+    }
+
+    // Leave clipped handles outside the viewport without laying out hour-wide blocks.
+    func blockX(_ time: Double, usable: CGFloat) -> CGFloat {
+        min(usable + 2 * StudioTimelineMetrics.edgeInset + 48, max(-48, x(time, usable: usable)))
+    }
+
+    var canScrollBack: Bool { start > 0 }
+    var canScrollForward: Bool { start < duration - span }
+    func fraction(_ time: Double) -> Double { span > 0 ? (time - start) / span : 0 }
+    func time(_ fraction: Double) -> Double { start + min(1, max(0, fraction)) * span }
+
+    // Each scrub tick moves at most 2% of a page. Slow down as the pointer leaves the edge.
+    func scrubStep(offset: CGFloat, width: CGFloat) -> Double {
+        guard width > 0, span > 0 else { return 0 }
+        let edge = min(24, width / 4)
+        let distance = offset < edge ? offset - edge : max(0, offset - (width - edge))
+        let pages = min(1, max(-1, Double(distance / edge))) * 0.02
+        return min((duration - span - start) / span, max(-start / span, pages))
+    }
+
+    mutating func scroll(_ pages: Double) {
+        start = min(duration - span, max(0, start + pages * span))
+    }
+
+    mutating func zoom(duration: Double, level: Double, playhead: Double, pointer: Double?) {
+        guard duration.isFinite, duration > 0 else { self = StudioTimeWindow(); return }
+        let next = min(duration, max(2, duration / exp2(level)))
+        let at = fraction(playhead)
+        let anchor = pointer ?? ((0...1).contains(at) ? at : 0.5)
+        start = min(duration - next, max(0, start + (span - next) * min(1, max(0, anchor))))
+        span = next
+        self.duration = duration
+    }
+
+    mutating func reveal(_ time: Double, playing: Bool) {
+        let position = fraction(time)
+        guard !(0...1).contains(position) else { return }
+        scroll(position - (playing || position < 0 ? 0.1 : 0.9))
+    }
+}
+
+struct StudioTimelinePositionState: Equatable {
+    var clip: String?
+    var duration = 0.0
+    var projectDuration = 0.0
+    var playhead = 0.0
+    var projectPlayhead = 0.0
+    var playing = false
+}
+
+// The two clocks share a zoom level, never a time origin: narration survives cuts and clip changes.
+struct StudioTimelineViewport: Equatable {
+    private var scrolledAway = false
+    private(set) var source = StudioTimeWindow()
+    private(set) var narration = StudioTimeWindow()
+    private var requestedLevel = 0.0
+    var level: Double { min(requestedLevel, maximum) }
+    var maximum: Double { log2(max(2, source.duration, narration.duration) / 2) }
+
+    mutating func update(from old: StudioTimelinePositionState, to current: StudioTimelinePositionState, dragging: Bool = false) {
+        let clipChanged = old.clip != current.clip
+        let moved = clipChanged || old.playhead != current.playhead || old.projectPlayhead != current.projectPlayhead
+        let started = current.playing && !old.playing
+        let resized = source.duration != current.duration || narration.duration != current.projectDuration
+        if clipChanged { source = StudioTimeWindow() }
+        if resized || clipChanged { projectWindows(at: current, pointer: nil) }
+        if dragging { return }
+        if started || (moved && !current.playing) { scrolledAway = false }
+        if !scrolledAway && (moved || started || resized) {
+            source.reveal(current.playhead, playing: current.playing)
+            narration.reveal(current.projectPlayhead, playing: current.playing)
+        } else if clipChanged {
+            source.reveal(current.playhead, playing: false)
+        }
+    }
+
+    mutating func zoom(_ value: Double, at current: StudioTimelinePositionState, pointer: Double? = nil) {
+        requestedLevel = min(maximum, max(0, value))
+        projectWindows(at: current, pointer: pointer)
+        if level == 0 { scrolledAway = false }
+    }
+
+    private mutating func projectWindows(at current: StudioTimelinePositionState, pointer: Double?) {
+        source.zoom(duration: current.duration, level: requestedLevel, playhead: current.playhead, pointer: pointer)
+        narration.zoom(duration: current.projectDuration, level: requestedLevel, playhead: current.projectPlayhead, pointer: pointer)
+    }
+
+    mutating func revealSelection(start: Double, end: Double, projectTime: Bool) {
+        let window = projectTime ? narration : source
+        guard end <= window.start || start >= window.start + window.span else { return }
+        let target = start + min((end - start) / 2, window.span / 2)
+        if projectTime { narration.reveal(target, playing: false) }
+        else { source.reveal(target, playing: false) }
+    }
+
+    mutating func pan(_ pages: Double) {
+        let before = self
+        source.scroll(pages)
+        narration.scroll(pages)
+        if self != before { scrolledAway = true }
+    }
+}
+
 enum StudioTimelineMetrics {
     static let edgeInset: CGFloat = 12
     static let iconColumnWidth: CGFloat = 24
@@ -1847,11 +1962,11 @@ struct StudioLaneBlockDrag<Item: Equatable>: Equatable {
 struct StudioDragTiming: View {
     let range: StudioTimeRange
     let part: StudioLaneBlockPart
-    let scale: CGFloat
+    let window: StudioTimeWindow
     let usable: CGFloat
 
     var body: some View {
-        let handle = CGFloat(part == .end ? range.end : range.start) * scale
+        let handle = min(usable, max(0, CGFloat(window.fraction(part == .end ? range.end : range.start)) * usable))
         let after = handle < usable / 2
         Text("\(range.start, specifier: "%.1f") – \(range.end, specifier: "%.1f") s")
             .font(.caption.monospacedDigit()).foregroundStyle(.primary)
@@ -1866,6 +1981,7 @@ struct StudioDragTiming: View {
 
 private struct StudioTimelineView: View {
     @ObservedObject var viewModel: StudioViewModel
+    @State private var viewport = StudioTimelineViewport()
 
     var body: some View {
         VStack(spacing: 6) {
@@ -1882,18 +1998,48 @@ private struct StudioTimelineView: View {
                 StudioTimelineToggle(viewModel: viewModel)
             }
             if viewModel.isTimelineExpanded {
-                StudioClipStrip(viewModel: viewModel)
+                StudioClipStrip(viewModel: viewModel, viewport: $viewport)
                 VStack(spacing: 0) {
                     lanes
-                    StudioTrimBar(viewModel: viewModel)
+                    StudioTrimBar(viewModel: viewModel, viewport: $viewport)
                         .frame(height: StudioTimelineLane.trimHeight)
                         .studioLaneLabel("Trim selected clip", symbol: "timeline.selection")
                 }
                 .frame(minHeight: viewModel.minimumTimelineDetailHeight, alignment: .bottom)
+                .background(StudioTimelineGestures(viewModel: viewModel, viewport: $viewport))
             }
+        }
+        .onChange(of: viewModel.timelinePosition, initial: true) { old, current in
+            var next = viewport
+            next.update(from: old, to: current, dragging: viewModel.isInGesture)
+            if next != viewport { viewport = next }
+        }
+        .onChange(of: selectedSourceRange) { _, range in
+            guard let range, viewModel.canNavigateTimeline, NSEvent.pressedMouseButtons == 0 else { return }
+            viewport.revealSelection(start: range.start, end: range.end, projectTime: false)
+        }
+        .onChange(of: viewModel.selectedNarrationID) { _, _ in
+            guard let voice = viewModel.selectedNarration, viewModel.canNavigateTimeline, NSEvent.pressedMouseButtons == 0 else { return }
+            viewport.revealSelection(start: voice.projectStart, end: voice.projectEnd, projectTime: true)
+        }
+        .onReceive(viewModel.timelineZoomRequests) { step in
+            viewport.zoom(step == 0 ? 0 : viewport.level + step, at: viewModel.timelinePosition)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, viewModel.isTimelineExpanded ? 8 : 0)
+    }
+
+    private var selectedSourceRange: StudioTimeRange? {
+        switch viewModel.inspectorPanel {
+        case .annotate: return viewModel.selectedAnnotation.map { StudioTimeRange(start: $0.start, end: $0.end) }
+        case .cut: return viewModel.selectedCut
+        case .speed: return viewModel.selectedSpeed.map { StudioTimeRange(start: $0.start, end: $0.end) }
+        case .zoom: return viewModel.selectedZoom.map { StudioTimeRange(start: $0.start, end: $0.end) }
+        case .audio:
+            guard let index = viewModel.selectedSilenceIndex, viewModel.silences.indices.contains(index) else { return nil }
+            return viewModel.silences[index]
+        default: return nil
+        }
     }
 
     private func transport(spacing: CGFloat) -> some View {
@@ -2003,7 +2149,7 @@ private struct StudioTimelineView: View {
                             Group {
                                 switch row {
                                 case .narration(let index):
-                                    StudioNarrationRow(viewModel: viewModel, row: index, recordings: recordings[index])
+                                    StudioNarrationRow(viewModel: viewModel, row: index, recordings: recordings[index], window: viewport.narration)
                                 case .detail(let lane):
                                     detailLane(lane)
                                         .frame(height: lane.height)
@@ -2053,18 +2199,62 @@ private struct StudioTimelineView: View {
 
     @ViewBuilder private func detailLane(_ lane: StudioTimelineLane) -> some View {
         switch lane {
-        case .scene: StudioSceneLane(viewModel: viewModel)
-        case .zoom: StudioZoomLane(viewModel: viewModel)
-        case .cut: StudioCutLane(viewModel: viewModel)
-        case .speed: StudioSpeedLane(viewModel: viewModel)
-        case .annotate: StudioAnnotationLane(viewModel: viewModel)
-        case .silence: StudioSoundLane(viewModel: viewModel, recordings: nil)
+        case .scene: StudioSceneLane(viewModel: viewModel, window: viewport.source)
+        case .zoom: StudioZoomLane(viewModel: viewModel, window: viewport.source)
+        case .cut: StudioCutLane(viewModel: viewModel, window: viewport.source)
+        case .speed: StudioSpeedLane(viewModel: viewModel, window: viewport.source)
+        case .annotate: StudioAnnotationLane(viewModel: viewModel, window: viewport.source)
+        case .silence: StudioSoundLane(viewModel: viewModel, recordings: nil, window: viewport.source)
         }
+    }
+}
+
+private struct StudioTimelineGestures: NSViewRepresentable {
+    let viewModel: StudioViewModel
+    @Binding var viewport: StudioTimelineViewport
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify]) { [weak view] event in
+            guard let view, let window = view.window, event.window === window, window.attachedSheet == nil,
+                  viewModel.canNavigateTimeline, NSEvent.pressedMouseButtons == 0 else { return event }
+            let location = view.convert(event.locationInWindow, from: nil)
+            let gutter = StudioTimelineMetrics.iconColumnWidth
+            guard view.bounds.contains(location), location.x >= gutter else { return event }
+            let inset = StudioTimelineMetrics.edgeInset
+            let usable = max(1, view.bounds.width - gutter - inset * 2)
+            if event.type == .magnify || event.modifierFlags.contains(.command) {
+                let step = event.type == .magnify
+                    ? log2(max(0.5, 1 + Double(event.magnification)))
+                    : Double(event.scrollingDeltaY) * (event.hasPreciseScrollingDeltas ? 0.015 : 0.25)
+                viewport.zoom(viewport.level + step, at: viewModel.timelinePosition,
+                              pointer: Double((location.x - gutter - inset) / usable))
+            } else {
+                let dx = event.scrollingDeltaX
+                let dy = event.scrollingDeltaY
+                let fromBottom = view.isFlipped ? view.bounds.maxY - location.y : location.y - view.bounds.minY
+                let overTrim = fromBottom <= StudioTimelineLane.trimHeight
+                let horizontal = abs(dx) > abs(dy)
+                guard viewport.level > 0, overTrim || event.modifierFlags.contains(.shift) || horizontal else { return event }
+                let delta = horizontal ? dx : dy
+                viewport.pan(Double(-delta / usable) * (event.hasPreciseScrollingDeltas ? 1 : 32))
+            }
+            return nil
+        }
+        return view
+    }
+
+    final class Coordinator { var monitor: Any? }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func updateNSView(_ view: NSView, context: Context) {}
+    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
+        if let monitor = coordinator.monitor { NSEvent.removeMonitor(monitor) }
     }
 }
 
 private struct StudioClipStrip: View {
     @ObservedObject var viewModel: StudioViewModel
+    @Binding var viewport: StudioTimelineViewport
     @State private var dropBoundary: Int?
 
     private struct Item: Identifiable {
@@ -2160,6 +2350,7 @@ private struct StudioClipStrip: View {
                         .padding(.vertical, 2)
                     }
                 }.frame(height: 36)
+                navigation
             }
             if viewModel.timelineMap != nil, total > 0 {
                 Slider(value: Binding(get: { viewModel.projectPlayhead }, set: { viewModel.scrubProject(to: $0) }),
@@ -2170,6 +2361,38 @@ private struct StudioClipStrip: View {
                     .studioLaneLabel("Project playhead", symbol: "stopwatch")
             }
         }
+    }
+
+    private var navigation: some View {
+        let source = viewport.source
+        let narration = viewport.narration
+        let label = StudioEditorModel.formattedTime(source.span) + " visible"
+            + (narration.span > 0 && narration.span != source.span ? ", narration " + StudioEditorModel.formattedTime(narration.span) : "")
+        return VStack(spacing: 2) {
+            HStack(spacing: 6) {
+                Button("Scroll timeline earlier", systemImage: "chevron.left") { viewport.pan(-0.75) }
+                    .disabled(!source.canScrollBack && !narration.canScrollBack).help("Scroll earlier (Shift-scroll)")
+                Button("Scroll timeline later", systemImage: "chevron.right") { viewport.pan(0.75) }
+                    .disabled(!source.canScrollForward && !narration.canScrollForward).help("Scroll later (Shift-scroll)")
+                Button("Fit timeline", systemImage: "arrow.down.right.and.arrow.up.left") { viewport.zoom(0, at: viewModel.timelinePosition) }
+                    .disabled(viewport.level == 0).help("Fit timeline (Command-0)")
+            }
+            HStack(spacing: 4) {
+                Button("Zoom timeline out", systemImage: "minus") { viewport.zoom(viewport.level - 1, at: viewModel.timelinePosition) }
+                    .disabled(viewport.level == 0).help("Zoom timeline out (Command-minus)")
+                Slider(value: Binding(get: { viewport.level }, set: { viewport.zoom($0, at: viewModel.timelinePosition) }),
+                       in: 0...max(0.001, viewport.maximum))
+                    .frame(width: 88)
+                    .disabled(viewport.maximum == 0)
+                    .accessibilityLabel("Timeline zoom").accessibilityValue(label).help("Timeline zoom: " + label)
+                Button("Zoom timeline in", systemImage: "plus") { viewport.zoom(viewport.level + 1, at: viewModel.timelinePosition) }
+                    .disabled(viewport.level >= viewport.maximum).help("Zoom timeline in (Command-plus)")
+            }
+        }
+        .buttonStyle(.borderless)
+        .controlSize(.small)
+        .labelStyle(.iconOnly)
+        .disabled(!viewModel.canNavigateTimeline)
     }
 
     private static let joinWidth: CGFloat = 24
@@ -2306,7 +2529,12 @@ struct StudioClipDrop: DropDelegate {
 /// ends, the tinted part between them is what gets exported, and the line is the playhead.
 private struct StudioTrimBar: View {
     @ObservedObject var viewModel: StudioViewModel
+    @Binding var viewport: StudioTimelineViewport
+    private var window: StudioTimeWindow { viewport.source }
     @State private var dragStartTime: Double?
+    @State private var grabOffset: CGFloat?
+    @GestureState private var scrubbing = false
+    @State private var scrubX: CGFloat?
 
     private static let space = "studioTrimBar"
     private let handleWidth = StudioTimelineMetrics.edgeInset
@@ -2317,42 +2545,39 @@ private struct StudioTrimBar: View {
             let trimStart = viewModel.editor?.trimStart ?? 0
             let trimEnd = viewModel.editor?.trimEnd ?? duration
             let usable = max(1, proxy.size.width - handleWidth * 2)
-            let startX = CGFloat(trimStart / duration) * usable
-            let endX = CGFloat(trimEnd / duration) * usable
-            let playheadFraction = min(max(viewModel.playhead / duration, 0), 1)
-            let playheadX = handleWidth + CGFloat(playheadFraction) * usable
+            let startX = window.blockX(trimStart, usable: usable)
+            let endX = window.blockX(trimEnd, usable: usable)
+            let playheadX = window.x(viewModel.playhead, usable: usable)
 
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 5)
                     .fill(Color.primary.opacity(0.1))
                     .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
-                            .onChanged { value in
-                                let fraction = Double((value.location.x - handleWidth) / usable)
-                                viewModel.scrub(to: min(max(fraction, 0), 1) * duration)
-                            }
-                    )
+                    .gesture(scrubGesture(usable: usable))
                     .accessibilityHidden(true)
 
                 RoundedRectangle(cornerRadius: 3)
                     .fill(Color.accentColor.opacity(0.3))
                     .frame(width: max(0, endX - startX))
-                    .offset(x: startX + handleWidth)
+                    .offset(x: startX)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
 
-                cutGaps(trimStart: trimStart, trimEnd: trimEnd, usable: usable, duration: duration)
+                cutGaps(trimStart: trimStart, trimEnd: trimEnd, usable: usable)
 
                 handle(isStart: true, time: trimStart, usable: usable, duration: duration)
-                    .offset(x: startX)
+                    .offset(x: startX - handleWidth)
                 handle(isStart: false, time: trimEnd, usable: usable, duration: duration)
-                    .offset(x: endX + handleWidth)
+                    .offset(x: endX)
 
                 Rectangle()
                     .fill(Color.primary)
                     .frame(width: 2)
-                    .allowsHitTesting(false)
+                    .frame(width: handleWidth)
+                    .contentShape(Rectangle())
+                    .pointerStyle(.columnResize)
+                    .gesture(scrubGesture(usable: usable))
+                    .help("Drag to scrub. Hold at either edge to scroll.")
                     .accessibilityElement()
                     .accessibilityLabel("Playhead")
                     .accessibilityValue(viewModel.editor?.playheadText(sourceTime: viewModel.playhead) ?? "")
@@ -2366,21 +2591,53 @@ private struct StudioTrimBar: View {
                             break
                         }
                     }
-                    .offset(x: playheadX - 1)
+                    .offset(x: playheadX - handleWidth / 2)
             }
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+            .clipped()
+            .contentShape(Rectangle())
             .coordinateSpace(.named(Self.space))
+            .onChange(of: scrubbing) { _, active in
+                if !active { grabOffset = nil; scrubX = nil }
+            }
+            .task(id: scrubX != nil) {
+                while scrubX != nil {
+                    try? await Task.sleep(for: .milliseconds(33))
+                    guard !Task.isCancelled, let x = scrubX, viewModel.canNavigateTimeline else { return }
+                    let step = window.scrubStep(offset: x - handleWidth, width: usable)
+                    guard step != 0 else { scrubX = nil; return }
+                    viewport.pan(step)
+                    viewModel.scrub(to: window.time(at: x, usable: usable))
+                }
+            }
         }
     }
 
-    private func cutGaps(trimStart: Double, trimEnd: Double, usable: CGFloat, duration: Double) -> some View {
+    private func scrubGesture(usable: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
+            .updating($scrubbing) { _, held, _ in held = true }
+            .onChanged { value in
+                if grabOffset == nil {
+                    let offset = value.startLocation.x - window.x(viewModel.playhead, usable: usable)
+                    grabOffset = abs(offset) <= handleWidth / 2 ? offset : 0
+                }
+                let x = value.location.x - (grabOffset ?? 0)
+                viewModel.scrub(to: window.time(at: x, usable: usable))
+                let atEdge = window.scrubStep(offset: x - handleWidth, width: usable) != 0
+                scrubX = atEdge && abs(value.translation.width) >= 2 ? x : nil
+            }
+            .onEnded { _ in grabOffset = nil; scrubX = nil }
+    }
+
+    private func cutGaps(trimStart: Double, trimEnd: Double, usable: CGFloat) -> some View {
         ForEach(Array(viewModel.cuts.enumerated()), id: \.offset) { _, cut in
             let from = max(cut.start, trimStart)
             let to = min(cut.end, trimEnd)
             if to > from {
                 Rectangle()
                     .fill(Color(nsColor: .windowBackgroundColor).opacity(0.85))
-                    .frame(width: CGFloat((to - from) / duration) * usable)
-                    .offset(x: handleWidth + CGFloat(from / duration) * usable)
+                    .frame(width: max(0, window.blockX(to, usable: usable) - window.blockX(from, usable: usable)))
+                    .offset(x: window.blockX(from, usable: usable))
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -2409,7 +2666,7 @@ private struct StudioTrimBar: View {
                             dragStartTime = time
                             viewModel.beginGesture()
                         }
-                        setTrim(isStart: isStart, to: start + Double(value.translation.width / usable) * duration)
+                        setTrim(isStart: isStart, to: start + Double(value.translation.width / usable) * window.span)
                     }
                     .onEnded { _ in
                         dragStartTime = nil

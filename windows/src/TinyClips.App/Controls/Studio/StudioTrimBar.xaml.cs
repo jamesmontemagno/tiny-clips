@@ -34,7 +34,7 @@ public sealed partial class StudioTrimBar : UserControl
     private readonly List<Border> _keptParts = [];
     private readonly List<(double Start, double End)> _keptRuns = [];
     private IReadOnlyList<StudioTimeSegment> _keptSegments = [];
-    private double _duration = 0.0001;
+    private StudioTimeWindow _window;
     private double _trimStart;
     private double _trimEnd;
     private double _playhead;
@@ -44,11 +44,35 @@ public sealed partial class StudioTrimBar : UserControl
     private double _dragStartTime;
     private bool _isScrubbing;
     private uint _scrubPointerId;
+    private double _scrubX;
+    private double _scrubStartX;
+    private double _grabOffset;
+    private readonly DispatcherTimer _edgeScroll = new() { Interval = TimeSpan.FromMilliseconds(33) };
+
+    internal bool IsTracking => _isScrubbing || _dragThumb is not null;
+    internal event Action<double>? ScrubScrollRequested;
+    internal event Action<double>? RevealRequested;
+
+    internal void SetWindow(StudioTimeWindow window)
+    {
+        if (_window == window) return;
+        _window = window;
+        PlaceParts();
+    }
 
     public StudioTrimBar()
     {
         InitializeComponent();
         IsEnabledChanged += OnIsEnabledChanged;
+        _edgeScroll.Tick += OnEdgeScroll;
+        Unloaded += (_, _) => EndScrub();
+        foreach (var thumb in new[] { StartThumb, EndThumb, PlayheadThumb })
+        {
+            thumb.GotFocus += (_, _) =>
+            {
+                if (thumb.FocusState == FocusState.Keyboard) RevealRequested?.Invoke(thumb.Value);
+            };
+        }
     }
 
     /// <summary>Raised when the pointer takes hold of a handle. Everything until it lets go is one change.</summary>
@@ -102,16 +126,16 @@ public sealed partial class StudioTrimBar : UserControl
         string playheadText)
     {
         var length = double.IsFinite(duration) ? Math.Max(duration, 0) : 0;
-        _duration = Math.Max(length, 0.0001);
+        if (length != _window.Duration) _window = new(0, length, length);
         _trimStart = trimStart;
         _trimEnd = trimEnd;
         _keptSegments = keptSegments;
         _playhead = playhead;
 
-        var trimLargeStep = Math.Min(trimStep * TrimLargeStepCount, _duration);
+        var trimLargeStep = Math.Min(trimStep * TrimLargeStepCount, length);
         StartThumb.Update(0, length, trimStart, trimStep, trimLargeStep, trimStartText);
         EndThumb.Update(0, length, trimEnd, trimStep, trimLargeStep, trimEndText);
-        PlayheadThumb.Update(0, length, playhead, frameDuration, Math.Max(frameDuration, Math.Min(1, _duration)), playheadText);
+        PlayheadThumb.Update(0, length, playhead, frameDuration, Math.Max(frameDuration, Math.Min(1, length)), playheadText);
         PlaceParts();
     }
 
@@ -131,11 +155,18 @@ public sealed partial class StudioTrimBar : UserControl
 
     protected override AutomationPeer OnCreateAutomationPeer() => new StudioTrimBarAutomationPeer(this);
 
-    private void OnRootSizeChanged(object sender, SizeChangedEventArgs e) => PlaceParts();
+    private void OnRootSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        Parts.Clip = new Microsoft.UI.Xaml.Media.RectangleGeometry { Rect = new(0, 0, e.NewSize.Width, e.NewSize.Height) };
+        PlaceParts();
+    }
 
     // The handles keep their accent color, so while the editor is disabled they are dimmed instead.
-    private void OnIsEnabledChanged(object sender, DependencyPropertyChangedEventArgs e) =>
+    private void OnIsEnabledChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
         Parts.Opacity = IsEnabled ? 1 : DisabledOpacity;
+        if (!IsEnabled) EndScrub();
+    }
 
     private void PlaceParts()
     {
@@ -192,8 +223,8 @@ public sealed partial class StudioTrimBar : UserControl
 
         for (var index = 0; index < _keptParts.Count; index++)
         {
-            var left = Fraction(_keptRuns[index].Start) * usable;
-            var right = Fraction(_keptRuns[index].End) * usable;
+            var left = StudioTimelineMetrics.BlockEdge(Fraction(_keptRuns[index].Start) * usable, usable);
+            var right = StudioTimelineMetrics.BlockEdge(Fraction(_keptRuns[index].End) * usable, usable);
             _keptParts[index].Height = height;
             _keptParts[index].Width = Math.Max(0, right - left);
             Canvas.SetLeft(_keptParts[index], left + HandleWidth);
@@ -203,21 +234,20 @@ public sealed partial class StudioTrimBar : UserControl
     private void PlacePlayhead() =>
         Canvas.SetLeft(PlayheadThumb, HandleWidth + Fraction(_playhead) * UsableWidth - PlayheadThumb.Width / 2);
 
-    private double Fraction(double time) => Math.Min(Math.Max(time / _duration, 0), 1);
+    private double Fraction(double time) => _window.Fraction(time);
 
     // Scrubbing on the track
 
     private void OnTrackPointerPressed(object sender, PointerRoutedEventArgs e)
     {
         var point = e.GetCurrentPoint(Root);
-        if (_isScrubbing || !IsPrimaryPress(e, point) || !Track.CapturePointer(e.Pointer))
+        if (IsTracking || !IsPrimaryPress(e, point) || !Root.CapturePointer(e.Pointer))
         {
             return;
         }
 
-        _isScrubbing = true;
         _scrubPointerId = e.Pointer.PointerId;
-        ScrubTo(point.Position.X);
+        BeginScrub(point.Position.X);
         e.Handled = true;
     }
 
@@ -225,24 +255,60 @@ public sealed partial class StudioTrimBar : UserControl
     {
         if (_isScrubbing && e.Pointer.PointerId == _scrubPointerId)
         {
-            ScrubTo(e.GetCurrentPoint(Root).Position.X);
+            DragScrub(e.GetCurrentPoint(Root).Position.X);
             e.Handled = true;
         }
     }
 
     private void OnTrackPointerEnded(object sender, PointerRoutedEventArgs e)
     {
-        if (_isScrubbing && e.Pointer.PointerId == _scrubPointerId)
+        if (_isScrubbing && e.Pointer.PointerId == _scrubPointerId) EndScrub();
+    }
+
+    internal void BeginScrub(double x)
+    {
+        _isScrubbing = true;
+        _scrubStartX = x;
+        var offset = x - (Canvas.GetLeft(PlayheadThumb) + PlayheadThumb.Width / 2);
+        _grabOffset = Math.Abs(offset) <= PlayheadThumb.Width / 2 ? offset : 0;
+        ScrubTo(x - _grabOffset);
+    }
+
+    internal void DragScrub(double x)
+    {
+        if (!_isScrubbing) return;
+        _scrubX = x - _grabOffset;
+        ScrubTo(_scrubX);
+        if (Math.Abs(x - _scrubStartX) >= 2 && _window.ScrubStep(_scrubX - HandleWidth, UsableWidth) != 0)
         {
-            _isScrubbing = false;
-            Track.ReleasePointerCaptures();
+            if (!_edgeScroll.IsEnabled) _edgeScroll.Start();
         }
+        else _edgeScroll.Stop();
+    }
+
+    internal void EndScrub()
+    {
+        if (!_isScrubbing) return;
+        _isScrubbing = false;
+        _edgeScroll.Stop();
+        Root.ReleasePointerCaptures();
+    }
+
+    private void OnEdgeScroll(object? sender, object e)
+    {
+        var step = _window.ScrubStep(_scrubX - HandleWidth, UsableWidth);
+        if (!_isScrubbing || step == 0 || !IsLoaded)
+        {
+            _edgeScroll.Stop();
+            return;
+        }
+        ScrubScrollRequested?.Invoke(step);
+        ScrubTo(_scrubX);
     }
 
     private void ScrubTo(double x)
     {
-        var fraction = Math.Min(Math.Max((x - HandleWidth) / UsableWidth, 0), 1);
-        ScrubRequested?.Invoke(this, fraction * _duration);
+        ScrubRequested?.Invoke(this, StudioTimelineMetrics.GetTime(x, _window, Root.ActualWidth));
     }
 
     // Dragging a handle
@@ -251,7 +317,7 @@ public sealed partial class StudioTrimBar : UserControl
     {
         var thumb = (StudioTrimThumb)sender;
         var point = e.GetCurrentPoint(Root);
-        if (_dragThumb is not null || !IsPrimaryPress(e, point) || !thumb.CapturePointer(e.Pointer))
+        if (IsTracking || !IsPrimaryPress(e, point) || !thumb.CapturePointer(e.Pointer))
         {
             return;
         }
@@ -277,7 +343,7 @@ public sealed partial class StudioTrimBar : UserControl
 
         // Measured in the bar's space, which stays still while the handle moves.
         var deltaX = e.GetCurrentPoint(Root).Position.X - _dragStartX;
-        RequestTrim(_dragThumb, _dragStartTime + deltaX / UsableWidth * _duration);
+        RequestTrim(_dragThumb, _dragStartTime + deltaX / UsableWidth * _window.Span);
         e.Handled = true;
     }
 

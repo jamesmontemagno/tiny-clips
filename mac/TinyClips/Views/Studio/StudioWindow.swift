@@ -938,6 +938,15 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         let key = event.charactersIgnoringModifiers?.lowercased()
 
+        if viewModel.canNavigateTimeline, !isMouseButtonHeld,
+           modifiers == [.command] || (modifiers == [.command, .shift] && (key == "+" || key == "=")) {
+            switch key {
+            case "+", "=": viewModel.timelineZoomRequests.send(1); return true
+            case "-": viewModel.timelineZoomRequests.send(-1); return true
+            case "0": viewModel.timelineZoomRequests.send(0); return true
+            default: break
+            }
+        }
         if (key == "c" || key == "v"), modifiers == [.command] {
             if !isMouseButtonHeld && !event.isARepeat {
                 if key == "c" { viewModel.copySelectedAnnotation() }
