@@ -172,7 +172,7 @@ public enum StudioRedactLevel
 public sealed record StudioProject
 {
     public const int CurrentSchemaVersion = 1;
-    public const int SupportedSchemaVersion = 2;
+    public const int SupportedSchemaVersion = 3;
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
     public string Id { get; init; } = string.Empty;
     public string Name { get; init; } = string.Empty;
@@ -186,7 +186,7 @@ public sealed record StudioProject
     public StudioMediaSource[]? MediaSources { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StudioTimeline? Timeline { get; init; }
-    /// <summary>The segments planned for this project (schema 2 only). Null for an unplanned project.</summary>
+    /// <summary>The segments planned for this timeline project. Null for an unplanned project.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StudioPlan? Plan { get; init; }
     public StudioCanvas Canvas { get; init; } = new();
@@ -230,9 +230,40 @@ public sealed record StudioMediaSource
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
 }
 
+public sealed record StudioNarrationSource
+{
+    public string Id { get; init; } = string.Empty;
+    public string File { get; init; } = string.Empty;
+    public double Duration { get; init; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+}
+
+public sealed record StudioAudioClip
+{
+    public string Id { get; init; } = string.Empty;
+    public string SourceId { get; init; } = string.Empty;
+    public string Name { get; init; } = string.Empty;
+    public double ProjectStart { get; init; }
+    public double SourceStart { get; init; }
+    public double SourceEnd { get; init; }
+    public double Volume { get; init; } = 1;
+    public bool Muted { get; init; }
+    [JsonIgnore]
+    public double ProjectEnd => ProjectStart + (SourceEnd - SourceStart);
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+}
+
 public sealed record StudioTimeline
 {
     public StudioTimelineClip[] Clips { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioNarrationSource[]? AudioSources { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioAudioClip[]? AudioClips { get; init; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
@@ -495,6 +526,8 @@ public sealed record StudioAudio
 
     public double SystemVolume { get; init; } = 1;
     public double MicrophoneVolume { get; init; } = 1;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioTimeRange[]? Silences { get; init; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];

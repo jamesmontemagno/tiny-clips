@@ -9,14 +9,18 @@ own `CHANGELOG.md` at the repository root.
 - Studio backgrounds can now use a picture. Choose **Image** in the Background style control (**Solid · Gradient · Image**) and pick a still PNG, JPEG, or WebP of up to 32 megapixels. Studio copies the image into the project, fills the canvas with it, and includes it in exports and saved project folders. The action is undoable. **Save as Default Look** keeps the background colors but not the image, which stays with its project. This is UI-only and isn't available through Agent Control.
 - Studio’s **Annotate → Magnify** adds a timed lens over the live video. Pin it to the screen or frame, adjust zoom and diameter, and switch between glass and plain optics. It stays editable on each clip and appears in the export.
 - **Magnify** (`M`) highlights screenshot details with movable, resizable lenses. Click the image to place a lens, or focus the canvas and press **Enter** to place it at the image center. Adjust zoom or turn off glass optics for a plain lens. Saved and copied images include the lenses, which mask redacted pixels. Also available through Agent Control.
+- Record microphone narration from the Studio playhead after a cancelable 3-second countdown, or import a spoken recording there without waiting. Move, trim, mix and mute overlapping narrations, and silence passages of the original audio without cutting the picture. Using either new edit upgrades the project to v3; older apps will not open it. Editable copies retain the original sound.
 - Video, Studio, and camera-only setup now show a slim live microphone level bar beside the microphone button. Hover it for status: quiet input and permission/device problems have separate messages, and problems turn the bar red. It appears only while the microphone is on, without adding a row or shifting the toolbar. Preview audio is not saved, and the microphone is released before recording starts. This feedback is UI-only.
 
 ### Changed
 - Studio’s Background swatches have more room between them, so solid and gradient presets are easier to tell apart and click.
 - Updated the Windows app to .NET 11, C# 15, and Windows App SDK 2.7.0. Direct installers remain self-contained CoreCLR packages; Store builds remain framework-dependent. No new Agent Control commands or project-format changes.
 - Studio audio mixing reuses bounded, owned decoder-block buffers instead of allocating a copy for every normal block, preserving exact samples and seek behavior.
+- Studio shows up to three narration and editing lanes at once, each with an icon on the left. Scroll for more without moving the clip strip or trim bar. Silence and annotation drags show their timing and apply on release; silence controls use tenths of a second.
+- Studio’s timeline uses one fewer row. **Add clip** sits left of the clips, and a lone clip fills the strip. **Clip** sits beside **Add zoom**; edit buttons switch to icons with tooltips when their names won’t fit. Find **Add narration** in the **Audio** inspector.
 
 ### Fixed
+- Studio no longer lags when you move or resize zooms, cuts, speed changes, scene starts, or narrations on the timeline. Blocks follow the pointer and show their timing; the project, preview, and playhead update once on release, as one undo step.
 - Restored validation of historical self-contained .NET 10 releases in Sandbox, launch smoke, and WinGet submission, while retaining strict .NET 11 and media-payload checks for current builds.
 - Preserved normal-speed defaults when a Studio project's playback rate is missing or null under the new JSON serializer.
 - Preserved tray polling expiry and Studio background-image refresh across sleep after .NET 11 changed `Environment.TickCount64`.

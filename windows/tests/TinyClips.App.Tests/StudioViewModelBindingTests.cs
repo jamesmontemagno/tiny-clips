@@ -489,6 +489,76 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         Assert.Empty(_controls.OutOfStep());
     }
 
+    [Theory]
+    [InlineData(false, 3.375)]
+    [InlineData(true, 5.375)]
+    public async Task NarrationUsesTheEditedPlayheadAndUndoesBackToTheOriginal(bool laterClip, double expectedStart)
+    {
+        var id = CreateProject(project => project with
+        {
+            Edits = new()
+            {
+                TrimStart = 1, Cuts = [new() { Start = 2, End = 3 }],
+                Speed = [new() { Start = 4, End = 6, Rate = 2 }],
+            },
+        }, camera: false);
+        if (laterClip)
+        {
+            Projects.SaveEvents(id, new StudioEvents());
+            var timeline = StudioTimelineEditing.ToTimelineProject(Projects.Load(id));
+            var lane = timeline.Timeline!;
+            var intro = lane.Clips[0] with { Id = "intro", SourceEnd = 2, Edits = new() };
+            Projects.Save(timeline with { Timeline = lane with { Clips = [intro, lane.Clips[0]] } });
+        }
+        var model = await OpenAsync(id, _controls, enableTimelineImports: true);
+        var file = Path.Combine(Projects.GetPaths(Projects.Load(id)).ProjectDirectory, "sample.wav");
+        using (var writer = new NAudio.Wave.WaveFileWriter(file, new NAudio.Wave.WaveFormat(48000, 16, 2)))
+            writer.Write(new byte[48000 * 4].AsSpan());
+        if (laterClip) model.ScrubProject(expectedStart);
+        else model.Scrub(6.375);
+        Assert.Equal(6.375, model.Playhead);
+        await model.AddNarrationAsync(() =>
+        {
+            Assert.False(model.IsEditable);
+            model.Scrub(8);
+            return Task.FromResult<string?>(file);
+        }, null, TestContext.Current.CancellationToken);
+        Pump();
+        Assert.False(model.HasError, model.ErrorMessage);
+        Assert.Equal(expectedStart, model.SelectedNarration!.ProjectStart);
+        Assert.Equal(expectedStart, model.ProjectPlayhead);
+        _controls.Move(nameof(StudioViewModel.NarrationVolume), 0.35);
+        _controls.Move(nameof(StudioViewModel.NarrationMuted), true);
+        Pump();
+        Assert.True(model.SelectedNarration.Muted);
+        Assert.Equal(0.35, model.Manifest!.Timeline!.AudioClips![0].Volume);
+        Assert.False(model.IsMuted);
+        Assert.Equal(1, model.Volume);
+        model.Undo();
+        model.Undo();
+        Pump();
+        Assert.False(model.NarrationMuted);
+        Assert.Equal(1, model.NarrationVolume);
+        model.Undo();
+        Pump();
+        Assert.Equal(laterClip ? 2 : 1, model.Manifest!.SchemaVersion);
+        Assert.Empty(_controls.OutOfStep());
+    }
+
+    [Fact]
+    public async Task DeniedNarrationLeavesTheEditorReadyAndTheProjectUnchanged()
+    {
+        var model = await OpenAsync(CreateProject(), enableTimelineImports: true);
+        model.RecordNarration = (vm, input, cancel) => vm.RecordNarrationAsync(input, () => Task.FromResult(false), cancel);
+        await model.AddNarrationAsync(null, new("", "Test input"), TestContext.Current.CancellationToken);
+        Pump();
+        Assert.Contains("microphone access", model.ErrorMessage);
+        Assert.False(model.IsAddingNarration);
+        Assert.True(model.CanAddNarration);
+        Assert.False(model.CanUndo);
+        Assert.Equal(1, model.Manifest!.SchemaVersion);
+    }
+
     // ---- Selecting, stepping and playing
 
     [Fact]
@@ -835,9 +905,9 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         var viewModel = await OpenAsync(CreateEditedProject(), _controls);
         foreach (var binding in _controls.Bindings)
         {
-            if (binding.Property == nameof(StudioViewModel.HasError))
+            if (binding.Property is nameof(StudioViewModel.HasError) or nameof(StudioViewModel.NarrationMuted) or nameof(StudioViewModel.NarrationVolume))
             {
-                // The message bar's close button: it has its own test below.
+                // The message bar and controls that require a selected narration have separate tests.
                 continue;
             }
 

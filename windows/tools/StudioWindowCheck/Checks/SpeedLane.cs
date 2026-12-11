@@ -126,6 +126,7 @@ internal sealed partial class WindowChecks
         Press(grab);
         Drag(grab + 60);
         var half = SpeedAt(2);
+        var halfBlock = BlockAt(2, XOf(6) + 60);
         Drag(grab + 120);
         LetGo();
         var whole = SpeedAt(2);
@@ -139,12 +140,12 @@ internal sealed partial class WindowChecks
         Invoke(editor, "StudioRedoButton");
         var redone = Until(() => SpeedAt(2), now => Same(now.Start, 6 + by), 1);
         _report.Check(
-            "a press on a speed change that moves less than 3 changes nothing. Dragged, the middle of a block moves the whole speed change and keeps its length and its rate: its block follows, the playhead stays where it was pressed, and the whole drag is one undo step, through which the speed change stays selected",
+            "a press on a speed change that moves less than 3 changes nothing. Dragged, the middle of a block moves the whole speed change and keeps its length and its rate: its block follows while the speed change stays as it was until the drag is let go, the playhead stays where it was pressed, and the whole drag is one undo step, through which the speed change stays selected",
             still.Item1 == Describe(opened[2]) && !still.Item2 && still.Item3 == 2
-                && Same(half.Start, 6 + (by / 2)) && Same(half.End, 7.5 + (by / 2)) && Same(whole.Start, 6 + by) && Same(whole.End, 7.5 + by) && whole.Rate == 4 && Same(headAfterMove, 6.5, 0.01)
+                && Describe(half) == Describe(opened[2]) && Math.Abs(halfBlock.Left - (XOf(6) + 60)) <= 1 && Same(whole.Start, 6 + by) && Same(whole.End, 7.5 + by) && whole.Rate == 4 && Same(headAfterMove, 6.5, 0.01)
                 && Math.Abs(movedLeft - (XOf(6) + 120)) <= 1 && Math.Abs(movedWidth - blocks[2].Width) <= 1
                 && undone == Describe(opened[2]) && nothingLeft && selectedAfterUndo == 2 && Same(redone.Start, 6 + by) && Same(redone.End, 7.5 + by),
-            $"not moved: {still.Item1}, Undo enabled {still.Item2}; 120 along the lane is {Seconds(by)} s; after 60 the speed change is {Describe(half)}, after 120 {Describe(whole)} with the playhead at {Seconds(headAfterMove)} s and its block {F(movedWidth, "0.#")} wide at {F(movedLeft, "0.#")}; "
+            $"not moved: {still.Item1}, Undo enabled {still.Item2}; 120 along the lane is {Seconds(by)} s; after 60 the speed change is {Describe(half)} and its block at {F(halfBlock.Left, "0.#")}, after 120 {Describe(whole)} with the playhead at {Seconds(headAfterMove)} s and its block {F(movedWidth, "0.#")} wide at {F(movedLeft, "0.#")}; "
                 + $"after one Undo {undone} with nothing left to undo: {nothingLeft}, selected speed change {selectedAfterUndo + 1}; after Redo {Describe(redone)}");
 
         // Dragged on to the right, further than there is room: it stops against the next speed change, and the two touch.
@@ -168,21 +169,25 @@ internal sealed partial class WindowChecks
         // The first pixels of a block move where the speed change starts.
         Timeline.Mark("14: dragging the ends of a speed change");
         var first = Block(0);
+        var pressedAt = 1 + (3 * secondsPerPixel);
         Press(first.Left + 3);
         Drag(first.Left + 3 - 30);
         var startEarlier = SpeedAt(0);
+        var drawnEarlier = BlockAt(0, first.Left - 30);
         var headAtStart = Playhead(editor);
         Drag(first.Left + 3 - 300);
         var startAtZero = SpeedAt(0);
+        var drawnAtZero = BlockAt(0, XOf(0));
         Drag(first.Left + 3 + 300);
         LetGo();
         var startAgainstEnd = SpeedAt(0);
         var headAgainstEnd = Playhead(editor);
         _report.Check(
-            "the handle at the start of a block of 28 or more, taken 3 in, moves where its speed change starts, and the playhead follows it: no earlier than the start of the recording, and no later than a tenth of a second before the speed change's end, which stays",
-            Same(startEarlier.Start, 1 - (30 * secondsPerPixel)) && startEarlier.End == 2 && Same(headAtStart, startEarlier.Start)
-                && startAtZero.Start == 0 && startAtZero.End == 2 && Same(startAgainstEnd.Start, 1.9) && startAgainstEnd.End == 2 && Same(headAgainstEnd, 1.9) && SelectedSpeedOf(editor) == 0,
-            $"30 to the left: {Describe(startEarlier)}, playhead {Seconds(headAtStart)} s; far to the left: {Describe(startAtZero)}; far to the right: {Describe(startAgainstEnd)}, playhead {Seconds(headAgainstEnd)} s");
+            "the handle at the start of a block of 28 or more, taken 3 in, draws where its speed change would start while the speed change and the playhead stay; let go, it starts there and the playhead follows it: no earlier than the start of the recording, and no later than a tenth of a second before the speed change's end, which stays",
+            Describe(startEarlier) == Describe(opened[0]) && Math.Abs(drawnEarlier.Left - (first.Left - 30)) <= 1 && Same(headAtStart, pressedAt, 0.01)
+                && Describe(startAtZero) == Describe(opened[0]) && Math.Abs(drawnAtZero.Left - XOf(0)) <= 1
+                && Same(startAgainstEnd.Start, 1.9) && startAgainstEnd.End == 2 && Same(headAgainstEnd, 1.9) && SelectedSpeedOf(editor) == 0,
+            $"30 to the left: {Describe(startEarlier)}, its block at {F(drawnEarlier.Left, "0.#")}, playhead {Seconds(headAtStart)} s; far to the left: {Describe(startAtZero)}, its block at {F(drawnAtZero.Left, "0.#")}; let go far to the right: {Describe(startAgainstEnd)}, playhead {Seconds(headAgainstEnd)} s");
         Invoke(editor, "StudioUndoButton");
         var startBack = Until(() => Describe(SpeedAt(0)), now => now == Describe(opened[0]), 1);
 
@@ -192,18 +197,21 @@ internal sealed partial class WindowChecks
         Press(end);
         Drag(end + 40);
         var endLater = SpeedAt(0);
+        var drawnLater = Until(() => Block(0), block => Math.Abs(block.Width - (first.Width + 40)) <= 1, 1);
         var headAtEnd = Playhead(editor);
         Drag(end + 400);
         var endAgainstNext = SpeedAt(0);
+        var drawnAgainstNext = Until(() => Block(0), block => Math.Abs(block.Left + block.Width - XOf(4)) <= 1, 1);
         Drag(end - 400);
         LetGo();
         var endAgainstStart = SpeedAt(0);
         var headAgainstStart = Playhead(editor);
         _report.Check(
-            "the handle at the end of a block of 28 or more, taken 3 in, moves where its speed change ends, and the playhead follows it: no later than where the next one starts, and no earlier than a tenth of a second after the speed change's start, which stays; the one Undo before it took the whole drag of the start back",
-            startBack == Describe(opened[0]) && endLater.Start == 1 && Same(endLater.End, 2 + (40 * secondsPerPixel)) && Same(headAtEnd, endLater.End)
-                && endAgainstNext.Start == 1 && Same(endAgainstNext.End, 4) && endAgainstStart.Start == 1 && Same(endAgainstStart.End, 1.1) && Same(headAgainstStart, 1.1),
-            $"after the Undo: {startBack}; 40 to the right: {Describe(endLater)}, playhead {Seconds(headAtEnd)} s; far to the right: {Describe(endAgainstNext)}; far to the left: {Describe(endAgainstStart)}, playhead {Seconds(headAgainstStart)} s");
+            "the handle at the end of a block of 28 or more, taken 3 in, draws where its speed change would end while it and the playhead stay: no later than where the next one starts; let go, it ends there and the playhead follows it: no earlier than a tenth of a second after the speed change's start, which stays; the one Undo before it took the whole drag of the start back",
+            startBack == Describe(opened[0]) && Describe(endLater) == Describe(opened[0]) && Math.Abs(drawnLater.Width - (first.Width + 40)) <= 1 && Same(headAtEnd, 2 - (3 * secondsPerPixel), 0.01)
+                && Describe(endAgainstNext) == Describe(opened[0]) && Math.Abs(drawnAgainstNext.Left + drawnAgainstNext.Width - XOf(4)) <= 1
+                && endAgainstStart.Start == 1 && Same(endAgainstStart.End, 1.1) && Same(headAgainstStart, 1.1),
+            $"after the Undo: {startBack}; 40 to the right: {Describe(endLater)}, its block {F(drawnLater.Width, "0.#")} wide, playhead {Seconds(headAtEnd)} s; far to the right: {Describe(endAgainstNext)}, its block ending at {F(drawnAgainstNext.Left + drawnAgainstNext.Width, "0.#")} (the next one at {F(XOf(4), "0.#")}); let go far to the left: {Describe(endAgainstStart)}, playhead {Seconds(headAgainstStart)} s");
         Invoke(editor, "StudioUndoButton");
         Until(() => Describe(SpeedAt(0)), now => now == Describe(opened[0]), 1);
 

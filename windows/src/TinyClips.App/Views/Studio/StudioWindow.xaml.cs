@@ -311,6 +311,10 @@ public sealed partial class StudioWindow : Window
             RootGrid.UpdateLayout();
             UnavailablePanel.Focus(FocusState.Programmatic);
         }
+        else if (ViewModel.IsAddingNarration)
+        {
+            (ViewModel.IsRecordingNarration ? StopNarrationButton : CancelNarrationButton).Focus(FocusState.Programmatic);
+        }
         else if (ViewModel.IsExporting)
         {
             // The editor under the overlay is disabled, so focus goes to the one thing that works.
@@ -443,7 +447,8 @@ public sealed partial class StudioWindow : Window
             AttachPreviewView();
         }
 
-        var isBusy = ViewModel.IsExporting || ViewModel.IsSavingProject;
+        if (e.PropertyName == nameof(StudioViewModel.IsRecordingNarration)) RequestFocus(FocusRequest.Opened);
+        var isBusy = ViewModel.IsExporting || ViewModel.IsSavingProject || ViewModel.IsAddingNarration;
         if (isBusy == _wasBusy)
         {
             return;
@@ -558,6 +563,11 @@ public sealed partial class StudioWindow : Window
             return;
         }
 
+        if (ViewModel.IsAddingNarration)
+        {
+            if (e.Key == VirtualKey.Escape) { ViewModel.CancelNarration(); e.Handled = true; }
+            return;
+        }
         var key = MapKey(e.Key);
         if (key != StudioShortcutKey.Other
             && RunShortcut(key, IsKeyDown(VirtualKey.Control), IsKeyDown(VirtualKey.Shift), e.KeyStatus.IsMenuKeyDown, e.KeyStatus.WasKeyDown) != StudioShortcutAction.None)
@@ -630,6 +640,7 @@ public sealed partial class StudioWindow : Window
             HasSelectedCut = ViewModel.HasSelectedCut,
             HasSelectedSpeed = ViewModel.HasSelectedSpeed,
             HasSelectedAnnotation = ViewModel.HasSelectedAnnotation,
+            HasSelectedSound = ViewModel.HasSelectedSound,
             CanCopyAnnotation = ViewModel.CanCopyAnnotation,
             CanPasteAnnotation = ViewModel.CanPasteAnnotation,
 
@@ -731,6 +742,13 @@ public sealed partial class StudioWindow : Window
     {
         if (_closeConfirmed)
         {
+            return;
+        }
+
+        if (ViewModel.IsAddingNarration)
+        {
+            args.Cancel = true;
+            RequestFocus(FocusRequest.Opened);
             return;
         }
 
@@ -978,6 +996,7 @@ public sealed partial class StudioWindow : Window
         ViewModel.ChooseExportOptions = null;
         _exportOptionsFlyout?.Hide();
         _exportOptionsAnswer?.TrySetResult(false);
+        ViewModel.AddNarrationRequested -= OnAddNarration;
         _timeline.ClipStrip.AddRequested -= OnClipAddRequested;
         _timeline.ClipStrip.CanRecordSegment = null;
         DisconnectPlanPane();

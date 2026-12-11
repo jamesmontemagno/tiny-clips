@@ -41,5 +41,22 @@
                 Fill="{ThemeResource TextFillColorPrimaryBrush}"
                 Opacity="0.6" />
         </Canvas>
+        <Border
+            x:Name="DragTiming"
+            Padding="5,0"
+            VerticalAlignment="Center"
+            Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+            BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            CornerRadius="4"
+            IsHitTestVisible="False"
+            Visibility="Collapsed">
+            <TextBlock
+                x:Name="DragTimingLabel"
+                AutomationProperties.AccessibilityView="Raw"
+                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                Typography.NumeralAlignment="Tabular" />
+        </Border>
     </Grid>
 </UserControl>

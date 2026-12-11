@@ -62,7 +62,7 @@ enum StudioInspectorPanel: String, CaseIterable, Identifiable {
         case .speed: return "Speed changes"
         case .annotate: return "Annotations: arrows, callouts, text, shapes, emoji, redaction, and magnifying lenses"
         case .captions: return "Captions: import, edit, and export"
-        case .audio: return "Audio: mute and volumes"
+        case .audio: return "Audio: narration, silences, mute and volume"
         case .project: return "Project: save, storage, and delete"
         }
     }
@@ -108,6 +108,7 @@ enum StudioTimelineLane: CaseIterable {
     case cut
     case speed
     case annotate
+    case silence
 
     /// Whether the lane shows. The scene lane needs a camera and more than one scene: one scene
     /// has nothing to choose between, and its panel still edits it.
@@ -123,6 +124,8 @@ enum StudioTimelineLane: CaseIterable {
             return !project.edits.speed.isEmpty
         case .annotate:
             return !project.overlays.annotations.isEmpty
+        case .silence:
+            return !project.audio.silences.isEmpty
         }
     }
 
@@ -131,28 +134,44 @@ enum StudioTimelineLane: CaseIterable {
         allCases.filter { $0.isShown(in: project) }
     }
 
-    static let spacing: CGFloat = 4
+    static let visibleRows = 3
+    static let rowHeight: CGFloat = 30
     static let trimHeight: CGFloat = 36
+
+    static func viewportHeight(rows: Int) -> CGFloat { CGFloat(min(visibleRows, rows)) * rowHeight }
+
+    var label: (title: String, symbol: String) {
+        switch self {
+        case .scene: return ("Scenes", StudioSymbol.showScene)
+        case .zoom: return ("Zooms", StudioSymbol.addZoom)
+        case .cut: return ("Cuts", StudioSymbol.addCut)
+        case .speed: return ("Speed changes", StudioSymbol.addSpeed)
+        case .annotate: return ("Annotations", StudioInspectorPanel.annotate.symbolName)
+        case .silence: return ("Original audio silences", StudioSymbol.addSilence)
+        }
+    }
 
     var height: CGFloat {
         switch self {
         case .scene: return 24
         case .zoom: return 26
-        case .cut, .speed, .annotate: return 22
+        case .cut, .speed, .annotate, .silence: return 22
         }
     }
 
     /// Only the active clip's lanes are drawn. Reserve the tallest actual stack, not the
     /// union of all lane types, so changing clips doesn't resize the preview or waste space.
-    static func minimumStackHeight(in manifest: StudioProject) -> CGFloat? {
+    static func minimumStackHeight(in manifest: StudioProject, narrationRows: Int = 0) -> CGFloat? {
         guard let clips = manifest.timeline?.clips, clips.count > 1, let sources = manifest.mediaSources else { return nil }
         let sourcesByID = Dictionary(uniqueKeysWithValues: sources.map { ($0.id, $0) })
-        return clips.reduce(trimHeight) { tallest, clip in
-            guard let source = sourcesByID[clip.sourceId] else { return tallest }
+        var rows = narrationRows
+        for clip in clips {
+            if rows >= visibleRows { break }
+            guard let source = sourcesByID[clip.sourceId] else { continue }
             let local = clip.resolvedProject(in: manifest, source: source)
-            let height = shown(in: local).reduce(trimHeight) { $0 + spacing + $1.height }
-            return max(tallest, height)
+            rows = max(rows, narrationRows + shown(in: local).count)
         }
+        return trimHeight + viewportHeight(rows: rows)
     }
 }
 
@@ -164,6 +183,8 @@ enum StudioSymbol {
     static let addZoom = StudioInspectorPanel.zoom.symbolName
     static let addCut = StudioInspectorPanel.cut.symbolName
     static let addSpeed = StudioInspectorPanel.speed.symbolName
+    static let addNarration = "mic"
+    static let addSilence = "speaker.slash"
     static let addArrow = "arrow.up.right"
     static let addCallout = "text.bubble"
     static let addText = "textformat"
@@ -200,7 +221,7 @@ enum StudioSymbol {
     static var all: [String] {
         StudioInspectorPanel.allCases.map(\.symbolName) + [
             splitScene, addZoom, addCut, addSpeed, addArrow, addCallout, addText, addRectangle, addEllipse, addRedaction, addEmoji, addMagnify, bringForward, sendBack, suggestZooms, removeSuggestions, delete,
-            trimStart, trimEnd, resetCrop, showScene, saveDefaultLook, saveRecording,
+            trimStart, trimEnd, resetCrop, showScene, saveDefaultLook, saveRecording, addNarration, addSilence,
             generateCaptions, noSpeech, importCaptions, exportCaptions, splitCaption, mergeCaption,
             captionProblem, autoFixCaptions, nextCaptionProblem, searchCaptions,
         ]

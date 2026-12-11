@@ -97,6 +97,22 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
         Wake();
     }
 
+    private Capture.RecordingTimeline? _narrationClock;
+
+    internal void PlayForNarration(double start, Capture.RecordingTimeline clock)
+    {
+        lock (_commands)
+        {
+            if (!_options.ForceMuted || _failed || _disposed)
+                throw new InvalidOperationException("The narration preview is not ready.");
+            _narrationClock = clock;
+            _position = start;
+            _playing = true;
+            _revision++;
+        }
+        Wake();
+    }
+
     public void Play()
     {
         lock (_commands)
@@ -208,9 +224,9 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
                         && _renderer?.TryUpdateAnnotations(project) == true;
                     if (!updatedAnnotations && !ReferenceEquals(applied, project))
                     {
-                        StudioSourceFiles.RequireTimeline(project, _paths);
+                        if (project.SchemaVersion >= 2) StudioSourceFiles.RequireTimeline(project, _paths);
                         audio?.Dispose();
-                        audio = new StudioTimelineAudio(project, _paths, _close.Token);
+                        audio = _options.ForceMuted ? null : new StudioTimelineAudio(project, _paths, _close.Token);
                         lock (_surfaceGate)
                         lock (graphics.Gate)
                         {
@@ -220,15 +236,14 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
                     }
                     applied = project;
                     // Play always issues its own seek before starting sound.
-                    if (!updatedAnnotations)
+                    if (!updatedAnnotations && audio is not null)
                     {
-                        audio!.Seek(StudioRenderingMath.SecondsToSamples(position, audio.Format.SampleRate));
+                        audio.Seek(StudioRenderingMath.SecondsToSamples(position, audio.Format.SampleRate));
                     }
                     lock (_commands)
                     {
                         if (wanted != _revision) continue;
-                        if (playing && audio!.HasAudio && !_options.ForceMuted)
-                            StartSound(audio);
+                        if (playing && audio is { HasAudio: true }) StartSound(audio);
                     }
                     origin = position;
                     started = Stopwatch.GetTimestamp();
@@ -241,7 +256,7 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
                     lock (_soundGate)
                         time += _wave is { } wave
                             ? wave.GetPosition() / (double)(audio!.Format.SampleRate * audio.Format.BlockAlign)
-                            : Stopwatch.GetElapsedTime(started).TotalSeconds;
+                            : _narrationClock?.Elapsed.TotalSeconds ?? Stopwatch.GetElapsedTime(started).TotalSeconds;
                 }
                 var end = time >= _duration;
                 var frame = (long)(Clamp(time) * _fps + 1e-6);

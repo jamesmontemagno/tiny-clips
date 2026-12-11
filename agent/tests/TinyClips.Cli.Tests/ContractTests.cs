@@ -152,6 +152,22 @@ public class ContractTests
     }
 
     [Fact]
+    public void TimelineAudioCanEditButCannotSelectMediaOrActivateAMicrophone()
+    {
+        var command = Contract.Current.Find("studio.timeline.audio")!;
+        var args = JsonNode.Parse("""{"projectId":"p","clipId":"a","expectedModifiedAt":"now","expectedRevision":"r","silences":[{"start":1,"end":2}]}""")!.AsObject();
+        Assert.Null(Contract.Validate(command, args));
+        var properties = Contract.InputSchema(command)["properties"]!.AsObject();
+        Assert.False(properties.ContainsKey("microphone"));
+        Assert.False(properties.ContainsKey("path"));
+        args["path"] = "recording.wav";
+        Assert.NotNull(Contract.Validate(command, args));
+        args.Remove("path");
+        args.Remove("expectedRevision");
+        Assert.NotNull(Contract.Validate(command, args));
+    }
+
+    [Fact]
     public void InputSchemaIncludesNestedAnnotationShape()
     {
         var schema = Contract.InputSchema(Contract.Current.Find("editor.annotate")!);

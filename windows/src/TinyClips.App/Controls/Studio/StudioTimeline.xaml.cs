@@ -1,32 +1,32 @@
 using System.ComponentModel;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using TinyClips.App.ViewModels.Studio;
-using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 
 namespace TinyClips.App.Controls.Studio;
 
-/// <summary>
-/// The bottom of the Studio window: play and pause, the two frame steps, the time, the buttons
-/// that split the scene, add a zoom, start a cut and change the speed, and the two that trim at
-/// the playhead; and under them the scene lane, the zoom lane, the cut lane, the speed lane, the
-/// annotation lane and the trim bar.
-/// </summary>
+/// <summary>The transport and clip strip, scrollable narration and editing lanes, and pinned trim bar.</summary>
 public sealed partial class StudioTimeline : UserControl
 {
     public StudioTimeline(StudioViewModel viewModel)
     {
         ViewModel = viewModel;
         InitializeComponent();
-        SceneLaneHost.Child = new StudioSceneLane(viewModel);
-        ZoomLaneHost.Child = new StudioZoomLane(viewModel);
-        CutLaneHost.Child = new StudioCutLane(viewModel);
-        SpeedLaneHost.Child = new StudioSpeedLane(viewModel);
-        AnnotationLaneHost.Child = new StudioAnnotationLane(viewModel);
+        AddLane(SceneLaneHost, new StudioSceneLane(viewModel), StudioGlyphs.ShowScene);
+        AddLane(ZoomLaneHost, new StudioZoomLane(viewModel), StudioGlyphs.AddZoom);
+        AddLane(CutLaneHost, new StudioCutLane(viewModel), StudioGlyphs.AddCut);
+        AddLane(SpeedLaneHost, new StudioSpeedLane(viewModel), StudioGlyphs.AddSpeed);
+        AddLane(AnnotationLaneHost, new StudioAnnotationLane(viewModel), StudioInspectorPanels.GetGlyph(StudioInspectorPanel.Annotate));
+        AddLane(SilenceLaneHost, new StudioSoundLane(viewModel), StudioGlyphs.AddSilence);
+        PastEndNarration.Height = StudioTimelineLayout.RowHeight;
+        AddTrackIcon(PastEndNarration, StudioGlyphs.AddNarration, "Narration");
+        AddTrackIcon(TrimRow, "\uE78A", "Trim selected clip");
         ClipStrip = new StudioClipStripView(viewModel);
         ClipStripHost.Child = ClipStrip;
-        StudioGlyphRow.Attach(TransportRow);
+        StudioGlyphRow.Attach(TransportRow, allowIconOnly: true);
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
     }
@@ -55,11 +55,13 @@ public sealed partial class StudioTimeline : UserControl
         }
     }
 
+    private int _narrationRows;
+
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         UpdateTrimBar();
-        UpdateMinimumDetailHeight();
+        UpdateLanes();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e) =>
@@ -70,7 +72,7 @@ public sealed partial class StudioTimeline : UserControl
         if (string.IsNullOrEmpty(e.PropertyName))
         {
             UpdateTrimBar();
-            UpdateMinimumDetailHeight();
+            UpdateLanes();
         }
         else if (e.PropertyName == nameof(StudioViewModel.PlayheadText))
         {
@@ -94,29 +96,53 @@ public sealed partial class StudioTimeline : UserControl
             ViewModel.TrimEndText,
             ViewModel.PlayheadText);
 
-    private void UpdateMinimumDetailHeight()
+    // Keep the label outside the track: drags, handles and playheads share the same origin and width.
+    internal static void AddTrackIcon(Grid row, string glyph, string title)
     {
-        DetailLanesStack.MinHeight = ViewModel.Manifest is { } project
-            ? StudioTimelineLayout.MinimumDetailHeight(
-                project,
-                LaneHeight,
-                TrimBar.Height,
-                DetailLanesStack.Spacing)
-            : 0;
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(StudioTimelineLayout.IconColumnWidth) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var icon = new FontIcon { Glyph = glyph, FontSize = 14 };
+        AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
+        ToolTipService.SetToolTip(icon, title);
+        row.Children.Add(icon);
     }
 
-    private double LaneHeight(StudioTimelineLane lane) => lane switch
+    private static void AddLane(Grid row, StudioLane lane, string glyph)
     {
-        StudioTimelineLane.Scene => ChildHeight(SceneLaneHost),
-        StudioTimelineLane.Zoom => ChildHeight(ZoomLaneHost),
-        StudioTimelineLane.Cut => ChildHeight(CutLaneHost),
-        StudioTimelineLane.Speed => ChildHeight(SpeedLaneHost),
-        StudioTimelineLane.Annotate => ChildHeight(AnnotationLaneHost),
-        _ => 0,
-    };
+        row.Height = StudioTimelineLayout.RowHeight;
+        AddTrackIcon(row, glyph, AutomationProperties.GetName(lane));
+        Grid.SetColumn(lane, 1);
+        row.Children.Add(lane);
+    }
 
-    private static double ChildHeight(Border host) =>
-        host.Child is FrameworkElement element ? element.Height : 0;
+    private void UpdateLanes()
+    {
+        var count = ViewModel.NarrationRows.Count;
+        while (_narrationRows > count) LanesStack.Children.RemoveAt(--_narrationRows);
+        while (_narrationRows < count)
+        {
+            var row = new Grid();
+            AddLane(row, new StudioSoundLane(ViewModel, _narrationRows), StudioGlyphs.AddNarration);
+            LanesStack.Children.Insert(_narrationRows, row);
+            _narrationRows++;
+        }
+        var pastEnd = count == 0 && ViewModel.Narrations.Length > 0;
+        PastEndNarration.Visibility = pastEnd ? Visibility.Visible : Visibility.Collapsed;
+        var project = ViewModel.ClipStrip.Count > 1 ? ViewModel.Manifest : ViewModel.Project;
+        LaneViewport.Height = project is null ? 0 : StudioTimelineLayout.ViewportHeight(project, pastEnd ? 1 : count);
+        LaneViewport.Visibility = LaneViewport.Height > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (count > 0) _ = ViewModel.LoadNarrationPeaksAsync();
+    }
+
+    private void OnPastEndNarrationClick(object sender, RoutedEventArgs e) => ViewModel.SelectSound(ViewModel.Narrations[0].Id);
+
+    private void OnClipMenuOpening(object sender, object e)
+    {
+        if (ClipStrip.Track.SelectedItem is { } clip)
+        {
+            ClipStrip.Track.FillClipMenu((MenuFlyout)sender, clip);
+        }
+    }
 
     // A paused playhead goes on to where the new scene has been entered, and no scene can be
     // split again that close to its end. Split is then switched off by what it did. The focus

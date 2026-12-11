@@ -467,9 +467,18 @@ not the package version, when replacing the highlights.
   The Camera panel has a **Camera background** choice: keep, blur, or remove what is behind you. The
   people are found on this PC with the MediaPipe Selfie Segmentation model, which ships with the
   app under the Apache License 2.0 (**Settings › About › Third-party notices**).
-  The Audio panel has **Mute** and a **Volume** slider for the whole video, from 0% to 100% in
-  steps of 5%: the preview plays at that volume and the export has it. The slider is switched
-  off while Mute is on.
+  **Audio → Original audio** mutes, lowers or silences part of the selected video clip without
+  changing the picture. **Audio → Add narration** holds the playhead for a 3-second countdown
+  (Esc to cancel), then plays the edited video silently while you record from that position.
+  Importing a spoken WAV, M4A, AAC or MP3 places it at the playhead without a countdown. Narrations can
+  overlap, move and trim independently and have their own volume and mute. The picture sets
+  the end of playback. A silence or narration upgrades the project to v3; older builds cannot
+  open it. **Generate captions** listens to the selected clip's original tracks, not the edited
+  mix or narration. Portable copies still contain original media and mutes do not redact captions.
+  The timeline shows up to three narration and clip-edit lanes. Hover over an icon on the left
+  for the lane name. Scroll to reach the other lanes; the clip strip, playhead and trim stay put.
+  Drag an annotation or silence to see its timing, then release to apply it. Silence edits snap
+  to tenths of a second.
   **Keep this project**, in the Project panel, pins a project against the storage
   cleanup; it is written at once and is not undone by `Ctrl+Z`.
   A project the editor cannot show says why, and where its screen recording is still there,
@@ -499,7 +508,7 @@ not the package version, when replacing the highlights.
   Saving the project again preserves exported videos and unrelated content beside it.
   While idle, Tiny Clips does not reserve a Stop recording shortcut; `Ctrl+Shift+S` reaches
   Save as in Studio or the foreground app normally.
-- **Multi-clip timelines**: **Add clip** in the clip strip adds video files, a video from the
+- **Multi-clip timelines**: **Add clip** at the left of the clip strip adds video files, a video from the
   Clips Library, or **Record another segment** (the editor is hidden while the take is recorded
   and comes back with it). Additions go at the end, or at the playhead with **Insert at
   playhead**; video files dropped on the strip go where they are dropped. The first addition
@@ -508,8 +517,10 @@ not the package version, when replacing the highlights.
   clips. Added media is copied into the project, and the originals are never changed. Each
   join has a transition button: Cut, Fade Through Black, Fade Through White, or
   Cross-Dissolve. Selecting a clip edits it in the inspectors in its own time, while the
-  playhead and transport follow the whole project. The **Clip** menu splits the selected clip
-  at the playhead, moves it (`Alt+Shift+Left`/`Alt+Shift+Right`) or removes it (`Delete`).
+  playhead and transport follow the whole project. **Clip** beside **Add zoom** splits the selected
+  clip at the playhead, moves it (`Alt+Shift+Left`/`Alt+Shift+Right`) or removes it (`Delete`).
+  If the editing buttons show only icons, hover to see what they do or widen the window
+  to restore their labels.
   Each addition or change is one Undo step, and a choice that cannot be read adds nothing.
   Paired agents can do the same with the `studio.timeline.*` commands
   ([`docs/agent-integration.md`](../docs/agent-integration.md)).

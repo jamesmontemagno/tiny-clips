@@ -14,6 +14,7 @@ struct StudioCompositionSoundTrack {
         let trackCount: Int
         let fadeIn: CMTimeRange?
         let fadeOut: CMTimeRange?
+        var narrationID: String? = nil
 
         func apply(gain: Float, to parameters: AVMutableAudioMixInputParameters) {
             if let fadeIn {
@@ -55,8 +56,11 @@ struct StudioCompositionBuildResult {
         let single = StudioSound.trackGains(project: project, trackCount: soundTrackCountInFile)
         return soundTracks.map { track in
             if clips.isEmpty { return [single[track.indexInFile]] }
-            return track.clipVolumes.map {
-                StudioSound.trackGains(project: $0.state.read().project, trackCount: $0.trackCount)[track.indexInFile]
+            return track.clipVolumes.map { placement in
+                if let id = placement.narrationID {
+                    return project.timeline?.audioClips.first { $0.id == id }?.volume ?? 0
+                }
+                return StudioSound.trackGains(project: placement.state.read().project, trackCount: placement.trackCount)[track.indexInFile]
             }
         }
     }
@@ -141,7 +145,7 @@ enum StudioCompositionBuilder {
         let state = renderState ?? StudioRenderState(project: project, events: events)
         _ = state.update(project: project, events: events)
 
-        if project.schemaVersion == 2 {
+        if project.schemaVersion >= 2 {
             return try await buildTimeline(project, paths: paths, renderSize: renderSize, state: state)
         }
         let timeMap = StudioTimeMap(sourceDuration: project.sources.screen.duration, edits: project.edits)
@@ -643,15 +647,20 @@ extension StudioCompositionBuilder {
                         cameraID = banks[bank].camera?.track.trackID
                     }
                 }
-                if piece.rate == 1, !(clip.audio ?? project.audio).muted {
-                    for (index, track) in media.sound.enumerated() {
-                        let overlap = interval.intersection(track.range)
-                        guard overlap.duration > .zero, target(overlap).duration > .zero else { continue }
-                        if banks[bank].sounds[index] == nil { banks[bank].sounds[index] = try LaneTrack(in: composition, type: .audio) }
-                        banks[bank].sounds[index]?.append(track, source: overlap, target: target(overlap))
-                        if usedSound.insert(index).inserted {
-                            banks[bank].sounds[index]?.volumes.append(.init(range: range, state: context.state, trackCount: media.sound.count,
-                                                                            fadeIn: fadeIn, fadeOut: fadeOut))
+                let audio = clip.audio ?? project.audio
+                if piece.rate == 1, !audio.muted {
+                    for part in StudioTimelineSound.audible(piece.start, piece.end, silences: audio.silences) {
+                        let audible = CMTimeRange(start: part.start == piece.start ? interval.start : time(part.start),
+                                                  end: part.end == piece.end ? interval.end : time(part.end))
+                        for (index, track) in media.sound.enumerated() {
+                            let overlap = audible.intersection(track.range)
+                            guard overlap.duration > .zero, target(overlap).duration > .zero else { continue }
+                            if banks[bank].sounds[index] == nil { banks[bank].sounds[index] = try LaneTrack(in: composition, type: .audio) }
+                            banks[bank].sounds[index]?.append(track, source: overlap, target: target(overlap))
+                            if usedSound.insert(index).inserted {
+                                banks[bank].sounds[index]?.volumes.append(.init(range: range, state: context.state, trackCount: media.sound.count,
+                                                                                fadeIn: fadeIn, fadeOut: fadeOut))
+                            }
                         }
                     }
                 }
@@ -665,13 +674,41 @@ extension StudioCompositionBuilder {
         let instructions = try timelineInstructions(banks: banks, joins: joins.compactMap { $0 },
                                                     renderSize: renderSize, directory: paths.projectDirectory)
         guard !instructions.isEmpty else { throw Error.emptyTimeline }
-        let soundTracks = try banks.flatMap { bank in
+        var soundTracks = try banks.flatMap { bank in
             try bank.screen.commit()
             try bank.camera?.commit()
             return try bank.sounds.sorted(by: { $0.key < $1.key }).map { index, lane in
                 try lane.commit()
                 return StudioCompositionSoundTrack(trackID: lane.track.trackID, indexInFile: index, clipVolumes: lane.volumes)
             }
+        }
+        try StudioTimelineSound.validate(project)
+        let narration = timeline.audioClips.filter { !$0.muted && $0.projectStart < map.duration }
+        let audioByID = Dictionary(uniqueKeysWithValues: timeline.audioSources.map { ($0.id, $0) })
+        for row in StudioTimelineSound.rows(narration) {
+            var lane = try LaneTrack(in: composition, type: .audio)
+            for clip in row {
+                try Task.checkCancellation()
+                guard let source = audioByID[clip.sourceId] else { throw StudioProjectError.invalidProject("Missing narration source") }
+                let url = try source.url(in: paths.projectDirectory)
+                let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+                guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
+                    throw StudioProjectError.invalidProject("No sound in \(source.file)")
+                }
+                let media = try await MediaTrack(track, url: url)
+                guard media.range.isValid, abs(media.range.duration.seconds - source.duration) <= 1.0 / 48_000 else {
+                    throw StudioProjectError.invalidProject("The duration of \(source.file) changed.")
+                }
+                let start = time(clip.projectStart)
+                let duration = min(time(min(map.duration, clip.projectEnd)) - start, time(clip.sourceEnd) - time(clip.sourceStart))
+                guard duration > .zero else { continue }
+                let range = CMTimeRange(start: start, duration: duration)
+                lane.append(media, source: CMTimeRange(start: media.range.start + time(clip.sourceStart), duration: duration), target: range)
+                lane.volumes.append(.init(range: range, state: state, trackCount: 1, fadeIn: nil, fadeOut: nil, narrationID: clip.id))
+            }
+            if lane.volumes.isEmpty { composition.removeTrack(lane.track); continue }
+            try lane.commit()
+            soundTracks.append(StudioCompositionSoundTrack(trackID: lane.track.trackID, indexInFile: 0, clipVolumes: lane.volumes))
         }
         let video = AVMutableVideoComposition()
         // Canvas and cadence belong to the destination, not the first or selected lane clip.

@@ -78,6 +78,39 @@ public sealed class StudioTimelineMediaStoreTests : StudioProjectFolderTestBase
     }
 
     [Fact]
+    public async Task NarrationIsStagedAndPortableAndUndoKeepsItsMedia()
+    {
+        var project = Store.Load(MakeProject(camera: false));
+        var path = Path.Combine(Outside, "speech.wav");
+        using (var writer = new NAudio.Wave.WaveFileWriter(path, new NAudio.Wave.WaveFormat(44100, 16, 1)))
+        {
+            for (int i = 0; i < 44100; i++) writer.WriteSample(i < 22050 ? 0.5f : -0.5f);
+        }
+        var initial = StudioProjectJson.WriteProject(project);
+        using (var abandoned = await Store.StageNarrationAsync(project, path, "Test", 1, Token))
+        {
+            Assert.Equal(initial, StudioProjectJson.WriteProject(Store.Load(project.Id)));
+            Assert.False(File.Exists(Path.Combine(Store.GetPaths(project).ProjectDirectory, abandoned.ProposedProject.Timeline!.AudioSources![0].File)));
+        }
+        using var edit = await Store.StageNarrationAsync(project, path, "Test", 1, Token);
+        var saved = edit.Commit(edit.ProposedProject, Token);
+        var source = Assert.Single(saved.Timeline!.AudioSources!);
+        Assert.Equal(1, source.Duration, 2);
+        File.Delete(path);
+        var model = new StudioEditorModel(project);
+        model.AdoptManifest(saved);
+        model.Undo();
+        Assert.Equal(1, model.Manifest.SchemaVersion);
+        model.Redo();
+        Assert.Equal(source.Id, Assert.Single(model.Manifest.Timeline!.AudioClips!).SourceId);
+        var folder = Path.Combine(Outside, "Spoken");
+        Save(saved.Id, folder);
+        var reopened = Open(folder);
+        var peaks = StudioNarrationMedia.ReadPeaks(source, Store.GetPaths(reopened).ProjectDirectory, Token);
+        Assert.InRange(peaks[10], 0.3f, 0.6f);
+    }
+
+    [Fact]
     public async Task OnlyARecordedTakeIsLinkedToItsDraftAndTheLinkIsReadBack()
     {
         var store = FakeStore();

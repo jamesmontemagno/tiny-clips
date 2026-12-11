@@ -278,6 +278,7 @@ struct StudioProject: Codable, Equatable, Sendable {
     }
 
     private func validateTimeline() throws {
+        try StudioTimelineSound.validate(self)
         guard schemaVersion >= 2 else {
             if plan != nil {
                 throw StudioProjectError.invalidProject("A plan requires schema version 2.")
@@ -393,6 +394,8 @@ struct StudioMediaSource: Codable, Equatable, Sendable {
 
 struct StudioTimeline: Codable, Equatable, Sendable {
     var clips: [StudioTimelineClip]
+    var audioSources: [StudioAudioSource] = []
+    var audioClips: [StudioAudioClip] = []
     var extra: [String: StudioJSONValue]
 
     init(clips: [StudioTimelineClip] = [], extra: [String: StudioJSONValue] = [:]) {
@@ -403,13 +406,17 @@ struct StudioTimeline: Codable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: StudioJSONKey.self)
         clips = try container.decodeCompactArray("clips", default: [])
-        extra = try StudioJSON.decodeExtra(from: container, excluding: ["clips"])
+        audioSources = try container.decodeCompactArray("audioSources", default: [])
+        audioClips = try container.decodeCompactArray("audioClips", default: [])
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["clips", "audioSources", "audioClips"])
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: StudioJSONKey.self)
         try StudioJSON.encodeExtra(extra, to: &container)
         try container.encode(clips, forKey: StudioJSONKey("clips"))
+        if !audioSources.isEmpty { try container.encode(audioSources, forKey: StudioJSONKey("audioSources")) }
+        if !audioClips.isEmpty { try container.encode(audioClips, forKey: StudioJSONKey("audioClips")) }
     }
 }
 
@@ -1252,6 +1259,7 @@ struct StudioAudio: Codable, Equatable, Sendable {
     var muted: Bool
     var systemVolume: Double
     var microphoneVolume: Double
+    var silences: [StudioTimeRange] = []
     /// How loud the video's sound is as a whole, whatever its tracks hold.
     var volume: Double
     var extra: [String: StudioJSONValue]
@@ -1270,12 +1278,14 @@ struct StudioAudio: Codable, Equatable, Sendable {
         systemVolume = try container.decodeDouble("systemVolume", default: 1)
         microphoneVolume = try container.decodeDouble("microphoneVolume", default: 1)
         volume = try container.decodeDouble("volume", default: 1)
-        extra = try StudioJSON.decodeExtra(from: container, excluding: ["muted", "systemVolume", "microphoneVolume", "volume"])
+        silences = try container.decodeCompactArray("silences", default: [])
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["muted", "systemVolume", "microphoneVolume", "volume", "silences"])
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: StudioJSONKey.self)
         try StudioJSON.encodeExtra(extra, to: &container)
+        if !silences.isEmpty { try container.encode(silences, forKey: StudioJSONKey("silences")) }
         try container.encode(muted, forKey: StudioJSONKey("muted"))
         try container.encode(systemVolume, forKey: StudioJSONKey("systemVolume"))
         try container.encode(microphoneVolume, forKey: StudioJSONKey("microphoneVolume"))

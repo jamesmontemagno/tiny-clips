@@ -1,3 +1,7 @@
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using TinyClips.App.Controls.Studio;
 using TinyClips.Core.Studio;
 using TinyClips.Tools.StudioWindowCheck.Capture;
 using TinyClips.Tools.StudioWindowCheck.Host;
@@ -51,6 +55,52 @@ internal sealed partial class WindowChecks
         return (size.Width / editor.Scale, size.Height / editor.Scale);
     }
 
+    private void CheckClipLayout(Editor editor)
+    {
+        var root = editor.Window.Content;
+        root.UpdateLayout();
+        var add = DescendantIn<DropDownButton>(root, "StudioAddClipButton")!;
+        var tile = DescendantIn<StudioClipTile>(root, "StudioClip_0")!;
+        var strip = First<StudioClipStripView>(root)!;
+        var left = add.TransformToVisual(strip).TransformPoint(default);
+        var clip = tile.TransformToVisual(strip).TransformPoint(default);
+        _report.Check("Add clip shares the row with a single clip filling the remaining width",
+            add.Flyout is MenuFlyout && Math.Abs(left.X) < 1 && left.X + add.ActualWidth <= clip.X
+            && Math.Abs(left.Y + add.ActualHeight / 2 - clip.Y - tile.ActualHeight / 2) <= 1
+            && Math.Abs(clip.X + tile.ActualWidth - strip.ActualWidth) <= 1,
+            $"{tile.ActualWidth:0.0} wide at x {clip.X:0.0} in a {strip.ActualWidth:0.0} strip");
+
+        var menu = DescendantIn<DropDownButton>(root, "StudioClipMenuButton")!;
+        var zoom = DescendantIn<Button>(root, "StudioAddZoomButton")!;
+        var next = zoom.TransformToVisual(menu).TransformPoint(default);
+        _report.Check("Clip is next to Add zoom above the strip; Add narration is only in the Audio inspector",
+            menu.IsEnabled && next.X - menu.ActualWidth is >= 0 and <= 12 && Math.Abs(next.Y) <= 1
+            && menu.TransformToVisual(strip).TransformPoint(default).Y + menu.ActualHeight <= 0
+            && DescendantIn<Button>(root, "StudioAddNarrationButton") is null
+            && DescendantIn<Button>(First<StudioInspector>(root), "StudioInspectorNarrationButton") is { Flyout: not null });
+    }
+
+    private void CheckClipSplit(Editor editor)
+    {
+        var root = editor.Window.Content;
+        var model = editor.Window.ViewModel;
+        var track = DescendantIn<StudioClipTrack>(root, "StudioClipTrack")!;
+        model.Scrub(6);
+        var button = DescendantIn<DropDownButton>(root, "StudioClipMenuButton")!;
+        var menu = (MenuFlyout)button.Flyout;
+        menu.ShowAt(button);
+        var split = menu.Items.OfType<MenuFlyoutItem>().Single(item => AutomationProperties.GetAutomationId(item) == "StudioClipSplitItem");
+        new MenuFlyoutItemAutomationPeer(split).Invoke();
+        menu.Hide();
+        root.UpdateLayout();
+        var joined = model.ClipStrip.Count == 2 && track.SelectedItem?.Index == 1
+            && track.SelectedTile!.ActualWidth < track.ActualWidth && DescendantIn<Button>(track, "StudioClipJoin_1") is not null;
+        model.Undo();
+        root.UpdateLayout();
+        _report.Check("splitting from Clip restores multi-clip widths and a join; Undo stretches the lone clip again",
+            joined && model.ClipStrip.Count == 1 && Math.Abs(track.SelectedTile!.ActualWidth - track.ActualWidth) <= 1);
+    }
+
     private void TimelinePictures(string name, bool isLight, List<string> saved)
     {
         Timeline.Mark($"9: scenes, zooms and cuts, {name}");
@@ -94,8 +144,8 @@ internal sealed partial class WindowChecks
 
         // Everything of the transport row and the timeline, as UI Automation places it on the screen.
         var window = (X: (double)sight.Shot.ScreenX, Y: (double)sight.Shot.ScreenY, Right: (double)sight.Shot.ScreenX + sight.Shot.Width, Bottom: (double)sight.Shot.ScreenY + sight.Shot.Height);
-        string[] row = ["StudioPlayPauseButton", "StudioPreviousFrameButton", "StudioNextFrameButton", "StudioTimeText", "StudioSplitSceneButton", "StudioAddZoomButton", "StudioAddCutButton", "StudioAddSpeedButton", "StudioStartHereButton", "StudioEndHereButton"];
-        string[] lanes = [SceneLane, ZoomLane, CutLane, SpeedLane, "StudioTrimBar"];
+        string[] row = ["StudioPlayPauseButton", "StudioPreviousFrameButton", "StudioNextFrameButton", "StudioTimeText", "StudioSplitSceneButton", "StudioClipMenuButton", "StudioAddZoomButton", "StudioAddCutButton", "StudioAddSpeedButton", "StudioStartHereButton", "StudioEndHereButton", "StudioHideTimelineButton"];
+        string[] lanes = ["StudioLaneViewport", "StudioTrimBar"];
         var wrong = new List<string>();
         (string Id, int X, int Y, int Width, int Height)[] Placed(string[] ids) => [.. ids.Select(id => (Id: id, Bounds: Find(editor, id, 0.5)?.Bounds ?? default)).Select(found => (found.Id, found.Bounds.X, found.Bounds.Y, found.Bounds.Width, found.Bounds.Height))];
         void Inside((string Id, int X, int Y, int Width, int Height) element)
@@ -128,13 +178,12 @@ internal sealed partial class WindowChecks
         }
 
         var stacked = Placed(lanes);
-        foreach (var element in stacked)
+        foreach (var element in stacked) Inside(element);
+        var (viewport, trim) = (stacked[0], stacked[1]);
+        var gutter = TinyClips.App.Controls.Studio.StudioTimelineLayout.IconColumnWidth * editor.Scale;
+        if (Math.Abs(trim.X - viewport.X - gutter) > 1 || Math.Abs(viewport.Width - trim.Width - gutter) > 1)
         {
-            Inside(element);
-            if (element.X != stacked[^1].X || element.Width != stacked[^1].Width)
-            {
-                wrong.Add($"{element.Id} is {element.Width} wide at x {element.X}, and the trim bar {stacked[^1].Width} at x {stacked[^1].X}");
-            }
+            wrong.Add($"the lane viewport is {viewport.Width} wide at x {viewport.X} including its icons, and the trim bar {trim.Width} at x {trim.X}");
         }
 
         for (var index = 1; index < stacked.Length; index++)
@@ -163,8 +212,9 @@ internal sealed partial class WindowChecks
         var cutLane = LaneText(editor, CutLane);
         var speedLane = LaneText(editor, SpeedLane);
         _report.Check(
-            $"the window with three scenes, two zooms, two cuts and two speed changes in the {name} theme at {size}, {wantedWidth} × {wantedHeight}: the ten items of the transport row are on one row in their order, the four lanes and the trim bar are one above the other and equally wide, all of it and the header's controls whole inside the window, and the preview shows the playhead's frame as its scene has it, on a canvas at least 400 wide and 225 high",
+            $"the window with three scenes, two zooms, two cuts and two speed changes in the {name} theme at {size}, {wantedWidth} × {wantedHeight}: the transport, scrollable lanes and pinned trim bar fit, with a preview at least 400 wide and 225 high",
             Math.Abs(width - wantedWidth) <= 1 && Math.Abs(height - wantedHeight) <= 1 && wrong.Count == 0 && layout is null && cutSelected && canvas.Width >= 400 && canvas.Height >= 225
+                && OnUi(() => Descendant<Microsoft.UI.Xaml.Controls.ScrollViewer>(editor.Window.Content, "StudioLaneViewport")?.ScrollableHeight > 0)
                 && LaneItems(editor, SceneLane).Count == 3 && LaneItems(editor, ZoomLane).Count == 2 && LaneItems(editor, CutLane).Count == 2 && LaneItems(editor, SpeedLane).Count == 2,
             $"the window is {F(width, "0")} × {F(height, "0")} effective pixels; the canvas {F(canvas.Width, "0")} × {F(canvas.Height, "0")}; "
                 + (wrong.Count == 0 ? $"the row runs from x {inRow[0].X} to x {inRow[^1].X + inRow[^1].Width} and the lanes from y {stacked[0].Y} to y {stacked[^1].Y + stacked[^1].Height}, in a window from ({window.X:0},{window.Y:0}) to ({window.Right:0},{window.Bottom:0})" : string.Join("; ", wrong))

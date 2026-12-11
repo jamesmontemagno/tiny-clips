@@ -149,86 +149,51 @@ public sealed partial class StudioEditorModel
     /// Moves a cut's start. It stays at or after the end of the cut before it, and at least
     /// <see cref="MinimumCutDuration"/> before its own end.
     /// </summary>
-    public StudioCutEditResult SetCutStart(int index, double sourceTime)
-    {
-        if (!TryGetCut(index, out var cut))
-        {
-            return new StudioCutEditResult(false, null);
-        }
-
-        if (!double.IsFinite(sourceTime))
-        {
-            return new StudioCutEditResult(false, index);
-        }
-
-        // Cuts never overlap, so where both limits cannot be kept the cut before decides.
-        var earliest = index > 0 ? Project.Edits.Cuts[index - 1].End : 0;
-        var latest = cut.End - MinimumCutDuration;
-        return ReplaceCut(index, Math.Max(earliest, Math.Min(sourceTime, latest)), cut.End);
-    }
+    public StudioCutEditResult SetCutStart(int index, double sourceTime) =>
+        RetimeCut(index, StudioLaneBlockPart.Start, sourceTime);
 
     /// <summary>
     /// Moves a cut's end. It stays at least <see cref="MinimumCutDuration"/> after its own start,
     /// and at or before the start of the next cut and the end of the recording.
     /// </summary>
-    public StudioCutEditResult SetCutEnd(int index, double sourceTime)
-    {
-        if (!TryGetCut(index, out var cut))
-        {
-            return new StudioCutEditResult(false, null);
-        }
-
-        if (!double.IsFinite(sourceTime))
-        {
-            return new StudioCutEditResult(false, index);
-        }
-
-        var cuts = Project.Edits.Cuts;
-        var earliest = cut.Start + MinimumCutDuration;
-        var latest = index + 1 < cuts.Length ? cuts[index + 1].Start : SourceDuration;
-        return ReplaceCut(index, cut.Start, Math.Min(Math.Max(sourceTime, earliest), latest));
-    }
+    public StudioCutEditResult SetCutEnd(int index, double sourceTime) =>
+        RetimeCut(index, StudioLaneBlockPart.End, sourceTime);
 
     /// <summary>
     /// Moves a whole cut so it starts at <paramref name="sourceTime"/>, keeping its length. It
     /// stays between the cut before it and the cut after it, or the ends of the recording.
     /// </summary>
-    public StudioCutEditResult MoveCut(int index, double sourceTime)
+    public StudioCutEditResult MoveCut(int index, double sourceTime) =>
+        RetimeCut(index, StudioLaneBlockPart.Body, sourceTime);
+
+    /// <summary>
+    /// Where a cut goes when one part of it is dragged on the lane to a source time, by
+    /// <see cref="RangeTiming"/>. Null for a cut or a time that is not there, where the cut has no
+    /// room to move, and where the cut would leave less than the shortest video.
+    /// </summary>
+    public (double Start, double End)? CutTiming(int index, StudioLaneBlockPart part, double sourceTime)
     {
-        if (!TryGetCut(index, out var cut))
+        var cuts = Project.Edits.Cuts;
+        if (NeighborTiming(index, cuts.Length, at => (cuts[at].Start, cuts[at].End), MinimumCutDuration, part, sourceTime) is not { } timing)
+        {
+            return null;
+        }
+
+        var updated = (StudioTimeRange[])cuts.Clone();
+        updated[index] = cuts[index] with { Start = timing.Start, End = timing.End };
+        return LeavesEnoughVideo(Project.Edits with { Cuts = updated }) ? timing : null;
+    }
+
+    private StudioCutEditResult RetimeCut(int index, StudioLaneBlockPart part, double sourceTime)
+    {
+        if (!TryGetCut(index, out _))
         {
             return new StudioCutEditResult(false, null);
         }
 
-        if (!double.IsFinite(sourceTime))
-        {
-            return new StudioCutEditResult(false, index);
-        }
-
-        var cuts = Project.Edits.Cuts;
-        var length = cut.End - cut.Start;
-        var earliest = index > 0 ? cuts[index - 1].End : 0;
-        var latestEnd = index + 1 < cuts.Length ? cuts[index + 1].Start : SourceDuration;
-
-        double start;
-        double end;
-        if (sourceTime <= earliest)
-        {
-            start = earliest;
-            end = Math.Min(earliest + length, latestEnd);
-        }
-        else if (sourceTime + length >= latestEnd)
-        {
-            end = latestEnd;
-            start = Math.Max(earliest, latestEnd - length);
-        }
-        else
-        {
-            start = sourceTime;
-            end = sourceTime + length;
-        }
-
-        return end > start ? ReplaceCut(index, start, end) : new StudioCutEditResult(false, index);
+        return CutTiming(index, part, sourceTime) is { } timing
+            ? ReplaceCut(index, timing.Start, timing.End)
+            : new StudioCutEditResult(false, index);
     }
 
     /// <summary>

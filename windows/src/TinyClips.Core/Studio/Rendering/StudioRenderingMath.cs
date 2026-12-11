@@ -159,6 +159,7 @@ public static class StudioRenderingMath
 
         var map = StudioTimeMap.FromProject(project);
         var ranges = new List<StudioAudioSampleRange>(map.Pieces.Count);
+        var silences = (project.Audio.Silences ?? []).OrderBy(range => range.Start).ToArray();
         long outputCursor = 0;
         foreach (var piece in map.Pieces)
         {
@@ -170,11 +171,17 @@ public static class StudioRenderingMath
 
             var start = SecondsToSamples(piece.Start, sampleRate);
             var end = SecondsToSamples(piece.End, sampleRate);
-            if (end > start)
+            var cursor = start;
+            foreach (var silence in silences)
             {
-                ranges.Add(new StudioAudioSampleRange(start, end, outputCursor));
-                outputCursor += end - start;
+                var from = SecondsToSamples(silence.Start, sampleRate);
+                if (from >= end) break;
+                if (from > cursor) ranges.Add(new(cursor, from, outputCursor + cursor - start));
+                cursor = Math.Max(cursor, SecondsToSamples(silence.End, sampleRate));
             }
+            if (cursor < end) ranges.Add(new(cursor, end, outputCursor + cursor - start));
+            // Only remove sound; the next piece stays at the same output position.
+            outputCursor += end - start;
         }
 
         return new StudioAudioPlan(ranges, outputCursor);

@@ -17,6 +17,7 @@ internal static class TimelineChecks
             await harness.Check("timeline", $"timeline: decoded pictures, sound, posters and preview through {join}", context => Joins(context, join));
         }
         await harness.Check("timeline", "timeline: dissolve with software rendering and encoding", context => Joins(context, StudioClipTransition.CrossDissolve, warp: true));
+        await harness.Check("timeline", "timeline: overlapping narration, original silences and a muted incoming clip", Narration);
         await harness.Check("timeline", "timeline: native camera offset and rotated Mac test card", NativeAndRotated);
         await harness.Check("timeline", "timeline: cancellation preserves destination and releases media", Cancellation);
     }
@@ -175,6 +176,46 @@ internal static class TimelineChecks
         context.Expect(preview.Position >= duration - .07, "playback stops at project end");
         engine.DetachSurface(surface);
         context.Note($"duration {result.DurationSeconds:0.000}s; decoded audio correlation {alignment.Match:0.0000}; preview crossed join and stopped");
+    }
+
+    private static async Task Narration(CheckContext context)
+    {
+        var (project, paths, _, _) = Setup(context, StudioClipTransition.CrossDissolve);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var input = Path.Combine(paths.ProjectDirectory, "test.wav");
+        using (var file = new NAudio.Wave.WaveFileWriter(input, new NAudio.Wave.WaveFormat(48000, 16, 2)))
+        {
+            for (int i = 0; i < 48000 * 3; i++)
+            {
+                var value = (float)(0.1 * Math.Sin(2 * Math.PI * 1200 * i / 48000));
+                file.WriteSample(value);
+                file.WriteSample(value);
+            }
+        }
+        var source = StudioNarrationMedia.Import(input, paths.ProjectDirectory, timeout.Token);
+        project = StudioTimelineSound.Edit(project, project.Timeline!.Clips[0].Id, silences: [new() { Start = 0.9, End = 1.1 }]);
+        project = StudioTimelineSound.Edit(project, "second", muted: true);
+        project = StudioTimelineSound.Add(project, source, "First", 1.25);
+        var first = project.Timeline!.AudioClips![0];
+        project = project with { Timeline = project.Timeline with { AudioClips = [first,
+            first with { Id = "again", ProjectStart = 1.5, SourceStart = 0.25, SourceEnd = 1.25, Volume = 0.5 }] } };
+        var output = Path.Combine(paths.ProjectDirectory, "narrated.mp4");
+        var result = await new StudioExporter().ExportAsync(project, new StudioEvents(), paths, output,
+            new StudioExportOptions(LongSideLimit: 640), cancellationToken: timeout.Token);
+        context.Expect(result.HasAudio && result.FrameCount == 105, "Narration adds sound without extending the picture");
+        var sound = Media.ReadAudio(output)!;
+        double Rms(double from, double to) => Tones.Rms(sound.Left[(int)(sound.SampleRate * from)..(int)(sound.SampleRate * to)]);
+        var level = Rms(1.3, 1.45);
+        context.Expect(Rms(0.01, 0.04) > 2000 && Rms(0.95, 1.08) < 10, "Only the second original burst is silenced");
+        context.Expect(level > 1800 && Math.Abs(Rms(1.65, 1.85) / level - 1.5) < 0.05
+            && Math.Abs(Rms(2.8, 3.3) / level - 1) < 0.05, "Narrations retain their gains across the dissolve and muted video");
+        using var startup = StudioMediaFoundation.Startup();
+        using var mix = new StudioTimelineAudio(project, paths, timeout.Token);
+        mix.Seek(84000);
+        context.Expect(mix.TryRead(out var start, out var pcm) && start == 84000, "Preview seeks inside the overlap");
+        var previewLevel = Tones.Rms(MemoryMarshal.Cast<byte, short>(pcm).ToArray());
+        context.Expect(Math.Abs(previewLevel / level - 1.5) < 0.05, "Preview PCM agrees with decoded export after seeking");
+        context.Note($"Original silence RMS {Rms(0.95, 1.08):0.0}; overlap / single {Rms(1.65, 1.85) / level:0.000}; preview / single {previewLevel / level:0.000}");
     }
 
     private static async Task NativeAndRotated(CheckContext context)

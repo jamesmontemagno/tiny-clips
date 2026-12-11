@@ -487,11 +487,11 @@ final class StudioProjectFolderTests: XCTestCase {
         let file = folder.appendingPathComponent("Later.tinyclips")
         let text = try String(contentsOf: file, encoding: .utf8)
         XCTAssertTrue(text.contains("\"schemaVersion\" : 1"))
-        try text.replacingOccurrences(of: "\"schemaVersion\" : 1", with: "\"schemaVersion\" : 3")
+        try text.replacingOccurrences(of: "\"schemaVersion\" : 1", with: "\"schemaVersion\" : 4")
             .write(to: file, atomically: true, encoding: .utf8)
 
         XCTAssertThrowsError(try store.importProjectFolder(projectFile: file)) { error in
-            XCTAssertEqual(error as? StudioProjectError, .unsupportedVersion(3))
+            XCTAssertEqual(error as? StudioProjectError, .unsupportedVersion(4))
         }
         XCTAssertEqual(try names(in: storeURL), [id])
     }

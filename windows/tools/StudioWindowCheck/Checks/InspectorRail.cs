@@ -90,7 +90,7 @@ internal sealed partial class WindowChecks
         string[] summaries =
         [
             "Scene: layout, splits, and transitions", "Background and padding", "Screen: corners, shadow, clicks, and crop", "Camera: placement, appearance, and crop",
-            "Zooms", "Annotations: arrows, callouts, text, shapes, emoji, redaction, and magnifying lenses", "Cuts", "Speed changes", "Captions: import, edit, and export", "Audio: mute and volume", "Project: badge, storage, and default look",
+            "Zooms", "Annotations: arrows, callouts, text, shapes, emoji, redaction, and magnifying lenses", "Cuts", "Speed changes", "Captions: import, edit, and export", "Audio: narration, silences, mute and volume", "Project: badge, storage, and default look",
         ];
 
         // As it opens.

@@ -7,6 +7,7 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 ### Added
 - `studio.project.edit` supports timed `magnify` annotations on single-source macOS and Windows projects, with `zoom`, `diameter` (share of the shorter frame side), and `glassOptics`. Multi-clip annotation editing remains native-only.
 - `editor.annotate` supports `magnify` on macOS and Windows through the CLI and MCP. Give a lens square bounds in image pixels, a `zoom` factor (1–5), and optional `glassOptics`. `magnify` is also a screenshot editor default-tool choice.
+- On macOS and Windows, `studio.timeline.get` includes original audio and narrations. `studio.timeline.audio` edits mutes, volume, original-audio silences and narration timing, or removes narration from the mix. It requires `edit` and both revision tokens. Recording and importing narration remain user actions in Studio.
 
 ## 0.4.1 - 2026-12-09
 

@@ -33,15 +33,18 @@ struct StudioAnnotationLane: View {
         var width: CGFloat
     }
 
-    private struct AnnotationDrag {
-        var index: Int
-        var part: StudioLaneBlockPart
+    @GestureState private var holdingBlock = false
 
-        /// When the annotation started and ended as the press began. The drag is measured from
-        /// these, so it does not add up rounding from one step to the next.
-        var start: Double
-        var end: Double
-        var hasMoved = false
+    private struct AnnotationDrag {
+        let index: Int
+        let part: StudioLaneBlockPart
+        let original: StudioAnnotation
+        var draft: StudioTimeRange?
+
+        func timing(delta: Double, duration: Double) -> StudioTimeRange {
+            let time = (part == .end ? original.end : original.start) + delta
+            return StudioEditorModel.annotationTiming(original, part: part, time: time, duration: duration)
+        }
     }
 
     var body: some View {
@@ -57,6 +60,13 @@ struct StudioAnnotationLane: View {
                 blocks(placements: placements, width: width, height: proxy.size.height, usable: usable, duration: duration)
                 playheadLine(usable: usable, duration: duration)
             }
+            .overlay(alignment: .leading) {
+                if let drag, let draft = drag.draft {
+                    StudioDragTiming(range: draft, part: drag.part, scale: usable / duration, usable: usable)
+                }
+            }
+            .onChange(of: holdingBlock) { _, active in if !active { endDrag() } }
+            .onDisappear(perform: endDrag)
             .coordinateSpace(.named(Self.space))
             .popover(
                 item: $chooser,
@@ -71,9 +81,10 @@ struct StudioAnnotationLane: View {
     }
 
     private func placements(width: CGFloat, usable: CGFloat, duration: Double) -> [Placement] {
-        viewModel.annotations.map { annotation in
-            let x0 = xPosition(for: annotation.start, usable: usable, duration: duration)
-            let x1 = xPosition(for: annotation.end, usable: usable, duration: duration)
+        viewModel.annotations.enumerated().map { index, annotation in
+            let draft = drag?.index == index ? drag?.draft : nil
+            let x0 = xPosition(for: draft?.start ?? annotation.start, usable: usable, duration: duration)
+            let x1 = xPosition(for: draft?.end ?? annotation.end, usable: usable, duration: duration)
             let drawnWidth = max(10, x1 - x0)
             let x = min(max((x0 + x1) / 2 - drawnWidth / 2, 0), max(0, width - drawnWidth))
             return Placement(x: x, width: drawnWidth)
@@ -266,50 +277,40 @@ struct StudioAnnotationLane: View {
         showChooser: @escaping (CGFloat) -> Void
     ) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
+            .updating($holdingBlock) { _, held, _ in held = true }
             .onChanged { value in
                 if drag == nil {
-                    // Read before the press selects the block: a narrow block has handles only
-                    // once it is selected.
-                    let part = StudioEditorModel.laneBlockPart(
-                        x: Double(value.startLocation.x - x),
-                        blockWidth: Double(width),
-                        isSelected: viewModel.selectedAnnotationIndex == index
-                    )
-                    drag = AnnotationDrag(index: index, part: part, start: annotation.start, end: annotation.end)
+                    let part = StudioEditorModel.laneBlockPart(x: Double(value.startLocation.x - x), blockWidth: Double(width),
+                                                               isSelected: viewModel.selectedAnnotationIndex == index)
+                    drag = AnnotationDrag(index: index, part: part, original: annotation)
                     viewModel.selectAnnotation(index)
                     viewModel.scrub(to: time(at: value.location.x, usable: usable, duration: duration))
                 }
-
-                guard var current = drag else { return }
-                if !current.hasMoved, abs(value.translation.width) >= 3 {
-                    current.hasMoved = true
+                guard let current = drag else { return }
+                if current.draft == nil {
+                    guard abs(value.translation.width) >= 3 else { return }
                     viewModel.beginGesture()
                 }
-                guard current.hasMoved else {
-                    drag = current
-                    return
-                }
-
-                let delta = Double(value.translation.width / usable) * duration
-                switch current.part {
-                case .body:
-                    viewModel.moveAnnotation(at: current.index, to: current.start + delta)
-                case .start:
-                    viewModel.setAnnotationStart(at: current.index, to: current.start + delta)
-                case .end:
-                    viewModel.setAnnotationEnd(at: current.index, to: current.end + delta)
-                }
-                drag = current
+                let draft = current.timing(delta: Double(value.translation.width / usable) * duration, duration: duration)
+                if draft != current.draft { drag?.draft = draft }
             }
             .onEnded { value in
-                if drag?.hasMoved == true {
-                    viewModel.endGesture()
-                } else if drag != nil {
-                    // A click where several annotations overlap lists them to choose from.
-                    showChooser(value.location.x)
+                guard let current = drag else { return }
+                defer { endDrag() }
+                guard current.draft != nil else { showChooser(value.location.x); return }
+                guard viewModel.selectedAnnotationIndex == index, viewModel.selectedAnnotation == current.original else { return }
+                let range = current.timing(delta: Double(value.translation.width / usable) * duration, duration: duration)
+                switch current.part {
+                case .body: viewModel.moveAnnotation(at: index, to: range.start)
+                case .start: viewModel.setAnnotationStart(at: index, to: range.start)
+                case .end: viewModel.setAnnotationEnd(at: index, to: range.end)
                 }
-                drag = nil
             }
+    }
+
+    private func endDrag() {
+        if drag?.draft != nil { viewModel.endGesture() }
+        drag = nil
     }
 
     private func playheadLine(usable: CGFloat, duration: Double) -> some View {

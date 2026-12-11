@@ -5,33 +5,23 @@ namespace TinyClips.App.Controls.Studio;
 
 internal static class StudioTimelineLayout
 {
-    internal static double MinimumDetailHeight(
-        StudioProject project,
-        Func<StudioTimelineLane, double> laneHeight,
-        double trimBarHeight,
-        double spacing)
+    internal const int VisibleRows = 3;
+    internal const double RowHeight = 28;
+    internal const double IconColumnWidth = 24;
+
+    // Reserve the tallest actual stack so crossing a clip boundary doesn't resize the preview.
+    internal static double ViewportHeight(StudioProject project, int narrationRows)
     {
-        ArgumentNullException.ThrowIfNull(project);
-        ArgumentNullException.ThrowIfNull(laneHeight);
+        if (project.SchemaVersion < 2)
+            return RowHeight * Math.Min(VisibleRows, narrationRows + StudioTimelineLanes.GetShown(project).Count);
 
-        if (project.SchemaVersion < 2 || project.Timeline is not { Clips.Length: > 1 } timeline)
+        var rows = narrationRows;
+        foreach (var clip in project.Timeline?.Clips ?? [])
         {
-            return 0;
-        }
-
-        var maximum = trimBarHeight;
-        foreach (var clip in timeline.Clips)
-        {
+            if (rows >= VisibleRows) break;
             var local = StudioTimelineProjection.ProjectForClip(project, clip.Id);
-            var height = trimBarHeight;
-            foreach (var lane in StudioTimelineLanes.GetShown(local))
-            {
-                height += spacing + laneHeight(lane);
-            }
-
-            maximum = Math.Max(maximum, height);
+            rows = Math.Max(rows, narrationRows + StudioTimelineLanes.GetShown(local).Count);
         }
-
-        return maximum;
+        return RowHeight * Math.Min(VisibleRows, rows);
     }
 }

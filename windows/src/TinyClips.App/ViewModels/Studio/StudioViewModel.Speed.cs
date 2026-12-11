@@ -207,6 +207,10 @@ public sealed partial class StudioViewModel
     /// <summary>Moves a speed change's end, for a drag on the lane. The playhead follows it.</summary>
     public StudioSpeedEditResult SetSpeedEnd(int index, double sourceTime) => _session.SetSpeedEnd(index, sourceTime);
 
+    /// <summary>Where a speed change goes while one part of it is dragged on the lane, without editing the project.</summary>
+    internal (double Start, double End)? SpeedTiming(int index, StudioLaneBlockPart part, double sourceTime) =>
+        _session.Model?.SpeedTiming(index, part, sourceTime);
+
     public void StepSpeedStartEarlier() => StepSpeedStart(-SpeedTimeStep);
 
     public void StepSpeedStartLater() => StepSpeedStart(SpeedTimeStep);

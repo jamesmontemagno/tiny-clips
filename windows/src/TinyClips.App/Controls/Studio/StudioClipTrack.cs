@@ -127,10 +127,14 @@ public sealed partial class StudioClipTrack : UserControl
             RemoveLastTile();
         }
 
+        // Measure a lone tile across the viewport instead of along an unbounded scrolling row.
+        var single = strip.Count == 1;
+        _scroll.HorizontalScrollBarVisibility = single ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        _row.Orientation = single ? Orientation.Vertical : Orientation.Horizontal;
         for (var index = 0; index < strip.Count; index++)
         {
             var item = strip[index];
-            _tiles[index].Update(item, GetTileWidth(item));
+            _tiles[index].Update(item, single ? double.NaN : GetTileWidth(item));
             if (index > 0)
             {
                 UpdateJoin(_joins[index - 1], strip[index - 1], item, canEdit);
@@ -237,7 +241,7 @@ public sealed partial class StudioClipTrack : UserControl
         FocusSelected();
     }
 
-    /// <summary>Fills the menu of what is done to a clip: the same for a tile's menu and the strip's own.</summary>
+    /// <summary>Shared by the toolbar's Clip menu and each tile's context menu.</summary>
     internal void FillClipMenu(MenuFlyout flyout, StudioClipStripItem item)
     {
         flyout.Items.Clear();

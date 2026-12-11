@@ -55,6 +55,7 @@ public sealed class StudioButtonIconTests
         ("StudioInspector.xaml", "StudioDeleteZoomButton", nameof(StudioGlyphs.Delete), "Delete zoom", "Delete zoom"),
         ("StudioInspector.xaml", "StudioCutSectionAddButton", nameof(StudioGlyphs.AddCut), "Add cut", "Add cut"),
         ("StudioInspector.xaml", "StudioDeleteCutButton", nameof(StudioGlyphs.Delete), "Delete cut", "Delete cut"),
+        ("StudioInspector.xaml", "StudioAddSilenceButton", nameof(StudioGlyphs.AddSilence), "Add silence", "Add silence"),
         ("StudioInspector.xaml", "StudioSpeedSectionAddButton", nameof(StudioGlyphs.AddSpeed), "Add speed change", "Add speed change"),
         ("StudioInspector.xaml", "StudioDeleteSpeedButton", nameof(StudioGlyphs.Delete), "Delete speed change", "Delete speed change"),
         ("StudioInspector.xaml", "StudioCaptionSplitButton", nameof(StudioGlyphs.SplitScene), "Split", "Split caption"),

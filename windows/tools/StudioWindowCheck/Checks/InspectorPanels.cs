@@ -122,7 +122,8 @@ internal sealed partial class WindowChecks
             "StudioAnnotationEndLaterButton", "StudioAnnotationEndAtPlayheadButton", "StudioBringAnnotationForwardButton", "StudioSendAnnotationBackButton",
             "StudioDeleteAnnotationButton");
         Add(StudioInspectorPanel.Audio, CropGroup.None,
-            "StudioMuteCheckBox", "StudioVolumeSlider");
+            "StudioMuteCheckBox", "StudioVolumeSlider", "StudioInspectorNarrationButton", "StudioSoundChoice",
+            "StudioAddSilenceButton", "StudioMuteNarration", "StudioNarrationVolume");
         Add(StudioInspectorPanel.Project, CropGroup.None,
             "StudioBrandingCheckBox", "StudioKeepProjectCheckBox", "StudioKeepProjectNote", "StudioSaveDefaultLookButton", "StudioDefaultLookNote",
             "StudioDefaultLookStatus", "StudioSaveProjectButton", "StudioSaveProjectAsButton", "StudioSaveProjectNote", "StudioDeleteProjectButton", "StudioDeleteProjectNote");

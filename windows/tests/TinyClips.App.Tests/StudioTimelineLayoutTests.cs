@@ -1,13 +1,12 @@
 using TinyClips.App.Controls.Studio;
 using TinyClips.Core.Studio;
-using TinyClips.Core.Studio.Editing;
 
 namespace TinyClips.App.Tests;
 
 public sealed class StudioTimelineLayoutTests : StudioViewModelTestBase
 {
     [Fact]
-    public void MinimumDetailHeightReservesTheTallestClipAndLeavesSingleClipsCompact()
+    public void ViewportReservesTheTallestClipUpToThreeRowsIncludingNarration()
     {
         var id = CreateProject();
         var single = Projects.Load(id);
@@ -32,18 +31,11 @@ public sealed class StudioTimelineLayoutTests : StudioViewModelTestBase
         var project = timeline with { Timeline = lane with { Clips = [first, second] } };
         Projects.Save(project);
 
-        var laneHeights = new Dictionary<StudioTimelineLane, double>
-        {
-            [StudioTimelineLane.Scene] = 24,
-            [StudioTimelineLane.Zoom] = 26,
-            [StudioTimelineLane.Cut] = 24,
-            [StudioTimelineLane.Speed] = 24,
-            [StudioTimelineLane.Annotate] = 24,
-        };
-        double MinimumHeight(StudioProject value) =>
-            StudioTimelineLayout.MinimumDetailHeight(value, timelineLane => laneHeights[timelineLane], trimBarHeight: 36, spacing: 4);
-
-        Assert.Equal(0, MinimumHeight(single));
-        Assert.Equal(66, MinimumHeight(project));
+        var row = StudioTimelineLayout.RowHeight;
+        Assert.Equal(0, StudioTimelineLayout.ViewportHeight(single, narrationRows: 0));
+        Assert.Equal(row, StudioTimelineLayout.ViewportHeight(project, narrationRows: 0));
+        Assert.Equal(2 * row, StudioTimelineLayout.ViewportHeight(project, narrationRows: 1));
+        Assert.Equal(3 * row, StudioTimelineLayout.ViewportHeight(project, narrationRows: 3));
+        Assert.Equal(3 * row, StudioTimelineLayout.ViewportHeight(single, narrationRows: 4));
     }
 }

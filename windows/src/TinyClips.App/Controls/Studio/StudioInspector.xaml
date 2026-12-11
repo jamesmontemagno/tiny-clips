@@ -2962,32 +2962,76 @@
                         </Expander>
                     </StackPanel>
 
-                    <!--
-                        Audio: Mute, and the volume of the whole video. On Windows a recording's
-                        sound is one track, so there is no volume for a part of it. The volume
-                        cannot be moved while the video is muted, as on the Mac.
-                    -->
-                    <StackPanel
-                        x:Name="AudioPanel"
-                        Spacing="8"
-                        Visibility="Collapsed">
-                        <CheckBox
-                            AutomationProperties.AutomationId="StudioMuteCheckBox"
-                            Content="Mute"
-                            IsChecked="{x:Bind ViewModel.IsMuted, Mode=TwoWay}"
-                            ToolTipService.ToolTip="Export the video without sound" />
-                        <local:StudioSliderRow
-                            Title="Volume"
-                            GestureCompleted="{x:Bind ViewModel.EndGesture}"
-                            GestureStarted="{x:Bind ViewModel.BeginGesture}"
-                            IsEnabled="{x:Bind ViewModel.IsVolumeEnabled, Mode=OneWay}"
-                            Maximum="1"
-                            Minimum="0"
-                            SliderAutomationId="StudioVolumeSlider"
-                            Step="0.05"
-                            ToolTipService.ToolTip="How loud the video's sound is"
-                            ValueText="{x:Bind ViewModel.VolumeText, Mode=OneWay}"
-                            Value="{x:Bind ViewModel.Volume, Mode=TwoWay}" />
+                    <StackPanel x:Name="AudioPanel" Spacing="12" Visibility="Collapsed">
+                        <Button
+                            x:Name="InspectorNarrationButton"
+                            AutomationProperties.AutomationId="StudioInspectorNarrationButton"
+                            IsEnabled="{x:Bind ViewModel.CanAddNarration, Mode=OneWay}" />
+                        <ComboBox
+                            x:Name="SoundChoice"
+                            HorizontalAlignment="Stretch"
+                            AutomationProperties.AutomationId="StudioSoundChoice"
+                            AutomationProperties.Name="Edit sound"
+                            SelectionChanged="OnSoundChoiceChanged" />
+                        <StackPanel x:Name="OriginalSound" Spacing="8">
+                            <TextBlock Style="{StaticResource StudioSectionHeadingStyle}" Text="Original audio" />
+                            <CheckBox
+                                AutomationProperties.AutomationId="StudioMuteCheckBox"
+                                Content="Mute original audio"
+                                IsChecked="{x:Bind ViewModel.IsMuted, Mode=TwoWay}"
+                                ToolTipService.ToolTip="Silence this video clip without muting narration" />
+                            <local:StudioSliderRow
+                                Title="Volume"
+                                GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                GestureStarted="{x:Bind ViewModel.BeginGesture}"
+                                IsEnabled="{x:Bind ViewModel.IsVolumeEnabled, Mode=OneWay}"
+                                Maximum="1"
+                                Minimum="0"
+                                SliderAutomationId="StudioVolumeSlider"
+                                Step="0.05"
+                                ToolTipService.ToolTip="How loud the video's sound is"
+                                ValueText="{x:Bind ViewModel.VolumeText, Mode=OneWay}"
+                                Value="{x:Bind ViewModel.Volume, Mode=TwoWay}" />
+                            <TextBlock Margin="0,8,0,0" Style="{StaticResource StudioSectionHeadingStyle}" Text="Silences" />
+                            <Button
+                                AutomationProperties.AutomationId="StudioAddSilenceButton"
+                                AutomationProperties.Name="Add silence"
+                                Click="{x:Bind ViewModel.AddSilence}"
+                                IsEnabled="{x:Bind ViewModel.CanAddSilence, Mode=OneWay}"
+                                ToolTipService.ToolTip="Silence a second of the original sound at the playhead">
+                                <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.AddSilence}" Text="Add silence" />
+                            </Button>
+                            <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.IsSilenceLaneShown, Mode=OneWay}">
+                                <ComboBox x:Name="SilenceChoice" HorizontalAlignment="Stretch" AutomationProperties.Name="Silence" SelectionChanged="OnSilenceChoiceChanged" />
+                                <NumberBox x:Name="SilenceIn" Header="Silence start (s)" AutomationProperties.Name="Silence start in seconds" SmallChange="0.1" SpinButtonPlacementMode="Compact" ValueChanged="OnSoundTimeChanged" />
+                                <NumberBox x:Name="SilenceOut" Header="Silence end (s)" AutomationProperties.Name="Silence end in seconds" SmallChange="0.1" SpinButtonPlacementMode="Compact" ValueChanged="OnSoundTimeChanged" />
+                                <Button Click="OnRemoveSilence" Content="Remove silence" />
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource StudioNoteStyle}" Text="Silences follow this clip's source time. They don't mute narration, remove captions, or erase the original recording." />
+                        </StackPanel>
+                        <StackPanel x:Name="NarrationSound" Spacing="8" Visibility="Collapsed">
+                            <TextBlock Style="{StaticResource StudioSectionHeadingStyle}" Text="Narration" />
+                            <CheckBox
+                                AutomationProperties.AutomationId="StudioMuteNarration"
+                                Content="Mute narration"
+                                IsChecked="{x:Bind ViewModel.NarrationMuted, Mode=TwoWay}" />
+                            <local:StudioSliderRow
+                                x:Name="NarrationVolumeRow"
+                                Title="Narration volume"
+                                GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                GestureStarted="{x:Bind ViewModel.BeginGesture}"
+                                Maximum="1"
+                                Minimum="0"
+                                SliderAutomationId="StudioNarrationVolume"
+                                Step="0.01"
+                                ValueText="{x:Bind ViewModel.NarrationVolumeText, Mode=OneWay}"
+                                Value="{x:Bind ViewModel.NarrationVolume, Mode=TwoWay}" />
+                            <NumberBox x:Name="VoiceStart" Header="Video start (s)" AutomationProperties.Name="Video start in seconds" SmallChange="0.1" SpinButtonPlacementMode="Compact" ValueChanged="OnSoundTimeChanged" />
+                            <NumberBox x:Name="VoiceIn" Header="Audio in (s)" AutomationProperties.Name="Audio in point in seconds" SmallChange="0.1" SpinButtonPlacementMode="Compact" ValueChanged="OnSoundTimeChanged" />
+                            <NumberBox x:Name="VoiceOut" Header="Audio out (s)" AutomationProperties.Name="Audio out point in seconds" SmallChange="0.1" SpinButtonPlacementMode="Compact" ValueChanged="OnSoundTimeChanged" />
+                            <TextBlock x:Name="NarrationNote" Style="{StaticResource StudioNoteStyle}" />
+                            <Button Click="{x:Bind ViewModel.RemoveSelectedSound}" Content="Remove narration" ToolTipService.ToolTip="Remove this narration from the mix, not the project files" />
+                        </StackPanel>
                     </StackPanel>
 
                     <!--

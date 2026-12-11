@@ -19,7 +19,7 @@ final class AutomationCommandRouter {
         "studio.project.openFolder", "studio.project.delete",
         "studio.project.edit", "studio.zoom.suggest", "studio.export.options", "studio.export",
         "studio.timeline.get", "studio.timeline.import", "studio.timeline.insert", "studio.timeline.move",
-        "studio.timeline.split", "studio.timeline.trim", "studio.timeline.transition", "studio.timeline.remove", "studio.timeline.record",
+        "studio.timeline.split", "studio.timeline.trim", "studio.timeline.transition", "studio.timeline.remove", "studio.timeline.record", "studio.timeline.audio",
         "studio.captions.check", "studio.captions.import", "studio.captions.fix", "studio.captions.export",
     ]).union(planCommands)
         .union(StudioAppleSpeech.isAvailable ? ["studio.captions.models", "studio.captions.generate"] : [])
@@ -119,7 +119,7 @@ final class AutomationCommandRouter {
             }
         case "studio.project.get": return try getStudioProject(params)
         case "studio.timeline.get", "studio.timeline.import", "studio.timeline.insert", "studio.timeline.move",
-             "studio.timeline.split", "studio.timeline.trim", "studio.timeline.transition", "studio.timeline.remove", "studio.timeline.record":
+             "studio.timeline.split", "studio.timeline.trim", "studio.timeline.transition", "studio.timeline.remove", "studio.timeline.record", "studio.timeline.audio":
             do {
                 return try await studioTimeline(command, params, clientName: clientName, validateAccess: validateAccess)
             } catch StudioProjectError.invalidProject(let message) {
@@ -1495,7 +1495,11 @@ extension AutomationCommandRouter {
             // Reject an invalid or no-op edit before copying a legacy project's external original.
             guard updated != preview else { return try timelineEditResult(current) }
             var migrated: StudioPreparedTimelineBase?
-            if current.schemaVersion < 2 {
+            if current.schemaVersion == 1, command == "studio.timeline.audio", updated.schemaVersion == 2 {
+                let audio = updated.timeline?.clips.first?.audio ?? current.audio
+                updated = current
+                updated.audio = audio
+            } else if current.schemaVersion < 2 {
                 let prepared = try await studioStore.prepareTimelineBase(destination: current)
                 updated = try Self.editLane(command, params: params, project: prepared.base, time: time)
                 migrated = prepared
@@ -1591,8 +1595,17 @@ extension AutomationCommandRouter {
             }
             item["segmentId"] = clip.segmentId
             item["takeId"] = clip.takeId
+            let audio = clip.audio ?? project.audio
+            item["audio"] = ["muted": audio.muted, "volume": StudioSound.volume(audio.volume),
+                             "silences": audio.silences.map { ["start": $0.start, "end": $0.end] }] as [String: Any]
             return item
         }
+        let audioClips: [[String: Any]] = lane.audioClips.map { clip in
+            ["clipId": clip.id, "sourceId": clip.sourceId, "name": clip.name,
+             "projectStart": clip.projectStart, "projectEnd": clip.projectEnd,
+             "sourceStart": clip.sourceStart, "sourceEnd": clip.sourceEnd, "muted": clip.muted, "volume": clip.volume]
+        }
+        let audioSources: [[String: Any]] = lane.audioSources.map { ["sourceId": $0.id, "duration": $0.duration] }
         let media: [[String: Any]] = sources.map { source in
             var item: [String: Any] = ["sourceId": source.id, "kind": source.kind.rawValue, "duration": source.sources.screen.duration,
                                        "width": source.sources.screen.width, "height": source.sources.screen.height,
@@ -1602,7 +1615,8 @@ extension AutomationCommandRouter {
             return item
         }
         return ["projectId": project.id, "modifiedAt": StudioJSON.timestampString(from: project.modifiedAt),
-                "revision": try studioProjectRevision(project), "clips": clips, "sources": media, "duration": map?.duration ?? 0]
+                "revision": try studioProjectRevision(project), "clips": clips, "sources": media, "duration": map?.duration ?? 0,
+                "audioClips": audioClips, "audioSources": audioSources]
     }
 
     static func studioImportURL(path: String, directories: [URL], recentPaths: [String]) throws -> URL {
@@ -1687,8 +1701,37 @@ extension AutomationCommandRouter {
         return StudioTimelineEditing.append(clip, to: lane)
     }
 
+    private static func editAudio(_ params: [String: Any], clipID: String, project: StudioProject) throws -> StudioProject {
+        func number(_ key: String) throws -> Double? {
+            guard let value = params[key] else { return nil }
+            guard let n = AutomationValue.double(value), n.isFinite else {
+                throw AutomationError(.invalidParams, "\(key) must be a finite number.")
+            }
+            return n
+        }
+        var silences: [StudioTimeRange]?
+        if let value = params["silences"] {
+            guard let ranges = value as? [[String: Any]] else { throw AutomationError(.invalidParams, "silences must be an array.") }
+            silences = try ranges.map { range in
+                guard range.count == 2, let start = AutomationValue.double(range["start"]), let end = AutomationValue.double(range["end"]) else {
+                    throw AutomationError(.invalidParams, "Supply start and end for each silence.")
+                }
+                return StudioTimeRange(start: start, end: end)
+            }
+        }
+        do {
+            return try StudioTimelineSound.edit(project, clipID: clipID, muted: optionalPlanBool(params, "muted"), volume: number("volume"),
+                silences: silences, projectStart: number("projectStart"), sourceStart: number("sourceStart"), sourceEnd: number("sourceEnd"),
+                remove: optionalPlanBool(params, "remove") ?? false)
+        } catch let error as StudioProjectError { throw AutomationError(.invalidParams, error.localizedDescription) }
+    }
+
     static func editLane(_ command: String, params: [String: Any], project: StudioProject, time: Double?) throws -> StudioProject {
         let id = try requiredString(params, "clipId")
+        if command == "studio.timeline.audio", let lane = project.timeline,
+           lane.clips.contains(where: { $0.id == id }) || lane.audioClips.contains(where: { $0.id == id }) {
+            return try editAudio(params, clipID: id, project: project)
+        }
         guard let lane = project.timeline, let sources = project.mediaSources,
               let clip = lane.clips.first(where: { $0.id == id }) else {
             throw AutomationError(.notFound, "No timeline clip with ID \(id).")

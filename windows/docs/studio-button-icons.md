@@ -76,6 +76,7 @@ as well, as the rail's are.
 | Add zoom | timeline row, Zoom panel | the Zoom panel's, U+E8A3 ZoomIn | the Zoom panel's | `AddZoom` |
 | Cut, Add cut | timeline row, Cut panel | the Cut panel's, U+E8C6 Cut | the Cut panel's | `AddCut` |
 | Speed, Add speed change | timeline row, Speed panel | the Speed panel's, U+EC4A SpeedHigh | the Speed panel's | `AddSpeed` |
+| Add narration, Add silence | Audio panel | U+E720 Microphone, U+E74F Mute | `mic`, `speaker.slash` | `AddNarration`, `AddSilence` |
 | Start here | timeline row | U+EA52 ImportMirrored, an arrow up to a line on its left | `arrow.left.to.line` | `TrimStart` |
 | End here | timeline row | U+E8B5 Import, an arrow up to a line on its right | `arrow.right.to.line` | `TrimEnd` |
 | Suggest zooms | Zoom panel | U+E794 Effects, the mark a suggested zoom has on its block | `sparkles` | `SuggestZooms` |
@@ -132,8 +133,10 @@ labels and has its glyph before them.
 glyph and its words need leaves the glyph out, which covers a button of a panel. Buttons side
 by side are each given all they ask for, so their row adds up what its items take and tells
 the labels (`StudioGlyphRow`, and the rule in `StudioGlyphRowLayout`): the timeline's row, and
-Add zoom beside Suggest zooms. Without its glyphs a row is what it was before it had them. This
-was added because of the sum under "Text size at 200%" below.
+Add zoom beside Suggest zooms. If even the words won't fit, only the timeline's six edit buttons
+switch to icons alone. Their tooltips, accessible names and focus stay in place; **Clip** and the
+time keep their text. Widening the window restores the labels. The measurements below predate
+the Clip menu in this row.
 
 Left as words, as on the Mac: the **At playhead** buttons and the 0.1 s steps beside them, and
 Cancel on the export overlay. Play, the frame steps, Undo, Redo, Export and the steps between
@@ -189,10 +192,9 @@ not started: the window is the real one, opened by `StudioWindowCheck` behind ev
 
 - The buttons in the running app, in light, in dark and in a contrast theme, and whether each
   glyph says what its button does.
-- At a text size of 200%: that the timeline's row is whole in the window as it opens, with
-  words on every button and without glyphs; that making the window wider than about 1340 brings
-  the glyphs back; that the buttons of each panel show their words; and that 100% brings every
-  glyph back.
+- At a text size of 200%, narrow the window and check that the timeline shows the time and
+  **Clip** and that each icon-only button has a tooltip. Widen the window and check that the
+  buttons show words, then words with icons. Inspector buttons keep their words.
 - With Narrator: that a button reads as its name and that nothing is read for its glyph.
 
 **What nobody has tried.** The app itself; a contrast theme; any text size but 100%; a display

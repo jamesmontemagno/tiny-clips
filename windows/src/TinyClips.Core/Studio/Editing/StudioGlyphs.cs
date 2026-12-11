@@ -23,6 +23,9 @@ public static class StudioGlyphs
     /// <summary>Cut and Add cut: the Cut panel's glyph.</summary>
     public static string AddCut => StudioInspectorPanels.GetGlyph(StudioInspectorPanel.Cut);
 
+    public static string AddSilence => "\uE74F";
+    public static string AddNarration => "\uE720";
+
     /// <summary>Speed and Add speed change: the Speed panel's glyph.</summary>
     public static string AddSpeed => StudioInspectorPanels.GetGlyph(StudioInspectorPanel.Speed);
 
@@ -102,7 +105,7 @@ public static class StudioGlyphs
     [
         .. StudioInspectorPanels.All.Select(StudioInspectorPanels.GetGlyph),
         SplitScene, AddZoom, AddCut, AddSpeed, AddArrow, AddCallout, AddText, AddRectangle, AddEllipse, AddRedaction, AddEmoji, AddMagnify, BringForward, SendBack, SuggestZooms, RemoveSuggestions, Delete, MergeCaptions,
-        TrimStart, TrimEnd, ResetCrop, ShowScene, SaveDefaultLook, SaveRecording,
+        TrimStart, TrimEnd, ResetCrop, ShowScene, SaveDefaultLook, SaveRecording, AddSilence, AddNarration,
         OpenProject, OpenRecentProject, SaveProject, DeleteProject,
     ];
 }

@@ -1,0 +1,172 @@
+using TinyClips.Core.Capture;
+using TinyClips.Core.Studio.Preview;
+
+namespace TinyClips.Core.Studio.Editing;
+
+public sealed partial class StudioEditorSession
+{
+    private StudioTimelinePreview? _narrationPreview;
+    private Task _audioTask = Task.CompletedTask;
+
+    public bool CanAddNarration => CanAddClips && _preview is not null && ProjectPlayhead < ProjectDuration;
+    public event Action<int>? NarrationCountingDown;
+
+    public Task<float[]> ReadNarrationPeaksAsync(StudioNarrationSource source)
+    {
+        var directory = _paths?.ProjectDirectory ?? throw new InvalidOperationException("The project is not open.");
+        var token = _lifetime.Token;
+        return Task.Run(() => StudioNarrationMedia.ReadPeaks(source, directory, token), token);
+    }
+
+    public void EditNarration(string id, bool? muted = null, double? volume = null, double? projectStart = null,
+        double? sourceStart = null, double? sourceEnd = null, bool remove = false) =>
+        Edit(model => model.AdoptManifest(StudioTimelineSound.Edit(model.Manifest, id, muted, volume,
+            projectStart: projectStart, sourceStart: sourceStart, sourceEnd: sourceEnd, remove: remove)), false);
+
+    public Task SetSilencesAsync(StudioTimeRange[] ranges)
+    {
+        if (SelectedClipId is { } id)
+        {
+            Edit(model => model.AdoptManifest(StudioTimelineSound.Edit(model.Manifest, id, silences: ranges)), false);
+            return Task.CompletedTask;
+        }
+        return _audioTask = UpgradeForSilenceAsync(ranges);
+    }
+
+    private async Task UpgradeForSilenceAsync(StudioTimeRange[] ranges)
+    {
+        var store = _timelineStore ?? throw new InvalidOperationException("This project cannot be upgraded.");
+        var change = BeginTimelineChange();
+        using var lease = change.Lease ?? throw new InvalidOperationException(change.Message);
+        var token = _lifetime.Token;
+        using var edit = await store.StageTimelineAsync(lease.BaseProject, [], token);
+        var basis = edit.BaseProject;
+        var result = StudioTimelineSound.Edit(basis, basis.Timeline!.Clips[0].Id, silences: ranges);
+        var outcome = CommitTimelineChange(lease, result, proposal => edit.Commit(proposal, token));
+        if (!outcome.Succeeded) throw new InvalidOperationException(outcome.Message);
+    }
+
+    public Task ImportNarrationAsync(string path, CancellationToken token)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        return PickAndImportNarrationAsync(() => Task.FromResult<string?>(path), token);
+    }
+
+    /// <summary>Holds the paused playhead while the user chooses a file. False if the picker was dismissed.</summary>
+    public Task<bool> PickAndImportNarrationAsync(Func<Task<string?>> chooseFile, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(chooseFile);
+        var task = AddNarrationAsync(chooseFile, null, null, CancellationToken.None, token);
+        _audioTask = task;
+        return task;
+    }
+
+    public Task RecordNarrationAsync(string microphoneId, Action<StudioNarrationLevel> progress,
+        Func<Task<bool>> requestPermission, CancellationToken stop, CancellationToken cancel) =>
+        _audioTask = AddNarrationAsync(null, microphoneId, progress, stop, cancel, requestPermission);
+
+    private async Task<bool> AddNarrationAsync(Func<Task<string?>>? chooseFile, string? microphoneId, Action<StudioNarrationLevel>? progress,
+        CancellationToken stop, CancellationToken cancel, Func<Task<bool>>? requestPermission = null)
+    {
+        if (!CanAddNarration || _timelineStore is not StudioProjectStore store)
+            throw new InvalidOperationException("Move the playhead before the end of a playable video.");
+        var change = BeginTimelineChange();
+        using var lease = change.Lease ?? throw new InvalidOperationException(change.Message);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, cancel);
+        var token = lifetime.Token;
+        var start = ProjectPlayhead;
+        DirectoryInfo? temporary = null;
+        try
+        {
+            string path, name;
+            if (chooseFile is not null)
+            {
+                var picked = await chooseFile();
+                if (picked is null) return false;
+                path = picked;
+                name = Path.GetFileNameWithoutExtension(path);
+            }
+            else
+            {
+                if (!await requestPermission!())
+                    throw new UnauthorizedAccessException("Allow microphone access in Windows privacy settings, then try again.");
+                token.ThrowIfCancellationRequested();
+                temporary = Directory.CreateTempSubdirectory("tinyclips-voice-");
+                path = Path.Combine(temporary.FullName, "take.wav");
+                name = $"Narration {(lease.BaseProject.Timeline?.AudioSources?.Length ?? 0) + 1}";
+                await CaptureNarrationAsync(lease.BaseProject, path, start, microphoneId!, progress!, stop, token);
+            }
+            token.ThrowIfCancellationRequested();
+            using var prepared = await store.StageNarrationAsync(lease.BaseProject, path, name, start, token);
+            var outcome = CommitTimelineChange(lease, prepared.ProposedProject, proposal => prepared.Commit(proposal, token));
+            if (!outcome.Succeeded) throw new InvalidOperationException(outcome.Message);
+            ScrubProject(start);
+            return true;
+        }
+        finally
+        {
+            if (temporary is not null)
+            {
+                File.Delete(Path.Combine(temporary.FullName, "take.wav"));
+                temporary.Delete();
+            }
+        }
+    }
+
+    private async Task CaptureNarrationAsync(StudioProject project, string path, double start, string deviceId,
+        Action<StudioNarrationLevel> progress, CancellationToken stop, CancellationToken token)
+    {
+        var duration = ProjectDuration - start;
+        var selected = SelectedClipId;
+        var original = Playhead;
+        var limit = _settings.MicrophoneLimiterEnabled;
+        // A v1 preview uses source time. Play the actual edited picture on a silent project clock
+        // for all versions without upgrading the document or changing its saved mutes.
+        await using var preview = await StudioTimelinePreview.OpenAsync(project, _paths!, new() { ForceMuted = true }, token);
+        token.ThrowIfCancellationRequested();
+        string? failure = null;
+        preview.Failed += (_, e) => Volatile.Write(ref failure, e.Message);
+        _narrationPreview = preview;
+        preview.Seek(start);
+        RaiseChanged(StudioEditorChanges.Preview);
+        try
+        {
+            await Task.Run(async () =>
+            {
+                using var mic = new AudioCaptureService(false, true, deviceId, limit);
+                await StudioNarrationRecorder.WriteAsync(mic, path, duration,
+                    seconds => PostAsync(() =>
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (Volatile.Read(ref failure) is { } message) throw new IOException(message);
+                        NarrationCountingDown?.Invoke(seconds);
+                    }).WaitAsync(token),
+                    clock => preview.PlayForNarration(start, clock),
+                    level =>
+                    {
+                        if (Volatile.Read(ref failure) is { } message) throw new IOException(message);
+                        _post(() =>
+                        {
+                            if (_isClosed || _narrationPreview != preview || Model is not { } model) return;
+                            if (model.IsTimeline) ShowProjectPosition(model, start + level.Seconds, null);
+                            else Playhead = model.GetSourceTime(start + level.Seconds);
+                            progress(level);
+                            RaiseChanged(StudioEditorChanges.Playback);
+                        });
+                    }, stop, token).ConfigureAwait(false);
+            }, token);
+            if (Volatile.Read(ref failure) is { } message) throw new IOException(message);
+        }
+        finally
+        {
+            preview.Pause();
+            _narrationPreview = null;
+            if (!_isClosed)
+            {
+                if (selected is not null) FollowClip(selected);
+                Seek(original);
+                RaiseChanged(StudioEditorChanges.Preview | StudioEditorChanges.Playback);
+            }
+        }
+    }
+}

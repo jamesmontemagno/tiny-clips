@@ -8,13 +8,17 @@ All notable changes to this project will be documented in this file.
 - Studio backgrounds can now use a picture. Choose **Image** in the Background style control (**Solid · Gradient · Image**) and pick a still PNG, JPEG, or WebP of up to 32 megapixels. Studio copies the image into the project, fills the canvas with it, and includes it in exports and saved project folders. The action is undoable. **Save as Default Look** keeps the background colors but not the image, which stays with its project. This is UI-only and isn't available through Agent Control.
 - Studio’s **Annotate → Magnify** adds a timed lens over the live video. Pin it to the screen or frame, adjust zoom and diameter, and switch between glass and plain optics. It stays editable on each clip and appears in the export.
 - **Magnify** highlights screenshot details with movable, resizable lenses. Click the image to place a lens, then drag it; its magnified contents follow the pointer smoothly. With canvas focus, use **Return** to place a lens at the image center and **Option–Left/Right** to cycle through lenses. VoiceOver offers the same actions. Adjust zoom or turn off glass optics for a plain lens. Saved and copied images include the lenses, which mask redacted pixels. Also available through Agent Control.
+- Record microphone narration from the Studio playhead after a cancelable 3-second countdown, or import a spoken recording there without waiting. Move, trim, mix and mute overlapping narrations, and silence passages of the original audio without cutting the picture. Using either new edit upgrades the project to v3; older apps will not open it. Editable copies retain the original sound.
 - Pre-recording setup shows a slim live microphone level bar beside the microphone control for video, Studio, and camera-only takes. Speak to check the selected input before recording; hover the bar for status, where quiet input and permission/device problems have separate messages. Preview audio is not saved, and the microphone is released before recording starts. This feedback is UI-only.
 
 ### Changed
+- Studio shows up to three narration and editing lanes at once, each with an icon on the left. Scroll for more without moving the clip strip or trim bar. Silence and annotation drags show their timing and apply on release; silence controls use tenths of a second.
+- Studio’s timeline uses one fewer row. **Add Clip** sits left of the clips, and a lone clip fills the strip. **Clip** sits beside **Add Zoom**; edit buttons switch to icons with tooltips when their names won’t fit. Find **Add Narration** in the **Audio** inspector.
 - Repository .NET builds now select stable SDK 11.0.101. The Windows app targets .NET 11; the Agent CLI remains a .NET 10 tool, with both SDKs installed in Agent CI.
 - What's New highlights Studio Plan Mode, multi-clip timelines, and the new screenshot drawing and annotation tools in Tiny Clips 2.4.
 
 ### Fixed
+- Studio no longer lags when you move or resize zooms, cuts, speed changes, or scene starts on the timeline. Blocks follow the pointer and show their timing; the project, preview, and playhead update once on release, as one undo step.
 - Worked around a Swift 6.2.3 optimizer crash in screenshot editor window attachment that prevented optimized macOS release archives from building, without changing editor behavior.
 
 ## v2.4.0.0-mac - 2026-12-08

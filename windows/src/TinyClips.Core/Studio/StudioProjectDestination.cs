@@ -229,6 +229,7 @@ public static class StudioProjectDestination
             if (source.Sources.Events is { } events) names.Add(events);
             if (StudioProjectMedia.RecordingBackgroundImage(source) is { } background) names.Add(background);
         }
+        foreach (var source in project.Timeline?.AudioSources ?? []) names.Add(source.File);
         return names;
     }
 

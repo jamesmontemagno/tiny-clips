@@ -628,6 +628,51 @@
             </Grid>
         </ContentControl>
 
+        <Border
+            Grid.Row="1"
+            Padding="12,8"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Top"
+            Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+            BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            CornerRadius="{ThemeResource OverlayCornerRadius}"
+            Visibility="{x:Bind ViewModel.IsAddingNarration, Mode=OneWay}">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <TextBlock
+                    MaxWidth="270"
+                    VerticalAlignment="Center"
+                    Style="{StaticResource BodyStrongTextBlockStyle}"
+                    Text="{x:Bind ViewModel.NarrationStatus, Mode=OneWay}"
+                    TextTrimming="CharacterEllipsis" />
+                <ProgressBar
+                    Width="80"
+                    VerticalAlignment="Center"
+                    AutomationProperties.Name="Microphone level"
+                    Maximum="1"
+                    Value="{x:Bind ViewModel.NarrationLevel, Mode=OneWay}"
+                    Visibility="{x:Bind ViewModel.IsRecordingNarration, Mode=OneWay}" />
+                <TextBlock
+                    VerticalAlignment="Center"
+                    Text="{x:Bind ViewModel.NarrationElapsed, Mode=OneWay}"
+                    Typography.NumeralAlignment="Tabular"
+                    Visibility="{x:Bind ViewModel.IsRecordingNarration, Mode=OneWay}" />
+                <Button
+                    x:Name="StopNarrationButton"
+                    AutomationProperties.Name="Stop and keep narration"
+                    Click="{x:Bind ViewModel.StopNarration}"
+                    Content="Stop"
+                    Style="{StaticResource AccentButtonStyle}"
+                    Visibility="{x:Bind ViewModel.IsRecordingNarration, Mode=OneWay}" />
+                <Button
+                    x:Name="CancelNarrationButton"
+                    AutomationProperties.Name="Cancel narration"
+                    Click="{x:Bind ViewModel.CancelNarration}"
+                    Content="Cancel"
+                    ToolTipService.ToolTip="Discard this recording (Esc)" />
+            </StackPanel>
+        </Border>
+
         <!--  Over the disabled editor while a video is being rendered.  -->
         <Grid
             x:Name="ExportOverlay"

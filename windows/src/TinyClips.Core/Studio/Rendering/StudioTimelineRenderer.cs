@@ -20,7 +20,8 @@ internal sealed class StudioTimelineRenderer : IDisposable
     public StudioTimelineRenderer(StudioProject project, StudioProjectPaths paths, StudioGraphicsDevice graphics,
         Func<IStudioPersonFinder?>? personFinderFactory = null)
     {
-        Map = StudioTimelineProjection.Map(project);
+        // Narrating a single recording needs edited project time before committing an upgrade.
+        Map = StudioTimelineProjection.Map(StudioTimelineEditing.ToTimelineProject(project));
         _project = project;
         _paths = paths;
         _graphics = graphics;
@@ -128,9 +129,12 @@ internal sealed class StudioTimelineRenderer : IDisposable
     {
         if (!_clips.TryGetValue(layer.Clip.ClipId, out var clip))
         {
-            var project = StudioTimelineProjection.ProjectForClip(_project, layer.Clip.ClipId);
-            var paths = StudioTimelineProjection.PathsForClip(_project, _paths, layer.Clip.ClipId);
-            var events = StudioTimelineProjection.EventsForClip(_project, _paths, layer.Clip.ClipId);
+            var single = _project.SchemaVersion < 2;
+            var project = single ? _project : StudioTimelineProjection.ProjectForClip(_project, layer.Clip.ClipId);
+            var paths = single ? _paths : StudioTimelineProjection.PathsForClip(_project, _paths, layer.Clip.ClipId);
+            var events = single
+                ? File.Exists(paths.EventsPath) ? StudioProjectJson.ReadEvents(File.ReadAllText(paths.EventsPath)) : new StudioEvents()
+                : StudioTimelineProjection.EventsForClip(_project, _paths, layer.Clip.ClipId);
             var screen = StudioVideoSource.Open(paths.ScreenPath, "screen recording", _graphics, _manager);
             try
             {

@@ -197,28 +197,31 @@ public sealed partial class StudioEditorModel
         return new StudioAnnotationEditResult(true, null);
     }
 
-    /// <summary>Moves when an annotation starts, up to the shortest it can be.</summary>
-    public StudioAnnotationEditResult SetAnnotationStart(int index, double sourceTime) =>
-        !double.IsFinite(sourceTime) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation with
-        {
-            Start = Math.Max(0, Math.Min(sourceTime, annotation.End - MinimumAnnotationDuration)),
-        });
+    /// <summary>The same bounds for transient lane feedback and the committed edit.</summary>
+    public static (double Start, double End) AnnotationTiming(StudioAnnotation annotation, StudioLaneBlockPart part, double time, double duration)
+    {
+        if (part == StudioLaneBlockPart.Start) return (Math.Max(0, Math.Min(time, annotation.End - MinimumAnnotationDuration)), annotation.End);
+        if (part == StudioLaneBlockPart.End) return (annotation.Start, Math.Min(duration, Math.Max(time, annotation.Start + MinimumAnnotationDuration)));
+        var length = annotation.End - annotation.Start;
+        var start = Math.Max(0, Math.Min(time, duration - length));
+        return (start, start + length);
+    }
 
-    /// <summary>Moves when an annotation ends, down to the shortest it can be.</summary>
-    public StudioAnnotationEditResult SetAnnotationEnd(int index, double sourceTime) =>
-        !double.IsFinite(sourceTime) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation with
-        {
-            End = Math.Min(SourceDuration, Math.Max(sourceTime, annotation.Start + MinimumAnnotationDuration)),
-        });
-
-    /// <summary>Moves a whole annotation so it starts at <paramref name="sourceTime"/>, keeping its length.</summary>
-    public StudioAnnotationEditResult MoveAnnotation(int index, double sourceTime) =>
+    private StudioAnnotationEditResult RetimeAnnotation(int index, StudioLaneBlockPart part, double sourceTime) =>
         !double.IsFinite(sourceTime) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation =>
         {
-            var length = annotation.End - annotation.Start;
-            var start = Math.Max(0, Math.Min(sourceTime, SourceDuration - length));
-            return annotation with { Start = start, End = start + length };
+            var (start, end) = AnnotationTiming(annotation, part, sourceTime, SourceDuration);
+            return annotation with { Start = start, End = end };
         });
+
+    public StudioAnnotationEditResult SetAnnotationStart(int index, double sourceTime) =>
+        RetimeAnnotation(index, StudioLaneBlockPart.Start, sourceTime);
+
+    public StudioAnnotationEditResult SetAnnotationEnd(int index, double sourceTime) =>
+        RetimeAnnotation(index, StudioLaneBlockPart.End, sourceTime);
+
+    public StudioAnnotationEditResult MoveAnnotation(int index, double sourceTime) =>
+        RetimeAnnotation(index, StudioLaneBlockPart.Body, sourceTime);
 
     /// <summary>
     /// Sets what a callout or a text box says. Text typed with no other edit in between is one

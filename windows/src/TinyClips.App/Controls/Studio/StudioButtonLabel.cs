@@ -22,7 +22,7 @@ namespace TinyClips.App.Controls.Studio;
 /// as a button of a panel is at a large text size, the glyph is left out, and the button is as
 /// wide as it was before it had one. A label that is given all the room it asks for, because
 /// its button stands beside others, is told by its row instead (<see cref="StudioGlyphRow"/>).
-/// The glyph is measured also while it is left out, so that it is known what it would take.
+/// Only the timeline may fall back to the glyph alone when even the words won't fit.
 /// </para>
 /// </remarks>
 public sealed partial class StudioButtonLabel : Panel
@@ -75,38 +75,48 @@ public sealed partial class StudioButtonLabel : Panel
         set => SetValue(TextProperty, value);
     }
 
-    /// <summary>False when the row the button is in has no room for its glyphs. The words show either way.</summary>
     public bool ShowsGlyph
     {
         get => (bool)GetValue(ShowsGlyphProperty);
         set => SetValue(ShowsGlyphProperty, value);
     }
 
-    /// <summary>Whether the glyph is drawn: it may be, and there is room for it.</summary>
-    public bool IsGlyphShown => ShowsGlyph && _hasRoom;
+    public bool IsGlyphShown => IconOnly || (ShowsGlyph && _hasRoom);
 
-    /// <summary>What the glyph and the gap after it take when they show, as last measured.</summary>
+    /// <summary>The extra width needed to show the glyph and gap beside the words.</summary>
     public double GlyphWidth => _icon.DesiredSize.Width + Gap;
+
+    internal double TextWidth => _words.DesiredSize.Width;
+    internal bool IconOnly { get; private set; }
+
+    internal void SetRowLayout(bool showGlyph, bool iconOnly)
+    {
+        if (ShowsGlyph != showGlyph) ShowsGlyph = showGlyph;
+        if (IconOnly == iconOnly) return;
+        IconOnly = iconOnly;
+        InvalidateMeasure();
+    }
 
     protected override Size MeasureOverride(Size availableSize)
     {
+        // Measure both parts even when one is hidden, so the row can put it back on resize.
         var unbounded = new Size(double.PositiveInfinity, availableSize.Height);
         _icon.Measure(unbounded);
         _words.Measure(unbounded);
-        _hasRoom = _words.DesiredSize.Width + GlyphWidth <= availableSize.Width;
-        return IsGlyphShown
-            ? new Size(GlyphWidth + _words.DesiredSize.Width, Math.Max(_icon.DesiredSize.Height, _words.DesiredSize.Height))
-            : _words.DesiredSize;
+        _hasRoom = TextWidth + GlyphWidth <= availableSize.Width;
+        if (!IsGlyphShown) return _words.DesiredSize;
+        return new Size(IconOnly ? _icon.DesiredSize.Width : GlyphWidth + TextWidth,
+            Math.Max(_icon.DesiredSize.Height, _words.DesiredSize.Height));
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        // Left out, the glyph has no place and is not drawn; it stays measured.
         var shown = IsGlyphShown;
         _icon.Opacity = shown ? 1 : 0;
-        _icon.Arrange(shown ? new Rect(0, 0, _icon.DesiredSize.Width, finalSize.Height) : new Rect(0, 0, 0, 0));
+        _icon.Arrange(shown ? new Rect(0, 0, _icon.DesiredSize.Width, finalSize.Height) : default);
         var left = shown ? GlyphWidth : 0;
-        _words.Arrange(new Rect(left, 0, Math.Max(0, finalSize.Width - left), finalSize.Height));
+        _words.Opacity = IconOnly ? 0 : 1;
+        _words.Arrange(IconOnly ? default : new Rect(left, 0, Math.Max(0, finalSize.Width - left), finalSize.Height));
         return finalSize;
     }
 }

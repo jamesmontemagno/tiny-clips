@@ -54,6 +54,9 @@ public sealed partial class StudioAnnotationLane : StudioRangeLane
     protected override void ShowItem(StudioLaneBlock block, int index, double width, bool isSelected) =>
         ((StudioAnnotationBlock)block).Update(index, ViewModel.Annotations[index], width, isSelected);
 
+    private protected override (double Start, double End)? PreviewTiming(int index, StudioLaneBlockPart part, double time) =>
+        StudioEditorModel.AnnotationTiming(ViewModel.Annotations[index], part, time, Duration);
+
     protected override int? Move(int index, double sourceTime) => ViewModel.MoveAnnotation(index, sourceTime).Index;
 
     // The playhead follows the end that is dragged: the editor does that for an annotation.

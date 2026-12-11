@@ -985,6 +985,14 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
         guard viewModel.isReady, !viewModel.isExporting, !viewModel.isChoosingExportOptions else { return false }
         let keyCode = Int(event.keyCode)
 
+        if viewModel.isBusy {
+            if viewModel.narrationPlayer != nil, modifiers.isEmpty {
+                if keyCode == kVK_Escape { viewModel.cancelAssembly(); return true }
+                if keyCode == kVK_Space { viewModel.stopNarration(); return true }
+            }
+            return false
+        }
+
         // Shift and an arrow steps a whole second, and holding it keeps stepping.
         if modifiers == [.shift] {
             switch keyCode {
@@ -1006,6 +1014,16 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
         let isFirstPress = !event.isARepeat
         let changesProject = isFirstPress && !isMouseButtonHeld
         if keyCode == kVK_Delete || keyCode == kVK_ForwardDelete {
+            if viewModel.inspectorPanel == .audio {
+                if let clip = viewModel.selectedNarration {
+                    if changesProject { viewModel.editNarration(clip.id, remove: true) }
+                    return true
+                }
+                if let index = viewModel.selectedSilenceIndex {
+                    if changesProject { viewModel.removeSilence(index) }
+                    return true
+                }
+            }
             if viewModel.selectedCutIndex != nil {
                 if changesProject { viewModel.removeSelectedCut() }
                 return true

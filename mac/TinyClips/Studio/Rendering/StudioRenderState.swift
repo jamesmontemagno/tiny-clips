@@ -33,8 +33,11 @@ struct StudioTimelineSignature: Equatable, Sendable {
         let transitionIn: StudioClipTransition
         let edits: StudioEdits
         let muted: Bool
+        let silences: [StudioTimeRange]
     }
 
+    var narration: [StudioAudioClip] = []
+    var audioSources: [StudioAudioSource] = []
     var clips: [Clip]?
     var registry: [StudioMediaSource]?
     var screenFile: String
@@ -47,11 +50,18 @@ struct StudioTimelineSignature: Equatable, Sendable {
     var frameRate: Double
 
     init(project: StudioProject) {
-        if project.schemaVersion == 2 {
+        if project.schemaVersion >= 2 {
             registry = project.mediaSources
+            audioSources = project.timeline?.audioSources ?? []
+            narration = (project.timeline?.audioClips ?? []).map { clip in
+                var placement = clip
+                placement.volume = 1 // Gain alone remixes the current item.
+                return placement
+            }
             clips = project.timeline?.clips.map {
                 Clip(id: $0.id, sourceID: $0.sourceId, start: $0.sourceStart, end: $0.sourceEnd,
-                     transitionIn: $0.transitionIn, edits: $0.edits, muted: ($0.audio ?? project.audio).muted)
+                     transitionIn: $0.transitionIn, edits: $0.edits, muted: ($0.audio ?? project.audio).muted,
+                     silences: $0.audio?.silences ?? [])
             }
         }
         screenFile = project.sources.screen.file

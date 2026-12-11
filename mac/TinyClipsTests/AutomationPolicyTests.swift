@@ -236,6 +236,31 @@ final class AutomationPolicyTests: XCTestCase {
     }
 
     @MainActor
+    func testAgentCanMuteNarrationButCannotSupplyFilesOrReplayAStaleEdit() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = Self.repoRoot.appendingPathComponent("shared/studio/fixtures/timeline/narration.json")
+        let project = try StudioJSON.makeDecoder().decode(StudioProject.self, from: Data(contentsOf: fixture))
+        let store = StudioProjectStore(rootURL: root)
+        try store.save(project)
+        let controller = AutomationController(contract: try loadContract())
+        let router = AutomationCommandRouter(controller: controller, studioStore: store)
+        let read = try await router.execute(command: "studio.timeline.get", params: ["projectId": project.id])
+        let voice = try XCTUnwrap((read["audioClips"] as? [[String: Any]])?.first)
+        var args: [String: Any] = ["projectId": project.id, "clipId": try XCTUnwrap(voice["clipId"]), "muted": true,
+                                   "expectedRevision": try XCTUnwrap(read["revision"]), "expectedModifiedAt": try XCTUnwrap(read["modifiedAt"])]
+        let command = "studio.timeline.audio"
+        args["path"] = "another.wav"
+        do { _ = try await router.execute(command: command, params: args); XCTFail("Files are UI-only") }
+        catch let error as AutomationError { XCTAssertEqual(error.code, .invalidParams) }
+        args.removeValue(forKey: "path")
+        _ = try await router.execute(command: command, params: args)
+        XCTAssertEqual(try store.load(id: project.id).timeline?.audioClips.first?.muted, true)
+        do { _ = try await router.execute(command: command, params: args); XCTFail("Stale audio edit") }
+        catch let error as AutomationError { XCTAssertEqual(error.code, .conflict) }
+    }
+
+    @MainActor
     func testTransitionCommandChecksTheIncomingClipAndReportsTheNewProjectClock() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

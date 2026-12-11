@@ -8,24 +8,12 @@ import SwiftUI
 /// ends changes where the video starts or stops leaving source time out.
 struct StudioCutLane: View {
     @ObservedObject var viewModel: StudioViewModel
-    @State private var drag: CutDrag?
+    @State private var drag: StudioLaneBlockDrag<StudioTimeRange>?
     @State private var isTrackDragging = false
     @State private var hoveredIndex: Int?
+    @GestureState private var holdingBlock = false
 
     private static let space = "studioCutLane"
-
-    /// A press on a block, which becomes a drag once the pointer has moved.
-    private struct CutDrag {
-        /// Where the cut is in the list. An edit says where it is afterwards.
-        var index: Int
-        var part: StudioLaneBlockPart
-
-        /// The cut's start and end when the press began. The drag is measured from these, so it
-        /// does not add up rounding from one step to the next.
-        var start: Double
-        var end: Double
-        var hasMoved = false
-    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -38,6 +26,13 @@ struct StudioCutLane: View {
                 cutBlocks(width: width, height: proxy.size.height, usable: usable, duration: duration)
                 playheadLine(usable: usable, duration: duration)
             }
+            .overlay(alignment: .leading) {
+                if let drag, let draft = drag.draft {
+                    StudioDragTiming(range: draft, part: drag.part, scale: usable / duration, usable: usable)
+                }
+            }
+            .onChange(of: holdingBlock) { _, active in if !active { endDrag() } }
+            .onDisappear(perform: endDrag)
             .coordinateSpace(.named(Self.space))
         }
     }
@@ -64,8 +59,9 @@ struct StudioCutLane: View {
 
     private func cutBlocks(width: CGFloat, height: CGFloat, usable: CGFloat, duration: Double) -> some View {
         ForEach(Array(viewModel.cuts.enumerated()), id: \.offset) { index, cut in
-            let x0 = xPosition(for: cut.start, usable: usable, duration: duration)
-            let x1 = xPosition(for: cut.end, usable: usable, duration: duration)
+            let shown = (drag?.index == index ? drag?.draft : nil) ?? cut
+            let x0 = xPosition(for: shown.start, usable: usable, duration: duration)
+            let x1 = xPosition(for: shown.end, usable: usable, duration: duration)
             let drawnWidth = max(10, x1 - x0)
             let x = blockOffset(center: (x0 + x1) / 2, width: drawnWidth, laneWidth: width)
             let isSelected = viewModel.selectedCutIndex == index
@@ -74,7 +70,7 @@ struct StudioCutLane: View {
             // much wider to press.
             let outset = CGFloat(StudioEditorModel.laneHandleOutset(blockWidth: Double(drawnWidth), isSelected: isSelected))
             ZStack {
-                block(index: index, cut: cut, width: drawnWidth, height: blockHeight)
+                block(index: index, cut: shown, width: drawnWidth, height: blockHeight)
                 StudioLaneBlockHandles(
                     blockWidth: drawnWidth,
                     height: blockHeight,
@@ -153,6 +149,7 @@ struct StudioCutLane: View {
         duration: Double
     ) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
+            .updating($holdingBlock) { _, held, _ in held = true }
             .onChanged { value in
                 if drag == nil {
                     // Read before the press selects the block: a narrow block has handles only
@@ -162,42 +159,42 @@ struct StudioCutLane: View {
                         blockWidth: Double(width),
                         isSelected: viewModel.selectedCutIndex == index
                     )
-                    drag = CutDrag(index: index, part: part, start: cut.start, end: cut.end)
+                    drag = StudioLaneBlockDrag(index: index, part: part, original: cut, start: cut.start, end: cut.end)
                     viewModel.selectCut(index)
                     viewModel.scrub(to: time(at: value.location.x, usable: usable, duration: duration))
                 }
 
                 guard var current = drag else { return }
-                if !current.hasMoved, abs(value.translation.width) >= 3 {
+                if !current.hasMoved {
+                    guard abs(value.translation.width) >= 3 else { return }
                     current.hasMoved = true
                     viewModel.beginGesture()
                 }
-                guard current.hasMoved else {
-                    drag = current
-                    return
+                // Where the cut has no room, or would leave too little video, the last place it
+                // could go stays drawn.
+                let time = current.time(delta: Double(value.translation.width / usable) * duration)
+                if let timing = viewModel.editor?.cutTiming(at: current.index, part: current.part, to: time) {
+                    current.draft = timing
+                    current.draftTime = time
                 }
-
-                let delta = Double(value.translation.width / usable) * duration
-                let newIndex: Int?
-                switch current.part {
-                case .body:
-                    newIndex = viewModel.moveCut(at: current.index, to: current.start + delta)
-                case .start:
-                    newIndex = viewModel.setCutStart(at: current.index, to: current.start + delta)
-                case .end:
-                    newIndex = viewModel.setCutEnd(at: current.index, to: current.end + delta)
-                }
-                if let newIndex {
-                    current.index = newIndex
-                }
-                drag = current
+                if current != drag { drag = current }
             }
             .onEnded { _ in
-                if drag?.hasMoved == true {
-                    viewModel.endGesture()
+                guard let current = drag else { return }
+                defer { endDrag() }
+                guard let time = current.draftTime, viewModel.cuts.indices.contains(current.index),
+                      viewModel.cuts[current.index] == current.original else { return }
+                switch current.part {
+                case .body: viewModel.moveCut(at: current.index, to: time)
+                case .start: viewModel.setCutStart(at: current.index, to: time)
+                case .end: viewModel.setCutEnd(at: current.index, to: time)
                 }
-                drag = nil
             }
+    }
+
+    private func endDrag() {
+        if drag?.hasMoved == true { viewModel.endGesture() }
+        drag = nil
     }
 
     private func playheadLine(usable: CGFloat, duration: Double) -> some View {

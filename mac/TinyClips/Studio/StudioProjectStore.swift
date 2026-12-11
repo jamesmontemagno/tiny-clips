@@ -577,7 +577,7 @@ final class StudioProjectStore {
             canvas.size = .fullHD
             canvas.background.image = validBackgroundImage(canvas.background.image)
             var project = StudioProject(
-                schemaVersion: StudioJSON.supportedSchemaVersion,
+                schemaVersion: 2,
                 id: UUID().uuidString.lowercased(),
                 name: trimmed.isEmpty ? (template?.name ?? Self.untitledPlanName) : trimmed,
                 createdAt: date,
@@ -613,7 +613,8 @@ final class StudioProjectStore {
                 throw StudioProjectError.invalidProject("Media can only be removed from the timeline project it belongs to.")
             }
             let kept = Dictionary((live.mediaSources ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            guard (proposal.mediaSources ?? []).allSatisfy({ kept[$0.id] == $0 }) else {
+            guard (proposal.mediaSources ?? []).allSatisfy({ kept[$0.id] == $0 }),
+                  proposal.timeline?.audioSources == live.timeline?.audioSources else {
                 throw StudioProjectError.invalidProject("Removing media cannot add or change the recordings that stay.")
             }
             let allowed = Set(ownedFiles(live).map { $0.lowercased() })
@@ -1136,6 +1137,19 @@ final class StudioProjectStore {
         return StudioPreparedTimelineBase(base: base, finish: finish)
     }
 
+    func prepareNarration(destination: StudioProject, url: URL, name: String, start: Double) async throws -> StudioPreparedTimelineBase {
+        let (updated, finish) = try await stageTimelineEdit(destination) { base, staging in
+            guard try self.isPlainFile(url) else { throw StudioProjectFolderError.missingFile(url.lastPathComponent) }
+            let identity = try self.videoSourceIdentity(at: url)
+            let source = try await StudioNarrationMedia.copy(from: url, into: staging)
+            guard try self.videoSourceIdentity(at: url) == identity else {
+                throw StudioProjectError.invalidProject("The selected recording changed while Studio was reading it.")
+            }
+            return try StudioTimelineSound.add(base, source: source, name: name, start: start)
+        }
+        return StudioPreparedTimelineBase(base: updated, finish: finish)
+    }
+
     /// `destination` and `recording` are editor snapshots, not necessarily what's on disk.
     /// Passing a linked single-recording project imports its layers, never its rendered export.
     func prepareTimelineImport(destination: StudioProject, videoURL: URL, recording: StudioProject? = nil,
@@ -1560,6 +1574,7 @@ final class StudioProjectStore {
             if let events = media.sources.events { required.insert(events) }
             if case .string(let image) = media.extra[Self.recordingBackgroundImage] { required.insert(image) }
         }
+        for source in project.timeline?.audioSources ?? [] { required.insert(source.file) }
         return (required, optional.subtracting(required))
     }
 

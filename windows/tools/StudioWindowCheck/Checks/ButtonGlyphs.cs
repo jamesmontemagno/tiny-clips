@@ -32,6 +32,39 @@ internal sealed partial class WindowChecks
         public bool NoneShown => Shown.Length > 0 && !Shown.Any(shown => shown);
     }
 
+    private void CheckCompactToolbar(Editor editor)
+    {
+        var ids = RowButtons.Select(button => button.Id).ToArray();
+        var row = RowOf(editor, ids[0])!;
+        var buttons = ids.Select(id => DescendantIn<Button>(row, id)!).ToArray();
+        var labels = buttons.Select(button => (StudioButtonLabel)button.Content).ToArray();
+        var styles = labels.Select(label => (label.IsGlyphShown, label.IconOnly)).ToArray();
+        var textSizes = TextsOf(row).Select(text => (Text: text, Size: text.FontSize)).ToArray();
+        var scale = 2 / new Windows.UI.ViewManagement.UISettings().TextScaleFactor;
+        try
+        {
+            // Enlarge only this test window's toolbar. Never change the system text size.
+            foreach (var (text, size) in textSizes) text.FontSize = size * scale;
+            row.UpdateLayout();
+            var layout = ReadRow(row, ids, editor);
+            var clip = DescendantIn<DropDownButton>(row, "StudioClipMenuButton")!;
+            var names = buttons.Select(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName);
+            var stops = StopsAsItIs((FrameworkElement)editor.Window.Content, row.XamlRoot);
+            var index = stops.IndexOf("StudioClipMenuButton");
+            _report.Check("at double toolbar text size the edit icons fit with Clip and time, keeping names, tooltips and tab order",
+                labels.All(label => label.IconOnly && label.IsGlyphShown) && layout.TimeWhole && layout.Needed <= layout.Room + 1
+                && clip.Content is "Clip" && clip.ActualWidth > 0 && index >= 0 && stops.ElementAtOrDefault(index + 1) == "StudioAddZoomButton"
+                && names.SequenceEqual(RowButtons.Select(button => button.Name)) && buttons.All(button => ToolTipService.GetToolTip(button) is not null),
+                $"{layout.Needed:0.0} of {layout.Room:0.0} wide; time whole: {layout.TimeWhole}; after Clip: {stops.ElementAtOrDefault(index + 1)}");
+        }
+        finally
+        {
+            foreach (var (text, size) in textSizes) text.FontSize = size;
+            row.UpdateLayout();
+        }
+        _report.Check("restoring the toolbar size restores its button labels", styles.SequenceEqual(labels.Select(label => (label.IsGlyphShown, label.IconOnly))));
+    }
+
     /// <summary>
     /// The row of the timeline is given less room than its six glyphs need, and then its room
     /// back; so are the two buttons side by side in the Zoom panel; and Add speed change, a
@@ -362,11 +395,11 @@ internal sealed partial class WindowChecks
         string Each(List<double> values) => string.Join(" + ", values.Select(N));
         string In(double needs) => needs <= room ? $"{N(room - needs)} less than the row has in this window" : $"{N(needs - room)} more than the row has in this window: it fits a window {N(needs + around)} wide";
         return $"the timeline's row by its sizes, in effective pixels, in a window {N(windowWidth)} wide, whose row is {N(room)} wide (the window has {N(around)} around it): "
-            + $"at the text size of this PC, {N(now * 100)}%, its ten items are {Each(widths)}, and with {N(gaps)} between them {N(sum)}, which leaves {N(room - sum)}; {N(glyphsNow)} of it are the six glyphs before words, each with the gap after it. "
+            + $"at the text size of this PC, {N(now * 100)}%, its {widths.Count} items are {Each(widths)}, and with {N(gaps)} between them {N(sum)}, which leaves {N(room - sum)}; {N(glyphsNow)} of it are the six glyphs before words, each with the gap after it. "
             + $"At a text size of {N(TextSize * 100)}%, with every text and glyph measured at that size (a copy measured at this size is within {F(furthest, "0.##")} of what the window has), "
             + $"they would be {Each(larger)}, and with the same {N(gaps)} between them {N(sumLarger)}, {In(sumLarger)}. "
-            + $"The six glyphs with their gaps would be {N(glyphs)} of that. Where the row has no room for them they give way, and the row is {N(without)}, as wide as it was before its buttons had glyphs: {In(without)}. "
-            + $"Narrower than that, the time, {N(time)} of it, is cut first, and the buttons with their gaps, {N(without - time)}, {(without - time <= room ? "are whole in this window" : "are cut in this window")}. "
+            + $"Without the six glyphs and their gaps ({N(glyphs)}), the row would need {N(without)}: {In(without)}. "
+            + $"Below that width the six edit buttons switch to icons, leaving room for Clip and the time ({N(time)}). "
             + "Nothing was seen at 200%: no tool may change the setting";
     });
 

@@ -66,6 +66,71 @@ public sealed class PlannedAudioStartupTests
         audio.EnsureRequestedSourcesRunning();
     }
 
+    [Fact]
+    public async Task NarrationCountsThreeSecondsBeforeStartingThePictureAndOnlyWritesAudioFromThatOrigin()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.wav");
+        var microphone = new FakeSource();
+        var samples = new byte[4800 * 2 * sizeof(float)];
+        System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(samples).Fill(0.25f);
+        var countdown = new List<int>();
+        var elapsed = new System.Diagnostics.Stopwatch();
+        try
+        {
+            using (var audio = new AudioCaptureService(false, true, _ => microphone))
+            {
+                await Studio.StudioNarrationRecorder.WriteAsync(audio, path, 0.08,
+                    seconds =>
+                    {
+                        elapsed.Start();
+                        countdown.Add(seconds);
+                        microphone.Deliver(samples, RecordingTimeline.StartNow().Origin);
+                        return Task.CompletedTask;
+                    },
+                    clock =>
+                    {
+                        Assert.Equal([3, 2, 1], countdown);
+                        Assert.True(elapsed.Elapsed >= TimeSpan.FromSeconds(2.95));
+                        microphone.Deliver(samples, clock.Origin + TimeSpan.FromMilliseconds(10));
+                    },
+                    _ => { }, CancellationToken.None, TestContext.Current.CancellationToken);
+            }
+            Assert.True(microphone.Disposed);
+            using var file = new WaveFileReader(path);
+            Assert.Equal(3840 * 4, file.Length);
+            var recorded = new byte[3840 * 4];
+            file.ReadExactly(recorded);
+            Assert.All(recorded.Take(480 * 4), value => Assert.Equal(0, value));
+            Assert.InRange(BitConverter.ToInt16(recorded, 480 * 4), 8100, 8300);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task CancelDuringNarrationCountdownNeverStartsThePictureOrWritesSamples()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.wav");
+        var microphone = new FakeSource();
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        try
+        {
+            using var audio = new AudioCaptureService(false, true, _ => microphone);
+            List<int> shown = [];
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Studio.StudioNarrationRecorder.WriteAsync(
+                audio, path, 1, seconds =>
+                {
+                    shown.Add(seconds);
+                    if (seconds == 2) cancel.Cancel();
+                    return Task.CompletedTask;
+                }, _ => Assert.Fail("Playback started"), _ => Assert.Fail("Recording started"),
+                CancellationToken.None, cancel.Token));
+            Assert.Equal([3, 2], shown);
+            using var file = new WaveFileReader(path);
+            Assert.Equal(0, file.Length);
+        }
+        finally { File.Delete(path); }
+    }
+
     private sealed class FakeSource : IAudioCaptureSource
     {
         public bool Fail { get; init; }
@@ -75,7 +140,8 @@ public sealed class PlannedAudioStartupTests
         public bool IsRunning { get; private set; }
         public TimeSpan CaptureLatency => TimeSpan.Zero;
         public long DiscontinuityCount => 0;
-        public event Action<byte[], int, TimeSpan, bool>? DataAvailable { add { } remove { } }
+        public event Action<byte[], int, TimeSpan, bool>? DataAvailable;
+        public void Deliver(byte[] samples, TimeSpan time) => DataAvailable?.Invoke(samples, samples.Length, time, false);
         public void Start(bool waitForStartup = false)
         {
             WaitedForStartup = waitForStartup;

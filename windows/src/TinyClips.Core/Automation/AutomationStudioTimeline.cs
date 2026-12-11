@@ -41,6 +41,12 @@ public static class AutomationStudioTimeline
                 item["transitionStart"] = join.Start;
                 item["transitionEnd"] = join.End;
             }
+            var audio = clip.Audio ?? project.Audio;
+            item["audio"] = new JsonObject
+            {
+                ["muted"] = audio.Muted, ["volume"] = StudioSound.Volume(audio),
+                ["silences"] = new JsonArray((audio.Silences ?? []).Select(s => new JsonObject { ["start"] = s.Start, ["end"] = s.End }).ToArray()),
+            };
             clips.Add(item);
         }
 
@@ -67,10 +73,22 @@ public static class AutomationStudioTimeline
             }
             media.Add(item);
         }
+        var audioClips = new JsonArray((timeline.AudioClips ?? []).Select(clip => new JsonObject
+        {
+            ["clipId"] = clip.Id, ["sourceId"] = clip.SourceId, ["name"] = clip.Name,
+            ["projectStart"] = clip.ProjectStart, ["projectEnd"] = clip.ProjectEnd,
+            ["sourceStart"] = clip.SourceStart, ["sourceEnd"] = clip.SourceEnd,
+            ["muted"] = clip.Muted, ["volume"] = clip.Volume,
+        }).ToArray());
+        var audioSources = new JsonArray((timeline.AudioSources ?? []).Select(source => new JsonObject
+        {
+            ["sourceId"] = source.Id, ["duration"] = source.Duration,
+        }).ToArray());
         return new JsonObject
         {
             ["projectId"] = project.Id, ["modifiedAt"] = ModifiedAt(project), ["revision"] = Revision(project),
             ["clips"] = clips, ["sources"] = media, ["duration"] = map?.Duration ?? 0,
+            ["audioClips"] = audioClips, ["audioSources"] = audioSources,
         };
     }
 
@@ -127,6 +145,9 @@ public static class AutomationStudioTimeline
         var planned = IsPlanned(project);
         var id = parameters["clipId"]?.GetValue<string>();
         var index = Array.FindIndex(lane.Clips, c => c.Id == id);
+        if (command == "studio.timeline.audio" && id is not null
+            && (index >= 0 || (lane.AudioClips ?? []).Any(c => c.Id == id)))
+            return EditAudio(baseProject, id, parameters);
         if (index < 0) throw new AutomationException(AutomationErrorCodes.NotFound, "No clip with that ID in this timeline.");
         var clip = lane.Clips[index];
         // In a plan a clip stays inside its segment's run of clips; segments move with studio.plan.edit.
@@ -236,6 +257,32 @@ public static class AutomationStudioTimeline
             StudioExportTarget.ResolvePath(allowedFolder), Path.GetDirectoryName(actual), StringComparison.OrdinalIgnoreCase))
             throw NotFound();
         return actual;
+    }
+
+    private static StudioProject EditAudio(StudioProject project, string id, JsonObject parameters)
+    {
+        if (!AutomationContract.Default.TryGetCommand("studio.timeline.audio", out var command)
+            || parameters.Any(parameter => !command.Parameters.ContainsKey(parameter.Key)))
+            throw Invalid("Unknown audio edit parameter.");
+        double? Optional(string key) => parameters.ContainsKey(key) ? Number(parameters, key) : null;
+        bool? Flag(string key) => !parameters.ContainsKey(key) ? null : parameters[key]?.GetValueKind() switch
+        {
+            JsonValueKind.True => true, JsonValueKind.False => false, _ => throw Invalid($"{key} must be true or false."),
+        };
+        StudioTimeRange[]? silences = null;
+        if (parameters.ContainsKey("silences"))
+        {
+            if (parameters["silences"] is not JsonArray ranges) throw Invalid("silences must be an array.");
+            silences = ranges.Select(range => range is JsonObject { Count: 2 } item
+                ? new StudioTimeRange { Start = Number(item, "start"), End = Number(item, "end") }
+                : throw Invalid("Supply start and end for each silence.")).ToArray();
+        }
+        try
+        {
+            return StudioTimelineSound.Edit(project, id, Flag("muted"), Optional("volume"), silences,
+                Optional("projectStart"), Optional("sourceStart"), Optional("sourceEnd"), Flag("remove") ?? false);
+        }
+        catch (StudioProjectInvalidException ex) { throw Invalid(ex.Message); }
     }
 
     private static string TransitionName(StudioClipTransition transition) => transition switch

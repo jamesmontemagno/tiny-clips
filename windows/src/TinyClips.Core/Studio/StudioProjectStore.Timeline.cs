@@ -23,8 +23,16 @@ public sealed partial class StudioProjectStore
         return Task.Run(() => StageTimeline(snapshot, batch, cancellationToken), cancellationToken);
     }
 
+    internal Task<StudioPreparedTimelineEdit> StageNarrationAsync(StudioProject destination, string path, string name,
+        double projectStart, CancellationToken token)
+    {
+        var snapshot = CloneProject(destination);
+        return Task.Run(() => StageTimeline(snapshot, [], token, (path, name, projectStart)), token);
+    }
+
     private StudioPreparedTimelineEdit StageTimeline(
-        StudioProject destination, StudioTimelineImport[] imports, CancellationToken token)
+        StudioProject destination, StudioTimelineImport[] imports, CancellationToken token,
+        (string Path, string Name, double Start)? narration = null)
     {
         var leases = new List<IDisposable>();
         var directory = ProjectDirectory(destination.Id);
@@ -69,6 +77,11 @@ public sealed partial class StudioProjectStore
             // and frame rate, from the first take that lands (section 17.3).
             if (StudioProjectMedia.HasNoRootRecording(basis) && sources.Count > existing)
                 proposed = proposed with { Sources = sources[existing].Sources };
+            if (narration is { } voice)
+            {
+                var audio = StudioNarrationMedia.Import(voice.Path, staging, token);
+                proposed = StudioTimelineSound.Add(proposed, audio, voice.Name, voice.Start);
+            }
             proposed = CloneProject(proposed);
             _ = StudioProjectMedia.Files(proposed, directory, staging);
             var stagedIdentities = Directory.GetFiles(staging)
@@ -214,7 +227,7 @@ public sealed partial class StudioProjectStore
         lock (_sync)
         {
             token.ThrowIfCancellationRequested();
-            if (proposal.Id != id || proposal.SchemaVersion != 2)
+            if (proposal.Id != id || proposal.SchemaVersion < prepared.SchemaVersion || proposal.SchemaVersion > StudioProject.SupportedSchemaVersion)
                 throw new StudioProjectInvalidException("A prepared timeline edit belongs to its original project.");
             var updated = CloneProject(proposal) with { ModifiedAt = _timeProvider.GetUtcNow().ToUniversalTime() };
             // Only prepared media may be published; callers can edit/order clips but cannot smuggle
@@ -227,6 +240,7 @@ public sealed partial class StudioProjectStore
             {
                 throw new StudioProjectInvalidException("The proposal must retain the prepared media registry unchanged.");
             }
+            RequireSameNarrationSources(prepared, updated);
             var allowed = StudioProjectDestination.OwnedFiles(prepared);
             var directory = ProjectDirectory(id);
             var files = StudioProjectMedia.Files(updated, directory, staging);
@@ -267,6 +281,14 @@ public sealed partial class StudioProjectStore
                 throw;
             }
         }
+    }
+
+    private static void RequireSameNarrationSources(StudioProject prepared, StudioProject updated)
+    {
+        var format = StudioJsonContext.Default.StudioNarrationSourceArray;
+        if (JsonSerializer.Serialize(updated.Timeline?.AudioSources ?? [], format)
+            != JsonSerializer.Serialize(prepared.Timeline?.AudioSources ?? [], format))
+            throw new StudioProjectInvalidException("The proposal must retain the prepared narration sources unchanged.");
     }
 
     private byte[] ReadTimelineManifest(string id)

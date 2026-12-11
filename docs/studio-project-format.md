@@ -1,4 +1,4 @@
-# Tiny Clips Studio project format (v1 and v2)
+# Tiny Clips Studio project format (v1, v2 and v3)
 
 This is the contract between the macOS and Windows implementations of Tiny Clips Studio: the files a project is made of, every field in them, and the math that turns a project into a frame layout. The design it serves is in [plans/video-studio-plan.md](../plans/video-studio-plan.md).
 
@@ -48,7 +48,7 @@ Defaults apply when a property is missing. Clamps are applied when the value is 
 
 | Property | Type | Default | Notes |
 |---|---|---|---|
-| `schemaVersion` | int | 1 | Version 1 is the existing single-source format. Version 2 adds `mediaSources` and `timeline`; readers must refuse versions above the highest project version they support. |
+| `schemaVersion` | int | 1 | Version 1 is the single-source format. Version 2 adds `mediaSources` and `timeline`; version 3 adds narration and original-audio silences (§18). Readers refuse versions above the highest one they support. |
 | `id` | string | | Lowercase UUID |
 | `name` | string | `""` | Display name |
 | `createdAt`, `modifiedAt`, `lastOpenedAt` | timestamp | | |
@@ -164,7 +164,7 @@ A crop is **valid** when `x >= 0`, `y >= 0`, `width >= 0.05`, `height >= 0.05`, 
 
 | Property | Type | Default | Notes |
 |---|---|---|---|
-| `audio.muted` | bool | false | The video has no sound |
+| `audio.muted` | bool | false | Silence the original recording, not narration (§18) |
 | `audio.volume` | number | 1 | How loud the video's sound is, from 0 (silent) to 1 (as recorded). Clamped to that range when used. It is on top of the two below: see section 7 |
 | `audio.systemVolume`, `audio.microphoneVolume` | number | 1 | How loud the sound tracks of that kind are in the video, from 0 (silent) to 1 (as recorded). Clamped to that range when used. See section 7 |
 | `overlays.clicks.enabled` | bool | true | |
@@ -820,7 +820,7 @@ Where the video has sound, the sound tracks of the screen file are added togethe
 
 `audio.volume` is the volume of the whole video: it is in the gain of every track, a `mixed` one too. That is the same as adding the tracks together at the gains of what they hold and multiplying the sum by `audio.volume`. No gain is above 1, so the video is never louder than the recording, and a reader needs no limiter for it.
 
-With `audio.muted` the video has no sound at all, whatever the three volumes are. The video has one sound track, however many the screen file has: a video with two plays without one of them wherever only the first is played.
+With `audio.muted` a single recording has no sound at all, whatever the three volumes are. On a timeline, these fields control each video's original sound, not its neighbors or narration (§18). A rendered video with sound has one mixed track: players that use only the first track would otherwise omit part of the mix.
 
 Both editors have one **Volume** slider for `audio.volume`, from 0% to 100%, under Mute, and it is switched off while Mute is on. The macOS editor also has **System audio** and **Microphone**, for `audio.systemVolume` and `audio.microphoneVolume`, when the recording has those tracks apart. A reader from before `audio.volume` keeps it as a property it does not recognize (section 2) and plays and exports the sound as recorded.
 
@@ -1329,7 +1329,7 @@ A summary names the findings by count, in the order of the table, joined by `, `
 
 **Generating** replaces `captions.cues` with what speech recognition heard, and sets `captions.language` to the language it heard, or null if it does not say, as one undoable edit. Other properties of `captions` stay. A cue's times, and those of its `words`, are source time, so generating listens to the whole recording, including what is cut, muted, or trimmed away, and an edit made while it runs is kept. Recognition breaks its cues at word boundaries, at most 84 characters long, and then the safe fixes of section 15.6 are made. A recording in which nothing is heard is an error and leaves the captions as they were, and so does stopping.
 
-The speech recognition is the platform's own, so two platforms need not make the same cues from the same sound.
+On a timeline, recognition reads the selected clip’s original screen file, not other clips or added narration. Windows mixes all the file’s audio tracks. macOS prefers labeled microphone tracks and otherwise uses all tracks. Both ignore playback gains and silences. The platforms use different speech engines, so the same sound need not produce identical cues.
 
 ## 16. Multi-clip projects (v2)
 
@@ -1377,7 +1377,7 @@ A v2 project may carry a **plan**: an ordered list of segments that are written 
 
 | Property | Type | Notes |
 |---|---|---|
-| `plan` | `Plan` | Optional root object. Only in schema 2. |
+| `plan` | `Plan` | Optional root object. Requires schema 2 or later. |
 | `plan.segments` | `Segment[]` | Ordered as they play. May be empty. |
 | `timeline.clips[].segmentId` | string | Optional. The segment the clip belongs to. |
 | `timeline.clips[].takeId` | string | Optional. The take of that segment the clip came from. |
@@ -1458,3 +1458,17 @@ Readers reconcile a planned project after reading it and after every timeline ed
 - Each of the others is one undo step.
 
 `shared/studio/fixtures/plan/` holds cross-platform examples: a planned project with stashed takes, a plan-only project, reconciliation cases (each a `project` and the `expected` segments and clip tags), invalid projects, and template files.
+
+## 18. Narration and original-audio silences (v3)
+
+V3 uses the v2 video timeline and optional plan. Adding narration or a silence upgrades a project as part of that undoable edit, not on open, save or a volume change. Older readers refuse it: ignoring a silence would play sound the editor meant to omit. Event and plan-template versions do not change.
+
+- `timeline.audioSources` (default `[]`): `{ id, file, duration }`. Each file is an owned 48 kHz, 16-bit stereo PCM WAV with a unique plain name `narration-<letters, digits or hyphens>.wav`, not a link. Its duration is positive. Portable saves include the whole registry, including media retained after removing a clip.
+- `timeline.audioClips` (default `[]`): `{ id, sourceId, name?, projectStart?, sourceStart?, sourceEnd, volume?, muted? }`. IDs of narration sources and clips are distinct from each other and from video sources and clips (including stashes). The name defaults to empty, starts to 0, volume to 1 and mute to false. Require finite numbers, `0 <= sourceStart < sourceEnd <= duration`, `projectStart >= 0` and `0 <= volume <= 1`.
+- `timeline.clips[].audio.silences` (default `[]`): `{ start, end }` intervals in **source seconds**, with `0 <= start < end <=` the original recording's duration. They belong to a video clip, including when stashed, never to the root audio defaults. Splitting or trimming may leave intervals outside a clip's current bounds; keep them. All original tracks of that clip are silent in the union of `[start, end)`. Other clips, including the other side of a dissolve, are unaffected.
+
+At edited project time `t` in `[projectStart, projectStart + sourceEnd - sourceStart)`, an unmuted narration plays its source at `sourceStart + t - projectStart` at its own volume. Add all such contributions to the edited original sound. Narration never inherits the video clip's mute, volume, speed or dissolve. Editing the video does not move narration. The video alone sets the duration: trim playback at its end but preserve unplayed material, including when a planned timeline temporarily has no video. The shared example is [narration.json](../shared/studio/fixtures/timeline/narration.json).
+
+The editor snaps new silence timings to tenths of a second. It can still reach the exact end of a recording, and moving a range preserves its length. This is a UI increment, not a format restriction: readers, undo, and Agent Control retain precise intervals.
+
+**A silence is not a deletion.** It affects preview and rendered audio, not source files, existing captions or portable project copies. Share a rendered video rather than a project to withhold original speech; review captions separately.

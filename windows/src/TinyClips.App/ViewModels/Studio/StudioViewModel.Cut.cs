@@ -115,8 +115,12 @@ public sealed partial class StudioViewModel
 
     // Commands
 
-    /// <summary>Lets go of whatever is selected: a zoom, a cut or a speed change. The playhead stays.</summary>
-    public void SelectNothing() => _session.SelectNothing();
+    /// <summary>Clears the timeline selection without moving the playhead.</summary>
+    public void SelectNothing()
+    {
+        _session.SelectNothing();
+        if (_voiceId is not null || _silenceIndex.HasValue) SetSoundSelection(null, null);
+    }
 
     /// <summary>Selects a cut, or none. The playhead stays.</summary>
     public void SelectCut(int? index) => _session.SelectCut(index);
@@ -185,6 +189,10 @@ public sealed partial class StudioViewModel
 
     /// <summary>Moves a cut's end, for a drag on the lane. The playhead follows it.</summary>
     public StudioCutEditResult SetCutEnd(int index, double sourceTime) => _session.SetCutEnd(index, sourceTime);
+
+    /// <summary>Where a cut goes while one part of it is dragged on the lane, without editing the project.</summary>
+    internal (double Start, double End)? CutTiming(int index, StudioLaneBlockPart part, double sourceTime) =>
+        _session.Model?.CutTiming(index, part, sourceTime);
 
     public void StepCutStartEarlier() => StepCutStart(-CutTimeStep);
 

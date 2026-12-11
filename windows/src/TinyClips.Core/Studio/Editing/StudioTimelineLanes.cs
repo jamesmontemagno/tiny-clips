@@ -8,6 +8,7 @@ public enum StudioTimelineLane
     Cut,
     Speed,
     Annotate,
+    Silence,
 }
 
 /// <summary>
@@ -25,6 +26,7 @@ public static class StudioTimelineLanes
         StudioTimelineLane.Cut,
         StudioTimelineLane.Speed,
         StudioTimelineLane.Annotate,
+        StudioTimelineLane.Silence,
     ];
 
     /// <summary>The lanes a project shows, from the top down.</summary>
@@ -48,6 +50,7 @@ public static class StudioTimelineLanes
             StudioTimelineLane.Cut => project.Edits.Cuts.Length > 0,
             StudioTimelineLane.Speed => project.Edits.Speed.Length > 0,
             StudioTimelineLane.Annotate => project.Overlays.Annotations.Length > 0,
+            StudioTimelineLane.Silence => project.Audio.Silences is { Length: > 0 },
             _ => false,
         };
     }

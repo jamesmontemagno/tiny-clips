@@ -34,6 +34,8 @@ public sealed partial class StudioViewModel : ObservableObject
     [
         nameof(Playhead),
         nameof(ProjectPlayhead),
+        nameof(CanAddNarration),
+        nameof(CanAddSilence),
         nameof(IsPlaying),
         nameof(PlayPauseGlyph),
         nameof(PlayPauseLabel),
@@ -413,7 +415,11 @@ public sealed partial class StudioViewModel : ObservableObject
 
     public void BeginGesture() => _session.BeginGesture();
 
-    public void EndGesture() => _session.EndGesture();
+    public void EndGesture()
+    {
+        _session.EndGesture();
+        if (_narrationLayoutHeld) OnPropertyChanged(string.Empty);
+    }
 
     public void Undo() => _session.Undo();
 
@@ -551,6 +557,9 @@ public sealed partial class StudioViewModel : ObservableObject
                 break;
             case StudioShortcutAction.PasteAnnotation:
                 _ = PasteAnnotationAsync();
+                break;
+            case StudioShortcutAction.RemoveSelectedSound:
+                RemoveSelectedSound();
                 break;
             case StudioShortcutAction.RemoveSelectedAnnotation:
                 RemoveSelectedAnnotation();
@@ -819,6 +828,7 @@ public sealed partial class StudioViewModel : ObservableObject
         // The preview was opened again, or let go of: its view is bound again by the window.
         if (e.Includes(StudioEditorChanges.Preview))
         {
+            if (IsRecordingNarration) StopNarration();
             OnPropertyChanged(nameof(Preview));
         }
 
