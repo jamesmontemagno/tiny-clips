@@ -144,6 +144,11 @@ public sealed partial class StudioAnnotationLane : StudioRangeLane
         return true;
     }
 
-    private static (double Left, double Width)[] PlacesOf(IReadOnlyList<StudioLaneBlock> blocks) =>
-        [.. blocks.Select(block => (Canvas.GetLeft(block), block.Width))];
+    private (double Left, double Width)[] PlacesOf(IReadOnlyList<StudioLaneBlock> blocks) =>
+        [.. blocks.Select(block =>
+        {
+            // Offscreen blocks share a clipped edge but must not join a visible overlap group.
+            var left = Canvas.GetLeft(block);
+            return left + block.Width <= 0 || left >= ActualWidth ? (double.MaxValue, 0d) : (left, block.Width);
+        })];
 }

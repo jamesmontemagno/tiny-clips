@@ -17,20 +17,20 @@
     </UserControl.Resources>
 
     <!--  Positions are set in code: the parts are placed by time, not by layout.  -->
-    <Grid x:Name="Root" SizeChanged="OnRootSizeChanged">
-        <!--  The whole recording. Pressing or dragging here moves the playhead.  -->
+    <Grid
+        x:Name="Root"
+        PointerCanceled="OnTrackPointerEnded"
+        PointerCaptureLost="OnTrackPointerEnded"
+        PointerMoved="OnTrackPointerMoved"
+        PointerPressed="OnTrackPointerPressed"
+        PointerReleased="OnTrackPointerEnded"
+        SizeChanged="OnRootSizeChanged">
         <Border
-            x:Name="Track"
             AutomationProperties.AccessibilityView="Raw"
             Background="{ThemeResource ControlAltFillColorQuarternaryBrush}"
             BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
             BorderThickness="1"
-            CornerRadius="{ThemeResource ControlCornerRadius}"
-            PointerCanceled="OnTrackPointerEnded"
-            PointerCaptureLost="OnTrackPointerEnded"
-            PointerMoved="OnTrackPointerMoved"
-            PointerPressed="OnTrackPointerPressed"
-            PointerReleased="OnTrackPointerEnded" />
+            CornerRadius="{ThemeResource ControlCornerRadius}" />
 
         <Canvas x:Name="Parts">
             <!--
@@ -96,7 +96,7 @@
                 Width="12"
                 AutomationProperties.AutomationId="StudioPlayhead"
                 AutomationProperties.Name="Playhead"
-                IsHitTestVisible="False"
+                ToolTipService.ToolTip="Drag to scrub. Hold at either edge to scroll."
                 ValueRequested="OnPlayheadValueRequested">
                 <Grid Background="Transparent">
                     <Rectangle

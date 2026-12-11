@@ -12,7 +12,7 @@ public sealed partial class StudioSoundBlock : StudioRangeBlock
         : base(lane, row is null ? "StudioSilence_" : $"StudioNarration_{row}_", row is null ? "silence" : "narration", "where") => InitializeComponent();
 
     internal void Update(int index, double width, bool selected, double start, double end,
-        StudioAudioClip? voice, StudioNarrationSource? source, float[]? peaks)
+        StudioAudioClip? voice, StudioNarrationSource? source, float[]? peaks, double from, double to)
     {
         var title = voice is null ? "Silence" : StudioViewModel.NarrationTitle(voice);
         SoundIcon.Glyph = voice is { Muted: false } ? Core.Studio.Editing.StudioGlyphs.AddNarration : Core.Studio.Editing.StudioGlyphs.AddSilence;
@@ -22,7 +22,8 @@ public sealed partial class StudioSoundBlock : StudioRangeBlock
         Label.Text = voice?.ProjectEnd > end ? title + " \u2026" : title;
         Waveform.Opacity = voice?.Muted == true ? 0.22 : 0.65;
         Waveform.Data = voice is not null && source is not null && peaks is { Length: > 0 }
-            ? DrawWaveform(width, peaks, voice.SourceStart / source.Duration, (end - start) / source.Duration) : null;
+            ? DrawWaveform(width, peaks, (voice.SourceStart + (end - start) * from) / source.Duration,
+                (end - start) * (to - from) / source.Duration) : null;
         ShowHandles(BlockHandles, width);
         Show(index, $"{title}, {StudioEditorModel.FormatTime(start)} to {StudioEditorModel.FormatTime(end)}"
             + (voice?.Muted == true ? ", muted" : "") + (voice?.ProjectEnd > end ? ", audio past the end is not played" : ""), selected);

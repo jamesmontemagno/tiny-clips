@@ -64,10 +64,24 @@ internal sealed partial class WindowChecks
         var strip = First<StudioClipStripView>(root)!;
         var left = add.TransformToVisual(strip).TransformPoint(default);
         var clip = tile.TransformToVisual(strip).TransformPoint(default);
-        _report.Check("Add clip shares the row with a single clip filling the remaining width",
+        var navigation = DescendantIn<StackPanel>(root, "StudioTimelineNavigation")!;
+        var controls = navigation.TransformToVisual(strip).TransformPoint(default);
+        var fit = navigation.Children.OfType<StackPanel>().SelectMany(row => row.Children.OfType<Button>())
+            .Single(button => AutomationProperties.GetName(button) == "Fit timeline");
+        var scale = DescendantIn<Slider>(root, "StudioTimelineZoom")!;
+        var thumb = First<Microsoft.UI.Xaml.Controls.Primitives.Thumb>(scale)!;
+        var thumbBounds = thumb.TransformToVisual(navigation).TransformBounds(new(0, 0, thumb.ActualWidth, thumb.ActualHeight));
+        var sliderBounds = scale.TransformToVisual(navigation).TransformBounds(new(0, 0, scale.ActualWidth, scale.ActualHeight));
+        _report.Check("timeline navigation fits the clip row with the Fit icon above an unclipped zoom slider",
+            fit.Content is FontIcon && fit.TransformToVisual(navigation).TransformPoint(default).Y + fit.ActualHeight <= sliderBounds.Top + 1
+            && thumbBounds.Top >= sliderBounds.Top - 1 && thumbBounds.Bottom <= sliderBounds.Bottom + 1
+            && navigation.ActualWidth <= 152 && navigation.ActualHeight <= tile.ActualHeight + 1,
+            $"navigation {navigation.ActualWidth:0.0} x {navigation.ActualHeight:0.0}, tile height {tile.ActualHeight:0.0}, thumb y {thumbBounds.Y:0.0}, height {thumbBounds.Height:0.0}");
+        _report.Check("Add clip and timeline navigation share the row with a single clip filling the remaining width",
             add.Flyout is MenuFlyout && Math.Abs(left.X) < 1 && left.X + add.ActualWidth <= clip.X
             && Math.Abs(left.Y + add.ActualHeight / 2 - clip.Y - tile.ActualHeight / 2) <= 1
-            && Math.Abs(clip.X + tile.ActualWidth - strip.ActualWidth) <= 1,
+            && Math.Abs(clip.X + tile.ActualWidth + 8 - controls.X) <= 1
+            && Math.Abs(controls.X + navigation.ActualWidth - strip.ActualWidth) <= 1,
             $"{tile.ActualWidth:0.0} wide at x {clip.X:0.0} in a {strip.ActualWidth:0.0} strip");
 
         var menu = DescendantIn<DropDownButton>(root, "StudioClipMenuButton")!;

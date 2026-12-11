@@ -192,6 +192,10 @@ To narrate an edit, position the playhead and choose **Audio → Add Narration**
 
 The timeline shows up to three narration and clip-edit lanes together. Hover over a lane’s icon on the left for its name. Scroll up or down to reach the other lanes; the clip strip, playhead and trim bar stay put. Drag a silence or annotation to see its timing, then release to apply it. Silence edits snap to 0.1 seconds.
 
+For precise timing, use **−**, the slider and **+** beside the clip strip, or **Command–minus/plus** (**Ctrl** on Windows). Zoom in to as little as two seconds of detail. Pinch or hold Command (Windows: Ctrl) and scroll over a track to zoom at the pointer. The **Fit timeline** icon above the slider (Command–0 or Ctrl+0) restores the full view.
+
+When zoomed in, roll the wheel over the bottom trim bar to move left or right without seeking. Over the lanes, scroll vertically to switch rows or Shift-scroll to pan. Horizontal scrolling and the arrows above the slider also pan. Drag the playhead to scrub; hold it at either edge to keep moving through the recording. Playback follows the playhead until you pan away; play or seek to resume following. Narration uses project time; other lanes and trim use the selected clip’s original time. The clip strip and project scrubber stay at overview scale. Unlike **Add Zoom**, timeline zoom changes only your view, not the video, saved project or export.
+
 **Generate Captions** listens to the selected clip’s original recording, not the assembled video or added narration. Mutes affect preview and export, not the source or captions. Review captions before sharing a video with muted speech.
 
 On macOS, opening the same unchanged video from Finder, the trimmer or Clips Library returns to the same draft. The Mac App Store build keeps its own copy so it can reopen the draft after access to the original ends.

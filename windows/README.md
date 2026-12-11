@@ -479,6 +479,15 @@ not the package version, when replacing the highlights.
   for the lane name. Scroll to reach the other lanes; the clip strip, playhead and trim stay put.
   Drag an annotation or silence to see its timing, then release to apply it. Silence edits snap
   to tenths of a second.
+  Use **−**, the slider and **+** beside the clip strip or **Ctrl+minus/plus** to zoom the
+  timeline down to two seconds of detail. Pinch or Ctrl-scroll over a lane to zoom at the pointer.
+  When zoomed in, roll the wheel over the bottom trim bar to pan without seeking. Over the lanes,
+  scroll vertically to switch rows or Shift-scroll to pan. Horizontal scrolling and the arrows above
+  the slider also pan. Drag the playhead to scrub; hold at either edge to keep moving through the video.
+  Playback follows the playhead until you pan away; play or seek to resume following.
+  The **Fit timeline** icon (Ctrl+0) restores the full view. Narration follows edited project time; the other
+  lanes and trim follow the selected source. Clip tiles and the project scrubber stay at overview
+  scale. Unlike **Add zoom**, this changes only the editor view, never the project or export.
   **Keep this project**, in the Project panel, pins a project against the storage
   cleanup; it is written at once and is not undone by `Ctrl+Z`.
   A project the editor cannot show says why, and where its screen recording is still there,

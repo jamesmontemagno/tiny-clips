@@ -156,7 +156,7 @@
         </Grid>
 
         <Border x:Name="ClipStripHost" />
-        <StackPanel>
+        <StackPanel x:Name="DetailTracks" ManipulationMode="Scale" ManipulationDelta="OnPinch">
             <ScrollViewer
                 x:Name="LaneViewport"
                 Height="0"

@@ -18,17 +18,16 @@ internal static class StudioTimelineMetrics
     /// <summary>The width between the two insets, which is the whole recording.</summary>
     public static double GetUsableWidth(double barWidth) => Math.Max(1, barWidth - (EdgeInset * 2));
 
-    /// <summary>Where a source time is along a bar, kept inside the recording.</summary>
-    public static double GetX(double sourceTime, double duration, double barWidth)
-    {
-        var fraction = Math.Min(Math.Max(sourceTime / Math.Max(duration, ShortestDuration), 0), 1);
-        return EdgeInset + (fraction * GetUsableWidth(barWidth));
-    }
+    public static double GetX(double sourceTime, double duration, double barWidth) =>
+        GetX(Math.Clamp(sourceTime, 0, Math.Max(0, duration)), new StudioTimeWindow(0, Math.Max(duration, ShortestDuration), duration), barWidth);
 
-    /// <summary>The source time at a place along a bar, kept inside the recording.</summary>
-    public static double GetTime(double x, double duration, double barWidth)
-    {
-        var fraction = Math.Min(Math.Max((x - EdgeInset) / GetUsableWidth(barWidth), 0), 1);
-        return fraction * Math.Max(duration, ShortestDuration);
-    }
+    // Keep offscreen times outside the track: clamping would create phantom handles at the edges.
+    public static double GetX(double time, StudioTimeWindow window, double barWidth) =>
+        EdgeInset + window.Fraction(time) * GetUsableWidth(barWidth);
+
+    public static double GetTime(double x, StudioTimeWindow window, double barWidth) =>
+        window.Time((x - EdgeInset) / GetUsableWidth(barWidth));
+
+    // Keep the ends of long blocks beyond the clip, without creating hour-wide controls or paths.
+    public static double BlockEdge(double x, double width) => Math.Clamp(x, -48, width + 48);
 }

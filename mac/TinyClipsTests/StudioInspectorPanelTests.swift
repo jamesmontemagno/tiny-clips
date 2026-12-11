@@ -2,6 +2,78 @@ import XCTest
 @testable import TinyClips
 
 final class StudioInspectorPanelTests: XCTestCase {
+    func testTimelineZoomKeepsPointerTimeAndResolvesShortAnnotationsNearTheEnd() {
+        var view = StudioTimelineViewport()
+        let current = StudioTimelinePositionState(clip: "clip", duration: 3600, projectDuration: 7200,
+                                                  playhead: 3599, projectPlayhead: 6000)
+        view.update(from: .init(), to: current)
+        view.zoom(1, at: current, pointer: 0.75)
+        XCTAssertEqual(view.source.time(0.75), 2700)
+        XCTAssertEqual(view.narration.time(0.75), 5400)
+        view.zoom(0, at: current)
+        view.zoom(view.maximum, at: current)
+        XCTAssertEqual(view.source.span, 2)
+        XCTAssertEqual(view.narration.span, 2, accuracy: 1e-9)
+        let x = view.source.fraction(3598.5)
+        XCTAssertEqual((view.source.fraction(3599) - x) * 800, 200, accuracy: 1e-8)
+        XCTAssertEqual(view.source.time(x + 40.0 / 800), 3598.6, accuracy: 1e-8)
+        view.zoom(0, at: current)
+        XCTAssertEqual(view.source, StudioTimeWindow(start: 0, span: 3600, duration: 3600))
+    }
+
+    func testScrubbingAtAnEdgeAdvancesTimeUntilTheEndAndReversesWithoutOvershoot() {
+        var window = StudioTimeWindow(start: 0, span: 2, duration: 5)
+        XCTAssertEqual(window.scrubStep(offset: -10, width: 800), 0)
+        XCTAssertEqual(window.scrubStep(offset: 400, width: 800), 0)
+        XCTAssertLessThan(window.scrubStep(offset: 790, width: 800), window.scrubStep(offset: 800, width: 800))
+        for _ in 0..<100 { window.scroll(window.scrubStep(offset: 820, width: 800)) }
+        XCTAssertEqual(window.time(1), 5)
+        XCTAssertEqual(window.scrubStep(offset: 820, width: 800), 0)
+        window.scroll(window.scrubStep(offset: 0, width: 800))
+        XCTAssertLessThan(window.time(0), 3)
+        XCTAssertEqual(StudioTimeWindow(start: 0, span: 5, duration: 5).scrubStep(offset: 800, width: 800), 0)
+    }
+
+    func testPanningClampsEachClockAndDefersFollowingUntilPlayOrSeek() {
+        var view = StudioTimelineViewport()
+        let initial = StudioTimelinePositionState(clip: "a", duration: 4, projectDuration: 40, playing: true)
+        view.update(from: .init(), to: initial)
+        view.zoom(2, at: initial)
+        view.pan(2)
+        XCTAssertEqual(view.source.start, 2)
+        XCTAssertEqual(view.narration.start, 20)
+        var next = initial
+        next.playhead = 1
+        next.projectPlayhead = 1
+        view.update(from: initial, to: next)
+        XCTAssertEqual(view.narration.start, 20)
+        view.pan(-0.5)
+        XCTAssertEqual(view.source.start, 1)
+        XCTAssertEqual(view.narration.start, 15)
+        var paused = initial
+        paused.playing = false
+        view.update(from: next, to: paused)
+        XCTAssertEqual(view.narration.start, 0)
+        view.pan(2)
+        view.update(from: paused, to: initial)
+        XCTAssertEqual(view.source.start, 0)
+        next.playhead = 2.1
+        view.update(from: initial, to: next)
+        XCTAssertGreaterThan(view.source.start, 1)
+        var short = next
+        short.clip = "b"
+        short.duration = 1
+        view.update(from: next, to: short)
+        XCTAssertEqual(view.source.span, 1)
+        XCTAssertEqual(view.narration.span, 10)
+        short.projectDuration = 0
+        view.update(from: next, to: short)
+        XCTAssertEqual(view.maximum, 0)
+        view.update(from: short, to: initial)
+        XCTAssertEqual(view.level, 2)
+        XCTAssertEqual(view.narration.span, 10)
+    }
+
     @MainActor
     func testCollapsingKeepsThePanelAndSelectingItAgainRestoresTheControls() {
         let viewModel = StudioViewModel(projectID: UUID().uuidString)

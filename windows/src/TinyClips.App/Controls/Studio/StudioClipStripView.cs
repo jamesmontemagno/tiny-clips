@@ -25,7 +25,7 @@ public sealed partial class StudioClipStripView : UserControl
     private MenuFlyoutItem? _recordAtPlayheadItem;
     private bool _isUpdatingPlayhead;
 
-    internal StudioClipStripView(StudioViewModel viewModel)
+    internal StudioClipStripView(StudioViewModel viewModel, FrameworkElement navigation)
     {
         _viewModel = viewModel;
         _track = new StudioClipTrack(viewModel);
@@ -68,9 +68,12 @@ public sealed partial class StudioClipStripView : UserControl
         var strip = new Grid { ColumnSpacing = 8 };
         strip.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         strip.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        strip.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Grid.SetColumn(_track, 1);
+        Grid.SetColumn(navigation, 2);
         strip.Children.Add(_addButton);
         strip.Children.Add(_track);
+        strip.Children.Add(navigation);
         Content = new StackPanel
         {
             Spacing = 6,

@@ -32,6 +32,10 @@ public sealed class StudioEditorSessionShortcutTests
     }
 
     [Theory]
+    [InlineData(StudioShortcutKey.Plus, true, StudioShortcutAction.ZoomTimelineIn)]
+    [InlineData(StudioShortcutKey.Plus, false, StudioShortcutAction.ZoomTimelineIn)]
+    [InlineData(StudioShortcutKey.Minus, false, StudioShortcutAction.ZoomTimelineOut)]
+    [InlineData(StudioShortcutKey.Digit0, false, StudioShortcutAction.FitTimeline)]
     [InlineData(StudioShortcutKey.Z, false, StudioShortcutAction.Undo)]
     [InlineData(StudioShortcutKey.Z, true, StudioShortcutAction.Redo)]
     [InlineData(StudioShortcutKey.Y, false, StudioShortcutAction.Redo)]

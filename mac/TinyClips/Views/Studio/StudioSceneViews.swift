@@ -9,6 +9,7 @@ import SwiftUI
 /// The Scene section of the inspector does the same without a pointer.
 struct StudioSceneLane: View {
     @ObservedObject var viewModel: StudioViewModel
+    let window: StudioTimeWindow
     @State private var drag: SceneDrag?
     @GestureState private var holdingBlock = false
 
@@ -35,30 +36,32 @@ struct StudioSceneLane: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let duration = max(viewModel.editor?.sourceDuration ?? 0, 0.0001)
             let width = proxy.size.width
             let usable = max(1, width - StudioTimelineMetrics.edgeInset * 2)
 
             ZStack(alignment: .topLeading) {
-                sceneBlocks(width: width, height: proxy.size.height, usable: usable, duration: duration)
-                playheadLine(usable: usable, duration: duration)
+                sceneBlocks(height: proxy.size.height, usable: usable)
+                playheadLine(usable: usable)
             }
             .overlay(alignment: .leading) {
                 if let drag, let draft = drag.draft, let index = drag.startIndex,
                    let range = drawnRange(at: index) {
                     StudioDragTiming(range: StudioTimeRange(start: draft, end: range.end), part: .start,
-                                     scale: usable / duration, usable: usable)
+                                     window: window, usable: usable)
                 }
             }
             .onChange(of: holdingBlock) { _, active in if !active { endDrag() } }
             .onDisappear(perform: endDrag)
+            .frame(width: width, height: proxy.size.height, alignment: .topLeading)
+            .clipped()
+            .contentShape(Rectangle())
             .coordinateSpace(.named(Self.space))
         }
     }
 
-    private func sceneBlocks(width: CGFloat, height: CGFloat, usable: CGFloat, duration: Double) -> some View {
+    private func sceneBlocks(height: CGFloat, usable: CGFloat) -> some View {
         ForEach(Array(viewModel.scenes.enumerated()), id: \.offset) { index, scene in
-            sceneBlock(index: index, scene: scene, laneWidth: width, height: height, usable: usable, duration: duration)
+            sceneBlock(index: index, scene: scene, height: height, usable: usable)
         }
     }
 
@@ -68,20 +71,18 @@ struct StudioSceneLane: View {
     private func sceneBlock(
         index: Int,
         scene: StudioScene,
-        laneWidth: CGFloat,
         height: CGFloat,
-        usable: CGFloat,
-        duration: Double
+        usable: CGFloat
     ) -> some View {
         if let range = drawnRange(at: index) {
-            let x0 = xPosition(for: range.start, usable: usable, duration: duration)
-            let x1 = xPosition(for: range.end, usable: usable, duration: duration)
-            let x = min(max(x0 + 1, 0), max(0, laneWidth - 4))
-            let drawnWidth = min(max(4, x1 - x0 - 2), max(4, laneWidth - x))
+            let x0 = window.blockX(range.start, usable: usable)
+            let x1 = window.blockX(range.end, usable: usable)
+            let x = x0 + 1
+            let drawnWidth = max(4, x1 - x0 - 2)
             block(index: index, scene: scene, width: drawnWidth, height: height)
                 .offset(x: x)
                 .gesture(
-                    blockGesture(index: index, range: range, x: x, width: drawnWidth, usable: usable, duration: duration)
+                    blockGesture(index: index, range: range, x: x, width: drawnWidth, usable: usable)
                 )
         }
     }
@@ -152,8 +153,7 @@ struct StudioSceneLane: View {
         range: (start: Double, end: Double),
         x: CGFloat,
         width: CGFloat,
-        usable: CGFloat,
-        duration: Double
+        usable: CGFloat
     ) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
             .updating($holdingBlock) { _, held, _ in held = true }
@@ -167,7 +167,7 @@ struct StudioSceneLane: View {
 
                 guard var current = drag else { return }
                 guard let startIndex = current.startIndex else {
-                    viewModel.scrub(to: time(at: value.location.x, usable: usable, duration: duration))
+                    viewModel.scrub(to: window.time(at: value.location.x, usable: usable))
                     return
                 }
 
@@ -180,7 +180,7 @@ struct StudioSceneLane: View {
                 // A scene keeps its place in the list while its start is dragged, because the
                 // model stops it short of its neighbors. Where it has no room, the last place it
                 // could start stays drawn.
-                let delta = Double(value.translation.width / usable) * duration
+                let delta = Double(value.translation.width / usable) * window.span
                 if let start = viewModel.editor?.sceneStartTiming(at: startIndex, to: current.start + delta) {
                     current.draft = start
                 }
@@ -192,7 +192,7 @@ struct StudioSceneLane: View {
                 guard let startIndex = current.startIndex else { return }
                 guard current.hasMoved else {
                     // A press near a start that did not become a drag is a press on the lane.
-                    viewModel.scrub(to: time(at: value.location.x, usable: usable, duration: duration))
+                    viewModel.scrub(to: window.time(at: value.location.x, usable: usable))
                     return
                 }
                 guard let draft = current.draft, viewModel.scenes == current.scenes else { return }
@@ -226,23 +226,13 @@ struct StudioSceneLane: View {
         return SceneDrag(startIndex: nil, start: range.start)
     }
 
-    private func playheadLine(usable: CGFloat, duration: Double) -> some View {
+    private func playheadLine(usable: CGFloat) -> some View {
         Rectangle()
             .fill(Color.primary.opacity(0.5))
             .frame(width: 1)
-            .offset(x: xPosition(for: viewModel.playhead, usable: usable, duration: duration))
+            .offset(x: window.x(viewModel.playhead, usable: usable))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-    }
-
-    private func xPosition(for time: Double, usable: CGFloat, duration: Double) -> CGFloat {
-        let fraction = min(max(time / duration, 0), 1)
-        return StudioTimelineMetrics.edgeInset + CGFloat(fraction) * usable
-    }
-
-    private func time(at x: CGFloat, usable: CGFloat, duration: Double) -> Double {
-        let fraction = Double((x - StudioTimelineMetrics.edgeInset) / usable)
-        return min(max(fraction, 0), 1) * duration
     }
 }
 

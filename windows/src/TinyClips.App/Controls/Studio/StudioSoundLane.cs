@@ -59,7 +59,17 @@ internal sealed partial class StudioSoundLane : StudioRangeLane
         var (start, end) = GetRange(index);
         var source = voice is null ? null : ViewModel.SourceOf(voice);
         var peaks = voice is null ? null : ViewModel.NarrationPeaks.GetValueOrDefault(voice.SourceId);
-        ((StudioSoundBlock)block).Update(index, width, isSelected, start, end, voice, source, peaks);
+        UpdateBlock((StudioSoundBlock)block, index, width, isSelected, start, end, voice, source, peaks);
+    }
+
+    private void UpdateBlock(StudioSoundBlock block, int index, double width, bool selected, double start, double end,
+        StudioAudioClip? voice, StudioNarrationSource? source, float[]? peaks)
+    {
+        var x = GetX(start);
+        var length = GetX(end) - x;
+        var from = length > 0 ? (StudioTimelineMetrics.BlockEdge(x, ActualWidth) - x) / length : 0;
+        var to = length > 0 ? (StudioTimelineMetrics.BlockEdge(x + length, ActualWidth) - x) / length : 0;
+        block.Update(index, width, selected, start, end, voice, source, to > from ? peaks : null, from, to);
     }
 
     private protected override (double Start, double End)? PreviewTiming(int index, StudioLaneBlockPart part, double time)
@@ -79,7 +89,7 @@ internal sealed partial class StudioSoundLane : StudioRangeLane
         }
 
         var peaks = ViewModel.NarrationPeaks.GetValueOrDefault(voice.SourceId);
-        ((StudioSoundBlock)block).Update(index, width, isSelected, draft.Start, draft.End, voice, ViewModel.SourceOf(voice), peaks);
+        UpdateBlock((StudioSoundBlock)block, index, width, isSelected, draft.Start, draft.End, voice, ViewModel.SourceOf(voice), peaks);
     }
 
     private StudioAudioClip? _draftVoice;
