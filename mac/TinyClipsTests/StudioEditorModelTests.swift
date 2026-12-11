@@ -3266,6 +3266,122 @@ final class StudioEditorModelTests: XCTestCase {
         XCTAssertFalse(model.previewProject.audio.muted)
     }
 
+    // MARK: - Lane Drag Timing
+
+    func testWhereALaneDrawsADraggedBlockIsWhereTheEditOnReleasePutsIt() {
+        var zooms = makeProject(camera: false)
+        zooms.zooms = [zoom(2, 3), zoom(5, 6), zoom(8, 9)]
+        let zoomModel = StudioEditorModel(project: zooms)
+        let cutModel = StudioEditorModel(project: threeCuts())
+        let speedModel = StudioEditorModel(project: threeSpeedChanges())
+
+        // Past both neighbors and both ends of the recording, onto them, and between them.
+        let parts: [StudioLaneBlockPart] = [.start, .end, .body]
+        for part in parts {
+            for time in [-1, 0.5, 2.9, 3, 4, 5.5, 5.95, 7, 7.5, 8, 9.5, 20] {
+                let message = "\(part) dragged to \(time)"
+                assertTiming(zoomModel.zoomTiming(at: 1, part: part, to: time),
+                             zoomAfter(part, at: 1, to: time, in: zoomModel), message)
+                assertTiming(cutModel.cutTiming(at: 1, part: part, to: time),
+                             cutAfter(part, at: 1, to: time, in: cutModel), message)
+                assertTiming(speedModel.speedTiming(at: 1, part: part, to: time),
+                             speedAfter(part, at: 1, to: time, in: speedModel), message)
+            }
+        }
+
+        // Moved against the next block, it ends exactly where that one starts.
+        XCTAssertTrue(zoomModel.zoomTiming(at: 1, part: .body, to: 7.5)?.end == 8)
+        XCTAssertTrue(zoomAfter(.body, at: 1, to: 7.5, in: zoomModel).end == 8)
+    }
+
+    func testALaneKeepsDrawingTheLastPlaceABlockCouldGo() {
+        // Nothing to drag, or no time to drag it to.
+        var zooms = makeProject(camera: false)
+        zooms.zooms = [zoom(1, 3)]
+        let zoomModel = StudioEditorModel(project: zooms)
+        XCTAssertNil(zoomModel.zoomTiming(at: 1, part: .start, to: 2))
+        XCTAssertNil(zoomModel.zoomTiming(at: -1, part: .end, to: 2))
+        XCTAssertNil(zoomModel.zoomTiming(at: 0, part: .body, to: .nan))
+        XCTAssertNil(StudioEditorModel(project: threeCuts()).cutTiming(at: 3, part: .end, to: 4))
+        XCTAssertNil(StudioEditorModel(project: threeSpeedChanges()).speedTiming(at: 0, part: .start, to: .infinity))
+
+        // A block with no room between its neighbors cannot be moved.
+        XCTAssertNil(StudioEditorModel.rangeTiming(start: 3, end: 3.2, earliest: 3.2, latestEnd: 3.2,
+                                                   minimum: 0.1, part: .body, time: 2))
+
+        // A cut or a speed change that would leave too little video is not drawn there. The trim
+        // keeps 4 to 5 s, and a cut from 4.5 s can start no sooner than 4.1 s.
+        var cutModel = StudioEditorModel(project: makeProject())
+        cutModel.setTrim(start: 4, end: 5)
+        cutModel.addCut(at: 4.5)
+        XCTAssertNil(cutModel.cutTiming(at: 0, part: .start, to: 4.05))
+        let cutEnd = cutModel.project.edits.cuts[0].end
+        assertTiming(cutModel.cutTiming(at: 0, part: .start, to: 4.1), StudioTimeRange(start: 4.1, end: cutEnd), "cut start")
+
+        var speedModel = StudioEditorModel(project: withSpeed([(6, 8, 8)]))
+        speedModel.setTrim(start: 4, end: 4.5)
+        XCTAssertNil(speedModel.speedTiming(at: 0, part: .body, to: 4))
+        assertTiming(speedModel.speedTiming(at: 0, part: .body, to: 4.3), StudioTimeRange(start: 4.3, end: 6.3), "speed move")
+    }
+
+    func testALaneDrawsADraggedSceneStartWhereTheEditPutsIt() {
+        let model = StudioEditorModel(project: threeScenes())
+        for time in [-1, 0.1, 2, 5, 6.9, 8, 50] {
+            var edited = model
+            edited.setSceneStart(at: 1, to: time)
+            XCTAssertEqual(model.sceneStartTiming(at: 1, to: time), edited.project.scenes[1].start, "scene dragged to \(time)")
+        }
+
+        XCTAssertEqual(model.sceneStartTiming(at: 2, to: 50) ?? 0, 9.7, accuracy: 1e-12)
+        XCTAssertNil(model.sceneStartTiming(at: 0, to: 2))
+        XCTAssertNil(model.sceneStartTiming(at: 3, to: 5))
+        XCTAssertNil(model.sceneStartTiming(at: 1, to: .nan))
+
+        // Scenes from a file that are closer together than the editor makes them have no room.
+        var close = makeProject()
+        close.scenes = [StudioScene(start: 0), StudioScene(start: 0.2, layout: .camera), StudioScene(start: 0.4, layout: .screen)]
+        XCTAssertNil(StudioEditorModel(project: close).sceneStartTiming(at: 1, to: 0.3))
+    }
+
+    private func assertTiming(_ timing: StudioTimeRange?, _ expected: StudioTimeRange, _ message: String, line: UInt = #line) {
+        guard let timing else { return XCTFail("No timing: \(message)", line: line) }
+        XCTAssertEqual(timing.start, expected.start, accuracy: 1e-12, message, line: line)
+        XCTAssertEqual(timing.end, expected.end, accuracy: 1e-12, message, line: line)
+    }
+
+    /// Where the zoom at `index` is after the edit a lane makes when `part` of it is let go at `time`.
+    private func zoomAfter(_ part: StudioLaneBlockPart, at index: Int, to time: Double, in model: StudioEditorModel) -> StudioTimeRange {
+        var edited = model
+        switch part {
+        case .body: edited.moveZoom(at: index, to: time)
+        case .start: edited.setZoomStart(at: index, to: time)
+        case .end: edited.setZoomEnd(at: index, to: time)
+        }
+        let zoom = edited.project.zooms[index]
+        return StudioTimeRange(start: zoom.start, end: zoom.end)
+    }
+
+    private func cutAfter(_ part: StudioLaneBlockPart, at index: Int, to time: Double, in model: StudioEditorModel) -> StudioTimeRange {
+        var edited = model
+        switch part {
+        case .body: edited.moveCut(at: index, to: time)
+        case .start: edited.setCutStart(at: index, to: time)
+        case .end: edited.setCutEnd(at: index, to: time)
+        }
+        return edited.project.edits.cuts[index]
+    }
+
+    private func speedAfter(_ part: StudioLaneBlockPart, at index: Int, to time: Double, in model: StudioEditorModel) -> StudioTimeRange {
+        var edited = model
+        switch part {
+        case .body: edited.moveSpeed(at: index, to: time)
+        case .start: edited.setSpeedStart(at: index, to: time)
+        case .end: edited.setSpeedEnd(at: index, to: time)
+        }
+        let speed = edited.project.edits.speed[index]
+        return StudioTimeRange(start: speed.start, end: speed.end)
+    }
+
     /// A recording 10 s long whose screen file has these sound tracks, or does not say.
     private func withSoundTracks(_ tracks: [String]?) -> StudioProject {
         var project = makeProject()

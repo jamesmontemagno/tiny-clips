@@ -9,24 +9,12 @@ import SwiftUI
 /// a pointer.
 struct StudioZoomLane: View {
     @ObservedObject var viewModel: StudioViewModel
-    @State private var drag: ZoomDrag?
+    @State private var drag: StudioLaneBlockDrag<StudioZoom>?
     @State private var isTrackDragging = false
     @State private var hoveredIndex: Int?
+    @GestureState private var holdingBlock = false
 
     private static let space = "studioZoomLane"
-
-    /// A press on a block, which becomes a drag once the pointer has moved.
-    private struct ZoomDrag {
-        /// Where the zoom is in the list. An edit says where it is afterwards.
-        var index: Int
-        var part: StudioLaneBlockPart
-
-        /// The zoom's start and end when the press began. The drag is measured from these, so it
-        /// does not add up rounding from one step to the next.
-        var start: Double
-        var end: Double
-        var hasMoved = false
-    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -39,6 +27,13 @@ struct StudioZoomLane: View {
                 zoomBlocks(width: width, height: proxy.size.height, usable: usable, duration: duration)
                 playheadLine(usable: usable, duration: duration)
             }
+            .overlay(alignment: .leading) {
+                if let drag, let draft = drag.draft {
+                    StudioDragTiming(range: draft, part: drag.part, scale: usable / duration, usable: usable)
+                }
+            }
+            .onChange(of: holdingBlock) { _, active in if !active { endDrag() } }
+            .onDisappear(perform: endDrag)
             .coordinateSpace(.named(Self.space))
         }
     }
@@ -65,8 +60,9 @@ struct StudioZoomLane: View {
 
     private func zoomBlocks(width: CGFloat, height: CGFloat, usable: CGFloat, duration: Double) -> some View {
         ForEach(Array(viewModel.zooms.enumerated()), id: \.offset) { index, zoom in
-            let x0 = xPosition(for: zoom.start, usable: usable, duration: duration)
-            let x1 = xPosition(for: zoom.end, usable: usable, duration: duration)
+            let draft = drag?.index == index ? drag?.draft : nil
+            let x0 = xPosition(for: draft?.start ?? zoom.start, usable: usable, duration: duration)
+            let x1 = xPosition(for: draft?.end ?? zoom.end, usable: usable, duration: duration)
             let drawnWidth = max(10, x1 - x0)
             let x = blockOffset(center: (x0 + x1) / 2, width: drawnWidth, laneWidth: width)
             let isSelected = viewModel.selectedZoomIndex == index
@@ -154,6 +150,7 @@ struct StudioZoomLane: View {
         duration: Double
     ) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
+            .updating($holdingBlock) { _, held, _ in held = true }
             .onChanged { value in
                 if drag == nil {
                     // Read before the press selects the block: a narrow block has handles only
@@ -163,42 +160,41 @@ struct StudioZoomLane: View {
                         blockWidth: Double(width),
                         isSelected: viewModel.selectedZoomIndex == index
                     )
-                    drag = ZoomDrag(index: index, part: part, start: zoom.start, end: zoom.end)
+                    drag = StudioLaneBlockDrag(index: index, part: part, original: zoom, start: zoom.start, end: zoom.end)
                     viewModel.selectZoom(index)
                     viewModel.scrub(to: time(at: value.location.x, usable: usable, duration: duration))
                 }
 
                 guard var current = drag else { return }
-                if !current.hasMoved, abs(value.translation.width) >= 3 {
+                if !current.hasMoved {
+                    guard abs(value.translation.width) >= 3 else { return }
                     current.hasMoved = true
                     viewModel.beginGesture()
                 }
-                guard current.hasMoved else {
-                    drag = current
-                    return
+                // Where the zoom has no room, the last place it could go stays drawn.
+                let time = current.time(delta: Double(value.translation.width / usable) * duration)
+                if let timing = viewModel.editor?.zoomTiming(at: current.index, part: current.part, to: time) {
+                    current.draft = timing
+                    current.draftTime = time
                 }
-
-                let delta = Double(value.translation.width / usable) * duration
-                let newIndex: Int?
-                switch current.part {
-                case .body:
-                    newIndex = viewModel.moveZoom(at: current.index, to: current.start + delta)
-                case .start:
-                    newIndex = viewModel.setZoomStart(at: current.index, to: current.start + delta)
-                case .end:
-                    newIndex = viewModel.setZoomEnd(at: current.index, to: current.end + delta)
-                }
-                if let newIndex {
-                    current.index = newIndex
-                }
-                drag = current
+                if current != drag { drag = current }
             }
             .onEnded { _ in
-                if drag?.hasMoved == true {
-                    viewModel.endGesture()
+                guard let current = drag else { return }
+                defer { endDrag() }
+                guard let time = current.draftTime, viewModel.zooms.indices.contains(current.index),
+                      viewModel.zooms[current.index] == current.original else { return }
+                switch current.part {
+                case .body: viewModel.moveZoom(at: current.index, to: time)
+                case .start: viewModel.setZoomStart(at: current.index, to: time)
+                case .end: viewModel.setZoomEnd(at: current.index, to: time)
                 }
-                drag = nil
             }
+    }
+
+    private func endDrag() {
+        if drag?.hasMoved == true { viewModel.endGesture() }
+        drag = nil
     }
 
     private func playheadLine(usable: CGFloat, duration: Double) -> some View {

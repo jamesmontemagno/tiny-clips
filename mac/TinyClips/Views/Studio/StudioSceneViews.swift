@@ -10,12 +10,14 @@ import SwiftUI
 struct StudioSceneLane: View {
     @ObservedObject var viewModel: StudioViewModel
     @State private var drag: SceneDrag?
+    @GestureState private var holdingBlock = false
 
     private static let space = "studioSceneLane"
 
     /// A press on a block. It moves the playhead, or becomes a drag of a scene's start once the
-    /// pointer has moved.
-    private struct SceneDrag {
+    /// pointer has moved. While it is dragged the lane draws where the scene would start, and the
+    /// project is edited once, when the drag is let go.
+    private struct SceneDrag: Equatable {
         /// The scene whose start is dragged, or nil when the press only moves the playhead.
         var startIndex: Int?
 
@@ -23,6 +25,12 @@ struct StudioSceneLane: View {
         /// add up rounding from one step to the next.
         var start: Double
         var hasMoved = false
+
+        /// The scenes when the press began. The edit on release is made only while they are the same.
+        var scenes: [StudioScene] = []
+
+        /// Where the scene is drawn to start, as the pointer last had it somewhere it can start.
+        var draft: Double?
     }
 
     var body: some View {
@@ -35,6 +43,15 @@ struct StudioSceneLane: View {
                 sceneBlocks(width: width, height: proxy.size.height, usable: usable, duration: duration)
                 playheadLine(usable: usable, duration: duration)
             }
+            .overlay(alignment: .leading) {
+                if let drag, let draft = drag.draft, let index = drag.startIndex,
+                   let range = drawnRange(at: index) {
+                    StudioDragTiming(range: StudioTimeRange(start: draft, end: range.end), part: .start,
+                                     scale: usable / duration, usable: usable)
+                }
+            }
+            .onChange(of: holdingBlock) { _, active in if !active { endDrag() } }
+            .onDisappear(perform: endDrag)
             .coordinateSpace(.named(Self.space))
         }
     }
@@ -56,7 +73,7 @@ struct StudioSceneLane: View {
         usable: CGFloat,
         duration: Double
     ) -> some View {
-        if let range = viewModel.editor?.sceneRange(at: index) {
+        if let range = drawnRange(at: index) {
             let x0 = xPosition(for: range.start, usable: usable, duration: duration)
             let x1 = xPosition(for: range.end, usable: usable, duration: duration)
             let x = min(max(x0 + 1, 0), max(0, laneWidth - 4))
@@ -67,6 +84,17 @@ struct StudioSceneLane: View {
                     blockGesture(index: index, range: range, x: x, width: drawnWidth, usable: usable, duration: duration)
                 )
         }
+    }
+
+    /// Where a scene is drawn: where it is, or, while the line before or after it is dragged,
+    /// where the drag has that line.
+    private func drawnRange(at index: Int) -> (start: Double, end: Double)? {
+        guard var range = viewModel.editor?.sceneRange(at: index) else { return nil }
+        if let startIndex = drag?.startIndex, let draft = drag?.draft {
+            if index == startIndex { range.start = draft }
+            if index + 1 == startIndex { range.end = draft }
+        }
+        return range
     }
 
     private func block(index: Int, scene: StudioScene, width: CGFloat, height: CGFloat) -> some View {
@@ -128,9 +156,12 @@ struct StudioSceneLane: View {
         duration: Double
     ) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
+            .updating($holdingBlock) { _, held, _ in held = true }
             .onChanged { value in
                 if drag == nil {
-                    drag = pressedPart(index: index, range: range, localX: value.startLocation.x - x, width: width)
+                    var pressed = pressedPart(index: index, range: range, localX: value.startLocation.x - x, width: width)
+                    pressed.scenes = viewModel.scenes
+                    drag = pressed
                     viewModel.showInspectorPanel(.scene)
                 }
 
@@ -140,29 +171,38 @@ struct StudioSceneLane: View {
                     return
                 }
 
-                if !current.hasMoved, abs(value.translation.width) >= 3 {
+                if !current.hasMoved {
+                    guard abs(value.translation.width) >= 3 else { return }
                     current.hasMoved = true
                     viewModel.beginGesture()
                 }
-                drag = current
-                guard current.hasMoved else { return }
 
                 // A scene keeps its place in the list while its start is dragged, because the
-                // model stops it short of its neighbors.
+                // model stops it short of its neighbors. Where it has no room, the last place it
+                // could start stays drawn.
                 let delta = Double(value.translation.width / usable) * duration
-                viewModel.setSceneStart(at: startIndex, to: current.start + delta)
+                if let start = viewModel.editor?.sceneStartTiming(at: startIndex, to: current.start + delta) {
+                    current.draft = start
+                }
+                if current != drag { drag = current }
             }
             .onEnded { value in
-                if let current = drag, current.startIndex != nil {
-                    if current.hasMoved {
-                        viewModel.endGesture()
-                    } else {
-                        // A press near a start that did not become a drag is a press on the lane.
-                        viewModel.scrub(to: time(at: value.location.x, usable: usable, duration: duration))
-                    }
+                guard let current = drag else { return }
+                defer { endDrag() }
+                guard let startIndex = current.startIndex else { return }
+                guard current.hasMoved else {
+                    // A press near a start that did not become a drag is a press on the lane.
+                    viewModel.scrub(to: time(at: value.location.x, usable: usable, duration: duration))
+                    return
                 }
-                drag = nil
+                guard let draft = current.draft, viewModel.scenes == current.scenes else { return }
+                viewModel.setSceneStart(at: startIndex, to: draft)
             }
+    }
+
+    private func endDrag() {
+        if drag?.hasMoved == true { viewModel.endGesture() }
+        drag = nil
     }
 
     /// What a press on a block takes hold of: the start of the block's own scene near its left

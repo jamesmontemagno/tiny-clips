@@ -245,6 +245,8 @@ internal sealed partial class WindowChecks
         Drag(line + 3 + 60);
         var half = StartOf(1);
         var headHalf = Playhead(editor);
+        var (halfLeft, _) = Until(() => Block(1), block => Math.Abs(block.Left - (line + 60 + 1)) <= 1, 1);
+        var (_, halfFirstWidth) = Until(() => Block(0), block => Math.Abs(block.Width - (line + 60 - 12 - 2)) <= 1, 1);
         Drag(line + 3 + 120);
         LetGo();
         var whole = StartOf(1);
@@ -258,13 +260,14 @@ internal sealed partial class WindowChecks
         Invoke(editor, "StudioRedoButton");
         var redone = Until(() => StartOf(1), start => Same(start, 4 + by), 1);
         _report.Check(
-            "a press on the first pixels of a block that moves less than 3 is a press: the playhead goes there and no scene moves. Dragged, those pixels move where the scene starts: the line between the two blocks follows, the playhead follows the line, and the whole drag is one undo step",
+            "a press on the first pixels of a block that moves less than 3 is a press: the playhead goes there and no scene moves. Dragged, those pixels draw where the scene would start, and the line between the two blocks follows while the scene and the playhead stay; let go, the scene starts there, the playhead goes to it, and the whole drag is one undo step",
             still.Item1 == 4 && Same(still.Item2, 4 + (3 * secondsPerPixel), 0.01) && !still.Item3
-                && Same(half, 4 + (by / 2)) && Same(headHalf, half) && Same(whole, 4 + by) && Same(headWhole, whole)
+                && half == 4 && Same(headHalf, still.Item2, 0.01) && Math.Abs(halfLeft - (line + 60 + 1)) <= 1 && Math.Abs(halfFirstWidth - (line + 60 - 12 - 2)) <= 1
+                && Same(whole, 4 + by) && Same(headWhole, whole)
                 && Math.Abs(movedLeft - (line + 120 + 1)) <= 1 && Math.Abs(firstWidth - (line + 120 - 12 - 2)) <= 1
                 && undone == 4 && undoLeft && Same(redone, 4 + by),
-            $"not moved: the scene starts at {Seconds(still.Item1)} s, playhead {Seconds(still.Item2)} s, Undo enabled {still.Item3}; 120 along the lane is {Seconds(by)} s; after 60 the scene starts at {Seconds(half)} s with the playhead at {Seconds(headHalf)} s; "
-                + $"after 120 at {Seconds(whole)} s with the playhead at {Seconds(headWhole)} s, its block at {F(movedLeft, "0.#")} and the first block {F(firstWidth, "0.#")} wide; after one Undo {Seconds(undone)} s with nothing left to undo: {undoLeft}; after Redo {Seconds(redone)} s");
+            $"not moved: the scene starts at {Seconds(still.Item1)} s, playhead {Seconds(still.Item2)} s, Undo enabled {still.Item3}; 120 along the lane is {Seconds(by)} s; after 60 the scene starts at {Seconds(half)} s with the playhead at {Seconds(headHalf)} s, its block drawn at {F(halfLeft, "0.#")} and the first block {F(halfFirstWidth, "0.#")} wide; "
+                + $"let go after 120 at {Seconds(whole)} s with the playhead at {Seconds(headWhole)} s, its block at {F(movedLeft, "0.#")} and the first block {F(firstWidth, "0.#")} wide; after one Undo {Seconds(undone)} s with nothing left to undo: {undoLeft}; after Redo {Seconds(redone)} s");
 
         // The same line, taken from its other side: the last pixels of the block before it. And from the gap between the two.
         line = XOf(StartOf(1));

@@ -8,24 +8,12 @@ import SwiftUI
 /// one of its ends changes where the video starts or stops playing at another speed.
 struct StudioSpeedLane: View {
     @ObservedObject var viewModel: StudioViewModel
-    @State private var drag: SpeedDrag?
+    @State private var drag: StudioLaneBlockDrag<StudioSpeedRange>?
     @State private var isTrackDragging = false
     @State private var hoveredIndex: Int?
+    @GestureState private var holdingBlock = false
 
     private static let space = "studioSpeedLane"
-
-    /// A press on a block, which becomes a drag once the pointer has moved.
-    private struct SpeedDrag {
-        /// Where the speed change is in the list. An edit says where it is afterwards.
-        var index: Int
-        var part: StudioLaneBlockPart
-
-        /// The speed change's start and end when the press began. The drag is measured from
-        /// these, so it does not add up rounding from one step to the next.
-        var start: Double
-        var end: Double
-        var hasMoved = false
-    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -38,6 +26,13 @@ struct StudioSpeedLane: View {
                 speedBlocks(width: width, height: proxy.size.height, usable: usable, duration: duration)
                 playheadLine(usable: usable, duration: duration)
             }
+            .overlay(alignment: .leading) {
+                if let drag, let draft = drag.draft {
+                    StudioDragTiming(range: draft, part: drag.part, scale: usable / duration, usable: usable)
+                }
+            }
+            .onChange(of: holdingBlock) { _, active in if !active { endDrag() } }
+            .onDisappear(perform: endDrag)
             .coordinateSpace(.named(Self.space))
         }
     }
@@ -64,8 +59,9 @@ struct StudioSpeedLane: View {
 
     private func speedBlocks(width: CGFloat, height: CGFloat, usable: CGFloat, duration: Double) -> some View {
         ForEach(Array(viewModel.speedChanges.enumerated()), id: \.offset) { index, speed in
-            let x0 = xPosition(for: speed.start, usable: usable, duration: duration)
-            let x1 = xPosition(for: speed.end, usable: usable, duration: duration)
+            let draft = drag?.index == index ? drag?.draft : nil
+            let x0 = xPosition(for: draft?.start ?? speed.start, usable: usable, duration: duration)
+            let x1 = xPosition(for: draft?.end ?? speed.end, usable: usable, duration: duration)
             let drawnWidth = max(10, x1 - x0)
             let x = blockOffset(center: (x0 + x1) / 2, width: drawnWidth, laneWidth: width)
             let isSelected = viewModel.selectedSpeedIndex == index
@@ -150,6 +146,7 @@ struct StudioSpeedLane: View {
         duration: Double
     ) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
+            .updating($holdingBlock) { _, held, _ in held = true }
             .onChanged { value in
                 if drag == nil {
                     // Read before the press selects the block: a narrow block has handles only
@@ -159,42 +156,42 @@ struct StudioSpeedLane: View {
                         blockWidth: Double(width),
                         isSelected: viewModel.selectedSpeedIndex == index
                     )
-                    drag = SpeedDrag(index: index, part: part, start: speed.start, end: speed.end)
+                    drag = StudioLaneBlockDrag(index: index, part: part, original: speed, start: speed.start, end: speed.end)
                     viewModel.selectSpeed(index)
                     viewModel.scrub(to: time(at: value.location.x, usable: usable, duration: duration))
                 }
 
                 guard var current = drag else { return }
-                if !current.hasMoved, abs(value.translation.width) >= 3 {
+                if !current.hasMoved {
+                    guard abs(value.translation.width) >= 3 else { return }
                     current.hasMoved = true
                     viewModel.beginGesture()
                 }
-                guard current.hasMoved else {
-                    drag = current
-                    return
+                // Where the speed change has no room, or would leave too little video, the last
+                // place it could go stays drawn.
+                let time = current.time(delta: Double(value.translation.width / usable) * duration)
+                if let timing = viewModel.editor?.speedTiming(at: current.index, part: current.part, to: time) {
+                    current.draft = timing
+                    current.draftTime = time
                 }
-
-                let delta = Double(value.translation.width / usable) * duration
-                let newIndex: Int?
-                switch current.part {
-                case .body:
-                    newIndex = viewModel.moveSpeed(at: current.index, to: current.start + delta)
-                case .start:
-                    newIndex = viewModel.setSpeedStart(at: current.index, to: current.start + delta)
-                case .end:
-                    newIndex = viewModel.setSpeedEnd(at: current.index, to: current.end + delta)
-                }
-                if let newIndex {
-                    current.index = newIndex
-                }
-                drag = current
+                if current != drag { drag = current }
             }
             .onEnded { _ in
-                if drag?.hasMoved == true {
-                    viewModel.endGesture()
+                guard let current = drag else { return }
+                defer { endDrag() }
+                guard let time = current.draftTime, viewModel.speedChanges.indices.contains(current.index),
+                      viewModel.speedChanges[current.index] == current.original else { return }
+                switch current.part {
+                case .body: viewModel.moveSpeed(at: current.index, to: time)
+                case .start: viewModel.setSpeedStart(at: current.index, to: time)
+                case .end: viewModel.setSpeedEnd(at: current.index, to: time)
                 }
-                drag = nil
             }
+    }
+
+    private func endDrag() {
+        if drag?.hasMoved == true { viewModel.endGesture() }
+        drag = nil
     }
 
     private func playheadLine(usable: CGFloat, duration: Double) -> some View {

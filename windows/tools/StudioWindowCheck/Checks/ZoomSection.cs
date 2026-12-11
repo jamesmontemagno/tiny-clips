@@ -469,6 +469,7 @@ internal sealed partial class WindowChecks
         Press(middle);
         Drag(middle + 60);
         var half = ZoomsOf(editor)[0];
+        var (halfLeft, _) = Until(() => Block(0), block => Math.Abs(block.Left - (firstLeft + 60)) <= 1, 1);
         Drag(middle + 120);
         LetGo();
         var whole = ZoomsOf(editor)[0];
@@ -481,11 +482,11 @@ internal sealed partial class WindowChecks
         Invoke(editor, "StudioRedoButton");
         var redone = Until(() => ZoomsOf(editor)[0], zoom => Same(zoom.Start, 2 + by), 1);
         _report.Check(
-            "dragging a block by its middle moves the zoom and keeps its length; the block follows, the playhead stays where it was pressed, and the whole drag is one undo step",
-            Same(half.Start, 2 + (by / 2)) && Same(half.End, 5 + (by / 2)) && Same(whole.Start, 2 + by) && Same(whole.End, 5 + by)
+            "dragging a block by its middle moves the zoom and keeps its length; the block follows while the zoom stays as it was until the drag is let go, the playhead stays where it was pressed, and the whole drag is one undo step",
+            half.Start == 2 && half.End == 5 && Math.Abs(halfLeft - (firstLeft + 60)) <= 1 && Same(whole.Start, 2 + by) && Same(whole.End, 5 + by)
                 && Math.Abs(movedLeft - (firstLeft + 120)) <= 1 && Math.Abs(movedWidth - firstWidth) <= 1 && Same(headAfterMove, 3.5, 0.01)
                 && undone.Start == 2 && undone.End == 5 && undoLeft && Same(redone.Start, 2 + by) && SelectedZoomOf(editor) == 0,
-            $"120 along the lane is {Seconds(by)} s; after 60: {Times(half)}; after 120: {Times(whole)}, the block at {F(movedLeft, "0.#")} ({F(firstLeft, "0.#")} before), playhead {Seconds(headAfterMove)} s; "
+            $"120 along the lane is {Seconds(by)} s; after 60: {Times(half)}, the block at {F(halfLeft, "0.#")}; after 120: {Times(whole)}, the block at {F(movedLeft, "0.#")} ({F(firstLeft, "0.#")} before), playhead {Seconds(headAfterMove)} s; "
                 + $"after one Undo {Times(undone)} with nothing left to undo: {undoLeft}; after Redo {Times(redone)}");
 
         // The first 8 of a block are the handle that moves its start, and the playhead goes with it.

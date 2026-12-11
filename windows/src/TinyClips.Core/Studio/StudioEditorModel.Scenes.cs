@@ -183,26 +183,30 @@ public sealed partial class StudioEditorModel
     /// </summary>
     public StudioSceneEditResult SetSceneStart(int index, double sourceTime)
     {
-        if (index < 1 || !double.IsFinite(sourceTime) || GetSceneRange(index) is not { } range)
-        {
-            return Unchanged(index);
-        }
-
-        var earliest = Project.Scenes[index - 1].Start + MinimumSceneDuration;
-        var latest = range.End - MinimumSceneDuration;
-        if (!(earliest <= latest))
-        {
-            return Unchanged(index);
-        }
-
-        var start = Math.Min(Math.Max(sourceTime, earliest), latest);
-        if (start == Project.Scenes[index].Start)
+        if (SceneStartTiming(index, sourceTime) is not { } start || start == Project.Scenes[index].Start)
         {
             return Unchanged(index);
         }
 
         Mutate(project => WithScene(project, index, scene => scene with { Start = start }));
         return new StudioSceneEditResult(true, index);
+    }
+
+    /// <summary>
+    /// Where a scene starts when the line before it is dragged on the lane to a source time: the
+    /// same bounds for the lane's transient draft and the committed edit. Null for the first
+    /// scene, for a scene or a time that is not there, and where the scene has no room to move.
+    /// </summary>
+    public double? SceneStartTiming(int index, double sourceTime)
+    {
+        if (index < 1 || !double.IsFinite(sourceTime) || GetSceneRange(index) is not { } range)
+        {
+            return null;
+        }
+
+        var earliest = Project.Scenes[index - 1].Start + MinimumSceneDuration;
+        var latest = range.End - MinimumSceneDuration;
+        return earliest <= latest ? Math.Min(Math.Max(sourceTime, earliest), latest) : null;
     }
 
     /// <summary>

@@ -815,18 +815,22 @@ internal sealed partial class WindowChecks
         var stillDragging = OnUi(() => viewModel.IsInGesture);
         var stateAfterKeys = State();
         _report.Check(
-            "while a zoom is dragged on its lane, what Delete, S, 1, Ctrl+Z and Ctrl+E run is nothing: the zoom is still there where the pointer has it, no scene is split, the layout stays, nothing is undone and no export starts; what Space and Right run still plays, pauses and steps a frame",
-            dragging && selected == 0 && held.Length == 1 && Same(held[0].Start, 2 + by) && Same(held[0].End, 5 + by) && allWaited
+            "while a zoom is dragged on its lane, what Delete, S, 1, Ctrl+Z and Ctrl+E run is nothing: the zoom stays where it was until the pointer lets go, no scene is split, the layout stays, nothing is undone and no export starts; what Space and Right run still plays, pauses and steps a frame",
+            dragging && selected == 0 && held.Length == 1 && held[0].Start == 2 && held[0].End == 5 && allWaited
                 && play == StudioShortcutAction.TogglePlayback && headPlayed >= headBefore + 0.1 && pause == StudioShortcutAction.TogglePlayback && paused
                 && right == StudioShortcutAction.NextFrame && FrameOf(headStepped) == FrameOf(headPaused) + 1 && stillDragging && stateAfterKeys == stateHeld,
             $"with the pointer down on the zoom and moved by 60, which is {Seconds(by)} s, a drag is open: {dragging}, {(selected is { } chosen ? $"zoom {chosen + 1} is selected" : "no zoom is selected")}, and the zoom is at {(held.Length == 1 ? $"{Seconds(held[0].Start)} to {Seconds(held[0].End)} s" : $"{held.Length} zooms")}; {string.Join(", ", ran)}; "
-                + $"after all the keys {(stateAfterKeys == stateHeld ? "the zoom and the scenes are as the pointer has them" : "the editor holds " + stateAfterKeys)}; "
+                + $"after all the keys {(stateAfterKeys == stateHeld ? "the zoom and the scenes are as they were" : "the editor holds " + stateAfterKeys)}; "
                 + $"Space ran {play} and the playhead went from {Seconds(headBefore)} s to {Seconds(headPlayed)} s; Space again ran {pause} and it paused: {paused}; Right ran {right} and the playhead went from frame {FrameOf(headPaused)} to frame {FrameOf(headStepped)}; the drag is still open: {stillDragging}");
 
-        // The pointer lets go.
+        // The pointer lets go, and the zoom goes where the pointer had it.
         OnUi(() => LaneOf(editor)!.EndPress());
         var open = OnUi(() => viewModel.IsInGesture);
-        var after = new List<string>();
+        var released = ZoomsOf(editor);
+        var after = new List<string>
+        {
+            $"let go, the zoom is at {(released.Length == 1 ? $"{Seconds(released[0].Start)} to {Seconds(released[0].End)} s" : $"{released.Length} zooms")}",
+        };
 
         // Ctrl+Z takes the drag back: it was one step.
         var undo = Key(editor, StudioShortcutKey.Z, control: true);
@@ -860,8 +864,9 @@ internal sealed partial class WindowChecks
         var files = Until(() => ExportFiles().Except(filesBefore).ToArray(), left => left.Length == 0, 3, 50);
         after.Add($"Ctrl+E ran {export} and an export started: {started}; Esc ran {escape} and it stopped: {stopped}, leaving {(files.Length == 0 ? "no file" : string.Join(", ", files.Select(Path.GetFileName)))}");
         _report.Check(
-            "once the pointer lets go, each of those keys acts again: Ctrl+Z takes the drag back as one step, S splits the scene, 1 shows the screen alone, Delete removes the selected zoom, and Ctrl+E starts an export",
-            !open && undo == StudioShortcutAction.Undo && undone.Length == 1 && undone[0].Start == 2 && undone[0].End == 5
+            "once the pointer lets go, the zoom goes where the pointer had it, and each of those keys acts again: Ctrl+Z takes the drag back as one step, S splits the scene, 1 shows the screen alone, Delete removes the selected zoom, and Ctrl+E starts an export",
+            !open && released.Length == 1 && Same(released[0].Start, 2 + by) && Same(released[0].End, 5 + by)
+                && undo == StudioShortcutAction.Undo && undone.Length == 1 && undone[0].Start == 2 && undone[0].End == 5
                 && split == StudioShortcutAction.SplitScene && scenes.Length == 2 && Describe(ScenesOf(editor)) != scenesBefore
                 && one == StudioShortcutAction.ShowScreenLayout && layout == StudioLayout.Screen
                 && delete == StudioShortcutAction.RemoveSelectedZoom && zoomsLeft == 0

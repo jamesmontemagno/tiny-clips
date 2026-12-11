@@ -190,6 +190,10 @@ public sealed partial class StudioViewModel
     /// <summary>Moves a cut's end, for a drag on the lane. The playhead follows it.</summary>
     public StudioCutEditResult SetCutEnd(int index, double sourceTime) => _session.SetCutEnd(index, sourceTime);
 
+    /// <summary>Where a cut goes while one part of it is dragged on the lane, without editing the project.</summary>
+    internal (double Start, double End)? CutTiming(int index, StudioLaneBlockPart part, double sourceTime) =>
+        _session.Model?.CutTiming(index, part, sourceTime);
+
     public void StepCutStartEarlier() => StepCutStart(-CutTimeStep);
 
     public void StepCutStartLater() => StepCutStart(CutTimeStep);

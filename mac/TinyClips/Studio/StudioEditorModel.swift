@@ -868,14 +868,20 @@ struct StudioEditorModel: Equatable, Sendable {
     @discardableResult
     mutating func setSceneStart(at index: Int, to sourceTime: Double) -> StudioSceneEditResult {
         let unchanged = StudioSceneEditResult(changed: false, index: min(max(0, index), project.scenes.count - 1))
-        guard index >= 1, sourceTime.isFinite, let range = sceneRange(at: index) else { return unchanged }
-        let earliest = project.scenes[index - 1].start + Self.minimumSceneDuration
-        let latest = range.end - Self.minimumSceneDuration
-        guard earliest <= latest else { return unchanged }
-        let start = min(max(sourceTime, earliest), latest)
-        guard start != project.scenes[index].start else { return unchanged }
+        guard let start = sceneStartTiming(at: index, to: sourceTime), start != project.scenes[index].start else { return unchanged }
         mutate { $0.scenes[index].start = start }
         return StudioSceneEditResult(changed: true, index: index)
+    }
+
+    /// Where a scene would start if its line on the lane were dragged to `sourceTime`, kept as
+    /// `setSceneStart` keeps it. Nil for the first scene, a time that is not a number, and a scene
+    /// with no room to move.
+    func sceneStartTiming(at index: Int, to sourceTime: Double) -> Double? {
+        guard index >= 1, sourceTime.isFinite, let range = sceneRange(at: index) else { return nil }
+        let earliest = project.scenes[index - 1].start + Self.minimumSceneDuration
+        let latest = range.end - Self.minimumSceneDuration
+        guard earliest <= latest else { return nil }
+        return min(max(sourceTime, earliest), latest)
     }
 
     /// Sets whether a scene is cut to or entered by moving. The first scene is entered at once
@@ -1004,16 +1010,7 @@ struct StudioEditorModel: Equatable, Sendable {
     /// exactly that zoom's end, which is what chains the two (section 6.8).
     @discardableResult
     mutating func setZoomStart(at index: Int, to sourceTime: Double) -> StudioZoomEditResult {
-        guard project.zooms.indices.contains(index) else {
-            return StudioZoomEditResult(changed: false, index: nil)
-        }
-        guard sourceTime.isFinite else { return StudioZoomEditResult(changed: false, index: index) }
-
-        // Zooms never overlap, so where both limits cannot be kept the zoom before decides.
-        let earliest = index > 0 ? project.zooms[index - 1].end : 0
-        let latest = project.zooms[index].end - Self.minimumZoomDuration
-        let start = max(earliest, min(sourceTime, latest))
-        return editZoom(at: index) { $0.start = start }
+        retimeZoom(at: index, part: .start, to: sourceTime)
     }
 
     /// Moves a zoom's end. It stays at least `minimumZoomDuration` after its own start, and at or
@@ -1021,15 +1018,7 @@ struct StudioEditorModel: Equatable, Sendable {
     /// zoom, it takes exactly that zoom's start.
     @discardableResult
     mutating func setZoomEnd(at index: Int, to sourceTime: Double) -> StudioZoomEditResult {
-        guard project.zooms.indices.contains(index) else {
-            return StudioZoomEditResult(changed: false, index: nil)
-        }
-        guard sourceTime.isFinite else { return StudioZoomEditResult(changed: false, index: index) }
-
-        let earliest = project.zooms[index].start + Self.minimumZoomDuration
-        let latest = index + 1 < project.zooms.count ? project.zooms[index + 1].start : sourceDuration
-        let end = min(max(sourceTime, earliest), latest)
-        return editZoom(at: index) { $0.end = end }
+        retimeZoom(at: index, part: .end, to: sourceTime)
     }
 
     @discardableResult
@@ -1066,34 +1055,108 @@ struct StudioEditorModel: Equatable, Sendable {
     /// neighbour it takes exactly the neighbour's number, which chains the two.
     @discardableResult
     mutating func moveZoom(at index: Int, to sourceTime: Double) -> StudioZoomEditResult {
+        retimeZoom(at: index, part: .body, to: sourceTime)
+    }
+
+    // MARK: - Lane Drag Timing
+
+    /// Where a range goes when one part of it is dragged to `time`. Its start stays at or after
+    /// `earliest` and `minimum` before its end; its end stays `minimum` after its start and at or
+    /// before `latestEnd`; the whole range keeps its length between the two. Where both limits
+    /// cannot be kept, `earliest` decides. Nil when a moved range has no room. The lanes draw this
+    /// while a block is dragged, and the edit made on release uses the same numbers.
+    static func rangeTiming(
+        start: Double,
+        end: Double,
+        earliest: Double,
+        latestEnd: Double,
+        minimum: Double,
+        part: StudioLaneBlockPart,
+        time: Double
+    ) -> StudioTimeRange? {
+        switch part {
+        case .start:
+            return StudioTimeRange(start: max(earliest, min(time, end - minimum)), end: end)
+        case .end:
+            return StudioTimeRange(start: start, end: min(max(time, start + minimum), latestEnd))
+        case .body:
+            let length = end - start
+            let moved: StudioTimeRange
+            if time <= earliest {
+                moved = StudioTimeRange(start: earliest, end: min(earliest + length, latestEnd))
+            } else if time + length >= latestEnd {
+                moved = StudioTimeRange(start: max(earliest, latestEnd - length), end: latestEnd)
+            } else {
+                moved = StudioTimeRange(start: time, end: time + length)
+            }
+            return moved.end > moved.start ? moved : nil
+        }
+    }
+
+    /// Where a zoom goes when one part of it is dragged on the lane to `sourceTime`. Nil for a
+    /// zoom or a time that is not there, and where the zoom has no room to move.
+    func zoomTiming(at index: Int, part: StudioLaneBlockPart, to sourceTime: Double) -> StudioTimeRange? {
+        let zooms = project.zooms
+        return neighborTiming(at: index, count: zooms.count, range: { StudioTimeRange(start: zooms[$0].start, end: zooms[$0].end) },
+                              minimum: Self.minimumZoomDuration, part: part, time: sourceTime)
+    }
+
+    /// Where a cut goes when one part of it is dragged on the lane to `sourceTime`. Nil for a cut
+    /// or a time that is not there, where the cut has no room to move, and where it would leave
+    /// too little video.
+    func cutTiming(at index: Int, part: StudioLaneBlockPart, to sourceTime: Double) -> StudioTimeRange? {
+        let cuts = project.edits.cuts
+        guard let timing = neighborTiming(at: index, count: cuts.count, range: { cuts[$0] },
+                                          minimum: Self.minimumCutDuration, part: part, time: sourceTime)
+        else { return nil }
+        var edits = project.edits
+        edits.cuts[index].start = timing.start
+        edits.cuts[index].end = timing.end
+        return leavesEnoughVideo(edits) ? timing : nil
+    }
+
+    /// Where a speed change goes when one part of it is dragged on the lane to `sourceTime`. Nil
+    /// for a speed change or a time that is not there, where it has no room to move, and where it
+    /// would leave too little video.
+    func speedTiming(at index: Int, part: StudioLaneBlockPart, to sourceTime: Double) -> StudioTimeRange? {
+        let speed = project.edits.speed
+        guard let timing = neighborTiming(at: index, count: speed.count, range: { StudioTimeRange(start: speed[$0].start, end: speed[$0].end) },
+                                          minimum: Self.minimumSpeedDuration, part: part, time: sourceTime)
+        else { return nil }
+        var edits = project.edits
+        edits.speed[index].start = timing.start
+        edits.speed[index].end = timing.end
+        return leavesEnoughVideo(edits) ? timing : nil
+    }
+
+    /// `rangeTiming` for one of a time-ordered list of ranges that never overlap, between the
+    /// range before it, or 0, and the range after it, or the end of the recording.
+    private func neighborTiming(
+        at index: Int,
+        count: Int,
+        range: (Int) -> StudioTimeRange,
+        minimum: Double,
+        part: StudioLaneBlockPart,
+        time: Double
+    ) -> StudioTimeRange? {
+        guard index >= 0, index < count, time.isFinite else { return nil }
+        let current = range(index)
+        let earliest = index > 0 ? range(index - 1).end : 0
+        let latestEnd = index + 1 < count ? range(index + 1).start : sourceDuration
+        return Self.rangeTiming(start: current.start, end: current.end, earliest: earliest, latestEnd: latestEnd,
+                                minimum: minimum, part: part, time: time)
+    }
+
+    private mutating func retimeZoom(at index: Int, part: StudioLaneBlockPart, to sourceTime: Double) -> StudioZoomEditResult {
         guard project.zooms.indices.contains(index) else {
             return StudioZoomEditResult(changed: false, index: nil)
         }
-        guard sourceTime.isFinite else { return StudioZoomEditResult(changed: false, index: index) }
-
-        let zoom = project.zooms[index]
-        let length = zoom.end - zoom.start
-        let earliest = index > 0 ? project.zooms[index - 1].end : 0
-        let latestEnd = index + 1 < project.zooms.count ? project.zooms[index + 1].start : sourceDuration
-
-        let start: Double
-        let end: Double
-        if sourceTime <= earliest {
-            start = earliest
-            end = min(earliest + length, latestEnd)
-        } else if sourceTime + length >= latestEnd {
-            end = latestEnd
-            start = max(earliest, latestEnd - length)
-        } else {
-            start = sourceTime
-            end = sourceTime + length
+        guard let timing = zoomTiming(at: index, part: part, to: sourceTime) else {
+            return StudioZoomEditResult(changed: false, index: index)
         }
-
-        // Only a file written elsewhere can leave no room between two neighbours.
-        guard end > start else { return StudioZoomEditResult(changed: false, index: index) }
         return editZoom(at: index) {
-            $0.start = start
-            $0.end = end
+            $0.start = timing.start
+            $0.end = timing.end
         }
     }
 
@@ -1306,62 +1369,31 @@ struct StudioEditorModel: Equatable, Sendable {
     /// `minimumCutDuration` before its own end.
     @discardableResult
     mutating func setCutStart(at index: Int, to sourceTime: Double) -> StudioCutEditResult {
-        let cuts = project.edits.cuts
-        guard cuts.indices.contains(index) else {
-            return StudioCutEditResult(changed: false, index: nil)
-        }
-        guard sourceTime.isFinite else { return StudioCutEditResult(changed: false, index: index) }
-
-        // Cuts never overlap, so where both limits cannot be kept the cut before decides.
-        let earliest = index > 0 ? cuts[index - 1].end : 0
-        let latest = cuts[index].end - Self.minimumCutDuration
-        return replaceCut(at: index, start: max(earliest, min(sourceTime, latest)), end: cuts[index].end)
+        retimeCut(at: index, part: .start, to: sourceTime)
     }
 
     /// Moves a cut's end. It stays at least `minimumCutDuration` after its own start, and at or
     /// before the start of the next cut and the end of the recording.
     @discardableResult
     mutating func setCutEnd(at index: Int, to sourceTime: Double) -> StudioCutEditResult {
-        let cuts = project.edits.cuts
-        guard cuts.indices.contains(index) else {
-            return StudioCutEditResult(changed: false, index: nil)
-        }
-        guard sourceTime.isFinite else { return StudioCutEditResult(changed: false, index: index) }
-
-        let earliest = cuts[index].start + Self.minimumCutDuration
-        let latest = index + 1 < cuts.count ? cuts[index + 1].start : sourceDuration
-        return replaceCut(at: index, start: cuts[index].start, end: min(max(sourceTime, earliest), latest))
+        retimeCut(at: index, part: .end, to: sourceTime)
     }
 
     /// Moves a whole cut so it starts at `sourceTime`, keeping its length. It stays between the cut
     /// before it and the cut after it, or the ends of the recording.
     @discardableResult
     mutating func moveCut(at index: Int, to sourceTime: Double) -> StudioCutEditResult {
-        let cuts = project.edits.cuts
-        guard cuts.indices.contains(index) else {
+        retimeCut(at: index, part: .body, to: sourceTime)
+    }
+
+    private mutating func retimeCut(at index: Int, part: StudioLaneBlockPart, to sourceTime: Double) -> StudioCutEditResult {
+        guard project.edits.cuts.indices.contains(index) else {
             return StudioCutEditResult(changed: false, index: nil)
         }
-        guard sourceTime.isFinite else { return StudioCutEditResult(changed: false, index: index) }
-
-        let length = cuts[index].end - cuts[index].start
-        let earliest = index > 0 ? cuts[index - 1].end : 0
-        let latestEnd = index + 1 < cuts.count ? cuts[index + 1].start : sourceDuration
-
-        let start: Double
-        let end: Double
-        if sourceTime <= earliest {
-            start = earliest
-            end = min(earliest + length, latestEnd)
-        } else if sourceTime + length >= latestEnd {
-            end = latestEnd
-            start = max(earliest, latestEnd - length)
-        } else {
-            start = sourceTime
-            end = sourceTime + length
+        guard let timing = cutTiming(at: index, part: part, to: sourceTime) else {
+            return StudioCutEditResult(changed: false, index: index)
         }
-
-        guard end > start else { return StudioCutEditResult(changed: false, index: index) }
-        return replaceCut(at: index, start: start, end: end)
+        return replaceCut(at: index, start: timing.start, end: timing.end)
     }
 
     /// The cut after the selected one, for stepping through the cuts. With nothing selected, the
@@ -1492,64 +1524,33 @@ struct StudioEditorModel: Equatable, Sendable {
     /// least `minimumSpeedDuration` before its own end.
     @discardableResult
     mutating func setSpeedStart(at index: Int, to sourceTime: Double) -> StudioSpeedEditResult {
-        let speed = project.edits.speed
-        guard speed.indices.contains(index) else {
-            return StudioSpeedEditResult(changed: false, index: nil)
-        }
-        guard sourceTime.isFinite else { return StudioSpeedEditResult(changed: false, index: index) }
-
-        // Speed changes never overlap, so where both limits cannot be kept the one before decides.
-        let earliest = index > 0 ? speed[index - 1].end : 0
-        let latest = speed[index].end - Self.minimumSpeedDuration
-        var entry = speed[index]
-        entry.start = max(earliest, min(sourceTime, latest))
-        return replaceSpeed(at: index, with: entry)
+        retimeSpeed(at: index, part: .start, to: sourceTime)
     }
 
     /// Moves a speed change's end. It stays at least `minimumSpeedDuration` after its own start,
     /// and at or before the start of the next one and the end of the recording.
     @discardableResult
     mutating func setSpeedEnd(at index: Int, to sourceTime: Double) -> StudioSpeedEditResult {
-        let speed = project.edits.speed
-        guard speed.indices.contains(index) else {
-            return StudioSpeedEditResult(changed: false, index: nil)
-        }
-        guard sourceTime.isFinite else { return StudioSpeedEditResult(changed: false, index: index) }
-
-        let earliest = speed[index].start + Self.minimumSpeedDuration
-        let latest = index + 1 < speed.count ? speed[index + 1].start : sourceDuration
-        var entry = speed[index]
-        entry.end = min(max(sourceTime, earliest), latest)
-        return replaceSpeed(at: index, with: entry)
+        retimeSpeed(at: index, part: .end, to: sourceTime)
     }
 
     /// Moves a whole speed change so it starts at `sourceTime`, keeping its length and its rate.
     /// It stays between the one before it and the one after it, or the ends of the recording.
     @discardableResult
     mutating func moveSpeed(at index: Int, to sourceTime: Double) -> StudioSpeedEditResult {
-        let speed = project.edits.speed
-        guard speed.indices.contains(index) else {
+        retimeSpeed(at: index, part: .body, to: sourceTime)
+    }
+
+    private mutating func retimeSpeed(at index: Int, part: StudioLaneBlockPart, to sourceTime: Double) -> StudioSpeedEditResult {
+        guard project.edits.speed.indices.contains(index) else {
             return StudioSpeedEditResult(changed: false, index: nil)
         }
-        guard sourceTime.isFinite else { return StudioSpeedEditResult(changed: false, index: index) }
-
-        let length = speed[index].end - speed[index].start
-        let earliest = index > 0 ? speed[index - 1].end : 0
-        let latestEnd = index + 1 < speed.count ? speed[index + 1].start : sourceDuration
-
-        var entry = speed[index]
-        if sourceTime <= earliest {
-            entry.start = earliest
-            entry.end = min(earliest + length, latestEnd)
-        } else if sourceTime + length >= latestEnd {
-            entry.end = latestEnd
-            entry.start = max(earliest, latestEnd - length)
-        } else {
-            entry.start = sourceTime
-            entry.end = sourceTime + length
+        guard let timing = speedTiming(at: index, part: part, to: sourceTime) else {
+            return StudioSpeedEditResult(changed: false, index: index)
         }
-
-        guard entry.end > entry.start else { return StudioSpeedEditResult(changed: false, index: index) }
+        var entry = project.edits.speed[index]
+        entry.start = timing.start
+        entry.end = timing.end
         return replaceSpeed(at: index, with: entry)
     }
 

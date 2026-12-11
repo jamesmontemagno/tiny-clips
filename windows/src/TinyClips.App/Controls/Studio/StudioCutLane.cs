@@ -1,4 +1,5 @@
 using TinyClips.App.ViewModels.Studio;
+using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 
 namespace TinyClips.App.Controls.Studio;
@@ -39,9 +40,15 @@ public sealed partial class StudioCutLane : StudioRangeLane
     protected override void ShowItem(StudioLaneBlock block, int index, double width, bool isSelected) =>
         ((StudioCutBlock)block).Update(index, ViewModel.Cuts[index], width, isSelected);
 
+    private protected override (double Start, double End)? PreviewTiming(int index, StudioLaneBlockPart part, double time) =>
+        ViewModel.CutTiming(index, part, time);
+
+    private protected override void ShowDraftItem(StudioLaneBlock block, int index, double width, (double Start, double End) draft, bool isSelected) =>
+        ((StudioCutBlock)block).Update(index, ViewModel.Cuts[index] with { Start = draft.Start, End = draft.End }, width, isSelected);
+
     protected override int? Move(int index, double sourceTime) => ViewModel.MoveCut(index, sourceTime).Index;
 
-    // The playhead follows the end that is dragged: the editor does that for a cut.
+    // On release, the playhead goes to the end that was dragged: the editor does that for a cut.
     protected override int? MoveStart(int index, double sourceTime) => ViewModel.SetCutStart(index, sourceTime).Index;
 
     protected override int? MoveEnd(int index, double sourceTime) => ViewModel.SetCutEnd(index, sourceTime).Index;

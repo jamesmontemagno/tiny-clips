@@ -134,88 +134,51 @@ public sealed partial class StudioEditorModel
     /// Moves a speed change's start. It stays at or after the end of the one before it, and at
     /// least <see cref="MinimumSpeedDuration"/> before its own end.
     /// </summary>
-    public StudioSpeedEditResult SetSpeedStart(int index, double sourceTime)
-    {
-        if (!TryGetSpeed(index, out var entry))
-        {
-            return new StudioSpeedEditResult(false, null);
-        }
-
-        if (!double.IsFinite(sourceTime))
-        {
-            return new StudioSpeedEditResult(false, index);
-        }
-
-        // Speed changes never overlap, so where both limits cannot be kept the one before decides.
-        var earliest = index > 0 ? Project.Edits.Speed[index - 1].End : 0;
-        var latest = entry.End - MinimumSpeedDuration;
-        return ReplaceSpeed(index, entry with { Start = Math.Max(earliest, Math.Min(sourceTime, latest)) });
-    }
+    public StudioSpeedEditResult SetSpeedStart(int index, double sourceTime) =>
+        RetimeSpeed(index, StudioLaneBlockPart.Start, sourceTime);
 
     /// <summary>
     /// Moves a speed change's end. It stays at least <see cref="MinimumSpeedDuration"/> after its
     /// own start, and at or before the start of the next one and the end of the recording.
     /// </summary>
-    public StudioSpeedEditResult SetSpeedEnd(int index, double sourceTime)
-    {
-        if (!TryGetSpeed(index, out var entry))
-        {
-            return new StudioSpeedEditResult(false, null);
-        }
-
-        if (!double.IsFinite(sourceTime))
-        {
-            return new StudioSpeedEditResult(false, index);
-        }
-
-        var speed = Project.Edits.Speed;
-        var earliest = entry.Start + MinimumSpeedDuration;
-        var latest = index + 1 < speed.Length ? speed[index + 1].Start : SourceDuration;
-        return ReplaceSpeed(index, entry with { End = Math.Min(Math.Max(sourceTime, earliest), latest) });
-    }
+    public StudioSpeedEditResult SetSpeedEnd(int index, double sourceTime) =>
+        RetimeSpeed(index, StudioLaneBlockPart.End, sourceTime);
 
     /// <summary>
     /// Moves a whole speed change so it starts at <paramref name="sourceTime"/>, keeping its
     /// length and its rate. It stays between the one before it and the one after it, or the ends
     /// of the recording.
     /// </summary>
-    public StudioSpeedEditResult MoveSpeed(int index, double sourceTime)
+    public StudioSpeedEditResult MoveSpeed(int index, double sourceTime) =>
+        RetimeSpeed(index, StudioLaneBlockPart.Body, sourceTime);
+
+    /// <summary>
+    /// Where a speed change goes when one part of it is dragged on the lane to a source time, by
+    /// <see cref="RangeTiming"/>. Null for a speed change or a time that is not there, where it
+    /// has no room to move, and where it would leave less than the shortest video.
+    /// </summary>
+    public (double Start, double End)? SpeedTiming(int index, StudioLaneBlockPart part, double sourceTime)
+    {
+        var speed = Project.Edits.Speed;
+        if (NeighborTiming(index, speed.Length, at => (speed[at].Start, speed[at].End), MinimumSpeedDuration, part, sourceTime) is not { } timing)
+        {
+            return null;
+        }
+
+        var updated = (StudioSpeedRange[])speed.Clone();
+        updated[index] = speed[index] with { Start = timing.Start, End = timing.End };
+        return LeavesEnoughVideo(Project.Edits with { Speed = updated }) ? timing : null;
+    }
+
+    private StudioSpeedEditResult RetimeSpeed(int index, StudioLaneBlockPart part, double sourceTime)
     {
         if (!TryGetSpeed(index, out var entry))
         {
             return new StudioSpeedEditResult(false, null);
         }
 
-        if (!double.IsFinite(sourceTime))
-        {
-            return new StudioSpeedEditResult(false, index);
-        }
-
-        var speed = Project.Edits.Speed;
-        var length = entry.End - entry.Start;
-        var earliest = index > 0 ? speed[index - 1].End : 0;
-        var latestEnd = index + 1 < speed.Length ? speed[index + 1].Start : SourceDuration;
-
-        double start;
-        double end;
-        if (sourceTime <= earliest)
-        {
-            start = earliest;
-            end = Math.Min(earliest + length, latestEnd);
-        }
-        else if (sourceTime + length >= latestEnd)
-        {
-            end = latestEnd;
-            start = Math.Max(earliest, latestEnd - length);
-        }
-        else
-        {
-            start = sourceTime;
-            end = sourceTime + length;
-        }
-
-        return end > start
-            ? ReplaceSpeed(index, entry with { Start = start, End = end })
+        return SpeedTiming(index, part, sourceTime) is { } timing
+            ? ReplaceSpeed(index, entry with { Start = timing.Start, End = timing.End })
             : new StudioSpeedEditResult(false, index);
     }
 

@@ -436,6 +436,10 @@ public sealed partial class StudioViewModel
     /// <summary>Moves a whole zoom so it starts at a source time, for a drag on the lane.</summary>
     public StudioZoomEditResult MoveZoom(int index, double sourceTime) => _session.MoveZoom(index, sourceTime);
 
+    /// <summary>Where a zoom goes while one part of it is dragged on the lane, without editing the project.</summary>
+    internal (double Start, double End)? ZoomTiming(int index, StudioLaneBlockPart part, double sourceTime) =>
+        _session.Model?.ZoomTiming(index, part, sourceTime);
+
     /// <summary>
     /// Moves a zoom's start, for a drag on the lane, and shows the frame it now starts on, as a
     /// trim handle does.

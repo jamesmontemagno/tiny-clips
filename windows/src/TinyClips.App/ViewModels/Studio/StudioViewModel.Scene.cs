@@ -261,6 +261,9 @@ public sealed partial class StudioViewModel
     /// </summary>
     public StudioSceneEditResult SetSceneStart(int index, double sourceTime) => _session.SetSceneStart(index, sourceTime);
 
+    /// <summary>Where a scene starts while the line before it is dragged on the lane, without editing the project.</summary>
+    internal double? SceneStartTiming(int index, double sourceTime) => _session.Model?.SceneStartTiming(index, sourceTime);
+
     public void StepSceneStartEarlier() => StepSceneStart(-SceneTimeStep);
 
     public void StepSceneStartLater() => StepSceneStart(SceneTimeStep);

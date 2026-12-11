@@ -1772,6 +1772,31 @@ private struct StudioTimelineToggle: View {
     }
 }
 
+/// A press on a block of the zoom, cut, or speed lane. While it is dragged the lane draws where the
+/// block would go, from `draft`, and the project is edited once, when the drag is let go. Editing
+/// on every move refreshed the whole editor and the preview each time, which made dragging lag.
+struct StudioLaneBlockDrag<Item: Equatable>: Equatable {
+    let index: Int
+    let part: StudioLaneBlockPart
+    /// The item when the press began. The drag is measured from it, so it does not add up rounding
+    /// from one step to the next, and the edit on release is made only while it is still there.
+    let original: Item
+    let start: Double
+    let end: Double
+    var hasMoved = false
+    /// Where the block is drawn, as the pointer last had it somewhere the block can go. Nil until
+    /// then.
+    var draft: StudioTimeRange?
+    /// The time the pointer had the pressed part at when `draft` was worked out. The edit on
+    /// release is made with this time, so the model puts the block exactly where it was drawn.
+    var draftTime: Double?
+
+    /// The time the pointer has the pressed part at, `delta` seconds from where it began.
+    func time(delta: Double) -> Double {
+        (part == .end ? end : start) + delta
+    }
+}
+
 struct StudioDragTiming: View {
     let range: StudioTimeRange
     let part: StudioLaneBlockPart

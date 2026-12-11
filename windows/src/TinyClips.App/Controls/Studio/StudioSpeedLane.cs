@@ -1,4 +1,5 @@
 using TinyClips.App.ViewModels.Studio;
+using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 
 namespace TinyClips.App.Controls.Studio;
@@ -40,9 +41,15 @@ public sealed partial class StudioSpeedLane : StudioRangeLane
     protected override void ShowItem(StudioLaneBlock block, int index, double width, bool isSelected) =>
         ((StudioSpeedBlock)block).Update(index, ViewModel.SpeedChanges[index], width, isSelected);
 
+    private protected override (double Start, double End)? PreviewTiming(int index, StudioLaneBlockPart part, double time) =>
+        ViewModel.SpeedTiming(index, part, time);
+
+    private protected override void ShowDraftItem(StudioLaneBlock block, int index, double width, (double Start, double End) draft, bool isSelected) =>
+        ((StudioSpeedBlock)block).Update(index, ViewModel.SpeedChanges[index] with { Start = draft.Start, End = draft.End }, width, isSelected);
+
     protected override int? Move(int index, double sourceTime) => ViewModel.MoveSpeed(index, sourceTime).Index;
 
-    // The playhead follows the end that is dragged: the editor does that for a speed change.
+    // On release, the playhead goes to the end that was dragged: the editor does that for a speed change.
     protected override int? MoveStart(int index, double sourceTime) => ViewModel.SetSpeedStart(index, sourceTime).Index;
 
     protected override int? MoveEnd(int index, double sourceTime) => ViewModel.SetSpeedEnd(index, sourceTime).Index;

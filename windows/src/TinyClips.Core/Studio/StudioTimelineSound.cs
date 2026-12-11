@@ -86,6 +86,36 @@ public static class StudioTimelineSound
     private static bool ValidInterval(double start, double end, double duration) =>
         double.IsFinite(start) && double.IsFinite(end) && start >= 0 && end > start && end <= duration;
 
+    /// <summary>
+    /// A narration after one part of it is dragged on its lane to a project time: the same bounds
+    /// for the lane's transient draft and the committed edit. A moved narration starts before the
+    /// end of the video. A dragged start trims or uncovers the audio from the source's beginning
+    /// and keeps the end where it is. A dragged end trims or uncovers the audio up to the end of
+    /// the source. The narration stays at least 0.01 seconds long.
+    /// </summary>
+    public static StudioAudioClip NarrationTiming(
+        StudioAudioClip clip, StudioLaneBlockPart part, double time, double projectDuration, double sourceDuration)
+    {
+        ArgumentNullException.ThrowIfNull(clip);
+        var start = clip.ProjectStart;
+        var end = Math.Min(clip.ProjectEnd, projectDuration);
+        if (part == StudioLaneBlockPart.Start)
+        {
+            var from = Math.Clamp(time, Math.Max(0, start - clip.SourceStart), Math.Max(start, end - MinimumNarration));
+            return clip with { ProjectStart = from, SourceStart = Math.Max(0, clip.SourceStart + (from - start)) };
+        }
+
+        if (part == StudioLaneBlockPart.End)
+        {
+            var shortest = Math.Min(clip.SourceEnd, clip.SourceStart + MinimumNarration);
+            return clip with { SourceEnd = Math.Clamp(clip.SourceStart + (time - start), shortest, Math.Max(shortest, sourceDuration)) };
+        }
+
+        return clip with { ProjectStart = Math.Clamp(time, 0, Math.Max(0, projectDuration - Math.Min(MinimumNarration, end - start))) };
+    }
+
+    private const double MinimumNarration = 0.01;
+
     private static void RequirePlacement(StudioProject project, double start)
     {
         if (!double.IsFinite(start) || start < 0 || project.Timeline is not { Clips.Length: > 0 }

@@ -1,4 +1,5 @@
 using TinyClips.App.ViewModels.Studio;
+using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 
 namespace TinyClips.App.Controls.Studio;
@@ -90,17 +91,30 @@ public sealed partial class StudioSceneLane : StudioLane
             var line = GetX(start);
             if (x >= line - Reach(line - GetX(earlierStart)) && x <= line + Reach(GetX(end) - line))
             {
-                return new StudioLanePress(index, Core.Studio.StudioLaneBlockPart.Start, start, end, x);
+                return new StudioLanePress(index, StudioLaneBlockPart.Start, start, end, x) { OriginalItems = Items };
             }
         }
 
         return StudioLanePress.OnTheLane(x);
     }
 
-    // Its neighbors keep a scene in its place in the list while its start is dragged, and the
-    // playhead follows the start: the editor does both.
+    // Its neighbors keep a scene in its place in the list while its start is dragged, and on
+    // release the playhead goes to the new start: the editor does both.
     private protected override int? Drag(StudioLanePress press, double time) =>
         press.Index is { } index ? ViewModel.SetSceneStart(index, time).Index : null;
+
+    private protected override (double Start, double End)? PreviewTiming(int index, StudioLaneBlockPart part, double time) =>
+        ViewModel.SceneStartTiming(index, time) is { } start ? (start, GetRange(index).End) : null;
+
+    // The scene before the line ends where the dragged one starts.
+    private protected override void DrawDraft(int index, (double Start, double End) draft)
+    {
+        DrawBlockAt(index - 1, (GetRange(index - 1).Start, draft.Start));
+        base.DrawDraft(index, draft);
+    }
+
+    // The scene the playhead is in is the marked one, not the one whose line is held.
+    private protected override bool StillHolds(StudioLanePress press) => true;
 
     protected override bool ShowPrevious() => ViewModel.ShowPreviousScene();
 

@@ -62,43 +62,48 @@ internal sealed partial class StudioSoundLane : StudioRangeLane
         ((StudioSoundBlock)block).Update(index, width, isSelected, start, end, voice, source, peaks);
     }
 
-    private protected override (double Start, double End)? PreviewTiming(int index, StudioLaneBlockPart part, double time) =>
-        UsesProjectTime ? null : StudioTimelineSound.SilenceTiming(ViewModel.Silences[index], part, time, Duration);
+    private protected override (double Start, double End)? PreviewTiming(int index, StudioLaneBlockPart part, double time)
+    {
+        if (!UsesProjectTime) return StudioTimelineSound.SilenceTiming(ViewModel.Silences[index], part, time, Duration);
+        _draftVoice = Retimed(index, part, time);
+        return (_draftVoice.ProjectStart, Math.Min(_draftVoice.ProjectEnd, Duration));
+    }
 
-    protected override int? Move(int index, double time)
+    // The waveform of a narration whose start is dragged begins further into the recording.
+    private protected override void ShowDraftItem(StudioLaneBlock block, int index, double width, (double Start, double End) draft, bool isSelected)
+    {
+        if (!UsesProjectTime || _draftVoice is not { } voice)
+        {
+            base.ShowDraftItem(block, index, width, draft, isSelected);
+            return;
+        }
+
+        var peaks = ViewModel.NarrationPeaks.GetValueOrDefault(voice.SourceId);
+        ((StudioSoundBlock)block).Update(index, width, isSelected, draft.Start, draft.End, voice, ViewModel.SourceOf(voice), peaks);
+    }
+
+    private StudioAudioClip? _draftVoice;
+
+    private StudioAudioClip Retimed(int index, StudioLaneBlockPart part, double time)
+    {
+        var voice = Voices[index];
+        return StudioTimelineSound.NarrationTiming(voice, part, time, Duration, ViewModel.SourceOf(voice).Duration);
+    }
+
+    private int? Edit(int index, StudioLaneBlockPart part, double time)
     {
         if (UsesProjectTime)
         {
-            var (start, end) = GetRange(index);
-            var moved = Math.Clamp(time, 0, Math.Max(0, Duration - Math.Min(0.01, end - start)));
-            ViewModel.EditVoice(Voices[index].Id, start: moved);
+            var voice = Retimed(index, part, time);
+            ViewModel.EditVoice(voice.Id, start: voice.ProjectStart, audioIn: voice.SourceStart, audioOut: voice.SourceEnd);
         }
-        else ViewModel.EditSilence(index, StudioLaneBlockPart.Body, time);
+        else ViewModel.EditSilence(index, part, time);
         return index;
     }
 
-    protected override int? MoveStart(int index, double time)
-    {
-        if (UsesProjectTime)
-        {
-            var (start, end) = GetRange(index);
-            var voice = Voices[index];
-            var from = Math.Clamp(time, Math.Max(0, start - voice.SourceStart), Math.Max(start, end - 0.01));
-            ViewModel.EditVoice(voice.Id, start: from, audioIn: Math.Max(0, voice.SourceStart + (from - start)));
-        }
-        else ViewModel.EditSilence(index, StudioLaneBlockPart.Start, time);
-        return index;
-    }
+    protected override int? Move(int index, double time) => Edit(index, StudioLaneBlockPart.Body, time);
 
-    protected override int? MoveEnd(int index, double time)
-    {
-        if (UsesProjectTime)
-        {
-            var voice = Voices[index];
-            ViewModel.EditVoice(voice.Id, audioOut: Math.Clamp(voice.SourceStart + (time - voice.ProjectStart),
-                Math.Min(voice.SourceEnd, voice.SourceStart + 0.01), ViewModel.SourceOf(voice).Duration));
-        }
-        else ViewModel.EditSilence(index, StudioLaneBlockPart.End, time);
-        return index;
-    }
+    protected override int? MoveStart(int index, double time) => Edit(index, StudioLaneBlockPart.Start, time);
+
+    protected override int? MoveEnd(int index, double time) => Edit(index, StudioLaneBlockPart.End, time);
 }

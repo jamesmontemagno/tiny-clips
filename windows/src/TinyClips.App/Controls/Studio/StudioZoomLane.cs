@@ -1,4 +1,5 @@
 using TinyClips.App.ViewModels.Studio;
+using TinyClips.Core.Studio;
 
 namespace TinyClips.App.Controls.Studio;
 
@@ -38,9 +39,15 @@ public sealed partial class StudioZoomLane : StudioRangeLane
     protected override void ShowItem(StudioLaneBlock block, int index, double width, bool isSelected) =>
         ((StudioZoomBlock)block).Update(index, ViewModel.Zooms[index], width, isSelected);
 
+    private protected override (double Start, double End)? PreviewTiming(int index, StudioLaneBlockPart part, double time) =>
+        ViewModel.ZoomTiming(index, part, time);
+
+    private protected override void ShowDraftItem(StudioLaneBlock block, int index, double width, (double Start, double End) draft, bool isSelected) =>
+        ((StudioZoomBlock)block).Update(index, ViewModel.Zooms[index] with { Start = draft.Start, End = draft.End }, width, isSelected);
+
     protected override int? Move(int index, double sourceTime) => ViewModel.MoveZoom(index, sourceTime).Index;
 
-    // The playhead follows the end that is dragged, as it follows a trim handle.
+    // On release, the playhead goes to the end that was dragged, as it does for a trim handle.
     protected override int? MoveStart(int index, double sourceTime) => ViewModel.DragZoomStart(index, sourceTime).Index;
 
     protected override int? MoveEnd(int index, double sourceTime) => ViewModel.DragZoomEnd(index, sourceTime).Index;

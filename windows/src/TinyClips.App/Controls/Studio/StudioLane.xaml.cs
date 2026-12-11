@@ -22,6 +22,10 @@ internal sealed class StudioLanePress(int? index, StudioLaneBlockPart part, doub
     public double X { get; } = x;
     public bool HasMoved { get; set; }
     public (double Start, double End)? Draft { get; set; }
+
+    /// <summary>The pointer's time that gave <see cref="Draft"/>: the release commits it, so the edit is the draft exactly.</summary>
+    public double DraftTime { get; set; }
+
     public object? OriginalItems { get; init; }
 
     public static StudioLanePress OnTheLane(double x) => new(null, StudioLaneBlockPart.Body, 0, 0, x);
@@ -146,11 +150,38 @@ public abstract partial class StudioLane : UserControl
     /// </summary>
     private protected abstract StudioLanePress TakeHold(double x);
 
-    /// <summary>Moves the block or its edge to a time and returns its new index.</summary>
+    /// <summary>
+    /// Moves the block or its edge to a time and returns its new index. Called once, when a drag
+    /// is let go, with the time that gave the last draft.
+    /// </summary>
     private protected abstract int? Drag(StudioLanePress press, double time);
 
-    /// <summary>Lanes that commit on release return the bounds to draw without editing the project.</summary>
-    private protected virtual (double Start, double End)? PreviewTiming(int index, StudioLaneBlockPart part, double time) => null;
+    /// <summary>
+    /// Where an item would start and end with one part of it dragged to a time, without editing
+    /// the project: the lane draws this while the pointer is down and commits it once, on
+    /// release, as annotations always have. Null where the item cannot go, which keeps the last
+    /// place it could. It follows the same rule as <see cref="Drag"/>, so the edit is what was drawn.
+    /// </summary>
+    private protected abstract (double Start, double End)? PreviewTiming(int index, StudioLaneBlockPart part, double time);
+
+    /// <summary>
+    /// Draws where a dragged item would be. A lane where the drag moves a neighbor too, as the
+    /// line between two scenes does, draws that neighbor here as well.
+    /// </summary>
+    private protected virtual void DrawDraft(int index, (double Start, double End) draft) => DrawBlockAt(index, draft);
+
+    /// <summary>
+    /// Shows an item in its block while it is dragged, as it would be at the draft's times. Lanes
+    /// whose blocks show the times, such as a cut's length, draw them for the draft here.
+    /// </summary>
+    private protected virtual void ShowDraftItem(StudioLaneBlock block, int index, double width, (double Start, double End) draft, bool isSelected) =>
+        ShowItem(block, index, width, isSelected);
+
+    /// <summary>
+    /// Whether the item a press took hold of is still the one it would commit to. The marked
+    /// item, for a lane that marks what was pressed.
+    /// </summary>
+    private protected virtual bool StillHolds(StudioLanePress press) => press.Index == SelectedIndex;
 
     /// <summary>
     /// Called once the blocks have been laid out or another one has been marked: a lane whose
@@ -198,8 +229,9 @@ public abstract partial class StudioLane : UserControl
 
     /// <summary>
     /// The pointer that went down moved to a place along the lane. A press that took hold of
-    /// nothing moves the playhead. Otherwise, once it has moved far enough to be a drag, it moves
-    /// what it took hold of; everything until <see cref="EndPress"/> is one undo step.
+    /// nothing moves the playhead. Otherwise, once it has moved far enough to be a drag, the lane
+    /// draws where what it took hold of would go, and leaves the project alone until
+    /// <see cref="EndPress"/>, which commits it as one undo step.
     /// </summary>
     internal void DragTo(double x)
     {
@@ -213,7 +245,7 @@ public abstract partial class StudioLane : UserControl
             Scrub(GetTime(x));
             return;
         }
-        if (index >= ItemCount || (press.Draft.HasValue && !ReferenceEquals(press.OriginalItems, Items)))
+        if (index >= ItemCount || !ReferenceEquals(press.OriginalItems, Items))
         {
             EndPress(cancel: true);
             return;
@@ -228,34 +260,37 @@ public abstract partial class StudioLane : UserControl
 
         var seconds = (x - press.X) / StudioTimelineMetrics.GetUsableWidth(Root.ActualWidth) * _duration;
         var time = (press.Part == StudioLaneBlockPart.End ? press.End : press.Start) + seconds;
-        if (PreviewTiming(index, press.Part, time) is { } draft)
-        {
-            if (press.Draft == draft) return;
-            press.Draft = draft;
-            ShowDraft(index, press.Part, draft);
-        }
-        else if (Drag(press, time) is { } now)
-        {
-            press.Index = now;
-        }
+        if (PreviewTiming(index, press.Part, time) is not { } draft) return;
+        press.DraftTime = time;
+        if (press.Draft == draft) return;
+        press.Draft = draft;
+        ShowDraft(index, press.Part, draft);
     }
 
     private void ShowDraft(int index, StudioLaneBlockPart part, (double Start, double End) draft)
     {
+        DrawDraft(index, draft);
         var block = _blocks[index];
-        var (left, width) = PlaceBlock(GetX(draft.Start), GetX(draft.End), Root.ActualWidth);
-        Canvas.SetLeft(block, left);
-        if (block.Width != width)
-        {
-            block.Width = width;
-            ShowItem(block, index, width, isSelected: true);
-        }
-        var handle = part == StudioLaneBlockPart.End ? left + width : left;
+        var left = Canvas.GetLeft(block);
+        var handle = part == StudioLaneBlockPart.End ? left + block.Width : left;
         var after = handle < Root.ActualWidth / 2;
         DragTiming.HorizontalAlignment = after ? HorizontalAlignment.Left : HorizontalAlignment.Right;
         DragTiming.Translation = new((float)(after ? handle + 12 : handle - Root.ActualWidth - 12), 0, 0);
         DragTimingLabel.Text = $"{draft.Start:0.0} \u2013 {draft.End:0.0} s";
         DragTiming.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>Draws one block for a range other than its item's, until the blocks are laid out again.</summary>
+    private protected void DrawBlockAt(int index, (double Start, double End) range)
+    {
+        var block = _blocks[index];
+        var (left, width) = PlaceBlock(GetX(range.Start), GetX(range.End), Root.ActualWidth);
+        Canvas.SetLeft(block, left);
+        if (block.Width != width)
+        {
+            block.Width = width;
+            ShowDraftItem(block, index, width, range, index == SelectedIndex);
+        }
     }
 
     /// <summary>Commit a deferred edit only on release, never after losing the pointer or the item.</summary>
@@ -267,10 +302,10 @@ public abstract partial class StudioLane : UserControl
         if (press.Draft is { } draft)
         {
             DragTiming.Visibility = Visibility.Collapsed;
-            if (!cancel && press.Index == SelectedIndex && ReferenceEquals(press.OriginalItems, Items)
+            if (!cancel && StillHolds(press) && ReferenceEquals(press.OriginalItems, Items)
                 && draft != (press.Start, press.End))
             {
-                Drag(press, press.Part == StudioLaneBlockPart.End ? draft.End : draft.Start);
+                Drag(press, press.DraftTime);
             }
             PlaceBlocks();
         }
@@ -376,7 +411,8 @@ public abstract partial class StudioLane : UserControl
         }
         else if (UsesProjectTime && e.PropertyName == nameof(StudioViewModel.NarrationPeaks))
         {
-            PlaceBlocks();
+            // A draft keeps its place until it is let go, which lays the blocks out again.
+            if (_press?.Draft is null) PlaceBlocks();
         }
         else if (this is StudioSoundLane && e.PropertyName == nameof(StudioViewModel.HasSelectedSound) && HasSelection)
         {
@@ -542,7 +578,7 @@ public abstract partial class StudioLane : UserControl
 
         var press = _press;
         var x = e.GetCurrentPoint(Root).Position.X;
-        if (press?.Draft != null) DragTo(x);
+        if (press is { HasMoved: true }) DragTo(x);
         ReleasePointer(cancel: false);
         if (press is { Index: not null, HasMoved: false })
         {

@@ -1158,46 +1158,16 @@ public sealed partial class StudioEditorModel
     /// <see cref="MinimumZoomDuration"/> before its own end. Moved up against the zoom before it,
     /// it takes exactly that zoom's end, which is what chains the two (section 6.8).
     /// </summary>
-    public StudioZoomEditResult SetZoomStart(int index, double sourceTime)
-    {
-        if (!TryGetZoom(index, out var zoom))
-        {
-            return new StudioZoomEditResult(false, null);
-        }
-
-        if (!double.IsFinite(sourceTime))
-        {
-            return new StudioZoomEditResult(false, index);
-        }
-
-        // Zooms never overlap, so where both limits cannot be kept the zoom before decides.
-        var earliest = index > 0 ? Project.Zooms[index - 1].End : 0;
-        var latest = zoom.End - MinimumZoomDuration;
-        return ReplaceZoom(index, zoom with { Start = Math.Max(earliest, Math.Min(sourceTime, latest)) });
-    }
+    public StudioZoomEditResult SetZoomStart(int index, double sourceTime) =>
+        RetimeZoom(index, StudioLaneBlockPart.Start, sourceTime);
 
     /// <summary>
     /// Moves a zoom's end. It stays at least <see cref="MinimumZoomDuration"/> after its own start,
     /// and at or before the start of the next zoom and the end of the recording. Moved up against
     /// the next zoom, it takes exactly that zoom's start.
     /// </summary>
-    public StudioZoomEditResult SetZoomEnd(int index, double sourceTime)
-    {
-        if (!TryGetZoom(index, out var zoom))
-        {
-            return new StudioZoomEditResult(false, null);
-        }
-
-        if (!double.IsFinite(sourceTime))
-        {
-            return new StudioZoomEditResult(false, index);
-        }
-
-        var zooms = Project.Zooms;
-        var earliest = zoom.Start + MinimumZoomDuration;
-        var latest = index + 1 < zooms.Length ? zooms[index + 1].Start : SourceDuration;
-        return ReplaceZoom(index, zoom with { End = Math.Min(Math.Max(sourceTime, earliest), latest) });
-    }
+    public StudioZoomEditResult SetZoomEnd(int index, double sourceTime) =>
+        RetimeZoom(index, StudioLaneBlockPart.End, sourceTime);
 
     public StudioZoomEditResult SetZoomScale(int index, double value) =>
         EditZoom(index, double.IsFinite(value), zoom => zoom with { Scale = Clamp(value, 1, 5) });
@@ -1223,45 +1193,90 @@ public sealed partial class StudioEditorModel
     /// stays between the zoom before it and the zoom after it, or the ends of the recording. Moved
     /// up against a neighbour it takes exactly the neighbour's number, which chains the two.
     /// </summary>
-    public StudioZoomEditResult MoveZoom(int index, double sourceTime)
+    public StudioZoomEditResult MoveZoom(int index, double sourceTime) =>
+        RetimeZoom(index, StudioLaneBlockPart.Body, sourceTime);
+
+    /// <summary>
+    /// Where a range on a lane goes when one part of it is dragged to <paramref name="time"/>:
+    /// the same bounds for the lane's transient draft and the committed edit. The range stays
+    /// between <paramref name="earliest"/> and <paramref name="latestEnd"/>, a dragged end keeps
+    /// the range at least <paramref name="minimum"/> long, and a moved range keeps its length.
+    /// Where both limits on a dragged start cannot be kept, the neighbour before decides, since
+    /// ranges never overlap. Moved up against a neighbour the range takes exactly the
+    /// neighbour's number, which chains the two. Null when a moved range has no room between
+    /// its neighbours, which only a file written elsewhere can leave.
+    /// </summary>
+    public static (double Start, double End)? RangeTiming(
+        double start, double end, double earliest, double latestEnd, double minimum, StudioLaneBlockPart part, double time)
+    {
+        if (part == StudioLaneBlockPart.Start)
+        {
+            return (Math.Max(earliest, Math.Min(time, end - minimum)), end);
+        }
+
+        if (part == StudioLaneBlockPart.End)
+        {
+            return (start, Math.Min(Math.Max(time, start + minimum), latestEnd));
+        }
+
+        var length = end - start;
+        double movedStart;
+        double movedEnd;
+        if (time <= earliest)
+        {
+            movedStart = earliest;
+            movedEnd = Math.Min(earliest + length, latestEnd);
+        }
+        else if (time + length >= latestEnd)
+        {
+            movedEnd = latestEnd;
+            movedStart = Math.Max(earliest, latestEnd - length);
+        }
+        else
+        {
+            movedStart = time;
+            movedEnd = time + length;
+        }
+
+        return movedEnd > movedStart ? (movedStart, movedEnd) : null;
+    }
+
+    /// <summary>
+    /// Where a zoom goes when one part of it is dragged on the lane to a source time. Null for a
+    /// zoom or a time that is not there, and where the zoom has no room to move.
+    /// </summary>
+    public (double Start, double End)? ZoomTiming(int index, StudioLaneBlockPart part, double sourceTime)
+    {
+        var zooms = Project.Zooms;
+        return NeighborTiming(index, zooms.Length, at => (zooms[at].Start, zooms[at].End), MinimumZoomDuration, part, sourceTime);
+    }
+
+    private StudioZoomEditResult RetimeZoom(int index, StudioLaneBlockPart part, double sourceTime)
     {
         if (!TryGetZoom(index, out var zoom))
         {
             return new StudioZoomEditResult(false, null);
         }
 
-        if (!double.IsFinite(sourceTime))
-        {
-            return new StudioZoomEditResult(false, index);
-        }
-
-        var zooms = Project.Zooms;
-        var length = zoom.End - zoom.Start;
-        var earliest = index > 0 ? zooms[index - 1].End : 0;
-        var latestEnd = index + 1 < zooms.Length ? zooms[index + 1].Start : SourceDuration;
-
-        double start;
-        double end;
-        if (sourceTime <= earliest)
-        {
-            start = earliest;
-            end = Math.Min(earliest + length, latestEnd);
-        }
-        else if (sourceTime + length >= latestEnd)
-        {
-            end = latestEnd;
-            start = Math.Max(earliest, latestEnd - length);
-        }
-        else
-        {
-            start = sourceTime;
-            end = sourceTime + length;
-        }
-
-        // Only a file written elsewhere can leave no room between two neighbours.
-        return end > start
-            ? ReplaceZoom(index, zoom with { Start = start, End = end })
+        return ZoomTiming(index, part, sourceTime) is { } timing
+            ? ReplaceZoom(index, zoom with { Start = timing.Start, End = timing.End })
             : new StudioZoomEditResult(false, index);
+    }
+
+    // RangeTiming for one of a time-ordered list of ranges that never overlap, between the range
+    // before it, or 0, and the range after it, or the end of the recording.
+    private (double Start, double End)? NeighborTiming(
+        int index, int count, Func<int, (double Start, double End)> range, double minimum, StudioLaneBlockPart part, double sourceTime)
+    {
+        if (index < 0 || index >= count || !double.IsFinite(sourceTime))
+        {
+            return null;
+        }
+
+        var (start, end) = range(index);
+        var earliest = index > 0 ? range(index - 1).End : 0;
+        var latestEnd = index + 1 < count ? range(index + 1).Start : SourceDuration;
+        return RangeTiming(start, end, earliest, latestEnd, minimum, part, sourceTime);
     }
 
     /// <summary>

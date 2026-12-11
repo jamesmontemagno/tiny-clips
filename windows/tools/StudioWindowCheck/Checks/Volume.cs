@@ -114,6 +114,11 @@ internal sealed partial class WindowChecks
                 model.AddArrowAtPlayhead();
                 CheckLaneDrag(editor, "StudioSilenceLane", () => model.Silences[0].End);
                 CheckLaneDrag(editor, AnnotationLane, () => model.Annotations[0].End);
+                CheckLaneDrag(editor, ZoomLane, () => model.Zooms[0].End);
+                CheckLaneDrag(editor, CutLane, () => model.Cuts[0].End);
+                CheckLaneDrag(editor, SpeedLane, () => model.SpeedChanges[0].End);
+                CheckLaneDrag(editor, SceneLane, () => model.Scenes[1].Start, StudioLaneBlockPart.Start, index: 1);
+                CheckLaneDrag(editor, "StudioNarrationLane_0", () => model.Narrations.First(clip => clip.Name == "First take").ProjectStart, StudioLaneBlockPart.Body);
             });
             OnUi(() =>
             {
@@ -154,16 +159,31 @@ internal sealed partial class WindowChecks
             $"{glyphs.Count} distinct icons across {tracks.Length} tracks; misaligned or missing: {string.Join(", ", wrong)}");
     }
 
-    private void CheckLaneDrag(Editor editor, string id, Func<double> readEnd)
+    /// <summary>
+    /// Drags one part of a block 60 times and times each move with its layout: the lane has to
+    /// draw the drag and leave the project alone until release, then commit it as one undo step.
+    /// </summary>
+    private void CheckLaneDrag(Editor editor, string id, Func<double> read, StudioLaneBlockPart part = StudioLaneBlockPart.End, int index = 0)
     {
         var model = editor.Window.ViewModel;
         var lane = LaneOf(editor, id)!;
-        lane.Select(0);
+        lane.Select(index);
         editor.Window.Content.UpdateLayout();
         var block = lane.SelectedBlock!;
-        var before = readEnd();
-        var width = block.Width;
-        var x = Canvas.GetLeft(block) + width - 1;
+        var before = read();
+        var (left, width) = (Canvas.GetLeft(block), block.Width);
+        var (x, step) = part switch
+        {
+            StudioLaneBlockPart.Start => (left + 1, -2.0),
+            StudioLaneBlockPart.End => (left + width - 1, 2.0),
+            _ => (left + (width / 2), 2.0),
+        };
+        var what = part switch
+        {
+            StudioLaneBlockPart.Start => "start",
+            StudioLaneBlockPart.End => "end",
+            _ => "body",
+        };
         lane.PressAt(x);
         var refreshes = 0;
         void Changed(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -175,25 +195,28 @@ internal sealed partial class WindowChecks
         for (var sample = 1; sample <= 60; sample++)
         {
             var tick = System.Diagnostics.Stopwatch.GetTimestamp();
-            lane.DragTo(x + sample * 2);
+            lane.DragTo(x + (sample * step));
             editor.Window.Content.UpdateLayout();
             times.Add(System.Diagnostics.Stopwatch.GetElapsedTime(tick).TotalMilliseconds);
         }
         model.PropertyChanged -= Changed;
         var badge = (Border)lane.FindName("DragTiming");
-        _report.Check($"{id} resizes and shows timing without publishing intermediate edits",
-            block.Width > width && badge.Visibility == Visibility.Visible && readEnd() == before && refreshes == 0,
-            $"60 updates including layout: median {times.Order().ElementAt(30):F2} ms, p95 {times.Order().ElementAt(56):F2} ms; {refreshes} full refreshes");
+        var drawn = part == StudioLaneBlockPart.Body ? Canvas.GetLeft(block) > left : block.Width > width;
+        var during = read();
+        _report.Check($"{id}: dragging a block's {what} draws it and shows timing without publishing intermediate edits",
+            drawn && badge.Visibility == Visibility.Visible && during == before && refreshes == 0,
+            $"60 updates including layout: median {times.Order().ElementAt(30):F2} ms, p95 {times.Order().ElementAt(56):F2} ms; {refreshes} full refreshes; drawn {drawn}, value {before:R} -> {during:R}");
         lane.EndPress();
-        var after = readEnd();
+        var after = read();
         model.Undo();
-        _report.Check($"{id} commits the resize on release and undoes in one step",
-            badge.Visibility == Visibility.Collapsed && after > before && readEnd() == before);
-        lane.PressAt(Canvas.GetLeft(block) + block.Width / 2);
-        lane.DragTo(x + 60);
+        _report.Check($"{id}: the {what} drag commits on release and undoes in one step",
+            badge.Visibility == Visibility.Collapsed && after != before && read() == before,
+            $"{before:R} -> {after:R}, after Undo {read():R}");
+        lane.PressAt(x);
+        lane.DragTo(x + (30 * step));
         lane.EndPress(cancel: true);
-        _report.Check($"canceling a {id} move leaves the edit and redo history alone",
-            !model.IsInGesture && model.CanRedo && readEnd() == before && badge.Visibility == Visibility.Collapsed);
+        _report.Check($"{id}: canceling a {what} drag leaves the edit and redo history alone",
+            !model.IsInGesture && model.CanRedo && read() == before && badge.Visibility == Visibility.Collapsed);
     }
 
     /// <summary>The project is not muted when this starts, and not when it ends. It leaves the volume at 35%.</summary>
