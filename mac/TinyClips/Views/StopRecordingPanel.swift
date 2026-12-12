@@ -224,6 +224,7 @@ class StopRecordingPanel: NSPanel {
             onDiscard: onDiscard,
             onStop: onStop
         ))
+        self.setContentSize(hostingView.fittingSize)
         self.contentView = hostingView
     }
 
@@ -261,12 +262,18 @@ private struct StopRecordingView: View {
                 .fill(.red)
                 .frame(width: 10, height: 10)
 
-            Text(formattedTime)
-                .monospacedDigit()
-                .foregroundStyle(.primary)
-                .font(.system(size: 13, weight: .medium))
-                .accessibilityLabel("Elapsed recording time")
-                .accessibilityValue(formattedTime)
+            ZStack(alignment: .leading) {
+                Text("000:00")
+                    .hidden()
+                    .accessibilityHidden(true)
+                Text(formattedTime)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .accessibilityLabel("Elapsed recording time")
+                    .accessibilityValue(formattedTime)
+            }
+            .monospacedDigit()
+            .foregroundStyle(.primary)
+            .font(.system(size: 13, weight: .medium))
 
             if let segmentCue = captureManager.activeStudioSegment?.cue {
                 Text(segmentCue)

@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
+using TinyClips.App.Infrastructure;
 using TinyClips.App.RecordingSetup;
 using TinyClips.Core.Capture;
 using Windows.Foundation;
@@ -103,13 +104,7 @@ public sealed partial class RecordingIndicatorWindow : Window
 
     public void UpdateElapsed(TimeSpan elapsed)
     {
-        if (elapsed < TimeSpan.Zero)
-        {
-            elapsed = TimeSpan.Zero;
-        }
-
-        var totalMinutes = (int)Math.Min(99, elapsed.TotalMinutes);
-        ElapsedText.Text = $"{totalMinutes:00}:{elapsed.Seconds:00}";
+        ElapsedText.Text = RecordingElapsedTime.Format(elapsed);
     }
 
     public void SetStopEnabled(bool enabled)
