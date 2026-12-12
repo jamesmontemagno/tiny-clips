@@ -314,17 +314,24 @@ struct KeptUnfinishedRecording: Equatable {
 
     /// Moves the unfinished file to `destination`, a new file in the save folder. A file that
     /// cannot be moved stays where it is; `isTemporary` says whether cleanup removes it there.
-    /// Returns nil, leaving no file behind, when nothing was written to it.
+    /// Returns nil when there is no file, or when nothing was written to it, which leaves no
+    /// file behind. A file whose size cannot be read is kept: it may hold the recording.
     static func keep(
         fileAt url: URL,
         movingTo destination: URL,
         isTemporary: Bool,
         fileManager: FileManager = .default
     ) -> KeptUnfinishedRecording? {
-        let attributes = try? fileManager.attributesOfItem(atPath: url.path)
-        guard let size = attributes?[.size] as? NSNumber, size.int64Value > 0 else {
-            try? fileManager.removeItem(at: url)
+        do {
+            let attributes = try fileManager.attributesOfItem(atPath: url.path)
+            if let size = attributes[.size] as? NSNumber, size.int64Value == 0 {
+                try? fileManager.removeItem(at: url)
+                return nil
+            }
+        } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
             return nil
+        } catch {
+            // The size is unknown, so the file is treated as holding the recording.
         }
         do {
             try fileManager.moveItem(at: url, to: destination)
@@ -371,24 +378,29 @@ struct KeptUnfinishedRecording: Equatable {
 }
 
 /// Decides when to say that the microphone's audio is not being recorded because its samples
-/// have no usable timestamp. One odd sample is dropped quietly; a run of them is reported once.
+/// have no usable timestamp. One odd sample is dropped quietly; an unbroken run of them that
+/// lasts `tolerance` is reported once.
 struct MicrophoneTimingWatch {
     static let tolerance: TimeInterval = 2
+    /// Samples further apart than this are not one run. No samples are looked at while the
+    /// recording is paused or the microphone is muted, so a run must not continue across that.
+    static let longestGapInRun: TimeInterval = 1
 
-    private var unusableSince: TimeInterval?
+    private var run: (start: TimeInterval, latest: TimeInterval)?
     private var didReport = false
 
     /// Returns true the one time the failure should be reported.
     mutating func shouldReport(sampleIsUsable: Bool, now: TimeInterval) -> Bool {
         guard !sampleIsUsable else {
-            unusableSince = nil
+            run = nil
             return false
         }
-        guard let unusableSince else {
-            self.unusableSince = now
+        guard let current = run, now - current.latest <= Self.longestGapInRun else {
+            run = (start: now, latest: now)
             return false
         }
-        guard !didReport, now - unusableSince >= Self.tolerance else { return false }
+        run = (start: current.start, latest: now)
+        guard !didReport, now - current.start >= Self.tolerance else { return false }
         didReport = true
         return true
     }

@@ -3265,6 +3265,10 @@ class CaptureManager: ObservableObject {
         var partialOutputSaveError: String?
         var noPartialFramesWereCaptured = false
         var keptUnfinishedRecording: KeptUnfinishedRecording?
+        // An alert is modal, so one shown while a recorder is still running leaves it running
+        // until the alert is dismissed. A recording that stopped by itself may be unattended,
+        // so these alerts wait until the screen, microphone and camera have all stopped.
+        var alertsAfterRecordersStop: [String] = []
 
         // A Studio recording's camera goes on until its screen track is finished. Outside the
         // camera track's own time the camera is not drawn, so a camera that stopped first, as it
@@ -3276,7 +3280,7 @@ class CaptureManager: ObservableObject {
             do {
                 savedWebcamURL = try await recorder.stop()
             } catch {
-                SaveService.shared.showError("Webcam save failed: \(error.localizedDescription). Continuing with screen-only export.")
+                alertsAfterRecordersStop.append("Webcam save failed: \(error.localizedDescription). Continuing with screen-only export.")
             }
 
             if webcamRecorder === recorder {
@@ -3321,7 +3325,7 @@ class CaptureManager: ObservableObject {
                 if isStudioSegment {
                     if segmentError == nil { segmentError = error }
                 } else if streamFailureMessage == nil {
-                    SaveService.shared.showError(KeptUnfinishedRecording.saveFailureMessage(
+                    alertsAfterRecordersStop.append(KeptUnfinishedRecording.saveFailureMessage(
                         details: writerFailureMessage ?? error.localizedDescription,
                         stoppedByFailure: writerFailureMessage != nil,
                         kept: keptUnfinishedRecording
@@ -3460,7 +3464,7 @@ class CaptureManager: ObservableObject {
                 if isStudioSegment {
                     segmentError = StudioEditorInputError("The camera recording could not be saved: \(error.localizedDescription)")
                 } else {
-                    SaveService.shared.showError("Webcam save failed: \(error.localizedDescription). The Studio project will have the screen only.")
+                    alertsAfterRecordersStop.append("Webcam save failed: \(error.localizedDescription). The Studio project will have the screen only.")
                 }
             }
 
@@ -3469,6 +3473,11 @@ class CaptureManager: ObservableObject {
             } else {
                 debugRecordingLifecycle("Skipped clearing stale webcam recorder reference")
             }
+        }
+
+        // Every recorder has stopped, so nothing is left running behind these alerts.
+        for message in alertsAfterRecordersStop {
+            SaveService.shared.showError(message)
         }
 
         if let studioCoordinatorAtStop {

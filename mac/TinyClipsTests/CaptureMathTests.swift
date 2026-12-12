@@ -523,21 +523,41 @@ final class CaptureMathTests: XCTestCase {
         XCTAssertEqual(state.read(now: 1, running: true).level, 0)
     }
 
-    func testMicrophoneWithoutUsableTimingIsReportedOnceAfterARunOfSamples() {
+    func testMicrophoneWithoutUsableTimingIsReportedOnceAfterAnUnbrokenRunOfSamples() {
         var watch = MicrophoneTimingWatch()
         XCTAssertFalse(watch.shouldReport(sampleIsUsable: true, now: 0))
         // One odd sample is dropped without a report, and a usable sample ends the run.
-        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 1))
-        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 2.9))
-        XCTAssertFalse(watch.shouldReport(sampleIsUsable: true, now: 3))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 0.5))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 1.5))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: true, now: 2))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 2.5))
         XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 3.5))
-        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 5.4))
-        XCTAssertTrue(watch.shouldReport(sampleIsUsable: false, now: 3.5 + MicrophoneTimingWatch.tolerance))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 4.25))
+        XCTAssertTrue(watch.shouldReport(sampleIsUsable: false, now: 2.5 + MicrophoneTimingWatch.tolerance))
         // A recording reports it once, however long it lasts or however often it returns.
-        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 9))
-        XCTAssertFalse(watch.shouldReport(sampleIsUsable: true, now: 10))
-        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 11))
-        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 20))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 5))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: true, now: 5.5))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 6))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 7))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 8))
+    }
+
+    func testMicrophoneTimingRunDoesNotContinueAcrossAPauseOrMute() {
+        var watch = MicrophoneTimingWatch()
+        // No samples are looked at while paused or muted. An unusable sample just before a
+        // long pause and one just after it are two odd samples, not a run.
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 10))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 1_510))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: true, now: 1_510.5))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 1_511))
+        XCTAssertFalse(watch.shouldReport(
+            sampleIsUsable: false,
+            now: 1_511 + MicrophoneTimingWatch.longestGapInRun + 0.5
+        ))
+        // A run that starts after the pause is still reported.
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 1_513))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 1_514))
+        XCTAssertTrue(watch.shouldReport(sampleIsUsable: false, now: 1_514.5))
     }
 
     func testUnfinishedRecordingErrorDescribesWhyTheWriterFailed() {
@@ -606,6 +626,26 @@ final class CaptureMathTests: XCTestCase {
             isTemporary: true
         ))
         XCTAssertFalse(fileManager.fileExists(atPath: destination.path))
+    }
+
+    func testAnUnfinishedRecordingWhoseSizeCannotBeReadIsKept() throws {
+        let fileManager = FileManager.default
+        let root = try makeUnfinishedRecordingFolder()
+        defer { try? fileManager.removeItem(at: root) }
+        let recording = root.appendingPathComponent("recording.mp4")
+        let contents = Data([1, 2, 3])
+        XCTAssertTrue(fileManager.createFile(atPath: recording.path, contents: contents))
+        let destination = root.appendingPathComponent("Saved/TinyClips (unfinished).mp4")
+
+        // Only a size that was read as zero means that nothing was recorded.
+        let kept = try XCTUnwrap(KeptUnfinishedRecording.keep(
+            fileAt: recording,
+            movingTo: destination,
+            isTemporary: true,
+            fileManager: UnreadableAttributesFileManager()
+        ))
+
+        XCTAssertEqual(try Data(contentsOf: kept.url), contents)
     }
 
     func testUnfinishedRecordingNotesSayWhereTheFileIsWithoutGivingAnAgentThePath() {
@@ -2144,5 +2184,12 @@ final class CaptureMathTests: XCTestCase {
 
         XCTAssertEqual(WindowPickerHitTesting.pixelSizeText(for: frame, scale: 2), "1600 × 1200")
         XCTAssertEqual(WindowPickerHitTesting.pixelSizeText(for: frame, scale: 1), "800 × 600")
+    }
+}
+
+/// A file manager that cannot read any file's attributes, as when access to them is denied.
+private final class UnreadableAttributesFileManager: FileManager {
+    override func attributesOfItem(atPath path: String) throws -> [FileAttributeKey: Any] {
+        throw CocoaError(.fileReadNoPermission)
     }
 }
