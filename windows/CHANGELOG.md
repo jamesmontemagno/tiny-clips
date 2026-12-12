@@ -21,6 +21,7 @@ own `CHANGELOG.md` at the repository root.
 - Studio’s timeline uses one fewer row. **Add clip** sits left of the clips, and a lone clip fills the strip. **Clip** sits beside **Add zoom**; edit buttons switch to icons with tooltips when their names won’t fit. Find **Add narration** in the **Audio** inspector.
 
 ### Fixed
+- The recording indicator shows the correct elapsed minutes beyond 99 minutes.
 - Studio no longer lags when you move or resize zooms, cuts, speed changes, scene starts, or narrations on the timeline. Blocks follow the pointer and show their timing; the project, preview, and playhead update once on release, as one undo step.
 - Restored validation of historical self-contained .NET 10 releases in Sandbox, launch smoke, and WinGet submission, while retaining strict .NET 11 and media-payload checks for current builds.
 - Preserved normal-speed defaults when a Studio project's playback rate is missing or null under the new JSON serializer.
