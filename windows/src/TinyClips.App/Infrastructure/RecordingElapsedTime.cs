@@ -9,7 +9,9 @@ internal static class RecordingElapsedTime
             elapsed = TimeSpan.Zero;
         }
 
-        var totalMinutes = elapsed.Ticks / TimeSpan.TicksPerMinute;
-        return $"{totalMinutes:00}:{elapsed.Seconds:00}";
+        var totalHours = elapsed.Ticks / TimeSpan.TicksPerHour;
+        return totalHours > 0
+            ? $"{totalHours}:{elapsed.Minutes:00}:{elapsed.Seconds:00}"
+            : $"{elapsed.Minutes:00}:{elapsed.Seconds:00}";
     }
 }

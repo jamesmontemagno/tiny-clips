@@ -263,7 +263,7 @@ private struct StopRecordingView: View {
                 .frame(width: 10, height: 10)
 
             ZStack(alignment: .leading) {
-                Text("000:00")
+                Text("0:00:00")
                     .hidden()
                     .accessibilityHidden(true)
                 Text(formattedTime)
@@ -362,9 +362,7 @@ private struct StopRecordingView: View {
     }
 
     private var formattedTime: String {
-        let minutes = Int(elapsed) / 60
-        let seconds = Int(elapsed) % 60
-        return String(format: "%d:%02d", minutes, seconds)
+        CameraTakeTime.format(elapsed)
     }
 
     private func controlButton(title: String, systemName: String, tint: Color, action: @escaping () -> Void) -> some View {
