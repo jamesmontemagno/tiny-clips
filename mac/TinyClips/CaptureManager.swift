@@ -2626,6 +2626,12 @@ class CaptureManager: ObservableObject {
                             )
                         }
                     }
+                    recorder.onWriterFailure = { [weak captureManager] error in
+                        let message = error.localizedDescription
+                        Task { @MainActor [weak captureManager] in
+                            captureManager?.handleWriterFailure(for: sessionID, message: message)
+                        }
+                    }
                     recorder.onMicrophoneLevel = { [weak captureManager] level in
                         DispatchQueue.main.async { [weak captureManager] in
                             captureManager?.microphoneLevel = level
@@ -2950,7 +2956,7 @@ class CaptureManager: ObservableObject {
         stopRecording(streamFailureMessage: nil)
     }
 
-    private func stopRecording(streamFailureMessage: String?) {
+    private func stopRecording(streamFailureMessage: String?, writerFailureMessage: String? = nil) {
         // Tear down all recording UI synchronously so the user sees an
         // immediate response (menu bar icon flips, stop panel, webcam preview,
         // and region indicator disappear, stop hotkey unregisters) regardless of
@@ -2981,6 +2987,8 @@ class CaptureManager: ObservableObject {
         finalizingSessionID = stoppingSessionID
         if let streamFailureMessage {
             debugRecordingLifecycle("Stopping session \(stoppingSessionID.map(String.init) ?? "unknown") after stream failure: \(streamFailureMessage)")
+        } else if let writerFailureMessage {
+            debugRecordingLifecycle("Stopping session \(stoppingSessionID.map(String.init) ?? "unknown") after writer failure: \(writerFailureMessage)")
         } else {
             debugRecordingLifecycle("Stopping session \(stoppingSessionID.map(String.init) ?? "unknown")")
         }
@@ -2989,7 +2997,8 @@ class CaptureManager: ObservableObject {
             guard let self else { return }
             await self.stopRecordingFlow(
                 stoppingSessionID: stoppingSessionID,
-                streamFailureMessage: streamFailureMessage
+                streamFailureMessage: streamFailureMessage,
+                writerFailureMessage: writerFailureMessage
             )
         }
         stopRecordingTask = task
@@ -3003,6 +3012,24 @@ class CaptureManager: ObservableObject {
 
         debugRecordingLifecycle("\(type.label) stream failed for session \(sessionID): \(message)")
         stopRecording(streamFailureMessage: message)
+    }
+
+    /// The recording's file stopped accepting frames. Nothing recorded from here on can be
+    /// saved, so the recording ends now instead of running on until the person stops it.
+    private func handleWriterFailure(for sessionID: UInt64, message: String) {
+        guard activeRecordingSessionID == sessionID, !isStoppingRecording, finalizingSessionID != sessionID else {
+            debugRecordingLifecycle("Ignored stale video writer failure for session \(sessionID)")
+            return
+        }
+
+        debugRecordingLifecycle("Video writer failed for session \(sessionID): \(message)")
+        if activeRecordingWasStartedByAutomation {
+            automationRecordingError = AutomationError(
+                .internal,
+                "The recording stopped because its file could not be written: \(message)"
+            )
+        }
+        stopRecording(streamFailureMessage: nil, writerFailureMessage: message)
     }
 
     private func authorizedContinuationDevices(forAutomation: Bool) throws -> AutomationRecordingDevices? {
@@ -3151,7 +3178,11 @@ class CaptureManager: ObservableObject {
         }
     }
 
-    private func stopRecordingFlow(stoppingSessionID: UInt64?, streamFailureMessage: String? = nil) async {
+    private func stopRecordingFlow(
+        stoppingSessionID: UInt64?,
+        streamFailureMessage: String? = nil,
+        writerFailureMessage: String? = nil
+    ) async {
         defer {
             isStoppingRecording = false
             activeRecordingWasStartedByAutomation = false
@@ -3228,9 +3259,12 @@ class CaptureManager: ObservableObject {
         var segmentError = studioSegmentInputError
         if let streamFailureMessage {
             segmentError = StudioEditorInputError("Screen capture stopped unexpectedly. Check Screen Recording permission and try again. \(streamFailureMessage)")
+        } else if let writerFailureMessage {
+            segmentError = StudioEditorInputError("The recording stopped because its file could not be written. \(writerFailureMessage)")
         }
         var partialOutputSaveError: String?
         var noPartialFramesWereCaptured = false
+        var keptUnfinishedRecording: KeptUnfinishedRecording?
 
         // A Studio recording's camera goes on until its screen track is finished. Outside the
         // camera track's own time the camera is not drawn, so a camera that stopped first, as it
@@ -3265,10 +3299,33 @@ class CaptureManager: ObservableObject {
                     status: studioCoordinatorAtStop == nil ? "Applying overlays..." : "Saving Studio project..."
                 )
             } catch {
+                if let unfinished = error as? UnfinishedRecordingError {
+                    // The recording could not be finished, so its file is all that is left of
+                    // it. It moves to the save folder, where cleanup does not remove it.
+                    let isTemporary = studioCoordinatorAtStop != nil
+                        || unfinished.fileURL.deletingLastPathComponent().standardizedFileURL
+                            == TinyClipsTemporaryFiles.directoryURL.standardizedFileURL
+                    let destination = SaveService.shared.generateURL(for: .video, stemSuffix: "(unfinished)")
+                    keptUnfinishedRecording = try? await Self.runOffMainThrowing {
+                        KeptUnfinishedRecording.keep(
+                            fileAt: unfinished.fileURL,
+                            movingTo: destination,
+                            isTemporary: isTemporary
+                        )
+                    }
+                    if keptUnfinishedRecording?.isInSaveFolder == false {
+                        // Deleting the project's folder would delete the only copy of the file.
+                        studioCoordinatorAtStop?.leaveUnfinishedProject()
+                    }
+                }
                 if isStudioSegment {
                     if segmentError == nil { segmentError = error }
                 } else if streamFailureMessage == nil {
-                    SaveService.shared.showError("Video save failed: \(error.localizedDescription)")
+                    SaveService.shared.showError(KeptUnfinishedRecording.saveFailureMessage(
+                        details: writerFailureMessage ?? error.localizedDescription,
+                        stoppedByFailure: writerFailureMessage != nil,
+                        kept: keptUnfinishedRecording
+                    ))
                 } else if let captureError = error as? CaptureError, case .noFrames = captureError {
                     noPartialFramesWereCaptured = true
                 } else {
@@ -3697,7 +3754,13 @@ class CaptureManager: ObservableObject {
             }
             if let segmentError {
                 let recovery = completedStudioProject == nil ? "" : " The partial take is available in Studio drafts."
-                let reason = segmentError.localizedDescription + recovery
+                var reason = segmentError.localizedDescription + recovery
+                if let keptUnfinishedRecording {
+                    // An agent is told that the unfinished file was kept, but not its path.
+                    let includesPath: Bool
+                    if case .editor = studioSegmentReceiver { includesPath = true } else { includesPath = false }
+                    reason = keptUnfinishedRecording.appendingNote(to: reason, includingPath: includesPath)
+                }
                 if let error = segmentError as? AutomationError {
                     finishStudioSegment(.failure(AutomationError(error.code, reason)))
                 } else {
@@ -3725,6 +3788,8 @@ class CaptureManager: ObservableObject {
             let partialOutputMessage: String
             if didSavePartialOutput {
                 partialOutputMessage = "A partial recording was saved."
+            } else if let keptUnfinishedRecording {
+                partialOutputMessage = "The partial recording could not be finished. \(keptUnfinishedRecording.note(includingPath: true))"
             } else if let partialOutputSaveError {
                 partialOutputMessage = "Tiny Clips could not save the partial recording: \(partialOutputSaveError)"
             } else if noPartialFramesWereCaptured {

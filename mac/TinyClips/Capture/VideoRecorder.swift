@@ -295,6 +295,105 @@ enum WebcamDeviceCatalog {
     }
 }
 
+/// Thrown when a recording that already holds frames could not be finished. Its file stays
+/// where it was being written, without the index a player needs, for the caller to keep.
+struct UnfinishedRecordingError: LocalizedError {
+    let fileURL: URL
+    let underlyingError: Error?
+
+    var errorDescription: String? {
+        (underlyingError ?? CaptureError.saveFailed).localizedDescription
+    }
+}
+
+/// The file of a recording that could not be finished, kept so that it is not lost.
+struct KeptUnfinishedRecording: Equatable {
+    let url: URL
+    /// False when the file is still where cleanup removes it after a day.
+    let isInSaveFolder: Bool
+
+    /// Moves the unfinished file to `destination`, a new file in the save folder. A file that
+    /// cannot be moved stays where it is; `isTemporary` says whether cleanup removes it there.
+    /// Returns nil, leaving no file behind, when nothing was written to it.
+    static func keep(
+        fileAt url: URL,
+        movingTo destination: URL,
+        isTemporary: Bool,
+        fileManager: FileManager = .default
+    ) -> KeptUnfinishedRecording? {
+        let attributes = try? fileManager.attributesOfItem(atPath: url.path)
+        guard let size = attributes?[.size] as? NSNumber, size.int64Value > 0 else {
+            try? fileManager.removeItem(at: url)
+            return nil
+        }
+        do {
+            try fileManager.moveItem(at: url, to: destination)
+            return KeptUnfinishedRecording(url: destination, isInSaveFolder: true)
+        } catch {
+            return KeptUnfinishedRecording(url: url, isInSaveFolder: !isTemporary)
+        }
+    }
+
+    /// Says where the file is. It has no index, so it is not described as a saved video. An
+    /// agent is told only the kind of place, never the path.
+    func note(includingPath: Bool) -> String {
+        let place: String
+        if includingPath {
+            place = isInSaveFolder ? "at \(url.path)" : "for a day at \(url.path)"
+        } else {
+            place = isInSaveFolder ? "in the video save folder" : "in temporary storage for a day"
+        }
+        return "The unfinished file was kept \(place). It is incomplete, so it may need a video repair tool to open."
+    }
+
+    /// `text`, ended as a sentence, followed by where the file is.
+    func appendingNote(to text: String, includingPath: Bool) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let last = trimmed.last else { return note(includingPath: includingPath) }
+        let sentence = ".!?".contains(last) ? trimmed : trimmed + "."
+        return "\(sentence) \(note(includingPath: includingPath))"
+    }
+
+    /// What the person is told when a recording could not be saved. `stoppedByFailure` is true
+    /// when the recording ended by itself because its file stopped accepting frames.
+    static func saveFailureMessage(
+        details: String,
+        stoppedByFailure: Bool,
+        kept: KeptUnfinishedRecording?
+    ) -> String {
+        guard stoppedByFailure || kept != nil else { return "Video save failed: \(details)" }
+        let summary = stoppedByFailure
+            ? "Recording stopped because the video file could not be written."
+            : "Video save failed."
+        let outcome = kept?.note(includingPath: true) ?? "No recording could be saved."
+        return "\(summary) \(outcome) Details: \(details)"
+    }
+}
+
+/// Decides when to say that the microphone's audio is not being recorded because its samples
+/// have no usable timestamp. One odd sample is dropped quietly; a run of them is reported once.
+struct MicrophoneTimingWatch {
+    static let tolerance: TimeInterval = 2
+
+    private var unusableSince: TimeInterval?
+    private var didReport = false
+
+    /// Returns true the one time the failure should be reported.
+    mutating func shouldReport(sampleIsUsable: Bool, now: TimeInterval) -> Bool {
+        guard !sampleIsUsable else {
+            unusableSince = nil
+            return false
+        }
+        guard let unusableSince else {
+            self.unusableSince = now
+            return false
+        }
+        guard !didReport, now - unusableSince >= Self.tolerance else { return false }
+        didReport = true
+        return true
+    }
+}
+
 final class WebcamRecorder: NSObject, @unchecked Sendable {
     private let recorderID = UUID().uuidString
     private let writingQueue = DispatchQueue(label: "com.tinyclips.webcam-writing")
@@ -305,6 +404,7 @@ final class WebcamRecorder: NSObject, @unchecked Sendable {
     private var outputURL: URL?
     private var hasStartedWriting = false
     private var hasWrittenVideoFrame = false
+    private var didReportWriterFailure = false
     private var isPaused = false
     private var pauseStartedAt: CMTime?
     private var totalPausedDuration = CMTime.zero
@@ -418,6 +518,7 @@ final class WebcamRecorder: NSObject, @unchecked Sendable {
             self.session = session
             hasStartedWriting = false
             hasWrittenVideoFrame = false
+            didReportWriterFailure = false
             lastPresentationTime = nil
 
             captureQueue.sync {
@@ -470,7 +571,8 @@ final class WebcamRecorder: NSObject, @unchecked Sendable {
                             continuation.resume(returning: outputURL)
                         } else {
                             let message = writer.error?.localizedDescription ?? CaptureError.saveFailed.localizedDescription
-                            self.onWebcamError?(message)
+                            // Already reported if the writer failed while recording.
+                            self.reportWriterFailure(writer)
                             self.debugLifecycle("finishWriting failed: \(message)")
                             self.removeOutputFile(at: outputURL)
                             self.reset()
@@ -536,10 +638,21 @@ final class WebcamRecorder: NSObject, @unchecked Sendable {
         outputURL = nil
         hasStartedWriting = false
         hasWrittenVideoFrame = false
+        didReportWriterFailure = false
         isPaused = false
         pauseStartedAt = nil
         totalPausedDuration = .zero
         lastPresentationTime = nil
+    }
+
+    /// Runs on the writing queue. A failed writer rejects every later frame, so the failure is
+    /// reported once, when it is first seen, instead of only when the recording stops.
+    private func reportWriterFailure(_ writer: AVAssetWriter) {
+        guard !didReportWriterFailure else { return }
+        didReportWriterFailure = true
+        let message = writer.error?.localizedDescription ?? CaptureError.saveFailed.localizedDescription
+        debugLifecycle("writer failed: \(message)")
+        onWebcamError?(message)
     }
 
     private func removeOutputFile(at url: URL) {
@@ -566,6 +679,10 @@ extension WebcamRecorder: AVCaptureVideoDataOutputSampleBufferDelegate {
     ) {
         guard sampleBuffer.isValid else { return }
         guard let writer, let videoInput else { return }
+        guard writer.status != .failed else {
+            reportWriterFailure(writer)
+            return
+        }
         guard !isPaused else { return }
 
         let pauseAdjustedSampleBuffer = adjustedSampleBuffer(sampleBuffer) ?? sampleBuffer
@@ -584,7 +701,7 @@ extension WebcamRecorder: AVCaptureVideoDataOutputSampleBufferDelegate {
 
         if !hasStartedWriting {
             guard writer.startWriting() else {
-                onWebcamError?(writer.error?.localizedDescription ?? CaptureError.saveFailed.localizedDescription)
+                reportWriterFailure(writer)
                 return
             }
             writer.startSession(atSourceTime: adjustedSampleBuffer.presentationTimeStamp)
@@ -596,6 +713,8 @@ extension WebcamRecorder: AVCaptureVideoDataOutputSampleBufferDelegate {
         if videoInput.append(adjustedSampleBuffer) {
             hasWrittenVideoFrame = true
             lastPresentationTime = proposedLastPresentationTime
+        } else if writer.status == .failed {
+            reportWriterFailure(writer)
         }
     }
 
@@ -664,6 +783,8 @@ class VideoRecorder: NSObject, @unchecked Sendable {
     private var outputURL: URL?
     private var recordingStartedAtUptime: TimeInterval?
     private var didReportStreamFailure = false
+    private var didReportWriterFailure = false
+    private var microphoneTimingWatch = MicrophoneTimingWatch()
     private(set) var resolvedRegion: CaptureRegion?
     /// Presentation timestamp (host-clock based) of the first screen frame written.
     /// Used to align the separately-recorded webcam track to the audio timeline.
@@ -679,6 +800,9 @@ class VideoRecorder: NSObject, @unchecked Sendable {
     var onMicrophoneDeviceName: ((String) -> Void)?
     var onMicrophoneError: ((String) -> Void)?
     var onStreamFailure: ((Error) -> Void)?
+    /// Called on the writing queue, at most once, when the recording's file stops accepting
+    /// samples. Nothing recorded after that can be saved, so the recording should end.
+    var onWriterFailure: ((Error) -> Void)?
     var onVideoCodecFallback: ((String) -> Void)?
 
     var videoCodecForCompanionWriters: VideoCodec {
@@ -828,6 +952,8 @@ class VideoRecorder: NSObject, @unchecked Sendable {
         self.hasStartedWriting = false
         self.hasWrittenVideoFrame = false
         self.didReportStreamFailure = false
+        self.didReportWriterFailure = false
+        self.microphoneTimingWatch = MicrophoneTimingWatch()
         self.lastVideoPresentationTime = nil
         self.lastSystemAudioPresentationTime = nil
         self.lastMicrophonePresentationTime = nil
@@ -938,6 +1064,17 @@ class VideoRecorder: NSObject, @unchecked Sendable {
 
         writingQueue.async { [weak self] in
             guard let self, !self.isPaused, !self.microphoneMuted, self.hasStartedWriting, let micAudioInput = self.micAudioInput, micAudioInput.isReadyForMoreMediaData else { return }
+            // A sample without a numeric timestamp has no place on the timeline. Re-stamping
+            // it after the last sample, as the clamp below does for a late one, would write
+            // its audio over what is already there, so it is dropped instead.
+            let hasUsableTiming = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).isNumeric
+            if self.microphoneTimingWatch.shouldReport(sampleIsUsable: hasUsableTiming, now: CACurrentMediaTime()) {
+                self.onMicrophoneError?("The microphone's audio has no usable timing, so it is not being recorded. The recording continues without it until the timing returns.")
+            }
+            guard hasUsableTiming else {
+                self.debugLifecycle("dropped microphone sample without a usable timestamp")
+                return
+            }
             let offsetSampleBuffer = self.offsetAudioSampleBuffer(sampleBuffer)
             let pauseAdjustedSampleBuffer = self.adjustedSampleBuffer(offsetSampleBuffer)
             guard self.shouldWriteAudioSampleBuffer(pauseAdjustedSampleBuffer) else {
@@ -959,6 +1096,8 @@ class VideoRecorder: NSObject, @unchecked Sendable {
             }
             if micAudioInput.append(adjustedSampleBuffer) {
                 self.lastMicrophonePresentationTime = proposedLastPresentationTime
+            } else if let writer = self.writer, writer.status == .failed {
+                self.reportWriterFailure(writer)
             }
         }
     }
@@ -1229,8 +1368,12 @@ class VideoRecorder: NSObject, @unchecked Sendable {
                             continuation.resume(returning: outputURL)
                         } else {
                             self.debugLifecycle("finishWriting failed: \(writer.error?.localizedDescription ?? "unknown error")")
-                            self.removeOutputFile(at: outputURL)
-                            continuation.resume(throwing: writer.error ?? CaptureError.saveFailed)
+                            // Frames were written, so the unfinished file is all that is left
+                            // of the recording. It stays on disk for the caller to keep.
+                            continuation.resume(throwing: UnfinishedRecordingError(
+                                fileURL: outputURL,
+                                underlyingError: writer.error
+                            ))
                         }
                     }
                 }
@@ -1239,13 +1382,14 @@ class VideoRecorder: NSObject, @unchecked Sendable {
     }
 
     func pause() {
+        // The microphone session keeps running through a pause, and the audio it delivers is
+        // dropped while isPaused is set. Stopping the session here and starting it again on
+        // resume was seen to rebase a USB microphone's clock after a long pause; the asset
+        // writer then failed and the whole recording was lost.
         writingQueue.async {
             guard !self.isPaused else { return }
             self.isPaused = true
             self.pauseStartedAt = CMClockGetTime(CMClockGetHostTimeClock())
-        }
-        microphoneQueue.async {
-            self.microphoneSession?.stopRunning()
         }
     }
 
@@ -1276,9 +1420,6 @@ class VideoRecorder: NSObject, @unchecked Sendable {
             }
             self.pauseStartedAt = nil
             self.isPaused = false
-        }
-        microphoneQueue.async {
-            self.microphoneSession?.startRunning()
         }
     }
 
@@ -1339,6 +1480,19 @@ class VideoRecorder: NSObject, @unchecked Sendable {
         outputURL = nil
         recordingStartedAtUptime = nil
         didReportStreamFailure = false
+        didReportWriterFailure = false
+        microphoneTimingWatch = MicrophoneTimingWatch()
+    }
+
+    /// Runs on the writing queue. A failed writer rejects every later sample, so the failure is
+    /// reported once, when it is first seen, for the recording to end instead of running on
+    /// with nothing being saved.
+    private func reportWriterFailure(_ writer: AVAssetWriter) {
+        guard !didReportWriterFailure else { return }
+        didReportWriterFailure = true
+        let error = writer.error ?? CaptureError.saveFailed
+        debugLifecycle("writer failed: \(error.localizedDescription)")
+        onWriterFailure?(error)
     }
 
     private func removeOutputFile(at url: URL) {
@@ -1377,6 +1531,10 @@ extension VideoRecorder: SCStreamOutput, SCStreamDelegate {
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard sampleBuffer.isValid else { return }
         guard let writer else { return }
+        guard writer.status != .failed else {
+            reportWriterFailure(writer)
+            return
+        }
         guard !isPaused else { return }
 
         switch type {
@@ -1406,7 +1564,10 @@ extension VideoRecorder: SCStreamOutput, SCStreamDelegate {
             }
 
             if !hasStartedWriting {
-                guard writer.startWriting() else { return }
+                guard writer.startWriting() else {
+                    reportWriterFailure(writer)
+                    return
+                }
                 writer.startSession(atSourceTime: adjustedSampleBuffer.presentationTimeStamp)
                 firstScreenSampleTime = adjustedSampleBuffer.presentationTimeStamp
                 writerSessionStartTime = adjustedSampleBuffer.presentationTimeStamp
@@ -1417,6 +1578,8 @@ extension VideoRecorder: SCStreamOutput, SCStreamDelegate {
                 if videoInput.append(adjustedSampleBuffer) {
                     hasWrittenVideoFrame = true
                     lastVideoPresentationTime = proposedLastPresentationTime
+                } else if writer.status == .failed {
+                    reportWriterFailure(writer)
                 }
             }
 
@@ -1442,6 +1605,8 @@ extension VideoRecorder: SCStreamOutput, SCStreamDelegate {
             }
             if systemAudioInput.append(adjustedSampleBuffer) {
                 lastSystemAudioPresentationTime = proposedLastPresentationTime
+            } else if writer.status == .failed {
+                reportWriterFailure(writer)
             }
 
         case .microphone:
