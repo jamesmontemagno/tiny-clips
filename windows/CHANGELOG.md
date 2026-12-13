@@ -22,7 +22,7 @@ own `CHANGELOG.md` at the repository root.
 - Studio’s timeline uses one fewer row. **Add clip** sits left of the clips, and a lone clip fills the strip. **Clip** sits beside **Add zoom**; edit buttons switch to icons with tooltips when their names won’t fit. Find **Add narration** in the **Audio** inspector.
 
 ### Fixed
-- Video recording now stops if the encoder repeatedly fails to write. Once capture, microphone, and camera have stopped, Tiny Clips tells you where it kept any unfinished video. Look for `(unfinished)` in your video save folder, or check the notification for the original location if the file couldn't be moved. (#770)
+- Video recording now stops if the encoder repeatedly fails to write. After capture, microphone, and camera stop, Tiny Clips tells you where it kept the `(unfinished)` video in your save folder, or where to find the original if it couldn't be moved. Studio keeps any separate camera track for one day. (#770)
 - In the screenshot editor, you can start a crop in the margin, even when zoomed out. Drag in either direction and the selection stops at the image edges. Drags entirely in the margin are ignored. (#767)
 - The recording indicator's elapsed time no longer sticks at 99 minutes. After 59:59 it shows hours, such as `1:00:00`.
 - Studio no longer lags when you move or resize zooms, cuts, speed changes, scene starts, or narrations on the timeline. Blocks follow the pointer and show their timing; the project, preview, and playhead update once on release, as one undo step.

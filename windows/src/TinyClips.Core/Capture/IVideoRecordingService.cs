@@ -2,14 +2,18 @@ using TinyClips.Core.Models;
 
 namespace TinyClips.Core.Capture;
 
-public sealed record VideoRecordingFailure(bool WriteFailed, string? UnfinishedPath, bool IsTemporary)
+public sealed record VideoRecordingFailure(bool WriteFailed, string? UnfinishedPath, bool IsTemporary, string? TemporaryCameraPath)
 {
     public string Reason => WriteFailed
         ? "Recording stopped because the video file could not be written."
         : "The video recording could not be finished.";
 
-    public string Details => UnfinishedPath is null
-        ? "No recording could be saved."
+    public string Details => TemporaryCameraPath is null
+        ? ScreenDetails
+        : $"{ScreenDetails}\nCamera video kept for one day at: {TemporaryCameraPath}";
+
+    private string ScreenDetails => UnfinishedPath is null
+        ? "No screen recording could be saved."
         : IsTemporary
             ? $"Unfinished file kept for one day at: {UnfinishedPath}"
             : $"Unfinished file kept at: {UnfinishedPath}";

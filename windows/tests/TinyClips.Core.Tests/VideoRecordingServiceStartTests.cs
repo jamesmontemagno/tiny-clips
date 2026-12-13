@@ -193,12 +193,17 @@ public sealed class VideoRecordingServiceStartTests : IDisposable
         Assert.False(_recorder.IsRecording);
     }
 
-    [Fact]
-    public async Task PersistentWriteFailures_StopOnceAndReportTheFileOnlyAfterCameraShutdown()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PersistentWriteFailures_StopOnceAndReportTheFileOnlyAfterCameraShutdown(bool cameraRunning)
     {
         SimulateRecording();
-        _camera.RunsOnStart = true;
-        await _camera.StartAsync(null, default, TestContext.Current.CancellationToken);
+        _saved.MayBeRead = true;
+        SetActiveOptions(new VideoRecordingOptions { WebcamEnabled = true });
+        // A disconnected camera reports IsRunning=false before its reader has been released.
+        _camera.RunsOnStart = cameraRunning;
+        await StartCamera();
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _camera.StopDelay = release.Task;
         var failures = new List<VideoRecordingFailure>();
@@ -263,8 +268,10 @@ public sealed class VideoRecordingServiceStartTests : IDisposable
         Assert.False(File.Exists(_lastRecording));
     }
 
-    [Fact]
-    public async Task FailedStudioTranscode_KeepsTheProjectWhenTheScreenFileCannotMove()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnexpectedStudioTranscodeEnd_KeepsBothTracksEvenIfTheScreenFileCannotMove(bool canMove)
     {
         SimulateRecording();
         SetActiveOptions(new VideoRecordingOptions { RecordForStudio = true, WebcamEnabled = false });
@@ -272,6 +279,8 @@ public sealed class VideoRecordingServiceStartTests : IDisposable
         var service = typeof(VideoRecordingService);
         var paths = (StudioProjectPaths)service.GetMethod("BeginStudioRecording", flags)!.Invoke(_recorder, null)!;
         File.WriteAllBytes(paths.ScreenPath, [1, 2, 3]);
+        File.WriteAllBytes(paths.CameraPath!, [4, 5, 6]);
+        _storage.Destination = canMove ? Path.Combine(_directory, "Take (unfinished).mp4") : null;
         service.GetField("_outputPath", flags)!.SetValue(_recorder, paths.ScreenPath);
         var writes = service.GetField("_encoderWrites", flags)!.GetValue(_recorder);
         var transcode = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -280,16 +289,18 @@ public sealed class VideoRecordingServiceStartTests : IDisposable
         var reported = new TaskCompletionSource<VideoRecordingFailure>(TaskCreationOptions.RunContinuationsAsynchronously);
         _recorder.RecordingFailed += (_, failure) => reported.TrySetResult(failure);
 
-        // The storage stand-in refuses to generate a destination for the private screen track.
-        transcode.SetException(new IOException("Disk full"));
+        if (canMove) { transcode.SetResult(); }
+        else { transcode.SetException(new IOException("Disk full")); }
         var failure = await reported.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
         Assert.False(_recorder.IsRecording);
         Assert.Null(_recorder.ActiveStudioProjectId);
-        Assert.True(failure.IsTemporary);
-        Assert.Equal(paths.ScreenPath, failure.UnfinishedPath);
-        Assert.Contains(paths.ScreenPath, failure.Details);
-        Assert.Equal([1, 2, 3], File.ReadAllBytes(paths.ScreenPath));
+        Assert.Equal(!canMove, failure.IsTemporary);
+        Assert.Equal(_storage.Destination ?? paths.ScreenPath, failure.UnfinishedPath);
+        Assert.Contains(failure.UnfinishedPath!, failure.Details);
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(failure.UnfinishedPath!));
+        Assert.Contains(paths.CameraPath!, failure.Details);
+        Assert.Equal([4, 5, 6], File.ReadAllBytes(paths.CameraPath!));
     }
 
     private void SimulateRecording()
@@ -386,11 +397,12 @@ public sealed class VideoRecordingServiceStartTests : IDisposable
     private sealed class NoNames : IClipStorageService
     {
         public string? VideoFolder { get; set; }
+        public string? Destination { get; set; }
 
         public string FileExtensionFor(CaptureType type) => throw NotReached("a file extension");
 
         public string GenerateFilePath(CaptureType type, string? fileExtension = null, string? stemSuffix = null) =>
-            throw NotReached("a file name");
+            Destination ?? throw NotReached("a file name");
 
         public string OutputDirectory(CaptureType type) => VideoFolder ?? throw NotReached("the save folder");
     }
@@ -443,9 +455,9 @@ public sealed class VideoRecordingServiceStartTests : IDisposable
 
         public async Task StopAsync()
         {
+            IsRunning = false;
             Stopping.TrySetResult();
             await StopDelay;
-            IsRunning = false;
         }
 
         public void FailDuringPreparation() => CaptureFailed?.Invoke(this, new WebcamCaptureFailedEventArgs(1, "Camera disconnected"));

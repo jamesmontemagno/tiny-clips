@@ -754,12 +754,12 @@ public sealed class VideoRecordingService : IVideoRecordingService
         }
     }
 
-    private void HandleEncoderWriteFailure(Exception ex, bool audio = false)
+    private bool HandleEncoderWriteFailure(Exception ex, bool audio = false)
     {
         var writes = _encoderWrites;
         if (Interlocked.Increment(ref _encoderWriteFailuresLogged) <= 3)
         {
-            WebcamDiagnostics.Log($"Sink writer WriteSample failed: 0x{(uint)ex.HResult:X8} {ex.GetType().Name}: {ex.Message}");
+            WebcamDiagnostics.Log($"Encoder sample write failed: 0x{(uint)ex.HResult:X8} {ex.GetType().Name}: {ex.Message}");
         }
 
         if (audio ? writes.AudioWriteFailed() : writes.VideoWriteFailed())
@@ -767,6 +767,8 @@ public sealed class VideoRecordingService : IVideoRecordingService
             // Stop joins the frame pump and audio mux. Never run it on either writer's thread.
             _ = Task.Run(() => StopAutomaticallyAsync(writes));
         }
+
+        return writes.Failed;
     }
 
     private async Task WatchTranscodeAsync(Task transcode, EncoderWriteMonitor writes)
@@ -775,16 +777,13 @@ public sealed class VideoRecordingService : IVideoRecordingService
         {
             await transcode.ConfigureAwait(false);
         }
-        catch
+        finally
         {
-            // Unlike a dropped frame, a faulted transcoder cannot accept any more samples.
-            // During a normal stop the recorder is already draining and awaiting this task.
+            // Even a successful end-of-stream is terminal if nobody asked us to stop.
             if (!_audioDraining && writes.TryFail())
             {
                 _ = Task.Run(() => StopAutomaticallyAsync(writes));
             }
-
-            throw;
         }
     }
 
@@ -1512,11 +1511,12 @@ public sealed class VideoRecordingService : IVideoRecordingService
 
         if (_webcamCaptureSubscribed)
         {
+            // A disconnected camera can already report IsRunning=false while still releasing
+            // its reader. StopAsync serializes with that teardown.
             _webcamCapture.CaptureFailed -= OnWebcamCaptureFailed;
             _webcamCaptureSubscribed = false;
         }
-
-        if (!_webcamCapture.IsRunning)
+        else if (!_webcamCapture.IsRunning)
         {
             return;
         }
@@ -1624,7 +1624,6 @@ public sealed class VideoRecordingService : IVideoRecordingService
 
         var deferral = args.Request.GetDeferral();
         var wait = RecordingPerformanceMonitor.Begin();
-        var submissionAttempted = false;
         try
         {
             while (await channel.Reader.WaitToReadAsync().ConfigureAwait(false))
@@ -1632,12 +1631,22 @@ public sealed class VideoRecordingService : IVideoRecordingService
                 if (channel.Reader.TryRead(out var frame))
                 {
                     _perf?.End(RecordingStage.EncoderWait, wait);
-                    submissionAttempted = true;
                     _perf?.SubmissionAttempt();
-                    var sample = MediaStreamSample.CreateFromBuffer(frame.Pixels, frame.Pts);
-                    sample.Duration = _frameDuration;
-                    args.Request.Sample = sample;
-                    _perf?.FrameEncoded();
+                    try
+                    {
+                        var sample = MediaStreamSample.CreateFromBuffer(frame.Pixels, frame.Pts);
+                        sample.Duration = _frameDuration;
+                        args.Request.Sample = sample;
+                    }
+                    catch (Exception ex)
+                    {
+                        // A null sample ends the track. Try the next frame for a transient error.
+                        _perf?.SubmissionFailed();
+                        if (HandleEncoderWriteFailure(ex)) { break; }
+                        continue;
+                    }
+
+                    AccountVideoWrite(true);
                     return;
                 }
             }
@@ -1647,7 +1656,6 @@ public sealed class VideoRecordingService : IVideoRecordingService
         }
         catch (Exception ex)
         {
-            if (submissionAttempted) { _perf?.SubmissionFailed(); }
             WebcamDiagnostics.Log($"CPU video sample request failed: {ex.GetType().Name}: {ex.Message}");
             args.Request.Sample = null;
         }
@@ -1661,7 +1669,6 @@ public sealed class VideoRecordingService : IVideoRecordingService
     {
         var deferral = args.Request.GetDeferral();
         var wait = RecordingPerformanceMonitor.Begin();
-        var submissionAttempted = false;
         try
         {
             while (await channel.Reader.WaitToReadAsync().ConfigureAwait(false))
@@ -1677,7 +1684,6 @@ public sealed class VideoRecordingService : IVideoRecordingService
                     // to the sample (Processed hooked and the sample accepted), a failure must
                     // return the frame to the pool ourselves.
                     var handedOff = false;
-                    submissionAttempted = true;
                     _perf?.SubmissionAttempt();
                     try
                     {
@@ -1695,6 +1701,12 @@ public sealed class VideoRecordingService : IVideoRecordingService
                         args.Request.Sample = sample;
                         handedOff = true;
                     }
+                    catch (Exception ex)
+                    {
+                        _perf?.SubmissionFailed();
+                        if (HandleEncoderWriteFailure(ex)) { break; }
+                        continue;
+                    }
                     finally
                     {
                         if (!handedOff)
@@ -1704,7 +1716,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
                     }
 
                     _perf?.End(RecordingStage.SamplePrepare, prepare);
-                    _perf?.FrameEncoded();
+                    AccountVideoWrite(true);
                     return;
                 }
             }
@@ -1713,7 +1725,6 @@ public sealed class VideoRecordingService : IVideoRecordingService
         }
         catch (Exception ex)
         {
-            if (submissionAttempted) { _perf?.SubmissionFailed(); }
             WebcamDiagnostics.Log($"GPU video sample request failed: {ex.GetType().Name}: {ex.Message}");
             args.Request.Sample = null;
         }
@@ -2266,11 +2277,18 @@ public sealed class VideoRecordingService : IVideoRecordingService
             if (!shouldDiscard && (!finalized || _encoderWrites.Failed))
             {
                 var kept = UnfinishedRecording.Keep(path, _storage);
-                var inProject = wasStudioRecording && kept is not null && kept == path;
-                CleanupStudioRecording(deleteProject: !inProject);
-                failure = new VideoRecordingFailure(_encoderWrites.Failed, kept, inProject);
+                var inProject = _studioPaths is { } project && kept is not null &&
+                    kept.StartsWith(project.ProjectDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+                var camera = _studioPaths?.CameraPath;
+                failure = new VideoRecordingFailure(_encoderWrites.Failed, kept, inProject,
+                    HasNonEmptyOutputFile(camera) ? camera : null);
+                // Even when the screen track moved, the camera track may be the only usable
+                // footage. Leave the unfinished project to the normal one-day cleanup.
+                CleanupStudioRecording(deleteProject: false);
             }
-            else if (wasStudioRecording)
+
+            IsRecording = false;
+            if (failure is null && wasStudioRecording)
             {
                 // A finished project replaces the output path. If the project cannot be saved, the
                 // path becomes the screen track kept as an ordinary recording, or null.
@@ -2349,7 +2367,6 @@ public sealed class VideoRecordingService : IVideoRecordingService
         _webcamPlacements = null;
         _lastTimelineWebcamFrame = null;
         DetachMediaStreamSource();
-        IsRecording = false;
     }
 
     /// <summary>
