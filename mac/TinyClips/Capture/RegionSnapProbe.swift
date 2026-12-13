@@ -274,23 +274,35 @@ final class RegionSnapAccessibilitySource: RegionSnapContentSource {
 
 /// Finds areas inside a window from its visible edges, for Mac App Store builds. Each window is
 /// captured once with ScreenCaptureKit (already permitted for region capture) and analyzed in the
-/// background; until then the probe offers the whole window. Thread-safe.
+/// background; until then the probe offers the whole window. Only one window is captured and
+/// analyzed at a time: a request for another window cancels the running one, which stops before
+/// its next step, and replaces any queued one, so sweeping across windows analyzes only the last.
+/// Reaching a window that is already analyzed likewise cancels or drops work for other windows.
+/// Thread-safe.
 final class RegionSnapPixelSource: RegionSnapContentSource, @unchecked Sendable {
+    typealias Analyzer = @Sendable (CGWindowID) async -> RegionSnapPixelAnalysis?
+
     private enum Entry {
-        case loading
         case ready(RegionSnapPixelAnalysis)
         case failed
     }
 
     private static let cachedWindowLimit = 3
 
+    private let analyzer: Analyzer?
     private let lock = NSLock()
     private var readyHandler: (() -> Void)?
     private var entries: [CGWindowID: Entry] = [:]
     private var recent: [CGWindowID] = []
-    private var tasks: [CGWindowID: Task<Void, Never>] = [:]
+    private var running: (windowID: CGWindowID, task: Task<Void, Never>)?
+    private var queued: CGWindowID?
     private var content: SCShareableContent?
     private var stopped = false
+
+    /// `analyze` replaces the ScreenCaptureKit capture and analysis, for tests.
+    init(analyze: Analyzer? = nil) {
+        analyzer = analyze
+    }
 
     var onReady: (() -> Void)? {
         get { lock.withLock { readyHandler } }
@@ -304,18 +316,13 @@ final class RegionSnapPixelSource: RegionSnapContentSource, @unchecked Sendable 
         switch entries[window.windowID] {
         case .ready(let analysis):
             touchLocked(window.windowID)
+            supersedeLocked(by: window.windowID)
             return analysis.elements(at: point, windowFrame: window.frame)
         case .failed:
+            supersedeLocked(by: window.windowID)
             return []
-        case .loading:
-            return nil
         case nil:
-            entries[window.windowID] = .loading
-            let windowID = window.windowID
-            tasks[windowID] = Task.detached(priority: .userInitiated) { [weak self] in
-                let analysis = await Self.analyze(windowID: windowID, source: self)
-                self?.finish(windowID, analysis: analysis)
-            }
+            requestLocked(window.windowID)
             return nil
         }
     }
@@ -324,28 +331,73 @@ final class RegionSnapPixelSource: RegionSnapContentSource, @unchecked Sendable 
         lock.lock()
         stopped = true
         readyHandler = nil
-        let tasks = Array(self.tasks.values)
-        self.tasks.removeAll()
+        let task = running?.task
+        running = nil
+        queued = nil
         entries.removeAll()
         recent.removeAll()
         content = nil
         lock.unlock()
-        tasks.forEach { $0.cancel() }
+        task?.cancel()
     }
 
-    private func finish(_ windowID: CGWindowID, analysis: RegionSnapPixelAnalysis?) {
+    private func requestLocked(_ windowID: CGWindowID) {
+        guard let running else {
+            startLocked(windowID)
+            return
+        }
+        if running.windowID == windowID, !running.task.isCancelled {
+            queued = nil
+            return
+        }
+        queued = windowID
+        running.task.cancel()
+    }
+
+    /// The pointer is over a window that needs no analysis, so work for any other window is obsolete.
+    private func supersedeLocked(by windowID: CGWindowID) {
+        queued = nil
+        if let running, running.windowID != windowID {
+            running.task.cancel()
+        }
+    }
+
+    private func startLocked(_ windowID: CGWindowID) {
+        let analyzer = analyzer
+        let task = Task.detached(priority: .userInitiated) { [weak self] in
+            let analysis: RegionSnapPixelAnalysis?
+            if let analyzer {
+                analysis = await analyzer(windowID)
+            } else {
+                analysis = await Self.analyze(windowID: windowID, source: self)
+            }
+            // A cancelled lookup is not a failure: the window is analyzed again if the pointer returns.
+            self?.finish(windowID, analysis: analysis, cancelled: analysis == nil && Task.isCancelled)
+        }
+        running = (windowID, task)
+    }
+
+    private func finish(_ windowID: CGWindowID, analysis: RegionSnapPixelAnalysis?, cancelled: Bool) {
         lock.lock()
-        tasks[windowID] = nil
         guard !stopped else {
             lock.unlock()
             return
         }
-        entries[windowID] = analysis.map(Entry.ready) ?? .failed
-        touchLocked(windowID)
-        while recent.count > Self.cachedWindowLimit {
-            entries[recent.removeFirst()] = nil
+        running = nil
+        if !cancelled {
+            entries[windowID] = analysis.map(Entry.ready) ?? .failed
+            touchLocked(windowID)
+            while recent.count > Self.cachedWindowLimit {
+                entries[recent.removeFirst()] = nil
+            }
         }
-        let handler = readyHandler
+        if let next = queued {
+            queued = nil
+            if entries[next] == nil {
+                startLocked(next)
+            }
+        }
+        let handler = cancelled ? nil : readyHandler
         lock.unlock()
         handler?()
     }

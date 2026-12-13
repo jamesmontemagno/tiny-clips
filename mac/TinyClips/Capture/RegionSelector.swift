@@ -517,7 +517,6 @@ private class RegionSelectorController {
     private var snapProbe: RegionSnapProbe?
     private var snapSelection = RegionSnapSelection()
     private var snapSession = 0
-    private var snapToken = 0
     /// The overlay the pointer was last over while snapping; only it shows the highlight.
     private weak var snapView: RegionSelectionView?
 
@@ -589,6 +588,10 @@ private class RegionSelectorController {
             }
             view.onSnapStep = { [weak self] delta in
                 self?.stepSnap(delta) ?? false
+            }
+            view.onSnapCommit = { [weak self, weak view] point in
+                guard let self, let view, let window = view.window else { return }
+                self.commitSnap(in: view, at: window.convertPoint(toScreen: view.convert(point, to: nil)))
             }
             view.onExit = { [weak self, weak view] in
                 guard let self, let view, self.magnifierView === view,
@@ -731,8 +734,7 @@ private class RegionSelectorController {
             return nil
         }
         if event.type == .keyDown, event.keyCode == 36 || event.keyCode == 76, snapActive,
-           let view = selectionViews.first(where: { $0.snapFrame != nil }) {
-            view.commitSnap()
+           let pointer = snapPointer(), commitSnap(in: pointer.view, at: pointer.global) {
             return nil
         }
         // While snapping, Up and Down choose a larger or smaller area, as on Windows; Left and
@@ -928,35 +930,65 @@ private class RegionSelectorController {
 
     private func updateSnap(in view: RegionSelectionView, at point: NSPoint) {
         guard snapActive, !didFinish, !view.isDragging, !view.keyboardSelectionActive,
-              let window = view.window, let snapProbe else { return }
+              !snapSelection.isCommitPending, let window = view.window, let snapProbe else { return }
         let global = window.convertPoint(toScreen: view.convert(point, to: nil))
         snapView = view
-        snapSelection.move(to: global)
-        snapToken = snapProbe.request(at: global)
+        snapSelection.move(to: global, token: snapProbe.request(at: global))
+        showSnap()
     }
 
     private func applySnapResult(_ result: RegionSnapProbe.Result, session: Int) {
-        guard snapActive, !didFinish, session == snapSession, result.token == snapToken else { return }
-        snapSelection.update(result.target)
+        guard snapActive, !didFinish, session == snapSession,
+              snapSelection.update(result.target, token: result.token) else { return }
         showSnap()
+        if let commit = snapSelection.takePendingCommit() {
+            completeSnap(commit)
+        }
     }
 
     private func showSnap() {
         let selected = snapSelection.selected
         for view in selectionViews {
-            if view === snapView, let selected {
-                view.setSnapFrame(selected.bounds, label: RegionSnapGeometry.describe(selected.role))
+            if view === snapView {
+                view.setSnapFrame(selected?.bounds, label: selected.map { RegionSnapGeometry.describe($0.role) })
             } else {
                 view.setSnapFrame(nil, label: nil)
             }
         }
     }
 
+    /// The overlay under the pointer and the pointer's position in AppKit global coordinates.
+    private func snapPointer() -> (view: RegionSelectionView, global: CGPoint)? {
+        let cursor = NSEvent.mouseLocation
+        guard let view = windows.first(where: { $0.screen?.frame.contains(cursor) == true })?
+            .contentView as? RegionSelectionView else { return nil }
+        return (view, cursor)
+    }
+
+    /// Captures the area at `global` (a click or Return). When that position has not been looked
+    /// up, as when a click arrives without a preceding move, or its lookup is still running, the
+    /// capture waits for it and pointer moves are ignored until then, so an area left over from an
+    /// earlier position is never captured. Returns false when nothing there can be captured.
+    @discardableResult
+    private func commitSnap(in view: RegionSelectionView, at global: CGPoint) -> Bool {
+        guard snapActive, !didFinish, !view.keyboardSelectionActive, let snapProbe else { return false }
+        snapView = view
+        let commit = snapSelection.commit(at: global) { snapProbe.request(at: global) }
+        showSnap()
+        completeSnap(commit)
+        return commit != .nothing
+    }
+
+    private func completeSnap(_ commit: RegionSnapCommit) {
+        guard case .capture(let element) = commit else { return }
+        snapView?.commitSnap(element.bounds)
+    }
+
     /// Moves the highlight to a larger (positive `delta`) or smaller area. Returns false when
     /// nothing is highlighted, so the event is not consumed.
     @discardableResult
     private func stepSnap(_ delta: Int) -> Bool {
-        guard snapActive, !didFinish, snapSelection.selected != nil,
+        guard snapActive, !didFinish, snapSelection.selected != nil, !snapSelection.isCommitPending,
               !selectionViews.contains(where: { $0.isDragging }) else { return false }
         if snapSelection.step(delta) {
             showSnap()
@@ -1165,6 +1197,8 @@ private class RegionSelectionView: NSView {
     var onReview: (() -> Void)?
     /// Asks for a larger (positive) or smaller snap area; returns whether it was handled.
     var onSnapStep: ((Int) -> Bool)?
+    /// Asks to capture the snap area at this view point (a click while snapping).
+    var onSnapCommit: ((NSPoint) -> Void)?
 
     private var startPoint: NSPoint?
     private var currentPoint: NSPoint?
@@ -1621,14 +1655,10 @@ private class RegionSelectionView: NSView {
     }
 
     /// Highlights `globalFrame` (AppKit global coordinates) as a `label` area; nil clears it.
-    /// Ignored while the mouse is down so a late probe result cannot move a click or drag.
+    /// Ignored during a freeform drag.
     func setSnapFrame(_ globalFrame: CGRect?, label: String?) {
-        guard snapMode, !isDragging, !keyboardSelectionActive else { return }
-        let frame = globalFrame.flatMap { global -> NSRect? in
-            guard let window else { return nil }
-            let local = convert(window.convertFromScreen(global), from: nil).intersection(bounds)
-            return local.isNull || local.isEmpty ? nil : local
-        }
+        guard snapMode, !(isDragging && freeform), !keyboardSelectionActive else { return }
+        let frame = globalFrame.flatMap(localSnapFrame)
         let label = label ?? "Window"
         guard frame != snapFrame || label != snapLabel else { return }
         snapFrame = frame
@@ -1641,10 +1671,18 @@ private class RegionSelectionView: NSView {
         }
     }
 
-    func commitSnap() {
+    /// Captures `globalFrame` (AppKit global coordinates), the area the controller resolved under
+    /// the pointer.
+    func commitSnap(_ globalFrame: CGRect) {
         guard snapMode, !(isDragging && freeform),
-              let snapFrame, let region = captureRegion(for: snapFrame) else { return }
+              let frame = localSnapFrame(globalFrame), let region = captureRegion(for: frame) else { return }
         onComplete?(region)
+    }
+
+    private func localSnapFrame(_ globalFrame: CGRect) -> NSRect? {
+        guard let window else { return nil }
+        let local = convert(window.convertFromScreen(globalFrame), from: nil).intersection(bounds)
+        return local.isNull || local.isEmpty ? nil : local
     }
 
     private func drawSnap(_ frame: NSRect) {
@@ -1851,7 +1889,8 @@ private class RegionSelectionView: NSView {
         keyboardSelection = nil
         startPoint = clampedPoint(convert(event.locationInWindow, from: nil))
         currentPoint = startPoint
-        freeform = !(snapMode && snapFrame != nil)
+        // While snapping, a press is a click on the area under it until it drags past the slop.
+        freeform = !snapMode
         if let startPoint { onMove?(startPoint) }
         needsDisplay = true
     }
@@ -1919,8 +1958,12 @@ private class RegionSelectionView: NSView {
     override func mouseUp(with event: NSEvent) {
         guard let start = startPoint else { return }
         let end = clampedPoint(convert(event.locationInWindow, from: nil))
-        if !freeform, snapFrame != nil {
-            commitSnap()
+        if !freeform, snapMode {
+            // The click ends here even if the capture waits for the lookup at the clicked point.
+            startPoint = nil
+            currentPoint = nil
+            needsDisplay = true
+            onSnapCommit?(start)
             return
         }
         let selectionRect = makeRect(from: start, to: end)

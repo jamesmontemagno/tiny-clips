@@ -200,25 +200,136 @@ final class CaptureMathTests: XCTestCase {
         var selection = RegionSnapSelection()
 
         XCTAssertFalse(selection.step(1))
-        selection.update(target)
+        selection.move(to: CGPoint(x: 100, y: 100), token: 1)
+        XCTAssertTrue(selection.update(target, token: 1))
         XCTAssertEqual(selection.selected, inner)
         XCTAssertFalse(selection.step(-1))
         XCTAssertTrue(selection.step(1))
         XCTAssertEqual(selection.selected, outer)
 
-        selection.move(to: CGPoint(x: 300, y: 300))
-        selection.update(RegionSnapTarget(levels: [outer, window], defaultLevel: 0))
+        selection.move(to: CGPoint(x: 300, y: 300), token: 2)
+        XCTAssertEqual(selection.selected, outer)
+        selection.update(RegionSnapTarget(levels: [outer, window], defaultLevel: 0), token: 2)
         XCTAssertEqual(selection.selected, outer)
         XCTAssertTrue(selection.step(1))
         XCTAssertFalse(selection.step(1))
         XCTAssertEqual(selection.selected, window)
 
-        selection.move(to: CGPoint(x: 900, y: 900))
-        selection.update(target)
+        selection.move(to: CGPoint(x: 900, y: 900), token: 3)
+        XCTAssertNil(selection.selected)
+        selection.update(target, token: 3)
         XCTAssertEqual(selection.selected, inner)
 
-        selection.update(nil)
+        selection.update(nil, token: 3)
         XCTAssertNil(selection.selected)
+    }
+
+    func testRegionSnapCommitWaitsForTheLookupAtThePointerInsteadOfCapturingTheOldArea() {
+        let window = RegionSnapWindow(windowID: 1, ownerPID: 1, frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        let left = RegionSnapElement(bounds: CGRect(x: 0, y: 0, width: 400, height: 600), role: .pane)
+        let right = RegionSnapElement(bounds: CGRect(x: 400, y: 0, width: 400, height: 600), role: .pane)
+        let a = CGPoint(x: 100, y: 300)
+        let b = CGPoint(x: 600, y: 300)
+        let source = DelayedSnapSource { $0.x < 400 ? [left] : [right] }
+        let results = SnapResults()
+        let probe = RegionSnapProbe(windows: [window], source: source) { results.append($0) }
+        defer { probe.stop() }
+        var selection = RegionSnapSelection()
+
+        selection.move(to: a, token: probe.request(at: a))
+        source.waitUntilLooking()
+        XCTAssertEqual(selection.commit(), .wait)
+        source.release()
+        var result = results.next(self)
+        XCTAssertTrue(selection.update(result.target, token: result.token))
+        XCTAssertEqual(selection.selected, left)
+        XCTAssertEqual(selection.takePendingCommit(), .capture(left))
+
+        // The lookup at A is held while the pointer moves on to B and the user clicks.
+        selection.move(to: a, token: probe.request(at: a))
+        source.waitUntilLooking()
+        selection.move(to: b, token: probe.request(at: b))
+        XCTAssertNil(selection.selected, "The highlight at A no longer covers the pointer")
+        XCTAssertEqual(selection.commit(), .wait)
+        XCTAssertFalse(selection.step(1))
+
+        source.release()
+        result = results.next(self)
+        XCTAssertEqual(result.point, a)
+        XCTAssertFalse(selection.update(result.target, token: result.token), "A late result for A is stale")
+        XCTAssertNil(selection.takePendingCommit())
+
+        source.waitUntilLooking()
+        source.release()
+        result = results.next(self)
+        XCTAssertEqual(result.point, b)
+        XCTAssertTrue(selection.update(result.target, token: result.token))
+        XCTAssertEqual(selection.takePendingCommit(), .capture(right))
+        XCTAssertNil(selection.takePendingCommit())
+
+        // A click away from where the pointer was last seen, with no move in between, looks up
+        // the clicked point rather than capturing the highlighted area.
+        var requests = 0
+        XCTAssertEqual(selection.commit(at: a) { requests += 1; return probe.request(at: a) }, .wait)
+        XCTAssertEqual(requests, 1)
+        XCTAssertNil(selection.selected, "The highlight at B does not cover the click")
+        source.waitUntilLooking()
+        source.release()
+        result = results.next(self)
+        XCTAssertEqual(result.point, a)
+        XCTAssertTrue(selection.update(result.target, token: result.token))
+        XCTAssertEqual(selection.takePendingCommit(), .capture(left))
+        XCTAssertEqual(selection.commit(at: a) { requests += 1; return 0 }, .capture(left))
+        XCTAssertEqual(requests, 1, "A click where the pointer was looked up commits at once")
+
+        // Off every window the lookup finds nothing, so a commit captures nothing.
+        let outside = CGPoint(x: 900, y: 300)
+        selection.move(to: outside, token: probe.request(at: outside))
+        result = results.next(self)
+        selection.update(result.target, token: result.token)
+        XCTAssertEqual(selection.commit(), .nothing)
+    }
+
+    func testRegionSnapPixelSourceAnalyzesOneWindowAtATimeAndOnlyTheLatestRequest() {
+        let analyzer = GatedSnapAnalyzer()
+        let source = RegionSnapPixelSource { await analyzer.analyze($0) }
+        let ready = expectation(description: "window 3 analyzed")
+        source.onReady = { ready.fulfill() }
+        let windows = (1...3).map {
+            RegionSnapWindow(windowID: CGWindowID($0), ownerPID: 1, frame: CGRect(x: 0, y: 0, width: 400, height: 300))
+        }
+        let point = CGPoint(x: 10, y: 10)
+
+        XCTAssertNil(source.chain(in: windows[0], at: point))
+        analyzer.waitForStart()
+        XCTAssertNil(source.chain(in: windows[1], at: point))
+        XCTAssertNil(source.chain(in: windows[2], at: point))
+        XCTAssertNil(source.chain(in: windows[0], at: point))
+        XCTAssertNil(source.chain(in: windows[2], at: point))
+        XCTAssertEqual(analyzer.started, [1])
+
+        analyzer.release(1)
+        analyzer.waitForStart()
+        XCTAssertEqual(analyzer.started, [1, 3])
+        XCTAssertEqual(analyzer.cancelled, [1])
+        analyzer.release(3)
+        wait(for: [ready], timeout: 5)
+        XCTAssertEqual(source.chain(in: windows[2], at: point), [], "A window that could not be read snaps whole")
+        XCTAssertEqual(analyzer.maxRunning, 1)
+
+        XCTAssertNil(source.chain(in: windows[0], at: point), "A cancelled window is analyzed again")
+        analyzer.waitForStart()
+        XCTAssertEqual(analyzer.started, [1, 3, 1])
+
+        // Reaching a window that is already known makes running and queued work obsolete.
+        XCTAssertEqual(source.chain(in: windows[2], at: point), [])
+        XCTAssertEqual(analyzer.cancelled, [1, 1])
+        XCTAssertNil(source.chain(in: windows[1], at: point))
+        XCTAssertEqual(source.chain(in: windows[2], at: point), [])
+        analyzer.release(1)
+        analyzer.expectNoStart()
+        XCTAssertEqual(analyzer.started, [1, 3, 1])
+        source.stop()
     }
 
     func testRegionSnapPixelAnalysisFindsNestedAreasFromVisibleEdges() {
@@ -2329,6 +2440,108 @@ final class CaptureMathTests: XCTestCase {
 
         XCTAssertEqual(WindowPickerHitTesting.pixelSizeText(for: frame, scale: 2), "1600 × 1200")
         XCTAssertEqual(WindowPickerHitTesting.pixelSizeText(for: frame, scale: 1), "800 × 600")
+    }
+}
+
+/// A snap content source whose lookups block until the test releases them, like a slow app.
+private final class DelayedSnapSource: RegionSnapContentSource, @unchecked Sendable {
+    var onReady: (() -> Void)?
+    private let elements: (CGPoint) -> [RegionSnapElement]
+    private let looking = DispatchSemaphore(value: 0)
+    private let gate = DispatchSemaphore(value: 0)
+
+    init(elements: @escaping (CGPoint) -> [RegionSnapElement]) {
+        self.elements = elements
+    }
+
+    func chain(in window: RegionSnapWindow, at point: CGPoint) -> [RegionSnapElement]? {
+        looking.signal()
+        gate.wait()
+        return elements(point)
+    }
+
+    func waitUntilLooking(file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(looking.wait(timeout: .now() + 5), .success, file: file, line: line)
+    }
+
+    func release() {
+        gate.signal()
+    }
+
+    func stop() {}
+}
+
+/// Collects probe results on the main thread and hands them out in order.
+private final class SnapResults {
+    private var results: [RegionSnapProbe.Result] = []
+    private var consumed = 0
+    private var arrival: XCTestExpectation?
+
+    func append(_ result: RegionSnapProbe.Result) {
+        results.append(result)
+        arrival?.fulfill()
+        arrival = nil
+    }
+
+    func next(_ testCase: XCTestCase, file: StaticString = #filePath, line: UInt = #line) -> RegionSnapProbe.Result {
+        if consumed == results.count {
+            let arrival = testCase.expectation(description: "snap result")
+            self.arrival = arrival
+            testCase.wait(for: [arrival], timeout: 5)
+        }
+        guard consumed < results.count else {
+            XCTFail("No snap result arrived", file: file, line: line)
+            return RegionSnapProbe.Result(token: -1, point: .zero, target: nil)
+        }
+        consumed += 1
+        return results[consumed - 1]
+    }
+}
+
+/// Stands in for window capture and analysis: each analysis runs until the test releases it,
+/// recording how many ran at once and, as soon as it happens, which were cancelled.
+private final class GatedSnapAnalyzer: @unchecked Sendable {
+    private let lock = NSLock()
+    private let startSignal = DispatchSemaphore(value: 0)
+    private var continuations: [CGWindowID: CheckedContinuation<Void, Never>] = [:]
+    private var running = 0
+    private var startedIDs: [CGWindowID] = []
+    private var cancelledIDs: [CGWindowID] = []
+    private var mostRunning = 0
+
+    var started: [CGWindowID] { lock.withLock { startedIDs } }
+    var cancelled: [CGWindowID] { lock.withLock { cancelledIDs } }
+    var maxRunning: Int { lock.withLock { mostRunning } }
+
+    func analyze(_ windowID: CGWindowID) async -> RegionSnapPixelAnalysis? {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                lock.withLock {
+                    startedIDs.append(windowID)
+                    continuations[windowID] = continuation
+                    running += 1
+                    mostRunning = max(mostRunning, running)
+                }
+                startSignal.signal()
+            }
+        } onCancel: {
+            lock.withLock { cancelledIDs.append(windowID) }
+        }
+        lock.withLock { running -= 1 }
+        return nil
+    }
+
+    func waitForStart(file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(startSignal.wait(timeout: .now() + 5), .success, file: file, line: line)
+    }
+
+    /// A start would follow a release within milliseconds, so a short wait is enough to see none.
+    func expectNoStart(file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(startSignal.wait(timeout: .now() + 0.3), .timedOut, file: file, line: line)
+    }
+
+    func release(_ windowID: CGWindowID) {
+        lock.withLock { continuations.removeValue(forKey: windowID) }?.resume()
     }
 }
 

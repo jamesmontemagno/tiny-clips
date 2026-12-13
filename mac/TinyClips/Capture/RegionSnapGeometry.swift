@@ -203,42 +203,79 @@ enum RegionSnapGeometry {
     }
 }
 
+/// What committing the snap selection should do.
+enum RegionSnapCommit: Equatable {
+    /// Capture this area.
+    case capture(RegionSnapElement)
+    /// Wait for the lookup at the pointer's latest position; `takePendingCommit` then finishes it.
+    case wait
+    /// Nothing can be captured under the pointer.
+    case nothing
+}
+
 /// Tracks the highlighted level while the pointer moves. Stepping with the arrow keys or the
 /// scroll wheel pins that area, so it stays selected while the pointer remains inside it.
+///
+/// Lookups are asynchronous, so each pointer move carries the token of the lookup queued for it.
+/// Only that lookup's result is applied, a highlight that no longer covers the pointer is dropped,
+/// and a commit made before the lookup returns waits for it, so a click or Return always captures
+/// the area found under the pointer rather than one left over from an earlier position.
 struct RegionSnapSelection {
     private(set) var target: RegionSnapTarget?
     private(set) var level = -1
     private var manualBounds: CGRect?
+    private var requestedToken = 0
+    private var resolvedToken = 0
+    /// The pointer's latest recorded position, in AppKit global coordinates.
+    private(set) var pointer: CGPoint?
+    /// Whether a commit is waiting for the lookup at the pointer's latest position.
+    private(set) var isCommitPending = false
 
     var selected: RegionSnapElement? {
         guard let target, level >= 0, level < target.levels.count else { return nil }
         return target.levels[level]
     }
 
-    mutating func move(to point: CGPoint) {
+    /// Whether the selection comes from the lookup at the pointer's latest position.
+    private var isCurrent: Bool { resolvedToken == requestedToken }
+
+    /// Records that the pointer moved to `point` and the lookup there was queued as `token`.
+    mutating func move(to point: CGPoint, token: Int) {
+        requestedToken = token
+        pointer = point
         if let manualBounds, !manualBounds.contains(point) {
             self.manualBounds = nil
         }
+        if let selected, !selected.bounds.contains(point) {
+            target = nil
+            level = -1
+        }
     }
 
-    mutating func update(_ target: RegionSnapTarget?) {
+    /// Applies the result of the lookup queued as `token`. Returns false, changing nothing, when a
+    /// later pointer move has made it stale.
+    @discardableResult
+    mutating func update(_ target: RegionSnapTarget?, token: Int) -> Bool {
+        guard token == requestedToken else { return false }
+        resolvedToken = token
         self.target = target
         guard let target else {
             level = -1
             manualBounds = nil
-            return
+            return true
         }
 
         level = RegionSnapGeometry.retain(target, previous: manualBounds)
         if let manualBounds, !RegionSnapGeometry.sameBounds(target.levels[level].bounds, manualBounds) {
             self.manualBounds = nil
         }
+        return true
     }
 
     /// Returns whether the highlighted level changed.
     @discardableResult
     mutating func step(_ delta: Int) -> Bool {
-        guard let target else { return false }
+        guard let target, !isCommitPending else { return false }
         let next = RegionSnapGeometry.step(level, delta: delta, count: target.levels.count)
         guard next != level else { return false }
         level = next
@@ -246,9 +283,40 @@ struct RegionSnapSelection {
         return true
     }
 
+    /// Commits the selection, or waits when the lookup at the pointer's latest position has not
+    /// returned yet.
+    mutating func commit() -> RegionSnapCommit {
+        guard isCurrent else {
+            isCommitPending = true
+            return .wait
+        }
+        isCommitPending = false
+        return selected.map(RegionSnapCommit.capture) ?? .nothing
+    }
+
+    /// Commits the area at `point` (a click or Return). When the pointer was last recorded
+    /// elsewhere, as when a click arrives without a preceding move, `request` queues a lookup at
+    /// `point` and returns its token, and the commit waits for that lookup.
+    mutating func commit(at point: CGPoint, request: () -> Int) -> RegionSnapCommit {
+        if pointer != point {
+            move(to: point, token: request())
+        }
+        return commit()
+    }
+
+    /// Finishes a waiting commit once the lookup it waited for has been applied; nil otherwise.
+    mutating func takePendingCommit() -> RegionSnapCommit? {
+        guard isCommitPending, isCurrent else { return nil }
+        return commit()
+    }
+
     mutating func reset() {
         target = nil
         level = -1
         manualBounds = nil
+        requestedToken = 0
+        resolvedToken = 0
+        pointer = nil
+        isCommitPending = false
     }
 }
