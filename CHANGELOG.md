@@ -22,6 +22,10 @@ All notable changes to this project will be documented in this file.
 - The floating recording bar keeps the full elapsed time visible for recordings over 10 minutes. After 59:59 it shows hours, such as `1:00:00`.
 - Studio no longer lags when you move or resize zooms, cuts, speed changes, or scene starts on the timeline. Blocks follow the pointer and show their timing; the project, preview, and playhead update once on release, as one undo step.
 - Worked around a Swift 6.2.3 optimizer crash in screenshot editor window attachment that prevented optimized macOS release archives from building, without changing editor behavior.
+- Pausing a macOS video recording no longer stops the microphone and starts it again on resume. After a long pause, restarting a USB microphone could break the recording's file, so nothing after the resume was saved and the whole recording was lost at Stop. The microphone now stays on while a recording is paused and its audio is discarded, so the Mac's microphone indicator stays lit until the recording ends. Agent `recording.status` keeps `microphone` true while paused.
+- If a macOS recording's video file stops accepting frames, Tiny Clips stops the recording and says so right away, instead of running on with nothing being saved. A webcam overlay that can no longer be written is reported when it fails, and the screen recording continues. Microphone audio that arrives without usable timing is left out and reported, instead of being written over earlier audio.
+- A macOS recording that cannot be finished is no longer deleted. The unfinished file moves to the video save folder with “(unfinished)” in its name, and the message says where it is. The file is incomplete, so it may need a video repair tool to open.
+- Messages about a macOS recording or webcam overlay that could not be saved now appear after the screen, microphone and camera have stopped. Before, the message appeared first, and whatever had not stopped yet kept running until it was dismissed.
 
 ## v2.4.0.0-mac - 2026-12-08
 

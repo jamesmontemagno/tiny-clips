@@ -523,6 +523,199 @@ final class CaptureMathTests: XCTestCase {
         XCTAssertEqual(state.read(now: 1, running: true).level, 0)
     }
 
+    func testMicrophoneWithoutUsableTimingIsReportedOnceAfterAnUnbrokenRunOfSamples() {
+        var watch = MicrophoneTimingWatch()
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: true, now: 0))
+        // One odd sample is dropped without a report, and a usable sample ends the run.
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 0.5))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 1.5))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: true, now: 2))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 2.5))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 3.5))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 4.25))
+        XCTAssertTrue(watch.shouldReport(sampleIsUsable: false, now: 2.5 + MicrophoneTimingWatch.tolerance))
+        // A recording reports it once, however long it lasts or however often it returns.
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 5))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: true, now: 5.5))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 6))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 7))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 8))
+    }
+
+    func testMicrophoneTimingRunDoesNotContinueAcrossAPauseOrMute() {
+        var watch = MicrophoneTimingWatch()
+        // No samples are looked at while paused or muted. An unusable sample just before a
+        // long pause and one just after it are two odd samples, not a run.
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 10))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 1_510))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: true, now: 1_510.5))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 1_511))
+        XCTAssertFalse(watch.shouldReport(
+            sampleIsUsable: false,
+            now: 1_511 + MicrophoneTimingWatch.longestGapInRun + 0.5
+        ))
+        // A run that starts after the pause is still reported.
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 1_513))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 1_514))
+        XCTAssertTrue(watch.shouldReport(sampleIsUsable: false, now: 1_514.5))
+    }
+
+    func testUnfinishedRecordingErrorDescribesWhyTheWriterFailed() {
+        let url = URL(fileURLWithPath: "/Recordings/take.mp4")
+        let failure = NSError(domain: "Writer", code: -1, userInfo: [NSLocalizedDescriptionKey: "The disk is full."])
+
+        XCTAssertEqual(
+            UnfinishedRecordingError(fileURL: url, underlyingError: failure).localizedDescription,
+            "The disk is full."
+        )
+        XCTAssertEqual(
+            UnfinishedRecordingError(fileURL: url, underlyingError: nil).localizedDescription,
+            CaptureError.saveFailed.localizedDescription
+        )
+    }
+
+    func testAnUnfinishedRecordingIsMovedToTheSaveFolderInsteadOfBeingDeleted() throws {
+        let fileManager = FileManager.default
+        let root = try makeUnfinishedRecordingFolder()
+        defer { try? fileManager.removeItem(at: root) }
+        let recording = root.appendingPathComponent("recording.mp4")
+        let contents = Data([1, 2, 3])
+        XCTAssertTrue(fileManager.createFile(atPath: recording.path, contents: contents))
+        let destination = root.appendingPathComponent("Saved/TinyClips (unfinished).mp4")
+
+        let kept = KeptUnfinishedRecording.keep(fileAt: recording, movingTo: destination, isTemporary: true)
+
+        XCTAssertEqual(kept, KeptUnfinishedRecording(url: destination, isInSaveFolder: true))
+        XCTAssertFalse(fileManager.fileExists(atPath: recording.path))
+        XCTAssertEqual(try Data(contentsOf: destination), contents)
+    }
+
+    func testAnUnfinishedRecordingThatCannotBeMovedStaysWhereItIs() throws {
+        let fileManager = FileManager.default
+        let root = try makeUnfinishedRecordingFolder()
+        defer { try? fileManager.removeItem(at: root) }
+        let recording = root.appendingPathComponent("recording.mp4")
+        XCTAssertTrue(fileManager.createFile(atPath: recording.path, contents: Data([1])))
+        let unreachable = root.appendingPathComponent("Missing/TinyClips (unfinished).mp4")
+
+        // Cleanup removes a temporary file after a day; a file in the save folder stays.
+        XCTAssertEqual(
+            KeptUnfinishedRecording.keep(fileAt: recording, movingTo: unreachable, isTemporary: true),
+            KeptUnfinishedRecording(url: recording, isInSaveFolder: false)
+        )
+        XCTAssertEqual(
+            KeptUnfinishedRecording.keep(fileAt: recording, movingTo: unreachable, isTemporary: false),
+            KeptUnfinishedRecording(url: recording, isInSaveFolder: true)
+        )
+        XCTAssertTrue(fileManager.fileExists(atPath: recording.path))
+    }
+
+    func testAnUnfinishedRecordingWithNothingInItIsRemoved() throws {
+        let fileManager = FileManager.default
+        let root = try makeUnfinishedRecordingFolder()
+        defer { try? fileManager.removeItem(at: root) }
+        let empty = root.appendingPathComponent("empty.mp4")
+        XCTAssertTrue(fileManager.createFile(atPath: empty.path, contents: Data()))
+        let destination = root.appendingPathComponent("Saved/TinyClips (unfinished).mp4")
+
+        XCTAssertNil(KeptUnfinishedRecording.keep(fileAt: empty, movingTo: destination, isTemporary: true))
+        XCTAssertFalse(fileManager.fileExists(atPath: empty.path))
+        XCTAssertNil(KeptUnfinishedRecording.keep(
+            fileAt: root.appendingPathComponent("missing.mp4"),
+            movingTo: destination,
+            isTemporary: true
+        ))
+        XCTAssertFalse(fileManager.fileExists(atPath: destination.path))
+    }
+
+    func testAnUnfinishedRecordingWhoseSizeCannotBeReadIsKept() throws {
+        let fileManager = FileManager.default
+        let root = try makeUnfinishedRecordingFolder()
+        defer { try? fileManager.removeItem(at: root) }
+        let recording = root.appendingPathComponent("recording.mp4")
+        let contents = Data([1, 2, 3])
+        XCTAssertTrue(fileManager.createFile(atPath: recording.path, contents: contents))
+        let destination = root.appendingPathComponent("Saved/TinyClips (unfinished).mp4")
+
+        // Only a size that was read as zero means that nothing was recorded.
+        let kept = try XCTUnwrap(KeptUnfinishedRecording.keep(
+            fileAt: recording,
+            movingTo: destination,
+            isTemporary: true,
+            fileManager: UnreadableAttributesFileManager()
+        ))
+
+        XCTAssertEqual(try Data(contentsOf: kept.url), contents)
+    }
+
+    func testUnfinishedRecordingNotesSayWhereTheFileIsWithoutGivingAnAgentThePath() {
+        let saved = KeptUnfinishedRecording(
+            url: URL(fileURLWithPath: "/Movies/TinyClips (unfinished).mp4"),
+            isInSaveFolder: true
+        )
+        let temporary = KeptUnfinishedRecording(
+            url: URL(fileURLWithPath: "/Temporary/TinyClips-take.mp4"),
+            isInSaveFolder: false
+        )
+        let repair = "It is incomplete, so it may need a video repair tool to open."
+
+        XCTAssertEqual(
+            saved.note(includingPath: true),
+            "The unfinished file was kept at /Movies/TinyClips (unfinished).mp4. \(repair)"
+        )
+        XCTAssertEqual(
+            temporary.note(includingPath: true),
+            "The unfinished file was kept for a day at /Temporary/TinyClips-take.mp4. \(repair)"
+        )
+        XCTAssertEqual(saved.note(includingPath: false), "The unfinished file was kept in the video save folder. \(repair)")
+        XCTAssertEqual(
+            temporary.note(includingPath: false),
+            "The unfinished file was kept in temporary storage for a day. \(repair)"
+        )
+
+        // The reason before the note always ends as a sentence.
+        let note = saved.note(includingPath: false)
+        XCTAssertEqual(saved.appendingNote(to: "The writer failed", includingPath: false), "The writer failed. \(note)")
+        XCTAssertEqual(saved.appendingNote(to: "The writer failed. ", includingPath: false), "The writer failed. \(note)")
+        XCTAssertEqual(saved.appendingNote(to: "", includingPath: false), note)
+    }
+
+    func testVideoSaveFailureMessageSaysWhenTheRecordingStoppedByItselfAndWhatWasKept() {
+        let kept = KeptUnfinishedRecording(
+            url: URL(fileURLWithPath: "/Movies/TinyClips (unfinished).mp4"),
+            isInSaveFolder: true
+        )
+        let note = kept.note(includingPath: true)
+
+        XCTAssertEqual(
+            KeptUnfinishedRecording.saveFailureMessage(details: "Cannot Save", stoppedByFailure: false, kept: nil),
+            "Video save failed: Cannot Save"
+        )
+        XCTAssertEqual(
+            KeptUnfinishedRecording.saveFailureMessage(details: "Cannot Save", stoppedByFailure: false, kept: kept),
+            "Video save failed. \(note) Details: Cannot Save"
+        )
+        XCTAssertEqual(
+            KeptUnfinishedRecording.saveFailureMessage(details: "Cannot Save", stoppedByFailure: true, kept: kept),
+            "Recording stopped because the video file could not be written. \(note) Details: Cannot Save"
+        )
+        XCTAssertEqual(
+            KeptUnfinishedRecording.saveFailureMessage(details: "Cannot Save", stoppedByFailure: true, kept: nil),
+            "Recording stopped because the video file could not be written. No recording could be saved. Details: Cannot Save"
+        )
+    }
+
+    /// A folder for one test, with a `Saved` folder in it for the unfinished file to move to.
+    private func makeUnfinishedRecordingFolder() throws -> URL {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("UnfinishedRecordingTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: root.appendingPathComponent("Saved", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        return root
+    }
+
     private func makeFloatAudioSampleBuffer(
         samples: [Float],
         channelCount: Int = 1,
@@ -1991,5 +2184,12 @@ final class CaptureMathTests: XCTestCase {
 
         XCTAssertEqual(WindowPickerHitTesting.pixelSizeText(for: frame, scale: 2), "1600 × 1200")
         XCTAssertEqual(WindowPickerHitTesting.pixelSizeText(for: frame, scale: 1), "800 × 600")
+    }
+}
+
+/// A file manager that cannot read any file's attributes, as when access to them is denied.
+private final class UnreadableAttributesFileManager: FileManager {
+    override func attributesOfItem(atPath path: String) throws -> [FileAttributeKey: Any] {
+        throw CocoaError(.fileReadNoPermission)
     }
 }
