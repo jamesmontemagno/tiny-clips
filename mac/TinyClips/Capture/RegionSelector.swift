@@ -517,7 +517,6 @@ private class RegionSelectorController {
     private let confirmRegionSelection = CaptureSettings.shared.confirmRegionSelection
     private let showRegionCaptureInstructions = CaptureSettings.shared.showRegionCaptureInstructions
     private var keyboardGeometrySessions: [ObjectIdentifier: UUID] = [:]
-    private var pendingKeyboardEvents: [ObjectIdentifier: [NSEvent]] = [:]
     private weak var keyboardOwner: RegionSelectionView?
     // Snap-to-content (S) lasts only for this region selection.
     private var snapProbe: RegionSnapProbe?
@@ -570,11 +569,14 @@ private class RegionSelectorController {
             view.onMouseBegin = { [weak self, weak view] in
                 guard let self, let view else { return false }
                 if let owner = self.keyboardOwner, owner !== view,
-                   let phase = owner.keyboardSelection?.phase, phase != .aiming {
+                   owner.hasStartCorner || owner.keyboardSelection?.phase == .ready {
                     return false
                 }
+                if self.snapSelection.isCommitPending {
+                    self.snapSelection.reset()
+                    self.showSnap()
+                }
                 self.keyboardGeometrySessions.removeAll()
-                self.pendingKeyboardEvents.removeAll()
                 if let owner = self.keyboardOwner, owner !== view {
                     owner.abandonKeyboardSelection()
                 }
@@ -584,6 +586,10 @@ private class RegionSelectorController {
             view.onReview = { [weak self, weak view] in
                 guard let self, let view else { return }
                 self.setSnapActive(false)
+                self.keyboardGeometrySessions.removeAll()
+                if self.keyboardOwner !== view {
+                    self.keyboardOwner?.abandonKeyboardSelection()
+                }
                 self.keyboardOwner = view
             }
             view.onCancel = { [weak self] in
@@ -742,12 +748,14 @@ private class RegionSelectorController {
            selectionViews.contains(where: { $0.isMouseDragging }) {
             return nil
         }
-        if event.isARepeat, event.keyCode == 36 || event.keyCode == 76 {
-            return nil
-        }
-        if event.type == .keyDown, event.keyCode == 36 || event.keyCode == 76, snapActive,
-           let pointer = snapPointer(), commitSnap(in: pointer.view, at: pointer.global) {
-            return nil
+        if event.keyCode == 36 || event.keyCode == 76 {
+            guard !event.isARepeat else { return nil }
+            if snapActive {
+                if let pointer = snapPointer() {
+                    commitSnap(in: pointer.view, at: pointer.global)
+                }
+                return nil
+            }
         }
         // While snapping, Up and Down choose a larger or smaller area, as on Windows; Left and
         // Right do nothing. Space still switches to keyboard selection.
@@ -770,13 +778,13 @@ private class RegionSelectorController {
         if event.keyCode == 49, snapActive {
             setSnapActive(false)
         }
-        if view.keyboardGeometry == nil {
+        guard let geometry = view.keyboardGeometry else {
             prepareKeyboardSelection(in: view, event: event)
             return nil
         }
         if !view.keyboardSelectionActive {
             keyboardOwner = view
-            beginKeyboardSelection(in: view)
+            view.beginKeyboardSelection(at: keyboardStartPoint(in: view), geometry: geometry)
         }
         return view.handleKeyboardEvent(event) ? nil : event
     }
@@ -788,13 +796,11 @@ private class RegionSelectorController {
 
     private func prepareKeyboardSelection(in view: RegionSelectionView, event: NSEvent) {
         let identifier = ObjectIdentifier(view)
-        if keyboardGeometrySessions[identifier] != nil {
-            pendingKeyboardEvents[identifier, default: []].append(event)
-            return
-        }
-        pendingKeyboardEvents[identifier] = [event]
+        view.pendingInputs.append(.key(event))
+        guard keyboardGeometrySessions[identifier] == nil else { return }
         keyboardOwner = view
-        view.beginKeyboardPreparation()
+        let start = keyboardStartPoint(in: view)
+        view.needsDisplay = true
         let session = UUID()
         keyboardGeometrySessions[identifier] = session
         let windowIDs = Set(windows.compactMap { window -> CGWindowID? in
@@ -802,7 +808,6 @@ private class RegionSelectorController {
         })
         guard windowIDs.count == windows.count else {
             keyboardGeometrySessions[identifier] = nil
-            pendingKeyboardEvents[identifier] = nil
             view.showKeyboardGeometryUnavailable()
             AccessibilityAnnouncementService.shared.announce(
                 "Pixel coordinates are unavailable. Use the mouse to select a region.", priority: .high
@@ -820,21 +825,23 @@ private class RegionSelectorController {
                 guard !didFinish, keyboardGeometrySessions[identifier] == session,
                       windows.contains(where: { $0.contentView === view }) else { return }
                 keyboardGeometrySessions[identifier] = nil
-                view.setKeyboardGeometry(geometry)
                 if magnifierView === view, samplerReady, view.magnifierGeometry != geometry {
                     failMagnifier(in: view, error: RegionMagnifierError.invalidGeometry)
                 }
-                beginKeyboardSelection(in: view)
-                let events = pendingKeyboardEvents.removeValue(forKey: identifier) ?? []
-                for event in events where !didFinish {
-                    _ = view.handleKeyboardEvent(event)
+                let inputs = view.pendingInputs
+                view.beginKeyboardSelection(at: start, geometry: geometry)
+                for input in inputs where !didFinish {
+                    switch input {
+                    case .key(let event): _ = view.handleKeyboardEvent(event)
+                    case .move(let point): view.aimKeyboardSelection(at: point)
+                    case .click(let point): view.placeKeyboardCorner(at: point)
+                    }
                 }
             } catch is CancellationError {
                 return
             } catch {
                 guard keyboardGeometrySessions[identifier] == session else { return }
                 keyboardGeometrySessions[identifier] = nil
-                pendingKeyboardEvents[identifier] = nil
                 view.showKeyboardGeometryUnavailable()
                 NSLog("Region keyboard geometry unavailable: %@", error.localizedDescription)
                 AccessibilityAnnouncementService.shared.announce(
@@ -844,17 +851,13 @@ private class RegionSelectorController {
         }
     }
 
-    private func beginKeyboardSelection(in view: RegionSelectionView) {
-        guard let geometry = view.keyboardGeometry else { return }
+    private func keyboardStartPoint(in view: RegionSelectionView) -> NSPoint {
         let pointer = NSEvent.mouseLocation
-        let point: NSPoint
         if let window = view.window,
            targetScreen != nil || window.screen?.frame.contains(pointer) == true {
-            point = view.convert(window.convertPoint(fromScreen: pointer), from: nil)
-        } else {
-            point = NSPoint(x: view.bounds.midX, y: view.bounds.midY)
+            return view.convert(window.convertPoint(fromScreen: pointer), from: nil)
         }
-        view.beginKeyboardSelection(at: point, geometry: geometry)
+        return NSPoint(x: view.bounds.midX, y: view.bounds.midY)
     }
 
     private static func resolveKeyboardGeometry(
@@ -977,18 +980,13 @@ private class RegionSelectorController {
         return (view, cursor)
     }
 
-    /// Captures the area at `global` (a click or Return). When that position has not been looked
-    /// up, as when a click arrives without a preceding move, or its lookup is still running, the
-    /// capture waits for it and pointer moves are ignored until then, so an area left over from an
-    /// earlier position is never captured. Returns false when nothing there can be captured.
-    @discardableResult
-    private func commitSnap(in view: RegionSelectionView, at global: CGPoint) -> Bool {
-        guard snapActive, !didFinish, !view.keyboardSelectionActive, let snapProbe else { return false }
+    /// Wait for the lookup at the click or Return position so a previous area is never selected.
+    private func commitSnap(in view: RegionSelectionView, at global: CGPoint) {
+        guard snapActive, !didFinish, !view.keyboardSelectionActive, let snapProbe else { return }
         snapView = view
         let commit = snapSelection.commit(at: global) { snapProbe.request(at: global) }
         showSnap()
         completeSnap(commit)
-        return commit != .nothing
     }
 
     private func completeSnap(_ commit: RegionSnapCommit) {
@@ -1178,7 +1176,6 @@ private class RegionSelectorController {
         didFinish = true
         keyboardOwner = nil
         keyboardGeometrySessions.removeAll()
-        pendingKeyboardEvents.removeAll()
         setMagnifierActive(false)
         stopSnapProbe()
         observers.forEach { NotificationCenter.default.removeObserver($0) }
@@ -1214,7 +1211,20 @@ private class RegionSelectionView: NSView {
 
     private var startPoint: NSPoint?
     private var currentPoint: NSPoint?
-    private var keyboardPreparation = false
+    // Preserve input order while ScreenCaptureKit resolves the display's pixel scale.
+    enum PendingInput {
+        case key(NSEvent)
+        case move(NSPoint)
+        case click(NSPoint)
+    }
+    var pendingInputs: [PendingInput] = []
+    private var keyboardPreparation: Bool { !pendingInputs.isEmpty }
+    var hasStartCorner: Bool {
+        keyboardSelection?.phase == .anchored || pendingInputs.contains {
+            if case .key(let event) = $0 { return event.keyCode == 49 && !event.isARepeat }
+            return false
+        }
+    }
     private var keyboardGeometryUnavailable = false
     var keyboardSelectionActive = false
     var keyboardGeometry: RegionMagnifierGeometry?
@@ -1258,22 +1268,10 @@ private class RegionSelectionView: NSView {
         )
     }
 
-    func beginKeyboardPreparation() {
-        keyboardPreparation = true
-        needsDisplay = true
-    }
-
     func abandonKeyboardSelection() {
         keyboardSelectionActive = false
         keyboardSelection = nil
-        keyboardPreparation = false
-        needsDisplay = true
-    }
-
-    func setKeyboardGeometry(_ geometry: RegionMagnifierGeometry) {
-        keyboardGeometry = geometry
-        keyboardPreparation = false
-        keyboardGeometryUnavailable = false
+        pendingInputs.removeAll()
         needsDisplay = true
     }
 
@@ -1283,7 +1281,7 @@ private class RegionSelectionView: NSView {
     }
 
     func showKeyboardGeometryUnavailable() {
-        keyboardPreparation = false
+        pendingInputs.removeAll()
         keyboardGeometryUnavailable = true
         keyboardSelectionActive = false
         needsDisplay = true
@@ -1291,7 +1289,9 @@ private class RegionSelectionView: NSView {
     }
 
     func beginKeyboardSelection(at point: NSPoint, geometry: RegionMagnifierGeometry) {
-        setKeyboardGeometry(geometry)
+        pendingInputs.removeAll()
+        keyboardGeometry = geometry
+        keyboardGeometryUnavailable = false
         keyboardSelectionActive = true
         keyboardSelection = RegionKeyboardSelection(
             point: geometry.selectionPoint(forViewPoint: clampedPoint(point)),
@@ -1338,7 +1338,7 @@ private class RegionSelectionView: NSView {
         }
     }
 
-    private func placeKeyboardCorner(at click: NSPoint? = nil) {
+    func placeKeyboardCorner(at click: NSPoint? = nil) {
         guard let geometry = keyboardGeometry, var selection = keyboardSelection,
               selection.phase != .ready else { return }
         let wasAiming = selection.phase == .aiming
@@ -1911,7 +1911,7 @@ private class RegionSelectionView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        let anchored = keyboardSelection?.phase == .anchored
+        let anchored = hasStartCorner
         guard anchored || beginMouseSelection() else { return }
         let point = clampedPoint(convert(event.locationInWindow, from: nil))
         startPoint = point
@@ -1931,17 +1931,25 @@ private class RegionSelectionView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         let point = clampedPoint(convert(event.locationInWindow, from: nil))
-        if keyboardSelectionActive {
-            guard keyboardSelection?.phase != .ready,
-                  event.deltaX != 0 || event.deltaY != 0 else { return }
+        if keyboardPreparation || keyboardSelectionActive {
+            guard event.deltaX != 0 || event.deltaY != 0 else { return }
+            if keyboardPreparation {
+                if case .move = pendingInputs.last { pendingInputs.removeLast() }
+                pendingInputs.append(.move(point))
+                return
+            }
+            aimKeyboardSelection(at: point)
+        } else {
+            onMove?(point)
         }
-        if keyboardSelectionActive, let keyboardGeometry, var keyboardSelection,
-           keyboardSelection.phase != .ready {
-            keyboardSelection.aim(at: keyboardGeometry.selectionPoint(forViewPoint: point))
-            self.keyboardSelection = keyboardSelection
-            updateKeyboardAccessibilityValue()
-            needsDisplay = true
-        }
+    }
+
+    func aimKeyboardSelection(at point: NSPoint) {
+        guard let keyboardGeometry, var keyboardSelection, keyboardSelection.phase != .ready else { return }
+        keyboardSelection.aim(at: keyboardGeometry.selectionPoint(forViewPoint: point))
+        self.keyboardSelection = keyboardSelection
+        updateKeyboardAccessibilityValue()
+        needsDisplay = true
         onMove?(point)
     }
 
@@ -1975,14 +1983,17 @@ private class RegionSelectionView: NSView {
         }
     }
 
+    private func updateDrag(from start: NSPoint, to point: NSPoint) {
+        guard !freeform, hypot(point.x - start.x, point.y - start.y) > Self.clickSlop else { return }
+        if hasStartCorner, !beginMouseSelection() { return }
+        freeform = true
+    }
+
     override func mouseDragged(with event: NSEvent) {
         guard let start = startPoint else { return }
         let current = clampedPoint(convert(event.locationInWindow, from: nil))
-        if !freeform, hypot(current.x - start.x, current.y - start.y) > Self.clickSlop {
-            if keyboardSelectionActive, !beginMouseSelection() { return }
-            freeform = true
-        }
-        guard !keyboardSelectionActive else { return }
+        updateDrag(from: start, to: current)
+        guard !hasStartCorner else { return }
         currentPoint = current
         onMove?(current)
         needsDisplay = true
@@ -1990,11 +2001,15 @@ private class RegionSelectionView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         guard let start = startPoint else { return }
+        let end = clampedPoint(convert(event.locationInWindow, from: nil))
+        updateDrag(from: start, to: end)
         startPoint = nil
         currentPoint = nil
         needsDisplay = true
         if !freeform {
-            if keyboardSelection?.phase == .anchored {
+            if keyboardPreparation {
+                pendingInputs.append(.click(start))
+            } else if keyboardSelection?.phase == .anchored {
                 placeKeyboardCorner(at: start)
             } else if snapMode {
                 onSnapCommit?(start)
@@ -2002,7 +2017,6 @@ private class RegionSelectionView: NSView {
             return
         }
         freeform = false
-        let end = clampedPoint(convert(event.locationInWindow, from: nil))
         let selectionRect = makeRect(from: start, to: end)
 
         guard selectionRect.width >= 10, selectionRect.height >= 10 else {
@@ -2034,6 +2048,7 @@ private class RegionSelectionView: NSView {
                 contentRect: CGRect(origin: .zero, size: screen.frame.size),
                 scale: region.scaleFactor
             )
+        pendingInputs.removeAll()
         keyboardGeometry = geometry
         let rect = RegionPixelRect(
             x: Int((region.sourceRect.minX * geometry.scale).rounded()),
