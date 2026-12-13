@@ -171,7 +171,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     private var crossedDragThreshold = false
     private var wasDirtyBeforeDrag = false
     private var cropDragMode: CropDragMode?
-    private var cropDragOriginalRect: CGRect = .zero
+    private var cropDragOriginalRect: CGRect?
     private var undoStack: [EditorCanvasState] = []
     private var redoStack: [EditorCanvasState] = []
     private var pendingDragHistoryState: EditorCanvasState?
@@ -1694,7 +1694,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     func finishCancelledGesture() {
         if case .tool(.crop) = canvasDrag {
             if cropDragMode != nil {
-                cropRect = cropDragOriginalRect.isEmpty ? nil : cropDragOriginalRect
+                cropRect = cropDragOriginalRect
                 cropDragMode = nil
                 isAdjustingCropSelection = false
             }
@@ -2095,7 +2095,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     func clearCropSelection() {
         if case .tool(.crop) = canvasDrag { canvasDrag = .ignored }
         cropDragMode = nil
-        cropDragOriginalRect = .zero
+        cropDragOriginalRect = nil
         if cropRect != nil {
             cropRect = nil
         }
@@ -2107,7 +2107,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     /// Selects the whole image so the selection can be shaped without a pointer.
     func selectEntireImageForCrop() {
         guard selectedTool == .crop, cropDragMode == nil, fullImagePixelRect != nil else { return }
-        cropRect = CGRect(x: 0, y: 0, width: 1, height: 1)
+        cropRect = ScreenshotEditorCropMath.fullImage
     }
 
     /// Keyboard and VoiceOver adjustment of the selection, in whole image pixels.
@@ -2141,18 +2141,18 @@ class ScreenshotEditorViewModel: ObservableObject {
     private func updateCropSelection(start: CGPoint, current: CGPoint, isAspectLocked: Bool, displaySize: CGSize) {
         if cropDragMode == nil {
             cropDragMode = cropInteraction(at: start, displaySize: displaySize)
-            cropDragOriginalRect = cropRect ?? .zero
+            cropDragOriginalRect = cropRect
             isAdjustingCropSelection = true
         }
         guard let mode = cropDragMode else { return }
 
-        let original = cropDragOriginalRect
+        let original = cropDragOriginalRect ?? ScreenshotEditorCropMath.fullImage
         switch mode {
         case .create:
             // Don't let Shift turn a drag entirely in the margin into an in-image square.
             if (start.x < 0 && current.x <= 0) || (start.x > 1 && current.x >= 1)
                 || (start.y < 0 && current.y <= 0) || (start.y > 1 && current.y >= 1) {
-                cropRect = original.isEmpty ? nil : original
+                cropRect = cropDragOriginalRect
                 return
             }
             cropRect = ScreenshotEditorCropMath.created(
@@ -2179,16 +2179,17 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     private func finishCropSelectionDrag(displaySize: CGSize) {
         // A margin-only drag leaves the original selection, which may be a single keyboard-selected pixel.
-        if let rect = cropRect, cropDragOriginalRect.isEmpty || rect != cropDragOriginalRect {
+        if let rect = cropRect, rect != cropDragOriginalRect {
             let isLargeEnough = displaySize.width > 0 && displaySize.height > 0
                 ? ScreenshotEditorCropMath.isUsableSelection(rect, displaySize: displaySize)
                 : true
-            if !isLargeEnough || ScreenshotEditorCropMath.pixelRect(for: rect, imageSize: imagePixelSize) == nil {
+            let pixels = ScreenshotEditorCropMath.pixelRect(for: rect, imageSize: imagePixelSize)
+            if !isLargeEnough || pixels == nil || (cropDragOriginalRect == nil && pixels == fullImagePixelRect) {
                 cropRect = nil
             }
         }
         cropDragMode = nil
-        cropDragOriginalRect = .zero
+        cropDragOriginalRect = nil
         isAdjustingCropSelection = false
     }
 

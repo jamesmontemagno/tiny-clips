@@ -289,10 +289,10 @@ struct ScreenshotEditorCanvasView: View {
                     .frame(width: containerSize.width, height: containerSize.height, alignment: .topLeading)
                 }
 
-                Canvas { context, size in
-                    // Draw crop overlay
-                    if viewModel.selectedTool == .crop, let cropRect = viewModel.cropRect {
-                        let scaled = viewModel.scaledRect(cropRect, imageSize: imageSize, origin: origin)
+                if viewModel.selectedTool == .crop {
+                    let cropRect = viewModel.cropRect ?? ScreenshotEditorCropMath.fullImage
+                    let scaled = viewModel.scaledRect(cropRect, imageSize: imageSize, origin: origin)
+                    Canvas { context, size in
                         // Dim outside crop
                         var dimPath = Path(CGRect(origin: .zero, size: size))
                         dimPath.addRect(scaled)
@@ -318,17 +318,12 @@ struct ScreenshotEditorCanvasView: View {
                             context.stroke(handlePath, with: .color(.accentColor), lineWidth: 1.5)
                         }
                     }
-                }
-                .allowsHitTesting(false)
+                    .allowsHitTesting(false)
 
-                // Sits below the interaction overlay so pointer input still reaches the drag gestures.
-                if viewModel.selectedTool == .crop {
-                    let keyboardFrame = viewModel.cropRect.map {
-                        viewModel.scaledRect($0, imageSize: imageSize, origin: origin)
-                    } ?? CGRect(origin: origin, size: imageSize)
+                    // Sits below the interaction overlay so pointer input still reaches the drag gestures.
                     CropSelectionKeyboardTarget(viewModel: viewModel)
-                        .frame(width: max(1, keyboardFrame.width), height: max(1, keyboardFrame.height))
-                        .position(x: keyboardFrame.midX, y: keyboardFrame.midY)
+                        .frame(width: max(1, scaled.width), height: max(1, scaled.height))
+                        .position(x: scaled.midX, y: scaled.midY)
                 }
 
                 // Inline text editing field

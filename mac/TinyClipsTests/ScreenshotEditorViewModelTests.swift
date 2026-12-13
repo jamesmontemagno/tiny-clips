@@ -1321,6 +1321,54 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testCropHandlesTrimFromFullImageWithoutAnInitialEdit() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.selectedTool = .crop
+        let size = CGSize(width: 200, height: 100)
+        XCTAssertFalse(editor.hasCropSelection)
+        XCTAssertFalse(editor.hasUnsavedChanges)
+        XCTAssertFalse(editor.canApplyCrop)
+
+        let left = CGPoint(x: 0, y: 0.5)
+        editor.handleDrag(start: left, current: CGPoint(x: 0.25, y: 0.6), displaySize: size)
+        XCTAssertEqual(editor.cropSelectionPixelRect, CGRect(x: 100, y: 0, width: 300, height: 200))
+        XCTAssertFalse(editor.canApplyCrop)
+        editor.finishCancelledGesture()
+        XCTAssertFalse(editor.hasUnsavedChanges)
+
+        editor.handleDragEnd(start: left, end: CGPoint(x: -0.1, y: 0.5), displaySize: size)
+        XCTAssertFalse(editor.hasCropSelection)
+        editor.handleDragEnd(start: .zero, end: CGPoint(x: 0.25, y: 0.25), displaySize: size)
+        XCTAssertEqual(editor.cropSelectionPixelRect, CGRect(x: 100, y: 50, width: 300, height: 150))
+        XCTAssertTrue(editor.canApplyCrop)
+        XCTAssertFalse(editor.canUndo)
+
+        editor.handleDragEnd(start: CGPoint(x: 1, y: 0.5), end: CGPoint(x: 0.75, y: 0.5), displaySize: size)
+        XCTAssertEqual(editor.cropSelectionPixelRect, CGRect(x: 100, y: 50, width: 200, height: 150))
+        XCTAssertTrue(editor.applyCrop())
+        XCTAssertTrue(editor.canUndo)
+    }
+
+    @MainActor
+    func testCropInteriorDrawsThenMovesSelectionAndClearRestoresImageHandles() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.selectedTool = .crop
+        let size = CGSize(width: 400, height: 200)
+        let center = CGPoint(x: 0.5, y: 0.5)
+        editor.handleDragEnd(start: CGPoint(x: 0.25, y: 0.25), end: CGPoint(x: 0.75, y: 0.75), displaySize: size)
+        XCTAssertEqual(editor.cropSelectionPixelRect, CGRect(x: 100, y: 50, width: 200, height: 100))
+        editor.handleDragEnd(start: center, end: CGPoint(x: 0.75, y: 0.5), displaySize: size)
+        XCTAssertEqual(editor.cropSelectionPixelRect, CGRect(x: 200, y: 50, width: 200, height: 100))
+
+        editor.clearCropSelection()
+        XCTAssertEqual(editor.cropInteraction(at: center, displaySize: size), .create)
+        XCTAssertEqual(editor.cropInteraction(at: .zero, displaySize: size), .resize(.topLeft))
+        XCTAssertFalse(editor.hasUnsavedChanges)
+    }
+
+    @MainActor
     func testCropDragAcrossMarginsSelectsFullWidthInEitherDirection() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }

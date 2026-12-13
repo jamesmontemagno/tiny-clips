@@ -1689,6 +1689,7 @@ enum CropDragMode: Equatable {
 /// Crop selection geometry. Rects and points are normalized to the image (0...1 on both axes,
 /// y-down) unless a parameter says otherwise.
 enum ScreenshotEditorCropMath {
+    static let fullImage = CGRect(x: 0, y: 0, width: 1, height: 1)
     /// Selections smaller than this on screen are treated as accidental drags.
     static let minimumSelectionDisplayPoints: CGFloat = 4
     /// Half-size of the square hit area around each handle and edge, in screen points.
@@ -1727,9 +1728,14 @@ enum ScreenshotEditorCropMath {
         )
     }
 
-    /// Corners win over edges, edges over the interior; anywhere else starts a new selection.
-    static func dragMode(at point: CGPoint, selection: CGRect?, tolerance: CGSize) -> CropDragMode {
-        guard let selection, selection.width > 0, selection.height > 0 else { return .create }
+    /// Before a selection exists, the image edges resize but the interior starts a new selection.
+    static func dragMode(at point: CGPoint, selection pendingSelection: CGRect?, tolerance: CGSize) -> CropDragMode {
+        let selection = pendingSelection ?? fullImage
+        guard selection.width > 0, selection.height > 0 else { return .create }
+        // Leave room to draw even when the image is smaller than two handle hit areas.
+        let tolerance = pendingSelection == nil
+            ? CGSize(width: min(tolerance.width, 0.25), height: min(tolerance.height, 0.25))
+            : tolerance
 
         let leftDistance = abs(point.x - selection.minX)
         let rightDistance = abs(point.x - selection.maxX)
@@ -1749,12 +1755,17 @@ enum ScreenshotEditorCropMath {
 
         let spansX = point.x >= selection.minX && point.x <= selection.maxX
         let spansY = point.y >= selection.minY && point.y <= selection.maxY
+        // In the margin between the initial handles, keep drags free to draw across the image.
+        if pendingSelection == nil {
+            if !spansX && abs(point.y - selection.midY) > tolerance.height { return .create }
+            if !spansY && abs(point.x - selection.midX) > tolerance.width { return .create }
+        }
         if nearLeft && spansY { return .resize(.left) }
         if nearRight && spansY { return .resize(.right) }
         if nearTop && spansX { return .resize(.top) }
         if nearBottom && spansX { return .resize(.bottom) }
 
-        return spansX && spansY ? .move : .create
+        return pendingSelection != nil && spansX && spansY ? .move : .create
     }
 
     /// A new selection dragged from `start` to `end`. `square` keeps it square in image pixels.
