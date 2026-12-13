@@ -1321,6 +1321,69 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testCropDragAcrossMarginsSelectsFullWidthInEitherDirection() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.selectedTool = .crop
+        editor.canvasPadding = 0
+        editor.expandsCanvasForAnnotations = false
+        let size = CGSize(width: 200, height: 100)
+        let left = CGPoint(x: -0.2, y: 0.25)
+        let right = CGPoint(x: 1.2, y: 0.75)
+
+        editor.handleDrag(start: left, current: CGPoint(x: 0.5, y: 0.5), displaySize: size)
+        XCTAssertEqual(editor.cropSelectionPixelRect, CGRect(x: 0, y: 50, width: 200, height: 50))
+        XCTAssertFalse(editor.canApplyCrop)
+        editor.handleDragEnd(start: left, end: right, displaySize: size)
+        XCTAssertEqual(editor.cropSelectionPixelRect, CGRect(x: 0, y: 50, width: 400, height: 100))
+        XCTAssertTrue(editor.canApplyCrop)
+
+        editor.expandsCanvasForAnnotations = true
+        editor.canvasPadding = 40
+        editor.handleDragEnd(start: CGPoint(x: 1.2, y: 0.5), end: left, displaySize: size)
+        XCTAssertEqual(editor.cropSelectionPixelRect, CGRect(x: 0, y: 50, width: 400, height: 50))
+        XCTAssertTrue(editor.applyCrop())
+        let cropped = try XCTUnwrap(editor.originalImage?.representations.first)
+        XCTAssertEqual(cropped.pixelsWide, 400)
+        XCTAssertEqual(cropped.pixelsHigh, 50)
+    }
+
+    @MainActor
+    func testCropDragFromAboveWaitsForImageOverlapEvenWithShift() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.selectedTool = .crop
+        let start = CGPoint(x: 0.25, y: -0.2)
+        let size = CGSize(width: 400, height: 200)
+
+        editor.handleDragEnd(start: start, end: CGPoint(x: 0.5, y: -0.1), isAspectLocked: true, displaySize: size)
+        XCTAssertFalse(editor.hasCropSelection)
+        editor.handleDragEnd(start: start, end: CGPoint(x: 0.5, y: 0.25), isAspectLocked: true, displaySize: size)
+        XCTAssertEqual(editor.cropSelectionPixelRect, CGRect(x: 100, y: 0, width: 100, height: 100))
+
+        // Grab the top handle just outside the image and return it to the edge.
+        let handle = CGPoint(x: 0.375, y: -0.02)
+        editor.handleDrag(start: handle, current: CGPoint(x: 0.375, y: 0.08), displaySize: size)
+        XCTAssertEqual(editor.cropSelectionPixelRect, CGRect(x: 100, y: 20, width: 100, height: 80))
+        editor.handleDragEnd(start: handle, end: CGPoint(x: 0.375, y: -0.1), displaySize: size)
+        XCTAssertEqual(editor.cropSelectionPixelRect, CGRect(x: 100, y: 0, width: 100, height: 100))
+    }
+
+    @MainActor
+    func testMarginOnlyCropDragPreservesOnePixelKeyboardSelection() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.selectedTool = .crop
+        editor.selectEntireImageForCrop()
+        editor.adjustCropSelection(growingBy: CGSize(width: -399, height: -199))
+
+        editor.handleDragEnd(start: CGPoint(x: -0.2, y: 0.25), end: CGPoint(x: -0.1, y: 0.75),
+                             displaySize: CGSize(width: 400, height: 200))
+        XCTAssertEqual(editor.cropSelectionPixelRect, CGRect(x: 0, y: 0, width: 1, height: 1))
+        XCTAssertTrue(editor.canApplyCrop)
+    }
+
+    @MainActor
     func testDrawingCanStartInThePaddingWhenCanvasExpands() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }

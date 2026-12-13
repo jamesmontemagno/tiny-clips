@@ -1464,6 +1464,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     // away from its original hit area must never turn an edit into a new drawing (or vice versa).
     private func dragOwner(at point: CGPoint, displaySize: CGSize) -> CanvasDrag {
         guard textEditPosition == nil else { return .ignored }
+        if selectedTool == .crop { return .tool(.crop) }
         if let index = editableSelectionIndex {
             let annotation = annotations[index]
             if let handle = handleTarget(at: point, for: annotation, displaySize: displaySize, selected: true) {
@@ -1581,7 +1582,9 @@ class ScreenshotEditorViewModel: ObservableObject {
                 markDirty()
             }
         case .tool(let tool):
-            updateToolDrag(tool, start: start, current: clampedToReach(current, for: tool), isAspectLocked: isAspectLocked, displaySize: displaySize)
+            // Crop clamps after applying the grab offset, including for handles outside the image.
+            let target = tool == .crop ? current : clampedToReach(current, for: tool)
+            updateToolDrag(tool, start: start, current: target, isAspectLocked: isAspectLocked, displaySize: displaySize)
         case .ignored, nil: break
         }
     }
@@ -2146,6 +2149,12 @@ class ScreenshotEditorViewModel: ObservableObject {
         let original = cropDragOriginalRect
         switch mode {
         case .create:
+            // Don't let Shift turn a drag entirely in the margin into an in-image square.
+            if (start.x < 0 && current.x <= 0) || (start.x > 1 && current.x >= 1)
+                || (start.y < 0 && current.y <= 0) || (start.y > 1 && current.y >= 1) {
+                cropRect = original.isEmpty ? nil : original
+                return
+            }
             cropRect = ScreenshotEditorCropMath.created(
                 from: start,
                 to: current,
@@ -2169,9 +2178,8 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     private func finishCropSelectionDrag(displaySize: CGSize) {
-        cropDragMode = nil
-        cropDragOriginalRect = .zero
-        if let rect = cropRect {
+        // A margin-only drag leaves the original selection, which may be a single keyboard-selected pixel.
+        if let rect = cropRect, cropDragOriginalRect.isEmpty || rect != cropDragOriginalRect {
             let isLargeEnough = displaySize.width > 0 && displaySize.height > 0
                 ? ScreenshotEditorCropMath.isUsableSelection(rect, displaySize: displaySize)
                 : true
@@ -2179,6 +2187,8 @@ class ScreenshotEditorViewModel: ObservableObject {
                 cropRect = nil
             }
         }
+        cropDragMode = nil
+        cropDragOriginalRect = .zero
         isAdjustingCropSelection = false
     }
 

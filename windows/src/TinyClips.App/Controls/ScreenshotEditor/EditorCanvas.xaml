@@ -41,6 +41,7 @@
             HorizontalScrollBarVisibility="Auto"
             MaxZoomFactor="4"
             MinZoomFactor="0.25"
+            PointerPressed="OnPointerPressed"
             VerticalAnchorRatio="0.5"
             VerticalScrollBarVisibility="Auto"
             ViewChanged="OnViewportViewChanged"
@@ -206,6 +207,7 @@
             HorizontalAlignment="Center"
             VerticalAlignment="Bottom"
             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+            IsHitTestVisible="False"
             Style="{StaticResource CaptionTextBlockStyle}"
             Text="Pick a tool, then draw on the image. Crop, annotate, then save." />
     </Grid>

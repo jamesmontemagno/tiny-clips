@@ -477,13 +477,13 @@ struct ScreenshotEditorCanvasView: View {
                     }
                 }
 
-                // A rotation grip or corner can extend beyond the image; keep gesture coordinates
-                // in the fixed viewport even as the selected annotation moves.
+                // Crop drags and annotation handles can start outside the image.
+                let usesFullViewport = viewModel.selectedTool == .crop || selected != nil || viewModel.expandsCanvasForAnnotations
                 Color.clear
                     .frame(width: containerSize.width, height: containerSize.height)
-                    .contentShape(Path(viewModel.editableSelectionIndex == nil && !viewModel.expandsCanvasForAnnotations
-                        ? CGRect(origin: origin, size: imageSize)
-                        : CGRect(origin: .zero, size: containerSize)))
+                    .contentShape(Path(usesFullViewport
+                        ? CGRect(origin: .zero, size: containerSize)
+                        : CGRect(origin: origin, size: imageSize)))
                     .allowsHitTesting(viewModel.textEditPosition == nil && imageSize.width > 0 && imageSize.height > 0)
                     .gesture(
                         DragGesture(minimumDistance: 0)
@@ -643,7 +643,7 @@ struct ScreenshotEditorCanvasView: View {
         case .background:
             return "Use the Background section in the sidebar to add padding, a background, and a frame."
         case .crop:
-            return "Drag to select the area to keep, or move to the Crop selection element to position it with the arrow keys or VoiceOver actions. Press Return to apply the crop."
+            return "Drag from inside or outside the image to select the area to keep, or move to the Crop selection element to position it with the arrow keys or VoiceOver actions. Press Return to apply the crop."
         default:
             let placement = [.emoji, .number, .text, .callout, .pointer].contains(viewModel.selectedTool) ? "Click" : "Drag"
             if viewModel.editableSelectionIndex != nil {

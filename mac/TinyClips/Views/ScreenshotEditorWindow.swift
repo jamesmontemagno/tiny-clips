@@ -135,7 +135,7 @@ struct ScreenshotEditorViewportEventMonitor: NSViewRepresentable {
                 guard let self else { return event }
                 if self.handleSecondaryClick(event) { return nil }
                 if self.handleCalloutShortcut(event) { return nil }
-                return self.handle(event) ?? event
+                return self.handle(event)
             }
             resignActiveObserver = NotificationCenter.default.addObserver(
                 forName: NSApplication.didResignActiveNotification,
@@ -1427,7 +1427,7 @@ struct ScreenshotEditorView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(viewModel.hasCropSelection
                 ? "Drag a handle to resize the selection, or drag inside it to move it. Arrow keys move it, and Option-arrow keys resize it."
-                : "Drag on the image to select the area to keep, or choose Select All and adjust from there.")
+                : "Drag to select the area to keep. Start outside the image to include an edge, or choose Select All and adjust from there.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
