@@ -19,26 +19,56 @@ final class CaptureMathTests: XCTestCase {
     func testRegionKeyboardSelectionRequiresTwoCornersAndNonemptyArea() {
         var selection = RegionKeyboardSelection(point: RegionPixelPoint(x: 4, y: 6), width: 20, height: 20)
 
-        XCTAssertFalse(selection.placeCorner())
+        XCTAssertNil(selection.placeCorner(confirm: false))
         XCTAssertEqual(selection.phase, .anchored)
-        XCTAssertFalse(selection.placeCorner())
+        XCTAssertNil(selection.placeCorner(confirm: false))
         XCTAssertEqual(selection.phase, .anchored)
         selection.move(dx: 1, dy: 1)
-        XCTAssertTrue(selection.placeCorner())
+        XCTAssertEqual(selection.placeCorner(confirm: false), .init(x: 4, y: 6, width: 1, height: 1))
         XCTAssertEqual(selection.phase, .ready)
         XCTAssertEqual(selection.region, .init(x: 4, y: 6, width: 1, height: 1))
         selection.move(dx: 10, dy: 10)
         XCTAssertEqual(selection.region, .init(x: 4, y: 6, width: 1, height: 1))
-        XCTAssertFalse(selection.placeCorner())
+        XCTAssertNil(selection.placeCorner(confirm: false))
     }
 
     func testRegionKeyboardSelectionNormalizesReverseCornersAndKeepsPenultimateEdge() {
         var selection = RegionKeyboardSelection(point: RegionPixelPoint(x: 9, y: 7), width: 10, height: 8)
-        selection.placeCorner()
+        selection.placeCorner(confirm: false)
         selection.move(dx: -8, dy: -6)
-        XCTAssertTrue(selection.placeCorner())
+        XCTAssertEqual(selection.placeCorner(confirm: false), .init(x: 1, y: 1, width: 8, height: 6))
         XCTAssertEqual(selection.region, .init(x: 1, y: 1, width: 8, height: 6))
         XCTAssertEqual(selection.point, .init(x: 1, y: 1))
+    }
+
+    func testRegionSpaceAndClickWaitForReturnOnlyWhenConfirmationIsOn() {
+        let end = RegionPixelPoint(x: 13, y: 19)
+        let rect = RegionPixelRect(x: 4, y: 6, width: 9, height: 13)
+        for confirm in [false, true] {
+            var selection = RegionKeyboardSelection(point: .init(x: 4, y: 6), width: 20, height: 20)
+            XCTAssertNil(selection.placeCorner(confirm: confirm))
+            var clicked = selection
+            selection.aim(at: end)
+            XCTAssertEqual(selection.placeCorner(confirm: confirm), confirm ? nil : rect)
+            XCTAssertEqual(clicked.placeCorner(at: end, confirm: confirm), confirm ? nil : rect)
+            for finished in [selection, clicked] {
+                XCTAssertEqual(finished.phase, .ready)
+                XCTAssertEqual(finished.region, rect)
+            }
+        }
+    }
+
+    func testRegionClickKeepsArrowAdjustmentsAndRejectsEmptySelections() {
+        let pointer = RegionPixelPoint(x: 4, y: 6)
+        var selection = RegionKeyboardSelection(point: pointer, width: 20, height: 20)
+        XCTAssertNil(selection.placeCorner(at: pointer, confirm: false))
+        XCTAssertEqual(selection.phase, .aiming)
+        selection.placeCorner(confirm: false)
+        selection.move(dx: 1, dy: 0)
+        XCTAssertNil(selection.placeCorner(at: pointer, confirm: false))
+        XCTAssertEqual(selection.phase, .anchored)
+        selection.move(dx: 0, dy: -1)
+        XCTAssertEqual(selection.placeCorner(at: pointer, confirm: false), .init(x: 4, y: 5, width: 1, height: 1))
     }
 
     func testMagnifierSamplesKeyboardEdgeWithoutPointerEdgeSnapping() {
