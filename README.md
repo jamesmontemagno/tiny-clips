@@ -105,7 +105,9 @@ TinyClips requires **Screen Recording** permission. On first launch, macOS will 
 | Screenshot Screen (no picker) | Not set by default; configure in Settings → Shortcuts |
 | Copy Text from Region | Not set by default; configure in Settings → Shortcuts |
 | Picker: Region / Screen / Window | R / S / W |
-| Region selection: Move / set corners / capture | Arrows / Shift+Arrows / Space / Return |
+| Region selection: Move 1 / 10 pixels | Arrows / Shift+Arrows |
+| Region selection: Start / finish | Space / Space or click |
+| Region selection: Confirm (when **Confirm region selection** is on) | Return |
 | Region selection: Magnify | M |
 | Picker: Cancel | Esc |
 | Screenshot editor: Close | Esc / ⌘W |

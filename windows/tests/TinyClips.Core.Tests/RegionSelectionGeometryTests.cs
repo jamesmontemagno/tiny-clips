@@ -38,6 +38,39 @@ public sealed class RegionSelectionGeometryTests
         Assert.Equal(RegionSelectionState.Complete, selection.State);
     }
 
+    [Theory]
+    [InlineData(false, RegionSelectionState.Complete)]
+    [InlineData(true, RegionSelectionState.Ready)]
+    public void KeyboardSelection_SpaceFinishesAccordingToConfirmationPreference(
+        bool requireConfirmation,
+        RegionSelectionState expectedState)
+    {
+        var selection = new RegionSelectionInteraction(100, 50, 20, 20);
+        Assert.True(selection.HandleSpace());
+        selection.MoveByKeyboard(1, 1, shift: false);
+
+        Assert.True(selection.HandleSpace(requireConfirmation: requireConfirmation));
+        Assert.Equal(expectedState, selection.State);
+        Assert.Equal(new PixelRect(20, 20, 1, 1), selection.Region);
+    }
+
+    [Theory]
+    [InlineData(false, RegionSelectionState.Complete)]
+    [InlineData(true, RegionSelectionState.Ready)]
+    public void KeyboardSelection_ClickFinishesAtKeyboardAdjustedAim(
+        bool requireConfirmation,
+        RegionSelectionState expectedState)
+    {
+        var selection = new RegionSelectionInteraction(100, 50, 20, 20);
+        selection.HandleSpace();
+        selection.MoveByKeyboard(1, 0, shift: true);
+        selection.MoveByKeyboard(0, 1, shift: false);
+
+        Assert.True(selection.FinishKeyboardSelection(requireConfirmation));
+        Assert.Equal(expectedState, selection.State);
+        Assert.Equal(new PixelRect(20, 20, 10, 1), selection.Region);
+    }
+
     [Fact]
     public void KeyboardSelection_ZeroAreaStaysAnchoredAndRepeatedSpaceCannotAdvance()
     {
