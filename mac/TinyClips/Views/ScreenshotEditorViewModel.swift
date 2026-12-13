@@ -2178,9 +2178,8 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     private func finishCropSelectionDrag(displaySize: CGSize) {
-        cropDragMode = nil
-        cropDragOriginalRect = .zero
-        if let rect = cropRect {
+        // A margin-only drag leaves the original selection, which may be a single keyboard-selected pixel.
+        if let rect = cropRect, cropDragOriginalRect.isEmpty || rect != cropDragOriginalRect {
             let isLargeEnough = displaySize.width > 0 && displaySize.height > 0
                 ? ScreenshotEditorCropMath.isUsableSelection(rect, displaySize: displaySize)
                 : true
@@ -2188,6 +2187,8 @@ class ScreenshotEditorViewModel: ObservableObject {
                 cropRect = nil
             }
         }
+        cropDragMode = nil
+        cropDragOriginalRect = .zero
         isAdjustingCropSelection = false
     }
 

@@ -135,7 +135,7 @@ struct ScreenshotEditorViewportEventMonitor: NSViewRepresentable {
                 guard let self else { return event }
                 if self.handleSecondaryClick(event) { return nil }
                 if self.handleCalloutShortcut(event) { return nil }
-                return self.handle(event) ?? event
+                return self.handle(event)
             }
             resignActiveObserver = NotificationCenter.default.addObserver(
                 forName: NSApplication.didResignActiveNotification,

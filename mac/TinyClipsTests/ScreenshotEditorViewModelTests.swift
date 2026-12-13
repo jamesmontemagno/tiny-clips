@@ -1370,6 +1370,20 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testMarginOnlyCropDragPreservesOnePixelKeyboardSelection() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.selectedTool = .crop
+        editor.selectEntireImageForCrop()
+        editor.adjustCropSelection(growingBy: CGSize(width: -399, height: -199))
+
+        editor.handleDragEnd(start: CGPoint(x: -0.2, y: 0.25), end: CGPoint(x: -0.1, y: 0.75),
+                             displaySize: CGSize(width: 400, height: 200))
+        XCTAssertEqual(editor.cropSelectionPixelRect, CGRect(x: 0, y: 0, width: 1, height: 1))
+        XCTAssertTrue(editor.canApplyCrop)
+    }
+
+    @MainActor
     func testDrawingCanStartInThePaddingWhenCanvasExpands() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }
