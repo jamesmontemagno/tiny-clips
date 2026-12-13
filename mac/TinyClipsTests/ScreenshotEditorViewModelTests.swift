@@ -1369,6 +1369,19 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testCropKeyboardResizeStartsFromFullImageWithoutSelectAll() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.selectedTool = .crop
+        editor.adjustCropSelection(growingBy: CGSize(width: 1, height: 0))
+        XCTAssertFalse(editor.hasUnsavedChanges)
+
+        editor.adjustCropSelection(growingBy: CGSize(width: -1, height: 0))
+        XCTAssertEqual(editor.cropSelectionPixelRect, CGRect(x: 0, y: 0, width: 399, height: 200))
+        XCTAssertTrue(editor.canApplyCrop)
+    }
+
+    @MainActor
     func testCropDragAcrossMarginsSelectsFullWidthInEitherDirection() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }

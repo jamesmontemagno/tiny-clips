@@ -1427,7 +1427,7 @@ struct ScreenshotEditorView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(viewModel.hasCropSelection
                 ? "Drag a handle to resize the selection, or drag inside it to move it. Arrow keys move it, and Option-arrow keys resize it."
-                : "Drag to select the area to keep. Start outside the image to include an edge, or choose Select All and adjust from there.")
+                : "Drag an edge or corner to trim the image. To draw a selection, start inside the image or in the margin. With the crop area focused, use Option–Left or Option–Up to trim.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

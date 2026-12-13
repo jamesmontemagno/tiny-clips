@@ -2112,13 +2112,15 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     /// Keyboard and VoiceOver adjustment of the selection, in whole image pixels.
     func adjustCropSelection(movingBy offset: CGSize = .zero, growingBy growth: CGSize = .zero) {
-        guard selectedTool == .crop, cropDragMode == nil, let rect = cropRect else { return }
-        cropRect = ScreenshotEditorCropMath.adjusted(
+        guard selectedTool == .crop, cropDragMode == nil, fullImagePixelRect != nil else { return }
+        let rect = cropRect ?? ScreenshotEditorCropMath.fullImage
+        let adjusted = ScreenshotEditorCropMath.adjusted(
             rect,
             movingBy: offset,
             growingBy: growth,
             imageSize: imagePixelSize
         )
+        if adjusted != rect { cropRect = adjusted }
     }
 
     /// What a drag starting at `point` would do, for pointer feedback while hovering.

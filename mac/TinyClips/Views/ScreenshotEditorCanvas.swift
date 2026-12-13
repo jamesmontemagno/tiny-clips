@@ -24,7 +24,7 @@ private struct CropSelectionKeyboardTarget: View {
             .accessibilityValue(selectionDescription)
             .accessibilityHint(viewModel.hasCropSelection
                 ? "Arrow keys move the selection one pixel, or ten with Shift. Hold Option to resize it. Press Return to apply the crop."
-                : "Use the Select entire image action to start a selection.")
+                : "Use Option–Left Arrow to trim the right edge or Option–Up Arrow to trim the bottom edge. VoiceOver actions can also make the crop narrower or shorter.")
             .focusable()
             .focused($isFocused)
             .focusEffectDisabled()
@@ -49,12 +49,12 @@ private struct CropSelectionKeyboardTarget: View {
                     Button("Move up") { move(x: 0, y: -1) }
                     Button("Move down") { move(x: 0, y: 1) }
                     Button("Make wider") { grow(width: 1, height: 0) }
-                    Button("Make narrower") { grow(width: -1, height: 0) }
                     Button("Make taller") { grow(width: 0, height: 1) }
-                    Button("Make shorter") { grow(width: 0, height: -1) }
                 } else {
                     Button("Select entire image") { viewModel.selectEntireImageForCrop() }
                 }
+                Button("Make narrower") { grow(width: -1, height: 0) }
+                Button("Make shorter") { grow(width: 0, height: -1) }
             }
             // Take focus once a selection settles so the arrow keys act on it straight away.
             .onChange(of: viewModel.hasCropSelection) { _, hasSelection in
@@ -85,7 +85,7 @@ private struct CropSelectionKeyboardTarget: View {
     }
 
     private func handleKeyPress(_ press: KeyPress) -> KeyPress.Result {
-        guard viewModel.hasCropSelection,
+        guard viewModel.hasCropSelection || press.modifiers.contains(.option),
               !viewModel.isAdjustingCropSelection,
               press.modifiers.isDisjoint(with: [.command, .control]) else {
             return .ignored
@@ -638,7 +638,7 @@ struct ScreenshotEditorCanvasView: View {
         case .background:
             return "Use the Background section in the sidebar to add padding, a background, and a frame."
         case .crop:
-            return "Drag from inside or outside the image to select the area to keep, or move to the Crop selection element to position it with the arrow keys or VoiceOver actions. Press Return to apply the crop."
+            return "Drag an edge or corner to trim the image, or draw a selection. Use the Crop selection element for keyboard and VoiceOver adjustments. Press Return to apply the crop."
         default:
             let placement = [.emoji, .number, .text, .callout, .pointer].contains(viewModel.selectedTool) ? "Click" : "Drag"
             if viewModel.editableSelectionIndex != nil {
