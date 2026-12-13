@@ -3269,6 +3269,7 @@ public partial class App : Application
                 if (wasStartedByAutomation)
                 {
                     _timelineRecordingError = new AutomationException(AutomationErrorCodes.Internal, failure.Reason);
+                    _timelineRecordingTake = null;
                 }
 
                 Announce(AutomationNotificationKind.ActionAborted, AutomationNotificationProcessing.ImportantMostRecent,
