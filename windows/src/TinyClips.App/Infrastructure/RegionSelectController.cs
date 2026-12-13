@@ -84,8 +84,7 @@ public static class RegionSelectController
             }
 
             magnifierActive = active;
-            var interactionWindow = selectionOwner
-                ?? windows.FirstOrDefault(window => window.IsDragging || window.IsKeyboardOwned);
+            var interactionWindow = selectionOwner ?? initialActive;
             foreach (var window in windows)
             {
                 window.SetMagnifierActive(active, interactionWindow is null || window == interactionWindow);
@@ -256,6 +255,17 @@ public static class RegionSelectController
 
         void OnHover(RegionSelectWindow source, int x, int y)
         {
+            if (completed != 0)
+            {
+                return;
+            }
+
+            if (source != KeyboardOwner() && source.CanTransferMonitor
+                && (selectionOwner is null || selectionOwner.CanTransferMonitor))
+            {
+                TryClaimMonitor(source);
+            }
+
             if (completed == 0 && snapActive && snapProbe is { } probe
                 && (selectionOwner is null || selectionOwner == source || selectionOwner.CanTransferMonitor))
             {
