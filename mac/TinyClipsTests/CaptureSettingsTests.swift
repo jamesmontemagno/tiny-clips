@@ -41,13 +41,14 @@ final class CaptureSettingsTests: XCTestCase {
 
     func testRegionSelectionConfirmationDefaultsOffPersistsAndResets() {
         let settings = CaptureSettings(defaults: defaults)
-        XCTAssertFalse(settings.confirmRegionSelectionAfterDragging)
+        XCTAssertFalse(settings.confirmRegionSelection)
 
-        settings.confirmRegionSelectionAfterDragging = true
-        XCTAssertTrue(CaptureSettings(defaults: defaults).confirmRegionSelectionAfterDragging)
+        settings.confirmRegionSelection = true
+        XCTAssertTrue(defaults.bool(forKey: "confirmRegionSelectionAfterDragging"))
+        XCTAssertTrue(CaptureSettings(defaults: defaults).confirmRegionSelection)
 
         settings.resetPreferences()
-        XCTAssertFalse(settings.confirmRegionSelectionAfterDragging)
+        XCTAssertFalse(settings.confirmRegionSelection)
     }
 
     func testRegionCaptureInstructionsDefaultOnPersistAndReset() {

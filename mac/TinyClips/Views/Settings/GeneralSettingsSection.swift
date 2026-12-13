@@ -146,10 +146,10 @@ struct GeneralSettingsSection: View {
             )
 
             SettingsToggleRow(
-                title: "Confirm region selection after dragging",
-                description: "Review a mouse-dragged region and press Return to capture it.",
-                isOn: $settings.confirmRegionSelectionAfterDragging,
-                help: "When off, mouse-dragged regions capture immediately. Keyboard-selected regions always wait for Return."
+                title: "Confirm region selection",
+                description: "Review the selected region and press Return to capture it.",
+                isOn: $settings.confirmRegionSelection,
+                help: "When off, finishing a selection with Space, a click, a drag, or snapping captures it immediately."
             )
 
             SettingsToggleRow(

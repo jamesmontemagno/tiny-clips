@@ -514,7 +514,7 @@ private class RegionSelectorController {
     private var samplerFailed = false
     private var didFinish = false
     private var snapActive = false
-    private let confirmRegionSelection = CaptureSettings.shared.confirmRegionSelectionAfterDragging
+    private let confirmRegionSelection = CaptureSettings.shared.confirmRegionSelection
     private let showRegionCaptureInstructions = CaptureSettings.shared.showRegionCaptureInstructions
     private var keyboardGeometrySessions: [ObjectIdentifier: UUID] = [:]
     private var pendingKeyboardEvents: [ObjectIdentifier: [NSEvent]] = [:]
@@ -558,8 +558,11 @@ private class RegionSelectorController {
             view.confirmRegionSelection = confirmRegionSelection
             view.showRegionCaptureInstructions = showRegionCaptureInstructions
             view.setAccessibilityElement(true)
+            let confirmation = confirmRegionSelection
+                ? "Press Return to confirm the selected region."
+                : "Selecting a region captures it immediately."
             view.setAccessibilityLabel(
-                "Choose a region to capture. Use arrow keys to move one capture pixel, or Shift and an arrow key to move ten pixels. Press Space to set each corner, then Return to capture. Drag with the mouse to select. Press S to snap to the area under the pointer; while snapping, Up Arrow and Down Arrow choose a larger or smaller area and Return captures it. Press M to toggle the pixel magnifier, or Escape to cancel."
+                "Choose a region to capture. Use arrow keys to move one capture pixel, or Shift and an arrow key to move ten pixels. Press Space to start, then press Space or click to finish. You can also drag with the mouse. Press S to snap to the area under the pointer. Use Up Arrow and Down Arrow to choose a larger or smaller area, then click or press Return to select it. \(confirmation) Press M to toggle the pixel magnifier, or Escape to cancel."
             )
             view.onComplete = { [weak self] region in
                 self?.finish(with: region)
@@ -1353,7 +1356,9 @@ private class RegionSelectionView: NSView {
         if selection.phase == .ready {
             announceReady()
         } else if wasAiming {
-            AccessibilityAnnouncementService.shared.announce("Start corner set.", priority: .medium)
+            AccessibilityAnnouncementService.shared.announce(
+                "Start corner set. Press Space or click to finish.", priority: .medium
+            )
         } else {
             AccessibilityAnnouncementService.shared.announce(
                 "Move the crosshair to a different pixel to set the end corner.", priority: .medium
@@ -1393,8 +1398,8 @@ private class RegionSelectionView: NSView {
         let stage: String
         switch selection.phase {
         case .aiming: stage = "Choose the start corner"
-        case .anchored: stage = "Choose the end corner"
-        case .ready: stage = "Ready to capture"
+        case .anchored: stage = "Press Space or click to set the end corner"
+        case .ready: stage = "Press Return to capture"
         }
         setAccessibilityValue(
             "\(stage). X \(selection.point.x), Y \(selection.point.y), \(dimensions) pixels."
@@ -1591,6 +1596,7 @@ private class RegionSelectionView: NSView {
 
     private func drawHint() {
         guard showRegionCaptureInstructions else { return }
+        let action = confirmRegionSelection ? "review" : "capture"
         let text: String
         if keyboardPreparation {
             text = "Preparing pixel coordinates…  ·  Esc to cancel"
@@ -1601,14 +1607,14 @@ private class RegionSelectionView: NSView {
             case .aiming:
                 text = "Arrows to move · Shift for 10 px · Space to start · Esc to cancel"
             case .anchored:
-                text = "Move to the other corner · Space to finish · Esc to cancel"
+                text = "Move to the other corner · Space or click to \(action) · Esc to cancel"
             case .ready:
                 text = "Return to capture · Esc to cancel"
             }
         } else if snapMode {
             text = snapInsideApps
-                ? "Click or Return to capture  ·  Scroll or ↑ ↓ for a larger or smaller area  ·  Drag to select  ·  S to stop snapping  ·  Esc to cancel"
-                : "Click or Return to capture window  ·  Drag to select  ·  S to stop snapping  ·  Esc to cancel  ·  Allow Accessibility in Settings › General to snap inside apps"
+                ? "Click or Return to \(action)  ·  Scroll or ↑ ↓ for a larger or smaller area  ·  Drag to select  ·  S to stop snapping  ·  Esc to cancel"
+                : "Click or Return to \(action) window  ·  Drag to select  ·  S to stop snapping  ·  Esc to cancel  ·  Allow Accessibility in Settings › General to snap inside apps"
         } else {
             text = "Drag or use arrows · Space to start · S to snap · M to magnify · Esc to cancel"
         }
