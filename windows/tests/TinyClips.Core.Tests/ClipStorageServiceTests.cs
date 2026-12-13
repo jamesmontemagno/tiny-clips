@@ -1,3 +1,4 @@
+using TinyClips.Core.Capture;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
 
@@ -87,6 +88,82 @@ public sealed class ClipStorageServiceTests
         var suffixedPath = service.GenerateFilePath(CaptureType.Screenshot, "png", "(trimmed)");
         Assert.Contains("(trimmed)", Path.GetFileNameWithoutExtension(suffixedPath));
         Assert.EndsWith(".png", suffixedPath, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(false, "Take 1 (unfinished).mp4")]
+    [InlineData(true, "Preset (unfinished).mp4")]
+    public void UnfinishedRecording_PreservesBytesInVideoFolder(bool studio, string expectedName)
+    {
+        using var files = new RecordingFiles();
+        var source = studio ? files.Screen : Path.Combine(files.Videos, "Take 1.mp4");
+        File.WriteAllBytes(source, [1, 2, 3]);
+
+        var kept = UnfinishedRecording.Keep(source, files.Storage);
+
+        Assert.Equal(Path.Combine(files.Videos, expectedName), kept);
+        Assert.False(File.Exists(source));
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(kept!));
+    }
+
+    [Fact]
+    public void UnfinishedRecording_DoesNotOverwriteAnEarlierRecovery()
+    {
+        using var files = new RecordingFiles();
+        var source = Path.Combine(files.Videos, "Preset.mp4");
+        var existing = Path.Combine(files.Videos, "Preset (unfinished).mp4");
+        File.WriteAllBytes(source, [1]);
+        File.WriteAllBytes(existing, [2]);
+
+        var kept = UnfinishedRecording.Keep(source, files.Storage);
+
+        Assert.Equal(Path.Combine(files.Videos, "Preset (unfinished) 2.mp4"), kept);
+        Assert.Equal([1], File.ReadAllBytes(kept!));
+        Assert.Equal([2], File.ReadAllBytes(existing));
+    }
+
+    [Fact]
+    public void UnfinishedRecording_ReportsOriginalPathWhenMoveFails()
+    {
+        using var files = new RecordingFiles();
+        File.WriteAllBytes(files.Screen, [1]);
+        Directory.Delete(files.Videos);
+        File.WriteAllText(files.Videos, "Not a directory");
+
+        Assert.Equal(files.Screen, UnfinishedRecording.Keep(files.Screen, files.Storage));
+        Assert.Equal([1], File.ReadAllBytes(files.Screen));
+    }
+
+    [Fact]
+    public void UnfinishedRecording_DoesNotReportAnEmptyOrMissingFile()
+    {
+        using var files = new RecordingFiles();
+        File.WriteAllBytes(files.Screen, []);
+
+        Assert.Null(UnfinishedRecording.Keep(files.Screen, files.Storage));
+        Assert.False(File.Exists(files.Screen));
+        Assert.Null(UnfinishedRecording.Keep(files.Screen, files.Storage));
+        Assert.Empty(Directory.EnumerateFiles(files.Videos));
+    }
+
+    private sealed class RecordingFiles : IDisposable
+    {
+        private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory();
+
+        public RecordingFiles()
+        {
+            Videos = _directory.CreateSubdirectory("Videos").FullName;
+            var settings = CreateSettings();
+            settings.UseDefaultSaveDirectories = false;
+            settings.VideoSaveDirectory = Videos;
+            Storage = new ClipStorageService(settings, new FixedFileNameService(), new FileSystem());
+        }
+
+        public string Videos { get; }
+        public string Screen => Path.Combine(_directory.FullName, "screen.mp4");
+        public ClipStorageService Storage { get; }
+
+        public void Dispose() => _directory.Delete(recursive: true);
     }
 
     private static ICaptureSettings CreateSettings() => new CaptureSettings(new TestSettingsService());
