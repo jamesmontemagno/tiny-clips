@@ -110,6 +110,8 @@ final class CameraTakeTests: XCTestCase {
         XCTAssertEqual(CameraTakeTime.format(0), "0:00")
         XCTAssertEqual(CameraTakeTime.format(7.9), "0:07")
         XCTAssertEqual(CameraTakeTime.format(723), "12:03")
+        XCTAssertEqual(CameraTakeTime.format(3599), "59:59")
+        XCTAssertEqual(CameraTakeTime.format(3600), "1:00:00")
         XCTAssertEqual(CameraTakeTime.format(3723), "1:02:03")
         XCTAssertEqual(CameraTakeTime.format(-5), "0:00")
         XCTAssertEqual(CameraTakeTime.format(.nan), "0:00")
