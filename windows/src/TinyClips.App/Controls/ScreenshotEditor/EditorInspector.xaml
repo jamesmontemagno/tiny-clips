@@ -66,7 +66,7 @@
                     <TextBlock
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="Drag on the image to select the area to keep."
+                        Text="Drag from the image or the surrounding margin to select the area to keep."
                         TextWrapping="Wrap" />
                     <Button
                         x:Name="ApplyCropButton"

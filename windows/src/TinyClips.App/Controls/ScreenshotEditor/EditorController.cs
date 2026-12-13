@@ -2287,35 +2287,6 @@ internal sealed class EditorController : IDisposable
 
     // -- Crop -------------------------------------------------------------------------------
 
-    public BitmapBounds? MapSelectionToPixels(Rect selectionCanvasRect, double hostW, double hostH)
-    {
-        if (_bitmap is null)
-        {
-            return null;
-        }
-
-        double imgW = _bitmap.PixelWidth;
-        double imgH = _bitmap.PixelHeight;
-        var (scale, offsetX, offsetY) = ImageLayout(hostW, hostH);
-        if (scale <= 0)
-        {
-            return null;
-        }
-
-        var pxLeft = Math.Clamp((selectionCanvasRect.X - offsetX) / scale, 0, imgW);
-        var pxTop = Math.Clamp((selectionCanvasRect.Y - offsetY) / scale, 0, imgH);
-        var pxRight = Math.Clamp((selectionCanvasRect.X + selectionCanvasRect.Width - offsetX) / scale, 0, imgW);
-        var pxBottom = Math.Clamp((selectionCanvasRect.Y + selectionCanvasRect.Height - offsetY) / scale, 0, imgH);
-
-        return new BitmapBounds
-        {
-            X = (uint)Math.Round(pxLeft),
-            Y = (uint)Math.Round(pxTop),
-            Width = (uint)Math.Round(pxRight - pxLeft),
-            Height = (uint)Math.Round(pxBottom - pxTop),
-        };
-    }
-
     public async Task ApplyCropAsync(BitmapBounds bounds)
     {
         if (!CanExport || _isUndoing || bounds.Width < 1 || bounds.Height < 1)

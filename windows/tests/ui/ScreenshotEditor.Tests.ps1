@@ -142,11 +142,11 @@ if (-not $first) {
 }
 $firstTarget = @("-w", "$($first.hwnd)")
 
-function Get-CanvasPoint([double]$x, [double]$y) {
+function Get-CanvasPoint([double]$x, [double]$y, [int]$offsetX = 0) {
     $canvas = @((Invoke-UI search "OverlayCanvas" @firstTarget --json | ConvertFrom-Json).matches |
         Where-Object automationId -eq "OverlayCanvas")
     if ($canvas.Count -ne 1) { throw "Expected one annotation canvas." }
-    "$([Math]::Round($canvas[0].x + $canvas[0].width * $x)),$([Math]::Round($canvas[0].y + $canvas[0].height * $y))"
+    "$([Math]::Round($canvas[0].x + $canvas[0].width * $x + $offsetX)),$([Math]::Round($canvas[0].y + $canvas[0].height * $y))"
 }
 
 Test-UI "Clean editor keeps edit commands disabled" {
@@ -197,6 +197,30 @@ Test-UI "Padding updates the output-resolution name" {
 Test-UI "Removing padding restores scaled output-resolution metadata" {
     Invoke-UI set-value "EditorPaddingSlider" 0 @firstTarget
     Assert-OutputResolution $scaledOutputResolution | Out-Null
+}
+
+Test-UI "Crop starts beyond the overlay at Fit and in the zoomed-out viewport" {
+    Invoke-UI invoke "Fit screenshot to viewport" @firstTarget
+    try {
+        Invoke-UI invoke "EditorToolCrop" @firstTarget
+        Invoke-UI wait-for "EditorApplyCropButton" @firstTarget -p IsEnabled --value False -t 3000
+        # Start in the narrow Fit margin, not on the overlay itself.
+        Invoke-UI drag (Get-CanvasPoint 0 .4 -6) (Get-CanvasPoint 1 .6 6) @firstTarget
+        Invoke-UI wait-for "EditorApplyCropButton" @firstTarget -p IsEnabled --value True -t 3000
+
+        Invoke-UI invoke "Zoom out" @firstTarget
+        Invoke-UI wait-for "Zoom percentage, 75%" @firstTarget -t 3000
+        Invoke-UI drag (Get-CanvasPoint 1 .4 6) (Get-CanvasPoint 1 .6 24) @firstTarget
+        Invoke-UI wait-for "EditorApplyCropButton" @firstTarget -p IsEnabled --value False -t 3000
+        Invoke-UI drag (Get-CanvasPoint 1 .6 24) (Get-CanvasPoint .5 .4) @firstTarget
+        Invoke-UI wait-for "EditorApplyCropButton" @firstTarget -p IsEnabled --value True -t 3000
+        Invoke-UI send-keys "escape" @firstTarget --via send-input
+        Invoke-UI wait-for "EditorApplyCropButton" @firstTarget -p IsEnabled --value False -t 3000
+        Assert-OutputResolution $scaledOutputResolution | Out-Null
+    }
+    finally {
+        Invoke-UI invoke "ScreenshotEditorNativeSizeButton" @firstTarget
+    }
 }
 
 Test-UI "Rectangle gestures edit only their starting target and keep the drawing defaults" {
