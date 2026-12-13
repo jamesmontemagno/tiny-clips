@@ -62,6 +62,18 @@ enum HotKeyAction: UInt32, CaseIterable, Hashable {
     func isGloballyActive(isRecording: Bool) -> Bool {
         self != .stopRecording || isRecording
     }
+
+    /// The capture picker this action opens, or nil when it captures without the picker.
+    var capturePickerIntent: CapturePickerIntent? {
+        switch self {
+        case .screenshot: return .screenshot
+        case .recordVideo: return .video
+        case .studioRecording: return .studio
+        case .recordGif: return .gif
+        case .copyTextFromRegion, .screenshotRegion, .screenshotWindow, .screenshotScreen, .stopRecording:
+            return nil
+        }
+    }
 }
 
 // MARK: - HotKeyBinding

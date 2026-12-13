@@ -34,7 +34,7 @@ class CapturePickerPanel: NSPanel {
     private var onCapture: ((CapturePickerMode, Bool, Int, Int) -> Void)?
     private var onCancel: (() -> Void)?
     private let state: CapturePickerState
-    private var intent: CapturePickerIntent = .screenshot
+    private(set) var intent: CapturePickerIntent = .screenshot
 
     override var canBecomeKey: Bool { true }
 

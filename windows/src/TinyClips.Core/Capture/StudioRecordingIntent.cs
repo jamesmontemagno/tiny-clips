@@ -70,6 +70,15 @@ public sealed class StudioRecordingIntent
     };
 
     /// <summary>
+    /// The picker a new request would show, without changing what the recording being set up is.
+    /// Used to tell whether a request asks for the picker that is already open.
+    /// </summary>
+    public CapturePickerIntent GetRequestedPickerIntent(CaptureType type, VideoRecordingCommand? command) =>
+        type == CaptureType.Video && command is { } asked && asked != VideoRecordingCommand.PickerReturned
+            ? asked == VideoRecordingCommand.StudioRecording ? CapturePickerIntent.Studio : CapturePickerIntent.Video
+            : GetPickerIntent(type);
+
+    /// <summary>
     /// The options the recording is set up with. Anything other than a Studio recording gets
     /// <see cref="VideoRecordingOptions.Default"/>, which is the ordinary recording path.
     /// </summary>

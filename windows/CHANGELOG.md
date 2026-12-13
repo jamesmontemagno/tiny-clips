@@ -14,6 +14,7 @@ own `CHANGELOG.md` at the repository root.
 - Video, Studio, and camera-only setup now show a slim live microphone level bar beside the microphone button. Hover it for status: quiet input and permission/device problems have separate messages, and problems turn the bar red. It appears only while the microphone is on, without adding a row or shifting the toolbar. Preview audio is not saved, and the microphone is released before recording starts. This feedback is UI-only.
 
 ### Changed
+- With a capture picker open, choosing another capture from the tray or its hotkey (Screenshot, Record video, Studio, Record GIF, a direct screenshot mode, or Recognize text) now closes that picker and starts the new capture instead of being ignored. Asking for the picker that is already open does nothing. This is UI-only; Agent Control still reports a busy picker.
 - Studio’s Background swatches have more room between them, so solid and gradient presets are easier to tell apart and click.
 - Updated the Windows app to .NET 11, C# 15, and Windows App SDK 2.7.0. Direct installers remain self-contained CoreCLR packages; Store builds remain framework-dependent. No new Agent Control commands or project-format changes.
 - Studio audio mixing reuses bounded, owned decoder-block buffers instead of allocating a copy for every normal block, preserving exact samples and seek behavior.

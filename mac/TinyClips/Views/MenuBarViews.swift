@@ -33,7 +33,7 @@ struct MenuBarContentView: View {
             }
             .keyboardShortcut(settings.hotKeyBinding(for: .screenshot).swiftUIShortcut)
             .accessibilityHint("Starts screenshot capture.")
-            .disabled(captureManager.isCaptureActionInProgress)
+            .disabled(captureManager.isCaptureActionBlocked(for: .screenshot))
 
             Button {
                 captureManager.copyTextFromRegion()
@@ -42,7 +42,7 @@ struct MenuBarContentView: View {
             }
             .keyboardShortcut(settings.hotKeyBinding(for: .copyTextFromRegion).swiftUIShortcut)
             .accessibilityHint("Selects a screen region and copies recognized text to the clipboard.")
-            .disabled(captureManager.isCaptureActionInProgress)
+            .disabled(captureManager.isCaptureActionBlocked(for: nil))
 
             Button {
                 captureManager.startVideoRecording()
@@ -51,7 +51,7 @@ struct MenuBarContentView: View {
             }
             .keyboardShortcut(settings.hotKeyBinding(for: .recordVideo).swiftUIShortcut)
             .accessibilityHint("Starts video recording.")
-            .disabled(captureManager.isCaptureActionInProgress)
+            .disabled(captureManager.isCaptureActionBlocked(for: .video))
 
             Button {
                 captureManager.startStudio()
@@ -62,7 +62,7 @@ struct MenuBarContentView: View {
             .accessibilityHint(settings.studioAskHowToStart
                 ? "Asks whether to record now, plan a video, start from a template, or continue a planned project in Tiny Clips Studio."
                 : "Starts a video recording that opens in Tiny Clips Studio, with the screen and camera kept as separate layers.")
-            .disabled(captureManager.isCaptureActionInProgress)
+            .disabled(captureManager.isCaptureActionBlocked(for: .studio))
 
             Button {
                 captureManager.startGifRecording()
@@ -71,7 +71,7 @@ struct MenuBarContentView: View {
             }
             .keyboardShortcut(settings.hotKeyBinding(for: .recordGif).swiftUIShortcut)
             .accessibilityHint("Starts GIF recording.")
-            .disabled(captureManager.isCaptureActionInProgress)
+            .disabled(captureManager.isCaptureActionBlocked(for: .gif))
 
             Divider()
         } else {
