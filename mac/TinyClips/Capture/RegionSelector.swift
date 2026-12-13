@@ -27,26 +27,6 @@ struct RegionMagnifierState {
     }
 }
 
-/// Snap-to-window for region selection (S). The App Sandbox blocks reading other apps' UI
-/// elements, so macOS snaps to whole windows; Windows also snaps to panes via UI Automation.
-enum RegionWindowSnap {
-    /// Converts a ScreenCaptureKit / Window Server frame (top-left origin, Y down) to AppKit
-    /// global coordinates (bottom-left origin of the primary screen, Y up).
-    static func appKitFrame(fromWindowServerFrame frame: CGRect, primaryScreenHeight: CGFloat) -> CGRect {
-        CGRect(x: frame.minX, y: primaryScreenHeight - frame.maxY, width: frame.width, height: frame.height)
-    }
-
-    /// The part of the topmost window under `point` that lies on `screen`, in AppKit global
-    /// coordinates. `frontToBack` must be ordered frontmost first. Nil when no window is there.
-    static func target(at point: CGPoint, frontToBack: [CGRect], screen: CGRect) -> CGRect? {
-        guard screen.contains(point),
-              let index = WindowPickerHitTesting.topmostIndex(in: frontToBack, containing: point)
-        else { return nil }
-        let clipped = frontToBack[index].intersection(screen)
-        return clipped.isNull || clipped.isEmpty ? nil : clipped
-    }
-}
-
 struct RegionMagnifierGeometry: Equatable {
     let screenFrame: CGRect
     let contentRect: CGRect
@@ -533,8 +513,13 @@ private class RegionSelectorController {
     private var keyboardGeometrySessions: [ObjectIdentifier: UUID] = [:]
     private var pendingKeyboardEvents: [ObjectIdentifier: [NSEvent]] = [:]
     private weak var keyboardOwner: RegionSelectionView?
-    /// Snappable window frames in AppKit global coordinates, frontmost first.
-    private var snapFrames: [CGRect] = []
+    // Snap-to-content (S) lasts only for this region selection.
+    private var snapProbe: RegionSnapProbe?
+    private var snapSelection = RegionSnapSelection()
+    private var snapSession = 0
+    private var snapToken = 0
+    /// The overlay the pointer was last over while snapping; only it shows the highlight.
+    private weak var snapView: RegionSelectionView?
 
     init(
         screen: NSScreen? = nil,
@@ -569,7 +554,7 @@ private class RegionSelectorController {
             view.showRegionCaptureInstructions = showRegionCaptureInstructions
             view.setAccessibilityElement(true)
             view.setAccessibilityLabel(
-                "Choose a region to capture. Use arrow keys to move one capture pixel, or Shift and an arrow key to move ten pixels. Press Space to set each corner, then Return to capture. Drag with the mouse to select. Press S to snap to a window, M to toggle the pixel magnifier, or Escape to cancel."
+                "Choose a region to capture. Use arrow keys to move one capture pixel, or Shift and an arrow key to move ten pixels. Press Space to set each corner, then Return to capture. Drag with the mouse to select. Press S to snap to the area under the pointer; while snapping, Up Arrow and Down Arrow choose a larger or smaller area and Return captures it. Press M to toggle the pixel magnifier, or Escape to cancel."
             )
             view.onComplete = { [weak self] region in
                 self?.finish(with: region)
@@ -601,6 +586,9 @@ private class RegionSelectorController {
                 guard self.keyboardOwner == nil || self.keyboardOwner === view else { return }
                 self.moveMagnifier(in: view, to: point)
                 self.updateSnap(in: view, at: point)
+            }
+            view.onSnapStep = { [weak self] delta in
+                self?.stepSnap(delta) ?? false
             }
             view.onExit = { [weak self, weak view] in
                 guard let self, let view, self.magnifierView === view,
@@ -726,9 +714,15 @@ private class RegionSelectorController {
                     setMagnifierActive(false)
                 }
                 setSnapActive(active)
-                AccessibilityAnnouncementService.shared.announce(
-                    active ? "Snapping on" : "Snapping off", priority: .medium
-                )
+                let message: String
+                if !active {
+                    message = "Snapping off"
+                } else if RegionSnapContent.isAvailable {
+                    message = "Snapping on"
+                } else {
+                    message = "Snapping on. Snapping to whole windows. To snap to areas inside apps, allow Accessibility in TinyClips General settings."
+                }
+                AccessibilityAnnouncementService.shared.announce(message, priority: .medium)
             }
             return nil
         }
@@ -739,6 +733,16 @@ private class RegionSelectorController {
         if event.type == .keyDown, event.keyCode == 36 || event.keyCode == 76, snapActive,
            let view = selectionViews.first(where: { $0.snapFrame != nil }) {
             view.commitSnap()
+            return nil
+        }
+        // While snapping, Up and Down choose a larger or smaller area, as on Windows; Left and
+        // Right do nothing. Space still switches to keyboard selection.
+        if event.type == .keyDown, snapActive, keyboardOwner == nil,
+           [123, 124, 125, 126].contains(Int(event.keyCode)),
+           event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+            if event.keyCode == 126 || event.keyCode == 125 {
+                stepSnap(event.keyCode == 126 ? 1 : -1)
+            }
             return nil
         }
         let pointer = NSEvent.mouseLocation
@@ -892,9 +896,22 @@ private class RegionSelectorController {
     private func setSnapActive(_ active: Bool) {
         guard !didFinish else { return }
         snapActive = active
-        snapFrames = active ? currentSnapFrames() : []
-        selectionViews.forEach { $0.setSnapMode(active) }
+        stopSnapProbe()
+        let insideApps = active && RegionSnapContent.isAvailable
+        selectionViews.forEach { $0.setSnapMode(active, insideApps: insideApps) }
         guard active else { return }
+
+        let primaryHeight = CaptureCoordinateMath.primaryDisplayHeight(
+            forDisplayFrames: NSScreen.screens.map(\.frame)
+        )
+        snapSession += 1
+        let session = snapSession
+        snapProbe = RegionSnapProbe(
+            windows: currentSnapWindows(primaryScreenHeight: primaryHeight),
+            source: RegionSnapContent.makeSource(primaryScreenHeight: primaryHeight)
+        ) { [weak self] result in
+            self?.applySnapResult(result, session: session)
+        }
 
         let cursor = NSEvent.mouseLocation
         guard let window = windows.first(where: { $0.screen?.frame.contains(cursor) == true }),
@@ -902,28 +919,61 @@ private class RegionSelectorController {
         updateSnap(in: view, at: view.convert(window.convertPoint(fromScreen: cursor), from: nil))
     }
 
-    private func updateSnap(in view: RegionSelectionView, at point: NSPoint) {
-        guard snapActive, !didFinish, !view.isDragging, !view.keyboardSelectionActive,
-              let window = view.window, let screen = window.screen else { return }
-        let global = window.convertPoint(toScreen: view.convert(point, to: nil))
-        let target = RegionWindowSnap.target(at: global, frontToBack: snapFrames, screen: screen.frame)
-        for other in selectionViews where other !== view {
-            other.setSnapFrame(nil)
-        }
-        view.setSnapFrame(target)
+    private func stopSnapProbe() {
+        snapProbe?.stop()
+        snapProbe = nil
+        snapSelection.reset()
+        snapView = nil
     }
 
-    /// Reads visible app windows from Window Server. Bounds stay readable in the App Sandbox
-    /// without Screen Recording access; other apps' UI element trees do not.
-    private func currentSnapFrames() -> [CGRect] {
+    private func updateSnap(in view: RegionSelectionView, at point: NSPoint) {
+        guard snapActive, !didFinish, !view.isDragging, !view.keyboardSelectionActive,
+              let window = view.window, let snapProbe else { return }
+        let global = window.convertPoint(toScreen: view.convert(point, to: nil))
+        snapView = view
+        snapSelection.move(to: global)
+        snapToken = snapProbe.request(at: global)
+    }
+
+    private func applySnapResult(_ result: RegionSnapProbe.Result, session: Int) {
+        guard snapActive, !didFinish, session == snapSession, result.token == snapToken else { return }
+        snapSelection.update(result.target)
+        showSnap()
+    }
+
+    private func showSnap() {
+        let selected = snapSelection.selected
+        for view in selectionViews {
+            if view === snapView, let selected {
+                view.setSnapFrame(selected.bounds, label: RegionSnapGeometry.describe(selected.role))
+            } else {
+                view.setSnapFrame(nil, label: nil)
+            }
+        }
+    }
+
+    /// Moves the highlight to a larger (positive `delta`) or smaller area. Returns false when
+    /// nothing is highlighted, so the event is not consumed.
+    @discardableResult
+    private func stepSnap(_ delta: Int) -> Bool {
+        guard snapActive, !didFinish, snapSelection.selected != nil,
+              !selectionViews.contains(where: { $0.isDragging }) else { return false }
+        if snapSelection.step(delta) {
+            showSnap()
+        }
+        return true
+    }
+
+    /// Reads visible app windows from Window Server, frontmost first. Bounds stay readable in the
+    /// App Sandbox without Screen Recording access.
+    private func currentSnapWindows(primaryScreenHeight: CGFloat) -> [RegionSnapWindow] {
         guard let info = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
         ) as? [[String: Any]] else { return [] }
         let overlayIDs = Set(windows.map { CGWindowID($0.windowNumber) })
         let includeTinyClips = CaptureSettings.shared.includeTinyClipsInCapture
         let ownPID = ProcessInfo.processInfo.processIdentifier
-        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
-        return info.compactMap { window -> CGRect? in
+        return info.compactMap { window -> RegionSnapWindow? in
             guard let number = window[kCGWindowNumber as String] as? NSNumber,
                   !overlayIDs.contains(CGWindowID(number.uint32Value)),
                   ((window[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0) == 0,
@@ -941,7 +991,13 @@ private class RegionSelectorController {
                         || excludedBundleIdentifiers.contains(bundleIdentifier) {
                 return nil
             }
-            return RegionWindowSnap.appKitFrame(fromWindowServerFrame: bounds, primaryScreenHeight: primaryHeight)
+            return RegionSnapWindow(
+                windowID: CGWindowID(number.uint32Value),
+                ownerPID: pid,
+                frame: RegionSnapWindow.appKitFrame(
+                    fromWindowServerFrame: bounds, primaryScreenHeight: primaryScreenHeight
+                )
+            )
         }
     }
 
@@ -1080,6 +1136,7 @@ private class RegionSelectorController {
         keyboardGeometrySessions.removeAll()
         pendingKeyboardEvents.removeAll()
         setMagnifierActive(false)
+        stopSnapProbe()
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers.removeAll()
 
@@ -1106,6 +1163,8 @@ private class RegionSelectionView: NSView {
     var onExit: (() -> Void)?
     var onMouseBegin: (() -> Bool)?
     var onReview: (() -> Void)?
+    /// Asks for a larger (positive) or smaller snap area; returns whether it was handled.
+    var onSnapStep: ((Int) -> Bool)?
 
     private var startPoint: NSPoint?
     private var currentPoint: NSPoint?
@@ -1123,10 +1182,15 @@ private class RegionSelectionView: NSView {
     private(set) var magnifierGeometry: RegionMagnifierGeometry?
     private(set) var magnifierPoint: NSPoint = .zero
     private var snapMode = false
-    /// The snapped window in view coordinates, shown until a drag turns freeform.
+    private var snapInsideApps = false
+    /// The snapped area in view coordinates, shown until a drag turns freeform.
     private(set) var snapFrame: NSRect?
+    private var snapLabel = "Window"
+    private var snapScrollDistance: CGFloat = 0
     private var freeform = false
     private static let snapClickSlop: CGFloat = 4
+    /// Trackpad scrolling distance, in points, that steps one snap level.
+    private static let snapScrollStep: CGFloat = 24
 
     var isDragging: Bool { startPoint != nil }
     var isMouseDragging: Bool { startPoint != nil }
@@ -1485,7 +1549,9 @@ private class RegionSelectionView: NSView {
                 text = "Return to capture · Esc to cancel"
             }
         } else if snapMode {
-            text = "Click or Return to capture window  ·  Drag to select a region  ·  S to stop snapping  ·  Esc to cancel"
+            text = snapInsideApps
+                ? "Click or Return to capture  ·  Scroll or ↑ ↓ for a larger or smaller area  ·  Drag to select  ·  S to stop snapping  ·  Esc to cancel"
+                : "Click or Return to capture window  ·  Drag to select  ·  S to stop snapping  ·  Esc to cancel  ·  Allow Accessibility in Settings › General to snap inside apps"
         } else {
             text = "Drag or use arrows · Space to start · S to snap · M to magnify · Esc to cancel"
         }
@@ -1544,28 +1610,33 @@ private class RegionSelectionView: NSView {
         needsDisplay = true
     }
 
-    func setSnapMode(_ active: Bool) {
+    func setSnapMode(_ active: Bool, insideApps: Bool) {
         snapMode = active
+        snapInsideApps = insideApps
+        snapScrollDistance = 0
         if !active {
             snapFrame = nil
         }
         needsDisplay = true
     }
 
-    /// Highlights `globalFrame` (AppKit global coordinates); nil clears it.
-    func setSnapFrame(_ globalFrame: CGRect?) {
+    /// Highlights `globalFrame` (AppKit global coordinates) as a `label` area; nil clears it.
+    /// Ignored while the mouse is down so a late probe result cannot move a click or drag.
+    func setSnapFrame(_ globalFrame: CGRect?, label: String?) {
         guard snapMode, !isDragging, !keyboardSelectionActive else { return }
         let frame = globalFrame.flatMap { global -> NSRect? in
             guard let window else { return nil }
             let local = convert(window.convertFromScreen(global), from: nil).intersection(bounds)
             return local.isNull || local.isEmpty ? nil : local
         }
-        guard frame != snapFrame else { return }
+        let label = label ?? "Window"
+        guard frame != snapFrame || label != snapLabel else { return }
         snapFrame = frame
+        snapLabel = label
         needsDisplay = true
         if let frame, let region = captureRegion(for: frame) {
             AccessibilityAnnouncementService.shared.announce(
-                "Window, \(region.pixelWidth) by \(region.pixelHeight) pixels", priority: .low
+                "\(label), \(region.pixelWidth) by \(region.pixelHeight) pixels", priority: .low
             )
         }
     }
@@ -1587,7 +1658,7 @@ private class RegionSelectionView: NSView {
         border.stroke()
 
         guard showRegionCaptureInstructions, let region = captureRegion(for: frame) else { return }
-        let text = "Window · \(region.pixelWidth) × \(region.pixelHeight)"
+        let text = "\(snapLabel) · \(region.pixelWidth) × \(region.pixelHeight)"
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .medium),
             .foregroundColor: NSColor.white,
@@ -1807,6 +1878,32 @@ private class RegionSelectionView: NSView {
 
     override func mouseExited(with event: NSEvent) {
         onExit?()
+    }
+
+    /// While snapping, scrolling up (in the device's direction, so natural scrolling does not flip
+    /// it) picks a larger area and scrolling down a smaller one, like ↑ and ↓.
+    override func scrollWheel(with event: NSEvent) {
+        guard snapMode, snapFrame != nil, !isDragging, event.momentumPhase.isEmpty else {
+            if !snapMode { super.scrollWheel(with: event) }
+            return
+        }
+        if event.phase.contains(.began) || event.phase.contains(.mayBegin) {
+            snapScrollDistance = 0
+        }
+        let deltaY = event.isDirectionInvertedFromDevice ? -event.scrollingDeltaY : event.scrollingDeltaY
+        guard deltaY != 0 else { return }
+        if !event.hasPreciseScrollingDeltas {
+            _ = onSnapStep?(deltaY > 0 ? 1 : -1)
+            return
+        }
+        if (snapScrollDistance > 0) != (deltaY > 0) {
+            snapScrollDistance = 0
+        }
+        snapScrollDistance += deltaY
+        if abs(snapScrollDistance) >= Self.snapScrollStep {
+            _ = onSnapStep?(snapScrollDistance > 0 ? 1 : -1)
+            snapScrollDistance = 0
+        }
     }
 
     override func mouseDragged(with event: NSEvent) {

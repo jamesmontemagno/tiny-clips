@@ -138,24 +138,169 @@ final class CaptureMathTests: XCTestCase {
         XCTAssertFalse(state.accepts(latest))
     }
 
-    func testRegionWindowSnapPicksTopmostWindowClippedToScreen() {
-        let primaryHeight: CGFloat = 1000
-        let converted = RegionWindowSnap.appKitFrame(
+    func testRegionSnapWindowConvertsFramesAndPicksTopmostWindow() {
+        let converted = RegionSnapWindow.appKitFrame(
             fromWindowServerFrame: CGRect(x: 10, y: 100, width: 300, height: 200),
-            primaryScreenHeight: primaryHeight
+            primaryScreenHeight: 1000
         )
         XCTAssertEqual(converted, CGRect(x: 10, y: 700, width: 300, height: 200))
 
-        let screen = CGRect(x: 0, y: 0, width: 1000, height: 1000)
-        let front = CGRect(x: 100, y: 100, width: 200, height: 200)
-        let back = CGRect(x: -500, y: 0, width: 1200, height: 800)
-        XCTAssertEqual(RegionWindowSnap.target(at: CGPoint(x: 150, y: 150), frontToBack: [front, back], screen: screen), front)
+        let front = RegionSnapWindow(windowID: 1, ownerPID: 10, frame: CGRect(x: 100, y: 100, width: 200, height: 200))
+        let back = RegionSnapWindow(windowID: 2, ownerPID: 20, frame: CGRect(x: -500, y: 0, width: 1200, height: 800))
+        XCTAssertEqual(RegionSnapWindow.topmost(in: [front, back], at: CGPoint(x: 150, y: 150)), front)
+        XCTAssertEqual(RegionSnapWindow.topmost(in: [front, back], at: CGPoint(x: 500, y: 500)), back)
+        XCTAssertNil(RegionSnapWindow.topmost(in: [front, back], at: CGPoint(x: 500, y: 900)))
+    }
+
+    func testRegionSnapResolveClipsDropsAndMergesLevelsInsideTheWindow() {
+        let window = CGRect(x: 0, y: 0, width: 800, height: 600)
+        let point = CGPoint(x: 100, y: 100)
+        let chain = [
+            RegionSnapElement(bounds: CGRect(x: 90, y: 90, width: 20, height: 20), role: .other),
+            RegionSnapElement(bounds: CGRect(x: 300, y: 300, width: 100, height: 100), role: .pane),
+            RegionSnapElement(bounds: CGRect(x: 50, y: 50, width: 200, height: 150), role: .other),
+            RegionSnapElement(bounds: CGRect(x: 51, y: 49, width: 200, height: 151), role: .document),
+            RegionSnapElement(bounds: CGRect(x: -100, y: 0, width: 500, height: 400), role: .pane),
+            RegionSnapElement(bounds: CGRect(x: -1, y: 1, width: 802, height: 598), role: .group),
+        ]
+
+        let target = RegionSnapGeometry.resolve(innermostFirst: chain, window: window, point: point)
+
+        XCTAssertEqual(target?.levels, [
+            RegionSnapElement(bounds: CGRect(x: 50, y: 50, width: 200, height: 150), role: .document),
+            RegionSnapElement(bounds: CGRect(x: 0, y: 0, width: 400, height: 400), role: .pane),
+            RegionSnapElement(bounds: window, role: .window),
+        ])
+        XCTAssertEqual(target?.defaultLevel, 0)
+        XCTAssertNil(RegionSnapGeometry.resolve(innermostFirst: chain, window: window, point: CGPoint(x: 900, y: 100)))
         XCTAssertEqual(
-            RegionWindowSnap.target(at: CGPoint(x: 500, y: 500), frontToBack: [front, back], screen: screen),
-            CGRect(x: 0, y: 0, width: 700, height: 800)
+            RegionSnapGeometry.resolve(innermostFirst: [], window: window, point: point),
+            .window(window)
         )
-        XCTAssertNil(RegionWindowSnap.target(at: CGPoint(x: 500, y: 900), frontToBack: [front, back], screen: screen))
-        XCTAssertNil(RegionWindowSnap.target(at: CGPoint(x: -100, y: 100), frontToBack: [front, back], screen: screen))
+    }
+
+    func testRegionSnapDefaultLevelSkipsSmallAreasAndTreatsChromeAsTheWindow() {
+        let small = RegionSnapElement(bounds: CGRect(x: 0, y: 0, width: 60, height: 200), role: .group)
+        let pane = RegionSnapElement(bounds: CGRect(x: 0, y: 0, width: 300, height: 200), role: .pane)
+        let window = RegionSnapElement(bounds: CGRect(x: 0, y: 0, width: 800, height: 600), role: .window)
+        let toolbar = RegionSnapElement(bounds: CGRect(x: 0, y: 0, width: 300, height: 30), role: .toolBar)
+        let tabs = RegionSnapElement(bounds: CGRect(x: 0, y: 0, width: 300, height: 30), role: .tab)
+
+        XCTAssertEqual(RegionSnapGeometry.defaultLevel([small, pane, window]), 1)
+        XCTAssertEqual(RegionSnapGeometry.defaultLevel([toolbar, pane, window]), 1)
+        XCTAssertEqual(RegionSnapGeometry.defaultLevel([tabs, pane, window]), 2)
+        XCTAssertEqual(RegionSnapGeometry.defaultLevel([small, window]), 1)
+    }
+
+    func testRegionSnapSelectionKeepsAStepWhileThePointerStaysInsideIt() {
+        let inner = RegionSnapElement(bounds: CGRect(x: 0, y: 0, width: 200, height: 200), role: .document)
+        let outer = RegionSnapElement(bounds: CGRect(x: 0, y: 0, width: 400, height: 400), role: .pane)
+        let window = RegionSnapElement(bounds: CGRect(x: 0, y: 0, width: 800, height: 600), role: .window)
+        let target = RegionSnapTarget(levels: [inner, outer, window], defaultLevel: 0)
+        var selection = RegionSnapSelection()
+
+        XCTAssertFalse(selection.step(1))
+        selection.update(target)
+        XCTAssertEqual(selection.selected, inner)
+        XCTAssertFalse(selection.step(-1))
+        XCTAssertTrue(selection.step(1))
+        XCTAssertEqual(selection.selected, outer)
+
+        selection.move(to: CGPoint(x: 300, y: 300))
+        selection.update(RegionSnapTarget(levels: [outer, window], defaultLevel: 0))
+        XCTAssertEqual(selection.selected, outer)
+        XCTAssertTrue(selection.step(1))
+        XCTAssertFalse(selection.step(1))
+        XCTAssertEqual(selection.selected, window)
+
+        selection.move(to: CGPoint(x: 900, y: 900))
+        selection.update(target)
+        XCTAssertEqual(selection.selected, inner)
+
+        selection.update(nil)
+        XCTAssertNil(selection.selected)
+    }
+
+    func testRegionSnapPixelAnalysisFindsNestedAreasFromVisibleEdges() {
+        for scale in [1, 2] {
+            let analysis = makeSnapWindowAnalysis(scale: scale)
+            let window = CGRect(x: 1000, y: 200, width: 400, height: 300)
+            func target(atLocal x: CGFloat, _ y: CGFloat) -> RegionSnapTarget? {
+                let point = CGPoint(x: window.minX + x, y: window.maxY - y)
+                return RegionSnapGeometry.resolve(
+                    innermostFirst: analysis.elements(at: point, windowFrame: window),
+                    window: window,
+                    point: point
+                )
+            }
+            // Edges land within a point of where they are drawn, depending on the scale.
+            func assertBounds(
+                _ target: RegionSnapTarget?, _ expected: [CGRect], _ message: String,
+                line: UInt = #line
+            ) {
+                let bounds = target?.levels.map(\.bounds) ?? []
+                XCTAssertEqual(bounds.count, expected.count, "\(message) at scale \(scale): \(bounds)", line: line)
+                for (actual, rect) in zip(bounds, expected) {
+                    let error = max(
+                        abs(actual.minX - rect.minX), abs(actual.minY - rect.minY),
+                        abs(actual.maxX - rect.maxX), abs(actual.maxY - rect.maxY)
+                    )
+                    XCTAssertLessThanOrEqual(error, 2, "\(message) at scale \(scale): \(actual) vs \(rect)", line: line)
+                }
+            }
+
+            let card = CGRect(x: 1150, y: 259, width: 181, height: 141)
+            let content = CGRect(x: 1100, y: 200, width: 300, height: 260)
+            let inCard = target(atLocal: 250.5, 200.5)
+            assertBounds(inCard, [card, content, window], "card")
+            XCTAssertEqual(inCard?.defaultLevel, 0, "scale \(scale)")
+            assertBounds(target(atLocal: 172.5, 124.5), [card, content, window], "text does not split the card")
+
+            assertBounds(
+                target(atLocal: 250.5, 272.5),
+                [CGRect(x: 1120, y: 210, width: 260, height: 35), content, window],
+                "a faint rounded card"
+            )
+            assertBounds(target(atLocal: 110.5, 60.5), [content, window], "content around the cards")
+
+            let inSidebar = target(atLocal: 50.5, 150.5)
+            assertBounds(inSidebar, [CGRect(x: 1000, y: 200, width: 100, height: 260), window], "sidebar")
+            XCTAssertEqual(inSidebar?.defaultLevel, 0)
+
+            let inToolbar = target(atLocal: 200.5, 20.5)
+            XCTAssertEqual(inToolbar?.levels.map(\.role), [.titleBar, .window])
+            XCTAssertEqual(inToolbar?.defaultLevel, 1, "pointing at the toolbar selects the window")
+
+            XCTAssertEqual(analysis.elements(at: CGPoint(x: 999, y: 300), windowFrame: window), [])
+        }
+    }
+
+    /// A 400 × 300 point window drawn at `scale` pixels per point: a toolbar, a sidebar, a
+    /// bordered card containing two short text marks, and a borderless rounded card only 7 levels
+    /// lighter than the content around it, like a grouped form in dark mode.
+    private func makeSnapWindowAnalysis(scale: Int) -> RegionSnapPixelAnalysis {
+        let context = CGContext(
+            data: nil, width: 400 * scale, height: 300 * scale, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        context.translateBy(x: 0, y: CGFloat(300 * scale))
+        context.scaleBy(x: CGFloat(scale), y: -CGFloat(scale))
+        func fill(_ rect: CGRect, _ value: CGFloat, cornerRadius: CGFloat = 0) {
+            context.setFillColor(red: value / 255, green: value / 255, blue: value / 255, alpha: 1)
+            context.addPath(CGPath(
+                roundedRect: rect, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil
+            ))
+            context.fillPath()
+        }
+        fill(CGRect(x: 0, y: 0, width: 400, height: 300), 248)
+        fill(CGRect(x: 0, y: 0, width: 400, height: 40), 220)
+        fill(CGRect(x: 0, y: 40, width: 100, height: 260), 232)
+        fill(CGRect(x: 150, y: 100, width: 181, height: 141), 180)
+        fill(CGRect(x: 151, y: 101, width: 179, height: 139), 255)
+        fill(CGRect(x: 170, y: 120, width: 6, height: 10), 0)
+        fill(CGRect(x: 190, y: 120, width: 6, height: 10), 0)
+        fill(CGRect(x: 120, y: 255, width: 260, height: 35), 255, cornerRadius: 10)
+        return RegionSnapPixelAnalysis(image: context.makeImage()!, scale: CGFloat(scale))!
     }
 
     func testRegionMagnifierExcludesPickersAndScreenshotAppsWhenIncludingTinyClips() {

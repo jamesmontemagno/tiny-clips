@@ -150,6 +150,23 @@ class PermissionManager: ObservableObject {
         return NSWorkspace.shared.open(url)
     }
 
+    #if !APPSTORE
+    /// Accessibility lets region snapping (S) find panes and web content inside other apps. The
+    /// App Store sandbox does not allow it, so App Store builds detect areas from pixels instead.
+    nonisolated func accessibilityAccessGranted() -> Bool {
+        AXIsProcessTrusted()
+    }
+
+    /// Adds TinyClips to the Accessibility list (macOS shows its prompt the first time) and opens
+    /// that pane, where the user switches TinyClips on.
+    func requestAccessibilityAccess() {
+        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        guard !AXIsProcessTrustedWithOptions(options) else { return }
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") else { return }
+        NSWorkspace.shared.open(url)
+    }
+    #endif
+
     // MARK: - Internal
 
     private func checkScreenRecordingPermission(requestIfNeeded: Bool) async -> Bool {
