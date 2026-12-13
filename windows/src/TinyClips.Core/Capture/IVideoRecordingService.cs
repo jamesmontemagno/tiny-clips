@@ -2,6 +2,19 @@ using TinyClips.Core.Models;
 
 namespace TinyClips.Core.Capture;
 
+public sealed record VideoRecordingFailure(bool WriteFailed, string? UnfinishedPath, bool IsTemporary)
+{
+    public string Reason => WriteFailed
+        ? "Recording stopped because the video file could not be written."
+        : "The video recording could not be finished.";
+
+    public string Details => UnfinishedPath is null
+        ? "No recording could be saved."
+        : IsTemporary
+            ? $"Unfinished file kept for one day at: {UnfinishedPath}"
+            : $"Unfinished file kept at: {UnfinishedPath}";
+}
+
 /// <summary>
 /// Records the primary monitor to an H.264 MP4 file using a continuous WGC capture
 /// pipeline fed into a Media Foundation transcoder. Video-only for now (audio is a
@@ -34,6 +47,9 @@ public interface IVideoRecordingService
     /// recordings raise this with null after cleanup, then raise <see cref="StudioRecordingCompleted"/>.
     /// </summary>
     event EventHandler<string?>? RecordingCompleted;
+
+    /// <summary>Raised instead of completion after devices have stopped and any partial file has been closed.</summary>
+    event EventHandler<VideoRecordingFailure>? RecordingFailed;
 
     /// <summary>Raised after a Studio recording has been finalized, carrying the completed project id.</summary>
     event EventHandler<string>? StudioRecordingCompleted;

@@ -3125,6 +3125,7 @@ public partial class App : Application
         var video = Services.GetRequiredService<IVideoRecordingService>();
         var gif = Services.GetRequiredService<IGifRecordingService>();
         video.RecordingCompleted += OnRecordingCompleted;
+        video.RecordingFailed += (sender, failure) => OnRecordingEnded(sender, null, failure);
         video.StudioRecordingCompleted += OnStudioRecordingCompleted;
         gif.RecordingCompleted += OnRecordingCompleted;
         gif.RecordingStopped += OnGifRecordingStopped;
@@ -3147,25 +3148,25 @@ public partial class App : Application
         _dispatcher?.TryEnqueue(() =>
         {
             HideWebcamPreview();
-            ShowWebcamFailureNotification(reason);
+            ShowRecordingFailureNotification("Webcam unavailable", reason);
         });
     }
 
-    private static void ShowWebcamFailureNotification(string reason)
+    private static void ShowRecordingFailureNotification(string title, string details)
     {
         try
         {
             EnsureNotificationsRegistered();
             var notification = new AppNotificationBuilder()
-                .AddText("Webcam unavailable")
-                .AddText(reason)
+                .AddText(title)
+                .AddText(details)
                 .BuildNotification();
 
             AppNotificationManager.Default.Show(notification);
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Failed to show webcam failure notification: {ex}");
+            Debug.WriteLine($"Failed to show recording failure notification: {ex}");
         }
     }
 
@@ -3232,7 +3233,9 @@ public partial class App : Application
         }
     }
 
-    private void OnRecordingCompleted(object? sender, string? path)
+    private void OnRecordingCompleted(object? sender, string? path) => OnRecordingEnded(sender, path, null);
+
+    private void OnRecordingEnded(object? sender, string? path, VideoRecordingFailure? failure)
     {
         _dispatcher?.TryEnqueue(async () =>
         {
@@ -3259,6 +3262,20 @@ public partial class App : Application
                 ? CaptureType.Gif
                 : CaptureType.Video;
             AnnounceRecordingStopped(type);
+
+            if (failure is not null)
+            {
+                AbandonStudioTake();
+                if (wasStartedByAutomation)
+                {
+                    _timelineRecordingError = new AutomationException(AutomationErrorCodes.Internal, failure.Reason);
+                }
+
+                Announce(AutomationNotificationKind.ActionAborted, AutomationNotificationProcessing.ImportantMostRecent,
+                    $"{failure.Reason} {failure.Details}", "VideoRecordingFailed");
+                ShowRecordingFailureNotification(failure.Reason, failure.Details);
+                return;
+            }
 
             if (string.IsNullOrEmpty(path))
             {
@@ -4046,6 +4063,12 @@ public partial class App : Application
 
     private void ActivateRecordingIndicatorForStartedCapture(CaptureType type)
     {
+        // A recording can already have ended while StartAsync was awaited.
+        if (_activeRecordingType != type)
+        {
+            return;
+        }
+
         _timelineRecordingError = null;
         _timelineRecordingTake = null;
         _recordingStopAnnounced = false;
