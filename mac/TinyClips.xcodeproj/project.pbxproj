@@ -121,6 +121,9 @@
 		B1000000000000000000001F /* ShortcutRecorderField.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000022 /* ShortcutRecorderField.swift */; };
 		B10000000000000000000020 /* MouseClickOverlayProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000023 /* MouseClickOverlayProcessor.swift */; };
 		B10000000000000000000433 /* RecordingAudioMixdown.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000433 /* RecordingAudioMixdown.swift */; };
+		B10000000000000000000434 /* RegionSnapGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000434 /* RegionSnapGeometry.swift */; };
+		B10000000000000000000435 /* RegionSnapPixelAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000435 /* RegionSnapPixelAnalysis.swift */; };
+		B10000000000000000000436 /* RegionSnapProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000436 /* RegionSnapProbe.swift */; };
 		B1000000000000000000002E /* BrandingOverlayProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000031 /* BrandingOverlayProcessor.swift */; };
 		B10000000000000000000032 /* CaptureAnalyticsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000032 /* CaptureAnalyticsStore.swift */; };
 		B10000000000000000000033 /* AnalyticsSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000033 /* AnalyticsSettingsSection.swift */; };
@@ -177,6 +180,9 @@
 		B2000000000000000000001F /* ShortcutRecorderField.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000022 /* ShortcutRecorderField.swift */; };
 		B20000000000000000000020 /* MouseClickOverlayProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000023 /* MouseClickOverlayProcessor.swift */; };
 		B20000000000000000000433 /* RecordingAudioMixdown.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000433 /* RecordingAudioMixdown.swift */; };
+		B20000000000000000000434 /* RegionSnapGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000434 /* RegionSnapGeometry.swift */; };
+		B20000000000000000000435 /* RegionSnapPixelAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000435 /* RegionSnapPixelAnalysis.swift */; };
+		B20000000000000000000436 /* RegionSnapProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000436 /* RegionSnapProbe.swift */; };
 		B2000000000000000000002E /* BrandingOverlayProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000031 /* BrandingOverlayProcessor.swift */; };
 		B20000000000000000000032 /* CaptureAnalyticsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000032 /* CaptureAnalyticsStore.swift */; };
 		B20000000000000000000033 /* AnalyticsSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000033 /* AnalyticsSettingsSection.swift */; };
@@ -442,6 +448,9 @@
 		A10000000000000000000022 /* ShortcutRecorderField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutRecorderField.swift; sourceTree = "<group>"; };
 		A10000000000000000000023 /* MouseClickOverlayProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MouseClickOverlayProcessor.swift; sourceTree = "<group>"; };
 		A10000000000000000000433 /* RecordingAudioMixdown.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingAudioMixdown.swift; sourceTree = "<group>"; };
+		A10000000000000000000434 /* RegionSnapGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegionSnapGeometry.swift; sourceTree = "<group>"; };
+		A10000000000000000000435 /* RegionSnapPixelAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegionSnapPixelAnalysis.swift; sourceTree = "<group>"; };
+		A10000000000000000000436 /* RegionSnapProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegionSnapProbe.swift; sourceTree = "<group>"; };
 		A10000000000000000000031 /* BrandingOverlayProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrandingOverlayProcessor.swift; sourceTree = "<group>"; };
 		A10000000000000000000032 /* CaptureAnalyticsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureAnalyticsStore.swift; sourceTree = "<group>"; };
 		A10000000000000000000033 /* AnalyticsSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalyticsSettingsSection.swift; sourceTree = "<group>"; };
@@ -697,6 +706,9 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000005 /* RegionSelector.swift */,
+				A10000000000000000000434 /* RegionSnapGeometry.swift */,
+				A10000000000000000000435 /* RegionSnapPixelAnalysis.swift */,
+				A10000000000000000000436 /* RegionSnapProbe.swift */,
 				A10000000000000000000006 /* ScreenshotCapture.swift */,
 				A10000000000000000000007 /* VideoRecorder.swift */,
 				AA9100000000000000000001 /* MicrophoneInputMonitor.swift */,
@@ -1072,6 +1084,9 @@
 				B1000000000000000000001F /* ShortcutRecorderField.swift in Sources */,
 				B10000000000000000000020 /* MouseClickOverlayProcessor.swift in Sources */,
 				B10000000000000000000433 /* RecordingAudioMixdown.swift in Sources */,
+				B10000000000000000000434 /* RegionSnapGeometry.swift in Sources */,
+				B10000000000000000000435 /* RegionSnapPixelAnalysis.swift in Sources */,
+				B10000000000000000000436 /* RegionSnapProbe.swift in Sources */,
 				B1000000000000000000002E /* BrandingOverlayProcessor.swift in Sources */,
 				B10000000000000000000032 /* CaptureAnalyticsStore.swift in Sources */,
 				B10000000000000000000021 /* CaptureManager.swift in Sources */,
@@ -1217,6 +1232,9 @@
 				B2000000000000000000001F /* ShortcutRecorderField.swift in Sources */,
 				B20000000000000000000020 /* MouseClickOverlayProcessor.swift in Sources */,
 				B20000000000000000000433 /* RecordingAudioMixdown.swift in Sources */,
+				B20000000000000000000434 /* RegionSnapGeometry.swift in Sources */,
+				B20000000000000000000435 /* RegionSnapPixelAnalysis.swift in Sources */,
+				B20000000000000000000436 /* RegionSnapProbe.swift in Sources */,
 				B2000000000000000000002E /* BrandingOverlayProcessor.swift in Sources */,
 				B20000000000000000000032 /* CaptureAnalyticsStore.swift in Sources */,
 				B20000000000000000000021 /* CaptureManager.swift in Sources */,

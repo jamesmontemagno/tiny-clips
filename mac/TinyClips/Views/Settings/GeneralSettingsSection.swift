@@ -13,6 +13,9 @@ struct GeneralSettingsSection: View {
     @State private var isLoadingTemporaryFiles = true
     @State private var notificationPermission: NotificationPermissionState?
     @State private var isRequestingNotifications = false
+    #if !APPSTORE
+    @State private var accessibilityGranted = PermissionManager.shared.accessibilityAccessGranted()
+    #endif
     // Read here, not through `settings`, so the row follows every writer of the key.
     @AppStorage(StudioProjectSaveLocation.settingsKey) private var studioProjectFolder = ""
     @AppStorage(CaptureSettings.warnAboutCloudSyncedFoldersKey) private var warnAboutCloudSyncedFolders = true
@@ -155,6 +158,28 @@ struct GeneralSettingsSection: View {
                 isOn: $settings.includeTinyClipsInCapture,
                 help: "For developer/demo use. When enabled, TinyClips windows can appear in screenshots, recordings, and window selection."
             )
+
+            #if !APPSTORE
+            SettingsActionRow(
+                title: "Snap to areas inside apps",
+                description: accessibilityGranted
+                    ? "On. Press S while selecting a region to snap to panes, web content, or the whole window."
+                    : "Allow Accessibility so S can snap to panes and web content, not just whole windows."
+            ) {
+                if !accessibilityGranted {
+                    Button("Allow…") {
+                        PermissionManager.shared.requestAccessibilityAccess()
+                        accessibilityGranted = PermissionManager.shared.accessibilityAccessGranted()
+                    }
+                    .help("Opens Privacy & Security › Accessibility in System Settings, where you can switch on TinyClips. TinyClips only reads where panes are; it never controls other apps.")
+                    .accessibilityLabel("Allow Accessibility for snapping inside apps")
+                    .accessibilityHint("Opens macOS Accessibility settings to turn on TinyClips.")
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                accessibilityGranted = PermissionManager.shared.accessibilityAccessGranted()
+            }
+            #endif
         }
 
         SettingsFormSection("App Behavior", icon: "macwindow") {
