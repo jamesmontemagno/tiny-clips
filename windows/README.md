@@ -21,13 +21,14 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
 - **Screenshot** (PNG/JPEG/WebP, scale, JPEG/WebP quality) — full screen, a specific window, or a drag-selected **region**.
   The region selector shows a frozen snapshot and dims only outside the selection. Use the arrow
   keys to move its virtual crosshair one capture pixel (Shift+Arrow moves ten); press **Space**
-  for the first and opposite corners, then **Enter** to capture. Display-local X/Y edge
-  coordinates and W × H stay visible in capture pixels. Keyboard selection always requires Enter.
+  to start, move to the opposite corner, then press **Space** again or click to finish. A click
+  that does not move the pointer preserves keyboard arrow adjustments. Display-local X/Y edge
+  coordinates and W × H stay visible in capture pixels.
   **Show region capture instructions** in General is on by default; turn it off to hide hints,
   coordinates, dimensions, and snap labels without hiding the crosshair, selection border, or magnifier.
-  In **Settings → General → Capture behavior**, **Confirm region selection after dragging** makes
-  a mouse drag wait in a fixed review state for Enter; it is off by default, preserving immediate
-  mouse-release capture. Press **Esc** to cancel either flow. Press **M**
+  In **Settings → General → Capture behavior**, **Confirm region selection** makes keyboard
+  selections, mouse drags, and snapped regions wait in a fixed review state for Enter; it is off
+  by default, so finishing any of them captures immediately. Press **Esc** to cancel either flow. Press **M**
   before or during a region drag to show the pixel-grid magnifier; press it again to hide it.
   Press **S** to snap to the pane, web content area, or window under the pointer; scroll or press
   **Up**/**Down** to pick a larger or smaller area, then click or press **Enter** to capture it.

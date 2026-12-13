@@ -67,10 +67,10 @@ public sealed class RegionSelectionInteraction
     }
 
     /// <summary>
-    /// Space anchors the first corner, then freezes a non-empty opposite-corner region. Repeated
+    /// Space anchors the first corner, then finishes a non-empty opposite-corner region. Repeated
     /// keydown events are ignored here as well as by the WinUI key-status check.
     /// </summary>
-    public bool HandleSpace(bool isRepeat = false)
+    public bool HandleSpace(bool isRepeat = false, bool requireConfirmation = true)
     {
         if (isRepeat || State is not (RegionSelectionState.Aiming or RegionSelectionState.Anchored))
         {
@@ -86,6 +86,20 @@ public sealed class RegionSelectionInteraction
             return true;
         }
 
+        return FinishKeyboardSelection(requireConfirmation);
+    }
+
+    /// <summary>
+    /// Finishes an anchored keyboard region at the current virtual crosshair. Callers use this
+    /// for either Space or a click that does not move the pointer.
+    /// </summary>
+    public bool FinishKeyboardSelection(bool requireConfirmation = true)
+    {
+        if (State != RegionSelectionState.Anchored)
+        {
+            return false;
+        }
+
         var region = Between(_anchor!.Value, Aim);
         if (region.Width == 0 || region.Height == 0)
         {
@@ -93,7 +107,7 @@ public sealed class RegionSelectionInteraction
         }
 
         _readyRegion = region;
-        State = RegionSelectionState.Ready;
+        State = requireConfirmation ? RegionSelectionState.Ready : RegionSelectionState.Complete;
         return true;
     }
 
@@ -131,7 +145,7 @@ public sealed class RegionSelectionInteraction
         return Region;
     }
 
-    /// <summary>A deliberate mouse press replaces any in-progress or reviewed selection.</summary>
+    /// <summary>A deliberate mouse drag replaces any in-progress or reviewed selection.</summary>
     public void BeginMouseSelection(int x, int y)
     {
         Aim = Clamp(x, y);
@@ -142,7 +156,7 @@ public sealed class RegionSelectionInteraction
         IsKeyboardInitiated = false;
     }
 
-    /// <summary>Places a mouse drag into the fixed Ready/review phase.</summary>
+    /// <summary>Places a freeform or snapped region into the fixed Ready/review phase.</summary>
     public bool ReviewMouseRegion(PixelRect region)
     {
         if (region.Width <= 0 || region.Height <= 0

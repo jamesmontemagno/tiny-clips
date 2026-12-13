@@ -65,7 +65,7 @@ public static class RegionSelectController
         var magnifierActive = false;
         var snapActive = false;
         var settings = App.Services.GetRequiredService<ICaptureSettings>();
-        var confirmMouseDrag = settings.ConfirmRegionSelectionAfterDragging;
+        var confirmRegionSelection = settings.ConfirmRegionSelectionAfterDragging;
         var showInstructions = settings.ShowRegionCaptureInstructions;
         var cursorAvailable = GetCursorPos(out var cursor);
         var cursorMonitor = cursorAvailable
@@ -139,7 +139,7 @@ public static class RegionSelectController
             }
         }
 
-        void OnMouseSelectionReview() => SetSnapActive(false);
+        void OnSelectionReview() => SetSnapActive(false);
 
         void OnMagnifierKeyDown(bool isRepeat)
         {
@@ -362,8 +362,8 @@ public static class RegionSelectController
                 windows.Add(new RegionSelectWindow(
                     monitor, backdrops[i], Complete, OnMagnifierKeyDown, OnDeactivated,
                     OnSnapKeyDown, OnHover, OnSnapStep, OnSnapWheel, OnSnapCommit,
-                    KeyboardOwner, TryClaimMonitor, OnKeyboardSelectionStarted, OnMouseSelectionReview,
-                    confirmMouseDrag, showInstructions, initialX, initialY));
+                    KeyboardOwner, TryClaimMonitor, OnKeyboardSelectionStarted, OnSelectionReview,
+                    confirmRegionSelection, showInstructions, initialX, initialY));
             }
 
             initialActive = windows[focusedIndex];

@@ -262,12 +262,12 @@
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Description="After a mouse drag, review the fixed region and press Enter to capture it. Keyboard selections always require Enter."
-                    Header="Confirm region selection after dragging"
+                    Description="When on, ask for Enter confirmation after finishing a keyboard selection, mouse drag, or snapped region; off (the default) captures immediately."
+                    Header="Confirm region selection"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE8A7;}">
                     <ToggleSwitch
-                        AutomationProperties.AutomationId="ConfirmRegionSelectionAfterDraggingToggle"
-                        AutomationProperties.Name="Confirm region selection after dragging"
+                        AutomationProperties.AutomationId="ConfirmRegionSelectionToggle"
+                        AutomationProperties.Name="Confirm region selection"
                         IsOn="{x:Bind ViewModel.ConfirmRegionSelectionAfterDragging, Mode=TwoWay}" />
                 </controls:SettingsCard>
             </StackPanel>

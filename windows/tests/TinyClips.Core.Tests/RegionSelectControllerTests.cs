@@ -402,7 +402,7 @@ namespace TinyClips.App
         private readonly Func<RegionSelectWindow?> _keyboardOwner;
         private readonly Func<RegionSelectWindow, bool> _tryClaimMonitor;
         private readonly Action<RegionSelectWindow> _keyboardSelectionStarted;
-        private readonly Action _mouseSelectionReview;
+        private readonly Action _selectionReview;
         private bool _snapMode;
 
         public static List<RegionSelectWindow> Windows { get; } = [];
@@ -429,8 +429,8 @@ namespace TinyClips.App
             Func<RegionSelectWindow?> keyboardOwner,
             Func<RegionSelectWindow, bool> tryClaimMonitor,
             Action<RegionSelectWindow> keyboardSelectionStarted,
-            Action mouseSelectionReview,
-            bool confirmMouseDrag, bool showInstructions, int initialX, int initialY)
+            Action selectionReview,
+            bool confirmRegionSelection, bool showInstructions, int initialX, int initialY)
         {
             _monitor = monitor;
             _frame = backdrop.GetAwaiter().GetResult();
@@ -443,7 +443,7 @@ namespace TinyClips.App
             _keyboardOwner = keyboardOwner;
             _tryClaimMonitor = tryClaimMonitor;
             _keyboardSelectionStarted = keyboardSelectionStarted;
-            _mouseSelectionReview = mouseSelectionReview;
+            _selectionReview = selectionReview;
             ShowInstructions = showInstructions;
             WindowHandle = 100 + Windows.Count;
             Windows.Add(this);
@@ -472,7 +472,7 @@ namespace TinyClips.App
         public bool TryClaim() => _tryClaimMonitor(this);
         public RegionSelectWindow? KeyboardOwner => _keyboardOwner();
         public void StartKeyboardSelection() => _keyboardSelectionStarted(this);
-        public void StartMouseReview() => _mouseSelectionReview();
+        public void StartMouseReview() => _selectionReview();
         public bool SnapWheel(int delta) => _snapWheel(this, delta);
         public void Hover(int x, int y) => _hover(this, x, y);
         public void PressEnter()

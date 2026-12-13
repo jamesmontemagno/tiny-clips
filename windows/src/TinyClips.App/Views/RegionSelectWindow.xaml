@@ -10,7 +10,7 @@
     <local:FocusableOverlaySurface
         x:Name="FocusSurface"
         AutomationProperties.AutomationId="RegionPickerOverlay"
-        AutomationProperties.HelpText="Move the virtual crosshair with the arrow keys. Hold Shift to move ten capture pixels. Press Space to set the first corner, move to the opposite corner, and press Space again; then press Enter to capture. Press Escape to cancel. Drag with the mouse to select."
+        AutomationProperties.HelpText="Move the virtual crosshair with the arrow keys. Hold Shift to move ten capture pixels. Press Space to start a keyboard region, move to the opposite corner, then press Space again or click to finish. When Confirm region selection is enabled, press Enter to capture; otherwise finishing captures immediately. Press Escape to cancel. Drag with the mouse or click a snapped region to select."
         AutomationProperties.Name="Choose a region to capture"
         PreviewKeyDown="OnKeyDown">
         <Grid

@@ -53,9 +53,9 @@ public sealed partial class RegionSelectWindow : Window
     private readonly Func<RegionSelectWindow?> _keyboardOwner;
     private readonly Func<RegionSelectWindow, bool> _tryClaimMonitor;
     private readonly Action<RegionSelectWindow> _onKeyboardSelectionStarted;
-    private readonly Action _onMouseSelectionReview;
+    private readonly Action _onSelectionReview;
     private readonly RegionSelectionInteraction _interaction;
-    private readonly bool _confirmMouseDrag;
+    private readonly bool _confirmRegionSelection;
     private readonly bool _showInstructions;
     private readonly nint _hwnd;
     private CapturedFrame? _backdropFrame;
@@ -93,8 +93,8 @@ public sealed partial class RegionSelectWindow : Window
         Func<RegionSelectWindow?> keyboardOwner,
         Func<RegionSelectWindow, bool> tryClaimMonitor,
         Action<RegionSelectWindow> onKeyboardSelectionStarted,
-        Action onMouseSelectionReview,
-        bool confirmMouseDrag,
+        Action onSelectionReview,
+        bool confirmRegionSelection,
         bool showInstructions,
         int initialX,
         int initialY)
@@ -112,8 +112,8 @@ public sealed partial class RegionSelectWindow : Window
         _keyboardOwner = keyboardOwner;
         _tryClaimMonitor = tryClaimMonitor;
         _onKeyboardSelectionStarted = onKeyboardSelectionStarted;
-        _onMouseSelectionReview = onMouseSelectionReview;
-        _confirmMouseDrag = confirmMouseDrag;
+        _onSelectionReview = onSelectionReview;
+        _confirmRegionSelection = confirmRegionSelection;
         _showInstructions = showInstructions;
         _interaction = new RegionSelectionInteraction(monitor.Width, monitor.Height, initialX, initialY);
         _current = new Point(initialX / monitor.ScaleFactor, initialY / monitor.ScaleFactor);
@@ -293,7 +293,7 @@ public sealed partial class RegionSelectWindow : Window
 
         // Over a snap highlight the press may be a click on that area; the freeform rectangle
         // only takes over once the pointer actually drags.
-        if (_snapRect is null)
+        if (_snapRect is null && _interaction.State is not (RegionSelectionState.Anchored or RegionSelectionState.Ready))
         {
             var startEdge = ToEdge(_start);
             _interaction.BeginMouseSelection(startEdge.X, startEdge.Y);
@@ -305,7 +305,9 @@ public sealed partial class RegionSelectWindow : Window
 
     private void BeginFreeform()
     {
-        if (_snapRect is not null)
+        if (_snapRect is not null
+            || _interaction.State is RegionSelectionState.Anchored or RegionSelectionState.Ready
+            || _interaction.IsKeyboardOwned)
         {
             var startEdge = ToEdge(_start);
             _interaction.BeginMouseSelection(startEdge.X, startEdge.Y);
@@ -527,11 +529,15 @@ public sealed partial class RegionSelectWindow : Window
             : _interaction.State switch
             {
                 RegionSelectionState.Anchored =>
-                    "Move to the other corner · Space to finish · Esc to cancel",
+                    _confirmRegionSelection
+                        ? "Move to the other corner · Space or click to finish · Enter to capture · Esc to cancel"
+                        : "Move to the other corner · Space or click to capture · Esc to cancel",
                 RegionSelectionState.Ready =>
                     "Enter to capture · Esc to cancel",
                 _ when _dragging =>
-                    "Drag to select · Release to review or capture · Esc cancels",
+                    _confirmRegionSelection
+                        ? "Drag to select · Release to review · Enter to capture · Esc cancels"
+                        : "Drag to select · Release to capture · Esc cancels",
                 _ when _interaction.IsKeyboardOwned =>
                     "Arrows to move · Shift for 10 px · Space to start · Esc to cancel",
                 _ => DefaultHint + " · S to snap · M to magnify",
@@ -612,7 +618,18 @@ public sealed partial class RegionSelectWindow : Window
 
         if (!_freeform)
         {
-            Complete(_snapRect);
+            if (_snapRect is { } snap)
+            {
+                SelectRegion(snap);
+            }
+            else if (_interaction.State == RegionSelectionState.Anchored)
+            {
+                FinishKeyboardSelection();
+            }
+            else if (_interaction.State != RegionSelectionState.Ready)
+            {
+                Complete(null);
+            }
             return;
         }
 
@@ -637,18 +654,56 @@ public sealed partial class RegionSelectWindow : Window
             return;
         }
 
-        if (_confirmMouseDrag)
+        SelectRegion(region);
+    }
+
+    private void SelectRegion(PixelRect? region)
+    {
+        if (region is not { Width: > 0, Height: > 0 } selected)
         {
-            _onMouseSelectionReview();
-            _interaction.ReviewMouseRegion(region);
-            _mouseRegion = region;
-            _freeform = false;
-            UpdateInteractionVisual();
-            Announce($"Region ready: {region.X}, {region.Y}, {region.Width} by {region.Height} capture pixels. Press Enter to capture or Escape to cancel.");
+            Complete(null);
             return;
         }
 
-        Complete(region);
+        if (!_confirmRegionSelection)
+        {
+            Complete(selected);
+            return;
+        }
+
+        _onSelectionReview();
+        if (!_interaction.ReviewMouseRegion(selected))
+        {
+            Complete(null);
+            return;
+        }
+
+        ShowSelectionReview(selected);
+    }
+
+    private void ShowSelectionReview(PixelRect region)
+    {
+        _mouseRegion = region;
+        _freeform = false;
+        UpdateInteractionVisual();
+        Announce($"Region ready: {region.X}, {region.Y}, {region.Width} by {region.Height} capture pixels. Press Enter to capture or Escape to cancel.");
+    }
+
+    private void FinishKeyboardSelection()
+    {
+        if (!_interaction.FinishKeyboardSelection(_confirmRegionSelection))
+        {
+            return;
+        }
+
+        if (_interaction.State == RegionSelectionState.Complete)
+        {
+            Complete(_interaction.Region);
+            return;
+        }
+
+        _onSelectionReview();
+        ShowSelectionReview(_interaction.Region!.Value);
     }
 
     private void OnKeyDown(object sender, KeyRoutedEventArgs e)
@@ -749,7 +804,15 @@ public sealed partial class RegionSelectWindow : Window
 
             var priorState = _interaction.State;
             _onKeyboardSelectionStarted(this);
-            var changed = _interaction.HandleSpace(e.KeyStatus.WasKeyDown);
+            var changed = _interaction.HandleSpace(
+                e.KeyStatus.WasKeyDown,
+                requireConfirmation: _confirmRegionSelection);
+            if (_interaction.State == RegionSelectionState.Complete)
+            {
+                Complete(_interaction.Region);
+                return;
+            }
+
             UpdateInteractionVisual();
             if (!e.KeyStatus.WasKeyDown && priorState == RegionSelectionState.Aiming
                 && _interaction.State == RegionSelectionState.Anchored)
@@ -905,7 +968,7 @@ public sealed partial class RegionSelectWindow : Window
     {
         if (_snapMode && !_dragging && _snapRect is { } snap)
         {
-            Complete(snap);
+            SelectRegion(snap);
         }
     }
 

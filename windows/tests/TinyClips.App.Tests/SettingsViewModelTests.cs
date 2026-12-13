@@ -620,7 +620,7 @@ public sealed class SettingsViewModelTests
     }
 
     [Fact]
-    public void ConfirmRegionSelectionAfterDragging_LoadsPersistsAndResetsInGeneral()
+    public void ConfirmRegionSelection_LoadsPersistsAndResetsInGeneral()
     {
         var fixture = new Fixture();
         var vm = fixture.CreateViewModel();
@@ -635,9 +635,9 @@ public sealed class SettingsViewModelTests
         Assert.False(fixture.Settings.ConfirmRegionSelectionAfterDragging);
 
         var toggle = Assert.Single(SettingsMarkup.Elements("GeneralSettingsSection.xaml"),
-            element => element.Attr("AutomationProperties.AutomationId") == "ConfirmRegionSelectionAfterDraggingToggle");
+            element => element.Attr("AutomationProperties.AutomationId") == "ConfirmRegionSelectionToggle");
         Assert.Equal("ToggleSwitch", toggle.Name.LocalName);
-        Assert.Equal("Confirm region selection after dragging", toggle.Attr("AutomationProperties.Name"));
+        Assert.Equal("Confirm region selection", toggle.Attr("AutomationProperties.Name"));
         Assert.Equal("{x:Bind ViewModel.ConfirmRegionSelectionAfterDragging, Mode=TwoWay}", toggle.Attr("IsOn"));
     }
 
