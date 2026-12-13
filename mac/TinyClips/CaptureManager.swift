@@ -682,6 +682,12 @@ class CaptureManager: ObservableObject {
     }
 
     var isCaptureActionInProgress: Bool {
+        isCaptureActionInProgressIgnoringPickers
+            || screenshotPickerPanel != nil
+            || recordingPickerPanel != nil
+    }
+
+    private var isCaptureActionInProgressIgnoringPickers: Bool {
         isNarratingStudio
             || studioSegmentReceiver != nil
             || cameraTakeSession != nil
@@ -692,12 +698,36 @@ class CaptureManager: ObservableObject {
             || isRecordingSetupInProgress
             || RegionSelector.isSelecting
             || WindowSelector.isSelecting
-            || screenshotPickerPanel != nil
-            || recordingPickerPanel != nil
             || startPanel != nil
             || countdownWindow != nil
             || screenPickerWindow != nil
             || scrollingCapturePanel != nil
+    }
+
+    /// The kind of capture picker that is open, if any.
+    var openCapturePickerIntent: CapturePickerIntent? {
+        if screenshotPickerPanel != nil { return .screenshot }
+        return recordingPickerPanel?.intent
+    }
+
+    /// Whether a capture command must be ignored. An idle capture picker only blocks a request
+    /// for itself: any other capture replaces it. `intent` is nil for a capture that skips the
+    /// picker, such as a direct screenshot mode or Copy Text from Region.
+    func isCaptureActionBlocked(for intent: CapturePickerIntent?) -> Bool {
+        guard isCaptureActionInProgress else { return false }
+        return !canReplaceCapturePicker(with: intent)
+    }
+
+    private func canReplaceCapturePicker(with intent: CapturePickerIntent?) -> Bool {
+        guard let open = openCapturePickerIntent, open != intent else { return false }
+        return !isRecording && !isCaptureActionInProgressIgnoringPickers
+    }
+
+    /// Closes an idle capture picker so the capture asked for can start in its place.
+    private func closeCapturePickerIfReplaced(by intent: CapturePickerIntent?) {
+        guard canReplaceCapturePicker(with: intent) else { return }
+        dismissScreenshotPicker()
+        dismissRecordingPicker()
     }
 
     // MARK: - Automation state
@@ -985,7 +1015,8 @@ class CaptureManager: ObservableObject {
                 isEnabled: action.isGloballyActive(isRecording: isRecording),
                 handler: { [weak self] in
                     guard let self else { return }
-                    if action != .stopRecording && (self.isRecording || self.isCaptureActionInProgress) {
+                    if action != .stopRecording
+                        && (self.isRecording || self.isCaptureActionBlocked(for: action.capturePickerIntent)) {
                         return
                     }
                     switch action {
@@ -1017,12 +1048,14 @@ class CaptureManager: ObservableObject {
     }
 
     func takeScreenshot() {
+        closeCapturePickerIfReplaced(by: .screenshot)
         beginScreenshot(directMode: nil)
     }
 
     /// Takes a screenshot in the given mode without showing the capture picker.
     /// Used by the dedicated region/screen/window screenshot hotkeys.
     func takeScreenshotInMode(_ mode: CapturePickerMode) {
+        closeCapturePickerIfReplaced(by: nil)
         beginScreenshot(directMode: mode)
     }
 
@@ -1054,6 +1087,7 @@ class CaptureManager: ObservableObject {
     }
 
     func copyTextFromRegion() {
+        closeCapturePickerIfReplaced(by: nil)
         guard !isRecording, !isCaptureActionInProgress else { return }
 
         isOCRInFlight = true
@@ -2220,6 +2254,7 @@ class CaptureManager: ObservableObject {
     /// Starts setting up a video recording. `forStudio` makes it a Studio recording: the screen
     /// and the camera are kept as separate layers and the Studio editor opens when it ends.
     func startVideoRecording(forStudio: Bool = false) {
+        closeCapturePickerIfReplaced(by: forStudio ? .studio : .video)
         guard !isCaptureActionInProgress else { return }
         setUpVideoRecording(forStudio: forStudio)
     }
@@ -2228,6 +2263,7 @@ class CaptureManager: ObservableObject {
     /// first asks how to start: record now, plan a video, start a plan from a template, or
     /// continue a planned project. Agent commands start recordings directly and never ask.
     func startStudio() {
+        closeCapturePickerIfReplaced(by: .studio)
         guard !isRecording, !isCaptureActionInProgress else { return }
         guard CaptureSettings.shared.studioAskHowToStart else {
             startVideoRecording(forStudio: true)
@@ -2848,6 +2884,7 @@ class CaptureManager: ObservableObject {
     }
 
     func startGifRecording() {
+        closeCapturePickerIfReplaced(by: .gif)
         guard !isCaptureActionInProgress else { return }
         activeRecordingWasStartedByAutomation = false
 

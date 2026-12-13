@@ -13,6 +13,7 @@ All notable changes to this project will be documented in this file.
 - Pre-recording setup shows a slim live microphone level bar beside the microphone control for video, Studio, and camera-only takes. Speak to check the selected input before recording; hover the bar for status, where quiet input and permission/device problems have separate messages. Preview audio is not saved, and the microphone is released before recording starts. This feedback is UI-only.
 
 ### Changed
+- With a capture picker open, choosing another capture from the menu bar or its hotkey (Screenshot, Record Video, Studio Recording, Record GIF, a direct screenshot mode, or Copy Text from Region) now closes that picker and starts the new capture instead of being ignored. Only the open picker's own menu item stays disabled. This is UI-only; Agent Control still reports a busy picker.
 - Studio shows up to three narration and editing lanes at once, each with an icon on the left. Scroll for more without moving the clip strip or trim bar. Silence and annotation drags show their timing and apply on release; silence controls use tenths of a second.
 - Studio’s timeline uses one fewer row. **Add Clip** sits left of the clips, and a lone clip fills the strip. **Clip** sits beside **Add Zoom**; edit buttons switch to icons with tooltips when their names won’t fit. Find **Add Narration** in the **Audio** inspector.
 - Repository .NET builds now select stable SDK 11.0.101. The Windows app targets .NET 11; the Agent CLI remains a .NET 10 tool, with both SDKs installed in Agent CI.

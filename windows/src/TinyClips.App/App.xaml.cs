@@ -101,6 +101,12 @@ public partial class App : Application
     private Action<PanoramaCaptureLimitReason>? _scrollingLimitHandler;
     private Action<Exception>? _scrollingFailedHandler;
     private CancellationTokenSource? _captureFlowCts;
+
+    // Completes once the capture flow that owns _captureFlowCts has ended.
+    private TaskCompletionSource? _captureFlowEnded;
+
+    // The capture picker that is open and may be replaced by another capture command.
+    private CapturePickerIntent? _replaceablePickerIntent;
     private DispatcherTimer? _recordingTimer;
     private DateTime _recordingStartedUtc;
     private TimeSpan _recordingElapsedBeforePause;
@@ -1477,6 +1483,14 @@ public partial class App : Application
                 ? new StudioTake(studioDraftCompleted, studioTakeEnded)
                 : null;
 
+        if (automationSelection is null && studioTake is null && studioSegment is null && !abortIfRecording)
+        {
+            var requested = forcedMode is null
+                ? StudioRecording.GetRequestedPickerIntent(type, videoCommand)
+                : (CapturePickerIntent?)null;
+            await CloseReplaceablePickerAsync(requested);
+        }
+
         // Another take, or its callback, still holds the recorder's result.
         if (_captureFlowCts is not null || _scrollingPanel is not null
             || (studioTake is not null && _studioTake is not null))
@@ -1494,6 +1508,8 @@ public partial class App : Application
 
         var captureFlowCts = new CancellationTokenSource();
         _captureFlowCts = captureFlowCts;
+        var captureFlowEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _captureFlowEnded = captureFlowEnded;
         Task? recorderPrepare = null;
         var windowAreaDisplayChanged = false;
         var studioTakeStarted = false;
@@ -1528,7 +1544,12 @@ public partial class App : Application
                 : segmentMode is { } plannedMode
                     ? new CapturePickerResult(plannedMode, cdEnabled, cdDuration, settings.VideoRecordingTimeLimitMinutes)
                     : wasPickerInitiated
-                        ? await CapturePickerWindow.RunAsync(StudioRecording.GetPickerIntent(type), cdEnabled, cdDuration, settings.VideoRecordingTimeLimitMinutes)
+                        ? await RunCapturePickerAsync(
+                            StudioRecording.GetPickerIntent(type),
+                            isReplaceable: studioTake is null && studioSegment is null,
+                            cdEnabled,
+                            cdDuration,
+                            settings.VideoRecordingTimeLimitMinutes)
                         : new CapturePickerResult(
                             forcedMode ?? CapturePickerMode.Region,
                             cdEnabled,
@@ -1871,8 +1892,52 @@ public partial class App : Application
                 _captureFlowCts = null;
             }
 
+            if (ReferenceEquals(_captureFlowEnded, captureFlowEnded))
+            {
+                _captureFlowEnded = null;
+            }
+
             captureFlowCts.Dispose();
+            captureFlowEnded.TrySetResult();
         }
+    }
+
+    /// <summary>
+    /// Shows the capture picker. A replaceable picker is closed when another kind of capture is
+    /// asked for while it is open, so that capture starts instead of being ignored.
+    /// </summary>
+    private async Task<CapturePickerResult?> RunCapturePickerAsync(
+        CapturePickerIntent intent,
+        bool isReplaceable,
+        bool countdownEnabled,
+        int countdownDuration,
+        double videoTimeLimitMinutes)
+    {
+        _replaceablePickerIntent = isReplaceable ? intent : null;
+        try
+        {
+            return await CapturePickerWindow.RunAsync(intent, countdownEnabled, countdownDuration, videoTimeLimitMinutes);
+        }
+        finally
+        {
+            _replaceablePickerIntent = null;
+        }
+    }
+
+    /// <summary>
+    /// Cancels an open, replaceable capture picker unless it is the one asked for, and waits for
+    /// its capture flow to end. <paramref name="requested"/> is null for a capture that skips the
+    /// picker, which always replaces it.
+    /// </summary>
+    private async Task CloseReplaceablePickerAsync(CapturePickerIntent? requested)
+    {
+        if (_replaceablePickerIntent is not { } open || open == requested || _captureFlowEnded is not { } flowEnded)
+        {
+            return;
+        }
+
+        CapturePickerWindow.CancelActive();
+        await flowEnded.Task;
     }
 
     /// <summary>
@@ -2925,6 +2990,14 @@ public partial class App : Application
                 await BeginCaptureAsync(CaptureType.Video, videoCommand: VideoRecordingCommand.StudioRecording);
                 return;
             }
+
+            // The Studio picker is already open; any other picker gives way to the chooser.
+            if (_replaceablePickerIntent == CapturePickerIntent.Studio)
+            {
+                return;
+            }
+
+            await CloseReplaceablePickerAsync(CapturePickerIntent.Studio);
 
             if (_studioStartWindow is { } open)
             {

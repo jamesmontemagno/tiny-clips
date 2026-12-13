@@ -62,6 +62,23 @@ public sealed class StudioRecordingIntentTests
         Assert.Equal(CapturePickerIntent.Studio, intent.GetPickerIntent(CaptureType.Video));
     }
 
+    [Theory]
+    [InlineData(CaptureType.Video, VideoRecordingCommand.RecordVideo, CapturePickerIntent.Video)]
+    [InlineData(CaptureType.Video, VideoRecordingCommand.RecordVideoHotKey, CapturePickerIntent.Video)]
+    [InlineData(CaptureType.Video, VideoRecordingCommand.StudioRecording, CapturePickerIntent.Studio)]
+    [InlineData(CaptureType.Video, VideoRecordingCommand.PickerReturned, CapturePickerIntent.Studio)]
+    [InlineData(CaptureType.Screenshot, null, CapturePickerIntent.Screenshot)]
+    [InlineData(CaptureType.Gif, null, CapturePickerIntent.Gif)]
+    public void RequestedPicker_ComesFromTheNewCommandWithoutChangingTheCurrentOne(
+        CaptureType type, VideoRecordingCommand? command, CapturePickerIntent expected)
+    {
+        var intent = Create();
+        intent.Begin(VideoRecordingCommand.StudioRecording);
+
+        Assert.Equal(expected, intent.GetRequestedPickerIntent(type, command));
+        Assert.True(intent.IsForStudio);
+    }
+
     [Fact]
     public void ANewVideoCommandReplacesThePreviousIntent()
     {

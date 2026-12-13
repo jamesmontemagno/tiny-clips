@@ -28,6 +28,7 @@ public sealed partial class CapturePickerWindow : Window
     // A single hidden instance is kept alive between captures: creating a WinUI window with an
     // acrylic backdrop costs 100-250 ms, which used to be paid on every hotkey press.
     private static CapturePickerWindow? _pooled;
+    private static CapturePickerWindow? _active;
 
     private TaskCompletionSource<CapturePickerResult?> _result = new();
     private bool _countdownEnabled;
@@ -106,6 +107,7 @@ public sealed partial class CapturePickerWindow : Window
         window.Configure(intent, countdownEnabled, countdownDuration, videoTimeLimitMinutes);
         window.PositionNearTopOfPrimaryDisplay();
         window._isShowing = true;
+        _active = window;
         window._pendingRegionApply = true;
         window.AppWindow.Show();
         window.Activate();
@@ -268,6 +270,11 @@ public sealed partial class CapturePickerWindow : Window
 
         _completed = true;
         _isShowing = false;
+        if (ReferenceEquals(_active, this))
+        {
+            _active = null;
+        }
+
         _result.TrySetResult(mode is { } m ? new CapturePickerResult(m, _countdownEnabled, _countdownDuration, _videoTimeLimitMinutes) : null);
 
         // Hide rather than close so the next capture reuses this window instantly.
@@ -286,6 +293,9 @@ public sealed partial class CapturePickerWindow : Window
 
         Close();
     }
+
+    /// <summary>Cancels the picker that is showing, as if the user pressed Esc.</summary>
+    internal static void CancelActive() => _active?.Complete(null);
 
     /// <summary>Closes the cached instance (e.g. on app exit).</summary>
     internal static void ReleasePooled()
