@@ -135,6 +135,7 @@ public sealed partial class ScreenshotEditorWindow : Window
             Toolbar.Attach(_controller);
             Inspector.Attach(_controller);
             Inspector.ApplyCropRequested += OnApplyCrop;
+            Canvas.ApplyCropRequested += OnApplyCrop;
             Inspector.TextActionRequested += (_, _) => Canvas.InvokeTextAction();
             Inspector.BackgroundImageRequested += OnChooseBackgroundImage;
             Inspector.SensitiveTextRequested += (_, anchor) => SensitiveTextFlyout.ShowAt(anchor);
@@ -384,6 +385,12 @@ public sealed partial class ScreenshotEditorWindow : Window
         e.Handled = true;
         if (_isClosed || _isOutputBusy || _isDeletingSource || _isClosePromptOpen)
         {
+            return;
+        }
+
+        if (Canvas.IsDraggingCrop)
+        {
+            Canvas.CancelActiveInteraction();
             return;
         }
 

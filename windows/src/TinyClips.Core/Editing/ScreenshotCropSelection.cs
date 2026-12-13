@@ -48,13 +48,15 @@ public readonly record struct ScreenshotCropLayout(RectD Image, int PixelWidth, 
     public CropDragMode HitTest(PointD point, PixelRect? selection)
     {
         var rect = Bounds(selection);
-        // Leave space to draw in the middle of a small or zoomed-out image.
-        var xRadius = Math.Min(8 / Zoom, rect.Width / 4);
-        var yRadius = Math.Min(8 / Zoom, rect.Height / 4);
-        var left = Math.Abs(point.X - rect.Left) <= xRadius;
-        var right = Math.Abs(point.X - rect.Right) <= xRadius;
-        var top = Math.Abs(point.Y - rect.Top) <= yRadius;
-        var bottom = Math.Abs(point.Y - rect.Bottom) <= yRadius;
+        // Keep the center of a tiny image free for drawing. Once selected, even a single
+        // pixel can be expanded by grabbing the nearer of the two overlapping handles.
+        var radius = 8 / Zoom;
+        var xRadius = selection.HasValue ? radius : Math.Min(radius, rect.Width / 4);
+        var yRadius = selection.HasValue ? radius : Math.Min(radius, rect.Height / 4);
+        var left = point.X <= rect.Center.X && Math.Abs(point.X - rect.Left) <= xRadius;
+        var right = point.X > rect.Center.X && Math.Abs(point.X - rect.Right) <= xRadius;
+        var top = point.Y <= rect.Center.Y && Math.Abs(point.Y - rect.Top) <= yRadius;
+        var bottom = point.Y > rect.Center.Y && Math.Abs(point.Y - rect.Bottom) <= yRadius;
         if (top && left) return CropDragMode.TopLeft;
         if (top && right) return CropDragMode.TopRight;
         if (bottom && left) return CropDragMode.BottomLeft;
@@ -62,13 +64,13 @@ public readonly record struct ScreenshotCropLayout(RectD Image, int PixelWidth, 
 
         var insideX = point.X >= rect.Left && point.X <= rect.Right;
         var insideY = point.Y >= rect.Top && point.Y <= rect.Bottom;
-        // Outside the image only the visible grips should intercept a margin drag.
-        if (insideY && (insideX || Math.Abs(point.Y - rect.Center.Y) <= yRadius))
+        // Before the first trim, keep the margin between grips free for drawing.
+        if (insideY && (selection.HasValue || insideX || Math.Abs(point.Y - rect.Center.Y) <= yRadius))
         {
             if (left) return CropDragMode.Left;
             if (right) return CropDragMode.Right;
         }
-        if (insideX && (insideY || Math.Abs(point.X - rect.Center.X) <= xRadius))
+        if (insideX && (selection.HasValue || insideY || Math.Abs(point.X - rect.Center.X) <= xRadius))
         {
             if (top) return CropDragMode.Top;
             if (bottom) return CropDragMode.Bottom;

@@ -62,11 +62,20 @@ public sealed class ScreenshotCropSelectionTests
     [Fact]
     public void MarginBetweenGripsAndTinyImageCenterStillStartNewSelections()
     {
+        Assert.Equal(CropDragMode.Left, Layout.HitTest(new(32, 45), null));
         Assert.Equal(CropDragMode.Draw, Layout.HitTest(new(27, 45), null));
         Assert.Equal(new PixelRect(0, 50, 400, 100),
             Layout.Drag(CropDragMode.Draw, null, new(27, 45), new(237, 95)));
         var tiny = Layout with { Image = new RectD(0, 0, 20, 12) };
         Assert.Equal(CropDragMode.Draw, tiny.HitTest(new(10, 6), null));
+    }
+
+    [Fact]
+    public void OverlappingHandlesOnOnePixelSelectionChooseTheCloserCorner()
+    {
+        var crop = new PixelRect(200, 100, 1, 1);
+        Assert.Equal(CropDragMode.TopLeft, Layout.HitTest(new(128, 68), crop));
+        Assert.Equal(CropDragMode.BottomRight, Layout.HitTest(new(133, 73), crop));
     }
 
     [Fact]

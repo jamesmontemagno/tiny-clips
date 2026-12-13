@@ -66,7 +66,7 @@
                     <TextBlock
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="Drag from the image or the surrounding margin to select the area to keep."
+                        Text="Drag an edge or corner to trim, or draw a selection from the image or margin. Drag inside a selection to move it. With canvas focus, Alt+arrows resize, arrows move, and Shift steps 10 pixels. Enter applies, Esc clears."
                         TextWrapping="Wrap" />
                     <Button
                         x:Name="ApplyCropButton"
@@ -76,7 +76,7 @@
                         Click="OnApplyCropClick"
                         IsEnabled="False"
                         Style="{StaticResource AccentButtonStyle}"
-                        ToolTipService.ToolTip="Apply the selected crop">
+                        ToolTipService.ToolTip="Apply the selected crop (Enter on canvas)">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <FontIcon FontSize="16" Glyph="&#xE7A8;" />
                             <TextBlock Text="Apply crop" />

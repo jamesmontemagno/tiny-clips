@@ -19,7 +19,9 @@ using Windows.UI;
 using TinyClips.Core.Editing;
 using TinyClips.Core.Services;
 using LineGeometry = TinyClips.Core.Editing.LineGeometry;
+using PixelRect = TinyClips.Core.Capture.PixelRect;
 using ShapesPath = Microsoft.UI.Xaml.Shapes.Path;
+using VirtualKey = Windows.System.VirtualKey;
 
 namespace TinyClips.App.ScreenshotEditor;
 
@@ -36,6 +38,11 @@ public sealed partial class EditorCanvas : UserControl
     private static readonly float[] ZoomPresets = [0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f, 4.0f];
     private static readonly InputSystemCursor MoveCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeAll);
     private static readonly InputSystemCursor ArrowCursor = InputSystemCursor.Create(InputSystemCursorShape.Arrow);
+    private static readonly InputSystemCursor DrawCursor = InputSystemCursor.Create(InputSystemCursorShape.Cross);
+    private static readonly InputSystemCursor HorizontalCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeWestEast);
+    private static readonly InputSystemCursor VerticalCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeNorthSouth);
+    private static readonly InputSystemCursor DiagonalCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeNorthwestSoutheast);
+    private static readonly InputSystemCursor ReverseDiagonalCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeNortheastSouthwest);
     private static readonly ScrollingZoomOptions ZoomOptions =
         new(ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore);
     private static readonly ScrollingScrollOptions ScrollOptions =
@@ -66,7 +73,9 @@ public sealed partial class EditorCanvas : UserControl
 
     private bool _dragging;
     private Point _dragStart;
-    private BitmapBounds? _cropBounds;
+    private PixelRect? _cropBounds;
+    private PixelRect? _cropDragOriginal;
+    private CropDragMode _cropMode;
     private Annotation? _movingAnnotation;
     private Point _moveOffset;
     private Annotation? _resizingAnnotation;
@@ -103,6 +112,7 @@ public sealed partial class EditorCanvas : UserControl
     /// <summary>Raised when the crop-selection rectangle becomes big enough (or too small) to
     /// apply — the inspector uses this to enable/disable its "Apply crop" command.</summary>
     public event EventHandler<bool>? CropSelectionAvailabilityChanged;
+    internal event EventHandler? ApplyCropRequested;
 
     public void ZoomIn()
     {
@@ -242,6 +252,12 @@ public sealed partial class EditorCanvas : UserControl
     private void UpdateCanvasAccessibleName(Annotation? ann)
     {
         var name = ann?.Tool == EditTool.Text ? $"Text: {ann.Text}" : "Screenshot annotation canvas";
+        if (_controller.Tool == EditTool.Crop)
+        {
+            name = _cropBounds is { } crop
+                ? $"Crop: {crop.Width} by {crop.Height} pixels, {crop.X} from left, {crop.Y} from top."
+                : "Crop: full image. Use Alt+Left or Alt+Up to start trimming.";
+        }
         if (ann is { Tool: EditTool.Callout } && ann.Points.Count == 1)
         {
             var shape = ann.CalloutShape == CalloutShape.Thought ? "Thought bubble" : $"{ann.CalloutShape} callout";
@@ -286,7 +302,7 @@ public sealed partial class EditorCanvas : UserControl
     /// </summary>
     public void CancelActiveInteraction()
     {
-        if (_dragging && _controller.Tool == EditTool.Crop) ClearCropSelection();
+        if (IsDraggingCrop) SetCropSelection(_cropDragOriginal);
         _controller.CancelActiveAnnotation();
         FinishPointerInteraction();
     }
@@ -306,7 +322,9 @@ public sealed partial class EditorCanvas : UserControl
             OverlayCanvas.ReleasePointerCapture(pointer);
         }
 
+        if (IsDraggingCrop && !_spacePressed) ProtectedCursor = ArrowCursor;
         _dragging = false;
+        _cropDragOriginal = null;
         _panning = false;
         var resized = _resizingAnnotation;
         _resizingAnnotation = null;
@@ -359,8 +377,10 @@ public sealed partial class EditorCanvas : UserControl
     {
         FinishPointerInteraction();
         ClearCropSelection();
-        // Leave room to start beyond even the limiting edge at Fit, without adding export padding.
-        ImageHost.Margin = tool == EditTool.Crop ? new Thickness(12) : default;
+        // Leave room for margin drags and keep the corner grips clear of the zoom toolbar at Fit.
+        ImageHost.Margin = tool == EditTool.Crop ? new Thickness(12, 64, 12, 40) : default;
+        ProtectedCursor = _spacePressed ? MoveCursor : ArrowCursor;
+        if (tool == EditTool.Crop && IsLoaded) OverlayCanvas.Focus(FocusState.Programmatic);
         UpdateHint();
     }
 
@@ -383,7 +403,8 @@ public sealed partial class EditorCanvas : UserControl
 
         HintText.Text = tool switch
         {
-            EditTool.Crop => "Drag from the image or its margin, then choose Apply crop.",
+            EditTool.Crop when _cropBounds is { } crop => $"{crop.Width} × {crop.Height} px · Drag to move or resize. Enter applies, Esc clears.",
+            EditTool.Crop => "Drag an edge or corner to trim, or draw a selection from the image or margin.",
             EditTool.Select => "Click an annotation to select it; drag inside to move, drag a handle to resize, or drag the grip above it to rotate. Del removes it.",
             EditTool.Background => "Use the Background panel to add padding, a background, and a frame.",
             EditTool.Text => "Click to add text, or select existing text to change its callout.",
@@ -437,6 +458,7 @@ public sealed partial class EditorCanvas : UserControl
         }
 
         _zoomFactor = sender.ZoomFactor;
+        if (_controller?.Tool == EditTool.Crop) PositionCropSelection();
         ZoomPercentageButton.Content = $"{Math.Round(sender.ZoomFactor * 100):0}%";
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(
             ZoomPercentageButton,
@@ -582,12 +604,7 @@ public sealed partial class EditorCanvas : UserControl
         Canvas.SetTop(ImageCard, imageOffY);
         ImageCard.Width = imgW * scale;
         ImageCard.Height = imgH * scale;
-        if (_cropBounds is { } crop)
-        {
-            // A resized host changes the fit scale, not the source pixels selected for Apply.
-            PositionCropSelection(new RectD(imageOffX + crop.X * scale, imageOffY + crop.Y * scale,
-                crop.Width * scale, crop.Height * scale));
-        }
+        if (_controller.Tool == EditTool.Crop) PositionCropSelection();
         var scaledCornerRadius = Math.Min(
             _controller.CanvasCornerRadius * scale,
             Math.Min(ImageCard.Width, ImageCard.Height) / 2.0);
@@ -1775,48 +1792,113 @@ public sealed partial class EditorCanvas : UserControl
 
     // -- Crop selection (pure UI state; never becomes an annotation) -------------------------
 
+    internal bool IsDraggingCrop => _dragging && _controller.Tool == EditTool.Crop;
+
+    private ScreenshotCropLayout? CropLayout =>
+        _controller.Tool == EditTool.Crop && _controller.Bitmap is { } bitmap &&
+        ImageCard.Width > 0 && ImageCard.Height > 0 && ViewportScrollView.ZoomFactor > 0
+            ? new ScreenshotCropLayout(
+                new RectD(Canvas.GetLeft(ImageCard), Canvas.GetTop(ImageCard), ImageCard.Width, ImageCard.Height),
+                bitmap.PixelWidth, bitmap.PixelHeight, ViewportScrollView.ZoomFactor)
+            : null;
+
     public void ClearCropSelection()
     {
-        _cropBounds = null;
-        SelectionRect.Visibility = Visibility.Collapsed;
-        CropSelectionAvailabilityChanged?.Invoke(this, false);
+        if (IsDraggingCrop) FinishPointerInteraction();
+        SetCropSelection(null);
     }
 
-    public BitmapBounds? GetCropSelectionPixelBounds() => _cropBounds;
+    public BitmapBounds? GetCropSelectionPixelBounds() => !_dragging && _cropBounds is { } crop
+        ? new BitmapBounds
+        {
+            X = (uint)crop.X,
+            Y = (uint)crop.Y,
+            Width = (uint)crop.Width,
+            Height = (uint)crop.Height,
+        }
+        : null;
 
     private void UpdateCropSelection(Point end, bool isFinal = false)
     {
-        // ImageCard and OverlayCanvas share the same unzoomed coordinates, including at 1:1.
-        var image = new RectD(Canvas.GetLeft(ImageCard), Canvas.GetTop(ImageCard), ImageCard.Width, ImageCard.Height);
-        if (_controller.Bitmap is not { } bitmap ||
-            ScreenshotCropSelection.FromDrag(new(_dragStart.X, _dragStart.Y), new(end.X, end.Y),
-                image, bitmap.PixelWidth, bitmap.PixelHeight) is not { } selection ||
-            (isFinal && (selection.CanvasBounds.Width <= 4 || selection.CanvasBounds.Height <= 4)))
+        var pixels = CropLayout?.Drag(_cropMode, _cropDragOriginal, new(_dragStart.X, _dragStart.Y), new(end.X, end.Y));
+        SetCropSelection(pixels, preview: !isFinal);
+    }
+
+    private void SetCropSelection(PixelRect? pixels, bool preview = false)
+    {
+        _cropBounds = pixels;
+        PositionCropSelection();
+        if (_controller.Tool == EditTool.Crop) UpdateHint();
+        if (preview) return;
+        CropSelectionAvailabilityChanged?.Invoke(this, pixels.HasValue);
+        UpdateCanvasAccessibleName(_controller.SelectedAnnotation);
+    }
+
+    private void PositionCropSelection()
+    {
+        if (CropLayout is not { } layout)
         {
-            SelectionRect.Visibility = Visibility.Collapsed;
+            CropOverlay.Visibility = Visibility.Collapsed;
             return;
         }
 
-        PositionCropSelection(selection.CanvasBounds);
-        if (!isFinal) return;
-        var pixels = selection.Pixels;
-        _cropBounds = new BitmapBounds
-        {
-            X = (uint)pixels.X,
-            Y = (uint)pixels.Y,
-            Width = (uint)pixels.Width,
-            Height = (uint)pixels.Height,
-        };
-        CropSelectionAvailabilityChanged?.Invoke(this, true);
+        var image = layout.Image;
+        var rect = layout.Bounds(_cropBounds);
+        Canvas.SetLeft(CropShade, image.Left);
+        Canvas.SetTop(CropShade, image.Top);
+        CropShade.Width = image.Width;
+        CropShade.Height = image.Height;
+        CropShade.BorderThickness = new Thickness(rect.Left - image.Left, rect.Top - image.Top,
+            Math.Max(0, image.Right - rect.Right), Math.Max(0, image.Bottom - rect.Bottom));
+
+        // The frame follows the zoomed image, but the grips and stroke stay the same size on screen.
+        Canvas.SetLeft(CropFrame, rect.Left);
+        Canvas.SetTop(CropFrame, rect.Top);
+        CropFrame.Width = rect.Width * layout.Zoom;
+        CropFrame.Height = rect.Height * layout.Zoom;
+        CropFrameScale.ScaleX = CropFrameScale.ScaleY = 1 / layout.Zoom;
+        CropTop.Visibility = CropBottom.Visibility = CropFrame.Width >= 40 ? Visibility.Visible : Visibility.Collapsed;
+        CropLeft.Visibility = CropRight.Visibility = CropFrame.Height >= 40 ? Visibility.Visible : Visibility.Collapsed;
+        CropOverlay.Visibility = Visibility.Visible;
     }
 
-    private void PositionCropSelection(RectD rect)
+    private static InputSystemCursor CropCursor(CropDragMode mode) => mode switch
     {
-        Canvas.SetLeft(SelectionRect, rect.X);
-        Canvas.SetTop(SelectionRect, rect.Y);
-        SelectionRect.Width = rect.Width;
-        SelectionRect.Height = rect.Height;
-        SelectionRect.Visibility = Visibility.Visible;
+        CropDragMode.TopLeft or CropDragMode.BottomRight => DiagonalCursor,
+        CropDragMode.TopRight or CropDragMode.BottomLeft => ReverseDiagonalCursor,
+        CropDragMode.Left or CropDragMode.Right => HorizontalCursor,
+        CropDragMode.Top or CropDragMode.Bottom => VerticalCursor,
+        CropDragMode.Move => MoveCursor,
+        _ => DrawCursor,
+    };
+
+    private void OnOverlayPointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        if (_controller.Tool == EditTool.Crop && _capturedPointer is null && !_spacePressed)
+            ProtectedCursor = ArrowCursor;
+    }
+
+    // Handle crop keys before the parent ScrollView can consume the arrows for panning.
+    private void OnCropKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        static bool Down(VirtualKey key) => InputKeyboardSource.GetKeyStateForCurrentThread(key)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (CropLayout is not { } layout || _capturedPointer is not null || Down(VirtualKey.Control)) return;
+        var alt = Down(VirtualKey.Menu);
+        var shift = Down(VirtualKey.Shift);
+        if (e.Key == VirtualKey.Enter && !alt && !shift && _cropBounds.HasValue)
+        {
+            if (!e.KeyStatus.WasKeyDown) ApplyCropRequested?.Invoke(this, EventArgs.Empty);
+            e.Handled = true;
+            return;
+        }
+        if (!alt && !_cropBounds.HasValue) return;
+        var step = shift ? 10 : 1;
+        var dx = e.Key == VirtualKey.Left ? -step : e.Key == VirtualKey.Right ? step : 0;
+        var dy = e.Key == VirtualKey.Up ? -step : e.Key == VirtualKey.Down ? step : 0;
+        if (dx == 0 && dy == 0) return;
+        SetCropSelection(layout.Adjust(alt ? CropDragMode.BottomRight : CropDragMode.Move, _cropBounds, dx, dy));
+        e.Handled = true;
     }
 
     // -- Pointer input -------------------------------------------------------------------------
@@ -1909,7 +1991,7 @@ public sealed partial class EditorCanvas : UserControl
 
     internal bool HandleAnnotationKey(object source, Windows.System.VirtualKey key, bool ctrl, bool shift, bool alt, bool isRepeat)
     {
-        if (!ReferenceEquals(source, OverlayCanvas)) return false;
+        if (!ReferenceEquals(source, OverlayCanvas) || _controller.Tool == EditTool.Crop) return false;
         if (key == Windows.System.VirtualKey.Enter && !ctrl && !shift && !alt
             && _controller.Tool == EditTool.Magnify && _controller.Bitmap is { } bitmap)
         {
@@ -2016,10 +2098,15 @@ public sealed partial class EditorCanvas : UserControl
 
         if (tool == EditTool.Crop)
         {
-            ClearCropSelection();
+            if (CropLayout is not { } layout) return;
+            _cropDragOriginal = _cropBounds;
+            _cropMode = layout.HitTest(new(p.X, p.Y), _cropBounds);
+            ProtectedCursor = CropCursor(_cropMode);
+            CropSelectionAvailabilityChanged?.Invoke(this, false);
             _dragging = true;
             _dragStart = p;
             CaptureInteraction(e.Pointer);
+            e.Handled = true;
             return;
         }
 
@@ -2074,6 +2161,12 @@ public sealed partial class EditorCanvas : UserControl
 
     private void OnPointerMoved(object sender, PointerRoutedEventArgs e)
     {
+        if (_capturedPointer is null && !_spacePressed && CropLayout is { } layout)
+        {
+            var hover = e.GetCurrentPoint(OverlayCanvas).Position;
+            ProtectedCursor = CropCursor(layout.HitTest(new(hover.X, hover.Y), _cropBounds));
+            return;
+        }
         if (_controller.Bitmap is null || _capturedPointer?.PointerId != e.Pointer.PointerId)
         {
             return;
@@ -2091,9 +2184,7 @@ public sealed partial class EditorCanvas : UserControl
         }
 
         var p = e.GetCurrentPoint(OverlayCanvas).Position;
-        var tool = _controller.Tool;
-
-        if (tool == EditTool.Crop && _dragging)
+        if (IsDraggingCrop)
         {
             UpdateCropSelection(p);
             return;
@@ -2166,7 +2257,7 @@ public sealed partial class EditorCanvas : UserControl
         if (_capturedPointer?.PointerId != e.Pointer.PointerId) return;
         var wasDragging = _dragging;
         if (_panning) e.Handled = true;
-        if (wasDragging && _controller.Tool == EditTool.Crop)
+        if (IsDraggingCrop)
         {
             UpdateCropSelection(e.GetCurrentPoint(OverlayCanvas).Position, isFinal: true);
         }
