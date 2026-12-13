@@ -1,8 +1,5 @@
 import AppKit
 import ScreenCaptureKit
-#if !APPSTORE
-import ApplicationServices
-#endif
 
 /// Supplies the element chain inside a window for region snapping.
 protocol RegionSnapContentSource: AnyObject {
@@ -14,30 +11,6 @@ protocol RegionSnapContentSource: AnyObject {
     func chain(in window: RegionSnapWindow, at point: CGPoint) -> [RegionSnapElement]?
 
     func stop()
-}
-
-enum RegionSnapContent {
-    /// Whether snapping can reach areas inside apps: the Accessibility API in Direct builds once
-    /// the user allows it, and visible edges in Mac App Store builds, whose sandbox does not allow
-    /// the Accessibility API.
-    static var isAvailable: Bool {
-        #if APPSTORE
-        return true
-        #else
-        return AXIsProcessTrusted()
-        #endif
-    }
-
-    /// The source for this build, or nil to snap to whole windows only.
-    static func makeSource(primaryScreenHeight: CGFloat) -> RegionSnapContentSource? {
-        #if APPSTORE
-        return RegionSnapPixelSource()
-        #else
-        return AXIsProcessTrusted()
-            ? RegionSnapAccessibilitySource(primaryScreenHeight: primaryScreenHeight)
-            : nil
-        #endif
-    }
 }
 
 /// Resolves snap targets off the main thread. Windows come from a front-to-back snapshot taken
@@ -139,140 +112,8 @@ final class RegionSnapProbe: @unchecked Sendable {
     }
 }
 
-#if !APPSTORE
-/// Reads the element under the pointer and its ancestors through the Accessibility API. Read-only:
-/// it only reads roles and frames, never performs actions or changes attributes, and every call
-/// has a short timeout so a busy app cannot stall selection. Used only on the probe queue.
-final class RegionSnapAccessibilitySource: RegionSnapContentSource {
-    private static let budget: CFAbsoluteTime = 0.25
-    private static let maxDepth = 64
-    private static let frameTolerance: CGFloat = 4
-    private static let attributes = [
-        kAXRoleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXParentAttribute,
-    ] as CFArray
-
-    var onReady: (() -> Void)?
-    private let primaryScreenHeight: CGFloat
-    private var applications: [pid_t: AXUIElement] = [:]
-
-    init(primaryScreenHeight: CGFloat) {
-        self.primaryScreenHeight = primaryScreenHeight
-    }
-
-    func chain(in window: RegionSnapWindow, at point: CGPoint) -> [RegionSnapElement]? {
-        let deadline = CFAbsoluteTimeGetCurrent() + Self.budget
-        let application = applications[window.ownerPID] ?? {
-            let element = AXUIElementCreateApplication(window.ownerPID)
-            AXUIElementSetMessagingTimeout(element, Float(Self.budget))
-            applications[window.ownerPID] = element
-            return element
-        }()
-
-        // Asking the app (not the system-wide element) hit-tests only that app's windows, so the
-        // selection overlay above it is ignored.
-        var hit: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(
-            application, Float(point.x), Float(primaryScreenHeight - point.y), &hit
-        ) == .success, var element = hit else { return [] }
-
-        var chain: [RegionSnapElement] = []
-        for _ in 0..<Self.maxDepth {
-            guard CFAbsoluteTimeGetCurrent() < deadline else { return [] }
-            AXUIElementSetMessagingTimeout(element, Float(Self.budget))
-            guard let info = read(element) else { return [] }
-
-            if let frame = info.frame, Self.isWindowRole(info.role), Self.matches(frame, window.frame) {
-                return chain
-            }
-            if info.role == kAXWindowRole || info.role == kAXApplicationRole {
-                // A different window of the app (for example a floating panel) is in front here.
-                return []
-            }
-            if let frame = info.frame {
-                chain.append(RegionSnapElement(bounds: frame, role: Self.role(for: info.role)))
-            }
-            guard let parent = info.parent else { return [] }
-            element = parent
-        }
-        return []
-    }
-
-    func stop() {}
-
-    private struct ElementInfo {
-        var role: String?
-        var frame: CGRect?
-        var parent: AXUIElement?
-    }
-
-    private func read(_ element: AXUIElement) -> ElementInfo? {
-        var values: CFArray?
-        guard AXUIElementCopyMultipleAttributeValues(
-            element, Self.attributes, AXCopyMultipleAttributeOptions(rawValue: 0), &values
-        ) == .success, let values = values as? [AnyObject], values.count == 4 else { return nil }
-
-        var position = CGPoint.zero
-        var size = CGSize.zero
-        var frame: CGRect?
-        if let positionValue = Self.axValue(values[1], type: .cgPoint),
-           let sizeValue = Self.axValue(values[2], type: .cgSize),
-           AXValueGetValue(positionValue, .cgPoint, &position),
-           AXValueGetValue(sizeValue, .cgSize, &size),
-           size.width > 0, size.height > 0 {
-            frame = CGRect(
-                x: position.x,
-                y: primaryScreenHeight - position.y - size.height,
-                width: size.width,
-                height: size.height
-            )
-        }
-        let parent = CFGetTypeID(values[3]) == AXUIElementGetTypeID() ? (values[3] as! AXUIElement) : nil
-        return ElementInfo(role: values[0] as? String, frame: frame, parent: parent)
-    }
-
-    private static func axValue(_ value: AnyObject, type: AXValueType) -> AXValue? {
-        guard CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
-        let axValue = value as! AXValue
-        return AXValueGetType(axValue) == type ? axValue : nil
-    }
-
-    private static func isWindowRole(_ role: String?) -> Bool {
-        role == kAXWindowRole || role == "AXSheet" || role == "AXDrawer" || role == "AXPopover"
-    }
-
-    private static func matches(_ a: CGRect, _ b: CGRect) -> Bool {
-        abs(a.minX - b.minX) <= frameTolerance && abs(a.minY - b.minY) <= frameTolerance
-            && abs(a.maxX - b.maxX) <= frameTolerance && abs(a.maxY - b.maxY) <= frameTolerance
-    }
-
-    static func role(for axRole: String?) -> RegionSnapRole {
-        switch axRole {
-        case "AXWebArea", "AXTextArea":
-            return .document
-        case "AXScrollArea", "AXSplitGroup", "AXLayoutArea", "AXBrowser", "AXSheet", "AXDrawer", "AXPopover":
-            return .pane
-        case "AXGroup":
-            return .group
-        case "AXList":
-            return .list
-        case "AXOutline":
-            return .tree
-        case "AXTable", "AXGrid":
-            return .table
-        case "AXTabGroup":
-            return .tab
-        case "AXToolbar":
-            return .toolBar
-        case "AXMenuBar":
-            return .menuBar
-        default:
-            return .other
-        }
-    }
-}
-#endif
-
-/// Finds areas inside a window from its visible edges, for Mac App Store builds. Each window is
+/// Finds areas inside a window from its visible edges, so snapping needs no permission beyond
+/// Screen Recording and works the same in direct and Mac App Store builds. Each window is
 /// captured once with ScreenCaptureKit (already permitted for region capture) and analyzed in the
 /// background; until then the probe offers the whole window. Only one window is captured and
 /// analyzed at a time: a request for another window cancels the running one, which stops before

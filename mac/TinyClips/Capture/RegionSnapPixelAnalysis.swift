@@ -1,8 +1,7 @@
 import CoreGraphics
 
-/// Finds nested rectangular areas in a window image from its visible edges. Region snapping uses
-/// it where other apps' accessibility trees are unavailable: the Mac App Store sandbox does not
-/// allow the Accessibility API.
+/// Finds nested rectangular areas in a window image from its visible edges, which is how region
+/// snapping finds areas inside other apps without reading their accessibility trees.
 ///
 /// The image is reduced to a grid of about one point per cell, and a cell is an edge cell when a
 /// color change starts in it. An outline (8-connected edge cells) with a straight run of at least
