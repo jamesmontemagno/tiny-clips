@@ -14,6 +14,7 @@ own `CHANGELOG.md` at the repository root.
 - Video, Studio, and camera-only setup now show a slim live microphone level bar beside the microphone button. Hover it for status: quiet input and permission/device problems have separate messages, and problems turn the bar red. It appears only while the microphone is on, without adding a row or shifting the toolbar. Preview audio is not saved, and the microphone is released before recording starts. This feedback is UI-only.
 
 ### Changed
+- The screenshot editor’s **Crop** tool now shows handles on all four corners and sides immediately. Drag to trim without scaling, or draw and move a selection. With the canvas focused, Alt+arrows resize, arrows move, Enter applies, and Esc clears. This is an editor-only change. (#764)
 - With a capture picker open, choosing another capture from the tray or its hotkey (Screenshot, Record video, Studio, Record GIF, a direct screenshot mode, or Recognize text) now closes that picker and starts the new capture instead of being ignored. Asking for the picker that is already open does nothing. This is UI-only; Agent Control still reports a busy picker.
 - Studio’s Background swatches have more room between them, so solid and gradient presets are easier to tell apart and click.
 - Updated the Windows app to .NET 11, C# 15, and Windows App SDK 2.7.0. Direct installers remain self-contained CoreCLR packages; Store builds remain framework-dependent. No new Agent Control commands or project-format changes.
@@ -22,6 +23,7 @@ own `CHANGELOG.md` at the repository root.
 - Studio’s timeline uses one fewer row. **Add clip** sits left of the clips, and a lone clip fills the strip. **Clip** sits beside **Add zoom**; edit buttons switch to icons with tooltips when their names won’t fit. Find **Add narration** in the **Audio** inspector.
 
 ### Fixed
+- Video recording now stops if the encoder repeatedly fails to write. After capture, microphone, and camera stop, Tiny Clips tells you where it kept the `(unfinished)` video in your save folder, or where to find the original if it couldn't be moved. Studio keeps any separate camera track for one day. (#770)
 - In the screenshot editor, you can start a crop in the margin, even when zoomed out. Drag in either direction and the selection stops at the image edges. Drags entirely in the margin are ignored. (#767)
 - The recording indicator's elapsed time no longer sticks at 99 minutes. After 59:59 it shows hours, such as `1:00:00`.
 - Studio no longer lags when you move or resize zooms, cuts, speed changes, scene starts, or narrations on the timeline. Blocks follow the pointer and show their timing; the project, preview, and playhead update once on release, as one undo step.

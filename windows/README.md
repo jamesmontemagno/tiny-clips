@@ -69,6 +69,11 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   a **video trimmer**, and a **GIF trimmer**, each openable automatically after capture. `Esc`
   closes each of them, asking first unless **Confirm before closing editors with Esc** is turned
   off in General settings; in the editor it clears a crop selection first.
+  In **Crop** (`C`), drag a corner or side to trim the screenshot without scaling it, or draw a
+  selection starting inside the image or in the margin. Drag inside a selection to move it.
+  With the canvas focused, `Alt+Left` or `Alt+Up` trims the right or bottom edge. Use `Alt+Right`
+  or `Alt+Down` to expand, arrows to move, and `Shift` for ten-pixel steps. Press `Enter` or
+  choose **Apply crop** to commit. The initial handles alone do not change the image.
   In **Magnify** (`M`), click a detail to add a lens, or focus the canvas and press `Enter` to place it at the image center. Drag the lens to
   refocus or its rim handle to resize. **Zoom** ranges from 1× to 5× (default 2×); **Size** is
   5–100% of the image’s shorter side (default 30%). Turn off **Glass optics** to remove the

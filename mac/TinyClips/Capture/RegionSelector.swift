@@ -732,15 +732,9 @@ private class RegionSelectorController {
                     setMagnifierActive(false)
                 }
                 setSnapActive(active)
-                let message: String
-                if !active {
-                    message = "Snapping off"
-                } else if RegionSnapContent.isAvailable {
-                    message = "Snapping on"
-                } else {
-                    message = "Snapping on. Snapping to whole windows. To snap to areas inside apps, allow Accessibility in TinyClips General settings."
-                }
-                AccessibilityAnnouncementService.shared.announce(message, priority: .medium)
+                AccessibilityAnnouncementService.shared.announce(
+                    active ? "Snapping on" : "Snapping off", priority: .medium
+                )
             }
             return nil
         }
@@ -914,8 +908,7 @@ private class RegionSelectorController {
         guard !didFinish else { return }
         snapActive = active
         stopSnapProbe()
-        let insideApps = active && RegionSnapContent.isAvailable
-        selectionViews.forEach { $0.setSnapMode(active, insideApps: insideApps) }
+        selectionViews.forEach { $0.setSnapMode(active) }
         guard active else { return }
 
         let primaryHeight = CaptureCoordinateMath.primaryDisplayHeight(
@@ -925,7 +918,7 @@ private class RegionSelectorController {
         let session = snapSession
         snapProbe = RegionSnapProbe(
             windows: currentSnapWindows(primaryScreenHeight: primaryHeight),
-            source: RegionSnapContent.makeSource(primaryScreenHeight: primaryHeight)
+            source: RegionSnapPixelSource()
         ) { [weak self] result in
             self?.applySnapResult(result, session: session)
         }
@@ -1238,7 +1231,6 @@ private class RegionSelectionView: NSView {
     private(set) var magnifierGeometry: RegionMagnifierGeometry?
     private(set) var magnifierPoint: NSPoint = .zero
     private var snapMode = false
-    private var snapInsideApps = false
     /// The snapped area in view coordinates, shown until a drag turns freeform.
     private(set) var snapFrame: NSRect?
     private var snapLabel = "Window"
@@ -1612,9 +1604,7 @@ private class RegionSelectionView: NSView {
                 text = "Return to capture · Esc to cancel"
             }
         } else if snapMode {
-            text = snapInsideApps
-                ? "Click or Return to \(action)  ·  Scroll or ↑ ↓ for a larger or smaller area  ·  Drag to select  ·  S to stop snapping  ·  Esc to cancel"
-                : "Click or Return to \(action) window  ·  Drag to select  ·  S to stop snapping  ·  Esc to cancel  ·  Allow Accessibility in Settings › General to snap inside apps"
+            text = "Click or Return to \(action)  ·  Scroll or ↑ ↓ for a larger or smaller area  ·  Drag to select  ·  S to stop snapping  ·  Esc to cancel"
         } else {
             text = "Drag or use arrows · Space to start · S to snap · M to magnify · Esc to cancel"
         }
@@ -1673,9 +1663,8 @@ private class RegionSelectionView: NSView {
         needsDisplay = true
     }
 
-    func setSnapMode(_ active: Bool, insideApps: Bool) {
+    func setSnapMode(_ active: Bool) {
         snapMode = active
-        snapInsideApps = insideApps
         snapScrollDistance = 0
         if !active {
             snapFrame = nil

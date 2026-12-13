@@ -75,8 +75,9 @@ is retained while the pointer remains inside it and it stays in the hierarchy. E
 highlighted monitor's region and backdrop even when another overlay has keyboard focus. The
 descent prefers children that have children, because Chromium places a window-sized leaf pane first.
 Apps that expose no
-UIA layout (for example Electron without accessibility) snap to the whole window. macOS snaps to
-whole windows only: the App Sandbox blocks reading other apps' accessibility trees.
+UIA layout (for example Electron without accessibility) snap to the whole window. macOS finds
+areas from each window's visible edges instead (`RegionSnapPixelAnalysis`), with no Accessibility
+permission.
 
 Video/GIF sessions first intersect the requested rectangle with the initial WGC item in physical
 pixels, then crop the resulting width/height down to even encoder dimensions. Negative origins
