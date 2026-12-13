@@ -10,6 +10,7 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 - On macOS and Windows, `studio.timeline.get` includes original audio and narrations. `studio.timeline.audio` edits mutes, volume, original-audio silences and narration timing, or removes narration from the mix. It requires `edit` and both revision tokens. Recording and importing narration remain user actions in Studio.
 
 ### Changed
+- Clarified that the renamed macOS **Confirm region selection** setting applies only to interactive selections. CLI and MCP capture and recording commands still use explicit pixel rectangles without waiting for Return. (#771)
 - On macOS, `recording.status` keeps reporting `microphone: true` while a video recording is paused. The microphone now stays on through a pause, with its audio discarded, because restarting it after a long pause could break the recording; `camera` is still false while paused. If a recording's file stops accepting frames, the recording now stops by itself, and an agent-started take reports it in the status `error`. No command, parameter, or scope changed.
 
 ## 0.4.1 - 2026-12-09
