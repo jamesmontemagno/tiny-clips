@@ -1536,6 +1536,25 @@ final class CaptureMathTests: XCTestCase {
         )
     }
 
+    func testCropWithoutSelectionResizesImageEdgesButLeavesTheInteriorForDrawing() {
+        func mode(_ point: CGPoint, size: CGSize = CGSize(width: 400, height: 200)) -> CropDragMode {
+            let tolerance = ScreenshotEditorCropMath.hitTolerance(forDisplaySize: size)
+            return ScreenshotEditorCropMath.dragMode(at: point, selection: nil, tolerance: tolerance)
+        }
+
+        let image = CGRect(x: 0, y: 0, width: 1, height: 1)
+        for handle in CropHandle.allCases {
+            let point = ScreenshotEditorCropMath.handlePoint(handle, in: image)
+            XCTAssertEqual(mode(point), .resize(handle))
+        }
+
+        // Just outside the image, grab a handle or draw from the margin between handles.
+        XCTAssertEqual(mode(CGPoint(x: -0.01, y: 0.5)), .resize(.left))
+        XCTAssertEqual(mode(CGPoint(x: -0.01, y: 0.25)), .create)
+        XCTAssertEqual(mode(CGPoint(x: 0.25, y: -0.01)), .create)
+        XCTAssertEqual(mode(CGPoint(x: 0.5, y: 0.5), size: CGSize(width: 20, height: 12)), .create)
+    }
+
     func testCropDragModePrefersHandlesThenInteriorThenNewSelection() {
         let selection = CGRect(x: 0.2, y: 0.2, width: 0.4, height: 0.4)
         let tolerance = CGSize(width: 0.02, height: 0.02)

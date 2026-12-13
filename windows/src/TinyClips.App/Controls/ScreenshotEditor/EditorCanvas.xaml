@@ -20,6 +20,13 @@
                     <SolidColorBrush x:Key="ZoomToolbarBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
+            <Style x:Key="CropHandleStyle" TargetType="Rectangle">
+                <Setter Property="Width" Value="10" />
+                <Setter Property="Height" Value="10" />
+                <Setter Property="Fill" Value="{ThemeResource ControlSolidFillColorDefaultBrush}" />
+                <Setter Property="Stroke" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                <Setter Property="StrokeThickness" Value="2" />
+            </Style>
             <Style x:Key="SensitiveTextHighlightStyle" TargetType="Rectangle">
                 <Setter Property="Stroke" Value="{ThemeResource AccentFillColorDefaultBrush}" />
                 <Setter Property="Fill" Value="{ThemeResource AccentFillColorDefaultBrush}" />
@@ -71,28 +78,45 @@
                 </Canvas>
                 <Canvas
                     x:Name="OverlayCanvas"
-                    AutomationProperties.HelpText="In Magnify, Enter places a lens at the image center, Control Tab selects the next lens, and arrow keys move the selected lens. In Text, Control Tab selects the next text or callout and Enter edits its text. Arrow keys move a selected callout, Shift Left or Right changes its width, and Alt and arrows move its tip. Right-click deselects. Hold Space and drag to pan."
+                    AutomationProperties.HelpText="In Crop, Alt and arrows resize, arrows move, Shift steps ten pixels, Enter applies, and Escape clears. In Magnify, Enter places a lens at the image center, Control Tab selects the next lens, and arrow keys move the selected lens. In Text, Control Tab selects the next text or callout and Enter edits its text. Arrow keys move a selected callout, Shift Left or Right changes its width, and Alt and arrows move its tip. Right-click deselects. Hold Space and drag to pan."
                     AutomationProperties.Name="Screenshot annotation canvas"
                     Background="Transparent"
                     DoubleTapped="OnOverlayDoubleTapped"
                     IsTabStop="True"
+                    KeyDown="OnCropKeyDown"
                     PointerCanceled="OnOverlayPointerCanceled"
                     PointerCaptureLost="OnOverlayPointerCaptureLost"
+                    PointerExited="OnOverlayPointerExited"
                     PointerMoved="OnPointerMoved"
                     PointerPressed="OnPointerPressed"
                     PointerReleased="OnPointerReleased">
                     <!--  Annotation visuals only. Clipped to the image card when canvas expansion is off,
                           so the preview matches export; selection adorners below stay unclipped.  -->
                     <Canvas x:Name="AnnotationLayer" Canvas.ZIndex="0" />
-                    <Rectangle
-                        x:Name="SelectionRect"
+                    <Canvas
+                        x:Name="CropOverlay"
                         Canvas.ZIndex="10000"
-                        Fill="{ThemeResource AccentFillColorDefaultBrush}"
-                        Opacity="0.25"
-                        Stroke="{ThemeResource AccentFillColorDefaultBrush}"
-                        StrokeDashArray="4,2"
-                        StrokeThickness="2"
-                        Visibility="Collapsed" />
+                        IsHitTestVisible="False"
+                        Visibility="Collapsed">
+                        <Border x:Name="CropShade" BorderBrush="{ThemeResource SmokeFillColorDefaultBrush}" />
+                        <Grid x:Name="CropFrame">
+                            <Grid.RenderTransform>
+                                <ScaleTransform x:Name="CropFrameScale" />
+                            </Grid.RenderTransform>
+                            <Rectangle Stroke="{ThemeResource ControlSolidFillColorDefaultBrush}" StrokeThickness="2" />
+                            <Rectangle Stroke="{ThemeResource AccentFillColorDefaultBrush}" StrokeDashArray="4,2" StrokeThickness="2" />
+                            <Grid Margin="-5">
+                                <Rectangle HorizontalAlignment="Left" VerticalAlignment="Top" Style="{StaticResource CropHandleStyle}" />
+                                <Rectangle HorizontalAlignment="Right" VerticalAlignment="Top" Style="{StaticResource CropHandleStyle}" />
+                                <Rectangle HorizontalAlignment="Left" VerticalAlignment="Bottom" Style="{StaticResource CropHandleStyle}" />
+                                <Rectangle HorizontalAlignment="Right" VerticalAlignment="Bottom" Style="{StaticResource CropHandleStyle}" />
+                                <Rectangle x:Name="CropTop" HorizontalAlignment="Center" VerticalAlignment="Top" Style="{StaticResource CropHandleStyle}" />
+                                <Rectangle x:Name="CropBottom" HorizontalAlignment="Center" VerticalAlignment="Bottom" Style="{StaticResource CropHandleStyle}" />
+                                <Rectangle x:Name="CropLeft" HorizontalAlignment="Left" VerticalAlignment="Center" Style="{StaticResource CropHandleStyle}" />
+                                <Rectangle x:Name="CropRight" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource CropHandleStyle}" />
+                            </Grid>
+                        </Grid>
+                    </Canvas>
                     <Rectangle
                         x:Name="SelectionMarquee"
                         Canvas.ZIndex="10000"

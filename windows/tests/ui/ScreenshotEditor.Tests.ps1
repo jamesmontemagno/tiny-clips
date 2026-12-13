@@ -199,6 +199,35 @@ Test-UI "Removing padding restores scaled output-resolution metadata" {
     Assert-OutputResolution $scaledOutputResolution | Out-Null
 }
 
+Test-UI "Crop trims one edge without first drawing a rectangle" {
+    Invoke-UI invoke "Fit screenshot to viewport" @firstTarget
+    Invoke-UI invoke "EditorToolCrop" @firstTarget
+    Invoke-UI wait-for "EditorApplyCropButton" @firstTarget -p IsEnabled --value False -t 3000
+    Invoke-UI wait-for "OverlayCanvas" @firstTarget -p Name --value "Crop: full image" --contains -t 3000
+
+    # At Fit either the right or bottom edge touches the overlay. A straight drag from
+    # that midpoint can only succeed as a resize: a drawn rectangle would have zero area.
+    $canvas = @((Invoke-UI search "OverlayCanvas" @firstTarget --json | ConvertFrom-Json).matches |
+        Where-Object automationId -eq "OverlayCanvas")[0]
+    $dimensions = $initialOutputResolution -split ' × | px'
+    $start = if ($canvas.width / $canvas.height -lt [double]$dimensions[0] / [double]$dimensions[1]) {
+        Get-CanvasPoint .999 .5
+    } else {
+        Get-CanvasPoint .5 .999
+    }
+    Invoke-UI drag $start (Get-CanvasPoint .5 .5) @firstTarget
+    Invoke-UI wait-for "EditorApplyCropButton" @firstTarget -p IsEnabled --value True -t 3000
+    Invoke-UI send-keys "escape" @firstTarget --via send-input
+    Invoke-UI wait-for "EditorApplyCropButton" @firstTarget -p IsEnabled --value False -t 3000
+    Invoke-UI focus "OverlayCanvas" @firstTarget
+    Invoke-UI send-keys "alt+left" @firstTarget --via send-input
+    Invoke-UI wait-for "EditorApplyCropButton" @firstTarget -p IsEnabled --value True -t 3000
+    Invoke-UI wait-for "OverlayCanvas" @firstTarget -p Name --value "Crop: $([int]$dimensions[0] - 1) by $($dimensions[1]) pixels" --contains -t 3000
+    Invoke-UI send-keys "escape" @firstTarget --via send-input
+    Invoke-UI wait-for "EditorApplyCropButton" @firstTarget -p IsEnabled --value False -t 3000
+    Assert-OutputResolution $scaledOutputResolution | Out-Null
+}
+
 Test-UI "Crop starts beyond the overlay at Fit and in the zoomed-out viewport" {
     Invoke-UI invoke "Fit screenshot to viewport" @firstTarget
     try {
@@ -210,7 +239,8 @@ Test-UI "Crop starts beyond the overlay at Fit and in the zoomed-out viewport" {
 
         Invoke-UI invoke "Zoom out" @firstTarget
         Invoke-UI wait-for "Zoom percentage, 75%" @firstTarget -t 3000
-        Invoke-UI drag (Get-CanvasPoint 1 .4 6) (Get-CanvasPoint 1 .6 24) @firstTarget
+        # Keep this margin-only drag clear of the new top-right resize grip.
+        Invoke-UI drag (Get-CanvasPoint 1 .25 6) (Get-CanvasPoint 1 .6 24) @firstTarget
         Invoke-UI wait-for "EditorApplyCropButton" @firstTarget -p IsEnabled --value False -t 3000
         Invoke-UI drag (Get-CanvasPoint 1 .6 24) (Get-CanvasPoint .5 .4) @firstTarget
         Invoke-UI wait-for "EditorApplyCropButton" @firstTarget -p IsEnabled --value True -t 3000
