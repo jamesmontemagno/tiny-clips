@@ -222,6 +222,8 @@ namespace TinyClips.Tools.StudioWindowCheck.Host
 #pragma warning disable CS0067 // Nothing is ever recorded, so nothing is ever raised.
         public event EventHandler<string?>? RecordingCompleted;
 
+        public event EventHandler<VideoRecordingFailure>? RecordingFailed;
+
         public event EventHandler<string>? StudioRecordingCompleted;
 
         public event EventHandler<string>? WebcamCaptureFailed;
