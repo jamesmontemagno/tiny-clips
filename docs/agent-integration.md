@@ -241,8 +241,9 @@ MCP tools remain stable for the local platform regardless of app readiness. From
 
 - `limit`: 1-500, default 20; `kind`: `all`, `screenshot`, `video`, or `gif`.
 - `query`: literal case-insensitive filename substring with Unicode NFC normalization and locale-independent lowercasing; not full paths, regex, wildcards, or OCR.
-- `since` inclusive and `before` exclusive: ISO-8601 timestamps with timezone. Invalid, impossible or reversed/equal intervals fail. `createdAt` retains platform semantics: creation on macOS, last-write on Windows.
+- `since` inclusive and `before` exclusive: ISO-8601 timestamps with timezone and up to seven fractional-second digits, compared at that precision. Invalid, impossible or reversed/equal intervals fail. `createdAt` retains platform semantics: creation on macOS, last-write on Windows.
 - `cursor`: opaque bounded continuation token. Keep filters unchanged; page size may change. Missing `nextCursor` means the end.
+- Omit unused filters; `null` for `query`, `since`, `before`, or `cursor` returns `invalid_params`.
 
 ```sh
 tinyclips library.list kind=screenshot query=demo since=2026-01-01T00:00:00Z limit=20

@@ -61,6 +61,8 @@ final class AutomationPolicyTests: XCTestCase {
         XCTAssertThrowsError(try AutomationLibrary.query(items, params: params, roots: [root.appendingPathComponent("changed")])) {
             XCTAssertEqual(($0 as? AutomationError)?.code, .conflict)
         }
+        let nullKind = try AutomationLibrary.query(items, params: ["kind": NSNull()], roots: [root])
+        XCTAssertEqual((nullKind["items"] as? [[String: Any]])?.count, items.count)
     }
 
     func testSavedPreviewIsBoundedOrientedAndDoesNotMutateSource() throws {

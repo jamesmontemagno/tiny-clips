@@ -459,6 +459,17 @@ public sealed class AutomationHost
                 }
             }
         }
+        if (definition.Name == "library.list" && supplied is not null)
+        {
+            foreach (var key in new[] { "query", "since", "before", "cursor" })
+            {
+                if (supplied.TryGetPropertyValue(key, out var value) && value is null)
+                {
+                    error = $"{key} must be a string.";
+                    return false;
+                }
+            }
+        }
         if (definition.Name == "app.open" && supplied?.ContainsKey("guideTopic") == true)
         {
             if (supplied["guideTopic"] is null)

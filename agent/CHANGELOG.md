@@ -6,7 +6,7 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 
 ### Added
 - Live `commands --supported` and read-only `doctor [--command ...]` / `tinyclips_doctor` diagnostics, without exposing credentials or claiming unknown grants/device permissions.
-- Library filename/date filters and best-effort cursor pagination on both apps, with `library.query.v1` capability preflight to prevent older apps silently ignoring new arguments.
+- Library filename/date filters (dates compared to 100 ns; `null` filters rejected) and best-effort cursor pagination on both apps, with `library.query.v1` capability preflight to prevent older apps silently ignoring new arguments.
 - Explicit `library.preview` / `tinyclips_library_preview` for bounded saved-screenshot PNGs with `export` scope. Capture/list results remain metadata-only; MCP sends one image plus scale metadata, while CLI returns base64 JSON.
 - Structured MCP results and core output schemas, preserving existing text and legacy-protocol compatibility.
 - `studio.project.edit` supports timed `magnify` annotations on single-source macOS and Windows projects, with `zoom`, `diameter` (share of the shorter frame side), and `glassOptics`. Multi-clip annotation editing remains native-only.

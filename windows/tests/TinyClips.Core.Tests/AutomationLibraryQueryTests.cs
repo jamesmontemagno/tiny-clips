@@ -47,5 +47,9 @@ public sealed class AutomationLibraryQueryTests
         Assert.Equal("invalid_params", Assert.Throws<AutomationException>(() => AutomationLibraryQuery.Apply(remaining, parameters, [Root])).Code);
         parameters.Remove("query");
         Assert.Equal("conflict", Assert.Throws<AutomationException>(() => AutomationLibraryQuery.Apply(remaining, parameters, [Root + "-other"])).Code);
+
+        var fractional = AutomationLibraryQuery.Apply(Items, new JsonObject { ["limit"] = 1, ["before"] = "2026-01-02T12:00:00.0009Z" }, [Root]);
+        var changed = new JsonObject { ["before"] = "2026-01-02T12:00:00.0008Z", ["cursor"] = fractional["nextCursor"]!.DeepClone() };
+        Assert.Equal("invalid_params", Assert.Throws<AutomationException>(() => AutomationLibraryQuery.Apply(Items, changed, [Root])).Code);
     }
 }

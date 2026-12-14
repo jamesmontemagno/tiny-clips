@@ -63,8 +63,8 @@ public static class AutomationLibraryQuery
 
         var ordered = source.Where(item => (kind == "all" || kind == item.Kind)
             && item.Name.Normalize().ToLowerInvariant().Contains(query, StringComparison.Ordinal)
-            && (since is null || item.CreatedAt.ToUnixTimeMilliseconds() >= since)
-            && (before is null || item.CreatedAt.ToUnixTimeMilliseconds() < before))
+            && (since is null || Ticks(item.CreatedAt) >= since)
+            && (before is null || Ticks(item.CreatedAt) < before))
             .OrderByDescending(item => item.CreatedAt.ToUnixTimeMilliseconds())
             .ThenBy(item => item.Path, StringComparer.Ordinal);
         var page = ordered.Where(item => boundary is null || item.CreatedAt.ToUnixTimeMilliseconds() < boundary
@@ -103,8 +103,11 @@ public static class AutomationLibraryQuery
             !DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time) ||
             time.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture) != value[..19])
             throw Invalid($"{key} must be an ISO-8601 timestamp with timezone.");
-        return time.ToUnixTimeMilliseconds();
+        return Ticks(time);
     }
+
+    // 100 ns units since the Unix epoch keep every accepted fractional digit; cursors still page by milliseconds.
+    private static long Ticks(DateTimeOffset time) => time.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks;
 
     private static AutomationException Invalid(string message) => new(AutomationErrorCodes.InvalidParams, message);
 }

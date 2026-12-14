@@ -2567,6 +2567,8 @@ enum AutomationLibrary {
         func invalid(_ message: String) -> AutomationError { AutomationError(.invalidParams, message) }
         func text(_ key: String) throws -> String? {
             guard let raw = params[key] else { return nil }
+            // Before Library filters existed, a null kind meant all.
+            if key == "kind", raw is NSNull { return nil }
             guard let value = raw as? String else { throw invalid("\(key) must be a string.") }
             return value
         }
@@ -2586,9 +2588,13 @@ enum AutomationLibrary {
                             options: .regularExpression) != nil else {
                 throw invalid("\(key) must be an ISO-8601 timestamp with timezone.")
             }
+            // ISO8601DateFormatter is limited to milliseconds, so parse whole seconds and add the digits exactly.
+            let fraction = raw.range(of: #"\.\d{1,7}"#, options: .regularExpression)
             let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = raw.contains(".") ? [.withInternetDateTime, .withFractionalSeconds] : [.withInternetDateTime]
-            guard let parsed = formatter.date(from: raw) else { throw invalid("Invalid \(key) date.") }
+            formatter.formatOptions = [.withInternetDateTime]
+            guard let parsed = formatter.date(from: fraction.map { raw.replacingCharacters(in: $0, with: "") } ?? raw) else {
+                throw invalid("Invalid \(key) date.")
+            }
             var offset = 0
             if !raw.hasSuffix("Z") {
                 let zone = String(raw.suffix(6))
@@ -2605,7 +2611,9 @@ enum AutomationLibrary {
                   supplied == [parts.year, parts.month, parts.day, parts.hour, parts.minute, parts.second].compactMap({ $0 }) else {
                 throw invalid("Invalid \(key) date.")
             }
-            return Int64(floor(parsed.timeIntervalSince1970 * 1000))
+            let digits = fraction.map { String(raw[$0].dropFirst()) } ?? ""
+            let fractionTicks = Int64(digits + String(repeating: "0", count: 7 - digits.count)) ?? 0
+            return Int64(parsed.timeIntervalSince1970) * 10_000_000 + fractionTicks
         }
         let since = try date("since"), before = try date("before")
         if let since, let before, since >= before { throw invalid("since must be earlier than before.") }
@@ -2632,11 +2640,18 @@ enum AutomationLibrary {
             boundaryPath = path
         }
         func timestamp(_ item: Item) -> Int64 { Int64(floor(item.createdAt.timeIntervalSince1970 * 1000)) }
+        // Filters compare 100 ns units since 1970; pagination keys stay in milliseconds.
+        func ticks(_ item: Item) -> Int64 {
+            let reference = item.createdAt.timeIntervalSinceReferenceDate
+            let seconds = reference.rounded(.down)
+            return (Int64(seconds) + Int64(Date.timeIntervalBetween1970AndReferenceDate)) * 10_000_000
+                + Int64(((reference - seconds) * 10_000_000).rounded(.down))
+        }
         let ordered = items.filter {
             (kind == "all" || $0.kind == kind)
                 && (query.isEmpty || ($0.path as NSString).lastPathComponent.precomposedStringWithCanonicalMapping.lowercased().contains(query))
-                && (since == nil || timestamp($0) >= since!)
-                && (before == nil || timestamp($0) < before!)
+                && (since == nil || ticks($0) >= since!)
+                && (before == nil || ticks($0) < before!)
         }.sorted {
             timestamp($0) == timestamp($1) ? $0.path.utf8.lexicographicallyPrecedes($1.path.utf8) : timestamp($0) > timestamp($1)
         }

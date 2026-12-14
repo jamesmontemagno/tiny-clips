@@ -11,7 +11,10 @@
     { "params": { "limit": 1, "kind": "screenshot", "query": "DEMO" }, "names": ["demo-a.png", "demo-b.png"] },
     { "params": { "since": "2026-01-02T13:00:00+01:00", "before": "2026-01-03T12:00:00Z" }, "names": ["demo-a.png", "demo-b.png"] },
     { "params": { "query": "CAFE\u0301" }, "names": ["caf\u00e9.png"] },
-    { "params": { "query": "*.png" }, "names": [] }
+    { "params": { "query": "*.png" }, "names": [] },
+    { "params": { "kind": "screenshot", "before": "2026-01-02T12:00:00.0009Z" }, "names": ["demo-a.png", "demo-b.png", "caf\u00e9.png", "older.png"] },
+    { "params": { "since": "2026-01-02T12:00:00.0000001Z" }, "names": ["newer.mp4"] },
+    { "params": { "since": "2026-01-02T12:00:00.0000001Z", "before": "2026-01-02T12:00:00.0000002Z" }, "names": [] }
   ],
   "invalid": [
     { "limit": 0 }, { "limit": 501 }, { "limit": 1.5 },
@@ -21,6 +24,7 @@
     { "since": "2026-01-02T24:00:00Z" },
     { "since": "2026-01-02T12:00:00+15:00" },
     { "since": "2026-01-02T12:00:00Z", "before": "2026-01-02T12:00:00Z" },
-    { "cursor": "not-base64" }, { "cursor": "" }, { "query": null }
+    { "since": "2026-01-02T12:00:00.0000002Z", "before": "2026-01-02T12:00:00.0000001Z" },
+    { "cursor": "not-base64" }, { "cursor": "" }, { "query": null }, { "since": null }, { "before": null }, { "cursor": null }
   ]
 }
