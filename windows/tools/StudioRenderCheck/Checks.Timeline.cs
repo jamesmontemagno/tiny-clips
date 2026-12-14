@@ -18,6 +18,7 @@ internal static class TimelineChecks
             await harness.Check("timeline", $"timeline: decoded pictures, sound, posters and preview through {join}", context => Joins(context, join));
         }
         await harness.Check("timeline", "timeline: dissolve with software rendering and encoding", context => Joins(context, StudioClipTransition.CrossDissolve, warp: true));
+        await harness.Check("timeline", "timeline: slow fade preparation and seeking between fades", SeekBetweenFades);
         await harness.Check("timeline", "timeline: overlapping narration, original silences and a muted incoming clip", Narration);
         await harness.Check("timeline", "timeline: native camera offset and rotated Mac test card", NativeAndRotated);
         await harness.Check("timeline", "timeline: cancellation preserves destination and releases media", Cancellation);
@@ -202,6 +203,89 @@ internal static class TimelineChecks
         context.Expect(preview.Position >= duration - .07, "playback stops at project end");
         engine.DetachSurface(surface);
         context.Note($"duration {result.DurationSeconds:0.000}s; decoded audio correlation {alignment.Match:0.0000}; preview crossed join and stopped");
+    }
+
+    private static async Task SeekBetweenFades(CheckContext context)
+    {
+        var (project, paths, _, other) = Setup(context, StudioClipTransition.FadeThroughBlack);
+        var timeline = project.Timeline!;
+        project = project with
+        {
+            Timeline = timeline with
+            {
+                Clips = [.. timeline.Clips, timeline.Clips[0] with { Id = "third" },
+                    timeline.Clips[1] with { Id = "fourth", TransitionIn = StudioClipTransition.FadeThroughWhite }],
+            },
+        };
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        using var releaseSecond = new ManualResetEventSlim();
+        using var releaseFourth = new ManualResetEventSlim();
+        var secondStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fourthStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondPrepared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pixelSamples = new ConcurrentQueue<Rgb>();
+        await using var preview = await StudioTimelinePreview.OpenAsync(project, paths, new StudioPreviewOptions
+        {
+            ForceMuted = true,
+            BeforeFadeDecode = (id, cancellationToken) =>
+            {
+                if (id == "second")
+                {
+                    secondStarted.TrySetResult();
+                    releaseSecond.Wait(cancellationToken);
+                }
+                else if (id == "fourth")
+                {
+                    fourthStarted.TrySetResult();
+                    releaseFourth.Wait(cancellationToken);
+                }
+            },
+            Trace = message =>
+            {
+                if (message == "Timeline fade prepared: second") secondPrepared.TrySetResult();
+            },
+        }, timeout.Token);
+        var surface = new Surface();
+        preview.AttachSurface(surface);
+        preview.Play();
+        await secondStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), timeout.Token);
+        var startFrameCount = surface.Count;
+        await Wait(() => preview.Position >= 1.3, timeout.Token);
+        context.Expect(surface.Count >= startFrameCount + 8, "outgoing frames continue presenting while the incoming decoder is blocked");
+        preview.Pause();
+        releaseSecond.Set();
+        await secondPrepared.Task.WaitAsync(TimeSpan.FromSeconds(10), timeout.Token);
+
+        surface.OnPresent = picture => pixelSamples.Enqueue(picture.Average(320, 346, 2));
+        preview.Seek(5.8);
+        preview.Play();
+        await fourthStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), timeout.Token);
+        await Task.Delay(350, timeout.Token);
+        context.Expect(Math.Abs(preview.Position - 5.8) < .001, "the second fade's play clock waits at the seek point for the correct decoder");
+        releaseFourth.Set();
+        await Wait(() => preview.Position > 6.35, timeout.Token);
+        preview.Pause();
+        surface.OnPresent = null;
+        var incomingBlend = other.Spec.Background.Mix(new Rgb(255, 255, 255), .5);
+        context.Expect(pixelSamples.Any(pixel => pixel.Distance(incomingBlend) < 14),
+            $"the white fade reveals the fourth clip after seeking: {string.Join(", ", pixelSamples)}");
+
+        pixelSamples.Clear();
+        releaseSecond.Reset();
+        surface.OnPresent = picture => pixelSamples.Enqueue(picture.Average(320, 346, 2));
+        preview.Seek(0.6);
+        preview.Play();
+        await Wait(() => preview.Position >= 1.9, timeout.Token);
+        await Task.Delay(350, timeout.Token);
+        context.Expect(preview.Position < 2, "an overdue decoder does not let the clock run past the join");
+        releaseSecond.Set();
+        await Wait(() => preview.Position > 2.35, timeout.Token);
+        preview.Pause();
+        surface.OnPresent = null;
+        var blackBlend = other.Spec.Background.Mix(new Rgb(0, 0, 0), .5);
+        context.Expect(pixelSamples.Any(pixel => pixel.Distance(blackBlend) < 14),
+            $"the black fade still reveals the second clip after the clock waits: {string.Join(", ", pixelSamples)}");
+        preview.DetachSurface(surface);
     }
 
     private static async Task Narration(CheckContext context)
