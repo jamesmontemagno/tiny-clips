@@ -61,11 +61,14 @@ internal static class AutomationClient
             throw new AutomationException("protocol", "Tiny Clips sent an invalid response.");
         }
 
-        if (response["ok"]?.GetValue<bool>() == true) return response["result"]?.DeepClone() ?? new JsonObject();
-        var error = response["error"];
-        throw new AutomationException(
-            error?["code"]?.GetValue<string>() ?? "internal",
-            error?["message"]?.GetValue<string>() ?? "Command failed.");
+        if (response["ok"] is not JsonValue status || !status.TryGetValue<bool>(out var ok))
+            throw new AutomationException("protocol", "Tiny Clips sent an invalid response status.");
+        if (ok) return response["result"]?.DeepClone() ?? new JsonObject();
+        if (response["error"] is not JsonObject error ||
+            error["code"] is not JsonValue code || !code.TryGetValue<string>(out var errorCode) ||
+            error["message"] is not JsonValue message || !message.TryGetValue<string>(out var errorMessage))
+            throw new AutomationException("protocol", "Tiny Clips sent an invalid error response.");
+        throw new AutomationException(errorCode, errorMessage);
     }
 
     private static async Task<Stream> ConnectAsync(CliEnvironment env, CancellationToken cancellationToken)

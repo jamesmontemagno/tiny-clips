@@ -24,6 +24,7 @@ internal sealed class Contract
     public required IReadOnlyList<string> SensitiveScopes { get; init; }
     public IReadOnlyList<string> RetiredScopes { get; init; } = [];
     public required IReadOnlyList<CommandSpec> Commands { get; init; }
+    public IReadOnlyDictionary<string, JsonObject> ResultSchemas { get; init; } = new Dictionary<string, JsonObject>();
 
     public static string? CurrentPlatform =>
         OperatingSystem.IsWindows() ? "windows" :
@@ -84,8 +85,35 @@ internal sealed class Contract
             SensitiveScopes = root["sensitiveScopes"]!.AsArray().Select(s => s!.GetValue<string>()).ToArray(),
             RetiredScopes = root["retiredScopes"]?.AsArray().Select(s => s!.GetValue<string>()).ToArray() ?? [],
             Commands = commands,
+            ResultSchemas = root["resultSchemas"]?.AsObject().ToDictionary(p => p.Key, p => p.Value!.AsObject())
+                ?? new Dictionary<string, JsonObject>(),
         };
     }
+
+    public JsonObject? OutputSchema(string name, bool imageMetadata = false)
+    {
+        if (!ResultSchemas.TryGetValue(name, out var source)) return null;
+        var result = (JsonObject)source.DeepClone();
+        if (imageMetadata && name == "library.preview")
+        {
+            result["properties"]!.AsObject().Remove("data");
+            var required = result["required"]!.AsArray();
+            required.Remove(required.First(node => node?.GetValue<string>() == "data"));
+        }
+        return WithErrorSchema(result);
+    }
+
+    internal static JsonObject WithErrorSchema(JsonObject result) =>
+        new()
+        {
+            ["type"] = "object",
+            ["anyOf"] = new JsonArray(result, JsonNode.Parse("""
+                {"type":"object","properties":{"error":{"type":"object","properties":{"code":{"type":"string"},"message":{"type":"string"}},"required":["code","message"]}},"required":["error"],"additionalProperties":false}
+                """)),
+        };
+
+    internal string? ValidateResult(string name, JsonObject value) =>
+        ResultSchemas.TryGetValue(name, out var schema) ? ValidateValue(value, schema, "result") : null;
 
     public static JsonObject InputSchema(CommandSpec command)
     {

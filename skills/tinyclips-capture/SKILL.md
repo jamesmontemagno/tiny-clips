@@ -5,7 +5,16 @@ description: Capture screens, windows, regions, or scrolling screenshots with Ti
 
 # Screenshots with Tiny Clips
 
-Needs scopes `capture` (and `edit` to annotate). If a command returns `unauthorized` or `automation_disabled`, follow the tinyclips-setup skill.
+Needs `capture` to capture and discover targets, `edit` to annotate, and `export` only to send saved image pixels. If a command returns `unauthorized` or `automation_disabled`, follow the tinyclips-setup skill. Prefer the connected `tinyclips_*` MCP tools; CLI equivalents below use the same arguments. Check live support with `tinyclips_status` (`tinyclips status`), not tool presence alone.
+
+## Capture, redact, then optionally inspect
+
+1. Capture using a fresh target and keep the returned saved `path`. Ordinary capture results remain metadata-only; never attach pixels automatically.
+2. If the task involves sensitive content, ask before sending pixels to the agent/client, which may forward them to its model provider. A local MCP server does **not** make model processing local. Prefer a saved redacted copy: apply solid redactions with a margin using `editor.annotate`, then use its **new returned path**, never the original or an unsaved editor buffer.
+3. Only for a task that calls for visual inspection/sharing, use `tinyclips_library_preview` with `{"path":"<saved or redacted path>","maxDimension":1600}`. CLI: `tinyclips library.preview path="<saved path>" maxDimension=1600` returns base64 JSON instead of an MCP image block. Needs `export`; do not recapture or change permissions if denied.
+4. The preview never upscales. Its longest edge is at most 2048 px and PNG data at most 2 MiB; complex images may be reduced further. Convert coordinates with `sourceX = previewX / scaleX` and `sourceY = previewY / scaleY`. These are oriented saved-image pixels, not screen coordinates; apply any separate capture/display transform before UI input.
+
+## Capture and edit commands
 
 - List targets: `tinyclips capture.targets kind=all`; IDs are valid for this app session only.
 - Whole screen: `tinyclips capture.screenshot mode=screen`.

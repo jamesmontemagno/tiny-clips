@@ -38,11 +38,11 @@ public class McpServerTests
     }
 
     [Fact]
-    public void OneToolPerCommandPlusStatus()
+    public void OneToolPerCommandPlusStatusAndDoctor()
     {
         var tools = McpServer.ListTools();
         var commands = Contract.Current.CommandsForPlatform(Contract.CurrentPlatform).ToArray();
-        Assert.Equal(commands.Length + 1, tools.Count);
+        Assert.Equal(commands.Length + 2, tools.Count);
         var delete = tools.Single(t => t.Name == "tinyclips_library_delete");
         Assert.True(delete.Annotations!.DestructiveHint);
         Assert.Contains("approve", delete.Description);
@@ -235,7 +235,7 @@ public class McpServerTests
             Assert.Equal("tinyclips", client.ServerInfo!.Name);
             Assert.Contains("approve", client.ServerInstructions);
             var listed = await client.ListToolsAsync(new ListToolsRequestParams(), token);
-            Assert.Equal(Contract.Current.CommandsForPlatform(Contract.CurrentPlatform).Count() + 1, listed.Tools.Count);
+            Assert.Equal(Contract.Current.CommandsForPlatform(Contract.CurrentPlatform).Count() + 2, listed.Tools.Count);
             var screenshot = await client.CallToolAsync("tinyclips_capture_screenshot",
                 new Dictionary<string, object?> { ["mode"] = "screen" }, cancellationToken: token);
             Assert.False(screenshot.IsError);
@@ -344,6 +344,83 @@ public class McpServerTests
             Assert.True(result.IsError);
             Assert.Equal("timeout", (string?)Body(result)["error"]!["code"]);
         });
+    }
+
+    [Theory]
+    [InlineData("2024-11-05", false)]
+    [InlineData("2025-03-26", false)]
+    [InlineData("2025-06-18", true)]
+    [InlineData(null, true)]
+    public async Task StructuredResultsPreserveTextAndLegacyScalars(string? protocol, bool structured)
+    {
+        await using var app = new FakeApp();
+        app.Clients["t"] = ["capture"];
+        app.Replies["capture.scrolling.start"] = JsonValue.Create(true)!;
+        await WithClientAsync(app.Environment(new StringWriter(), new StringWriter(), "t"), protocol, async (client, token) =>
+        {
+            var result = await client.CallToolAsync("tinyclips_capture_screenshot", cancellationToken: token);
+            Assert.Equal(structured, result.StructuredContent.HasValue);
+            if (structured) Assert.True(JsonNode.DeepEquals(Body(result), JsonNode.Parse(result.StructuredContent!.Value.GetRawText())));
+            var tools = await client.ListToolsAsync(new ListToolsRequestParams(), token);
+            Assert.Equal(structured, tools.Tools.Single(tool => tool.Name == "tinyclips_capture_screenshot").OutputSchema.HasValue);
+            var scalar = await client.CallToolAsync("tinyclips_capture_scrolling_start", cancellationToken: token);
+            Assert.Equal("true", Assert.IsType<TextContentBlock>(Assert.Single(scalar.Content)).Text);
+            if (structured) Assert.True(scalar.StructuredContent!.Value.GetProperty("result").GetBoolean());
+        });
+    }
+
+    [Fact]
+    public async Task PreviewSendsOneImageAndMetadataWithoutDuplicatingBase64()
+    {
+        await using var app = new FakeApp();
+        app.Clients["t"] = ["export"];
+        var image = FakeApp.LargePreviewFixture();
+        Assert.InRange((int)image["byteLength"]!, 1024 * 1024, 2 * 1024 * 1024);
+        Assert.True(((string)image["data"]!).Length > 1024 * 1024);
+        app.Replies["library.preview"] = image;
+        await WithClientAsync(app.Environment(new StringWriter(), new StringWriter(), "t"), null, async (client, token) =>
+        {
+            var result = await client.CallToolAsync("tinyclips_library_preview",
+                new Dictionary<string, object?> { ["path"] = "saved.png" }, cancellationToken: token);
+            Assert.False(result.IsError);
+            Assert.Equal(2, result.Content.Count);
+            Assert.Single(result.Content.OfType<ImageContentBlock>());
+            Assert.DoesNotContain("base64", result.Content.OfType<TextContentBlock>().Single().Text);
+            Assert.False(result.StructuredContent!.Value.TryGetProperty("data", out _));
+            Assert.Equal(768, result.StructuredContent.Value.GetProperty("width").GetInt32());
+            app.Clients["t"] = ["read", "capture"];
+            var denied = await client.CallToolAsync("tinyclips_library_preview",
+                new Dictionary<string, object?> { ["path"] = "saved.png" }, cancellationToken: token);
+            Assert.True(denied.IsError);
+            Assert.Empty(denied.Content.OfType<ImageContentBlock>());
+        });
+    }
+
+    [Fact]
+    public void PreviewRejectsBadPayloadsAndSchemasCoverBothPlatforms()
+    {
+        static CallToolResult FromWire(JsonObject payload) =>
+            McpServer.PreviewResult(JsonNode.Parse(payload.ToJsonString())!);
+        var preview = FakeApp.PreviewFixture();
+        Assert.False(FromWire(preview).IsError);
+        preview["width"] = 2049;
+        Assert.True(FromWire(preview).IsError);
+        preview = FakeApp.PreviewFixture();
+        preview["width"] = 2;
+        Assert.True(FromWire(preview).IsError);
+        preview = FakeApp.PreviewFixture();
+        preview["data"] = "invalid";
+        Assert.True(FromWire(preview).IsError);
+        preview = FakeApp.PreviewFixture();
+        preview["scaleX"] = 0.5;
+        Assert.True(FromWire(preview).IsError);
+        var fixture = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "AutomationFixtures", "results.json")))!;
+        foreach (var test in fixture["cases"]!.AsArray())
+        {
+            var command = (string)test!["command"]!;
+            Assert.NotNull(Contract.Current.OutputSchema(command));
+            Assert.Null(Contract.Current.ValidateResult(command, test["result"]!.AsObject()));
+        }
     }
 
     private static async Task WithClientAsync(

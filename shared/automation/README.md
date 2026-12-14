@@ -4,6 +4,26 @@
 
 See [docs/agent-integration.md](../../docs/agent-integration.md) for the protocol, security model, and setup.
 
+The optional root `features` list defines parameter-extension identifiers; apps advertise only
+implemented extensions in `session.hello.features`. `library.query.v1` covers Library filename/date
+filters and best-effort keyset pagination. The bridge preflights those new arguments and
+`library.preview` without adding a readiness dependency to legacy commands.
+
+The root `resultSchemas` map describes verified core result shapes by command name, including
+`session.hello`. The CLI catalog and modern MCP tools publish success-or-error output schemas;
+legacy protocols retain text-only results. Native parsers tolerate this additive metadata.
+For preview, the MCP bridge projects metadata from the wire schema by removing `data`, and sends
+the bounded PNG as one image block instead. `library.preview` requires `export`, reads only a
+saved allowed screenshot (64 MiB/64 megapixels maximum), never mutates it, never upscales, and
+caps PNG output at 2 MiB / 2048 px. Recheck authorization before delivering image bytes.
+
+[`fixtures/library-query.json`](fixtures/library-query.json) runs against both native query
+helpers; [`fixtures/results.json`](fixtures/results.json) records platform-specific core shapes
+for schema checks. Do not normalize existing result fields just to satisfy a schema:
+for example, Library reveal/copy/delete return paths on macOS and booleans on Windows.
+See the [Library workflow](../../skills/tinyclips-library/SKILL.md) for cursor limitations,
+timestamp semantics, and explicit consent before sending screenshot pixels to a model.
+
 Before adding or changing Agent coverage for an app capability, decide whether agent access is safe and meaningfully useful. Do not expose every UI action automatically. If the value or safety is ambiguous, ask the user before adding it. If coverage is clearly warranted or explicitly requested, add or update commands in `commands.json`, implement and advertise them on each platform where the feature exists (otherwise return `not_supported`), and add a policy case if it introduces a new scope. Preserve pairing, scopes, sensitive-action approvals, and platform permissions; update CLI/MCP coverage, relevant Skills, the integration guide, and [`../agent/CHANGELOG.md`](../agent/CHANGELOG.md) as needed. If safe agent access is not feasible, explain it and get user direction instead of silently omitting or bypassing it.
 
 Keyboard shortcut configuration is an agreed exception on both platforms: bindings remain

@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 ### Added
+- Agent Control supports filename/date-filtered Library pagination and explicitly requested saved-screenshot previews with `export` scope. Previews are bounded, preserve source files, and never attach automatically to captures; live capability metadata lets agents detect support.
 - Studio and the screenshot editor include an offline gallery of eleven square image backdrops: sculpted paper, silk, dunes, glass, mountain mist, stone, petals, glacial water, linen, pearl, and aurora. Choose **None / Solid / Gradient / Image** using the segmented style control; only **Image** shows the gallery, with an outlined custom-image tile first. Both platforms share the collection. Studio copies selections into the project for portable saves and exports. Gallery selection is UI-only.
 - The multi-display picker shows a snapshot of each display so you can see which screen to capture. Previews are not saved and are not available through Agent Control.
 - Studio's **How do you want to start?** window has **Open a Studio project**, which opens a project you saved from Studio, the same as **Open Project…**. This is UI-only.

@@ -74,6 +74,23 @@ public sealed class AutomationProtocolTests : IDisposable
     }
 
     [Fact]
+    public async Task Host_PreviewRechecksAuthorizationAfterEncoding()
+    {
+        var clients = new AutomationClientStore(Path.Combine(_directory, "clients.json"));
+        var (client, token) = clients.Add("Agent", ["export"]);
+        var handler = new FakeHandler
+        {
+            SupportedCommands = ["library.preview"],
+            OnExecute = () => clients.UpdateScopes(client.Id, ["read"]),
+        };
+        var host = new AutomationHost(AutomationContract.Default, clients, null, handler, new FakeApprovals(true), () => true);
+        var response = await HandleAsync(host, $$$"""{"token":"{{{token}}}","command":"library.preview","params":{"path":"saved.png"}}""");
+        Assert.False(response.Ok);
+        Assert.Equal(AutomationErrorCodes.MissingScope, response.Error!.Code);
+        Assert.Null(response.Result);
+    }
+
+    [Fact]
     public async Task Host_HelloWorksWhileDisabled_AndOtherCommandsAreRefused()
     {
         var enabled = false;
@@ -84,6 +101,7 @@ public sealed class AutomationProtocolTests : IDisposable
         Assert.Equal("windows", hello.Result!["platform"]!.GetValue<string>());
         Assert.False(hello.Result!["automationEnabled"]!.GetValue<bool>());
         Assert.Equal(["app.status", "library.delete"], hello.Result!["commands"]!.AsArray().Select(n => n!.GetValue<string>()));
+        Assert.Equal([AutomationLibraryQuery.Feature], hello.Result!["features"]!.AsArray().Select(n => n!.GetValue<string>()));
 
         var pair = await HandleAsync(host, """{"id":"2","command":"session.pair","params":{"clientName":"x","scopes":["read"]}}""");
         Assert.Equal(AutomationErrorCodes.AutomationDisabled, pair.Error!.Code);
@@ -429,9 +447,12 @@ public sealed class AutomationProtocolTests : IDisposable
         public string BuildFlavor => "direct";
 
         public IReadOnlyCollection<string> SupportedCommands { get; init; } = ["app.status", "library.delete"];
+        public IReadOnlyCollection<string> SupportedFeatures { get; } = new[] { AutomationLibraryQuery.Feature, "not-in-contract" };
+        public Action? OnExecute { get; init; }
 
         public Task<JsonNode?> ExecuteAsync(AutomationCommandContext context, CancellationToken cancellationToken)
         {
+            OnExecute?.Invoke();
             if (context.Command.Name == "library.delete")
             {
                 Deletes++;

@@ -1,4 +1,7 @@
 import XCTest
+import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
 @testable import TinyClips
 
 final class AutomationPolicyTests: XCTestCase {
@@ -22,6 +25,72 @@ final class AutomationPolicyTests: XCTestCase {
 
     private func loadContract() throws -> AutomationContract {
         try AutomationContract.load(from: Self.repoRoot.appendingPathComponent("shared/automation/commands.json"))
+    }
+
+    func testSharedLibraryQueryFixtures() throws {
+        let data = try Data(contentsOf: Self.repoRoot.appendingPathComponent("shared/automation/fixtures/library-query.json"))
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let formatter = ISO8601DateFormatter()
+        let root = URL(fileURLWithPath: "/captures")
+        let items = try XCTUnwrap(fixture["items"] as? [[String: String]]).map { item in
+            AutomationLibrary.Item(path: root.appendingPathComponent(item["name"]!).path, kind: item["kind"]!,
+                                   createdAt: formatter.date(from: item["createdAt"]!)!, sizeBytes: 123)
+        }
+        for test in try XCTUnwrap(fixture["cases"] as? [[String: Any]]) {
+            var params = try XCTUnwrap(test["params"] as? [String: Any])
+            var names: [String] = []
+            for pageNumber in 0..<10 {
+                let page = try AutomationLibrary.query(items, params: params, roots: [root])
+                names += try XCTUnwrap(page["items"] as? [[String: Any]]).compactMap { $0["name"] as? String }
+                guard let cursor = page["nextCursor"] as? String else { break }
+                XCTAssertLessThan(pageNumber, 9, "Cursor did not terminate")
+                params["cursor"] = cursor
+            }
+            XCTAssertEqual(names, test["names"] as? [String])
+        }
+        for invalid in try XCTUnwrap(fixture["invalid"] as? [[String: Any]]) {
+            XCTAssertThrowsError(try AutomationLibrary.query(items, params: invalid, roots: [root])) {
+                XCTAssertEqual(($0 as? AutomationError)?.code, .invalidParams)
+            }
+        }
+        let first = try AutomationLibrary.query(items, params: ["limit": 1], roots: [root])
+        let params: [String: Any] = ["limit": 500, "cursor": try XCTUnwrap(first["nextCursor"])]
+        let next = try AutomationLibrary.query(items.filter { $0.kind != "video" }, params: params, roots: [root])
+        XCTAssertEqual((next["items"] as? [[String: Any]])?.count, 4)
+        XCTAssertNil(next["nextCursor"])
+        XCTAssertThrowsError(try AutomationLibrary.query(items, params: params, roots: [root.appendingPathComponent("changed")])) {
+            XCTAssertEqual(($0 as? AutomationError)?.code, .conflict)
+        }
+    }
+
+    func testSavedPreviewIsBoundedOrientedAndDoesNotMutateSource() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let context = try XCTUnwrap(CGContext(data: nil, width: 2048, height: 1024, bitsPerComponent: 8,
+                                              bytesPerRow: 2048 * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(gray: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 2048, height: 1024))
+        let image = try XCTUnwrap(context.makeImage())
+        let path = root.appendingPathComponent("redacted.jpg")
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(path as CFURL, UTType.jpeg.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, [kCGImagePropertyOrientation: 6] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let original = try Data(contentsOf: path)
+        let preview = try AutomationLibrary.preview(path, maxDimension: 256)
+        XCTAssertEqual(preview.sourceWidth, 1024)
+        XCTAssertEqual(preview.sourceHeight, 2048)
+        XCTAssertEqual(preview.width, 128)
+        XCTAssertEqual(preview.height, 256)
+        XCTAssertLessThanOrEqual(preview.data.count, 2 * 1024 * 1024)
+        XCTAssertEqual(try Data(contentsOf: path), original)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), ["redacted.jpg"])
+        let link = root.appendingPathComponent("link.jpg")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: path)
+        XCTAssertThrowsError(try AutomationLibrary.preview(link, maxDimension: 256)) {
+            XCTAssertEqual(($0 as? AutomationError)?.code, .notFound)
+        }
     }
 
     func testSharedPolicyFixture() throws {

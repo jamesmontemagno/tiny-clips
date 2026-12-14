@@ -48,6 +48,20 @@ For another Agent Plugins-compatible client, use that client's plugin install fl
 
 The plugin uses the same permissions as the CLI. Tiny Clips enforces scopes and asks before deleting or discarding anything.
 
+Use `tinyclips_status` for live commands/features and `tinyclips_doctor` for read-only readiness
+diagnostics. The tool list stays stable when the app is closed, unpaired, or older; updating the
+plugin does not update the app or grant permissions. Doctor cannot verify every scope/device.
+Library filtering/pagination requires the app's `library.query.v1`; the bridge refuses unsupported
+requests rather than dropping filters. Modern MCP clients receive structured JSON alongside
+existing text; older protocols retain text-only results.
+
+Screenshot pixels are **opt-in** through `tinyclips_library_preview` with `export` scope.
+Capturing or listing does not attach images. Ask before sharing sensitive content and use a
+saved redacted copy: the client can send pixels to its model provider even though MCP is local.
+The five Skills retain their public names; Studio's entry point now loads detailed workflows
+from its bundled relative `references/` directory. Copy the whole Skill folder when installing
+manually, not just its entry file.
+
 The `dotnet dnx` form works without launching a Windows `.cmd` wrapper. Quiet restore is required to keep NuGet installation messages off MCP's JSON-RPC stdout stream.
 
 The marketplace source is pinned by commit SHA. The initial 0.4.0 entry uses the reviewed version-sync commit that added the matching `dnx` pin; after merge, a bootstrap workflow opens a small PR to move that pin onto a commit reachable from the default branch. Later stable releases use their release tag and exact commit SHA. The release workflow opens a marketplace update PR only after publishing the matching NuGet package; prereleases do not move the stable marketplace. Run `copilot plugin update tinyclips` to update an existing install, then restart its MCP connection or start a fresh agent session. For manual MCP setup or matching terminal commands, copy the version from the current repository `mcp.json`. An unversioned `dnx TinyClips` is not a reliable update check.

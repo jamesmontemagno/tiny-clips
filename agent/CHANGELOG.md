@@ -5,11 +5,16 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 ## Unreleased
 
 ### Added
+- Live `commands --supported` and read-only `doctor [--command ...]` / `tinyclips_doctor` diagnostics, without exposing credentials or claiming unknown grants/device permissions.
+- Library filename/date filters and best-effort cursor pagination on both apps, with `library.query.v1` capability preflight to prevent older apps silently ignoring new arguments.
+- Explicit `library.preview` / `tinyclips_library_preview` for bounded saved-screenshot PNGs with `export` scope. Capture/list results remain metadata-only; MCP sends one image plus scale metadata, while CLI returns base64 JSON.
+- Structured MCP results and core output schemas, preserving existing text and legacy-protocol compatibility.
 - `studio.project.edit` supports timed `magnify` annotations on single-source macOS and Windows projects, with `zoom`, `diameter` (share of the shorter frame side), and `glassOptics`. Multi-clip annotation editing remains native-only.
 - `editor.annotate` supports `magnify` on macOS and Windows through the CLI and MCP. Give a lens square bounds in image pixels, a `zoom` factor (1–5), and optional `glassOptics`. `magnify` is also a screenshot editor default-tool choice.
 - On macOS and Windows, `studio.timeline.get` includes original audio and narrations. `studio.timeline.audio` edits mutes, volume, original-audio silences and narration timing, or removes narration from the mix. It requires `edit` and both revision tokens. Recording and importing narration remain user actions in Studio.
 
 ### Changed
+- Updated all five Skills for live discovery, least-privilege diagnostics, pagination, consent-aware redacted previews, recording correlation, and progressive Studio references including template inspection. Manual launch examples use the installed plugin's version pin instead of stale sample versions.
 - Clarified that the renamed macOS **Confirm region selection** setting applies only to interactive selections. CLI and MCP capture and recording commands still use explicit pixel rectangles without waiting for Return. (#771)
 - On macOS, `recording.status` keeps reporting `microphone: true` while a video recording is paused. The microphone now stays on through a pause, with its audio discarded, because restarting it after a long pause could break the recording; `camera` is still false while paused. If a recording's file stops accepting frames, the recording now stops by itself, and an agent-started take reports it in the status `error`. No command, parameter, or scope changed.
 

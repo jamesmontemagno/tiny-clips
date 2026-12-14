@@ -13,7 +13,11 @@ tinyclips capture.targets kind=all    # enumerate displays and visible windows
 tinyclips capture.screenshot mode=screen
 ```
 
-`tinyclips commands` lists each command, its scope, description, and JSON `inputSchema` (including nested region, annotation, and Studio edit-patch shapes). Results print as JSON; exit code 1 is a usage error, 2 means the app returned an error (`error.code` comes from the contract).
+`tinyclips commands` is an offline catalog of commands, scopes, descriptions, JSON `inputSchema`, and an `outputSchema` for covered core workflows. `tinyclips commands --supported` returns the same shape filtered by the running app's advertised commands. `tinyclips doctor [--command library.preview]` diagnoses the connection and authenticated read access without executing the selected command, pairing, changing settings, or printing credentials. Grants and device permissions remain explicitly unknown; `ready: true` is not a guarantee of authorization. Results print as JSON; exit code 1 is a usage error and 2 is an app error or a doctor readiness blocker.
+
+Library queries support literal filename `query`, timezone-qualified inclusive `since` / exclusive `before`, and an opaque `cursor`. Keep filters unchanged and consume `nextCursor` until absent; pages are best effort, not snapshots. The bridge checks `library.query.v1` in live hello features before sending these new arguments. Legacy calls do not gain a mandatory preflight.
+
+`tinyclips library.preview path="<saved screenshot>" maxDimension=1600` explicitly requests PNG pixels with `export` scope. It never captures, modifies the file, reads unsaved editor buffers, or attaches images to ordinary capture responses. Inputs are limited to 64 MiB/64 megapixels; the longest edge is at most 2048 px and PNG data at most 2 MiB. CLI JSON includes base64; MCP returns one image plus metadata. Ask before sending sensitive content and use a saved redacted copy: a local MCP client may forward pixels to its model provider.
 
 For unattended targeting, refresh `capture.targets` and pass a returned `windowId`, or pass a `displayId` with a region object:
 
@@ -34,14 +38,16 @@ CLI and MCP requests normally time out after 150 seconds; `studio.export` and `e
 The package is also an MCP server (`tinyclips mcp`, stdio):
 
 ```json
-{ "mcpServers": { "tinyclips": { "command": "dotnet", "args": ["dnx", "TinyClips@0.4.0", "--verbosity", "quiet", "--yes", "--", "mcp"] } } }
+{ "mcpServers": { "tinyclips": { "command": "dotnet", "args": ["dnx", "TinyClips@<plugin-version>", "--verbosity", "quiet", "--yes", "--", "mcp"] } } }
 ```
 
-Each contract command becomes a `tinyclips_<domain>_<verb>` tool, plus `tinyclips_status`. Pair with the CLI first; the MCP server uses the same saved token.
+Each platform contract command becomes a `tinyclips_<domain>_<verb>` tool, plus `tinyclips_status` (hello) and `tinyclips_doctor` (diagnostics). The tool list stays stable when the app is closed, older, or unpaired; inspect live hello `commands` and optional `features`. Pair with the CLI first; the MCP server uses the same saved token.
+
+On MCP protocols from 2025-06-18 onward, JSON-object results also appear in `structuredContent`, with legacy JSON text retained. Legacy scalar/array results keep their text and are wrapped as `{"result":...}` only in structured content. Older protocols retain text-only results and omit `outputSchema`. Core output schemas include error envelopes; remaining commands do not publish placeholder schemas. Preview text/structured content contain metadata only, never a duplicate base64 field.
 
 `dotnet dnx` avoids the Windows `dnx.cmd` wrapper, and quiet restore keeps NuGet text out of MCP's stdout. MCP uses the official [`modelcontextprotocol/csharp-sdk`](https://github.com/modelcontextprotocol/csharp-sdk), through its `ModelContextProtocol.Core` package. The SDK owns stdio framing, lifecycle, version negotiation, request cancellation, and protocol errors. Tiny Clips supplies contract-driven tools and forwards calls to the app; SDK logs go to stderr, never protocol stdout.
 
-The plugin pins `TinyClips@<plugin-version>` to prevent an older cached CLI from supplying outdated tools. For manual setup, use the pin from the current root `mcp.json` (0.4.0 in the example). Update the plugin with `copilot plugin update tinyclips`, then restart its MCP connection or start a fresh agent session. Unversioned standalone `dnx` commands above are convenient but do not guarantee a new release; use the same explicit pin when you need matching commands. Configured NuGet feeds are preserved. If a proxy has not mirrored the pinned version, wait for it to synchronize or deliberately configure an approved source; do not downgrade silently or clear all caches.
+The plugin pins `TinyClips@<plugin-version>` to prevent an older cached CLI from supplying outdated tools. For manual setup, replace `<plugin-version>` with the exact pin in the installed plugin's `mcp.json`; the placeholder is not executable. Update the plugin with `copilot plugin update tinyclips`, then restart its MCP connection or start a fresh agent session. Unversioned standalone `dnx` commands above are convenient but do not guarantee a new release; use the same explicit pin when you need matching commands. Configured NuGet feeds are preserved. If a proxy has not mirrored the pinned version, wait for it to synchronize or deliberately configure an approved source; do not downgrade silently or clear all caches.
 
 ## Skills
 

@@ -25,6 +25,7 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
         "app.open",
         "recording.status",
         "library.list",
+        "library.preview",
         "settings.get",
         "capture.targets",
         "capture.screenshot",
@@ -106,6 +107,7 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
     public string BuildFlavor => TinyClips.App.BuildFlavor.IsStoreBuild ? "store" : "direct";
 
     public IReadOnlyCollection<string> SupportedCommands => Supported;
+    public IReadOnlyCollection<string> SupportedFeatures { get; } = new[] { AutomationLibraryQuery.Feature };
 
     public async Task<JsonNode?> ExecuteAsync(AutomationCommandContext context, CancellationToken cancellationToken)
     {
@@ -116,6 +118,7 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
             "app.open" => await OnUiAsync(() => OpenWindow(context)),
             "recording.status" => await OnUiAsync(RecordingStatus),
             "library.list" => await ListLibraryAsync(context),
+            "library.preview" => await PreviewAsync(context, cancellationToken),
             "settings.get" => await OnUiAsync(() => GetSettings(context)),
             "settings.set" => await OnUiAsync(() => SetSetting(context)),
             "capture.targets" => await OnUiAsync(() => ListCaptureTargets(context)),
@@ -395,37 +398,21 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
 
     // -- Library -----------------------------------------------------------------------------
 
+    private static Task<JsonObject> PreviewAsync(AutomationCommandContext context, CancellationToken cancellationToken)
+    {
+        var library = App.Services.GetRequiredService<IClipLibraryService>();
+        var recents = App.Services.GetRequiredService<IRecentCaptureService>().GetRecentCaptures();
+        return AutomationLibraryPreview.CreateAsync(context.GetString("path") ?? "", context.GetInt32("maxDimension", 1600),
+            library.GetLibraryDirectories(), recents.Select(item => item.Path), cancellationToken);
+    }
+
     private static async Task<JsonNode> ListLibraryAsync(AutomationCommandContext context)
     {
-        var limit = context.GetInt32("limit", 20);
-        if (limit is < 1 or > 500)
-        {
-            throw new AutomationException(AutomationErrorCodes.InvalidParams, "limit must be between 1 and 500.");
-        }
-
-        CaptureType? kind = context.GetString("kind") switch
-        {
-            "screenshot" => CaptureType.Screenshot,
-            "video" => CaptureType.Video,
-            "gif" => CaptureType.Gif,
-            _ => null,
-        };
-
-        var clips = await App.Services.GetRequiredService<IClipLibraryService>().GetClipsAsync().ConfigureAwait(false);
-        var items = new JsonArray();
-        foreach (var clip in clips.Where(c => kind is null || c.Type == kind).Take(limit))
-        {
-            items.Add(new JsonObject
-            {
-                ["path"] = clip.Path,
-                ["name"] = clip.FileName,
-                ["kind"] = KindName(clip.Type),
-                ["createdAt"] = clip.CapturedAt.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture),
-                ["sizeBytes"] = clip.FileSizeBytes,
-            });
-        }
-
-        return new JsonObject { ["items"] = items };
+        var library = App.Services.GetRequiredService<IClipLibraryService>();
+        var clips = await library.GetClipsAsync().ConfigureAwait(false);
+        return AutomationLibraryQuery.Apply(clips.Select(clip => new AutomationLibraryQuery.Item(
+            clip.Path, clip.FileName, KindName(clip.Type), clip.CapturedAt, clip.FileSizeBytes)),
+            context.Params, library.GetLibraryDirectories());
     }
 
     private async Task<JsonNode> OpenEditorAsync(AutomationCommandContext context, CancellationToken cancellationToken)

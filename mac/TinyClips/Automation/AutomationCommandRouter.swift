@@ -2,13 +2,16 @@ import AppKit
 import AVFoundation
 import CryptoKit
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+import Darwin
 
 /// Runs contract commands against the app's services. Policy and approval have already passed.
 @MainActor
 final class AutomationCommandRouter {
     /// Contract commands this build implements. Everything else returns `not_supported`.
     static let supportedCommands = Set<String>([
-        "app.status", "app.open", "recording.status", "library.list", "settings.get",
+        "app.status", "app.open", "recording.status", "library.list", "library.preview", "settings.get",
         "notifications.status", "notifications.requestPermission", "notifications.openSettings",
         "capture.targets", "capture.screenshot", "capture.ocr",
         "capture.scrolling.start", "capture.scrolling.stop", "capture.scrolling.status", "capture.scrolling.cancel",
@@ -63,6 +66,7 @@ final class AutomationCommandRouter {
         case "app.open": return try openWindow(params)
         case "recording.status": return try recordingStatus()
         case "library.list": return try await listLibrary(params)
+        case "library.preview": return try await previewLibraryImage(params, validateAccess: validateAccess)
         case "settings.get": return try getSettings(params)
         case "settings.set": return try setSetting(params)
         case "notifications.status": return await notificationStatus()
@@ -259,20 +263,6 @@ final class AutomationCommandRouter {
     }
 
     private func listLibrary(_ params: [String: Any]) async throws -> [String: Any] {
-        let limit: Int
-        if let value = params["limit"] {
-            guard let number = AutomationValue.int(value), (1...500).contains(number) else {
-                throw AutomationError(.invalidParams, "limit must be a whole number from 1 to 500.")
-            }
-            limit = number
-        } else {
-            limit = 20
-        }
-        let kind = (params["kind"] as? String) ?? "all"
-        guard ["screenshot", "video", "gif", "all"].contains(kind) else {
-            throw AutomationError(.invalidParams, "kind must be screenshot, video, gif, or all.")
-        }
-
         let directories = libraryDirectories()
         let recentPaths = RecentCaptureStore.shared.items.map(\.path)
         let tinyClipsOnly = CaptureSettings.shared.clipsManagerIgnoreNonTinyClipsFiles
@@ -283,19 +273,8 @@ final class AutomationCommandRouter {
                 tinyClipsOnly: tinyClipsOnly
             )
         }.value
-        let filtered = items.filter { kind == "all" || $0.kind == kind }.prefix(limit)
-        let formatter = ISO8601DateFormatter()
-        return [
-            "items": filtered.map { item in
-                [
-                    "path": item.path,
-                    "name": (item.path as NSString).lastPathComponent,
-                    "kind": item.kind,
-                    "createdAt": formatter.string(from: item.createdAt),
-                    "sizeBytes": item.sizeBytes
-                ] as [String: Any]
-            }
-        ]
+        try Task.checkCancellation()
+        return try AutomationLibrary.query(items, params: params, roots: directories)
     }
 
     private func libraryDirectories() -> [URL] {
@@ -303,6 +282,45 @@ final class AutomationCommandRouter {
         return [CaptureType.screenshot, .video, .gif]
             .map { SaveService.shared.outputDirectoryURL(for: $0) }
             .filter { seen.insert($0.standardizedFileURL.path).inserted }
+    }
+
+    private func previewLibraryImage(
+        _ params: [String: Any], validateAccess: @escaping @MainActor () throws -> Void
+    ) async throws -> [String: Any] {
+        let edge: Int
+        if let raw = params["maxDimension"] {
+            guard let value = AutomationValue.int(raw) else { throw AutomationError(.invalidParams, "maxDimension must be an integer.") }
+            edge = value
+        } else { edge = 1600 }
+        guard (256...2048).contains(edge) else { throw AutomationError(.invalidParams, "maxDimension must be between 256 and 2048.") }
+        let url = try libraryFile(params)
+        guard AutomationLibrary.kind(forPath: url.path) == "screenshot" else {
+            throw AutomationError(.invalidParams, "Preview requires a saved screenshot.")
+        }
+        let resolved = url.resolvingSymlinksInPath()
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        guard values.isRegularFile == true, values.isSymbolicLink == false else {
+            throw AutomationError(.notFound, "That file is not an accessible saved Library screenshot.")
+        }
+        try validateAccess()
+        let task = Task.detached(priority: .userInitiated) {
+            try AutomationLibrary.preview(resolved, maxDimension: edge)
+        }
+        let preview = try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        try Task.checkCancellation()
+        try validateAccess()
+        return [
+            "path": url.path, "mimeType": "image/png", "sourceWidth": preview.sourceWidth,
+            "sourceHeight": preview.sourceHeight, "width": preview.width, "height": preview.height,
+            "scaleX": Double(preview.width) / Double(preview.sourceWidth),
+            "scaleY": Double(preview.height) / Double(preview.sourceHeight),
+            "downscaled": preview.width != preview.sourceWidth || preview.height != preview.sourceHeight,
+            "byteLength": preview.data.count, "data": preview.data.base64EncodedString()
+        ]
     }
 
     // MARK: - Settings
@@ -2468,11 +2486,173 @@ extension AutomationCommandRouter {
 
 /// Finds capture files the same way the Clips Library does.
 enum AutomationLibrary {
+    static let queryFeature = "library.query.v1"
+    struct ImagePreview: Sendable {
+        let sourceWidth: Int
+        let sourceHeight: Int
+        let width: Int
+        let height: Int
+        let data: Data
+    }
+
+    static func preview(_ url: URL, maxDimension: Int) throws -> ImagePreview {
+        try Task.checkCancellation()
+        guard (256...2048).contains(maxDimension) else { throw AutomationError(.invalidParams, "Invalid preview dimension.") }
+        if let type = UTType(filenameExtension: url.pathExtension),
+           !(CGImageSourceCopyTypeIdentifiers() as NSArray).contains(type.identifier) {
+            throw AutomationError(.notSupported, "The image decoder required for this screenshot is unavailable.")
+        }
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { throw AutomationError(.notFound, "Screenshot is not accessible.") }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? file.close() }
+        var attributes = stat()
+        guard fstat(fd, &attributes) == 0, attributes.st_mode & S_IFMT == S_IFREG else {
+            throw AutomationError(.notFound, "Screenshot is not a regular file.")
+        }
+        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        guard fcntl(fd, F_GETPATH, &buffer) == 0, String(cString: buffer) == url.path else {
+            throw AutomationError(.notFound, "Screenshot location changed; refresh the Library.")
+        }
+        guard let data = try file.read(upToCount: 64 * 1024 * 1024 + 1), !data.isEmpty, data.count <= 64 * 1024 * 1024 else {
+            throw AutomationError(.invalidParams, "Preview input must be between 1 byte and 64 MiB.")
+        }
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              CGImageSourceGetCount(source) == 1,
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let rawWidth = props[kCGImagePropertyPixelWidth] as? Int,
+              let rawHeight = props[kCGImagePropertyPixelHeight] as? Int,
+              rawWidth > 0, rawHeight > 0, rawWidth <= 64_000_000 / rawHeight else {
+            throw AutomationError(.invalidParams, "Preview requires a decodable still screenshot of at most 64 megapixels.")
+        }
+        let orientation = props[kCGImagePropertyOrientation] as? Int ?? 1
+        let sourceWidth = (5...8).contains(orientation) ? rawHeight : rawWidth
+        let sourceHeight = (5...8).contains(orientation) ? rawWidth : rawHeight
+        var edge = min(maxDimension, max(sourceWidth, sourceHeight))
+        for _ in 0..<8 {
+            try Task.checkCancellation()
+            guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: edge,
+                kCGImageSourceShouldCacheImmediately: true
+            ] as CFDictionary) else { throw AutomationError(.internal, "Could not decode the saved screenshot.") }
+            let output = NSMutableData()
+            guard let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil) else {
+                throw AutomationError(.internal, "PNG preview encoding is unavailable.")
+            }
+            CGImageDestinationAddImage(destination, image, nil)
+            guard CGImageDestinationFinalize(destination) else { throw AutomationError(.internal, "Could not encode the screenshot preview.") }
+            if output.length <= 2 * 1024 * 1024 {
+                return ImagePreview(sourceWidth: sourceWidth, sourceHeight: sourceHeight,
+                                    width: image.width, height: image.height, data: output as Data)
+            }
+            edge = max(1, edge / 2)
+        }
+        throw AutomationError(.internal, "Could not encode a preview within 2 MiB.")
+    }
     struct Item: Equatable {
         var path: String
         var kind: String
         var createdAt: Date
         var sizeBytes: Int
+    }
+
+    static func query(_ items: [Item], params: [String: Any], roots: [URL]) throws -> [String: Any] {
+        func invalid(_ message: String) -> AutomationError { AutomationError(.invalidParams, message) }
+        func text(_ key: String) throws -> String? {
+            guard let raw = params[key] else { return nil }
+            guard let value = raw as? String else { throw invalid("\(key) must be a string.") }
+            return value
+        }
+        let limit: Int
+        if let raw = params["limit"] {
+            guard let value = AutomationValue.int(raw) else { throw invalid("limit must be an integer.") }
+            limit = value
+        } else { limit = 20 }
+        guard (1...500).contains(limit) else { throw invalid("limit must be between 1 and 500.") }
+        let kind = try text("kind") ?? "all"
+        guard ["all", "screenshot", "video", "gif"].contains(kind) else { throw invalid("Invalid kind.") }
+        let query = (try text("query") ?? "").precomposedStringWithCanonicalMapping.lowercased()
+        func date(_ key: String) throws -> Int64? {
+            guard let raw = try text(key) else { return nil }
+            guard raw.count <= 40,
+                  raw.range(of: #"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?(?:Z|[+-]\d{2}:\d{2})$"#,
+                            options: .regularExpression) != nil else {
+                throw invalid("\(key) must be an ISO-8601 timestamp with timezone.")
+            }
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = raw.contains(".") ? [.withInternetDateTime, .withFractionalSeconds] : [.withInternetDateTime]
+            guard let parsed = formatter.date(from: raw) else { throw invalid("Invalid \(key) date.") }
+            var offset = 0
+            if !raw.hasSuffix("Z") {
+                let zone = String(raw.suffix(6))
+                let pieces = zone.dropFirst().split(separator: ":").compactMap { Int($0) }
+                guard pieces.count == 2, pieces[0] <= 14, pieces[1] < 60,
+                      pieces[0] != 14 || pieces[1] == 0 else { throw invalid("Invalid \(key) timezone.") }
+                offset = (pieces[0] * 60 + pieces[1]) * 60 * (zone.hasPrefix("-") ? -1 : 1)
+            }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(secondsFromGMT: offset)!
+            let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: parsed)
+            let supplied = raw.prefix(19).split { "-T:".contains($0) }.compactMap { Int($0) }
+            guard supplied.count == 6, supplied[0] >= 1,
+                  supplied == [parts.year, parts.month, parts.day, parts.hour, parts.minute, parts.second].compactMap({ $0 }) else {
+                throw invalid("Invalid \(key) date.")
+            }
+            return Int64(floor(parsed.timeIntervalSince1970 * 1000))
+        }
+        let since = try date("since"), before = try date("before")
+        if let since, let before, since >= before { throw invalid("since must be earlier than before.") }
+        let filters: [Any] = [kind, query, since.map { $0 as Any } ?? NSNull(), before.map { $0 as Any } ?? NSNull()]
+        let filterData = try JSONSerialization.data(withJSONObject: filters, options: [.sortedKeys, .withoutEscapingSlashes])
+        let filterKey = filterData.base64EncodedString()
+        let rootData = roots.map { $0.standardizedFileURL.resolvingSymlinksInPath().path }.sorted().joined(separator: "\n")
+        let rootKey = SHA256.hash(data: Data(rootData.utf8)).map { String(format: "%02x", $0) }.joined()
+        var boundary: Int64?, boundaryPath: String?
+        if let cursor = try text("cursor") {
+            guard !cursor.isEmpty, cursor.utf8.count <= 16384, let data = Data(base64Encoded: cursor),
+                  let decoded = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  decoded.count == 5, AutomationValue.int(decoded["v"]) == 1,
+                  decoded["filters"] as? String == filterKey,
+                  let cursorRoots = decoded["roots"] as? String,
+                  let time = AutomationValue.double(decoded["time"]), let integerTime = Int64(exactly: time),
+                  let path = decoded["path"] as? String else {
+                throw invalid("Invalid cursor or changed filters; start a fresh query.")
+            }
+            guard cursorRoots == rootKey else {
+                throw AutomationError(.conflict, "Library folders changed; start a fresh query.")
+            }
+            boundary = integerTime
+            boundaryPath = path
+        }
+        func timestamp(_ item: Item) -> Int64 { Int64(floor(item.createdAt.timeIntervalSince1970 * 1000)) }
+        let ordered = items.filter {
+            (kind == "all" || $0.kind == kind)
+                && ($0.path as NSString).lastPathComponent.precomposedStringWithCanonicalMapping.lowercased().contains(query)
+                && (since == nil || timestamp($0) >= since!)
+                && (before == nil || timestamp($0) < before!)
+        }.sorted {
+            timestamp($0) == timestamp($1) ? $0.path.utf8.lexicographicallyPrecedes($1.path.utf8) : timestamp($0) > timestamp($1)
+        }
+        let page = Array(ordered.filter {
+            guard let boundary, let boundaryPath else { return true }
+            return timestamp($0) < boundary ||
+                (timestamp($0) == boundary && boundaryPath.utf8.lexicographicallyPrecedes($0.path.utf8))
+        }.prefix(limit + 1))
+        let formatter = ISO8601DateFormatter()
+        var result: [String: Any] = ["items": page.prefix(limit).map { item in
+            ["path": item.path, "name": (item.path as NSString).lastPathComponent, "kind": item.kind,
+             "createdAt": formatter.string(from: item.createdAt), "sizeBytes": item.sizeBytes] as [String: Any]
+        }]
+        if page.count > limit {
+            let last = page[limit - 1]
+            let token: [String: Any] = ["v": 1, "filters": filterKey, "roots": rootKey, "time": timestamp(last), "path": last.path]
+            let cursor = try JSONSerialization.data(withJSONObject: token, options: [.sortedKeys]).base64EncodedString()
+            guard cursor.utf8.count <= 16384 else { throw invalid("This filename is too long for a Library cursor.") }
+            result["nextCursor"] = cursor
+        }
+        return result
     }
 
     static func kind(forPath path: String) -> String? {

@@ -50,7 +50,7 @@ For scripts and terminal use, optionally install the standalone CLI with `dotnet
   "mcpServers": {
     "tinyclips": {
       "command": "dotnet",
-      "args": ["dnx", "TinyClips@0.4.0", "--verbosity", "quiet", "--yes", "--", "mcp"]
+      "args": ["dnx", "TinyClips@<plugin-version>", "--verbosity", "quiet", "--yes", "--", "mcp"]
     }
   }
 }
@@ -60,7 +60,7 @@ This is a generic configuration example, not a universal configuration file: the
 
 Use `dotnet dnx` rather than the Windows `dnx.cmd` wrapper, and keep `--verbosity quiet` so initial NuGet restore messages do not corrupt MCP's JSON-RPC stdout stream.
 
-Use the exact `TinyClips@<version>` pin from the current repository `mcp.json` (0.4.0 above). An unversioned `dnx TinyClips` can reuse an older cached CLI and omit newer commands. For matching terminal commands, use `dnx TinyClips@<version> --yes -- ...` with that same version. The plugin updates its pin with each release; after `copilot plugin update tinyclips` (or your client's plugin refresh), restart the MCP connection or start a fresh session. Updating a global tool alone does not update the plugin's pin.
+Replace `<plugin-version>` above with the exact `TinyClips@<version>` pin from the installed plugin's `mcp.json`; the placeholder is not executable. An unversioned `dnx TinyClips` can reuse an older cached CLI and omit newer commands. For matching terminal commands, use `dnx TinyClips@<version> --yes -- ...` with that same version. The plugin updates its pin with each release; after `copilot plugin update tinyclips` (or your client's plugin refresh), restart the MCP connection or start a fresh session. Updating a global tool alone does not update the plugin's pin.
 
 The launch preserves your configured NuGet sources. If the pinned version is absent from a proxy/feed, resolution fails rather than downgrading: wait for that feed to mirror the release or deliberately select an approved source. Missing `studio.plan.*` tools can indicate an old CLI/plugin, but also check the running app's advertised commands; plugin updates do not upgrade the app.
 
@@ -91,7 +91,7 @@ The plugin adds the `tinyclips` MCP server (launched with `dotnet dnx`) and all 
 
 ### Add workflow Skills
 
-The [`skills/`](../skills) folder contains `tinyclips-setup`, `tinyclips-capture`, `tinyclips-record-demo`, `tinyclips-library`, and `tinyclips-studio`. Copy the relevant Skill folders (including their `SKILL.md`) into the directory supported by your agent, such as a repository's `.github/skills/` or `~/.claude/skills/` for Claude Code. Follow your client's Skill discovery rules. Skills supply workflow guidance; they do not install the CLI, configure MCP, or approve access.
+The [`skills/`](../skills) folder contains `tinyclips-setup`, `tinyclips-capture`, `tinyclips-record-demo`, `tinyclips-library`, and `tinyclips-studio`. Copy the relevant Skill folders (including `SKILL.md` and any `references/` directory) into the directory supported by your agent, such as a repository's `.github/skills/` or `~/.claude/skills/` for Claude Code. Follow your client's Skill discovery rules. Skills supply workflow guidance; they do not install the CLI, configure MCP, or approve access.
 
 ## Prompts to try
 
@@ -223,9 +223,41 @@ Framing is one UTF-8 JSON object per line (`\n`). A connection may send several 
 
 | Command | Params | Result |
 |---|---|---|
-| `session.hello` | – | `app`, `version`, `platform` (`macos`/`windows`), `build` (`direct`/`store`), `protocolVersion`, `automationEnabled`, `commands` (supported names) |
+| `session.hello` | – | `app`, `version`, `platform` (`macos`/`windows`), `build` (`direct`/`store`), `protocolVersion`, `automationEnabled`, `commands` (supported names), optional `features` (implemented parameter extensions) |
 | `session.pair` | `clientName`, `scopes[]` | `pairingId` |
 | `session.pairStatus` | `pairingId` | `status` (`pending`/`approved`/`denied`), and when approved `token`, `scopes` |
+
+### Capability diagnostics and MCP results
+
+`tinyclips status` / `tinyclips_status` returns hello. `tinyclips commands` is the offline, local-platform catalog; `tinyclips commands --supported` intersects it with the running app's advertised commands and fails explicitly if unavailable or disabled. Missing optional features in older apps mean the extension is unconfirmed, not that established commands are unavailable.
+
+`tinyclips doctor [--command <contract-command>]` / `tinyclips_doctor` reports CLI/app versions, effective endpoint/config/token **sources** (not credentials or raw config), reachability, command differences and required scopes. It only probes hello and read-scoped `app.status`. Current grants and OS permissions remain `unknown`; saved pairing scopes are not current authorization. With a non-read command selected, missing read scope alone does not block readiness. No selected command is executed. Exit 0 means these advisory checks passed, 1 means invalid arguments, and 2 means an explicit readiness blocker. Malformed configs/handshakes are errors, never fabricated support. An absent endpoint cannot distinguish a closed app from disabled Agent Control.
+
+MCP tools remain stable for the local platform regardless of app readiness. From protocol 2025-06-18 onward, the server adds `structuredContent` alongside existing JSON text. Object results are unchanged; scalar/array results are wrapped as `{"result":...}` only in structured content. Legacy protocols omit structured results and output schemas. Precise schemas cover hello, diagnostics, app status, targets, screenshot capture, recording status and Library commands; other commands remain without output schemas. Schemas accommodate `{error:{code,message}}` tool failures (`isError: true`). Unknown tool names remain protocol errors.
+
+### Library queries and saved screenshot previews
+
+`library.list` (`read`) retains `items` and adds optional `nextCursor`. Parameters:
+
+- `limit`: 1-500, default 20; `kind`: `all`, `screenshot`, `video`, or `gif`.
+- `query`: literal case-insensitive filename substring with Unicode NFC normalization and locale-independent lowercasing; not full paths, regex, wildcards, or OCR.
+- `since` inclusive and `before` exclusive: ISO-8601 timestamps with timezone. Invalid, impossible or reversed/equal intervals fail. `createdAt` retains platform semantics: creation on macOS, last-write on Windows.
+- `cursor`: opaque bounded continuation token. Keep filters unchanged; page size may change. Missing `nextCursor` means the end.
+
+```sh
+tinyclips library.list kind=screenshot query=demo since=2026-01-01T00:00:00Z limit=20
+tinyclips library.list kind=screenshot query=demo since=2026-01-01T00:00:00Z limit=20 cursor="<returned nextCursor>"
+```
+
+Repeat with each returned cursor until absent. Ordering is timestamp descending with ordinal path ties. Pages are best effort: deletions are skipped, newer additions appear on a fresh traversal, and renamed/retimed items can repeat or be missed. Tokens are not snapshots or access grants. Changed filters/invalid tokens return `invalid_params`; changed Library roots return `conflict`. Begin a new traversal deliberately. The CLI/MCP checks hello's `library.query.v1` before sending new query arguments, refusing older apps instead of silently ignoring filters. Existing calls, including recording stop, do not gain a required preflight.
+
+`library.preview` / `tinyclips_library_preview` needs `export` (not just `read` or `capture`) and an explicit saved screenshot `path`. Optional `maxDimension` is 256-2048, default 1600. It uses the native Library/recent allowlist, validates the opened regular file, and rejects links/escapes, arbitrary paths, videos, animated images and unsaved editor buffers. Input is limited to 64 MiB and 64 megapixels. Missing native decode support returns `not_supported`; invalid options/types, inaccessible files, and decode failures return explicit errors.
+
+The app applies orientation, never upscales, and freshly encodes PNG without source metadata. Encoded PNG is at most **2 MiB before base64**, with additional downscaling as needed. Responses report `path`, `mimeType`, `sourceWidth`, `sourceHeight`, `width`, `height`, `scaleX`, `scaleY`, `downscaled`, `byteLength`, and CLI/wire `data` (base64). Convert preview coordinates to oriented source pixels with `sourceX = previewX / scaleX` and `sourceY = previewY / scaleY`; screen coordinates need an additional capture/display transform.
+
+MCP emits exactly one image block plus metadata text/structured content; it removes `data` from both metadata and the projected MCP schema. Large responses do not raise the 1 MiB request-line limit. Preview does not create files, capture, change clipboard/settings, or increment capture analytics; source data and ordinary capture metadata-only results remain unchanged.
+
+Only request pixels when the user's task calls for inspection/sharing. Ask first for sensitive content and prefer a saved solid-redacted copy returned by `editor.annotate`, never its original. Pixels reach the connected client and may be sent to its model provider: local transport does not promise local model processing. Denial is not permission to recapture or bypass access.
 
 ### macOS notification permissions
 
