@@ -15,7 +15,8 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
 ## Features
 
 - **Capture picker** — choose **Region**, **Screen**, **Window only**, or **Window area** (R / S / W)
-  before any capture. Window area records a fixed crop of the selected window's visible screen bounds,
+  before any capture. When the picker asks which display to capture, it shows a snapshot of each screen
+  before you choose. These previews aren't saved. Window area records a fixed crop of the selected window's visible screen bounds,
   including overlays within them; it can be clipped to one display and does not follow the window.
   Video/GIF captures then show a pre-record setup panel before countdown.
 - **Screenshot** (PNG/JPEG/WebP, scale, JPEG/WebP quality) — full screen, a specific window, or a drag-selected **region**.

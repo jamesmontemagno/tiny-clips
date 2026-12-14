@@ -1,4 +1,5 @@
 import AppKit
+import ScreenCaptureKit
 import SwiftUI
 
 class ScreenPickerWindow: NSPanel {
@@ -7,6 +8,7 @@ class ScreenPickerWindow: NSPanel {
     private var localMonitor: Any?
     private var globalMonitor: Any?
     private var capturedScreens: [NSScreen] = []
+    private var previewTask: Task<Void, Never>?
 
     override var canBecomeKey: Bool { true }
 
@@ -28,9 +30,11 @@ class ScreenPickerWindow: NSPanel {
         let screens = NSScreen.screens
         self.capturedScreens = screens
         let screenInfos = Self.buildScreenInfos(screens: screens, maxSize: CGSize(width: 480, height: 260))
+        let previews = ScreenPickerPreviews()
 
         let hostingView = NSHostingView(rootView: ScreenPickerView(
             screens: screenInfos,
+            previews: previews,
             onSelect: { [weak self] index in
                 guard let self, index < self.capturedScreens.count else { return }
                 let screen = self.capturedScreens[index]
@@ -43,6 +47,9 @@ class ScreenPickerWindow: NSPanel {
         let fittingSize = hostingView.fittingSize
         self.setContentSize(fittingSize)
         self.contentView = hostingView
+        previewTask = Task {
+            await Self.loadPreviews(for: screenInfos, into: previews)
+        }
     }
 
     func show() {
@@ -74,8 +81,11 @@ class ScreenPickerWindow: NSPanel {
     }
 
     private func finish(with screen: NSScreen?) {
-        guard !didComplete else { return }
+        guard !didComplete, let callback = onComplete else { return }
         didComplete = true
+        onComplete = nil
+        previewTask?.cancel()
+        previewTask = nil
         if let localMonitor {
             NSEvent.removeMonitor(localMonitor)
             self.localMonitor = nil
@@ -85,8 +95,8 @@ class ScreenPickerWindow: NSPanel {
             self.globalMonitor = nil
         }
         orderOut(nil)
-        onComplete?(screen)
-        onComplete = nil
+        contentView = nil
+        callback(screen)
     }
 
     private func handleKeyDown(_ event: NSEvent) -> Bool {
@@ -104,6 +114,54 @@ class ScreenPickerWindow: NSPanel {
 
         finish(with: capturedScreens[number - 1])
         return true
+    }
+
+    private static func loadPreviews(for screens: [ScreenInfo], into previews: ScreenPickerPreviews) async {
+        guard !Task.isCancelled else { return }
+        let content: SCShareableContent
+        do {
+            content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        } catch {
+            guard !Task.isCancelled else { return }
+            NSLog("Display previews unavailable: %@", error.localizedDescription)
+            for screen in screens {
+                previews.byIndex[screen.index] = .unavailable
+            }
+            return
+        }
+
+        let excludedBundleIDs = CaptureSettings.shared.screenshotExcludedApplicationBundleIdentifiers
+        let excludedApps = content.applications.filter {
+            $0.processID == ProcessInfo.processInfo.processIdentifier || excludedBundleIDs.contains($0.bundleIdentifier)
+        }
+        for screen in screens {
+            guard !Task.isCancelled else { return }
+            guard let display = content.displays.first(where: { $0.displayID == screen.displayID }) else {
+                NSLog("Preview unavailable for display %d: ScreenCaptureKit could not find the display.", screen.displayNumber)
+                previews.byIndex[screen.index] = .unavailable
+                continue
+            }
+
+            let filter = SCContentFilter(display: display, excludingApplications: excludedApps, exceptingWindows: [])
+            let pixelWidth = CGFloat(display.width)
+            let pixelHeight = CGFloat(display.height)
+            let scale = min(1, 768 / max(pixelWidth, pixelHeight, 1))
+            let config = SCStreamConfiguration()
+            config.width = max(1, Int((pixelWidth * scale).rounded()))
+            config.height = max(1, Int((pixelHeight * scale).rounded()))
+            config.scalesToFit = true
+            config.showsCursor = false
+
+            do {
+                let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+                guard !Task.isCancelled else { return }
+                previews.byIndex[screen.index] = .available(image)
+            } catch {
+                guard !Task.isCancelled else { return }
+                NSLog("Preview unavailable for display %d: %@", screen.displayNumber, error.localizedDescription)
+                previews.byIndex[screen.index] = .unavailable
+            }
+        }
     }
 
     // MARK: - Build Screen Layout
@@ -131,13 +189,14 @@ class ScreenPickerWindow: NSPanel {
             let scaledFrame = CGRect(
                 x: (screen.frame.minX - minX) * scale,
                 y: (maxY - screen.frame.maxY) * scale,
-                width: screen.frame.width * scale - gap,
-                height: screen.frame.height * scale - gap
+                width: max(1, screen.frame.width * scale - gap),
+                height: max(1, screen.frame.height * scale - gap)
             )
 
             return ScreenInfo(
                 index: index,
                 displayNumber: index + 1,
+                displayID: CaptureRegion.fullScreen(for: screen)?.displayID,
                 resolution: "\(Int(screen.frame.width))×\(Int(screen.frame.height))",
                 scaledFrame: scaledFrame,
                 isMain: screen == NSScreen.main
@@ -151,6 +210,7 @@ class ScreenPickerWindow: NSPanel {
 private struct ScreenInfo: Identifiable {
     let index: Int
     let displayNumber: Int
+    let displayID: CGDirectDisplayID?
     let resolution: String
     let scaledFrame: CGRect
     let isMain: Bool
@@ -158,10 +218,20 @@ private struct ScreenInfo: Identifiable {
     var id: Int { index }
 }
 
+private enum ScreenPickerPreview {
+    case available(CGImage)
+    case unavailable
+}
+
+private final class ScreenPickerPreviews: ObservableObject {
+    @Published var byIndex: [Int: ScreenPickerPreview] = [:]
+}
+
 // MARK: - Screen Picker View
 
 private struct ScreenPickerView: View {
     let screens: [ScreenInfo]
+    @ObservedObject var previews: ScreenPickerPreviews
     let onSelect: (Int) -> Void
     let onCancel: () -> Void
     @State private var hoveredIndex: Int?
@@ -191,8 +261,11 @@ private struct ScreenPickerView: View {
                     Button {
                         onSelect(screen.index)
                     } label: {
-                        ScreenCard(info: screen, isHovered: hoveredIndex == screen.index)
-                            .frame(width: screen.scaledFrame.width, height: screen.scaledFrame.height)
+                        ScreenCard(
+                            info: screen,
+                            preview: previews.byIndex[screen.index],
+                            isHovered: hoveredIndex == screen.index
+                        )
                     }
                     .buttonStyle(.plain)
                     .offset(x: screen.scaledFrame.minX, y: screen.scaledFrame.minY)
@@ -227,14 +300,31 @@ private struct ScreenPickerView: View {
 
 private struct ScreenCard: View {
     let info: ScreenInfo
+    let preview: ScreenPickerPreview?
     let isHovered: Bool
 
     var body: some View {
         ZStack {
             Color.gray.opacity(0.2)
 
+            if case let .available(image)? = preview {
+                Image(decorative: image, scale: 1)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                Text(preview == nil ? "Loading preview..." : "Preview unavailable")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.8))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 30)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(width: info.scaledFrame.width, height: info.scaledFrame.height)
+        .overlay(alignment: .bottom) {
             VStack(spacing: 2) {
-                Spacer()
                 HStack(spacing: 4) {
                     Text("Display \(info.displayNumber)")
                         .font(.system(size: 11, weight: .semibold))
@@ -249,10 +339,14 @@ private struct ScreenCard: View {
                 }
                 Text(info.resolution)
                     .font(.system(size: 10))
-                    .opacity(0.7)
+                    .foregroundStyle(.white.opacity(0.8))
             }
-            .padding(.bottom, 6)
             .foregroundStyle(.white)
+            .lineLimit(1)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 5))
+            .padding(4)
         }
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay {
