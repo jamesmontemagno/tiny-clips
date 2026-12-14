@@ -213,11 +213,13 @@ final class CameraTakeRecorder: NSObject, @unchecked Sendable {
     private var failureHandler: (@Sendable (Error) -> Void)?
 
     /// `cameraID` and `microphoneID` are unique IDs; "" is the system default. A nil `microphoneID` records no sound.
+    /// With `startPaused`, the camera runs for its preview but nothing is written until `setPaused(false)`.
     /// `onFailure` is called on the main queue, at most once, if the take stops working while it is being recorded.
     func start(
         outputURL: URL,
         cameraID: String,
         microphoneID: String?,
+        startPaused: Bool = false,
         onFailure: @escaping @Sendable (Error) -> Void
     ) async throws {
         guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else {
@@ -292,6 +294,11 @@ final class CameraTakeRecorder: NSObject, @unchecked Sendable {
         self.recordsAudio = microphone != nil
         self.failureHandler = onFailure
         observe(session: session, camera: camera)
+        if startPaused {
+            writingQueue.sync {
+                pauseClock.setPaused(true, at: CMClockGetTime(CMClockGetHostTimeClock()))
+            }
+        }
 
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             captureQueue.async {

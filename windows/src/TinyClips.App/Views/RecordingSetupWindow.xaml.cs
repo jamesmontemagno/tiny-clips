@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -10,8 +11,8 @@ using TinyClips.Core.Models;
 using TinyClips.Core.Services;
 using Windows.Graphics;
 using Windows.Graphics.Imaging;
-using Windows.System;
 using WinRT.Interop;
+using VirtualKey = Windows.System.VirtualKey;
 
 namespace TinyClips.App;
 
@@ -67,7 +68,7 @@ public sealed partial class RecordingSetupWindow : Window
     private readonly SemaphoreSlim _previewGate = new(1, 1);
     private CancellationTokenSource _previewCts = new();
     private readonly SemaphoreSlim _microphonePreviewGate = new(1, 1);
-    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _microphonePreviewTimer;
+    private readonly DispatcherQueueTimer _microphonePreviewTimer;
     private MicrophoneInputMonitor? _microphonePreview;
     private string? _previewMicrophoneId;
     private bool _reopenDefaultMicrophonePreview;
@@ -83,6 +84,7 @@ public sealed partial class RecordingSetupWindow : Window
     private readonly RecordingSetupSegment? _segment;
     private readonly bool _cameraOnly;
     private readonly CameraTakeMonitor? _cameraMonitor;
+    private Func<AppWindow?>? _getTeleprompterWindow;
     private bool _cameraDenied;
     private bool _microphonePermissionPending;
     private bool _webcamPermissionPending;
@@ -234,7 +236,8 @@ public sealed partial class RecordingSetupWindow : Window
         MonitorInfo? monitor,
         RecordingSetupSegment segment,
         bool hasScript,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<AppWindow?>? getTeleprompterWindow = null)
     {
         var window = new RecordingSetupWindow(
             CaptureType.Video,
@@ -246,7 +249,10 @@ public sealed partial class RecordingSetupWindow : Window
             windowAreaSummary: null,
             segment,
             cameraOnly: true,
-            hasScript: hasScript);
+            hasScript: hasScript)
+        {
+            _getTeleprompterWindow = getTeleprompterWindow,
+        };
         window.ShowNear(monitor, null);
         CaptureFlowTrace.Mark("setup: camera take panel shown");
         _ = window.LoadMicrophonesAsync();
@@ -426,10 +432,17 @@ public sealed partial class RecordingSetupWindow : Window
     private void ShowNear(MonitorInfo? monitor, PixelRect? regionInVirtualDesktop)
     {
         PositionNearMonitorWorkArea(monitor, regionInVirtualDesktop);
+        MoveClearOfTeleprompter();
         Activate();
         RootGrid.Focus(FocusState.Programmatic);
+    }
 
-        var hwnd = WindowNative.GetWindowHandle(this);
+    private void MoveClearOfTeleprompter()
+    {
+        if (_getTeleprompterWindow?.Invoke() is { } teleprompter)
+        {
+            AppWindowPlacement.MoveClearOfTeleprompter(AppWindow, WindowNative.GetWindowHandle(this), teleprompter);
+        }
     }
 
     private void PositionNearMonitorWorkArea(MonitorInfo? monitor, PixelRect? regionInVirtualDesktop)
@@ -825,9 +838,19 @@ public sealed partial class RecordingSetupWindow : Window
         RootGrid.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
         var hwnd = WindowNative.GetWindowHandle(this);
         var scale = AppWindowPlacement.GetScaleForWindow(hwnd);
-        AppWindow.Resize(new SizeInt32(
-            (int)Math.Ceiling(RootGrid.DesiredSize.Width * scale) + 2,
-            (int)Math.Ceiling(RootGrid.DesiredSize.Height * scale) + 2));
+        var width = (int)Math.Ceiling(RootGrid.DesiredSize.Width * scale) + 2;
+        var height = (int)Math.Ceiling(RootGrid.DesiredSize.Height * scale) + 2;
+        if (_cameraOnly)
+        {
+            var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+            var position = AppWindow.Position;
+            AppWindow.MoveAndResize(AppWindowPlacement.ClampToWorkArea(work, position.X, position.Y, width, height));
+            MoveClearOfTeleprompter();
+        }
+        else
+        {
+            AppWindow.Resize(new SizeInt32(width, height));
+        }
     }
 
     /// <summary>

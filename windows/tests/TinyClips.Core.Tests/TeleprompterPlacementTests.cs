@@ -92,6 +92,31 @@ public sealed class TeleprompterPlacementTests
         Assert.Equal(new PixelRect(-1720, 100, 600, 140), placement);
     }
 
+    [Theory]
+    [InlineData(660, 162)]
+    [InlineData(400, 1012)]
+    [InlineData(486, 0)]
+    public void FindClearPanelBounds_UsesASideWhenNeitherVerticalPositionFits(int promptX, int expectedX)
+    {
+        var work = new PixelRect(-1920, 40, 1920, 728);
+        var panel = new PixelRect(-1203, 64, 486, 444);
+        var prompt = new PixelRect(work.X + promptX, 220, 600, 184);
+
+        var placed = TeleprompterPlacement.FindClearPanelBounds(panel, prompt, work, gap: 12);
+
+        Assert.Equal(new PixelRect(work.X + expectedX, panel.Y, panel.Width, panel.Height), placed);
+    }
+
+    [Fact]
+    public void FindClearPanelBounds_DoesNotMoveToAnOverlappingClampedPosition()
+    {
+        var work = new PixelRect(0, 0, 800, 600);
+        var panel = new PixelRect(170, 120, 460, 420);
+        var prompt = new PixelRect(100, 200, 600, 180);
+
+        Assert.Null(TeleprompterPlacement.FindClearPanelBounds(panel, prompt, work, gap: 12));
+    }
+
     private static MonitorInfo CreateMonitor(
         string deviceName,
         int workAreaX,

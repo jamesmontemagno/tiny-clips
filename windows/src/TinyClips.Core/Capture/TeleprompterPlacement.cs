@@ -61,4 +61,38 @@ public static class TeleprompterPlacement
             (windowX - monitor.WorkAreaX) / scale,
             (windowY - monitor.WorkAreaY) / scale);
     }
+
+    public static PixelRect? FindClearPanelBounds(PixelRect panel, PixelRect prompt, PixelRect work, int gap)
+    {
+        static bool Overlaps(PixelRect a, PixelRect b) =>
+            a.X < b.X + b.Width && b.X < a.X + a.Width &&
+            a.Y < b.Y + b.Height && b.Y < a.Y + a.Height;
+
+        if (!Overlaps(panel, prompt) || panel.Width > work.Width || panel.Height > work.Height)
+        {
+            return null;
+        }
+
+        (int X, int Y)[] candidates =
+        [
+            (panel.X, prompt.Y + prompt.Height + gap),
+            (panel.X, prompt.Y - panel.Height - gap),
+            (prompt.X - panel.Width - gap, panel.Y),
+            (prompt.X + prompt.Width + gap, panel.Y),
+        ];
+        foreach (var (x, y) in candidates)
+        {
+            var placed = panel with
+            {
+                X = Math.Clamp(x, work.X, work.X + work.Width - panel.Width),
+                Y = Math.Clamp(y, work.Y, work.Y + work.Height - panel.Height),
+            };
+            if (!Overlaps(placed, prompt))
+            {
+                return placed;
+            }
+        }
+
+        return null;
+    }
 }

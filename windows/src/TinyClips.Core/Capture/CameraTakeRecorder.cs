@@ -101,11 +101,16 @@ public sealed class CameraTakeRecorder : IAsyncDisposable
     /// <summary>How long has been recorded, not counting time paused.</summary>
     public TimeSpan Elapsed => _timeline?.Elapsed ?? TimeSpan.Zero;
 
+    /// <summary>True once <see cref="PrepareAsync"/> has opened the devices; the camera feeds
+    /// <see cref="PreviewFrames"/> from then on, but nothing is written until <see cref="Start"/>.</summary>
+    public bool IsPrepared { get; private set; }
+
     /// <summary>
-    /// Opens the devices and starts recording. Throws <see cref="InvalidOperationException"/> with a
-    /// sentence for the user when a device cannot be used, and leaves nothing running or on disk.
+    /// Opens the camera, the microphone and the file without recording anything yet, so a countdown
+    /// can run over the live preview. Throws <see cref="InvalidOperationException"/> with a sentence
+    /// for the user when a device cannot be used, and leaves nothing running or on disk.
     /// </summary>
-    public async Task StartAsync(CancellationToken cancellationToken = default)
+    public async Task PrepareAsync(CancellationToken cancellationToken = default)
     {
         lock (_stateGate)
         {
@@ -140,9 +145,33 @@ public sealed class CameraTakeRecorder : IAsyncDisposable
             _encoder = CreateEncoder(_encodedWidth, _encodedHeight, _audio is not null);
             cancellationToken.ThrowIfCancellationRequested();
             _audio?.EnsureRequestedSourcesRunning();
+            IsPrepared = true;
+            WebcamDiagnostics.Log($"Camera take ready: {_encodedWidth}x{_encodedHeight} @ {_targetFps} fps, audio={_audio is not null}, encoder={_encoder.Description}.");
+        }
+        catch
+        {
+            await TearDownAsync(deleteFile: true).ConfigureAwait(false);
+            throw;
+        }
+    }
 
-            // One origin for the camera, the microphone and the file: the pre-roll above (device
-            // warm-up, encoder setup) is not part of the take.
+    /// <summary>
+    /// Starts writing the prepared camera and microphone to the file. Everything before this call,
+    /// such as a countdown, is not part of the take.
+    /// </summary>
+    public void Start()
+    {
+        lock (_stateGate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!IsPrepared || IsRecording || _stopTask is not null)
+            {
+                throw new InvalidOperationException("The camera recording isn't ready to start.");
+            }
+
+            _audio?.EnsureRequestedSourcesRunning();
+
+            // One origin for the camera, the microphone and the file.
             _timeline = RecordingTimeline.StartNow();
             _audio?.BeginTimeline(_timeline);
             _webcam.FrameArrived += OnFrameArrived;
@@ -159,13 +188,9 @@ public sealed class CameraTakeRecorder : IAsyncDisposable
             }
 
             IsRecording = true;
-            WebcamDiagnostics.Log($"Camera take started: {_encodedWidth}x{_encodedHeight} @ {_targetFps} fps, audio={_audio is not null}, encoder={_encoder.Description}.");
         }
-        catch
-        {
-            await TearDownAsync(deleteFile: true).ConfigureAwait(false);
-            throw;
-        }
+
+        WebcamDiagnostics.Log("Camera take started.");
     }
 
     public void Pause()

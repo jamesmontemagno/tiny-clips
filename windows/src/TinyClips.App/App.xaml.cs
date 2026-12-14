@@ -4187,12 +4187,20 @@ public partial class App : Application
         ShowTeleprompter(transcript, monitor, settings);
     }
 
-    private void ShowTeleprompter(string transcript, MonitorInfo? monitor, ICaptureSettings settings)
+    private void ShowTeleprompter(
+        string transcript,
+        MonitorInfo? monitor,
+        ICaptureSettings settings,
+        bool startPaused = false)
     {
         HideTeleprompter();
 
         var monitorService = Services.GetRequiredService<IMonitorService>();
         var window = new TeleprompterWindow(settings, monitorService, monitor, transcript);
+        if (startPaused)
+        {
+            window.PauseScrolling();
+        }
         window.Closed += (_, _) =>
         {
             if (ReferenceEquals(_teleprompter, window))
@@ -4216,11 +4224,14 @@ public partial class App : Application
         window?.ClosePanel();
     }
 
-    private void HideRecordingIndicator()
+    private void HideRecordingIndicator(bool preserveTeleprompter = false)
     {
         StopRecordingTimer();
         HideWebcamPreview();
-        HideTeleprompter();
+        if (!preserveTeleprompter)
+        {
+            HideTeleprompter();
+        }
 
         var window = _recordingIndicator;
         _recordingIndicator = null;
