@@ -26,6 +26,7 @@ own `CHANGELOG.md` at the repository root.
 
 ### Fixed
 - Studio prepares the narration preview at the selected playhead before the countdown, rather than first decoding the beginning of the project. Countdown audio is discarded; intentional pauses are not automatically trimmed.
+- Studio's Fade Through Black and Fade Through White transitions prepare the second clip before the join so playback no longer jumps past the fade-in when a decoder is slow to start. Clip timing and audio are unchanged.
 - The region picker's crosshair, capture-pixel coordinates, and magnifier now follow the mouse between monitors before selection starts, instead of freezing on the initial display. Anchored selections and active drags remain on their original monitor. This is a UI-only fix; Agent Control is unchanged.
 - Video recording now stops if the encoder repeatedly fails to write. After capture, microphone, and camera stop, Tiny Clips tells you where it kept the `(unfinished)` video in your save folder, or where to find the original if it couldn't be moved. Studio keeps any separate camera track for one day. (#770)
 - In the screenshot editor, you can start a crop in the margin, even when zoomed out. Drag in either direction and the selection stops at the image edges. Drags entirely in the margin are ignored. (#767)

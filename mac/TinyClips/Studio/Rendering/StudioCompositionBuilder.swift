@@ -546,7 +546,7 @@ extension StudioCompositionBuilder {
         }
     }
 
-    /// Only a real overlap needs a second set of tracks. At cuts the next clip reuses the same set.
+    /// Two banks let AVFoundation prepare incoming pictures without switching assets on a live track.
     private struct TrackBank {
         var screen: LaneTrack
         var camera: LaneTrack?
@@ -567,7 +567,8 @@ extension StudioCompositionBuilder {
         let registry = Dictionary(sources.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let composition = AVMutableComposition()
         var banks = [try TrackBank(in: composition)]
-        var bank = 0
+        var pictureBank = 0
+        var soundBank = 0
         var mediaByID: [String: TimelineMedia] = [:]
         var contexts: [StudioClipRenderContext] = []
         func time(_ seconds: Double) -> CMTime { CMTime(seconds: seconds, preferredTimescale: speedTimescale) }
@@ -598,10 +599,12 @@ extension StudioCompositionBuilder {
             let fadeIn = joins[index].flatMap { $0.kind == .crossDissolve ? $0.range : nil }
             let next = index + 1 < joins.count ? joins[index + 1] : nil
             let fadeOut = next.flatMap { $0.kind == .crossDissolve ? $0.range : nil }
-            if fadeIn != nil {
-                bank = 1 - bank
-                if bank == banks.count { banks.append(try TrackBank(in: composition)) }
+            if joins[index] != nil {
+                pictureBank = 1 - pictureBank
+                if pictureBank == banks.count { banks.append(try TrackBank(in: composition)) }
             }
+            // Only a dissolve overlaps sound. Color fades leave it on the cut's track.
+            if fadeIn != nil { soundBank = 1 - soundBank }
             var usedSound = Set<Int>()
             var elapsed = 0.0
             for piece in span.timeMap.pieces {
@@ -634,17 +637,17 @@ extension StudioCompositionBuilder {
                     var samples = part
                     if part.end <= picture.start { samples = CMTimeRange(start: picture.start, duration: instant) }
                     if part.start >= picture.end { samples = CMTimeRange(start: picture.end - instant, duration: instant) }
-                    banks[bank].screen.append(media.screen, source: samples, target: target(part))
+                    banks[pictureBank].screen.append(media.screen, source: samples, target: target(part))
                 }
                 if let feed = media.camera {
                     let offset = time(source.sources.camera?.startOffset ?? 0)
                     let available = CMTimeRange(start: feed.range.start + offset, duration: feed.range.duration)
                     let overlap = interval.intersection(available)
                     if overlap.duration > .zero, target(overlap).duration > .zero {
-                        if banks[bank].camera == nil { banks[bank].camera = try LaneTrack(in: composition, type: .video) }
-                        banks[bank].camera?.append(feed, source: CMTimeRange(start: overlap.start - offset, duration: overlap.duration),
-                                                  target: target(overlap))
-                        cameraID = banks[bank].camera?.track.trackID
+                        if banks[pictureBank].camera == nil { banks[pictureBank].camera = try LaneTrack(in: composition, type: .video) }
+                        banks[pictureBank].camera?.append(feed, source: CMTimeRange(start: overlap.start - offset, duration: overlap.duration),
+                                                         target: target(overlap))
+                        cameraID = banks[pictureBank].camera?.track.trackID
                     }
                 }
                 let audio = clip.audio ?? project.audio
@@ -655,19 +658,19 @@ extension StudioCompositionBuilder {
                         for (index, track) in media.sound.enumerated() {
                             let overlap = audible.intersection(track.range)
                             guard overlap.duration > .zero, target(overlap).duration > .zero else { continue }
-                            if banks[bank].sounds[index] == nil { banks[bank].sounds[index] = try LaneTrack(in: composition, type: .audio) }
-                            banks[bank].sounds[index]?.append(track, source: overlap, target: target(overlap))
+                            if banks[soundBank].sounds[index] == nil { banks[soundBank].sounds[index] = try LaneTrack(in: composition, type: .audio) }
+                            banks[soundBank].sounds[index]?.append(track, source: overlap, target: target(overlap))
                             if usedSound.insert(index).inserted {
-                                banks[bank].sounds[index]?.volumes.append(.init(range: range, state: context.state, trackCount: media.sound.count,
-                                                                                fadeIn: fadeIn, fadeOut: fadeOut))
+                                banks[soundBank].sounds[index]?.volumes.append(.init(range: range, state: context.state, trackCount: media.sound.count,
+                                                                                     fadeIn: fadeIn, fadeOut: fadeOut))
                             }
                         }
                     }
                 }
-                let layer = StudioVideoLayer(timeRange: pieceRange, screenTrackID: banks[bank].screen.track.trackID,
+                let layer = StudioVideoLayer(timeRange: pieceRange, screenTrackID: banks[pictureBank].screen.track.trackID,
                                              cameraTrackID: cameraID, renderState: context.state, screenTransform: media.transform,
                                              piece: piece, clipOutputStart: elapsed, clipIndex: index)
-                banks[bank].layers.append(layer)
+                banks[pictureBank].layers.append(layer)
                 elapsed += piece.outputDuration
             }
         }

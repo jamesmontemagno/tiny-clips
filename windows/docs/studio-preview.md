@@ -29,10 +29,13 @@ drop, the Library, a recorded segment, an agent) go through `BeginTimelineChange
 publish the result as that one step. See `windows/src/TinyClips.Core/Studio/Editing/StudioEditorSession.Timeline.cs`.
 
 `StudioTimelineProjection` supplies the editor and renderer's source-local projects, paths and
-events. `StudioTimelineRenderer` decodes the current clip's real screen/camera frames; only a
-dissolve decodes both neighbors. Native events, camera offsets, annotations and captions stay
-local to their clip. Each complete picture is composed before a fade or dissolve is applied.
-The root project remains the authority for output canvas size and frame rate.
+events. `StudioTimelineRenderer` composes both neighbors only during a dissolve. A separate
+worker decodes the first edited frame of an upcoming fade through black or white while the
+outgoing picture keeps playing. A seek drops preparation for the old join. If a reader
+isn't ready at the join, normal playback holds its clock instead of skipping the incoming ramp. Native
+events, camera offsets, annotations and captions stay local to their clip. Each complete
+picture is composed before a fade or dissolve is applied. The root project remains the
+authority for output canvas size and frame rate.
 
 Audio uses `StudioTimelineAudio`, also used by export: 48 kHz stereo PCM, clip/track gains,
 silence in non-1x ranges, and linear dissolve ramps. The played audio sample count drives the

@@ -134,6 +134,9 @@ internal sealed record StudioPreviewOptions
     /// </summary>
     public Func<TimeSpan>? RenderDelay { get; init; }
 
+    /// <summary>Lets the render check hold a timeline decoder before it opens an incoming fade.</summary>
+    public Action<string, CancellationToken>? BeforeFadeDecode { get; init; }
+
     /// <summary>
     /// Called by the thread that stops the clock, right after it has told the clock to stop; the
     /// thread then sleeps for the time returned before it goes on. It stands for a thread that is
