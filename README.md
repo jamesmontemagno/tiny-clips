@@ -19,7 +19,7 @@ video (MP4), and animated GIFs of a selected screen region — on **macOS** and 
 - **Screenshot** — Select a region, screen, or window and capture a PNG screenshot
 - **Video Recording** — Record to MP4 with hardware-accelerated H.264 encoding
 - **GIF Recording** — Record a screen region as an animated GIF
-- **Capture Picker** — Choose **Region**, **Screen**, or **Window** before any capture
+- **Capture Picker** — Choose **Region**, **Screen**, or **Window** before any capture. When asked which display to capture, use the screen previews to recognize the one you want. The previews aren't saved.
 - **Editor & Trimmers** — Post-capture screenshot editor plus video and GIF trimmers. In the editor, choose **Magnify** and click a detail to highlight it with a circular lens. Drag to move it, pull its rim handle to resize, and adjust **Zoom**, **Size**, or **Glass optics** in the inspector. Unlike view zoom, the lens stays in the saved or copied image.
 - **Menu Bar / Tray App** — Lives in the macOS menu bar or Windows system tray with no Dock/taskbar icon
 - **Region Selection** — Drag to select any portion of a screen; press **M** to toggle a pixel-grid magnifier, or **S** to snap to the pane, web content, or window under the pointer (scroll or **↑**/**↓** for a larger or smaller area). On macOS, areas are found from the window's visible edges, with no extra permission. Snapping resets after each selection.

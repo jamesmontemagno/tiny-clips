@@ -3,6 +3,7 @@
     x:Class="TinyClips.App.Views.Studio.StudioStartWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:editing="using:TinyClips.Core.Studio.Editing"
     xmlns:models="using:TinyClips.App.Models.Studio"
     Title="Start a Studio video">
     <Window.SystemBackdrop>
@@ -238,7 +239,7 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <FontIcon AutomationProperties.AccessibilityView="Raw" Glyph="&#xE838;" Style="{StaticResource StudioStartCardIconStyle}" />
+                            <FontIcon AutomationProperties.AccessibilityView="Raw" Glyph="{x:Bind editing:StudioGlyphs.OpenProject}" Style="{StaticResource StudioStartCardIconStyle}" />
                             <StackPanel Grid.Column="1" Spacing="2">
                                 <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Open a Studio project" />
                                 <TextBlock Style="{StaticResource StudioStartCardDetailStyle}" Text="Open a project you saved as a .tinyclips file." />
