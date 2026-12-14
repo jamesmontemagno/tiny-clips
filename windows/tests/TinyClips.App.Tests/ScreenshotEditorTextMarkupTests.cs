@@ -8,11 +8,14 @@ public sealed class ScreenshotEditorTextMarkupTests
     private const string AutomationId = "AutomationProperties.AutomationId";
 
     [Fact]
-    public void BackgroundStyles_UseFourSegments_AndGalleryOwnsTheCustomImageAction()
+    public void BackgroundStyles_UseDropdown_AndGalleryOwnsTheCustomImageAction()
     {
         var elements = Read("EditorInspector.xaml").Descendants().ToList();
         var styles = Assert.Single(elements, e => Attribute(e, AutomationId) == "EditorBackgroundStyleChoice");
-        Assert.Equal("StudioSegmented", styles.Name.LocalName);
+        Assert.Equal("ComboBox", styles.Name.LocalName);
+        Assert.Equal("Stretch", Attribute(styles, "HorizontalAlignment"));
+        Assert.Equal("Background style", Attribute(styles, "AutomationProperties.Name"));
+        Assert.Equal("OnBgStyleChanged", Attribute(styles, "SelectionChanged"));
         Assert.Equal(new[] { "None", "Solid", "Gradient", "Image" },
             styles.Elements().Select(e => Attribute(e, "Content")));
         var gallery = Assert.Single(elements, e => Attribute(e, AutomationId) == "EditorBackgroundGallery");

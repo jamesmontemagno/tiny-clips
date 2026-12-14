@@ -1302,7 +1302,7 @@ public sealed partial class EditorInspector : UserControl
 
     private void OnBgStyleChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_bgInitializing || IsLoadingChoice(BackgroundStyleChoice))
+        if (_bgInitializing || _inspectorInitializing || BackgroundStyleChoice.SelectedIndex < 0)
         {
             return;
         }
