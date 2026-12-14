@@ -2015,6 +2015,11 @@ struct ScreenshotEditorView: View {
             backgroundPresetSection("Solid", presets: solidBackgroundPresets)
             backgroundPresetSection("Gradient", presets: gradientBackgroundPresets)
 
+            BackgroundGallery(
+                selectedFileName: viewModel.backgroundStyle == .wallpaper ? "\(viewModel.selectedBackgroundPresetID).jpg" : nil,
+                onSelect: { viewModel.applyGalleryBackground($0) }
+            )
+
             VStack(alignment: .leading, spacing: 8) {
                 Text("Custom")
                     .font(.caption)

@@ -1775,6 +1775,12 @@ final class StudioViewModel: ObservableObject {
         importBackgroundImage(from: url, into: directory)
     }
 
+    func applyGalleryBackground(_ item: BackgroundGalleryItem) {
+        guard isEditable, let directory = paths?.projectDirectory else { return }
+        pause()
+        importBackgroundImage(from: item.imageURL, into: directory)
+    }
+
     func importBackgroundImage(from url: URL, into directory: URL) {
         guard isEditable else { return }
         // Editing, export and save wait while the image is checked and copied off the main thread.

@@ -747,6 +747,11 @@ private struct StudioInspectorView: View {
                     Text("Image").tag(StudioBackgroundStyle.image)
                 }
                 .pickerStyle(.segmented)
+                BackgroundGallery(
+                    selectedFileName: background.style == .image ? background.image : nil,
+                    onSelect: { viewModel.applyGalleryBackground($0) }
+                )
+                .disabled(!viewModel.isEditable)
                 if background.style == .image {
                     backgroundImageSection
                 } else {

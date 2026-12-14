@@ -6,6 +6,7 @@
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:editor="using:TinyClips.App.ScreenshotEditor"
+    xmlns:gallery="using:TinyClips.App.Controls"
     xmlns:local="using:TinyClips.App"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:studio="using:TinyClips.App.Controls.Studio"
@@ -719,6 +720,10 @@
                         <ComboBoxItem Content="Image" Tag="Image" />
                     </ComboBox>
 
+                    <gallery:BackgroundGallery
+                        x:Name="BackgroundGallery"
+                        AutomationProperties.AutomationId="EditorBackgroundGallery"
+                        ImageChosen="OnGalleryImageChosen" />
                     <StackPanel x:Name="BackgroundImagePanel" Spacing="8" Visibility="Collapsed">
                         <Button
                             x:Name="ChooseBackgroundImageButton"

@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- Studio and the screenshot editor include eleven square image backdrops in a keyboard-accessible gallery, shared with macOS. Studio copies gallery images into the project so saves and exports remain portable. Custom image selection is unchanged; the gallery is UI-only.
 - Studio's **How do you want to start?** window has **Open a Studio project**, which opens a project you saved as a `.tinyclips` file. This is UI-only.
 - Studio narration has a **Retry** button, and camera-only takes now offer **Restart**. Both discard only the current unsaved take, retain the devices and starting position, and repeat the countdown. These controls are UI-only.
 - Zoom Studio’s timeline with the compact slider, Ctrl-scroll or Ctrl+plus/minus. Scroll over the bottom trim bar to pan, or drag the playhead to either edge to keep scrubbing. The **Fit timeline** icon (Ctrl+0) restores the full view. Navigation changes only your view, not the video or Agent Control edits.

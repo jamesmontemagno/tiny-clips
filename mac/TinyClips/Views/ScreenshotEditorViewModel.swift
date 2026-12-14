@@ -905,6 +905,18 @@ class ScreenshotEditorViewModel: ObservableObject {
         markDirty()
     }
 
+    func applyGalleryBackground(_ item: BackgroundGalleryItem) {
+        guard let image = NSImage(contentsOf: item.imageURL),
+              image.cgImage(forProposedRect: nil, context: nil, hints: nil) != nil else {
+            SaveService.shared.showError("Couldn't load the \(item.name) background.")
+            return
+        }
+        wallpaperImage = image
+        selectedBackgroundPresetID = item.id
+        backgroundStyle = .wallpaper
+        markDirty()
+    }
+
     func chooseWallpaperBackground() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]

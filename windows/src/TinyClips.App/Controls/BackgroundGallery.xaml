@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="TinyClips.App.Controls.BackgroundGallery"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel Spacing="8">
+        <TextBlock Text="Gallery" Style="{StaticResource CaptionTextBlockStyle}"
+                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        <GridView x:Name="Gallery" Padding="0" Margin="-3"
+                  AutomationProperties.Name="Background gallery"
+                  SelectionMode="Single" IsItemClickEnabled="True"
+                  SingleSelectionFollowsFocus="False" TabNavigation="Once"
+                  ItemClick="OnItemClick"
+                  ScrollViewer.VerticalScrollMode="Disabled"
+                  ScrollViewer.VerticalScrollBarVisibility="Hidden">
+            <GridView.ItemContainerStyle>
+                <Style TargetType="GridViewItem" BasedOn="{StaticResource DefaultGridViewItemStyle}">
+                    <Setter Property="Width" Value="56" />
+                    <Setter Property="Height" Value="56" />
+                    <Setter Property="MinWidth" Value="0" />
+                    <Setter Property="MinHeight" Value="0" />
+                    <Setter Property="Margin" Value="3" />
+                    <Setter Property="Padding" Value="3" />
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                </Style>
+            </GridView.ItemContainerStyle>
+        </GridView>
+        <TextBlock x:Name="ErrorText" Visibility="Collapsed" TextWrapping="Wrap"
+                   AutomationProperties.LiveSetting="Polite"
+                   Style="{StaticResource CaptionTextBlockStyle}" />
+    </StackPanel>
+</UserControl>

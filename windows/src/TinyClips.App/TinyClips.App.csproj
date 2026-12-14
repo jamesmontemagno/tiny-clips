@@ -95,6 +95,12 @@
   -->
   <ItemGroup>
     <None Include="..\..\..\shared\studio\templates\*.tinyclips-plan.json" LinkBase="StudioTemplates" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\shared\backgrounds\catalog.json"
+          Link="Backgrounds\catalog.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\..\shared\backgrounds\images\*.jpg"
+          Link="Backgrounds\images\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\..\shared\backgrounds\thumbnails\*.jpg"
+          Link="Backgrounds\thumbnails\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

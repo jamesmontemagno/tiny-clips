@@ -38,6 +38,7 @@ public sealed partial class EditorInspector : UserControl
     }
 
     internal event EventHandler? BackgroundImageRequested;
+    internal event EventHandler<Models.BackgroundGalleryItem>? GalleryImageRequested;
     internal event EventHandler? ApplyCropRequested;
     internal event EventHandler? TextActionRequested;
 
@@ -1329,6 +1330,8 @@ public sealed partial class EditorInspector : UserControl
         {
             BgStyleCombo.SelectedIndex = (int)_controller.BgStyle;
             BgStyleCombo.IsEnabled = !_backgroundSelectionBusy;
+            BackgroundGallery.IsEnabled = !_backgroundSelectionBusy;
+            BackgroundGallery.SetSelectedFileName(_controller.BgStyle == ExportBackgroundStyle.Image ? _controller.BackgroundFileName : null);
             BackgroundImagePlacementChoice.SelectedIndex = (int)_controller.ImagePlacement;
             BackgroundImagePlacementChoice.IsEnabled = !_backgroundSelectionBusy && _controller.HasBackgroundImage;
             ChooseBackgroundImageButton.IsEnabled = !_backgroundSelectionBusy;
@@ -1346,6 +1349,9 @@ public sealed partial class EditorInspector : UserControl
 
     private void OnChooseBackgroundImage(object sender, RoutedEventArgs e) =>
         BackgroundImageRequested?.Invoke(this, EventArgs.Empty);
+
+    private void OnGalleryImageChosen(object? sender, Models.BackgroundGalleryItem item) =>
+        GalleryImageRequested?.Invoke(this, item);
 
     private void OnRemoveBackgroundImage(object sender, RoutedEventArgs e) => _controller.RemoveBackgroundImage();
 

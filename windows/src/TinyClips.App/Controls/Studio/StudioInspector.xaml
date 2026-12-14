@@ -5,6 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:color="using:TinyClips.App"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:gallery="using:TinyClips.App.Controls"
     xmlns:editing="using:TinyClips.Core.Studio.Editing"
     xmlns:local="using:TinyClips.App.Controls.Studio"
     xmlns:models="using:TinyClips.App.Models.Studio"
@@ -527,6 +528,11 @@
                                     <controls:SegmentedItem AutomationProperties.AutomationId="StudioBackgroundStyleImage" Content="Image" />
                                 </local:StudioSegmented>
                             </StackPanel>
+                            <gallery:BackgroundGallery
+                                x:Name="BackgroundGallery"
+                                AutomationProperties.AutomationId="StudioBackgroundGallery"
+                                IsEnabled="{x:Bind ViewModel.IsEditable, Mode=OneWay}"
+                                ImageChosen="OnGalleryImageChosen" />
                             <!--  Image: a picture from a file, copied into the project and cropped to cover the canvas.  -->
                             <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.IsImageBackground, Mode=OneWay}">
                                 <Border

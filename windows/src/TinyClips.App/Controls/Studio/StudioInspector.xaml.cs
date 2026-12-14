@@ -112,11 +112,28 @@ public sealed partial class StudioInspector : UserControl
 
     public StudioViewModel ViewModel { get; }
 
+    private void SyncGallerySelection() =>
+        BackgroundGallery.SetSelectedFileName(ViewModel.IsImageBackground ? System.IO.Path.GetFileName(ViewModel.BackgroundImagePath) : null);
+
+    private async void OnGalleryImageChosen(object? sender, Models.BackgroundGalleryItem item)
+    {
+        if (!ViewModel.IsEditable) return;
+        try
+        {
+            await ViewModel.ImportBackgroundImageAsync(item.ImagePath);
+        }
+        finally
+        {
+            SyncGallerySelection();
+        }
+    }
+
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         SyncSwatches();
         SyncBackgroundImagePreview();
+        SyncGallerySelection();
         FocusPad.Update(ViewModel.ZoomPad);
         // The project may have loaded before this subscribed, so the list is filled here too.
         SyncCaptionList();
@@ -140,6 +157,12 @@ public sealed partial class StudioInspector : UserControl
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (string.IsNullOrEmpty(e.PropertyName)
+            || e.PropertyName is nameof(StudioViewModel.BackgroundImagePath) or nameof(StudioViewModel.IsImageBackground))
+        {
+            SyncGallerySelection();
+        }
+
         if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(StudioViewModel.BackgroundPresetId))
         {
             SyncSwatches();
