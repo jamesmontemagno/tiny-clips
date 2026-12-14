@@ -143,7 +143,7 @@ final class StudioNarrationRecorder: NSObject, AVCaptureAudioDataOutputSampleBuf
     func begin(duration: Double) throws -> CMTime {
         try queue.sync {
             guard session.isRunning else { throw CaptureError.microphoneUnavailable }
-            let start = CMClockGetTime(CMClockGetHostTimeClock()) + CMTime(value: 1, timescale: 10)
+            let start = CMClockGetTime(CMClockGetHostTimeClock())
             origin = start
             limit = Int((duration * StudioNarrationMedia.rate).rounded(.down))
             return start

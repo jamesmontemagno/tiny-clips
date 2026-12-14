@@ -15,6 +15,8 @@ public sealed partial class StudioViewModel
 
     private CancellationTokenSource? _audioCancel;
     private CancellationTokenSource? _audioStop;
+    private CancellationTokenSource? _audioTakeCancel;
+    private bool _retryNarration;
     private string? _voiceId;
     private string? _silenceClipId;
     private int? _silenceIndex;
@@ -132,9 +134,7 @@ public sealed partial class StudioViewModel
         if (!CanAddNarration) { ShowError("Move the playhead before the end of the video."); return; }
         CommitCaptionText();
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
-        using var stop = new CancellationTokenSource();
         _audioCancel = cancel;
-        _audioStop = stop;
         NarrationStatus = device is null ? "Importing narration\u2026" : "Preparing microphone\u2026";
         OnPropertyChanged(string.Empty);
         try
@@ -146,7 +146,23 @@ public sealed partial class StudioViewModel
             else if (RecordNarration is { } record)
             {
                 _session.NarrationCountingDown += ShowCountdown;
-                try { await record(this, device, cancel.Token); }
+                try
+                {
+                    do
+                    {
+                        cancel.Token.ThrowIfCancellationRequested();
+                        using var take = CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);
+                        using var stop = new CancellationTokenSource();
+                        _audioTakeCancel = take;
+                        _audioStop = stop;
+                        _retryNarration = false;
+                        NarrationLevel = 0;
+                        NarrationElapsed = string.Empty;
+                        try { await record(this, device, take.Token); }
+                        catch (OperationCanceledException) when (_retryNarration && !cancel.IsCancellationRequested && !_session.IsClosed) { }
+                        finally { _audioTakeCancel = _audioStop = null; }
+                    } while (_retryNarration);
+                }
                 finally { _session.NarrationCountingDown -= ShowCountdown; }
             }
             else throw new InvalidOperationException("Microphone recording is not available.");
@@ -163,7 +179,8 @@ public sealed partial class StudioViewModel
         catch (Exception ex) when (IsAudioError(ex)) { ShowError($"Could not add narration: {ex.Message}"); }
         finally
         {
-            _audioCancel = _audioStop = null;
+            _audioCancel = _audioStop = _audioTakeCancel = null;
+            _retryNarration = false;
             IsRecordingNarration = false;
             OnPropertyChanged(string.Empty);
         }
@@ -171,28 +188,35 @@ public sealed partial class StudioViewModel
 
     private void ShowCountdown(int seconds)
     {
+        IsRecordingNarration = false;
         NarrationStatus = $"Recording starts in {seconds}";
+        OnPropertyChanged(nameof(IsRecordingNarration));
+        OnPropertyChanged(nameof(NarrationLevel));
+        OnPropertyChanged(nameof(NarrationElapsed));
         OnPropertyChanged(nameof(NarrationStatus));
         Announce(NarrationStatus, "StudioAudio", StudioAnnouncementKind.Information);
     }
 
     internal Task RecordNarrationAsync(AudioInputDevice input, Func<Task<bool>> permission, CancellationToken cancel) =>
-        _session.RecordNarrationAsync(input.Id, level =>
+        _session.RecordNarrationAsync(input.Id, level => ReportNarrationProgress(input, level, cancel),
+            permission, _audioStop!.Token, cancel);
+
+    internal void ReportNarrationProgress(AudioInputDevice input, StudioNarrationLevel level, CancellationToken cancel)
+    {
+        if (cancel.IsCancellationRequested || _audioStop?.IsCancellationRequested != false) return;
+        NarrationElapsed = StudioEditorModel.FormatTime(level.Seconds);
+        NarrationLevel = level.Peak;
+        OnPropertyChanged(nameof(NarrationElapsed));
+        OnPropertyChanged(nameof(NarrationLevel));
+        if (!IsRecordingNarration)
         {
-            if (_audioStop?.IsCancellationRequested != false) return;
-            NarrationElapsed = StudioEditorModel.FormatTime(level.Seconds);
-            NarrationLevel = level.Peak;
-            OnPropertyChanged(nameof(NarrationElapsed));
-            OnPropertyChanged(nameof(NarrationLevel));
-            if (!IsRecordingNarration)
-            {
-                IsRecordingNarration = true;
-                NarrationStatus = $"Recording narration: {input.Name}";
-                OnPropertyChanged(nameof(NarrationStatus));
-                OnPropertyChanged(nameof(IsRecordingNarration));
-                Announce("Recording narration. Stop to keep it, or cancel to discard it.", "StudioAudio", StudioAnnouncementKind.Information);
-            }
-        }, permission, _audioStop!.Token, cancel);
+            IsRecordingNarration = true;
+            NarrationStatus = $"Recording narration: {input.Name}";
+            OnPropertyChanged(nameof(NarrationStatus));
+            OnPropertyChanged(nameof(IsRecordingNarration));
+            Announce("Recording narration. Stop to keep it, retry to start over, or cancel to discard it.", "StudioAudio", StudioAnnouncementKind.Information);
+        }
+    }
 
     public void StopNarration()
     {
@@ -205,6 +229,17 @@ public sealed partial class StudioViewModel
     }
 
     public void CancelNarration() => _audioCancel?.Cancel();
+
+    public void RetryNarration()
+    {
+        if (!IsRecordingNarration || _audioTakeCancel is null) return;
+        _retryNarration = true;
+        IsRecordingNarration = false;
+        NarrationStatus = "Restarting narration\u2026";
+        OnPropertyChanged(nameof(IsRecordingNarration));
+        OnPropertyChanged(nameof(NarrationStatus));
+        _audioTakeCancel.Cancel();
+    }
 
     private static bool IsAudioError(Exception ex) => ex is StudioProjectInvalidException or StudioProjectFolderException
         or StudioExportException or IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException

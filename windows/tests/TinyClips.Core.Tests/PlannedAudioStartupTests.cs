@@ -91,6 +91,8 @@ public sealed class PlannedAudioStartupTests
                     {
                         Assert.Equal([3, 2, 1], countdown);
                         Assert.True(elapsed.Elapsed >= TimeSpan.FromSeconds(2.95));
+                        microphone.Deliver(samples, clock.Origin - TimeSpan.FromSeconds(3));
+                        microphone.Deliver(samples, clock.Origin - TimeSpan.FromSeconds(1));
                         microphone.Deliver(samples, clock.Origin + TimeSpan.FromMilliseconds(10));
                     },
                     _ => { }, CancellationToken.None, TestContext.Current.CancellationToken);

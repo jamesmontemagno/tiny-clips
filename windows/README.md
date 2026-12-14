@@ -476,6 +476,10 @@ not the package version, when replacing the highlights.
   **Audio → Original audio** mutes, lowers or silences part of the selected video clip without
   changing the picture. **Audio → Add narration** holds the playhead for a 3-second countdown
   (Esc to cancel), then plays the edited video silently while you record from that position.
+  **Retry** discards the unsaved narration and repeats the countdown from that same position
+  with the same microphone. Camera-only takes offer **Restart** to discard the current take,
+  repeat the configured countdown, and reset elapsed time and the teleprompter with the same devices.
+  These take controls are UI-only; existing saved takes are untouched.
   Importing a spoken WAV, M4A, AAC or MP3 places it at the playhead without a countdown. Narrations can
   overlap, move and trim independently and have their own volume and mute. The picture sets
   the end of playback. A silence or narration upgrades the project to v3; older builds cannot

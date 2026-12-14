@@ -12,6 +12,7 @@ final class CameraTakeSession {
 
     private enum RecordingOutcome {
         case stop
+        case restart
         case discard
         case failed(Error)
     }
@@ -24,6 +25,7 @@ final class CameraTakeSession {
     private let transcript: String?
     private var isAborted = false
     private var failure: Error?
+    private var activeTakeID: UUID?
     /// What the plan says about the microphone. The toggle is only remembered when it says nothing.
     private var planRecordsMicrophone: Bool?
 
@@ -59,8 +61,6 @@ final class CameraTakeSession {
     }
 
     private func recordTake() async throws -> URL? {
-        let outputURL = try CameraTakeFiles.prepareNewTakeURL()
-
         let setup = await askForSetup()
         await dismissSetupPanel()
         guard case .record(let choice) = setup, !isAborted else { return nil }
@@ -71,51 +71,63 @@ final class CameraTakeSession {
         }
         let microphoneID: String? = choice.microphoneEnabled && microphoneAllowed ? choice.microphoneID : nil
 
-        let counted = await runCountdown()
-        dismissCountdown()
-        guard counted, !isAborted else { return nil }
+        while !isAborted {
+            let counted = await runCountdown()
+            dismissCountdown()
+            guard counted, !isAborted else { return nil }
 
-        let recorder = CameraTakeRecorder()
-        do {
-            try await recorder.start(outputURL: outputURL, cameraID: choice.cameraID, microphoneID: microphoneID) { [weak self] error in
-                Task { @MainActor in
-                    self?.recordingFailed(error)
-                }
-            }
-        } catch {
-            try? FileManager.default.removeItem(at: outputURL)
-            throw error
-        }
-        guard !isAborted else {
-            await recorder.cancel()
-            return nil
-        }
-        guard let previewSession = recorder.session else {
-            await recorder.cancel()
-            throw CaptureError.webcamConnectionFailed
-        }
-
-        let outcome = await waitForStop(
-            startedAt: Date(), recordsMicrophone: microphoneID != nil,
-            previewSession: previewSession, onSetPaused: recorder.setPaused
-        )
-        dismissStopPanel()
-
-        switch outcome {
-        case .stop:
+            let outputURL = try CameraTakeFiles.prepareNewTakeURL()
+            let recorder = CameraTakeRecorder()
+            let takeID = UUID()
+            activeTakeID = takeID
+            defer { activeTakeID = nil }
             do {
-                return try await recorder.stop()
+                try await recorder.start(outputURL: outputURL, cameraID: choice.cameraID, microphoneID: microphoneID) { [weak self] error in
+                    Task { @MainActor in
+                        guard let self, self.activeTakeID == takeID else { return }
+                        self.recordingFailed(error)
+                    }
+                }
             } catch {
                 try? FileManager.default.removeItem(at: outputURL)
                 throw error
             }
-        case .discard:
-            await recorder.cancel()
-            return nil
-        case .failed(let error):
-            await recorder.cancel()
-            throw error
+            guard !isAborted else {
+                await recorder.cancel()
+                return nil
+            }
+            guard let previewSession = recorder.session else {
+                await recorder.cancel()
+                throw CaptureError.webcamConnectionFailed
+            }
+
+            let outcome = await waitForStop(
+                startedAt: Date(), recordsMicrophone: microphoneID != nil,
+                previewSession: previewSession, onSetPaused: recorder.setPaused
+            )
+            dismissStopPanel()
+            activeTakeID = nil
+
+            switch outcome {
+            case .stop:
+                do {
+                    return try await recorder.stop()
+                } catch {
+                    try? FileManager.default.removeItem(at: outputURL)
+                    throw error
+                }
+            case .restart:
+                await recorder.cancel()
+                if let failure { throw failure }
+            case .discard:
+                await recorder.cancel()
+                return nil
+            case .failed(let error):
+                await recorder.cancel()
+                throw error
+            }
         }
+        return nil
     }
 
     // MARK: - Setup
@@ -250,6 +262,9 @@ final class CameraTakeSession {
                 },
                 onDiscard: { [weak self] in
                     self?.resolveRecording(.discard)
+                },
+                onRestart: { [weak self] in
+                    self?.resolveRecording(.restart)
                 },
                 onStop: { [weak self] in
                     self?.resolveRecording(.stop)

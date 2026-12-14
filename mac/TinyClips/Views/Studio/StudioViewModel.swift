@@ -48,6 +48,7 @@ final class StudioViewModel: ObservableObject {
     @Published private(set) var narrationPeaks: [String: [Float]] = [:]
     private(set) var narrationInput = ""
     private var finishNarration = false
+    private var retryNarrationRequested = false
     @Published private(set) var isExporting = false
     @Published private(set) var exportProgress: Double = 0
 
@@ -2030,6 +2031,12 @@ final class StudioViewModel: ObservableObject {
         if narrationPlayer != nil, narrationCountdown == nil { finishNarration = true }
     }
 
+    func retryNarration() {
+        guard narrationPlayer != nil, narrationCountdown == nil, !finishNarration else { return }
+        retryNarrationRequested = true
+        finishNarration = true
+    }
+
     private func addNarration(url: URL?, microphone: MicrophoneDeviceOption?, start: Double) {
         guard canAssemble, !isPlanOnly, start < videoDuration else { return }
         let selected = selectedClipID
@@ -2045,7 +2052,12 @@ final class StudioViewModel: ObservableObject {
                 if url == nil { try? FileManager.default.removeItem(at: input) }
             }
             if let microphone {
-                try await captureNarration(destination, microphone: microphone, start: start, url: input)
+                repeat {
+                    retryNarrationRequested = false
+                    try await captureNarration(destination, microphone: microphone, start: start, url: input)
+                    try Task.checkCancellation()
+                    if retryNarrationRequested { try FileManager.default.removeItem(at: input) }
+                } while retryNarrationRequested
                 busyMessage = "Saving narration…"
             }
             try Task.checkCancellation()
@@ -2074,6 +2086,10 @@ final class StudioViewModel: ObservableObject {
         guard await transport.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) else {
             throw StudioEditorInputError("Could not position the video for recording.")
         }
+        guard await transport.preroll(atRate: 1) else {
+            throw StudioEditorInputError("Could not prepare the video for recording.")
+        }
+        try Task.checkCancellation()
         let previousClip = selectedClipID
         let previousTime = playhead
         let duration = videoDuration - start
@@ -2105,7 +2121,7 @@ final class StudioViewModel: ObservableObject {
             let origin = try recorder.begin(duration: duration)
             transport.setRate(1, time: time, atHostTime: origin)
             narrationCountdown = nil
-            announce("Recording narration. Stop to keep it, or cancel to discard it.")
+            announce("Recording narration. Stop to keep it, retry to start over, or cancel to discard it.")
             repeat {
                 try await Task.sleep(nanoseconds: 40_000_000)
                 let elapsed = (CMClockGetTime(CMClockGetHostTimeClock()) - origin).seconds
@@ -2118,7 +2134,7 @@ final class StudioViewModel: ObservableObject {
                 else if let editor { playhead = editor.sourceTime(forOutputTime: start + narrationElapsed) }
             } while !finishNarration && narrationElapsed < duration
             transport.pause()
-            try await recorder.finish(at: narrationElapsed)
+            if !retryNarrationRequested { try await recorder.finish(at: narrationElapsed) }
         } catch {
             await recorder.close()
             throw error
