@@ -124,19 +124,33 @@ public sealed partial class StudioViewModel
     /// <summary>The id of the preset the canvas is filled with, or null when there is none.</summary>
     public string? BackgroundPresetId => IsBackgroundShown ? Background.Preset : null;
 
+    private bool _isBrowsingBackgroundImages;
+
     public int BackgroundStyleIndex
     {
-        get => Background.Style switch
+        get => _isBrowsingBackgroundImages ? 3 : Background.Style switch
         {
-            StudioBackgroundStyle.Gradient => 1,
-            StudioBackgroundStyle.Image => 2,
+            StudioBackgroundStyle.Solid => 1,
+            StudioBackgroundStyle.Gradient => 2,
+            StudioBackgroundStyle.Image => 3,
             _ => 0,
         };
         set
         {
-            if (value is 0 or 1 && value != BackgroundStyleIndex)
+            if (value == BackgroundStyleIndex) return;
+            if (value is < 0 or > 3)
             {
-                var style = value == 1 ? StudioBackgroundStyle.Gradient : StudioBackgroundStyle.Solid;
+                ResyncIfDifferent(value, BackgroundStyleIndex);
+                return;
+            }
+            _isBrowsingBackgroundImages = value == 3 && BackgroundImagePath is null;
+            if (value == 0)
+            {
+                _session.RemoveBackground();
+            }
+            else if (value is 1 or 2)
+            {
+                var style = value == 2 ? StudioBackgroundStyle.Gradient : StudioBackgroundStyle.Solid;
                 if (style != Background.Style)
                 {
                     var secondary = style == StudioBackgroundStyle.Gradient
@@ -145,32 +159,27 @@ public sealed partial class StudioViewModel
                     _session.SetBackground(style, null, Background.Primary, secondary, Background.GradientDirectionDegrees, Background.Image);
                 }
             }
-            else if (value == 2 && value != BackgroundStyleIndex)
+            else if (!_isBrowsingBackgroundImages)
             {
-                // The image the canvas last had comes back. Without one, the window asks for a
-                // file, and the choice shows the style it was on until an image is in the project.
-                if (BackgroundImagePath is not null)
-                {
-                    _session.SetBackgroundImage(Background.Image!);
-                }
-                else
-                {
-                    ChooseBackgroundImage();
-                }
+                _session.SetBackgroundImage(Background.Image!);
             }
 
-            ResyncIfDifferent(value, BackgroundStyleIndex);
+            OnPropertyChanged(nameof(BackgroundStyleIndex));
+            OnPropertyChanged(nameof(IsImageBackground));
+            OnPropertyChanged(nameof(IsColorBackground));
+            OnPropertyChanged(nameof(IsGradientBackground));
+            OnPropertyChanged(nameof(BackgroundImageStatusText));
         }
     }
 
-    public bool IsGradientBackground => Background.Style == StudioBackgroundStyle.Gradient;
+    public bool IsGradientBackground => !_isBrowsingBackgroundImages && Background.Style == StudioBackgroundStyle.Gradient;
 
-    public bool IsImageBackground => Background.Style == StudioBackgroundStyle.Image;
+    public bool IsImageBackground => _isBrowsingBackgroundImages || Background.Style == StudioBackgroundStyle.Image;
 
     /// <summary>Whether the colors and the color presets apply: a solid or gradient background.</summary>
-    public bool IsColorBackground => Background.Style is StudioBackgroundStyle.Solid or StudioBackgroundStyle.Gradient;
+    public bool IsColorBackground => !_isBrowsingBackgroundImages && Background.Style is StudioBackgroundStyle.Solid or StudioBackgroundStyle.Gradient;
 
-    /// <summary>Raised when the Image style is chosen and the project has no image to show yet.</summary>
+    /// <summary>Raised when the custom-image gallery tile asks the window for a file.</summary>
     public event EventHandler? BackgroundImageRequested;
 
     /// <summary>The background image's full path, when the project names one that is in its folder.</summary>
@@ -180,6 +189,7 @@ public sealed partial class StudioViewModel
 
     public string BackgroundImageStatusText =>
         IsChoosingBackgroundImage ? "Adding image…"
+        : _isBrowsingBackgroundImages ? "Choose a gallery background or add your own image."
         : HasBackgroundImage ? "The image fills the canvas and is cropped to cover it."
         : IsImageBackground ? "The image is missing. The background color shows instead."
         : string.Empty;
@@ -237,6 +247,8 @@ public sealed partial class StudioViewModel
         }
         finally
         {
+            if (Background.Style == StudioBackgroundStyle.Image)
+                _isBrowsingBackgroundImages = false;
             IsChoosingBackgroundImage = false;
         }
     }

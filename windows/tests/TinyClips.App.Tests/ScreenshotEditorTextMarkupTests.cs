@@ -8,6 +8,20 @@ public sealed class ScreenshotEditorTextMarkupTests
     private const string AutomationId = "AutomationProperties.AutomationId";
 
     [Fact]
+    public void BackgroundStyles_UseFourSegments_AndGalleryOwnsTheCustomImageAction()
+    {
+        var elements = Read("EditorInspector.xaml").Descendants().ToList();
+        var styles = Assert.Single(elements, e => Attribute(e, AutomationId) == "EditorBackgroundStyleChoice");
+        Assert.Equal("StudioSegmented", styles.Name.LocalName);
+        Assert.Equal(new[] { "None", "Solid", "Gradient", "Image" },
+            styles.Elements().Select(e => Attribute(e, "Content")));
+        var gallery = Assert.Single(elements, e => Attribute(e, AutomationId) == "EditorBackgroundGallery");
+        Assert.Equal("Collapsed", Attribute(gallery, "Visibility"));
+        Assert.Equal("OnChooseBackgroundImage", Attribute(gallery, "CustomImageRequested"));
+        Assert.Equal("OnGalleryImageChosen", Attribute(gallery, "ImageChosen"));
+    }
+
+    [Fact]
     public void InspectorReservesSpaceForOverlayScrollbarWithoutNarrowingControls()
     {
         var border = Assert.Single(Read("EditorInspector.xaml").Root!.Elements(), e => e.Name.LocalName == "Border");

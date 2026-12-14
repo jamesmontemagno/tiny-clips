@@ -93,6 +93,9 @@
     <Compile Remove="$(AppSource)\Views\Studio\StudioStartWindow.xaml.cs" />
 
     <!-- What those need from the rest of the app. WindowIcon is replaced: see Host\StandIns.cs. -->
+    <Page Include="$(AppSource)\Controls\BackgroundGallery.xaml" Link="Controls\BackgroundGallery.xaml" />
+    <Compile Include="$(AppSource)\Controls\BackgroundGallery.xaml.cs" Link="Controls\BackgroundGallery.xaml.cs" />
+    <Compile Include="$(AppSource)\Models\BackgroundGalleryItem.cs" Link="Models\BackgroundGalleryItem.cs" />
     <Page Include="$(AppSource)\Controls\SwatchColorPicker.xaml" Link="Controls\SwatchColorPicker.xaml" />
     <Compile Include="$(AppSource)\Controls\SwatchColorPicker.xaml.cs" Link="Controls\SwatchColorPicker.xaml.cs" />
     <Compile Include="$(AppSource)\Infrastructure\WindowChromeController.cs" Link="Infrastructure\WindowChromeController.cs" />
@@ -131,6 +134,15 @@
 
     <!-- The title bar's icon. -->
     <Content Include="$(AppSource)\Assets\AppIcon.ico" Link="Assets\AppIcon.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\..\shared\backgrounds\catalog.json"
+          Link="Backgrounds\catalog.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\..\shared\backgrounds\images\*.jpg"
+          Link="Backgrounds\images\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\..\shared\backgrounds\thumbnails\*.jpg"
+          Link="Backgrounds\thumbnails\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- The test clips, the project folders made from them and the frame-number reader of StudioPreviewCheck. -->

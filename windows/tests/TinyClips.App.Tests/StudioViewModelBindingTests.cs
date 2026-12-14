@@ -298,7 +298,7 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         var id = CreateProject();
         var viewModel = await OpenAsync(id, _controls);
 
-        _controls.Move(nameof(StudioViewModel.IsBackgroundShown), false);
+        _controls.Move(nameof(StudioViewModel.BackgroundStyleIndex), 0);
         _controls.HandBackEverything();
         Pump();
 
@@ -315,7 +315,7 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
     [Theory]
     [InlineData(StudioBackgroundStyle.None)]
     [InlineData(StudioBackgroundStyle.Image)]
-    public async Task OpeningABackgroundOutsideTheStyleChoices_IsNoEdit(StudioBackgroundStyle style)
+    public async Task OpeningANoneOrImageBackground_IsNoEdit(StudioBackgroundStyle style)
     {
         var id = CreateProject(project => project with
         {
@@ -329,11 +329,83 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         _controls.HandBackEverything();
         Pump();
 
-        AssertNothingWasEdited(viewModel, "showing a background outside the style choices");
+        AssertNothingWasEdited(viewModel, "showing a None or Image background");
         Assert.Equal(style, LastProject().Canvas.Background.Style);
         Assert.Equal("background.png", LastProject().Canvas.Background.Image);
         await CloseAsync(viewModel);
         Assert.Equal(0, Saves);
+    }
+
+    [Theory]
+    [InlineData(0, StudioBackgroundStyle.None)]
+    [InlineData(1, StudioBackgroundStyle.Solid)]
+    [InlineData(2, StudioBackgroundStyle.Gradient)]
+    public async Task BrowsingImageBackgrounds_DoesNotEditOrOpenAPicker_AndCanSwitchStyles(
+        int nextIndex, StudioBackgroundStyle nextStyle)
+    {
+        var viewModel = await OpenAsync(CreateProject(), _controls);
+        var pickerRequests = 0;
+        viewModel.BackgroundImageRequested += (_, _) => pickerRequests++;
+
+        _controls.Move(nameof(StudioViewModel.BackgroundStyleIndex), 3);
+        _controls.HandBackEverything();
+        Pump();
+
+        Assert.Equal(3, viewModel.BackgroundStyleIndex);
+        Assert.True(viewModel.IsImageBackground);
+        Assert.False(viewModel.IsColorBackground);
+        Assert.False(viewModel.IsGradientBackground);
+        Assert.Equal(0, pickerRequests);
+        AssertNothingWasEdited(viewModel, "browsing image backgrounds");
+
+        _controls.Move(nameof(StudioViewModel.BackgroundStyleIndex), nextIndex);
+        _controls.HandBackEverything();
+        Pump();
+
+        Assert.Equal(nextIndex, viewModel.BackgroundStyleIndex);
+        Assert.False(viewModel.IsImageBackground);
+        Assert.Equal(nextStyle, LastProject().Canvas.Background.Style);
+        if (nextStyle == StudioBackgroundStyle.Gradient)
+            AssertNothingWasEdited(viewModel, "returning from image browsing to the current gradient");
+        else
+            Assert.Single(Preview.Updates);
+        await CloseAsync(viewModel);
+    }
+
+    [Fact]
+    public async Task ChoosingAnImageAfterBrowsing_IsOneUndoableEdit_AndUndoLeavesImageMode()
+    {
+        var id = CreateProject();
+        var source = Path.Combine(Projects.GetPaths(id).ProjectDirectory, "chosen.png");
+        using (var bitmap = new SkiaSharp.SKBitmap(2, 2))
+        {
+            bitmap.Erase(SkiaSharp.SKColors.Coral);
+            using var image = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+            using var file = File.Create(source);
+            image.SaveTo(file);
+        }
+        var viewModel = await OpenAsync(id, _controls);
+        _controls.Move(nameof(StudioViewModel.BackgroundStyleIndex), 3);
+
+        await viewModel.ImportBackgroundImageAsync(source, TestContext.Current.CancellationToken);
+        Pump();
+        _controls.HandBackEverything();
+        Pump();
+
+        Assert.False(viewModel.HasError, viewModel.ErrorMessage);
+        Assert.True(viewModel.HasBackgroundImage);
+        Assert.Equal(StudioBackgroundStyle.Image, LastProject().Canvas.Background.Style);
+        Assert.True(File.Exists(viewModel.BackgroundImagePath));
+        viewModel.Undo();
+        Pump();
+        _controls.HandBackEverything();
+        Pump();
+
+        Assert.Equal(2, viewModel.BackgroundStyleIndex);
+        Assert.False(viewModel.IsImageBackground);
+        Assert.True(viewModel.IsGradientBackground);
+        Assert.False(viewModel.CanUndo);
+        await CloseAsync(viewModel);
     }
 
     [Fact]
@@ -374,8 +446,8 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
 
         viewModel.SetBackgroundPrimaryColor(Color.FromArgb(255, 18, 52, 86));
         viewModel.SetBackgroundSecondaryColor(Color.FromArgb(255, 101, 67, 33));
-        viewModel.BackgroundStyleIndex = 0;
         viewModel.BackgroundStyleIndex = 1;
+        viewModel.BackgroundStyleIndex = 2;
         _controls.Move(nameof(StudioViewModel.GradientDirectionDegrees), 123d);
         await CloseAsync(viewModel);
 

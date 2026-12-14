@@ -12,6 +12,7 @@
     <ProjectReference Include="..\..\src\TinyClips.Core\TinyClips.Core.csproj" />
     <!-- Exercise the UI-free diagnostic/coalescing helpers without loading WinUI in Core tests. -->
     <Compile Include="..\..\src\TinyClips.App\Infrastructure\CoalescedAction.cs" Link="AppInfrastructure\CoalescedAction.cs" />
+    <Compile Include="..\..\src\TinyClips.App\Models\BackgroundGalleryItem.cs" Link="AppModels\BackgroundGalleryItem.cs" />
     <Compile Include="..\..\src\TinyClips.App\Infrastructure\CoalescedRefresh.cs" Link="AppInfrastructure\CoalescedRefresh.cs" />
     <Compile Include="..\..\src\TinyClips.App\Infrastructure\RecordingElapsedTime.cs" Link="AppInfrastructure\RecordingElapsedTime.cs" />
     <Compile Include="..\..\src\TinyClips.App\Infrastructure\RegionSelectController.cs" Link="AppInfrastructure\RegionSelectController.cs" />
@@ -31,6 +32,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Content Include="..\..\..\shared\backgrounds\catalog.json" Link="Backgrounds\catalog.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\..\shared\backgrounds\images\*.jpg" Link="Backgrounds\images\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\..\shared\backgrounds\thumbnails\*.jpg" Link="Backgrounds\thumbnails\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\shared\studio\fixtures\**\*.json" CopyToOutputDirectory="PreserveNewest" LinkBase="StudioFixtures" />
     <Content Include="..\..\..\shared\studio\fixtures\**\*.tinyclips" CopyToOutputDirectory="PreserveNewest" LinkBase="StudioFixtures" />
     <Content Include="..\..\..\shared\studio\templates\*.tinyclips-plan.json" CopyToOutputDirectory="PreserveNewest" LinkBase="StudioTemplates" />

@@ -25,6 +25,8 @@ Every result is read back by the tool itself, in one of these ways:
   engine: see "Speed changes".
 
 The shared `SwatchColorPicker` is compiled into the tool alongside the Studio controls.
+The shared `BackgroundGallery` control and its model are also compiled in, with the catalog,
+images and thumbnails copied beside the tool under `Backgrounds`, as in the app.
 Accessibility checks verify the two background color buttons' contextual names and name updates,
 and include the gradient direction slider when a gradient is shown. Slider-end checks exercise
 its full 0-to-360-degree range. The glyph-width check shows the Zoom panel before measuring its

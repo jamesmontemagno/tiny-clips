@@ -138,6 +138,7 @@ public sealed partial class ScreenshotEditorWindow : Window
             Canvas.ApplyCropRequested += OnApplyCrop;
             Inspector.TextActionRequested += (_, _) => Canvas.InvokeTextAction();
             Inspector.BackgroundImageRequested += OnChooseBackgroundImage;
+            Inspector.GalleryImageRequested += async (_, item) => await ChooseBackgroundImageAsync(item.ImagePath);
             Inspector.SensitiveTextRequested += (_, anchor) => SensitiveTextFlyout.ShowAt(anchor);
             Canvas.Attach(_controller, settings);
 
@@ -425,7 +426,10 @@ public sealed partial class ScreenshotEditorWindow : Window
 
     // -- Load -------------------------------------------------------------------------------
 
-    private async void OnChooseBackgroundImage(object? sender, EventArgs e)
+    private async void OnChooseBackgroundImage(object? sender, EventArgs e) =>
+        await ChooseBackgroundImageAsync();
+
+    private async Task ChooseBackgroundImageAsync(string? imagePath = null)
     {
         if (_isClosed || _isChoosingBackground || _isDeletingSource || _isClosePromptOpen || !_controller.CanExport) return;
         _isChoosingBackground = true;
@@ -433,13 +437,17 @@ public sealed partial class ScreenshotEditorWindow : Window
         Inspector.SetBackgroundSelectionBusy(true);
         try
         {
-            var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
-            foreach (var extension in new[] { ".png", ".jpg", ".jpeg", ".webp" })
-                picker.FileTypeFilter.Add(extension);
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
-            var file = await picker.PickSingleFileAsync();
+            if (imagePath is null)
+            {
+                var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
+                foreach (var extension in new[] { ".png", ".jpg", ".jpeg", ".webp" })
+                    picker.FileTypeFilter.Add(extension);
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+                var file = await picker.PickSingleFileAsync();
+                imagePath = file?.Path;
+            }
             token.ThrowIfCancellationRequested();
-            if (file is not null) await _controller.ImportBackgroundAsync(file.Path, token);
+            if (imagePath is not null) await _controller.ImportBackgroundAsync(imagePath, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {

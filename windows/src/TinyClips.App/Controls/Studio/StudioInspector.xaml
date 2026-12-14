@@ -5,6 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:color="using:TinyClips.App"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:gallery="using:TinyClips.App.Controls"
     xmlns:editing="using:TinyClips.Core.Studio.Editing"
     xmlns:local="using:TinyClips.App.Controls.Studio"
     xmlns:models="using:TinyClips.App.Models.Studio"
@@ -508,12 +509,7 @@
                         x:Name="BackgroundPanel"
                         Spacing="8"
                         Visibility="Collapsed">
-                        <CheckBox
-                            AutomationProperties.AutomationId="StudioShowBackgroundCheckBox"
-                            Content="Show background"
-                            IsChecked="{x:Bind ViewModel.IsBackgroundShown, Mode=TwoWay}"
-                            ToolTipService.ToolTip="Off leaves the canvas black" />
-                        <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.IsBackgroundShown, Mode=OneWay}">
+                        <StackPanel Spacing="8">
                             <StackPanel Spacing="4">
                                 <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Style" />
                                 <local:StudioSegmented
@@ -522,11 +518,19 @@
                                     AutomationProperties.AutomationId="StudioBackgroundStyleChoice"
                                     AutomationProperties.Name="Background style"
                                     SelectedIndex="{x:Bind ViewModel.BackgroundStyleIndex, Mode=TwoWay}">
+                                    <controls:SegmentedItem AutomationProperties.AutomationId="StudioBackgroundStyleNone" Content="None" />
                                     <controls:SegmentedItem AutomationProperties.AutomationId="StudioBackgroundStyleSolid" Content="Solid" />
                                     <controls:SegmentedItem AutomationProperties.AutomationId="StudioBackgroundStyleGradient" Content="Gradient" />
                                     <controls:SegmentedItem AutomationProperties.AutomationId="StudioBackgroundStyleImage" Content="Image" />
                                 </local:StudioSegmented>
                             </StackPanel>
+                            <gallery:BackgroundGallery
+                                x:Name="BackgroundGallery"
+                                AutomationProperties.AutomationId="StudioBackgroundGallery"
+                                IsEnabled="{x:Bind ViewModel.IsEditable, Mode=OneWay}"
+                                Visibility="{x:Bind ViewModel.IsImageBackground, Mode=OneWay}"
+                                CustomImageRequested="OnCustomBackgroundImageRequested"
+                                ImageChosen="OnGalleryImageChosen" />
                             <!--  Image: a picture from a file, copied into the project and cropped to cover the canvas.  -->
                             <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.IsImageBackground, Mode=OneWay}">
                                 <Border
@@ -535,7 +539,8 @@
                                     Background="{ThemeResource ControlAltFillColorSecondaryBrush}"
                                     BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                                     BorderThickness="1"
-                                    CornerRadius="{StaticResource OverlayCornerRadius}">
+                                    CornerRadius="{StaticResource OverlayCornerRadius}"
+                                    Visibility="{x:Bind ViewModel.HasBackgroundImage, Mode=OneWay}">
                                     <Image
                                         x:Name="BackgroundImagePreview"
                                         AutomationProperties.AccessibilityView="Raw"
@@ -551,19 +556,12 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <Button
-                                        HorizontalAlignment="Stretch"
-                                        AutomationProperties.AutomationId="StudioChooseBackgroundImageButton"
-                                        AutomationProperties.Name="Choose or replace background image"
-                                        Click="{x:Bind ViewModel.ChooseBackgroundImage}"
-                                        Content="{x:Bind ViewModel.ChooseBackgroundImageText, Mode=OneWay}"
-                                        IsEnabled="{x:Bind ViewModel.CanChooseBackgroundImage, Mode=OneWay}"
-                                        ToolTipService.ToolTip="Still PNG, JPEG, or WebP; up to 32 megapixels" />
-                                    <Button
                                         Grid.Column="1"
                                         AutomationProperties.AutomationId="StudioRemoveBackgroundImageButton"
                                         AutomationProperties.Name="Remove background image"
                                         Click="{x:Bind ViewModel.RemoveBackgroundImage}"
                                         IsEnabled="{x:Bind ViewModel.CanChooseBackgroundImage, Mode=OneWay}"
+                                        Visibility="{x:Bind ViewModel.HasBackgroundImage, Mode=OneWay}"
                                         ToolTipService.ToolTip="Remove the image and go back to the default gradient">
                                         <FontIcon FontSize="14" Glyph="{x:Bind editing:StudioGlyphs.Delete}" />
                                     </Button>
