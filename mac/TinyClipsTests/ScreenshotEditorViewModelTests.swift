@@ -5,6 +5,58 @@ import XCTest
 
 final class ScreenshotEditorViewModelTests: XCTestCase {
     @MainActor
+    func testBrowsingImageBackgroundsDoesNotEditUntilAnImageIsChosen() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+
+        editor.setBackgroundStyle(.wallpaper)
+
+        XCTAssertEqual(editor.backgroundStyleSelection, .wallpaper)
+        XCTAssertEqual(editor.backgroundStyle, .transparent)
+        XCTAssertEqual(editor.canvasPadding, 0)
+        XCTAssertFalse(editor.hasUnsavedChanges)
+        editor.setBackgroundStyle(.transparent)
+        XCTAssertEqual(editor.backgroundStyleSelection, .transparent)
+        XCTAssertFalse(editor.hasUnsavedChanges)
+
+        editor.setBackgroundStyle(.wallpaper)
+        editor.wallpaperImage = editor.originalImage
+        editor.setBackgroundStyle(.wallpaper)
+        XCTAssertEqual(editor.backgroundStyle, .wallpaper)
+        XCTAssertFalse(editor.isBrowsingBackgroundImages)
+        XCTAssertEqual(editor.canvasPadding, 48)
+        XCTAssertTrue(editor.hasUnsavedChanges)
+        editor.setBackgroundStyle(.solid)
+        editor.setBackgroundStyle(.wallpaper)
+        XCTAssertEqual(editor.selectedBackgroundPresetID, "wallpaper")
+        XCTAssertNotNil(editor.wallpaperImage)
+    }
+
+    @MainActor
+    func testChoosingBackgroundsAddsPaddingOnlyWhenItIsZero() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        for style in [ExportBackgroundStyle.solid, .gradient] {
+            editor.setBackgroundStyle(.transparent)
+            editor.canvasPadding = 0
+            editor.setBackgroundStyle(style)
+            XCTAssertEqual(editor.canvasPadding, 48)
+            editor.canvasPadding = 24
+            editor.setBackgroundStyle(style)
+            XCTAssertEqual(editor.canvasPadding, 24)
+        }
+        editor.canvasPadding = 0
+        editor.applyCustomSolidBackground()
+        XCTAssertEqual(editor.canvasPadding, 48)
+        editor.canvasPadding = 0
+        editor.applyCustomGradientBackground()
+        XCTAssertEqual(editor.canvasPadding, 48)
+        editor.canvasPadding = 24
+        editor.applyCustomSolidBackground()
+        XCTAssertEqual(editor.canvasPadding, 24)
+    }
+
+    @MainActor
     func testCalloutPickerConvertsSelectedTextInPlaceAndUndoesAsOneEdit() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }

@@ -581,7 +581,9 @@ public sealed partial class EditorCanvas : UserControl
 
         var showImage = _controller.BgStyle == ExportBackgroundStyle.Image;
         BackgroundImageLayer.Visibility = showImage ? Visibility.Visible : Visibility.Collapsed;
-        BackgroundImage.Source = showImage ? _controller.BackgroundPreviewSource : null;
+        // Keep the SoftwareBitmapSource attached while hidden so Image can be selected again.
+        if (!ReferenceEquals(BackgroundImage.Source, _controller.BackgroundPreviewSource))
+            BackgroundImage.Source = _controller.BackgroundPreviewSource;
         if (showImage)
         {
             var bounds = ScreenshotBackgroundLayout.Create(_controller.BackgroundImageSize.Width,

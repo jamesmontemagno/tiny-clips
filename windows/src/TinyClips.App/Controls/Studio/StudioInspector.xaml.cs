@@ -115,6 +115,12 @@ public sealed partial class StudioInspector : UserControl
     private void SyncGallerySelection() =>
         BackgroundGallery.SetSelectedFileName(ViewModel.IsImageBackground ? System.IO.Path.GetFileName(ViewModel.BackgroundImagePath) : null);
 
+    private void OnCustomBackgroundImageRequested(object? sender, EventArgs e)
+    {
+        ViewModel.ChooseBackgroundImage();
+        SyncGallerySelection();
+    }
+
     private async void OnGalleryImageChosen(object? sender, Models.BackgroundGalleryItem item)
     {
         if (!ViewModel.IsEditable) return;

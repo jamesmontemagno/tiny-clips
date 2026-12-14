@@ -29,6 +29,7 @@ public sealed partial class EditorInspector : UserControl
     private string _strokeOpacityLabel = "Stroke opacity";
     private bool _bgInitializing;
     private bool _backgroundSelectionBusy;
+    private bool _isBrowsingBackgroundImages;
     private ContentDialog? _backgroundColorDialog;
     private IAsyncOperation<ContentDialogResult>? _backgroundColorDialogOperation;
 
@@ -295,7 +296,7 @@ public sealed partial class EditorInspector : UserControl
             GradientPresetGrid.Items.Add(CreatePresetSwatch(preset));
         }
 
-        BgStyleCombo.SelectedIndex = 0;
+        BackgroundStyleChoice.SelectedIndex = 0;
         GradientDirectionSlider.Value = _controller.GradientDirectionDegrees;
         PaddingSlider.Value = _controller.CanvasPadding;
         ExpandCanvasCheck.IsChecked = _controller.ExpandCanvasForAnnotations;
@@ -1290,7 +1291,8 @@ public sealed partial class EditorInspector : UserControl
             _controller.ApplyPreset(preset);
 
             _bgInitializing = true;
-            BgStyleCombo.SelectedIndex = preset.Style == ExportBackgroundStyle.Gradient ? 2 : 1;
+            _isBrowsingBackgroundImages = false;
+            BackgroundStyleChoice.SelectedIndex = preset.Style == ExportBackgroundStyle.Gradient ? 2 : 1;
             _bgInitializing = false;
 
             SyncBackgroundColorSwatches();
@@ -1300,12 +1302,12 @@ public sealed partial class EditorInspector : UserControl
 
     private void OnBgStyleChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_bgInitializing)
+        if (_bgInitializing || IsLoadingChoice(BackgroundStyleChoice))
         {
             return;
         }
 
-        var style = BgStyleCombo.SelectedIndex switch
+        var style = BackgroundStyleChoice.SelectedIndex switch
         {
             1 => ExportBackgroundStyle.Solid,
             2 => ExportBackgroundStyle.Gradient,
@@ -1314,10 +1316,11 @@ public sealed partial class EditorInspector : UserControl
         };
         if (style == ExportBackgroundStyle.Image && !_controller.HasBackgroundImage)
         {
-            SyncBackgroundControls();
-            BackgroundImageRequested?.Invoke(this, EventArgs.Empty);
+            _isBrowsingBackgroundImages = true;
+            UpdateBackgroundStyleUi();
             return;
         }
+        _isBrowsingBackgroundImages = false;
         _controller.SetBackgroundStyle(style);
         UpdateBackgroundStyleUi();
     }
@@ -1328,14 +1331,16 @@ public sealed partial class EditorInspector : UserControl
         _bgInitializing = true;
         try
         {
-            BgStyleCombo.SelectedIndex = (int)_controller.BgStyle;
-            BgStyleCombo.IsEnabled = !_backgroundSelectionBusy;
+            if (_controller.BgStyle == ExportBackgroundStyle.Image && _controller.HasBackgroundImage)
+                _isBrowsingBackgroundImages = false;
+            BackgroundStyleChoice.SelectedIndex = _isBrowsingBackgroundImages ? 3 : (int)_controller.BgStyle;
+            BackgroundStyleChoice.IsEnabled = !_backgroundSelectionBusy;
+            PaddingSlider.Value = _controller.CanvasPadding;
+            UpdateSliderHeaders();
             BackgroundGallery.IsEnabled = !_backgroundSelectionBusy;
             BackgroundGallery.SetSelectedFileName(_controller.BgStyle == ExportBackgroundStyle.Image ? _controller.BackgroundFileName : null);
             BackgroundImagePlacementChoice.SelectedIndex = (int)_controller.ImagePlacement;
             BackgroundImagePlacementChoice.IsEnabled = !_backgroundSelectionBusy && _controller.HasBackgroundImage;
-            ChooseBackgroundImageButton.IsEnabled = !_backgroundSelectionBusy;
-            ChooseBackgroundImageButton.Content = _controller.HasBackgroundImage ? "Replace image..." : "Choose image...";
             RemoveBackgroundImageButton.IsEnabled = !_backgroundSelectionBusy && _controller.HasBackgroundImage;
             BackgroundImageName.Text = _backgroundSelectionBusy ? "Choosing image..." : _controller.BackgroundFileName ?? "No image selected";
             ExpandCanvasCheck.IsChecked = _controller.ExpandCanvasForAnnotations;
@@ -1347,7 +1352,7 @@ public sealed partial class EditorInspector : UserControl
         }
     }
 
-    private void OnChooseBackgroundImage(object sender, RoutedEventArgs e) =>
+    private void OnChooseBackgroundImage(object? sender, EventArgs e) =>
         BackgroundImageRequested?.Invoke(this, EventArgs.Empty);
 
     private void OnGalleryImageChosen(object? sender, Models.BackgroundGalleryItem item) =>
@@ -1363,9 +1368,11 @@ public sealed partial class EditorInspector : UserControl
 
     private void UpdateBackgroundStyleUi()
     {
-        var showSolid = _controller.BgStyle == ExportBackgroundStyle.Solid;
-        var showGradient = _controller.BgStyle == ExportBackgroundStyle.Gradient;
-        BackgroundImagePanel.Visibility = _controller.BgStyle == ExportBackgroundStyle.Image || _backgroundSelectionBusy
+        var showSolid = !_isBrowsingBackgroundImages && _controller.BgStyle == ExportBackgroundStyle.Solid;
+        var showGradient = !_isBrowsingBackgroundImages && _controller.BgStyle == ExportBackgroundStyle.Gradient;
+        var showImage = _isBrowsingBackgroundImages || _controller.BgStyle == ExportBackgroundStyle.Image;
+        BackgroundGallery.Visibility = showImage ? Visibility.Visible : Visibility.Collapsed;
+        BackgroundImagePanel.Visibility = showImage && (_controller.HasBackgroundImage || _backgroundSelectionBusy)
             ? Visibility.Visible : Visibility.Collapsed;
 
         SolidPresetHeader.Visibility = showSolid ? Visibility.Visible : Visibility.Collapsed;
@@ -1396,7 +1403,8 @@ public sealed partial class EditorInspector : UserControl
         _controller.ApplyCustomSolidBackground(selectedColor);
 
         _bgInitializing = true;
-        BgStyleCombo.SelectedIndex = 1;
+        _isBrowsingBackgroundImages = false;
+        BackgroundStyleChoice.SelectedIndex = 1;
         _bgInitializing = false;
 
         UpdateBackgroundStyleUi();

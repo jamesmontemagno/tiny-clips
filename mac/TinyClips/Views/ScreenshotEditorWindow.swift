@@ -2012,24 +2012,39 @@ struct ScreenshotEditorView: View {
     }
     private var backgroundControls: some View {
         VStack(alignment: .leading, spacing: 10) {
-            backgroundPresetSection("Solid", presets: solidBackgroundPresets)
-            backgroundPresetSection("Gradient", presets: gradientBackgroundPresets)
+            Picker("Background style", selection: Binding(
+                get: { viewModel.backgroundStyleSelection },
+                set: { viewModel.setBackgroundStyle($0) }
+            )) {
+                Text("None").tag(ExportBackgroundStyle.transparent)
+                Text("Solid").tag(ExportBackgroundStyle.solid)
+                Text("Gradient").tag(ExportBackgroundStyle.gradient)
+                Text("Image").tag(ExportBackgroundStyle.wallpaper)
+            }
+            .pickerStyle(.segmented)
 
-            BackgroundGallery(
-                selectedFileName: viewModel.backgroundStyle == .wallpaper ? "\(viewModel.selectedBackgroundPresetID).jpg" : nil,
-                onSelect: { viewModel.applyGalleryBackground($0) }
-            )
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Custom")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
+            if viewModel.backgroundStyleSelection == .wallpaper {
+                BackgroundGallery(
+                    selectedFileName: viewModel.backgroundStyle == .wallpaper ? "\(viewModel.selectedBackgroundPresetID).jpg" : nil,
+                    onSelect: { viewModel.applyGalleryBackground($0) },
+                    onChooseCustomImage: { viewModel.chooseWallpaperBackground() }
+                )
+                if viewModel.wallpaperImage != nil {
+                    HStack {
+                        Button("Remove") {
+                            viewModel.clearWallpaperBackground()
+                        }
+                        .buttonStyle(.link)
+                    }
+                }
+            } else if viewModel.backgroundStyleSelection != .transparent {
+                backgroundPresetSection(
+                    viewModel.backgroundStyle == .solid ? "Solid" : "Gradient",
+                    presets: viewModel.backgroundStyle == .solid ? solidBackgroundPresets : gradientBackgroundPresets
+                )
                 SwatchColorPicker(label: "Color", color: $viewModel.backgroundColor, supportsOpacity: true)
-
                 if viewModel.backgroundStyle == .gradient {
                     SwatchColorPicker(label: "Color 2", color: $viewModel.backgroundSecondaryColor, supportsOpacity: true)
-
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Direction: \(Int(viewModel.gradientDirectionDegrees))°")
                             .font(.caption)
@@ -2038,40 +2053,6 @@ struct ScreenshotEditorView: View {
                             .accessibilityLabel("Gradient direction")
                             .accessibilityValue("\(Int(viewModel.gradientDirectionDegrees)) degrees")
                             .accessibilityHint("Direction from the first color to the second. 0 degrees is left to right; 90 degrees is top to bottom.")
-                    }
-                }
-
-                HStack(spacing: 8) {
-                    Button("Solid") {
-                        viewModel.applyCustomSolidBackground()
-                    }
-                    Button("Gradient") {
-                        viewModel.applyCustomGradientBackground()
-                    }
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Wallpaper")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                HStack(spacing: 8) {
-                    Button {
-                        viewModel.chooseWallpaperBackground()
-                    } label: {
-                        WallpaperPresetSwatch(image: viewModel.wallpaperImage, isSelected: viewModel.backgroundStyle == .wallpaper)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Choose wallpaper")
-                    .accessibilityLabel("Wallpaper background")
-                    .accessibilityValue(viewModel.backgroundStyle == .wallpaper ? "Selected" : "Not selected")
-
-                    if viewModel.backgroundStyle == .wallpaper {
-                        Button("Remove") {
-                            viewModel.clearWallpaperBackground()
-                        }
-                        .buttonStyle(.link)
                     }
                 }
             }

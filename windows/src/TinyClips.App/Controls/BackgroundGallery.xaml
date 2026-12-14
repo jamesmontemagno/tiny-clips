@@ -2,7 +2,8 @@
 <UserControl
     x:Class="TinyClips.App.Controls.BackgroundGallery"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:TinyClips.App.Models">
     <StackPanel Spacing="8">
         <TextBlock Text="Gallery" Style="{StaticResource CaptionTextBlockStyle}"
                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
@@ -10,9 +11,30 @@
                   AutomationProperties.Name="Background gallery"
                   SelectionMode="Single" IsItemClickEnabled="True"
                   SingleSelectionFollowsFocus="False" TabNavigation="Once"
-                  ItemClick="OnItemClick"
+                  ItemClick="OnItemClick" SelectionChanged="OnSelectionChanged"
                   ScrollViewer.VerticalScrollMode="Disabled"
                   ScrollViewer.VerticalScrollBarVisibility="Hidden">
+            <GridView.ItemTemplate>
+                <DataTemplate x:DataType="models:BackgroundGalleryItem">
+                    <Grid AutomationProperties.Name="{x:Bind Name}" ToolTipService.ToolTip="{x:Bind Name}">
+                        <Border CornerRadius="4" Visibility="{x:Bind IsPreset}">
+                            <Image Stretch="UniformToFill" ImageFailed="OnThumbnailFailed">
+                                <Image.Source>
+                                    <BitmapImage UriSource="{x:Bind ThumbnailUri}" DecodePixelWidth="192" />
+                                </Image.Source>
+                            </Image>
+                        </Border>
+                        <Button BorderBrush="{ThemeResource ControlStrongStrokeColorDefaultBrush}"
+                                BorderThickness="1" CornerRadius="4" Visibility="{x:Bind IsCustom}"
+                                Padding="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                                IsTabStop="False" AutomationProperties.Name="Choose custom background image"
+                                Click="OnChooseCustomImage">
+                            <FontIcon Glyph="&#xE898;" FontSize="20"
+                                      AutomationProperties.AccessibilityView="Raw" />
+                        </Button>
+                    </Grid>
+                </DataTemplate>
+            </GridView.ItemTemplate>
             <GridView.ItemContainerStyle>
                 <Style TargetType="GridViewItem" BasedOn="{StaticResource DefaultGridViewItemStyle}">
                     <Setter Property="Width" Value="56" />

@@ -74,6 +74,7 @@ final class StudioViewModel: ObservableObject {
     /// camera shows the panel that edits it.
     @Published private(set) var inspectorPanel: StudioInspectorPanel = .background
     @Published private(set) var isInspectorExpanded = true
+    @Published private(set) var isBrowsingBackgroundImages = false
 
     var inspectorToggleLabel: String { isInspectorExpanded ? "Hide Editor Controls" : "Show Editor Controls" }
 
@@ -1699,8 +1700,17 @@ final class StudioViewModel: ObservableObject {
         }
     }
 
+    var backgroundStyleSelection: StudioBackgroundStyle {
+        isBrowsingBackgroundImages ? .image : project?.canvas.background.style ?? .none
+    }
+
     func setBackgroundStyle(_ style: StudioBackgroundStyle) {
         guard let current = project?.canvas.background else { return }
+        isBrowsingBackgroundImages = false
+        if style == .none {
+            removeBackground()
+            return
+        }
         if style == .image {
             if let name = current.image, backgroundImageURL != nil {
                 edit {
@@ -1714,7 +1724,7 @@ final class StudioViewModel: ObservableObject {
                     )
                 }
             } else {
-                chooseBackgroundImage()
+                isBrowsingBackgroundImages = true
             }
             return
         }
@@ -1801,6 +1811,7 @@ final class StudioViewModel: ObservableObject {
         do {
             let name = try result.get()
             guard isEditable, editor != nil else { return }
+            isBrowsingBackgroundImages = false
             edit {
                 let current = $0.project.canvas.background
                 $0.setBackground(

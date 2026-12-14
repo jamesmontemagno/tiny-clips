@@ -707,31 +707,26 @@
                     HorizontalAlignment="Stretch"
                     Spacing="12"
                     Visibility="Collapsed">
-                    <ComboBox
-                        x:Name="BgStyleCombo"
+                    <studio:StudioSegmented
+                        x:Name="BackgroundStyleChoice"
                         HorizontalAlignment="Stretch"
-                        AutomationProperties.AutomationId="EditorBgStyleCombo"
+                        studio:StudioSegmentedChoice.KeepsLatestChoice="True"
+                        AutomationProperties.AutomationId="EditorBackgroundStyleChoice"
                         AutomationProperties.Name="Background style"
-                        Header="Style"
                         SelectionChanged="OnBgStyleChanged">
-                        <ComboBoxItem Content="Transparent" Tag="Transparent" />
-                        <ComboBoxItem Content="Solid color" Tag="Solid" />
-                        <ComboBoxItem Content="Gradient" Tag="Gradient" />
-                        <ComboBoxItem Content="Image" Tag="Image" />
-                    </ComboBox>
+                        <controls:SegmentedItem Content="None" />
+                        <controls:SegmentedItem Content="Solid" />
+                        <controls:SegmentedItem Content="Gradient" />
+                        <controls:SegmentedItem Content="Image" />
+                    </studio:StudioSegmented>
 
                     <gallery:BackgroundGallery
                         x:Name="BackgroundGallery"
                         AutomationProperties.AutomationId="EditorBackgroundGallery"
+                        CustomImageRequested="OnChooseBackgroundImage"
+                        Visibility="Collapsed"
                         ImageChosen="OnGalleryImageChosen" />
                     <StackPanel x:Name="BackgroundImagePanel" Spacing="8" Visibility="Collapsed">
-                        <Button
-                            x:Name="ChooseBackgroundImageButton"
-                            HorizontalAlignment="Stretch"
-                            AutomationProperties.AutomationId="EditorChooseBackgroundImageButton"
-                            AutomationProperties.Name="Choose or replace background image"
-                            Click="OnChooseBackgroundImage"
-                            Content="Choose image..." />
                         <TextBlock
                             x:Name="BackgroundImageName"
                             AutomationProperties.AutomationId="EditorBackgroundImageName"

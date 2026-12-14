@@ -35,15 +35,29 @@ struct BackgroundGalleryItem: Decodable, Identifiable {
 struct BackgroundGallery: View {
     let selectedFileName: String?
     let onSelect: (BackgroundGalleryItem) -> Void
+    let onChooseCustomImage: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Gallery")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            switch BackgroundGalleryItem.catalog {
-            case .success(let items):
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                Button(action: onChooseCustomImage) {
+                    Image(systemName: "photo.badge.plus")
+                        .font(.system(size: 20))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .aspectRatio(1, contentMode: .fit)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 6)
+                                .strokeBorder(Color.secondary, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                        }
+                        .contentShape(RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+                .help("Choose your own image")
+                .accessibilityLabel("Choose custom background image")
+                if case .success(let items) = BackgroundGalleryItem.catalog {
                     ForEach(items) { item in
                         let selected = selectedFileName == item.imageURL.lastPathComponent || selectedFileName == item.studioFileName
                         Button {
@@ -73,7 +87,8 @@ struct BackgroundGallery: View {
                         .accessibilityValue(selected ? "Selected" : "Not selected")
                     }
                 }
-            case .failure(let error):
+            }
+            if case .failure(let error) = BackgroundGalleryItem.catalog {
                 Text("Couldn't load the background gallery. \(error.localizedDescription)")
                     .font(.caption)
                     .foregroundStyle(.secondary)

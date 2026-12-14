@@ -1408,6 +1408,7 @@ internal sealed class EditorController : IDisposable
             preview = null;
             BackgroundFileName = fileName;
             BgStyle = ExportBackgroundStyle.Image;
+            EnsureBackgroundPadding(BgStyle);
             MarkDirty(resettableExportEdit: true);
             BackgroundChanged?.Invoke(this, EventArgs.Empty);
         }
@@ -1453,7 +1454,8 @@ internal sealed class EditorController : IDisposable
     public void ApplyPreset(BackgroundPreset preset)
     {
         CancelBackgroundSelection();
-        if (BgStyle == preset.Style && BgColor == preset.Primary && BgColor2 == (preset.Secondary ?? preset.Primary)) return;
+        var paddingChanged = EnsureBackgroundPadding(preset.Style);
+        if (!paddingChanged && BgStyle == preset.Style && BgColor == preset.Primary && BgColor2 == (preset.Secondary ?? preset.Primary)) return;
         BgStyle = preset.Style;
         BgColor = preset.Primary;
         BgColor2 = preset.Secondary ?? preset.Primary;
@@ -1466,7 +1468,8 @@ internal sealed class EditorController : IDisposable
         if (style == ExportBackgroundStyle.Image && !HasBackgroundImage)
             throw new InvalidOperationException("Choose a background image before selecting Image.");
         CancelBackgroundSelection();
-        if (BgStyle == style) return;
+        var paddingChanged = EnsureBackgroundPadding(style);
+        if (!paddingChanged && BgStyle == style) return;
         BgStyle = style;
         MarkDirty(resettableExportEdit: true);
         BackgroundChanged?.Invoke(this, EventArgs.Empty);
@@ -1510,11 +1513,19 @@ internal sealed class EditorController : IDisposable
     public void ApplyCustomSolidBackground(Color color)
     {
         CancelBackgroundSelection();
-        if (BgStyle == ExportBackgroundStyle.Solid && BgColor == color) return;
+        var paddingChanged = EnsureBackgroundPadding(ExportBackgroundStyle.Solid);
+        if (!paddingChanged && BgStyle == ExportBackgroundStyle.Solid && BgColor == color) return;
         BgStyle = ExportBackgroundStyle.Solid;
         BgColor = color;
         MarkDirty(resettableExportEdit: true);
         BackgroundChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private bool EnsureBackgroundPadding(ExportBackgroundStyle style)
+    {
+        if (style == ExportBackgroundStyle.Transparent || CanvasPadding != 0) return false;
+        CanvasPadding = 48;
+        return true;
     }
 
     public void SetPadding(double padding)

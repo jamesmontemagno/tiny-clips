@@ -2,11 +2,15 @@ using System.Text.Json;
 
 namespace TinyClips.App.Models;
 
-public sealed record BackgroundGalleryItem(string Id, string Name, string StudioFileName)
+public sealed record BackgroundGalleryItem(string Id, string Name, string StudioFileName, bool IsCustom = false)
 {
+    public static BackgroundGalleryItem CustomImage { get; } = new("custom", "Choose image...", string.Empty, IsCustom: true);
+
     private static string DirectoryPath => Path.Combine(AppContext.BaseDirectory, "Backgrounds");
     public string ImagePath => Path.Combine(DirectoryPath, "images", Id + ".jpg");
     public string ThumbnailPath => Path.Combine(DirectoryPath, "thumbnails", Id + ".jpg");
+    public Uri? ThumbnailUri => IsCustom ? null : new Uri(ThumbnailPath);
+    public bool IsPreset => !IsCustom;
 
     private static readonly Lazy<IReadOnlyList<BackgroundGalleryItem>> Catalog = new(() =>
     {

@@ -133,7 +133,9 @@ class ScreenshotEditorViewModel: ObservableObject {
     @Published var backgroundSecondaryColor: Color = Color(red: 0.84, green: 0.90, blue: 0.99)
     @Published var gradientDirectionDegrees: Double = 45
     @Published var selectedBackgroundPresetID: String = "transparent"
+    @Published private(set) var isBrowsingBackgroundImages = false
     @Published var wallpaperImage: NSImage?
+    private var wallpaperPresetID = "wallpaper"
     @Published var canvasPadding: CGFloat = 0
     @Published var canvasCornerRadius: CGFloat = 0
     @Published var canvasShadowRadius: CGFloat = 0
@@ -884,24 +886,28 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     func applyBackgroundPreset(_ preset: ExportBackgroundPreset) {
+        isBrowsingBackgroundImages = false
         selectedBackgroundPresetID = preset.id
         backgroundStyle = preset.style
         backgroundColor = preset.primary
         if let secondary = preset.secondary {
             backgroundSecondaryColor = secondary
         }
+        ensureBackgroundPadding()
         markDirty()
     }
 
     func applyCustomSolidBackground() {
         selectedBackgroundPresetID = "custom-solid"
         backgroundStyle = .solid
+        ensureBackgroundPadding()
         markDirty()
     }
 
     func applyCustomGradientBackground() {
         selectedBackgroundPresetID = "custom-gradient"
         backgroundStyle = .gradient
+        ensureBackgroundPadding()
         markDirty()
     }
 
@@ -912,8 +918,11 @@ class ScreenshotEditorViewModel: ObservableObject {
             return
         }
         wallpaperImage = image
+        isBrowsingBackgroundImages = false
+        wallpaperPresetID = item.id
         selectedBackgroundPresetID = item.id
         backgroundStyle = .wallpaper
+        ensureBackgroundPadding()
         markDirty()
     }
 
@@ -928,17 +937,52 @@ class ScreenshotEditorViewModel: ObservableObject {
            let url = panel.url,
            let image = NSImage(contentsOf: url) {
             wallpaperImage = image
+            isBrowsingBackgroundImages = false
+            wallpaperPresetID = "wallpaper"
             selectedBackgroundPresetID = "wallpaper"
             backgroundStyle = .wallpaper
+            ensureBackgroundPadding()
             markDirty()
         }
     }
 
     func clearWallpaperBackground() {
+        isBrowsingBackgroundImages = false
         wallpaperImage = nil
         selectedBackgroundPresetID = "transparent"
         backgroundStyle = .transparent
         markDirty()
+    }
+
+    var backgroundStyleSelection: ExportBackgroundStyle {
+        isBrowsingBackgroundImages ? .wallpaper : backgroundStyle
+    }
+
+    func setBackgroundStyle(_ style: ExportBackgroundStyle) {
+        isBrowsingBackgroundImages = style == .wallpaper && wallpaperImage == nil
+        guard !isBrowsingBackgroundImages,
+              style != backgroundStyle || (style != .transparent && canvasPadding == 0) else { return }
+        switch style {
+        case .solid:
+            applyCustomSolidBackground()
+        case .gradient:
+            applyCustomGradientBackground()
+        case .wallpaper:
+            selectedBackgroundPresetID = wallpaperPresetID
+            backgroundStyle = .wallpaper
+            ensureBackgroundPadding()
+            markDirty()
+        case .transparent:
+            selectedBackgroundPresetID = "transparent"
+            backgroundStyle = .transparent
+            markDirty()
+        }
+    }
+
+    private func ensureBackgroundPadding() {
+        if backgroundStyle != .transparent && canvasPadding == 0 {
+            canvasPadding = 48
+        }
     }
 
     var hasAnnotations: Bool {
