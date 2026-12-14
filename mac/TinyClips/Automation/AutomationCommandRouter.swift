@@ -2511,7 +2511,12 @@ enum AutomationLibrary {
             throw AutomationError(.notFound, "Screenshot is not a regular file.")
         }
         var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
-        guard fcntl(fd, F_GETPATH, &buffer) == 0, String(cString: buffer) == url.path else {
+        guard fcntl(fd, F_GETPATH, &buffer) == 0 else {
+            throw AutomationError(.notFound, "Screenshot location could not be verified.")
+        }
+        // Foundation removes system aliases such as /private/var; keep the validated input fixed.
+        let openedPath = URL(fileURLWithPath: String(cString: buffer)).resolvingSymlinksInPath().path
+        guard openedPath == url.path else {
             throw AutomationError(.notFound, "Screenshot location changed; refresh the Library.")
         }
         guard let data = try file.read(upToCount: 64 * 1024 * 1024 + 1), !data.isEmpty, data.count <= 64 * 1024 * 1024 else {
@@ -2629,7 +2634,7 @@ enum AutomationLibrary {
         func timestamp(_ item: Item) -> Int64 { Int64(floor(item.createdAt.timeIntervalSince1970 * 1000)) }
         let ordered = items.filter {
             (kind == "all" || $0.kind == kind)
-                && ($0.path as NSString).lastPathComponent.precomposedStringWithCanonicalMapping.lowercased().contains(query)
+                && (query.isEmpty || ($0.path as NSString).lastPathComponent.precomposedStringWithCanonicalMapping.lowercased().contains(query))
                 && (since == nil || timestamp($0) >= since!)
                 && (before == nil || timestamp($0) < before!)
         }.sorted {
