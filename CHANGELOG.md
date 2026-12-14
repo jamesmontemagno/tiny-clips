@@ -20,6 +20,7 @@ All notable changes to this project will be documented in this file.
 - Camera-only takes now close setup and open the recording window and teleprompter immediately after **Record**, then run the configured countdown over the live preview. Recording and script scrolling begin only after the countdown; preparation audio and video are not saved. **Discard** cancels without keeping a take, and **Start over** repeats this flow. The teleprompter remains visible during setup. (#782)
 
 ### Changed
+- Bumped Tiny Clips for macOS to 2.5.0 for both the direct download and Mac App Store builds.
 - Applying a solid, gradient, or image backdrop in the screenshot editor adds 48 px padding when padding is zero, so the background is visible. Existing nonzero padding is preserved.
 - On macOS, press **Space** to start a region, then press **Space** again or click to capture it without pressing Return. To review keyboard selections, mouse drags, and snapped regions first, turn on **Confirm region selection** in Settings → General → Capture. The renamed setting keeps your previous choice. (#771)
 - In the macOS screenshot editor, **Crop** now shows handles on all four corners and sides right away. Drag an edge or corner to trim without scaling the image, or draw a selection. Start in the margin to select the full width or height in one drag, stopping at the image edges. With the crop area focused, Option–Left or Option–Up trims one pixel. This is an editor-only change. (#764)
