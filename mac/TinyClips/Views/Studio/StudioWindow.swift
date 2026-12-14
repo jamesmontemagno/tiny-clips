@@ -307,6 +307,13 @@ final class StudioWindowRegistry {
 
     /// Asks for a project that was saved as a folder, and opens it.
     func chooseProjectFileToOpen() {
+        let panel = Self.makeOpenProjectPanel()
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        openProjectFile(at: url)
+    }
+
+    /// The open panel for a saved project, for `openProjectFile(at:)`.
+    static func makeOpenProjectPanel() -> NSOpenPanel {
         let panel = NSOpenPanel()
         panel.title = "Open Project"
         panel.prompt = "Open"
@@ -324,8 +331,7 @@ final class StudioWindowRegistry {
             panel.allowedContentTypes = [type, .folder]
         }
         #endif
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        openProjectFile(at: url)
+        return panel
     }
 
     /// Opens a project from its `.tinyclips` file, or from the folder that holds one: the

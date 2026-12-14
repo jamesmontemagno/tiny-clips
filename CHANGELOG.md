@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 ### Added
+- Studio's **How do you want to start?** window has **Open a Studio project**, which opens a project you saved from Studio, the same as **Open Project…**. This is UI-only.
 - Studio narration has a **Retry** button, and camera-only takes have **Start over**. Both discard only the current unsaved take, keep the same devices and starting position, and repeat the countdown. These controls are UI-only.
 - **Region snapping inside apps (macOS).** Press **S** in the region selector to snap to a pane, web page, sidebar, or other area under the pointer, not just the whole window. Scroll or press **↑**/**↓** to pick a larger or smaller area; a label shows its type and size. Pointing at a title bar or tab strip still selects the whole window. TinyClips finds these areas from the window's visible edges and borders, so both the direct download and the App Store version snap inside apps with no extra permission. This is UI-only and isn't available through Agent Control. (#765)
 - Zoom Studio’s timeline with the compact slider, pinch or Command-plus/minus. Scroll over the bottom trim bar to pan, or drag the playhead to either edge to keep scrubbing. The **Fit timeline** icon (Command-0) restores the full view. Navigation changes only your view, not the video or Agent Control edits.
