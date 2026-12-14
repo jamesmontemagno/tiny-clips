@@ -2698,14 +2698,15 @@ class CaptureManager: ObservableObject {
                     }
                     recorder.onMicrophoneError = { [weak captureManager] message in
                         DispatchQueue.main.async { [weak captureManager] in
-                            captureManager?.microphoneWarningMessage = message
-                            if automationDevices != nil, captureManager?.activeRecordingSessionID == sessionID {
-                                captureManager?.automationRecordingError = AutomationError(.internal, message)
+                            guard let captureManager, captureManager.activeRecordingSessionID == sessionID else { return }
+                            captureManager.microphoneWarningMessage = message
+                            if automationDevices != nil {
+                                captureManager.automationRecordingError = AutomationError(.internal, message)
                             }
-                            if captureManager?.studioSegmentReceiver != nil, captureManager?.activeRecordingSessionID == sessionID {
-                                captureManager?.studioSegmentInputError = StudioEditorInputError("The microphone recording failed: \(message)")
+                            if captureManager.studioSegmentReceiver != nil {
+                                captureManager.studioSegmentInputError = StudioEditorInputError("The microphone recording failed: \(message)")
                             }
-                            SaveService.shared.showError("Microphone error: \(message)")
+                            SaveService.shared.showRecordingError("Microphone error: \(message)")
                         }
                     }
                     recorder.onVideoCodecFallback = { [weak captureManager] message in
@@ -2720,10 +2721,12 @@ class CaptureManager: ObservableObject {
                     }
                     webcamRecorder.onWebcamError = { [weak captureManager] message in
                         DispatchQueue.main.async { [weak captureManager] in
-                            if captureManager?.studioSegmentReceiver != nil, captureManager?.activeRecordingSessionID == sessionID {
-                                captureManager?.studioSegmentInputError = StudioEditorInputError("The camera recording failed: \(message)")
+                            // Once Stop owns the session, it reports the webcam writer's result.
+                            guard let captureManager, captureManager.activeRecordingSessionID == sessionID else { return }
+                            if captureManager.studioSegmentReceiver != nil {
+                                captureManager.studioSegmentInputError = StudioEditorInputError("The camera recording failed: \(message)")
                             }
-                            SaveService.shared.showError("Webcam error: \(message)")
+                            SaveService.shared.showRecordingError("Webcam error: \(message)")
                         }
                     }
                     webcamRecorder.onVideoCodecFallback = { [weak captureManager] message in
