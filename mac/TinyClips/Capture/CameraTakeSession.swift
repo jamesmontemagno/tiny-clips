@@ -253,7 +253,7 @@ final class CameraTakeSession {
             teleprompterPanel = teleprompter
             teleprompter.prepareHidden(relativeTo: nil)
         }
-        // The teleprompter must never cover the camera preview.
+        // Make room for the teleprompter without covering the camera preview when possible.
         CameraTakePanelPlacement.move(stopPanel, clearOf: teleprompter.frame)
         teleprompter.reveal()
         if resume {

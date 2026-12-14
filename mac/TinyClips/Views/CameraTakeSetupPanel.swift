@@ -523,18 +523,31 @@ enum CameraTakePanelPlacement {
         ))
     }
 
-    /// Moves a panel just below another window it covers, such as the teleprompter, or above it
-    /// when there is no room below, so the camera preview stays visible.
     static func move(_ panel: NSPanel, clearOf other: NSRect) {
-        let frame = panel.frame
-        guard frame.intersects(other),
-              let work = (panel.screen ?? NSScreen.main)?.visibleFrame else { return }
+        guard let work = (panel.screen ?? NSScreen.main)?.visibleFrame,
+              let origin = originClearOf(other, for: panel.frame, in: work) else { return }
+        panel.setFrameOrigin(origin)
+    }
+
+    nonisolated static func originClearOf(_ other: NSRect, for frame: NSRect, in work: NSRect) -> NSPoint? {
+        guard !frame.intersection(other).isEmpty,
+              frame.width <= work.width, frame.height <= work.height else { return nil }
         let gap: CGFloat = 12
-        let below = other.minY - gap - frame.height
-        let y = below >= work.minY ? below : other.maxY + gap
-        panel.setFrameOrigin(NSPoint(
-            x: max(work.minX, min(frame.minX, work.maxX - frame.width)),
-            y: max(work.minY, min(y, work.maxY - frame.height))
-        ))
+        let candidates = [
+            NSPoint(x: frame.minX, y: other.minY - frame.height - gap),
+            NSPoint(x: frame.minX, y: other.maxY + gap),
+            NSPoint(x: other.minX - frame.width - gap, y: frame.minY),
+            NSPoint(x: other.maxX + gap, y: frame.minY)
+        ]
+        for candidate in candidates {
+            let origin = NSPoint(
+                x: max(work.minX, min(candidate.x, work.maxX - frame.width)),
+                y: max(work.minY, min(candidate.y, work.maxY - frame.height))
+            )
+            if NSRect(origin: origin, size: frame.size).intersection(other).isEmpty {
+                return origin
+            }
+        }
+        return nil
     }
 }

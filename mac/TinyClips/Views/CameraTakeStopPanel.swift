@@ -210,10 +210,12 @@ private struct CameraTakeStopView: View {
                 .accessibilityHint("Discards this unsaved camera take and repeats the countdown with the same devices.")
                 .disabled(restartCountdownRemaining != nil)
 
-            controlButton(title: "Discard", systemName: "trash.fill", tint: .gray, action: onDiscard)
-                .keyboardShortcut(.delete, modifiers: [])
-                .accessibilityHint("Deletes this take and stops recording.")
-                .disabled(restartCountdownRemaining != nil)
+            controlButton(title: "Discard", systemName: "trash.fill", tint: .gray) {
+                restartCountdownTask?.cancel()
+                onDiscard()
+            }
+            .keyboardShortcut(.delete, modifiers: [])
+            .accessibilityHint("Deletes this take without starting another recording.")
 
             Button(action: onStop) {
                 Image(systemName: "stop.fill")
@@ -259,22 +261,26 @@ private struct CameraTakeStopView: View {
     }
 
     private func startOver() {
+        guard restartCountdownRemaining == nil else { return }
         guard countdownDuration > 0 else {
             onRestart()
             return
         }
 
-        let now = Date()
-        pausedAt = now
-        elapsed = now.timeIntervalSince(startedAt) - pausedDuration
-        onSetPaused(true)
+        if pausedAt == nil {
+            let now = Date()
+            pausedAt = now
+            elapsed = now.timeIntervalSince(startedAt) - pausedDuration
+            onSetPaused(true)
+        }
+        restartCountdownRemaining = countdownDuration
         restartCountdownTask = Task { @MainActor in
-            for remaining in stride(from: countdownDuration, through: 1, by: -1) {
-                guard !Task.isCancelled else { return }
-                restartCountdownRemaining = remaining
+            for remaining in stride(from: countdownDuration - 1, through: 0, by: -1) {
                 try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { return }
+                if remaining == 0 { break }
+                restartCountdownRemaining = remaining
             }
-            guard !Task.isCancelled else { return }
             restartCountdownRemaining = nil
             onRestart()
         }

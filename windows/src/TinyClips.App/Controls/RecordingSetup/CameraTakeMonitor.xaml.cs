@@ -1,4 +1,6 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using TinyClips.Core.Capture;
 using TinyClips.Core.Models;
@@ -29,6 +31,20 @@ public sealed partial class CameraTakeMonitor : UserControl
         PreviewStatus.Text = message;
         PreviewStatus.Visibility = Visibility.Visible;
     }
+
+    public void ShowCountdown(int remainingSeconds)
+    {
+        CountdownText.Text = remainingSeconds.ToString();
+        AutomationProperties.SetName(
+            CountdownText,
+            remainingSeconds == 1 ? "Recording in 1 second" : $"Recording in {remainingSeconds} seconds");
+        CountdownOverlay.Visibility = Visibility.Visible;
+        var peer = FrameworkElementAutomationPeer.FromElement(CountdownText)
+            ?? FrameworkElementAutomationPeer.CreatePeerForElement(CountdownText);
+        peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
+    public void HideCountdown() => CountdownOverlay.Visibility = Visibility.Collapsed;
 
     public void Disconnect() => Preview.Detach();
 }

@@ -73,7 +73,7 @@ public partial class App
                 ShowTeleprompter(transcript, monitor, settings, startPaused: true);
             }
 
-            var setupTask = RecordingSetupWindow.RunCameraTakeAsync(
+            var setup = await RecordingSetupWindow.RunCameraTakeAsync(
                 settings,
                 Services.GetRequiredService<IAudioDeviceService>(),
                 Services.GetRequiredService<IWebcamDeviceEnumerator>(),
@@ -83,14 +83,7 @@ public partial class App
                 hasScript: transcript is not null,
                 countdownSeconds: countdownEnabled ? countdownSeconds : 0,
                 cancellationToken: flow.Token,
-                onShown: window =>
-                {
-                    if (_teleprompter is { } teleprompter)
-                    {
-                        window.MoveClearOf(teleprompter.AppWindow.Position, teleprompter.AppWindow.Size);
-                    }
-                });
-            var setup = await setupTask;
+                getTeleprompterWindow: () => _teleprompter?.AppWindow);
             flow.Token.ThrowIfCancellationRequested();
             if (setup is null || !setup.WebcamEnabled)
             {
@@ -254,8 +247,7 @@ public partial class App
         window.ConfigureAudioControls(false, false, run.Recorder.CanMuteMicrophone, false);
         window.ShowNear(monitor, null);
 
-        // The same teleprompter as a screen recording, with its own settings and controls. It
-        // must never cover the camera preview.
+        // Make room for the teleprompter without covering the camera preview when possible.
         if (transcript is not null)
         {
             if (_teleprompter is null)
@@ -264,7 +256,7 @@ public partial class App
             }
             if (_teleprompter is { } teleprompter)
             {
-                window.MoveClearOf(teleprompter.AppWindow.Position, teleprompter.AppWindow.Size);
+                window.MoveClearOfTeleprompter(teleprompter.AppWindow);
                 teleprompter.ResumeScrolling();
             }
         }
@@ -342,7 +334,8 @@ public partial class App
 
     private async Task ResumeCameraTakeAsync()
     {
-        if (_cameraTake is not { } run || !run.Recorder.IsPaused || Volatile.Read(ref run.Finishing) != 0)
+        if (_cameraTake is not { } run || !run.Recorder.IsPaused || Volatile.Read(ref run.Finishing) != 0 ||
+            _recordingIndicator?.IsCameraRestartCountdownRunning == true)
         {
             return;
         }

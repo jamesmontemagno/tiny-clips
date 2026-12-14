@@ -33,15 +33,6 @@
                 </Grid.RowDefinitions>
                 <ContentPresenter x:Name="CameraMonitorHost" Visibility="Collapsed"
                                   HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
-                <Border x:Name="CameraRestartCountdownOverlay" Grid.Row="0" Width="112" Height="112"
-                        HorizontalAlignment="Center" VerticalAlignment="Center"
-                        Background="#CC000000" BorderBrush="#80FFFFFF" BorderThickness="2"
-                        CornerRadius="56" Visibility="Collapsed">
-                    <TextBlock x:Name="CameraRestartCountdownText" HorizontalAlignment="Center"
-                               VerticalAlignment="Center" AutomationProperties.Name="Recording countdown"
-                               AutomationProperties.LiveSetting="Assertive" FontSize="52" FontWeight="Bold"
-                               Foreground="White" Text="3" />
-                </Border>
                 <Grid x:Name="ControlsBar" Grid.RowSpan="2" ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -130,7 +121,7 @@
                             AutomationProperties.Name="Restart recording"
                             Click="OnRestartClick"
                             Content="Restart"
-                            ToolTipService.ToolTip="Discard this take and immediately start over" />
+                            ToolTipService.ToolTip="Discard this take and start over" />
                         <Button
                             x:Name="DiscardButton"
                             AutomationProperties.AutomationId="DiscardRecordingButton"

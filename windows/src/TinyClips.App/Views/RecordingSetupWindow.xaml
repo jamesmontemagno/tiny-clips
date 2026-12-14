@@ -34,18 +34,7 @@
                                AutomationProperties.HeadingLevel="Level1" />
                     <TextBlock x:Name="CameraCue" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                TextWrapping="Wrap" />
-                    <Grid>
-                        <ContentPresenter x:Name="CameraMonitorHost" HorizontalContentAlignment="Stretch" />
-                        <Border x:Name="CameraCountdownOverlay" Width="112" Height="112"
-                                HorizontalAlignment="Center" VerticalAlignment="Center"
-                                Background="#CC000000" BorderBrush="#80FFFFFF" BorderThickness="2"
-                                CornerRadius="56" Visibility="Collapsed">
-                            <TextBlock x:Name="CameraCountdownText" HorizontalAlignment="Center"
-                                       VerticalAlignment="Center" AutomationProperties.Name="Recording countdown"
-                                       AutomationProperties.LiveSetting="Assertive" FontSize="52"
-                                       FontWeight="Bold" Foreground="White" Text="3" />
-                        </Border>
-                    </Grid>
+                    <ContentPresenter x:Name="CameraMonitorHost" HorizontalContentAlignment="Stretch" />
                     <Grid x:Name="CameraScriptHint" ColumnSpacing="8" Visibility="Collapsed">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />

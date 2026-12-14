@@ -29,6 +29,7 @@ public sealed partial class RecordingIndicatorWindow : Window
     private bool _closed;
     private bool _paused;
     private bool _hasSegmentCue;
+    private readonly CameraTakeMonitor? _cameraMonitor;
     private readonly DispatcherQueueTimer? _cameraRestartCountdownTimer;
     private readonly int _cameraRestartCountdownSeconds;
     private int _cameraRestartCountdownRemaining;
@@ -40,6 +41,7 @@ public sealed partial class RecordingIndicatorWindow : Window
         int cameraRestartCountdownSeconds = 0)
     {
         InitializeComponent();
+        _cameraMonitor = cameraMonitor;
         WindowCaptureVisibility.Register(this, alwaysExcluded: cameraMonitor is not null);
         _cameraRestartCountdownSeconds = cameraMonitor is null ? 0 : Math.Max(0, cameraRestartCountdownSeconds);
         if (_cameraRestartCountdownSeconds > 0)
@@ -89,31 +91,9 @@ public sealed partial class RecordingIndicatorWindow : Window
         var hwnd = WindowNative.GetWindowHandle(this);
     }
 
-    /// <summary>
-    /// Moves the panel just below another floating panel it covers, such as the teleprompter,
-    /// or above it when there is no room below, so a camera preview stays visible.
-    /// </summary>
-    public void MoveClearOf(PointInt32 otherPosition, SizeInt32 otherSize)
+    public void MoveClearOfTeleprompter(AppWindow teleprompter)
     {
-        var position = AppWindow.Position;
-        var size = AppWindow.Size;
-        if (position.X >= otherPosition.X + otherSize.Width ||
-            otherPosition.X >= position.X + size.Width ||
-            position.Y >= otherPosition.Y + otherSize.Height ||
-            otherPosition.Y >= position.Y + size.Height)
-        {
-            return;
-        }
-
-        var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-        var gap = AppWindowPlacement.DipToPixels(
-            RegionOutsideOffsetDip,
-            AppWindowPlacement.GetScaleForWindow(WindowNative.GetWindowHandle(this)));
-        var below = otherPosition.Y + otherSize.Height + gap;
-        var y = below + size.Height <= work.Y + work.Height
-            ? below
-            : otherPosition.Y - size.Height - gap;
-        AppWindow.MoveAndResize(AppWindowPlacement.ClampToWorkArea(work, position.X, y, size.Width, size.Height));
+        AppWindowPlacement.MoveClearOfTeleprompter(AppWindow, WindowNative.GetWindowHandle(this), teleprompter);
     }
 
     public void UpdateElapsed(TimeSpan elapsed)
@@ -123,7 +103,11 @@ public sealed partial class RecordingIndicatorWindow : Window
 
     public void SetStopEnabled(bool enabled)
     {
-        SetControlsEnabled(enabled && !_finishRequested);
+        if (!enabled)
+        {
+            StopCameraRestartCountdown();
+        }
+        SetControlsEnabled(enabled && !_finishRequested && !IsCameraRestartCountdownRunning);
     }
 
     /// <summary>Says which plan segment is being recorded, such as "Segment 2 of 5 — Demo". Set before it is shown.</summary>
@@ -206,12 +190,16 @@ public sealed partial class RecordingIndicatorWindow : Window
 
     private void OnRestartClick(object sender, RoutedEventArgs e)
     {
-        if (_cameraRestartCountdownTimer is not null)
+        if (_finishRequested || IsCameraRestartCountdownRunning)
+        {
+            return;
+        }
+        if (_cameraMonitor is not null && _cameraRestartCountdownTimer is not null)
         {
             _cameraRestartCountdownRemaining = _cameraRestartCountdownSeconds;
-            CameraRestartCountdownText.Text = _cameraRestartCountdownRemaining.ToString();
-            CameraRestartCountdownOverlay.Visibility = Visibility.Visible;
+            _cameraMonitor.ShowCountdown(_cameraRestartCountdownRemaining);
             SetControlsEnabled(false);
+            DiscardButton.IsEnabled = true;
             PauseRequested?.Invoke();
             _cameraRestartCountdownTimer.Start();
             return;
@@ -222,16 +210,21 @@ public sealed partial class RecordingIndicatorWindow : Window
 
     private void OnCameraRestartCountdownTick(DispatcherQueueTimer sender, object args)
     {
-        if (_cameraRestartCountdownRemaining <= 1)
+        if (--_cameraRestartCountdownRemaining <= 0)
         {
-            _cameraRestartCountdownTimer?.Stop();
-            CameraRestartCountdownOverlay.Visibility = Visibility.Collapsed;
             CompleteWith(RestartRequested);
             return;
         }
 
-        _cameraRestartCountdownRemaining--;
-        CameraRestartCountdownText.Text = _cameraRestartCountdownRemaining.ToString();
+        _cameraMonitor?.ShowCountdown(_cameraRestartCountdownRemaining);
+    }
+
+    internal bool IsCameraRestartCountdownRunning => _cameraRestartCountdownTimer?.IsRunning == true;
+
+    private void StopCameraRestartCountdown()
+    {
+        _cameraRestartCountdownTimer?.Stop();
+        _cameraMonitor?.HideCountdown();
     }
 
     private void OnSystemAudioClick(object sender, RoutedEventArgs e)
@@ -266,6 +259,7 @@ public sealed partial class RecordingIndicatorWindow : Window
         }
 
         _finishRequested = true;
+        StopCameraRestartCountdown();
         SetControlsEnabled(false);
         StopRequested = null;
         PauseRequested = null;
@@ -364,7 +358,7 @@ public sealed partial class RecordingIndicatorWindow : Window
             _cameraRestartCountdownTimer.Tick -= OnCameraRestartCountdownTick;
             _cameraRestartCountdownTimer.Stop();
         }
-        (CameraMonitorHost.Content as CameraTakeMonitor)?.Disconnect();
+        _cameraMonitor?.Disconnect();
         StopRequested = null;
         PauseRequested = null;
         ResumeRequested = null;
