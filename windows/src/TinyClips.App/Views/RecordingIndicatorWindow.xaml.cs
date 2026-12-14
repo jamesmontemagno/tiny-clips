@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
@@ -28,12 +29,25 @@ public sealed partial class RecordingIndicatorWindow : Window
     private bool _closed;
     private bool _paused;
     private bool _hasSegmentCue;
+    private readonly DispatcherQueueTimer? _cameraRestartCountdownTimer;
+    private readonly int _cameraRestartCountdownSeconds;
+    private int _cameraRestartCountdownRemaining;
     private readonly FloatingWindowDragger _dragger;
 
-    public RecordingIndicatorWindow(string stopHint, CameraTakeMonitor? cameraMonitor = null)
+    public RecordingIndicatorWindow(
+        string stopHint,
+        CameraTakeMonitor? cameraMonitor = null,
+        int cameraRestartCountdownSeconds = 0)
     {
         InitializeComponent();
         WindowCaptureVisibility.Register(this, alwaysExcluded: cameraMonitor is not null);
+        _cameraRestartCountdownSeconds = cameraMonitor is null ? 0 : Math.Max(0, cameraRestartCountdownSeconds);
+        if (_cameraRestartCountdownSeconds > 0)
+        {
+            _cameraRestartCountdownTimer = DispatcherQueue.CreateTimer();
+            _cameraRestartCountdownTimer.Interval = TimeSpan.FromSeconds(1);
+            _cameraRestartCountdownTimer.Tick += OnCameraRestartCountdownTick;
+        }
         if (cameraMonitor is not null)
         {
             CameraMonitorHost.Content = cameraMonitor;
@@ -192,7 +206,32 @@ public sealed partial class RecordingIndicatorWindow : Window
 
     private void OnRestartClick(object sender, RoutedEventArgs e)
     {
+        if (_cameraRestartCountdownTimer is not null)
+        {
+            _cameraRestartCountdownRemaining = _cameraRestartCountdownSeconds;
+            CameraRestartCountdownText.Text = _cameraRestartCountdownRemaining.ToString();
+            CameraRestartCountdownOverlay.Visibility = Visibility.Visible;
+            SetControlsEnabled(false);
+            PauseRequested?.Invoke();
+            _cameraRestartCountdownTimer.Start();
+            return;
+        }
+
         CompleteWith(RestartRequested);
+    }
+
+    private void OnCameraRestartCountdownTick(DispatcherQueueTimer sender, object args)
+    {
+        if (_cameraRestartCountdownRemaining <= 1)
+        {
+            _cameraRestartCountdownTimer?.Stop();
+            CameraRestartCountdownOverlay.Visibility = Visibility.Collapsed;
+            CompleteWith(RestartRequested);
+            return;
+        }
+
+        _cameraRestartCountdownRemaining--;
+        CameraRestartCountdownText.Text = _cameraRestartCountdownRemaining.ToString();
     }
 
     private void OnSystemAudioClick(object sender, RoutedEventArgs e)
@@ -320,6 +359,11 @@ public sealed partial class RecordingIndicatorWindow : Window
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _closed = true;
+        if (_cameraRestartCountdownTimer is not null)
+        {
+            _cameraRestartCountdownTimer.Tick -= OnCameraRestartCountdownTick;
+            _cameraRestartCountdownTimer.Stop();
+        }
         (CameraMonitorHost.Content as CameraTakeMonitor)?.Disconnect();
         StopRequested = null;
         PauseRequested = null;

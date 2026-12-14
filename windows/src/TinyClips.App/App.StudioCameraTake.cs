@@ -65,9 +65,15 @@ public partial class App
 
             var monitorService = Services.GetRequiredService<IMonitorService>();
             var monitor = monitorService.GetMonitorUnderCursor() ?? monitorService.GetPrimaryMonitor();
+            var (countdownEnabled, countdownSeconds) = GetCountdown(settings, CaptureType.Video);
 
             // Confirming is not skipped when the plan names the devices: this records the person.
-            var setup = await RecordingSetupWindow.RunCameraTakeAsync(
+            if (transcript is not null)
+            {
+                ShowTeleprompter(transcript, monitor, settings, startPaused: true);
+            }
+
+            var setupTask = RecordingSetupWindow.RunCameraTakeAsync(
                 settings,
                 Services.GetRequiredService<IAudioDeviceService>(),
                 Services.GetRequiredService<IWebcamDeviceEnumerator>(),
@@ -75,7 +81,16 @@ public partial class App
                 monitor,
                 segment.Setup,
                 hasScript: transcript is not null,
-                flow.Token);
+                countdownSeconds: countdownEnabled ? countdownSeconds : 0,
+                cancellationToken: flow.Token,
+                onShown: window =>
+                {
+                    if (_teleprompter is { } teleprompter)
+                    {
+                        window.MoveClearOf(teleprompter.AppWindow.Position, teleprompter.AppWindow.Size);
+                    }
+                });
+            var setup = await setupTask;
             flow.Token.ThrowIfCancellationRequested();
             if (setup is null || !setup.WebcamEnabled)
             {
@@ -85,12 +100,14 @@ public partial class App
             while (true)
             {
                 flow.Token.ThrowIfCancellationRequested();
-                var result = await RecordStudioCameraTakeAttemptAsync(request, setup, monitor, settings, transcript, flow.Token);
+                var result = await RecordStudioCameraTakeAttemptAsync(
+                    request, setup, monitor, settings, transcript, flow.Token);
                 if (!result.Restart) return result.Path;
             }
         }
         finally
         {
+            HideTeleprompter();
             if (ReferenceEquals(_captureFlowCts, flow))
             {
                 _captureFlowCts = null;
@@ -111,13 +128,6 @@ public partial class App
         var recording = false;
         try
         {
-            var (countdownEnabled, countdownSeconds) = GetCountdown(settings, CaptureType.Video);
-            if (countdownEnabled && countdownSeconds > 0)
-            {
-                await CountdownWindow.RunAsync(countdownSeconds, monitor, cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-            }
-
             path = StudioCameraTakeFiles.NewPath();
             var recorder = new CameraTakeRecorder(
                 path,
@@ -209,11 +219,15 @@ public partial class App
         ICaptureSettings settings,
         string? transcript)
     {
-        HideRecordingIndicator();
+        HideRecordingIndicator(preserveTeleprompter: transcript is not null);
 
         var hotKeys = Services.GetRequiredService<IHotKeyService>();
         var cameraMonitor = new CameraTakeMonitor();
-        var window = new RecordingIndicatorWindow(hotKeys.StopRecordingDisplayString, cameraMonitor);
+        var (countdownEnabled, countdownSeconds) = GetCountdown(settings, CaptureType.Video);
+        var window = new RecordingIndicatorWindow(
+            hotKeys.StopRecordingDisplayString,
+            cameraMonitor,
+            countdownEnabled ? countdownSeconds : 0);
         cameraMonitor.ShowPreview(run.Recorder.PreviewFrames);
         window.StopRequested = () => _ = StopActiveRecordingAsync();
         window.PauseRequested = () => _ = PauseActiveRecordingAsync();
@@ -244,10 +258,14 @@ public partial class App
         // must never cover the camera preview.
         if (transcript is not null)
         {
-            ShowTeleprompter(transcript, monitor, settings);
+            if (_teleprompter is null)
+            {
+                ShowTeleprompter(transcript, monitor, settings);
+            }
             if (_teleprompter is { } teleprompter)
             {
                 window.MoveClearOf(teleprompter.AppWindow.Position, teleprompter.AppWindow.Size);
+                teleprompter.ResumeScrolling();
             }
         }
 

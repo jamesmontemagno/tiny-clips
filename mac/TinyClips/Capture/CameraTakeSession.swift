@@ -30,13 +30,11 @@ final class CameraTakeSession {
     private var planRecordsMicrophone: Bool?
 
     private var setupPanel: CameraTakeSetupPanel?
-    private var countdownWindow: CountdownWindow?
     private var stopPanel: CameraTakeStopPanel?
-    /// The same teleprompter as a screen recording, shown while the take records.
+    /// The same teleprompter as a screen recording, shown while preparing and recording the take.
     private var teleprompterPanel: TeleprompterPanel?
 
     private var pendingSetup: CheckedContinuation<SetupOutcome, Never>?
-    private var pendingCountdown: CheckedContinuation<Bool, Never>?
     private var pendingRecording: CheckedContinuation<RecordingOutcome, Never>?
 
     init(request: StudioSegmentRecordingRequest) {
@@ -51,7 +49,8 @@ final class CameraTakeSession {
 
     /// The finished .mp4, or nil when the take was cancelled or discarded. The caller owns the file.
     func run() async throws -> URL? {
-        try await withTaskCancellationHandler {
+        defer { dismissTeleprompter() }
+        return try await withTaskCancellationHandler {
             try await recordTake()
         } onCancel: { [weak self] in
             Task { @MainActor in
@@ -63,7 +62,10 @@ final class CameraTakeSession {
     private func recordTake() async throws -> URL? {
         let setup = await askForSetup()
         await dismissSetupPanel()
-        guard case .record(let choice) = setup, !isAborted else { return nil }
+        guard case .record(let choice) = setup, !isAborted else {
+            dismissTeleprompter()
+            return nil
+        }
 
         let microphoneAllowed = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         if planRecordsMicrophone == nil, microphoneAllowed {
@@ -72,10 +74,6 @@ final class CameraTakeSession {
         let microphoneID: String? = choice.microphoneEnabled && microphoneAllowed ? choice.microphoneID : nil
 
         while !isAborted {
-            let counted = await runCountdown()
-            dismissCountdown()
-            guard counted, !isAborted else { return nil }
-
             let outputURL = try CameraTakeFiles.prepareNewTakeURL()
             let recorder = CameraTakeRecorder()
             let takeID = UUID()
@@ -157,6 +155,7 @@ final class CameraTakeSession {
             availableCameraIDs: cameras.map { $0.id },
             availableMicrophoneIDs: microphones.map { $0.id }
         )
+        let countdownDuration = settings.videoCountdownEnabled ? settings.videoCountdownDuration : 0
 
         return await withCheckedContinuation { (continuation: CheckedContinuation<SetupOutcome, Never>) in
             guard !isAborted else {
@@ -167,6 +166,7 @@ final class CameraTakeSession {
             let panel = CameraTakeSetupPanel(
                 cue: request.cue,
                 hasScript: transcript != nil,
+                countdownDuration: countdownDuration,
                 notices: resolution.deviceNotices,
                 cameras: cameras,
                 microphones: microphones,
@@ -180,6 +180,7 @@ final class CameraTakeSession {
             )
             setupPanel = panel
             panel.show(at: Self.setupPanelOrigin)
+            showTeleprompter(clearOf: panel, resume: false)
         }
     }
 
@@ -196,48 +197,13 @@ final class CameraTakeSession {
         setupPanel = nil
     }
 
-    // MARK: - Countdown
-
-    /// False when the user cancelled the countdown.
-    private func runCountdown() async -> Bool {
-        let settings = CaptureSettings.shared
-        guard settings.videoCountdownEnabled, settings.videoCountdownDuration > 0 else { return true }
-        return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-            guard !isAborted else {
-                continuation.resume(returning: false)
-                return
-            }
-            pendingCountdown = continuation
-            let window = CountdownWindow(
-                duration: settings.videoCountdownDuration,
-                onCancel: { [weak self] in
-                    self?.resolveCountdown(false)
-                },
-                completion: { [weak self] in
-                    self?.resolveCountdown(true)
-                }
-            )
-            countdownWindow = window
-            window.show()
-        }
-    }
-
-    private func resolveCountdown(_ completed: Bool) {
-        guard let continuation = pendingCountdown else { return }
-        pendingCountdown = nil
-        continuation.resume(returning: completed)
-    }
-
-    private func dismissCountdown() {
-        countdownWindow?.cancel()
-        countdownWindow = nil
-    }
-
     // MARK: - Recording
 
     private func waitForStop(startedAt: Date, recordsMicrophone: Bool, previewSession: AVCaptureSession,
                              onSetPaused: @escaping (Bool) -> Void) async -> RecordingOutcome {
-        await withCheckedContinuation { (continuation: CheckedContinuation<RecordingOutcome, Never>) in
+        let settings = CaptureSettings.shared
+        let countdownDuration = settings.videoCountdownEnabled ? settings.videoCountdownDuration : 0
+        return await withCheckedContinuation { (continuation: CheckedContinuation<RecordingOutcome, Never>) in
             if let failure {
                 continuation.resume(returning: .failed(failure))
                 return
@@ -252,6 +218,7 @@ final class CameraTakeSession {
                 previewSession: previewSession,
                 startedAt: startedAt,
                 recordsMicrophone: recordsMicrophone,
+                countdownDuration: countdownDuration,
                 onSetPaused: { [weak self] paused in
                     onSetPaused(paused)
                     if paused {
@@ -272,19 +239,26 @@ final class CameraTakeSession {
             )
             stopPanel = panel
             panel.show(at: Self.stopPanelOrigin)
-            showTeleprompter(clearOf: panel)
+            showTeleprompter(clearOf: panel, resume: true)
         }
     }
 
-    private func showTeleprompter(clearOf stopPanel: NSPanel) {
+    private func showTeleprompter(clearOf stopPanel: NSPanel, resume: Bool) {
         guard let transcript else { return }
-        let teleprompter = RecordingTeleprompter.makePanel(transcript: transcript)
-        teleprompterPanel = teleprompter
-        teleprompter.prepareHidden(relativeTo: nil)
+        let teleprompter: TeleprompterPanel
+        if let existing = teleprompterPanel {
+            teleprompter = existing
+        } else {
+            teleprompter = RecordingTeleprompter.makePanel(transcript: transcript)
+            teleprompterPanel = teleprompter
+            teleprompter.prepareHidden(relativeTo: nil)
+        }
         // The teleprompter must never cover the camera preview.
         CameraTakePanelPlacement.move(stopPanel, clearOf: teleprompter.frame)
         teleprompter.reveal()
-        teleprompter.resume()
+        if resume {
+            teleprompter.resume()
+        }
     }
 
     private func dismissTeleprompter() {
@@ -323,8 +297,6 @@ final class CameraTakeSession {
     private func abort() {
         isAborted = true
         resolveSetup(.cancel)
-        dismissCountdown()
-        resolveCountdown(false)
         resolveRecording(.discard)
     }
 }

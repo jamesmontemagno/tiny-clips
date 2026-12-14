@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -83,6 +84,11 @@ public sealed partial class RecordingSetupWindow : Window
     private readonly RecordingSetupSegment? _segment;
     private readonly bool _cameraOnly;
     private readonly CameraTakeMonitor? _cameraMonitor;
+    private readonly int _cameraCountdownSeconds;
+    private DispatcherQueueTimer? _cameraCountdownTimer;
+    private RecordingSetupResult? _cameraCountdownResult;
+    private int _cameraCountdownRemaining;
+    private bool _cameraCountdownRunning;
     private bool _cameraDenied;
     private bool _microphonePermissionPending;
     private bool _webcamPermissionPending;
@@ -99,7 +105,8 @@ public sealed partial class RecordingSetupWindow : Window
         string? windowAreaSummary,
         RecordingSetupSegment? segment,
         bool cameraOnly = false,
-        bool hasScript = false)
+        bool hasScript = false,
+        int cameraCountdownSeconds = 0)
     {
         InitializeComponent();
         WindowCaptureVisibility.Register(this, alwaysExcluded: cameraOnly);
@@ -112,6 +119,14 @@ public sealed partial class RecordingSetupWindow : Window
         _showMouseClicks = !_cameraOnly && settings.ShouldShowMouseClickVisuals(captureType);
         _isStudioRecording = captureType == CaptureType.Video && (isStudioRecording || _cameraOnly);
         _segment = _isStudioRecording ? segment : null;
+        _cameraCountdownSeconds = _cameraOnly ? Math.Max(0, cameraCountdownSeconds) : 0;
+
+        if (_cameraCountdownSeconds > 0)
+        {
+            _cameraCountdownTimer = DispatcherQueue.CreateTimer();
+            _cameraCountdownTimer.Interval = TimeSpan.FromSeconds(1);
+            _cameraCountdownTimer.Tick += OnCameraCountdownTick;
+        }
 
         _microphonePreviewTimer = DispatcherQueue.CreateTimer();
         _microphonePreviewTimer.Interval = TimeSpan.FromMilliseconds(100);
@@ -234,7 +249,9 @@ public sealed partial class RecordingSetupWindow : Window
         MonitorInfo? monitor,
         RecordingSetupSegment segment,
         bool hasScript,
-        CancellationToken cancellationToken)
+        int countdownSeconds,
+        CancellationToken cancellationToken,
+        Action<RecordingSetupWindow>? onShown = null)
     {
         var window = new RecordingSetupWindow(
             CaptureType.Video,
@@ -246,8 +263,10 @@ public sealed partial class RecordingSetupWindow : Window
             windowAreaSummary: null,
             segment,
             cameraOnly: true,
-            hasScript: hasScript);
+            hasScript: hasScript,
+            cameraCountdownSeconds: countdownSeconds);
         window.ShowNear(monitor, null);
+        onShown?.Invoke(window);
         CaptureFlowTrace.Mark("setup: camera take panel shown");
         _ = window.LoadMicrophonesAsync();
         _ = window.LoadWebcamsAsync();
@@ -430,6 +449,29 @@ public sealed partial class RecordingSetupWindow : Window
         RootGrid.Focus(FocusState.Programmatic);
 
         var hwnd = WindowNative.GetWindowHandle(this);
+    }
+
+    public void MoveClearOf(PointInt32 otherPosition, SizeInt32 otherSize)
+    {
+        var position = AppWindow.Position;
+        var size = AppWindow.Size;
+        if (position.X >= otherPosition.X + otherSize.Width ||
+            otherPosition.X >= position.X + size.Width ||
+            position.Y >= otherPosition.Y + otherSize.Height ||
+            otherPosition.Y >= position.Y + size.Height)
+        {
+            return;
+        }
+
+        var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+        var gap = AppWindowPlacement.DipToPixels(
+            RegionOutsideOffsetDip,
+            AppWindowPlacement.GetScaleForWindow(WindowNative.GetWindowHandle(this)));
+        var below = otherPosition.Y + otherSize.Height + gap;
+        var y = below + size.Height <= work.Y + work.Height
+            ? below
+            : otherPosition.Y - size.Height - gap;
+        AppWindow.MoveAndResize(AppWindowPlacement.ClampToWorkArea(work, position.X, y, size.Width, size.Height));
     }
 
     private void PositionNearMonitorWorkArea(MonitorInfo? monitor, PixelRect? regionInVirtualDesktop)
@@ -846,7 +888,7 @@ public sealed partial class RecordingSetupWindow : Window
 
     private void UpdateStartButtonEnabled()
     {
-        var isReady = IsReadyToStart;
+        var isReady = IsReadyToStart && !_cameraCountdownRunning;
         StartButton.IsEnabled = isReady;
 
         if (isReady)
@@ -874,12 +916,12 @@ public sealed partial class RecordingSetupWindow : Window
     {
         // Defensive: keeps Enter (see OnKeyDown) from bypassing a disabled Start button if
         // readiness changed in the same tick a key/click was already in flight.
-        if (!IsReadyToStart)
+        if (!IsReadyToStart || _cameraCountdownRunning)
         {
             return;
         }
 
-        Complete(new RecordingSetupResult(
+        var result = new RecordingSetupResult(
             _captureType == CaptureType.Video && AudioDevices.RecordSystemAudio,
             _captureType == CaptureType.Video && AudioDevices.RecordMicrophone,
             AudioDevices.SelectedMicrophoneId,
@@ -889,7 +931,39 @@ public sealed partial class RecordingSetupWindow : Window
             WebcamOptions.WebcamSizePreset,
             WebcamOptions.WebcamCornerPosition,
             WebcamOptions.WebcamCornerRadiusOrNull,
-            _showMouseClicks));
+            _showMouseClicks);
+        if (_cameraOnly && _cameraCountdownTimer is not null)
+        {
+            _cameraCountdownResult = result;
+            _cameraCountdownRemaining = _cameraCountdownSeconds;
+            _cameraCountdownRunning = true;
+            CameraCountdownText.Text = _cameraCountdownRemaining.ToString();
+            CameraCountdownOverlay.Visibility = Visibility.Visible;
+            CameraDeviceHost.IsEnabled = false;
+            CameraMicHost.IsEnabled = false;
+            StartButton.IsEnabled = false;
+            _cameraCountdownTimer.Start();
+            return;
+        }
+
+        Complete(result);
+    }
+
+    private void OnCameraCountdownTick(DispatcherQueueTimer sender, object args)
+    {
+        if (_cameraCountdownRemaining <= 1)
+        {
+            _cameraCountdownTimer?.Stop();
+            _cameraCountdownRunning = false;
+            CameraCountdownOverlay.Visibility = Visibility.Collapsed;
+            var result = _cameraCountdownResult;
+            _cameraCountdownResult = null;
+            Complete(result);
+            return;
+        }
+
+        _cameraCountdownRemaining--;
+        CameraCountdownText.Text = _cameraCountdownRemaining.ToString();
     }
 
     private void OnCancel(object sender, RoutedEventArgs e) => Complete(null);
@@ -929,12 +1003,20 @@ public sealed partial class RecordingSetupWindow : Window
         }
 
         _closed = true;
+        _cameraCountdownTimer?.Stop();
+        _cameraCountdownResult = null;
         Close();
     }
 
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _closed = true;
+        if (_cameraCountdownTimer is not null)
+        {
+            _cameraCountdownTimer.Tick -= OnCameraCountdownTick;
+            _cameraCountdownTimer.Stop();
+            _cameraCountdownTimer = null;
+        }
         ++_microphonePreviewRevision;
         _microphonePreviewTimer.Stop();
         _microphonePreviewTimer.Tick -= OnMicrophonePreviewTick;
