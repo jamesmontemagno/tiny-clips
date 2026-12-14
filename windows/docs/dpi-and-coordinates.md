@@ -56,9 +56,11 @@ the snapped crop edge and selected pixels marked. The last display pixel can be 
 placing the edge at the outer boundary. The overlay never samples itself. A countdown, live
 screenshot, or recording can capture content that changed after that frozen preview.
 
-The virtual crosshair initially follows the cursor only on the active eligible overlay (or starts
-at that overlay's center if the cursor is unavailable). Keyboard selection stays on that monitor;
-the mouse can still begin a selection on another monitor before a monitor has been claimed. No OS
+The virtual crosshair initially follows the cursor on the active eligible overlay (or starts
+at that overlay's center if the cursor is unavailable). Genuine mouse movement transfers the
+crosshair, display-local coordinates, magnifier, and keyboard-input routing to the hovered overlay
+until the first corner or mouse drag starts. Anchored selections, active drags, and completed
+regions stay on their original monitor. No OS
 cursor warp, global mouse hook, or additional input permission is used.
 
 Pressing **S** turns on snapping. It resets after each selection.

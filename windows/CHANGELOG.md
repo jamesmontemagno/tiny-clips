@@ -24,6 +24,7 @@ own `CHANGELOG.md` at the repository root.
 - Studio’s timeline uses one fewer row. **Add clip** sits left of the clips, and a lone clip fills the strip. **Clip** sits beside **Add zoom**; edit buttons switch to icons with tooltips when their names won’t fit. Find **Add narration** in the **Audio** inspector.
 
 ### Fixed
+- The region picker's crosshair, capture-pixel coordinates, and magnifier now follow the mouse between monitors before selection starts, instead of freezing on the initial display. Anchored selections and active drags remain on their original monitor. This is a UI-only fix; Agent Control is unchanged.
 - Video recording now stops if the encoder repeatedly fails to write. After capture, microphone, and camera stop, Tiny Clips tells you where it kept the `(unfinished)` video in your save folder, or where to find the original if it couldn't be moved. Studio keeps any separate camera track for one day. (#770)
 - In the screenshot editor, you can start a crop in the margin, even when zoomed out. Drag in either direction and the selection stops at the image edges. Drags entirely in the margin are ignored. (#767)
 - The recording indicator's elapsed time no longer sticks at 99 minutes. After 59:59 it shows hours, such as `1:00:00`.

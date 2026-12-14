@@ -335,17 +335,19 @@ public sealed partial class RegionSelectWindow : Window
         _current = e.GetCurrentPoint(OverlayCanvas).Position;
         if (!_dragging)
         {
-            if (_snapMode)
+            var pointerPosition = _current;
+            var moved = HasMouseMoved(e);
+            if (moved || _snapMode && _isInputOwner)
             {
                 var hoverScale = CurrentScale;
                 _onHover(this,
-                    _monitor.X + (int)Math.Floor(_current.X * hoverScale),
-                    _monitor.Y + (int)Math.Floor(_current.Y * hoverScale));
+                    _monitor.X + (int)Math.Floor(pointerPosition.X * hoverScale),
+                    _monitor.Y + (int)Math.Floor(pointerPosition.Y * hoverScale));
+                _current = pointerPosition;
             }
 
             if (_isInputOwner)
             {
-                var moved = HasMouseMoved(e);
                 var edge = ToEdge(_current);
                 if (_interaction.State == RegionSelectionState.Ready)
                 {
