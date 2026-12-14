@@ -2021,7 +2021,7 @@ struct ScreenshotEditorView: View {
                 Text("Gradient").tag(ExportBackgroundStyle.gradient)
                 Text("Image").tag(ExportBackgroundStyle.wallpaper)
             }
-            .pickerStyle(.segmented)
+            .pickerStyle(.menu)
 
             if viewModel.backgroundStyleSelection == .wallpaper {
                 BackgroundGallery(

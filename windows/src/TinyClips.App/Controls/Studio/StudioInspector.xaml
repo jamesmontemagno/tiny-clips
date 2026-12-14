@@ -512,17 +512,16 @@
                         <StackPanel Spacing="8">
                             <StackPanel Spacing="4">
                                 <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Style" />
-                                <local:StudioSegmented
+                                <ComboBox
                                     HorizontalAlignment="Stretch"
-                                    local:StudioSegmentedChoice.KeepsLatestChoice="True"
                                     AutomationProperties.AutomationId="StudioBackgroundStyleChoice"
                                     AutomationProperties.Name="Background style"
                                     SelectedIndex="{x:Bind ViewModel.BackgroundStyleIndex, Mode=TwoWay}">
-                                    <controls:SegmentedItem AutomationProperties.AutomationId="StudioBackgroundStyleNone" Content="None" />
-                                    <controls:SegmentedItem AutomationProperties.AutomationId="StudioBackgroundStyleSolid" Content="Solid" />
-                                    <controls:SegmentedItem AutomationProperties.AutomationId="StudioBackgroundStyleGradient" Content="Gradient" />
-                                    <controls:SegmentedItem AutomationProperties.AutomationId="StudioBackgroundStyleImage" Content="Image" />
-                                </local:StudioSegmented>
+                                    <ComboBoxItem AutomationProperties.AutomationId="StudioBackgroundStyleNone" Content="None" />
+                                    <ComboBoxItem AutomationProperties.AutomationId="StudioBackgroundStyleSolid" Content="Solid" />
+                                    <ComboBoxItem AutomationProperties.AutomationId="StudioBackgroundStyleGradient" Content="Gradient" />
+                                    <ComboBoxItem AutomationProperties.AutomationId="StudioBackgroundStyleImage" Content="Image" />
+                                </ComboBox>
                             </StackPanel>
                             <gallery:BackgroundGallery
                                 x:Name="BackgroundGallery"

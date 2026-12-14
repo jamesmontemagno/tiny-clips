@@ -743,7 +743,7 @@ private struct StudioInspectorView: View {
                 Text("Gradient").tag(StudioBackgroundStyle.gradient)
                 Text("Image").tag(StudioBackgroundStyle.image)
             }
-            .pickerStyle(.segmented)
+            .pickerStyle(.menu)
             if viewModel.backgroundStyleSelection == .image {
                 backgroundImageSection
             } else if viewModel.backgroundStyleSelection != .none {

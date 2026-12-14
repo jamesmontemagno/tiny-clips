@@ -707,18 +707,18 @@
                     HorizontalAlignment="Stretch"
                     Spacing="12"
                     Visibility="Collapsed">
-                    <studio:StudioSegmented
+                    <ComboBox
                         x:Name="BackgroundStyleChoice"
                         HorizontalAlignment="Stretch"
-                        studio:StudioSegmentedChoice.KeepsLatestChoice="True"
                         AutomationProperties.AutomationId="EditorBackgroundStyleChoice"
                         AutomationProperties.Name="Background style"
+                        Header="Style"
                         SelectionChanged="OnBgStyleChanged">
-                        <controls:SegmentedItem Content="None" />
-                        <controls:SegmentedItem Content="Solid" />
-                        <controls:SegmentedItem Content="Gradient" />
-                        <controls:SegmentedItem Content="Image" />
-                    </studio:StudioSegmented>
+                        <ComboBoxItem Content="None" />
+                        <ComboBoxItem Content="Solid" />
+                        <ComboBoxItem Content="Gradient" />
+                        <ComboBoxItem Content="Image" />
+                    </ComboBox>
 
                     <gallery:BackgroundGallery
                         x:Name="BackgroundGallery"
@@ -747,7 +747,7 @@
                         <TextBlock
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="Fill crops to cover the frame. Fit shows the whole image with transparent gaps. Still PNG, JPEG, or WebP; up to 32 megapixels."
+                            Text="Still PNG, JPEG, or WebP; up to 32 megapixels."
                             TextWrapping="Wrap" />
                         <Button
                             x:Name="RemoveBackgroundImageButton"

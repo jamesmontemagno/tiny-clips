@@ -1,7 +1,7 @@
 # Background gallery
 
 Studio and the screenshot editor on both platforms use this same offline collection.
-The **None / Solid / Gradient / Image** segmented control shows the gallery only
+The **None / Solid / Gradient / Image** style dropdown shows the gallery only
 for **Image**. Its first outlined tile opens the custom-image picker. Selecting
 Image without a loaded image only browses choices; it does not open a file picker
 or change the document until an image is chosen.
