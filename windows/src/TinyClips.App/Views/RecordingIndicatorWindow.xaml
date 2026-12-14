@@ -121,7 +121,7 @@
                             AutomationProperties.Name="Restart recording"
                             Click="OnRestartClick"
                             Content="Restart"
-                            ToolTipService.ToolTip="Discard this take and immediately start over" />
+                            ToolTipService.ToolTip="Discard this take and start over" />
                         <Button
                             x:Name="DiscardButton"
                             AutomationProperties.AutomationId="DiscardRecordingButton"

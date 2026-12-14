@@ -7,6 +7,25 @@ namespace TinyClips.App;
 internal static class AppWindowPlacement
 {
     private const double DefaultDpi = 96.0;
+    private const int FloatingPanelGapDip = 12;
+
+    public static void MoveClearOfTeleprompter(AppWindow panel, nint hwnd, AppWindow teleprompter)
+    {
+        var position = panel.Position;
+        var size = panel.Size;
+        var promptPosition = teleprompter.Position;
+        var promptSize = teleprompter.Size;
+        var work = DisplayArea.GetFromWindowId(panel.Id, DisplayAreaFallback.Nearest).WorkArea;
+        var bounds = TeleprompterPlacement.FindClearPanelBounds(
+            new PixelRect(position.X, position.Y, size.Width, size.Height),
+            new PixelRect(promptPosition.X, promptPosition.Y, promptSize.Width, promptSize.Height),
+            new PixelRect(work.X, work.Y, work.Width, work.Height),
+            DipToPixels(FloatingPanelGapDip, GetScaleForWindow(hwnd)));
+        if (bounds is { } placed)
+        {
+            panel.Move(new PointInt32(placed.X, placed.Y));
+        }
+    }
 
     public static void CenterInCurrentWorkAreaAtDipSize(AppWindow appWindow, nint hwnd, int widthDip, int heightDip)
     {

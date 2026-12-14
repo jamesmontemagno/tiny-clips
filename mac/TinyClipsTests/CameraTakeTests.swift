@@ -117,6 +117,27 @@ final class CameraTakeTests: XCTestCase {
         XCTAssertEqual(CameraTakeTime.format(.nan), "0:00")
     }
 
+    // MARK: Panel placement
+
+    func testCameraPanelMovesBesideTheTeleprompterWhenVerticalSpaceIsTooShort() {
+        let work = CGRect(x: -1920, y: 40, width: 1920, height: 728)
+        let frame = CGRect(x: -1203, y: 240, width: 486, height: 444)
+        let prompt = CGRect(x: -1260, y: 220, width: 600, height: 184)
+
+        XCTAssertEqual(
+            CameraTakePanelPlacement.originClearOf(prompt, for: frame, in: work),
+            CGPoint(x: -1758, y: 240)
+        )
+    }
+
+    func testCameraPanelDoesNotMoveWhenNoClearPositionFits() {
+        let work = CGRect(x: 0, y: 0, width: 800, height: 600)
+        let frame = CGRect(x: 170, y: 120, width: 460, height: 420)
+        let prompt = CGRect(x: 100, y: 200, width: 600, height: 180)
+
+        XCTAssertNil(CameraTakePanelPlacement.originClearOf(prompt, for: frame, in: work))
+    }
+
     // MARK: Setup defaults
 
     func testAPlanSegmentScriptShowsInTheTeleprompterEvenWithTheSettingOff() {

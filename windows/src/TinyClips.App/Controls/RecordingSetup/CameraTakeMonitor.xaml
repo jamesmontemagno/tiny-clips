@@ -8,6 +8,14 @@
             <TextBlock x:Name="PreviewStatus" HorizontalAlignment="Center" VerticalAlignment="Center"
                        Text="Waiting for camera…" TextWrapping="Wrap" />
             <app:WebcamPreviewSurface x:Name="Preview" Visibility="Collapsed" />
+            <Border x:Name="CountdownOverlay" Width="112" Height="112"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Background="#CC000000" BorderBrush="#80FFFFFF" BorderThickness="2"
+                    CornerRadius="56" Visibility="Collapsed">
+                <TextBlock x:Name="CountdownText" HorizontalAlignment="Center"
+                           VerticalAlignment="Center" AutomationProperties.LiveSetting="Assertive"
+                           FontSize="52" FontWeight="Bold" Foreground="White" />
+            </Border>
         </Grid>
     </Border>
 </UserControl>

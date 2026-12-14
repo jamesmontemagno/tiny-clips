@@ -18,12 +18,19 @@ public partial class App
 
     private CameraTakeRun? _cameraTake;
 
-    /// <summary>One camera-only take that is recording: its recorder and how it ends.</summary>
+    /// <summary>One camera-only take, from when its recording window opens until its file is final.</summary>
     private sealed class CameraTakeRun
     {
-        public CameraTakeRun(CameraTakeRecorder recorder) => Recorder = recorder;
+        public CameraTakeRun(CameraTakeRecorder recorder, CancellationToken cancellationToken)
+        {
+            Recorder = recorder;
+            Preparing = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        }
 
         public CameraTakeRecorder Recorder { get; }
+
+        /// <summary>Canceled when the take ends before it records, while the camera opens or the countdown runs.</summary>
+        public CancellationTokenSource Preparing { get; }
 
         /// <summary>The path of the finished take, or null when it was discarded or nothing was recorded.</summary>
         public TaskCompletionSource<string?> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -33,12 +40,16 @@ public partial class App
 
         public int Finishing;
         public bool RestartRequested;
+
+        /// <summary>True once the countdown is over and the recorder writes the take.</summary>
+        public bool Live;
     }
 
     /// <summary>
     /// Records a camera-only take for a plan segment: confirms the camera and microphone in the
-    /// recording setup panel, then records them into one video. Returns the path of that video,
-    /// which the caller owns, or null when the person cancelled or discarded the take. Throws
+    /// recording setup panel, then opens the recording window, counts down over its camera preview
+    /// and records them into one video. Returns the path of that video, which the caller owns, or
+    /// null when the person cancelled or discarded the take. Throws
     /// <see cref="InvalidOperationException"/> with a sentence for the user when it cannot be made.
     /// </summary>
     private async Task<string?> RecordStudioCameraTakeAsync(
@@ -67,6 +78,11 @@ public partial class App
             var monitor = monitorService.GetMonitorUnderCursor() ?? monitorService.GetPrimaryMonitor();
 
             // Confirming is not skipped when the plan names the devices: this records the person.
+            if (transcript is not null)
+            {
+                ShowTeleprompter(transcript, monitor, settings, startPaused: true);
+            }
+
             var setup = await RecordingSetupWindow.RunCameraTakeAsync(
                 settings,
                 Services.GetRequiredService<IAudioDeviceService>(),
@@ -75,7 +91,8 @@ public partial class App
                 monitor,
                 segment.Setup,
                 hasScript: transcript is not null,
-                flow.Token);
+                cancellationToken: flow.Token,
+                getTeleprompterWindow: () => _teleprompter?.AppWindow);
             flow.Token.ThrowIfCancellationRequested();
             if (setup is null || !setup.WebcamEnabled)
             {
@@ -85,12 +102,14 @@ public partial class App
             while (true)
             {
                 flow.Token.ThrowIfCancellationRequested();
-                var result = await RecordStudioCameraTakeAttemptAsync(request, setup, monitor, settings, transcript, flow.Token);
+                var result = await RecordStudioCameraTakeAttemptAsync(
+                    request, setup, monitor, settings, transcript, flow.Token);
                 if (!result.Restart) return result.Path;
             }
         }
         finally
         {
+            HideTeleprompter();
             if (ReferenceEquals(_captureFlowCts, flow))
             {
                 _captureFlowCts = null;
@@ -108,16 +127,9 @@ public partial class App
     {
         CameraTakeRun? run = null;
         string? path = null;
-        var recording = false;
+        var registered = false;
         try
         {
-            var (countdownEnabled, countdownSeconds) = GetCountdown(settings, CaptureType.Video);
-            if (countdownEnabled && countdownSeconds > 0)
-            {
-                await CountdownWindow.RunAsync(countdownSeconds, monitor, cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-            }
-
             path = StudioCameraTakeFiles.NewPath();
             var recorder = new CameraTakeRecorder(
                 path,
@@ -129,39 +141,22 @@ public partial class App
                     LimitMicrophone = settings.MicrophoneLimiterEnabled,
                     AudioOffset = TimeSpan.FromMilliseconds(settings.AudioOffsetMilliseconds),
                 });
-            run = new CameraTakeRun(recorder);
-
-            try
-            {
-                await recorder.StartAsync(cancellationToken);
-            }
-            catch (Exception ex) when (ex is not (OperationCanceledException or InvalidOperationException))
-            {
-                Debug.WriteLine($"Camera take failed to start: {ex}");
-                throw new InvalidOperationException(
-                    "The camera couldn't be started. Make sure no other app is using it, then try again.", ex);
-            }
-
-            cancellationToken.ThrowIfCancellationRequested();
-
+            run = new CameraTakeRun(recorder, cancellationToken);
             recorder.CaptureFailed += (_, message) => _dispatcher?.TryEnqueue(() =>
             {
-                if (!ReferenceEquals(_cameraTake, run) || Volatile.Read(ref run.Finishing) != 0) return;
+                // A camera that fails while opening is reported by PrepareAsync instead.
+                if (!ReferenceEquals(_cameraTake, run) || !recorder.IsPrepared || Volatile.Read(ref run.Finishing) != 0) return;
                 ShowMessageNotification(message);
                 _ = FinishCameraTakeAsync(discard: false);
             });
 
+            // The recording window and the teleprompter come up straight away, while the camera
+            // opens; the take only records once the countdown over the preview is over.
             _cameraTake = run;
             s_cameraTakeActive = true;
-            recording = true;
+            registered = true;
             UpdateRecordingState();
-            AcquireDisplaySleepAssertionIfEnabled();
-            ShowCameraTakeIndicator(run, request, monitor, settings, transcript);
-            Announce(
-                AutomationNotificationKind.Other,
-                AutomationNotificationProcessing.MostRecent,
-                "Camera recording started.",
-                "CameraTakeRecordingStarted");
+            var window = ShowCameraTakeIndicator(run, request, monitor, settings, transcript);
 
             // From here the take is the person's to end; a host that gives up on it discards it.
             using var cancellation = cancellationToken.Register(() =>
@@ -170,12 +165,46 @@ public partial class App
                     if (ReferenceEquals(_cameraTake, run)) _ = FinishCameraTakeAsync(discard: true);
                 }));
 
+            try
+            {
+                await recorder.PrepareAsync(run.Preparing.Token);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                // Stopped or discarded before the camera was ready.
+                run.Completion.TrySetResult(null);
+                return (await run.Completion.Task, run.RestartRequested);
+            }
+            catch (Exception ex) when (ex is not (OperationCanceledException or InvalidOperationException))
+            {
+                Debug.WriteLine($"Camera take failed to start: {ex}");
+                throw new InvalidOperationException(
+                    "The camera couldn't be started. Make sure no other app is using it, then try again.", ex);
+            }
+
+            if (Volatile.Read(ref run.Finishing) == 0)
+            {
+                window.ConfigureAudioControls(false, false, recorder.CanMuteMicrophone, false);
+                var (countdownEnabled, countdownSeconds) = GetCountdown(settings, CaptureType.Video);
+                var counted = await window.RunCameraCountdownAsync(countdownEnabled ? countdownSeconds : 0);
+                if (counted && Volatile.Read(ref run.Finishing) == 0 && !run.Preparing.IsCancellationRequested)
+                {
+                    StartCameraTakeRecording(run, window);
+                }
+            }
+
+            if (!run.Live)
+            {
+                // Never awaited here: finishing waits for this attempt to clean up.
+                _ = FinishCameraTakeAsync(discard: true);
+            }
+
             var completedPath = await run.Completion.Task;
             return (completedPath, run.RestartRequested);
         }
         finally
         {
-            if (recording)
+            if (registered)
             {
                 _cameraTake = null;
                 s_cameraTakeActive = false;
@@ -190,6 +219,7 @@ public partial class App
             if (run is not null)
             {
                 await run.Recorder.DisposeAsync();
+                run.Preparing.Dispose();
             }
 
             // A take that was not handed on, because it was discarded, failed or never started, leaves nothing.
@@ -202,14 +232,31 @@ public partial class App
         }
     }
 
-    private void ShowCameraTakeIndicator(
+    private void StartCameraTakeRecording(CameraTakeRun run, RecordingIndicatorWindow window)
+    {
+        run.Recorder.Start();
+        run.Live = true;
+        window.SetWaitingToRecord(false);
+        AcquireDisplaySleepAssertionIfEnabled();
+        _teleprompter?.ResumeScrolling();
+        _recordingStartedUtc = DateTime.UtcNow;
+        _recordingElapsedBeforePause = TimeSpan.Zero;
+        StartRecordingTimer();
+        Announce(
+            AutomationNotificationKind.Other,
+            AutomationNotificationProcessing.MostRecent,
+            "Camera recording started.",
+            "CameraTakeRecordingStarted");
+    }
+
+    private RecordingIndicatorWindow ShowCameraTakeIndicator(
         CameraTakeRun run,
         StudioSegmentRecordingRequest request,
         MonitorInfo? monitor,
         ICaptureSettings settings,
         string? transcript)
     {
-        HideRecordingIndicator();
+        HideRecordingIndicator(preserveTeleprompter: transcript is not null);
 
         var hotKeys = Services.GetRequiredService<IHotKeyService>();
         var cameraMonitor = new CameraTakeMonitor();
@@ -235,25 +282,27 @@ public partial class App
         _recordingIndicator = window;
         window.UpdateElapsed(TimeSpan.Zero);
         window.SetStopEnabled(true);
+        window.SetWaitingToRecord(true);
         window.SetSegmentCue(request.Cue);
         window.SetRestartVisible(true);
-        window.ConfigureAudioControls(false, false, run.Recorder.CanMuteMicrophone, false);
+        window.ConfigureAudioControls(false, false, false, false);
         window.ShowNear(monitor, null);
 
-        // The same teleprompter as a screen recording, with its own settings and controls. It
-        // must never cover the camera preview.
+        // The script stays still until recording starts, and the window makes room for it
+        // without covering the camera preview when possible.
         if (transcript is not null)
         {
-            ShowTeleprompter(transcript, monitor, settings);
+            if (_teleprompter is null)
+            {
+                ShowTeleprompter(transcript, monitor, settings, startPaused: true);
+            }
             if (_teleprompter is { } teleprompter)
             {
-                window.MoveClearOf(teleprompter.AppWindow.Position, teleprompter.AppWindow.Size);
+                window.MoveClearOfTeleprompter(teleprompter.AppWindow);
             }
         }
 
-        _recordingStartedUtc = DateTime.UtcNow;
-        _recordingElapsedBeforePause = TimeSpan.Zero;
-        StartRecordingTimer();
+        return window;
     }
 
     private async Task RestartCameraTakeAsync(CameraTakeRun run)
@@ -284,6 +333,15 @@ public partial class App
         _recordingIndicator?.SetStopEnabled(false);
         HideTeleprompter();
 
+        if (!run.Live)
+        {
+            // Nothing is recorded before the countdown ends, so there is no take to keep.
+            run.Preparing.Cancel();
+            run.Completion.TrySetResult(null);
+            await WaitForCameraTakeAsync(run);
+            return;
+        }
+
         var path = await run.Recorder.StopAsync(discard);
         if (!discard)
         {
@@ -308,7 +366,7 @@ public partial class App
 
     private async Task PauseCameraTakeAsync()
     {
-        if (_cameraTake is not { } run || run.Recorder.IsPaused || Volatile.Read(ref run.Finishing) != 0)
+        if (_cameraTake is not { } run || !run.Live || run.Recorder.IsPaused || Volatile.Read(ref run.Finishing) != 0)
         {
             return;
         }
@@ -324,7 +382,7 @@ public partial class App
 
     private async Task ResumeCameraTakeAsync()
     {
-        if (_cameraTake is not { } run || !run.Recorder.IsPaused || Volatile.Read(ref run.Finishing) != 0)
+        if (_cameraTake is not { } run || !run.Live || !run.Recorder.IsPaused || Volatile.Read(ref run.Finishing) != 0)
         {
             return;
         }

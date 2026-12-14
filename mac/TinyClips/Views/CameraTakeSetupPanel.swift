@@ -84,7 +84,7 @@ final class CameraTakeSetupPanel: NSPanel {
         livePreview = nil
         contentView = nil
         await microphonePreview.finish()
-        // The countdown may be off. Wait for device release, not just for the panel to disappear.
+        // The recorder opens the camera next. Wait for device release, not just for the panel to disappear.
         if let preview {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 preview.stop { continuation.resume() }
@@ -200,7 +200,7 @@ private struct CameraTakeSetupView: View {
             }
 
             if hasScript {
-                Label("Your script scrolls in the teleprompter once recording starts. It isn't recorded.",
+                Label("The teleprompter is ready while you prepare. It starts scrolling after the countdown, when recording begins. It isn't recorded.",
                       systemImage: "text.alignleft")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -376,7 +376,7 @@ private struct CameraTakeSetupView: View {
             .buttonStyle(.borderedProminent)
             .keyboardShortcut(.defaultAction)
             .disabled(!canRecord)
-            .accessibilityHint("Records the camera for this segment. The recording becomes the segment's active take.")
+            .accessibilityHint("Opens the recording panel and records the camera for this segment after the countdown. The recording becomes the segment's active take.")
         }
         .controlSize(.large)
     }
@@ -477,18 +477,31 @@ enum CameraTakePanelPlacement {
         ))
     }
 
-    /// Moves a panel just below another window it covers, such as the teleprompter, or above it
-    /// when there is no room below, so the camera preview stays visible.
     static func move(_ panel: NSPanel, clearOf other: NSRect) {
-        let frame = panel.frame
-        guard frame.intersects(other),
-              let work = (panel.screen ?? NSScreen.main)?.visibleFrame else { return }
+        guard let work = (panel.screen ?? NSScreen.main)?.visibleFrame,
+              let origin = originClearOf(other, for: panel.frame, in: work) else { return }
+        panel.setFrameOrigin(origin)
+    }
+
+    nonisolated static func originClearOf(_ other: NSRect, for frame: NSRect, in work: NSRect) -> NSPoint? {
+        guard !frame.intersection(other).isEmpty,
+              frame.width <= work.width, frame.height <= work.height else { return nil }
         let gap: CGFloat = 12
-        let below = other.minY - gap - frame.height
-        let y = below >= work.minY ? below : other.maxY + gap
-        panel.setFrameOrigin(NSPoint(
-            x: max(work.minX, min(frame.minX, work.maxX - frame.width)),
-            y: max(work.minY, min(y, work.maxY - frame.height))
-        ))
+        let candidates = [
+            NSPoint(x: frame.minX, y: other.minY - frame.height - gap),
+            NSPoint(x: frame.minX, y: other.maxY + gap),
+            NSPoint(x: other.minX - frame.width - gap, y: frame.minY),
+            NSPoint(x: other.maxX + gap, y: frame.minY)
+        ]
+        for candidate in candidates {
+            let origin = NSPoint(
+                x: max(work.minX, min(candidate.x, work.maxX - frame.width)),
+                y: max(work.minY, min(candidate.y, work.maxY - frame.height))
+            )
+            if NSRect(origin: origin, size: frame.size).intersection(other).isEmpty {
+                return origin
+            }
+        }
+        return nil
     }
 }
