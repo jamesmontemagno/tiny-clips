@@ -32,6 +32,7 @@ public partial class App
         public TaskCompletionSource Finished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public int Finishing;
+        public bool RestartRequested;
     }
 
     /// <summary>
@@ -53,9 +54,6 @@ public partial class App
         using var flow = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _captureFlowCts = flow;
 
-        CameraTakeRun? run = null;
-        string? path = null;
-        var recording = false;
         try
         {
             _ = Task.Run(StudioCameraTakeFiles.CleanStale);
@@ -84,11 +82,40 @@ public partial class App
                 return null;
             }
 
+            while (true)
+            {
+                flow.Token.ThrowIfCancellationRequested();
+                var result = await RecordStudioCameraTakeAttemptAsync(request, setup, monitor, settings, transcript, flow.Token);
+                if (!result.Restart) return result.Path;
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_captureFlowCts, flow))
+            {
+                _captureFlowCts = null;
+            }
+        }
+    }
+
+    private async Task<(string? Path, bool Restart)> RecordStudioCameraTakeAttemptAsync(
+        StudioSegmentRecordingRequest request,
+        RecordingSetupResult setup,
+        MonitorInfo? monitor,
+        ICaptureSettings settings,
+        string? transcript,
+        CancellationToken cancellationToken)
+    {
+        CameraTakeRun? run = null;
+        string? path = null;
+        var recording = false;
+        try
+        {
             var (countdownEnabled, countdownSeconds) = GetCountdown(settings, CaptureType.Video);
             if (countdownEnabled && countdownSeconds > 0)
             {
-                await CountdownWindow.RunAsync(countdownSeconds, monitor, flow.Token);
-                flow.Token.ThrowIfCancellationRequested();
+                await CountdownWindow.RunAsync(countdownSeconds, monitor, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
             }
 
             path = StudioCameraTakeFiles.NewPath();
@@ -106,7 +133,7 @@ public partial class App
 
             try
             {
-                await recorder.StartAsync(flow.Token);
+                await recorder.StartAsync(cancellationToken);
             }
             catch (Exception ex) when (ex is not (OperationCanceledException or InvalidOperationException))
             {
@@ -115,10 +142,11 @@ public partial class App
                     "The camera couldn't be started. Make sure no other app is using it, then try again.", ex);
             }
 
-            flow.Token.ThrowIfCancellationRequested();
+            cancellationToken.ThrowIfCancellationRequested();
 
             recorder.CaptureFailed += (_, message) => _dispatcher?.TryEnqueue(() =>
             {
+                if (!ReferenceEquals(_cameraTake, run) || Volatile.Read(ref run.Finishing) != 0) return;
                 ShowMessageNotification(message);
                 _ = FinishCameraTakeAsync(discard: false);
             });
@@ -136,10 +164,14 @@ public partial class App
                 "CameraTakeRecordingStarted");
 
             // From here the take is the person's to end; a host that gives up on it discards it.
-            using var cancellation = flow.Token.Register(() =>
-                _dispatcher?.TryEnqueue(() => _ = FinishCameraTakeAsync(discard: true)));
+            using var cancellation = cancellationToken.Register(() =>
+                _dispatcher?.TryEnqueue(() =>
+                {
+                    if (ReferenceEquals(_cameraTake, run)) _ = FinishCameraTakeAsync(discard: true);
+                }));
 
-            return await run.Completion.Task;
+            var completedPath = await run.Completion.Task;
+            return (completedPath, run.RestartRequested);
         }
         finally
         {
@@ -166,11 +198,6 @@ public partial class App
                 StudioCameraTakeFiles.Delete(path);
             }
 
-            if (ReferenceEquals(_captureFlowCts, flow))
-            {
-                _captureFlowCts = null;
-            }
-
             run?.Finished.TrySetResult();
         }
     }
@@ -192,6 +219,7 @@ public partial class App
         window.PauseRequested = () => _ = PauseActiveRecordingAsync();
         window.ResumeRequested = () => _ = ResumeActiveRecordingAsync();
         window.DiscardRequested = () => _ = DiscardActiveRecordingAsync();
+        window.RestartRequested = () => _ = RestartCameraTakeAsync(run);
         window.MicrophoneMuteChanged = muted => run.Recorder.SetMicrophoneMuted(muted);
         window.Closed += (_, _) =>
         {
@@ -208,7 +236,7 @@ public partial class App
         window.UpdateElapsed(TimeSpan.Zero);
         window.SetStopEnabled(true);
         window.SetSegmentCue(request.Cue);
-        window.SetRestartVisible(false);
+        window.SetRestartVisible(true);
         window.ConfigureAudioControls(false, false, run.Recorder.CanMuteMicrophone, false);
         window.ShowNear(monitor, null);
 
@@ -226,6 +254,13 @@ public partial class App
         _recordingStartedUtc = DateTime.UtcNow;
         _recordingElapsedBeforePause = TimeSpan.Zero;
         StartRecordingTimer();
+    }
+
+    private async Task RestartCameraTakeAsync(CameraTakeRun run)
+    {
+        if (!ReferenceEquals(_cameraTake, run) || Volatile.Read(ref run.Finishing) != 0) return;
+        run.RestartRequested = true;
+        await FinishCameraTakeAsync(discard: true);
     }
 
     /// <summary>

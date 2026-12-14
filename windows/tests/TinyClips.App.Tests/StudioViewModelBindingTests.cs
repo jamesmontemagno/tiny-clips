@@ -559,6 +559,62 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         Assert.Equal(1, model.Manifest!.SchemaVersion);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NarrationRetryDiscardsOnlyTheCurrentAttemptAndKeepsTheDeviceAndPlayhead(bool failRetry)
+    {
+        var model = await OpenAsync(CreateProject(), enableTimelineImports: true);
+        model.Scrub(2.5);
+        var before = StudioProjectJson.WriteProject(model.Manifest!);
+        var microphone = new TinyClips.Core.Services.AudioInputDevice("microphone", "Test input");
+        var attempts = 0;
+        CancellationToken firstToken = default;
+        model.RecordNarration = async (vm, input, cancel) =>
+        {
+            Assert.Equal(microphone, input);
+            Assert.Equal(2.5, vm.ProjectPlayhead);
+            Assert.True(vm.IsAddingNarration);
+            Assert.False(vm.IsRecordingNarration);
+            Assert.False(cancel.IsCancellationRequested);
+            attempts++;
+            if (attempts == 1)
+            {
+                firstToken = cancel;
+                vm.ReportNarrationProgress(input, new(1, 0.6), cancel);
+                vm.RetryNarration();
+                vm.RetryNarration();
+                Assert.True(cancel.IsCancellationRequested);
+                Assert.False(vm.IsRecordingNarration);
+                vm.ReportNarrationProgress(input, new(2, 0.8), cancel);
+                Assert.False(vm.IsRecordingNarration);
+            }
+            else
+            {
+                Assert.Equal(2, attempts);
+                Assert.True(firstToken.IsCancellationRequested);
+                Assert.Equal(0, vm.NarrationLevel);
+                Assert.Empty(vm.NarrationElapsed);
+                if (failRetry) throw new IOException("Retry microphone disconnected.");
+                vm.ReportNarrationProgress(input, new(0, 0.1), cancel);
+                vm.CancelNarration();
+            }
+            await Task.Delay(Timeout.Infinite, cancel);
+        };
+
+        await model.AddNarrationAsync(null, microphone, TestContext.Current.CancellationToken);
+        Pump();
+
+        Assert.Equal(2, attempts);
+        Assert.Equal(before, StudioProjectJson.WriteProject(model.Manifest!));
+        Assert.False(model.CanUndo);
+        Assert.True(model.CanAddNarration);
+        Assert.False(model.IsAddingNarration);
+        Assert.False(model.IsRecordingNarration);
+        Assert.Equal(failRetry, model.HasError);
+        if (failRetry) Assert.Contains("Retry microphone disconnected", model.ErrorMessage);
+    }
+
     // ---- Selecting, stepping and playing
 
     [Fact]
