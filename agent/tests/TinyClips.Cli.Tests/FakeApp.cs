@@ -5,6 +5,8 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Buffers.Binary;
+using System.IO.Compression;
 
 namespace TinyClips.Cli.Tests;
 
@@ -22,8 +24,10 @@ internal sealed class FakeApp : IAsyncDisposable
     public bool Enabled { get; init; } = true;
     public bool Approve { get; init; } = true;
     public bool CloseBeforeReply { get; init; }
+    public string? ResponseLine { get; init; }
     public Func<CancellationToken, Task>? BeforeReply { get; init; }
     public string Endpoint { get; }
+    public Dictionary<string, JsonNode> Replies { get; } = [];
 
     public FakeApp(string? unixEndpoint = null, bool useNamedPipe = false)
     {
@@ -60,6 +64,70 @@ internal sealed class FakeApp : IAsyncDisposable
 
     public string ConfigPath => Path.Combine(_directory, "agent.json");
 
+    internal static JsonObject PreviewFixture()
+    {
+        const string data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jz1kAAAAASUVORK5CYII=";
+        return new JsonObject
+        {
+            ["path"] = "saved.png", ["mimeType"] = "image/png", ["sourceWidth"] = 1, ["sourceHeight"] = 1,
+            ["width"] = 1, ["height"] = 1, ["scaleX"] = 1.0, ["scaleY"] = 1.0, ["downscaled"] = false,
+            ["byteLength"] = Convert.FromBase64String(data).Length, ["data"] = data,
+        };
+    }
+
+    internal static JsonObject LargePreviewFixture()
+    {
+        const int width = 768, height = 512;
+        using var png = new MemoryStream();
+        png.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
+        var header = new byte[13];
+        BinaryPrimitives.WriteInt32BigEndian(header, width);
+        BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(4), height);
+        header[8] = 8;
+        header[9] = 2;
+        WriteChunk("IHDR", header);
+        using var compressed = new MemoryStream();
+        using (var zlib = new ZLibStream(compressed, CompressionLevel.Fastest, leaveOpen: true))
+        {
+            var row = new byte[width * 3 + 1];
+            var random = new Random(17);
+            for (var y = 0; y < height; y++)
+            {
+                random.NextBytes(row.AsSpan(1));
+                zlib.Write(row);
+            }
+        }
+        WriteChunk("IDAT", compressed.ToArray());
+        WriteChunk("IEND", []);
+        var result = PreviewFixture();
+        result["width"] = width;
+        result["sourceWidth"] = width;
+        result["height"] = height;
+        result["sourceHeight"] = height;
+        result["byteLength"] = (int)png.Length;
+        result["data"] = Convert.ToBase64String(png.ToArray());
+        return result;
+
+        void WriteChunk(string type, byte[] data)
+        {
+            Span<byte> number = stackalloc byte[4];
+            BinaryPrimitives.WriteInt32BigEndian(number, data.Length);
+            png.Write(number);
+            var name = Encoding.ASCII.GetBytes(type);
+            png.Write(name);
+            png.Write(data);
+            uint crc = uint.MaxValue;
+            foreach (var bytes in new[] { name, data })
+            foreach (var value in bytes)
+            {
+                crc ^= value;
+                for (var bit = 0; bit < 8; bit++) crc = (crc >> 1) ^ ((crc & 1) == 1 ? 0xedb88320u : 0);
+            }
+            BinaryPrimitives.WriteUInt32BigEndian(number, ~crc);
+            png.Write(number);
+        }
+    }
+
     public static string Decide(Contract contract, bool enabled, string[]? scopes, string command)
     {
         if (command == "session.hello") return "allow";
@@ -87,11 +155,20 @@ internal sealed class FakeApp : IAsyncDisposable
         var decision = Decide(Contract.Current, Enabled, scopes, command);
         if (decision is not ("allow" or "approve")) return Fail(decision);
         if (decision == "approve" && !Approve) return Fail("approval_denied");
+        if (Replies.TryGetValue(command, out var reply))
+            return new JsonObject { ["id"] = id, ["ok"] = true, ["result"] = reply.DeepClone() };
 
         switch (command)
         {
             case "session.hello":
-                return Ok(new JsonObject { ["app"] = "TinyClips", ["automationEnabled"] = Enabled });
+                return Ok(new JsonObject
+                {
+                    ["app"] = "TinyClips", ["version"] = "test", ["build"] = "direct",
+                    ["platform"] = Contract.CurrentPlatform ?? "macos", ["protocolVersion"] = 1,
+                    ["automationEnabled"] = Enabled,
+                    ["commands"] = new JsonArray(Contract.Current.Commands.Select(c => (JsonNode)JsonValue.Create(c.Name)).ToArray()),
+                    ["features"] = new JsonArray(Discovery.LibraryQueryFeature),
+                });
             case "session.pair":
             {
                 var pairingId = $"p{_pairings.Count + 1}";
@@ -176,7 +253,7 @@ internal sealed class FakeApp : IAsyncDisposable
                     var response = Handle(JsonNode.Parse(line)!.AsObject());
                     if (CloseBeforeReply) return;
                     if (BeforeReply is not null) await BeforeReply(_stop.Token);
-                    await stream.WriteAsync(Encoding.UTF8.GetBytes(response.ToJsonString() + "\n"), _stop.Token);
+                    await stream.WriteAsync(Encoding.UTF8.GetBytes((ResponseLine ?? response.ToJsonString()) + "\n"), _stop.Token);
                     await stream.FlushAsync(_stop.Token);
                 }
             }

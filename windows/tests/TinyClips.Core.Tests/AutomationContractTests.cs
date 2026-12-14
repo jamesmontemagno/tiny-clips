@@ -293,6 +293,16 @@ public sealed class AutomationContractTests
         Assert.False(AutomationHost.TryValidateParams(
             list, new System.Text.Json.Nodes.JsonObject { ["limit"] = "ten" }, out _, out _));
 
+        foreach (var key in new[] { "query", "since", "before", "cursor" })
+        {
+            Assert.False(AutomationHost.TryValidateParams(
+                list, new System.Text.Json.Nodes.JsonObject { [key] = null }, out _, out error));
+            Assert.Contains(key, error);
+        }
+        Assert.True(AutomationHost.TryValidateParams(
+            list, new System.Text.Json.Nodes.JsonObject { ["kind"] = null }, out filled, out _));
+        Assert.Equal("all", filled["kind"]!.GetValue<string>());
+
         Assert.True(contract.TryGetCommand("library.delete", out var delete));
         Assert.False(AutomationHost.TryValidateParams(delete, new System.Text.Json.Nodes.JsonObject(), out _, out error));
         Assert.Contains("path", error);

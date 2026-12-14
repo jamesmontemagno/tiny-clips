@@ -300,7 +300,8 @@ final class AutomationController: ObservableObject {
             "build": Self.buildFlavor,
             "protocolVersion": contract.protocolVersion,
             "automationEnabled": isEnabled && isRunning,
-            "commands": contract.sessionCommands + supported
+            "commands": contract.sessionCommands + supported,
+            "features": (contract.features ?? []).filter { $0 == AutomationLibrary.queryFeature }
         ]
     }
 

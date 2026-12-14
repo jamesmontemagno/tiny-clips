@@ -13,11 +13,93 @@
   "sensitiveScopes": ["delete", "discard"],
   "retiredScopes": ["upload"],
   "sessionCommands": ["session.hello", "session.pair", "session.pairStatus"],
+  "features": ["library.query.v1"],
+  "resultSchemas": {
+    "session.hello": {
+      "type": "object",
+      "properties": {
+        "app": { "type": "string" }, "version": { "type": "string" },
+        "platform": { "type": "string", "enum": ["macos", "windows"] },
+        "build": { "type": "string", "enum": ["direct", "store"] },
+        "protocolVersion": { "type": "integer" }, "automationEnabled": { "type": "boolean" },
+        "commands": { "type": "array", "items": { "type": "string" } },
+        "features": { "type": "array", "items": { "type": "string" } }
+      }, "required": ["app", "version", "platform", "build", "protocolVersion", "automationEnabled", "commands"]
+    },
+    "app.status": {
+      "type": "object", "properties": {
+        "app": { "type": "string" }, "version": { "type": "string" }, "platform": { "type": "string" },
+        "build": { "type": "string" }, "recording": { "type": "string" }, "busy": { "type": "boolean" },
+        "automationEnabled": { "type": "boolean" }, "screenRecordingPermission": { "type": "boolean" }
+      }, "required": ["app", "version", "platform", "build", "recording", "busy", "automationEnabled"]
+    },
+    "capture.targets": {
+      "type": "object", "properties": {
+        "displays": { "type": "array", "items": { "type": "object", "properties": {
+          "id": { "type": "string" }, "name": { "type": "string" }, "width": { "type": "integer" },
+          "height": { "type": "integer" }, "scaleFactor": { "type": "number" }
+        }, "required": ["id", "name", "width", "height", "scaleFactor"] } },
+        "windows": { "type": "array", "items": { "type": "object", "properties": {
+          "id": { "type": "string" }, "title": { "type": "string" }, "app": { "type": "string" }
+        }, "required": ["id", "title", "app"] } }
+      }
+    },
+    "capture.screenshot": {
+      "type": "object", "properties": {
+        "path": { "type": "string" }, "mode": { "type": "string" },
+        "width": { "type": "integer", "minimum": 1 }, "height": { "type": "integer", "minimum": 1 },
+        "windowArea": { "type": "object", "properties": {
+          "displayId": { "type": "string" }, "fixed": { "type": "boolean" }, "clipped": { "type": "boolean" },
+          "region": { "type": "object", "properties": {
+            "x": { "type": "integer" }, "y": { "type": "integer" },
+            "width": { "type": "integer" }, "height": { "type": "integer" }
+          }, "required": ["x", "y", "width", "height"] }
+        }, "required": ["displayId", "fixed", "clipped", "region"] }
+      }, "required": ["path"]
+    },
+    "recording.status": {
+      "type": "object", "properties": {
+        "state": { "type": "string", "enum": ["idle", "countdown", "recording", "paused", "processing"] },
+        "busy": { "type": "boolean" }, "kind": { "type": "string", "enum": ["video", "gif"] },
+        "microphone": { "type": "boolean" }, "camera": { "type": "boolean" },
+        "error": { "type": "object", "properties": { "code": { "type": "string" }, "message": { "type": "string" } }, "required": ["code", "message"] },
+        "studioTake": { "type": "object", "properties": {
+          "takeProjectId": { "type": "string" }, "inserted": { "type": "boolean" },
+          "segmentId": { "type": "string" }, "takeId": { "type": ["string", "null"] }
+        }, "required": ["takeProjectId", "inserted"] }
+      }, "required": ["state", "busy"]
+    },
+    "library.list": {
+      "type": "object", "properties": {
+        "items": { "type": "array", "items": { "type": "object", "properties": {
+          "path": { "type": "string" }, "name": { "type": "string" },
+          "kind": { "type": "string", "enum": ["screenshot", "video", "gif"] },
+          "createdAt": { "type": "string" }, "sizeBytes": { "type": "integer" }
+        }, "required": ["path", "name", "kind", "createdAt", "sizeBytes"] } },
+        "nextCursor": { "type": "string" }
+      }, "required": ["items"]
+    },
+    "library.preview": {
+      "type": "object", "properties": {
+        "path": { "type": "string" }, "mimeType": { "type": "string", "enum": ["image/png"] },
+        "sourceWidth": { "type": "integer", "minimum": 1, "maximum": 64000000 }, "sourceHeight": { "type": "integer", "minimum": 1, "maximum": 64000000 },
+        "width": { "type": "integer", "minimum": 1, "maximum": 2048 }, "height": { "type": "integer", "minimum": 1, "maximum": 2048 },
+        "byteLength": { "type": "integer", "minimum": 1, "maximum": 2097152 },
+        "scaleX": { "type": "number", "minimum": 0, "maximum": 1 }, "scaleY": { "type": "number", "minimum": 0, "maximum": 1 },
+        "downscaled": { "type": "boolean" }, "data": { "type": "string", "contentEncoding": "base64" }
+      }, "required": ["path", "mimeType", "sourceWidth", "sourceHeight", "width", "height", "byteLength", "scaleX", "scaleY", "downscaled", "data"]
+    },
+    "library.reveal": { "type": "object", "properties": { "revealed": { "type": ["boolean", "string"] } }, "required": ["revealed"] },
+    "library.copy": { "type": "object", "properties": { "copied": { "type": ["boolean", "string"] } }, "required": ["copied"] },
+    "library.delete": { "type": "object", "properties": { "deleted": { "type": ["boolean", "string"] }, "trashPath": { "type": ["string", "null"] } }, "required": ["deleted"] },
+    "library.export": { "type": "object", "properties": { "path": { "type": "string" }, "outputPath": { "type": "string" } }, "required": ["path", "outputPath"] }
+  },
   "commands": [
     { "name": "app.status", "scope": "read", "description": "App name, version, platform, recording state, and automation state.", "params": {} },
     { "name": "app.open", "scope": "read", "description": "Open an app window. Optional guideTopic selects a feature in the Guide, including an already-open Guide; valid only for window=guide. Guide results include the selected guideTopic. Omission preserves the current topic, or starts at capture for a new Guide.", "params": { "window": { "type": "string", "enum": ["settings", "library", "guide"], "required": true }, "guideTopic": { "type": "string", "enum": ["capture", "editor", "recording", "studio", "library", "agents", "help"], "description": "Optional Guide topic. Only valid when window is guide; does not launch a capture or change settings." } } },
     { "name": "recording.status", "scope": "read", "description": "Current recording state: idle, countdown, recording, paused, or processing, with effective microphone/camera capture booleans. macOS reports running device sessions and an optional error {code, message} for asynchronous startup/device failures; poll after starting. After a studio.timeline.record take finishes, studioTake {takeProjectId, inserted} names the take's separate Library draft and whether the destination received its copy, until the next capture starts.", "params": {} },
-    { "name": "library.list", "scope": "read", "description": "List recent captures, newest first.", "params": { "limit": { "type": "integer", "default": 20 }, "kind": { "type": "string", "enum": ["screenshot", "video", "gif", "all"], "default": "all" } } },
+    { "name": "library.list", "scope": "read", "description": "List saved captures newest first. Optional literal filename query, inclusive since and exclusive before (ISO-8601 with timezone), and opaque cursor require hello feature library.query.v1. Dates use existing createdAt semantics: creation on macOS, last-write on Windows. Reuse identical filters with nextCursor; absent nextCursor means the end. Traversal is best-effort, not a snapshot: renamed or retimed files may repeat or be missed.", "params": { "limit": { "type": "integer", "minimum": 1, "maximum": 500, "default": 20 }, "kind": { "type": "string", "enum": ["screenshot", "video", "gif", "all"], "default": "all" }, "query": { "type": "string", "description": "Case-insensitive literal filename substring, not OCR, a path, wildcard, or regex." }, "since": { "type": "string", "description": "Inclusive ISO-8601 timestamp with timezone." }, "before": { "type": "string", "description": "Exclusive ISO-8601 timestamp with timezone." }, "cursor": { "type": "string", "description": "Opaque nextCursor from the preceding page. Keep filters unchanged; limit may change." } } },
+    { "name": "library.preview", "scope": "export", "description": "Explicitly send a saved Library screenshot's pixels to the connected agent. Prefer an annotated/redacted copy for sensitive content. Returns bounded PNG data and source/preview dimensions; MCP emits image content with metadata. No file is changed and no capture occurs. Never upscales; may further downscale to fit 2 MiB. Coordinates map by sourceX=previewX/scaleX and sourceY=previewY/scaleY.", "params": { "path": { "type": "string", "required": true }, "maxDimension": { "type": "integer", "minimum": 256, "maximum": 2048, "default": 1600 } } },
     { "name": "settings.get", "scope": "read", "description": "Read automation-visible settings. recentCapturesLimit reports the tray/menu count, from 5 through 30.", "params": { "key": { "type": "string" } } },
     { "name": "notifications.status", "scope": "read", "platforms": ["macos"], "description": "macOS only: read system notification authorization status, current alert-display availability, and canRequest, separately from the showSaveNotifications preference.", "params": {} },
     { "name": "notifications.requestPermission", "scope": "settings", "platforms": ["macos"], "description": "macOS only: request notification permission if not yet determined. The user must answer the macOS prompt. Returns permission_required if not granted; never changes the after-save preference.", "params": {} },

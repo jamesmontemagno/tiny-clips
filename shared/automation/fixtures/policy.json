@@ -1,6 +1,8 @@
 {
   "description": "Expected AutomationPolicy decisions. decision is allow, approve (allowed after in-app approval), or an error code.",
   "cases": [
+    { "name": "preview requires export", "enabled": true, "scopes": ["read", "capture"], "command": "library.preview", "decision": "missing_scope" },
+    { "name": "preview is an explicit export without mutation", "enabled": true, "scopes": ["export"], "command": "library.preview", "decision": "allow" },
     {
       "name": "disabled blocks everything",
       "enabled": false,

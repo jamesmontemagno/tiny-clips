@@ -75,6 +75,32 @@ public class PluginTests
     }
 
     [Fact]
+    public void SkillReferencesRemainPortableAndCommandNamesExist()
+    {
+        var knownTools = McpServer.ListTools("macos").Concat(McpServer.ListTools("windows")).Select(tool => tool.Name).ToHashSet();
+        foreach (var skill in Directory.GetDirectories(Path.Combine(PluginRoot, "skills")))
+        foreach (var file in Directory.GetFiles(skill, "*.md", SearchOption.AllDirectories))
+        {
+            var text = File.ReadAllText(file);
+            foreach (Match link in Regex.Matches(text, @"\[[^\]]+\]\(([^)#]+)(?:#[^)]*)?\)"))
+            {
+                var target = link.Groups[1].Value;
+                if (Uri.TryCreate(target, UriKind.Absolute, out _)) continue;
+                var resolved = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, target));
+                Assert.StartsWith(skill + Path.DirectorySeparatorChar, resolved);
+                Assert.True(File.Exists(resolved), $"Missing portable reference: {target}");
+            }
+            foreach (Match tool in Regex.Matches(text, @"\btinyclips_[a-z][A-Za-z0-9_]*"))
+                Assert.Contains(tool.Value, knownTools);
+            foreach (Match command in Regex.Matches(text, @"\b(?:app|capture|editor|recording|library|studio|settings|notifications)\.[a-zA-Z][a-zA-Z0-9.]*[a-zA-Z0-9]\b"))
+                Assert.True(Contract.Current.Find(command.Value) is not null ||
+                    command.Value == Discovery.LibraryQueryFeature ||
+                    Contract.Current.Commands.Any(entry => entry.Name.StartsWith(command.Value + ".", StringComparison.Ordinal)),
+                    $"Unknown Skill command: {command.Value}");
+        }
+    }
+
+    [Fact]
     public void SkillsFollowTheAgentSkillsNamingRules()
     {
         var skills = Directory.GetDirectories(Path.Combine(PluginRoot, "skills"));

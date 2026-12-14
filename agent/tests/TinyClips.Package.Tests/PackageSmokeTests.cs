@@ -82,6 +82,7 @@ public class PackageSmokeTests
         try
         {
             await using var app = new FakeApp();
+            app.Replies["library.preview"] = FakeApp.LargePreviewFixture();
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
             timeout.CancelAfter(TimeSpan.FromMinutes(3));
             var cancellationToken = timeout.Token;
@@ -142,7 +143,7 @@ public class PackageSmokeTests
             Assert.Equal(2, unauthorized.ExitCode);
             Assert.Equal("unauthorized", (string?)JsonNode.Parse(unauthorized.Error)!["error"]!["code"]);
             var pair = await RunAsync(executable,
-                [.. prefix, "pair", "--name", "package smoke", "--scopes", "read,capture"], environment, cancellationToken);
+                [.. prefix, "pair", "--name", "package smoke", "--scopes", "read,capture,export"], environment, cancellationToken);
             Assert.True(pair.ExitCode == 0, pair.Error + pair.Output);
             Assert.True(JsonNode.Parse(pair.Output)!["paired"]!.GetValue<bool>());
             var screenshot = await RunAsync(executable,
@@ -165,13 +166,18 @@ public class PackageSmokeTests
                 Assert.Equal(PackageVersion, client.ServerInfo!.Version);
                 if (protocolVersion is not null) Assert.Equal(protocolVersion, client.NegotiatedProtocolVersion);
                 var listed = await client.ListToolsAsync(new ListToolsRequestParams(), cancellationToken);
-                Assert.Equal(expectedCommands.Length + 1, listed.Tools.Count);
+                Assert.Equal(expectedCommands.Length + 2, listed.Tools.Count);
                 Assert.Contains(listed.Tools, t => t.Name == "tinyclips_status");
                 var captured = await client.CallToolAsync("tinyclips_capture_screenshot",
                     new Dictionary<string, object?> { ["mode"] = "screen" }, cancellationToken: cancellationToken);
                 Assert.False(captured.IsError);
                 var text = Assert.IsType<TextContentBlock>(Assert.Single(captured.Content)).Text;
                 Assert.Equal("/tmp/shot-screen.png", (string?)JsonNode.Parse(text)!["path"]);
+                var preview = await client.CallToolAsync("tinyclips_library_preview",
+                    new Dictionary<string, object?> { ["path"] = "saved.png" }, cancellationToken: cancellationToken);
+                Assert.False(preview.IsError);
+                Assert.Single(preview.Content.OfType<ImageContentBlock>());
+                Assert.False(preview.StructuredContent!.Value.TryGetProperty("data", out _));
                 var denied = await client.CallToolAsync("tinyclips_recording_startVideo", cancellationToken: cancellationToken);
                 Assert.True(denied.IsError);
                 Assert.Contains("missing_scope", Assert.IsType<TextContentBlock>(Assert.Single(denied.Content)).Text);

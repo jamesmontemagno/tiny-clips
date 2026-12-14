@@ -194,6 +194,20 @@ public sealed class AutomationHost
 
             requestLifetime.Token.ThrowIfCancellationRequested();
             var result = await _handler.ExecuteAsync(context, requestLifetime.Token).ConfigureAwait(false);
+            if (command == "library.preview")
+            {
+                requestLifetime.Token.ThrowIfCancellationRequested();
+                if (!_isEnabled())
+                    return Fail(id, command, client, AutomationErrorCodes.AutomationDisabled,
+                        MessageFor(AutomationErrorCodes.AutomationDisabled, command, client));
+                liveClient = _clients.FindByToken(request.Token);
+                if (liveClient?.Id != client.Id)
+                    return Fail(id, command, client, AutomationErrorCodes.Unauthorized,
+                        MessageFor(AutomationErrorCodes.Unauthorized, command, client));
+                if (definition.MissingScope(liveClient.Scopes) is not null)
+                    return Fail(id, command, liveClient, AutomationErrorCodes.MissingScope,
+                        MessageFor(AutomationErrorCodes.MissingScope, command, liveClient));
+            }
             Audit(command, "ok", client, null, approved);
             return AutomationResponse.Success(id, result);
         }
@@ -236,6 +250,8 @@ public sealed class AutomationHost
             ["protocolVersion"] = _contract.ProtocolVersion,
             ["automationEnabled"] = enabled,
             ["commands"] = commands,
+            ["features"] = new JsonArray(_handler.SupportedFeatures.Where(_contract.Features.Contains)
+                .Select(feature => (JsonNode)JsonValue.Create(feature)).ToArray()),
         };
     }
 
@@ -439,6 +455,17 @@ public sealed class AutomationHost
                 if (!definition.Parameters.ContainsKey(key) || value is null)
                 {
                     error = $"Unknown or null parameter: {key}.";
+                    return false;
+                }
+            }
+        }
+        if (definition.Name == "library.list" && supplied is not null)
+        {
+            foreach (var key in new[] { "query", "since", "before", "cursor" })
+            {
+                if (supplied.TryGetPropertyValue(key, out var value) && value is null)
+                {
+                    error = $"{key} must be a string.";
                     return false;
                 }
             }

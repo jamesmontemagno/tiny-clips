@@ -43,11 +43,12 @@ struct AutomationContract: Decodable {
     var errors: [String: String]
     /// Scopes older clients may still request or hold; pairing ignores them and they grant nothing.
     private var storedRetiredScopes: [String]?
+    var features: [String]?
 
     var retiredScopes: [String] { storedRetiredScopes ?? [] }
 
     private enum CodingKeys: String, CodingKey {
-        case protocolVersion, scopes, sensitiveScopes, sessionCommands, commands, errors
+        case protocolVersion, scopes, sensitiveScopes, sessionCommands, commands, errors, features
         case storedRetiredScopes = "retiredScopes"
     }
 

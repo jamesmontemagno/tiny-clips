@@ -1,0 +1,24 @@
+{
+  "cases": [
+    { "command": "session.hello", "platform": "macos", "result": { "app": "TinyClips", "version": "test", "platform": "macos", "build": "store", "protocolVersion": 1, "automationEnabled": true, "commands": ["session.hello", "library.list"], "features": ["library.query.v1"] } },
+    { "command": "session.hello", "platform": "windows", "result": { "app": "Tiny Clips", "version": "test", "platform": "windows", "build": "direct", "protocolVersion": 1, "automationEnabled": true, "commands": ["library.list"] } },
+    { "command": "app.status", "platform": "macos", "result": { "app": "TinyClips", "version": "test", "platform": "macos", "build": "direct", "recording": "idle", "busy": false, "automationEnabled": true, "screenRecordingPermission": false } },
+    { "command": "app.status", "platform": "windows", "result": { "app": "Tiny Clips", "version": "test", "platform": "windows", "build": "store", "recording": "idle", "busy": false, "automationEnabled": true } },
+    { "command": "capture.targets", "platform": "macos", "result": { "windows": [{ "id": "window-1", "title": "Editor", "app": "Example", "width": 640, "height": 480 }] } },
+    { "command": "capture.targets", "platform": "windows", "result": { "displays": [{ "id": "display-1", "name": "Display 1", "width": 1920, "height": 1080, "scaleFactor": 1.5 }], "windows": [] } },
+    { "command": "capture.screenshot", "platform": "macos", "result": { "path": "/captures/shot.png", "mode": "window", "width": 640, "height": 480 } },
+    { "command": "capture.screenshot", "platform": "windows", "result": { "path": "C:\\captures\\shot.png", "mode": "windowArea", "width": 640, "height": 480, "windowArea": { "displayId": "display-1", "region": { "x": 0, "y": 2, "width": 640, "height": 480 }, "fixed": true, "clipped": false } } },
+    { "command": "recording.status", "platform": "macos", "result": { "state": "idle", "busy": false, "microphone": false, "camera": false, "error": { "code": "conflict", "message": "Destination changed." }, "studioTake": { "takeProjectId": "p", "inserted": false, "segmentId": "s", "takeId": null } } },
+    { "command": "recording.status", "platform": "windows", "result": { "state": "paused", "busy": true, "kind": "video", "microphone": true, "camera": false } },
+    { "command": "library.list", "platform": "macos", "result": { "items": [{ "path": "/captures/shot.png", "name": "shot.png", "kind": "screenshot", "createdAt": "2026-01-02T12:00:00Z", "sizeBytes": 123 }], "nextCursor": "opaque" } },
+    { "command": "library.list", "platform": "windows", "result": { "items": [] } },
+    { "command": "library.reveal", "platform": "macos", "result": { "revealed": "/captures/shot.png" } },
+    { "command": "library.reveal", "platform": "windows", "result": { "revealed": true } },
+    { "command": "library.copy", "platform": "macos", "result": { "copied": "/captures/shot.png" } },
+    { "command": "library.copy", "platform": "windows", "result": { "copied": true } },
+    { "command": "library.delete", "platform": "macos", "result": { "deleted": "/captures/shot.png", "trashPath": "/trash/shot.png" } },
+    { "command": "library.delete", "platform": "windows", "result": { "deleted": true, "trashPath": null } },
+    { "command": "library.export", "platform": "macos", "result": { "path": "/captures/shot.png", "outputPath": "/captures/copy.png" } },
+    { "command": "library.export", "platform": "windows", "result": { "path": "C:\\captures\\shot.png", "outputPath": "C:\\captures\\copy.png" } }
+  ]
+}

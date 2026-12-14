@@ -69,6 +69,8 @@ public sealed class AutomationContract
 
     public IReadOnlyList<string> SessionCommands { get; }
 
+    public IReadOnlyList<string> Features { get; private init; } = [];
+
     public IReadOnlyList<AutomationCommandDefinition> Commands { get; }
 
     /// <summary>Error code to description.</summary>
@@ -164,6 +166,10 @@ public sealed class AutomationContract
             errors[error.Name] = error.Value.GetString() ?? string.Empty;
         }
 
-        return new AutomationContract(protocolVersion, scopes, sensitive, retired, sessionCommands, commands, errors);
+        return new AutomationContract(protocolVersion, scopes, sensitive, retired, sessionCommands, commands, errors)
+        {
+            Features = root.TryGetProperty("features", out var features)
+                ? features.EnumerateArray().Select(feature => feature.GetString()!).ToArray() : [],
+        };
     }
 }

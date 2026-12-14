@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- Agent Control supports filename/date-filtered Library pagination and explicitly requested saved-screenshot previews with `export` scope. Previews are bounded, preserve source files, and never attach automatically to captures; live capability metadata lets agents detect support.
 - Studio and the screenshot editor include eleven square image backdrops in a keyboard-accessible gallery, shared with macOS. Choose **None / Solid / Gradient / Image** using the style dropdown; only **Image** shows the gallery, with an outlined custom-image tile first. Studio copies gallery images into the project so saves and exports remain portable. The gallery is UI-only.
 - The multi-display picker shows a snapshot of each display so you can see which screen to capture. Previews are not saved and are not available through Agent Control.
 - Studio's **How do you want to start?** window has **Open a Studio project**, which opens a project you saved as a `.tinyclips` file. This is UI-only.

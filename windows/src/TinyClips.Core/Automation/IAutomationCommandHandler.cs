@@ -45,6 +45,8 @@ public interface IAutomationCommandHandler
     /// <summary>The contract commands this build implements. Others return <c>not_supported</c>.</summary>
     IReadOnlyCollection<string> SupportedCommands { get; }
 
+    IReadOnlyCollection<string> SupportedFeatures => [];
+
     /// <summary>
     /// Runs a command. Report contract failures by throwing <see cref="AutomationException"/>;
     /// any other exception becomes <c>internal</c>.

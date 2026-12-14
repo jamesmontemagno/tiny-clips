@@ -24,6 +24,8 @@ internal static class Cli
                                                  Ask the app for access (approve it in Tiny Clips)
           tinyclips unpair                       Forget this machine's saved token
           tinyclips commands                     List every command with its scope
+          tinyclips commands --supported         List commands advertised by the running app
+          tinyclips doctor [--command <name>]     Read-only connection and capability checks
           tinyclips <command> [key=value ...]    Run a command, e.g. tinyclips capture.screenshot mode=screen
           tinyclips call <command> [--params '{"{"}"k":"v"{"}"}'] [key=value ...]
           tinyclips mcp                          Run the MCP server on stdio
@@ -69,7 +71,17 @@ internal static class Cli
                     return Success;
                 }
                 case "commands":
-                    await PrintAsync(env, new JsonArray(Contract.Current.CommandsForPlatform(Contract.CurrentPlatform).Select(c =>
+                {
+                    var entries = Contract.Current.CommandsForPlatform(Contract.CurrentPlatform);
+                    if (flags.ContainsKey("supported"))
+                    {
+                        var hello = await Discovery.HelloAsync(env, cancellationToken);
+                        if (!hello["automationEnabled"]!.GetValue<bool>())
+                            throw new AutomationException("automation_disabled", "Enable Agent Control in Tiny Clips Settings.");
+                        var supported = Discovery.Names(hello, "commands", true);
+                        entries = entries.Where(entry => supported.Contains(entry.Name));
+                    }
+                    await PrintAsync(env, new JsonArray(entries.Select(c =>
                     {
                         var item = new JsonObject
                         {
@@ -78,9 +90,21 @@ internal static class Cli
                         };
                         if (c.AdditionalScopes.Count > 0)
                             item["additionalScopes"] = new JsonArray(c.AdditionalScopes.Select(s => (JsonNode)s).ToArray());
+                        if (Contract.Current.OutputSchema(c.Name) is { } outputSchema)
+                            item["outputSchema"] = outputSchema;
                         return (JsonNode)item;
                     }).ToArray()));
                     return Success;
+                }
+                case "doctor":
+                {
+                    if (rest.Count != 0 || flags.Keys.Any(key => key != "command") ||
+                        (flags.ContainsKey("command") && string.IsNullOrWhiteSpace(flags["command"])))
+                        throw new UsageException("Usage: tinyclips doctor [--command <contract-command>]");
+                    var report = await Discovery.DoctorAsync(env, flags.GetValueOrDefault("command"), cancellationToken);
+                    await PrintAsync(env, report);
+                    return report["ready"]!.GetValue<bool>() ? Success : CommandError;
+                }
                 case "mcp":
                     await McpServer.RunAsync(env, cancellationToken);
                     return Success;
@@ -166,6 +190,7 @@ internal static class Cli
         var command = Contract.Current.Find(name) ?? throw new UsageException($"Unknown command \"{name}\". Run \"tinyclips commands\".");
         var parameters = BuildParams(command, pairs, flags.GetValueOrDefault("params"));
         if (Contract.Validate(command, parameters) is { } problem) throw new UsageException(problem);
+        await Discovery.PreflightAsync(env, name, parameters, cancellationToken);
         await PrintAsync(env, await AutomationClient.SendAsync(env, name, parameters, cancellationToken: cancellationToken));
         return Success;
     }
