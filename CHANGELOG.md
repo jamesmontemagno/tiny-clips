@@ -23,6 +23,7 @@ All notable changes to this project will be documented in this file.
 - What's New highlights Studio Plan Mode, multi-clip timelines, and the new screenshot drawing and annotation tools in Tiny Clips 2.4.
 
 ### Fixed
+- Studio's Fade Through Black and Fade Through White transitions use separate video tracks at the join so playback can fade smoothly into the second clip. Clip timing and audio are unchanged.
 - The floating recording bar keeps the full elapsed time visible for recordings over 10 minutes. After 59:59 it shows hours, such as `1:00:00`.
 - Studio no longer lags when you move or resize zooms, cuts, speed changes, or scene starts on the timeline. Blocks follow the pointer and show their timing; the project, preview, and playhead update once on release, as one undo step.
 - Worked around a Swift 6.2.3 optimizer crash in screenshot editor window attachment that prevented optimized macOS release archives from building, without changing editor behavior.

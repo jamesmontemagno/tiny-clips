@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using TinyClips.Core.Studio;
@@ -26,6 +27,8 @@ internal static class TimelineChecks
     {
         var screen = context.Harness.Clips.SmallScreen;
         var other = context.Harness.Clips.Camera;
+        if (join is StudioClipTransition.FadeThroughBlack or StudioClipTransition.FadeThroughWhite)
+            other = other with { Spec = ClipSpec.Camera(3840, 2160) };
         var folder = context.Folder();
         File.Copy(screen.Path, Path.Combine(folder, "first.mp4"), true);
         // Keep the independently generated green camera test card, but give its screen stream sound.
@@ -74,6 +77,7 @@ internal static class TimelineChecks
     private static async Task Joins(CheckContext context, StudioClipTransition join, bool warp = false)
     {
         var (project, paths, screen, other) = Setup(context, join);
+        var colorFade = join is StudioClipTransition.FadeThroughBlack or StudioClipTransition.FadeThroughWhite;
         var map = StudioTimelineProjection.Map(project);
         var duration = join == StudioClipTransition.CrossDissolve ? 3.5 : 4;
         var incoming = join == StudioClipTransition.CrossDissolve ? 1.5 : 2;
@@ -140,7 +144,11 @@ internal static class TimelineChecks
         }
 
         // Same public factory and same surface as the app; zero volume still exercises the audio clock.
-        await using var preview = await new StudioPreviewFactory(new StudioPreviewOptions { ZeroVolume = true, SoftwareDevice = warp }).OpenAsync(project, new StudioEvents(), paths, timeout.Token);
+        await using var preview = await new StudioPreviewFactory(new StudioPreviewOptions
+        {
+            ZeroVolume = true,
+            SoftwareDevice = warp || colorFade,
+        }).OpenAsync(project, new StudioEvents(), paths, timeout.Token);
         var engine = (IStudioSurfacePreview)preview;
         var surface = new Surface();
         engine.AttachSurface(surface);
@@ -157,10 +165,28 @@ internal static class TimelineChecks
             context.Expect(surface.Picture!.Average(320, 398, 2).Distance(decoded[index].Average(320, 398, 2)) < 15,
                 $"preview lens at frame {index} agrees with export");
         }
-        preview.Seek(1.4);
-        preview.Play();
-        await Wait(() => preview.Position > 2.4, timeout.Token);
-        preview.Pause();
+        // Also seek back into the fade-out and play again from there without waiting for a paused frame.
+        foreach (var start in colorFade ? new[] { 0.6, 1.8 } : new[] { 1.4 })
+        {
+            var playbackPixels = new ConcurrentQueue<(Rgb Outgoing, Rgb Incoming)>();
+            if (colorFade)
+                surface.OnPresent = picture => playbackPixels.Enqueue((picture.Average(480, 360, 3), picture.Average(320, 346, 2)));
+            preview.Seek(start);
+            preview.Play();
+            await Wait(() => preview.Position > 2.4, timeout.Token);
+            preview.Pause();
+            surface.OnPresent = null;
+            if (colorFade)
+            {
+                var color = join == StudioClipTransition.FadeThroughWhite ? new Rgb(255, 255, 255) : new Rgb(0, 0, 0);
+                var outgoingBlend = screen.Spec.Background.Mix(color, .5);
+                var incomingBlend = other.Spec.Background.Mix(color, .5);
+                context.Expect(playbackPixels.Any(pixel => pixel.Outgoing.Distance(outgoingBlend) < 14),
+                    $"live playback from {start}s fades out the outgoing picture through {join}");
+                context.Expect(playbackPixels.Any(pixel => pixel.Incoming.Distance(incomingBlend) < 14),
+                    $"live playback from {start}s reveals the incoming picture through {join}: {string.Join(", ", playbackPixels)}");
+            }
+        }
         var paused = preview.Position;
         await Task.Delay(150, timeout.Token);
         context.Expect(!preview.IsPlaying && preview.Position == paused, "pause freezes project clock across cut");
@@ -328,6 +354,7 @@ internal static class TimelineChecks
         private int _count;
         public Picture? Picture => _pixels is { } pixels ? StudioRenderCheck.Picture.FromBgra(pixels, 640, 480) : null;
         public int Count => Volatile.Read(ref _count);
+        public Action<Picture>? OnPresent { get; set; }
         public bool NeedsConfigure => _target is null;
         public event EventHandler? Invalidated { add { } remove { } }
         public void Configure(ID3D11Device device)
@@ -363,6 +390,7 @@ internal static class TimelineChecks
             }
             finally { _context.Unmap(_staging!, 0); }
             Volatile.Write(ref _pixels, pixels);
+            OnPresent?.Invoke(StudioRenderCheck.Picture.FromBgra(pixels, 640, 480));
             Interlocked.Increment(ref _count);
         }
         public void ReleaseDeviceResources()

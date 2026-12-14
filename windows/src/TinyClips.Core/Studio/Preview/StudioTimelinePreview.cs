@@ -240,6 +240,10 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
                     {
                         audio.Seek(StudioRenderingMath.SecondsToSamples(position, audio.Format.SampleRate));
                     }
+                    if (playing)
+                    {
+                        lock (graphics.Gate) _renderer!.PrepareUpcomingFade(position, _close.Token);
+                    }
                     lock (_commands)
                     {
                         if (wanted != _revision) continue;
@@ -262,6 +266,7 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
                 var frame = (long)(Clamp(time) * _fps + 1e-6);
                 var changed = frame != lastFrame;
                 var shown = frame / _fps;
+                var sampleTime = shown + 0.5 / _fps;
                 if (!_ready.Task.IsCompleted)
                 {
                     // Opening proves an actual decoded picture even before a panel is attached.
@@ -269,11 +274,12 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
                     using var target = graphics.CreateRenderTexture((int)size.Width, (int)size.Height);
                     lock (graphics.Gate)
                     {
-                        _renderer!.Render(shown + 0.5 / _fps, target, (int)size.Width, (int)size.Height, StudioRenderQuality.Preview, _close.Token);
+                        _renderer!.Render(sampleTime, target, (int)size.Width, (int)size.Height, StudioRenderQuality.Preview, _close.Token);
                         _renderer.ForgetTarget(target);
                     }
                     _ready.TrySetResult();
                 }
+                var presented = false;
                 lock (_surfaceGate)
                 {
                     if (_surface is { } surface && (changed || _redraw || !_configured || surface.NeedsConfigure))
@@ -292,7 +298,7 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
                             {
                                 try
                                 {
-                                    _renderer!.Render(shown + 0.5 / _fps, target, width, height, StudioRenderQuality.Preview, _close.Token);
+                                    _renderer!.Render(sampleTime, target, width, height, StudioRenderQuality.Preview, _close.Token);
                                     graphics.Context.Flush();
                                     drew = true;
                                 }
@@ -301,7 +307,11 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
                         }
                         lock (_commands)
                         {
-                            if (drew && wanted == _revision) surface.Present();
+                            if (drew && wanted == _revision)
+                            {
+                                surface.Present();
+                                presented = true;
+                            }
                         }
                         _redraw = false;
                     }
@@ -321,6 +331,10 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
                 if (playing != lastPlaying) IsPlayingChanged?.Invoke(this, EventArgs.Empty);
                 lastPlaying = playing;
                 lastFrame = frame;
+                if (presented && playing)
+                {
+                    lock (graphics.Gate) _renderer!.PrepareUpcomingFade(sampleTime, _close.Token);
+                }
                 _wake.WaitOne(playing ? Math.Max(1, (int)(500 / _fps)) : Timeout.Infinite);
             }
         }
