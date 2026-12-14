@@ -873,6 +873,115 @@ final class CaptureMathTests: XCTestCase {
         XCTAssertTrue(watch.shouldReport(sampleIsUsable: false, now: 1_514.5))
     }
 
+    func testRecordingFailureClosesProcessingImmediatelyBeforePresentingAllErrors() {
+        var events: [String] = []
+        RecordingStopPresentation.finish(
+            errors: ["Video save failed", "Webcam save failed"],
+            dismissIndicator: { events.append($0 ? "closed" : "delayed") },
+            showError: { events.append($0) }
+        )
+        XCTAssertEqual(events, ["closed", "Video save failed\n\nWebcam save failed"])
+    }
+
+    func testSuccessfulRecordingKeepsProcessingCompletionDelayWithoutAnAlert() {
+        var dismissals: [Bool] = []
+        RecordingStopPresentation.finish(
+            errors: [],
+            dismissIndicator: { dismissals.append($0) },
+            showError: { XCTFail("Unexpected alert: \($0)") }
+        )
+        XCTAssertEqual(dismissals, [false])
+    }
+
+    func testAutomationSaveFailurePreservesPriorErrorAndOmitsRecoveryPath() {
+        let kept = KeptUnfinishedRecording(url: URL(fileURLWithPath: "/Project/screen.mp4"), isInSaveFolder: false)
+        let failure = RecordingStopPresentation.automationSaveError(previous: nil, kept: kept)
+        XCTAssertEqual(failure.code, .internal)
+        XCTAssertTrue(failure.message.contains("could not be saved"))
+        XCTAssertTrue(failure.message.contains("temporary storage"))
+        XCTAssertFalse(failure.message.contains(kept.url.path))
+
+        let earlier = AutomationError(.permissionRequired, "Recording permission was lost.")
+        XCTAssertEqual(RecordingStopPresentation.automationSaveError(previous: earlier, kept: nil), earlier)
+    }
+
+    func testWriterErrorDetailsStayLocalDuringCaptureAndAfterRecovery() throws {
+        let file = URL(fileURLWithPath: "/Project/screen.mp4")
+        let writer = NSError(domain: "Writer", code: -1, userInfo: [
+            NSLocalizedDescriptionKey: "Cannot write \(file.path)"
+        ])
+        let kept = KeptUnfinishedRecording(url: file, isInSaveFolder: false)
+        let stopped = RecordingStopPresentation.automationWriterFailure
+        XCTAssertEqual(stopped.message, "The recording stopped because its file could not be written.")
+        let recovered = RecordingStopPresentation.automationSaveError(previous: stopped, kept: kept)
+        XCTAssertEqual(recovered.message, "\(stopped.message) \(kept.note(includingPath: false))")
+        let alert = KeptUnfinishedRecording.saveFailureMessage(
+            details: writer.localizedDescription, stoppedByFailure: true, kept: kept
+        )
+        XCTAssertTrue(alert.contains(writer.localizedDescription))
+
+        for stoppedByWriter in [true, false] {
+            let agent = try XCTUnwrap(RecordingStopPresentation.segmentSaveError(
+                writer, forAutomation: true, stoppedByWriter: stoppedByWriter
+            ) as? AutomationError)
+            XCTAssertEqual(agent.code, .internal)
+            XCTAssertFalse(agent.message.contains(file.path))
+            let local = RecordingStopPresentation.segmentSaveError(
+                writer, forAutomation: false, stoppedByWriter: stoppedByWriter
+            )
+            XCTAssertEqual(local.localizedDescription, writer.localizedDescription)
+        }
+    }
+
+    func testWriterIsReleasedBeforeCleaningUpAnEmptyRecording() throws {
+        let root = try makeUnfinishedRecordingFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("screen.mp4")
+        var writer: AVAssetWriter? = try AVAssetWriter(url: url, fileType: .mp4)
+        let result = RecordingWriterResult.release(&writer)
+        var removed: URL?
+
+        XCTAssertThrowsError(try result.savedURL(at: url, hasWrittenVideoFrame: false, keepUnfinished: true) {
+            XCTAssertNil(writer)
+            removed = $0
+        }) { error in
+            XCTAssertEqual(error as? CaptureError, .noFrames)
+        }
+        XCTAssertEqual(removed, url)
+    }
+
+    func testFailedScreenWriterPassesFramesAndOriginalErrorToRecovery() {
+        let url = URL(fileURLWithPath: "/Project/screen.mp4")
+        let failure = NSError(domain: "Writer", code: -1)
+        let result = RecordingWriterResult(status: .failed, error: failure)
+
+        XCTAssertThrowsError(try result.savedURL(at: url, hasWrittenVideoFrame: true, keepUnfinished: true) { _ in
+            XCTFail("Recovery must inspect the file before any cleanup")
+        }) { error in
+            let unfinished = error as? UnfinishedRecordingError
+            XCTAssertEqual(unfinished?.fileURL, url)
+            XCTAssertEqual(unfinished?.underlyingError as NSError?, failure)
+        }
+    }
+
+    func testCompletedRecordingIsReturnedAndFailedWebcamOverlayIsRemoved() throws {
+        let url = URL(fileURLWithPath: "/Project/camera.mp4")
+        let completed = RecordingWriterResult(status: .completed, error: nil)
+        XCTAssertEqual(try completed.savedURL(at: url, hasWrittenVideoFrame: true, keepUnfinished: false) { _ in
+            XCTFail("A completed recording must stay in place")
+        }, url)
+
+        let failure = NSError(domain: "Writer", code: -1)
+        let failed = RecordingWriterResult(status: .failed, error: failure)
+        var removed: URL?
+        XCTAssertThrowsError(try failed.savedURL(at: url, hasWrittenVideoFrame: true, keepUnfinished: false) {
+            removed = $0
+        }) { error in
+            XCTAssertEqual(error as NSError, failure)
+        }
+        XCTAssertEqual(removed, url)
+    }
+
     func testUnfinishedRecordingErrorDescribesWhyTheWriterFailed() {
         let url = URL(fileURLWithPath: "/Recordings/take.mp4")
         let failure = NSError(domain: "Writer", code: -1, userInfo: [NSLocalizedDescriptionKey: "The disk is full."])

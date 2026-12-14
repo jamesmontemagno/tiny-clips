@@ -306,6 +306,40 @@ struct UnfinishedRecordingError: LocalizedError {
     }
 }
 
+/// Only the result, not the writer or its inputs, should survive until file recovery.
+struct RecordingWriterResult {
+    let status: AVAssetWriter.Status?
+    let error: Error?
+
+    static func release(_ writer: inout AVAssetWriter?) -> Self {
+        let result = Self(status: writer?.status, error: writer?.error)
+        if result.status == .writing {
+            writer?.cancelWriting()
+        }
+        writer = nil
+        return result
+    }
+
+    func savedURL(
+        at url: URL?,
+        hasWrittenVideoFrame: Bool,
+        keepUnfinished: Bool,
+        removeFile: (URL) -> Void
+    ) throws -> URL {
+        guard let url else { throw CaptureError.saveFailed }
+        guard hasWrittenVideoFrame else {
+            removeFile(url)
+            throw error ?? (status == nil ? CaptureError.saveFailed : CaptureError.noFrames)
+        }
+        if status == .completed { return url }
+        if keepUnfinished {
+            throw UnfinishedRecordingError(fileURL: url, underlyingError: error)
+        }
+        removeFile(url)
+        throw error ?? CaptureError.saveFailed
+    }
+}
+
 /// The file of a recording that could not be finished, kept so that it is not lost.
 struct KeptUnfinishedRecording: Equatable {
     let url: URL
@@ -554,46 +588,32 @@ final class WebcamRecorder: NSObject, @unchecked Sendable {
 
         return try await withCheckedThrowingContinuation { continuation in
             writingQueue.async {
-                guard let outputURL = self.outputURL,
-                      let writer = self.writer,
-                      let videoInput = self.videoInput else {
-                    if let outputURL = self.outputURL {
-                        self.removeOutputFile(at: outputURL)
-                    }
-                    self.reset()
-                    continuation.resume(throwing: CaptureError.saveFailed)
+                guard self.hasWrittenVideoFrame, self.writer?.status == .writing,
+                      let writer = self.writer else {
+                    self.completeWriting(continuation)
                     return
                 }
 
-                guard self.hasWrittenVideoFrame else {
-                    let writerError = writer.status == .failed ? writer.error : nil
-                    writer.cancelWriting()
-                    self.removeOutputFile(at: outputURL)
-                    self.reset()
-                    continuation.resume(throwing: writerError ?? CaptureError.noFrames)
-                    return
-                }
-
-                videoInput.markAsFinished()
+                self.videoInput?.markAsFinished()
                 writer.finishWriting {
                     self.writingQueue.async {
-                        if writer.status == .completed {
-                            self.debugLifecycle("finishWriting completed")
-                            self.reset()
-                            continuation.resume(returning: outputURL)
-                        } else {
-                            let message = writer.error?.localizedDescription ?? CaptureError.saveFailed.localizedDescription
-                            // Already reported if the writer failed while recording.
-                            self.reportWriterFailure(writer)
-                            self.debugLifecycle("finishWriting failed: \(message)")
-                            self.removeOutputFile(at: outputURL)
-                            self.reset()
-                            continuation.resume(throwing: writer.error ?? CaptureError.saveFailed)
-                        }
+                        self.completeWriting(continuation)
                     }
                 }
             }
         }
+    }
+
+    private func completeWriting(_ continuation: CheckedContinuation<URL, Error>) {
+        let result = RecordingWriterResult.release(&writer)
+        let url = outputURL
+        let hasFrames = hasWrittenVideoFrame
+        reset()
+        continuation.resume(with: Result {
+            try result.savedURL(
+                at: url, hasWrittenVideoFrame: hasFrames, keepUnfinished: false, removeFile: removeOutputFile
+            )
+        })
     }
 
     func pause() {
@@ -1324,7 +1344,16 @@ class VideoRecorder: NSObject, @unchecked Sendable {
         // Stop mic capture first
         stopMicrophoneCapture()
 
-        try await stream?.stopCapture()
+        do {
+            try await stream?.stopCapture()
+        } catch {
+            // The stream may already have stopped. Still finish the frames we received.
+            debugLifecycle("stopCapture failed: \(error.localizedDescription)")
+            try? stream?.removeStreamOutput(self, type: .screen)
+            if recordSystemAudio {
+                try? stream?.removeStreamOutput(self, type: .audio)
+            }
+        }
         stream = nil
         debugLifecycle("stream stopped")
 
@@ -1344,53 +1373,39 @@ class VideoRecorder: NSObject, @unchecked Sendable {
     private func finishWriting() async throws -> URL {
         return try await withCheckedThrowingContinuation { continuation in
             writingQueue.async {
-                guard let outputURL = self.outputURL,
+                guard self.hasWrittenVideoFrame, self.writer?.status == .writing,
                       let writer = self.writer else {
-                    if let outputURL = self.outputURL {
-                        self.removeOutputFile(at: outputURL)
-                    }
-                    continuation.resume(throwing: CaptureError.saveFailed)
+                    self.completeWriting(continuation)
                     return
                 }
 
-                guard self.hasWrittenVideoFrame else {
-                    let writerError = writer.status == .failed ? writer.error : nil
-                    writer.cancelWriting()
-                    self.removeOutputFile(at: outputURL)
-                    continuation.resume(throwing: writerError ?? CaptureError.noFrames)
-                    return
-                }
-
-                guard let videoInput = self.videoInput else {
-                    writer.cancelWriting()
-                    self.removeOutputFile(at: outputURL)
-                    continuation.resume(throwing: CaptureError.saveFailed)
-                    return
-                }
-
-                let systemAudioInput = self.systemAudioInput
-                let micAudioInput = self.micAudioInput
-                videoInput.markAsFinished()
-                systemAudioInput?.markAsFinished()
-                micAudioInput?.markAsFinished()
+                self.videoInput?.markAsFinished()
+                self.systemAudioInput?.markAsFinished()
+                self.micAudioInput?.markAsFinished()
+                // Don't capture writer here: the caller may inspect or move the file as
+                // soon as the continuation resumes, before the callback returns.
                 writer.finishWriting {
                     self.writingQueue.async {
-                        if writer.status == .completed {
-                            self.debugLifecycle("finishWriting completed")
-                            continuation.resume(returning: outputURL)
-                        } else {
-                            self.debugLifecycle("finishWriting failed: \(writer.error?.localizedDescription ?? "unknown error")")
-                            // Frames were written, so the unfinished file is all that is left
-                            // of the recording. It stays on disk for the caller to keep.
-                            continuation.resume(throwing: UnfinishedRecordingError(
-                                fileURL: outputURL,
-                                underlyingError: writer.error
-                            ))
-                        }
+                        self.completeWriting(continuation)
                     }
                 }
             }
         }
+    }
+
+    private func completeWriting(_ continuation: CheckedContinuation<URL, Error>) {
+        let result = RecordingWriterResult.release(&writer)
+        videoInput = nil
+        systemAudioInput = nil
+        micAudioInput = nil
+        // Studio still needs firstScreenSampleTime and audioTrackKinds after stop.
+        let url = outputURL
+        outputURL = nil
+        continuation.resume(with: Result {
+            try result.savedURL(
+                at: url, hasWrittenVideoFrame: hasWrittenVideoFrame, keepUnfinished: true, removeFile: removeOutputFile
+            )
+        })
     }
 
     func pause() {
