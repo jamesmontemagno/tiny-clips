@@ -354,6 +354,7 @@ class SaveService: NSObject, UNUserNotificationCenterDelegate {
     private let notificationURLKey = "savedFileURL"
     private let notificationStudioProjectKey = "studioProjectID"
     @MainActor private var noticePanel: NSPanel?
+    @MainActor private var recordingAlerts: [ObjectIdentifier: (alert: NSAlert, observer: AnyCancellable)] = [:]
 
     override init() {
         super.init()
@@ -802,14 +803,46 @@ class SaveService: NSObject, UNUserNotificationCenterDelegate {
 
     @MainActor
     func showError(_ message: String) {
-        AccessibilityAnnouncementService.shared.announceError(message)
+        errorAlert(message).runModal()
+    }
 
+    @MainActor
+    private func errorAlert(_ message: String) -> NSAlert {
+        AccessibilityAnnouncementService.shared.announceError(message)
         let alert = NSAlert()
         alert.messageText = "TinyClips"
         alert.informativeText = message
         alert.alertStyle = .warning
         alert.addButton(withTitle: "OK")
-        alert.runModal()
+        return alert
+    }
+
+    /// A recording may stop unattended, with no parent window for a sheet. Keep the
+    /// recovery details visible without running a modal loop that blocks Agent Control.
+    @MainActor
+    func showRecordingError(_ message: String) {
+        let alert = errorAlert(message)
+        alert.layout()
+        let window = alert.window
+        window.isReleasedWhenClosed = false
+        let ok = alert.buttons[0]
+        ok.target = self
+        ok.action = #selector(closeRecordingError(_:))
+        ok.keyEquivalent = "\r"
+
+        let id = ObjectIdentifier(window)
+        let observer = NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: window)
+            .sink { [weak self] _ in
+                DispatchQueue.main.async { [weak self] in self?.recordingAlerts[id] = nil }
+            }
+        recordingAlerts[id] = (alert, observer)
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
+    @MainActor @objc private func closeRecordingError(_ sender: NSButton) {
+        sender.window?.close()
     }
 
     /// Tells the person something with a notification, or a panel when notifications are off.

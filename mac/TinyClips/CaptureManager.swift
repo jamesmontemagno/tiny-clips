@@ -588,6 +588,19 @@ struct VideoRecordingArtifacts {
     let webcamRecordingURL: URL?
 }
 
+enum RecordingStopPresentation {
+    static func finish(
+        errors: [String],
+        dismissIndicator: (_ immediately: Bool) -> Void,
+        showError: (String) -> Void
+    ) {
+        dismissIndicator(!errors.isEmpty)
+        if !errors.isEmpty {
+            showError(errors.joined(separator: "\n\n"))
+        }
+    }
+}
+
 private enum ActiveRecordingRequest {
     case video(
         target: CaptureTarget,
@@ -3302,9 +3315,7 @@ class CaptureManager: ObservableObject {
         var partialOutputSaveError: String?
         var noPartialFramesWereCaptured = false
         var keptUnfinishedRecording: KeptUnfinishedRecording?
-        // An alert is modal, so one shown while a recorder is still running leaves it running
-        // until the alert is dismissed. A recording that stopped by itself may be unattended,
-        // so these alerts wait until the screen, microphone and camera have all stopped.
+        // Finish every recorder and any file recovery before presenting a single warning.
         var alertsAfterRecordersStop: [String] = []
 
         // A Studio recording's camera goes on until its screen track is finished. Outside the
@@ -3406,7 +3417,7 @@ class CaptureManager: ObservableObject {
                     updateProcessingProgress(0.85, status: "Finalizing...")
                 } catch {
                     try? FileManager.default.removeItem(at: overlayOutputURL)
-                    SaveService.shared.showError("Mouse click overlay failed for video: \(error.localizedDescription)")
+                    alertsAfterRecordersStop.append("Mouse click overlay failed for video: \(error.localizedDescription)")
                 }
             }
 
@@ -3470,7 +3481,7 @@ class CaptureManager: ObservableObject {
                         updateProcessingProgress(0.95, status: "Finalizing...")
                     } catch {
                         try? FileManager.default.removeItem(at: brandingOutputURL)
-                        SaveService.shared.showError("Video compositing failed: \(error.localizedDescription)")
+                        alertsAfterRecordersStop.append("Video compositing failed: \(error.localizedDescription)")
                     }
                 }
 
@@ -3479,12 +3490,12 @@ class CaptureManager: ObservableObject {
                 if let recordedURL = savedVideoURL {
                     updateProcessingProgress(0.97, status: "Finalizing...")
                     if await Self.mixDownAudioOffMain(at: recordedURL) == .failed {
-                        SaveService.shared.showError("The system audio and microphone could not be combined into one audio track. The recording was kept with two audio tracks, so some players may play it without the microphone.")
+                        alertsAfterRecordersStop.append("The system audio and microphone could not be combined into one audio track. The recording was kept with two audio tracks, so some players may play it without the microphone.")
                     }
                 }
             }
 
-            if studioCoordinatorAtStop == nil {
+            if studioCoordinatorAtStop == nil, savedVideoURL != nil {
                 updateProcessingProgress(1.0, status: "Done")
             }
             if videoRecorder === recorder {
@@ -3510,11 +3521,6 @@ class CaptureManager: ObservableObject {
             } else {
                 debugRecordingLifecycle("Skipped clearing stale webcam recorder reference")
             }
-        }
-
-        // Every recorder has stopped, so nothing is left running behind these alerts.
-        for message in alertsAfterRecordersStop {
-            SaveService.shared.showError(message)
         }
 
         if let studioCoordinatorAtStop {
@@ -3557,10 +3563,10 @@ class CaptureManager: ObservableObject {
                         try FileManager.default.moveItem(at: studioScreenURL, to: rescueURL)
                         savedVideoURL = rescueURL
                         wasRescued = true
-                        SaveService.shared.showError("The Studio project could not be saved, so the recording was kept as a regular video. \(error.localizedDescription)")
+                        alertsAfterRecordersStop.append("The Studio project could not be saved, so the recording was kept as a regular video. \(error.localizedDescription)")
                     } catch {
                         savedVideoURL = nil
-                        SaveService.shared.showError("Studio project save failed: \(error.localizedDescription) The screen recording is still at \(studioScreenURL.path), where it is kept for a day.")
+                        alertsAfterRecordersStop.append("Studio project save failed: \(error.localizedDescription) The screen recording is still at \(studioScreenURL.path), where it is kept for a day.")
                     }
                     savedWebcamURL = nil
                     if wasRescued {
@@ -3574,7 +3580,9 @@ class CaptureManager: ObservableObject {
             } else {
                 studioCoordinatorAtStop.deleteUnfinishedProject()
             }
-            updateProcessingProgress(1.0, status: "Done")
+            if completedStudioProject != nil {
+                updateProcessingProgress(1.0, status: "Done")
+            }
             if studioRecordingCoordinator === studioCoordinatorAtStop {
                 studioRecordingCoordinator = nil
             }
@@ -3721,7 +3729,7 @@ class CaptureManager: ObservableObject {
                                 _ = try FileManager.default.replaceItemAt(url, withItemAt: tempURL)
                             }
                         } catch {
-                            SaveService.shared.showError("Mouse click overlay failed for GIF: \(error.localizedDescription)")
+                            alertsAfterRecordersStop.append("Mouse click overlay failed for GIF: \(error.localizedDescription)")
                         }
                     }
 
@@ -3740,7 +3748,7 @@ class CaptureManager: ObservableObject {
                                 _ = try FileManager.default.replaceItemAt(url, withItemAt: tempURL)
                             }
                         } catch {
-                            SaveService.shared.showError("Branding overlay failed for GIF: \(error.localizedDescription)")
+                            alertsAfterRecordersStop.append("Branding overlay failed for GIF: \(error.localizedDescription)")
                         }
                     }
 
@@ -3752,7 +3760,7 @@ class CaptureManager: ObservableObject {
                 }
             } catch {
                 if streamFailureMessage == nil {
-                    SaveService.shared.showError("GIF save failed: \(error.localizedDescription)")
+                    alertsAfterRecordersStop.append("GIF save failed: \(error.localizedDescription)")
                 } else if let captureError = error as? CaptureError, case .noFrames = captureError {
                     noPartialFramesWereCaptured = true
                 } else {
@@ -3792,9 +3800,8 @@ class CaptureManager: ObservableObject {
             }
         }
 
-        dismissProcessingIndicator()
-
         if isStudioSegment {
+            dismissProcessingIndicator(immediately: segmentError != nil || completedStudioProject == nil)
             if let completedStudioProject, case .automation = studioSegmentReceiver {
                 automationStudioTake = (completedStudioProject.id, false)
             }
@@ -3843,10 +3850,16 @@ class CaptureManager: ObservableObject {
             } else {
                 partialOutputMessage = "No partial recording could be saved."
             }
-            SaveService.shared.showError(
+            alertsAfterRecordersStop.append(
                 "Screen capture stopped unexpectedly. \(partialOutputMessage) Check Screen Recording permission in System Settings, then start a new recording. Details: \(streamFailureMessage)"
             )
         }
+
+        RecordingStopPresentation.finish(
+            errors: alertsAfterRecordersStop,
+            dismissIndicator: dismissProcessingIndicator,
+            showError: SaveService.shared.showRecordingError
+        )
 
         if let completedCaptureWithoutEditor {
             if shouldReturnToPickerAfterRecording,
@@ -4333,8 +4346,20 @@ class CaptureManager: ObservableObject {
         processingIndicatorWindow?.updateMessage(message)
     }
 
-    private func dismissProcessingIndicator() {
+    private func dismissProcessingIndicator(immediately: Bool = false) {
         guard let window = processingIndicatorWindow else { return }
+
+        func dismissNow() {
+            guard self.processingIndicatorWindow === window else { return }
+            window.close()
+            processingIndicatorWindow = nil
+            processingIndicatorShownAt = nil
+        }
+
+        if immediately {
+            dismissNow()
+            return
+        }
 
         // Ensure users can see the bar reach completion before the panel closes.
         updateProcessingProgress(1.0, status: "Done")
@@ -4347,19 +4372,8 @@ class CaptureManager: ObservableObject {
             max(0, minimumVisibleDuration - elapsed)
         )
 
-        func dismissNow() {
-            guard self.processingIndicatorWindow === window else { return }
-            window.close()
-            processingIndicatorWindow = nil
-            processingIndicatorShownAt = nil
-        }
-
-        if remaining > 0 {
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
-                dismissNow()
-            }
-        } else {
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
             dismissNow()
         }
     }

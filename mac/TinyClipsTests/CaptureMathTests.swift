@@ -873,6 +873,26 @@ final class CaptureMathTests: XCTestCase {
         XCTAssertTrue(watch.shouldReport(sampleIsUsable: false, now: 1_514.5))
     }
 
+    func testRecordingFailureClosesProcessingImmediatelyBeforePresentingAllErrors() {
+        var events: [String] = []
+        RecordingStopPresentation.finish(
+            errors: ["Video save failed", "Webcam save failed"],
+            dismissIndicator: { events.append($0 ? "closed" : "delayed") },
+            showError: { events.append($0) }
+        )
+        XCTAssertEqual(events, ["closed", "Video save failed\n\nWebcam save failed"])
+    }
+
+    func testSuccessfulRecordingKeepsProcessingCompletionDelayWithoutAnAlert() {
+        var dismissals: [Bool] = []
+        RecordingStopPresentation.finish(
+            errors: [],
+            dismissIndicator: { dismissals.append($0) },
+            showError: { XCTFail("Unexpected alert: \($0)") }
+        )
+        XCTAssertEqual(dismissals, [false])
+    }
+
     func testWriterIsReleasedBeforeCleaningUpAnEmptyRecording() throws {
         let root = try makeUnfinishedRecordingFolder()
         defer { try? FileManager.default.removeItem(at: root) }
