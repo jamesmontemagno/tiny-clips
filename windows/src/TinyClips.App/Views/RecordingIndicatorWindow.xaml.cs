@@ -104,7 +104,7 @@ public sealed partial class RecordingIndicatorWindow : Window
     }
 
     /// <summary>
-    /// Shows that the camera take hasn't started recording yet: only Discard works, and the hint
+    /// Shows that the camera take hasn't started recording yet: only Stop and Discard work, and the hint
     /// says to get ready. Clearing it brings back the controls of a recording.
     /// </summary>
     public void SetWaitingToRecord(bool waiting)
@@ -303,6 +303,7 @@ public sealed partial class RecordingIndicatorWindow : Window
         if (_waitingToRecord)
         {
             DiscardButton.IsEnabled = enabled;
+            StopButton.IsEnabled = enabled;
         }
     }
 
