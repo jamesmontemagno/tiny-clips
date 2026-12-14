@@ -3582,6 +3582,12 @@ class CaptureManager: ObservableObject {
                     } catch {
                         savedVideoURL = nil
                         alertsAfterRecordersStop.append("Studio project save failed: \(error.localizedDescription) The screen recording is still at \(studioScreenURL.path), where it is kept for a day.")
+                        if activeRecordingWasStartedByAutomation {
+                            automationRecordingError = AutomationError(
+                                .internal,
+                                "The Studio project could not be saved. The screen recording was kept in Studio storage for a day."
+                            )
+                        }
                     }
                     savedWebcamURL = nil
                     if wasRescued {
