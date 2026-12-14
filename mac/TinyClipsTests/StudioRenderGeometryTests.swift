@@ -425,6 +425,16 @@ final class StudioTimelineRenderingTests: XCTestCase {
         let before = try await playback.makePlayerItem()
         let originalDuration = try await before.asset.load(.duration)
         XCTAssertEqual(originalDuration.seconds, 4, accuracy: 0.0001)
+        let instructions = try XCTUnwrap(before.videoComposition?.instructions as? [StudioVideoCompositionInstruction])
+        for boundary in [1.0, 2.0] {
+            let join = CMTime(seconds: boundary, preferredTimescale: 48_000)
+            let outgoing = try XCTUnwrap(instructions.first { $0.timeRange.end == join })
+            let incoming = try XCTUnwrap(instructions.first { $0.timeRange.start == join })
+            XCTAssertNotEqual(outgoing.primary.screenTrackID, incoming.primary.screenTrackID,
+                              "The asset switch must not interrupt either half of the fade.")
+        }
+        let colorFadeSound = try await before.asset.loadTracks(withMediaType: .audio)
+        XCTAssertEqual(colorFadeSound.count, 1)
         project.timeline?.clips[3].transitionIn = .crossDissolve
         let item = try await playback.apply(project: project)
         XCTAssertFalse(item === before)

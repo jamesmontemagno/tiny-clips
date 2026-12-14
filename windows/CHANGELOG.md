@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- Studio's **How do you want to start?** window has **Open a Studio project**, which opens a project you saved as a `.tinyclips` file. This is UI-only.
 - Studio narration has a **Retry** button, and camera-only takes now offer **Restart**. Both discard only the current unsaved take, retain the devices and starting position, and repeat the countdown. These controls are UI-only.
 - Zoom Studio’s timeline with the compact slider, Ctrl-scroll or Ctrl+plus/minus. Scroll over the bottom trim bar to pan, or drag the playhead to either edge to keep scrubbing. The **Fit timeline** icon (Ctrl+0) restores the full view. Navigation changes only your view, not the video or Agent Control edits.
 - Studio backgrounds can now use a picture. Choose **Image** in the Background style control (**Solid · Gradient · Image**) and pick a still PNG, JPEG, or WebP of up to 32 megapixels. Studio copies the image into the project, fills the canvas with it, and includes it in exports and saved project folders. The action is undoable. **Save as Default Look** keeps the background colors but not the image, which stays with its project. This is UI-only and isn't available through Agent Control.
@@ -26,6 +27,7 @@ own `CHANGELOG.md` at the repository root.
 
 ### Fixed
 - Studio prepares the narration preview at the selected playhead before the countdown, rather than first decoding the beginning of the project. Countdown audio is discarded; intentional pauses are not automatically trimmed.
+- Studio's Fade Through Black and Fade Through White transitions prepare the second clip before the join so playback no longer jumps past the fade-in when a decoder is slow to start. Clip timing and audio are unchanged.
 - The region picker's crosshair, capture-pixel coordinates, and magnifier now follow the mouse between monitors before selection starts, instead of freezing on the initial display. Anchored selections and active drags remain on their original monitor. This is a UI-only fix; Agent Control is unchanged.
 - Video recording now stops if the encoder repeatedly fails to write. After capture, microphone, and camera stop, Tiny Clips tells you where it kept the `(unfinished)` video in your save folder, or where to find the original if it couldn't be moved. Studio keeps any separate camera track for one day. (#770)
 - In the screenshot editor, you can start a crop in the margin, even when zoomed out. Drag in either direction and the selection stops at the image edges. Drags entirely in the margin are ignored. (#767)

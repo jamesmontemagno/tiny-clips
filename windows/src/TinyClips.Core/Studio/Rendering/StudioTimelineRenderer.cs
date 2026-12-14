@@ -3,15 +3,19 @@ using Vortice.MediaFoundation;
 
 namespace TinyClips.Core.Studio.Rendering;
 
-/// <summary>Decodes only the current clip (both during a dissolve), composing each before joining them.</summary>
+/// <summary>Composes each active clip before joining them. Preview can prime the next color fade's decoder.</summary>
 internal sealed class StudioTimelineRenderer : IDisposable
 {
+    private const double FadeLookaheadSeconds = 1;
     private StudioProject _project;
     private readonly StudioProjectPaths _paths;
     private readonly StudioGraphicsDevice _graphics;
     private readonly IMFDXGIDeviceManager? _manager;
     private readonly StudioSceneRenderer _renderer;
+    private readonly StudioTimelineMapClip[] _colorFades;
     private readonly Dictionary<string, Clip> _clips = [];
+    private StudioTimelineMapClip? _preparedFade;
+    private FadePreparation? _fadePreparation;
     private ID3D11Texture2D? _outgoing;
     private ID3D11Texture2D? _incoming;
     private int _width;
@@ -22,6 +26,8 @@ internal sealed class StudioTimelineRenderer : IDisposable
     {
         // Narrating a single recording needs edited project time before committing an upgrade.
         Map = StudioTimelineProjection.Map(StudioTimelineEditing.ToTimelineProject(project));
+        _colorFades = Map.Clips.Where(clip => clip.Entry is
+            { Kind: StudioClipTransition.FadeThroughBlack or StudioClipTransition.FadeThroughWhite }).ToArray();
         _project = project;
         _paths = paths;
         _graphics = graphics;
@@ -55,11 +61,7 @@ internal sealed class StudioTimelineRenderer : IDisposable
         {
             if (_clips.TryGetValue(item.Id, out var clip))
             {
-                var overlays = item.Overlays ?? project.Overlays;
-                if (!ReferenceEquals(clip.Project.Overlays, overlays))
-                {
-                    _clips[item.Id] = clip with { Project = clip.Project with { Overlays = overlays } };
-                }
+                _clips[item.Id] = WithOverlays(clip, item.Overlays ?? project.Overlays);
             }
         }
         _project = project;
@@ -95,13 +97,7 @@ internal sealed class StudioTimelineRenderer : IDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
         var frame = StudioTimelineFrame.At(Map, projectTime);
-        var wanted = frame.Layers.Select(layer => layer.Clip.ClipId).ToHashSet(StringComparer.Ordinal);
-        foreach (var id in _clips.Keys.Where(id => !wanted.Contains(id)).ToArray())
-        {
-            _renderer.ForgetSources();
-            _clips[id].Dispose();
-            _clips.Remove(id);
-        }
+        RetainClips(frame, projectTime);
         if (frame.Layers.Length == 1 && frame.ColorOpacity == 0)
         {
             Draw(frame.Layers[0], target, width, height, quality, cancellationToken);
@@ -124,51 +120,170 @@ internal sealed class StudioTimelineRenderer : IDisposable
             width, height, frame.Layers[^1].Opacity, frame.ColorOpacity, frame.White);
     }
 
+    private void RetainClips(StudioTimelineFrame frame, double projectTime)
+    {
+        var wanted = frame.Layers.Select(layer => layer.Clip.ClipId).ToHashSet(StringComparer.Ordinal);
+        if (_preparedFade is { } prepared)
+        {
+            if (IsApproachingFade(prepared, projectTime))
+                wanted.Add(prepared.ClipId);
+            else
+                _preparedFade = null;
+        }
+        foreach (var id in _clips.Keys.Where(id => !wanted.Contains(id)).ToArray())
+        {
+            _renderer.ForgetSources();
+            _clips[id].Dispose();
+            _clips.Remove(id);
+        }
+    }
+
+    // Called on the presentation worker. A pending result owns its readers until this worker
+    // adopts them. The background worker never mutates the render cache or holds the device
+    // gate while opening or decoding media; GetFrame takes the gate only for a texture transfer.
+    public StudioTimelineMapClip? PrepareUpcomingFade(double time, bool playing, bool repositioned, CancellationToken cancellationToken,
+        Action wake, Action<string, CancellationToken>? beforeDecode, Action<string>? trace)
+    {
+        if (_colorFades.Length == 0) return null;
+        if (repositioned) RetainClips(StudioTimelineFrame.At(Map, time), time);
+        var preparation = _fadePreparation;
+        var incoming = !repositioned && playing && preparation is not null && !preparation.Cancellation.IsCancellationRequested
+                && time >= preparation.Target.ProjectStart
+            ? preparation.Target
+            : _colorFades.FirstOrDefault(clip => IsApproachingFade(clip, time)
+                || (playing && clip.Entry is { } join && time >= clip.ProjectStart
+                    && time < join.End && !_clips.ContainsKey(clip.ClipId)));
+
+        if (preparation is not null)
+        {
+            if (preparation.Target != incoming) preparation.Cancellation.Cancel();
+            if (preparation.Result.IsCompleted)
+            {
+                _fadePreparation = null;
+                var clip = preparation.Take();
+                if (clip is not null)
+                {
+                    var overlays = _project.Timeline?.Clips.FirstOrDefault(item => item.Id == preparation.Target.ClipId)?.Overlays
+                        ?? _project.Overlays;
+                    if (_clips.TryAdd(preparation.Target.ClipId, WithOverlays(clip, overlays)))
+                    {
+                        _preparedFade = preparation.Target;
+                        trace?.Invoke($"Timeline fade prepared: {preparation.Target.ClipId}");
+                    }
+                    else
+                    {
+                        clip.Dispose();
+                    }
+                }
+            }
+        }
+
+        if (!playing || incoming is null || _clips.ContainsKey(incoming.ClipId)) return null;
+        if (_fadePreparation is null)
+        {
+            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var token = cancellation.Token;
+            var project = _project;
+            var result = StudioWorker.Run("Tiny Clips Studio fade decoder", () =>
+            {
+                token.ThrowIfCancellationRequested();
+                beforeDecode?.Invoke(incoming.ClipId, token);
+                token.ThrowIfCancellationRequested();
+                var clip = OpenClip(project, incoming.ClipId);
+                try
+                {
+                    var sourceTime = incoming.TimeMap.OutputToSource(0);
+                    var size = StudioCanvasMath.NaturalSize(project);
+                    Decode(clip, sourceTime, clip.Layout.Resolve(sourceTime, size.Width, size.Height), token);
+                    token.ThrowIfCancellationRequested();
+                    return clip;
+                }
+                catch
+                {
+                    clip.Dispose();
+                    throw;
+                }
+            }, token);
+            _fadePreparation = new(incoming, cancellation, result);
+            _ = result.ContinueWith(_ => wake(), CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+        return incoming;
+    }
+
+    // Drain outside the device gate before the preview can release its graphics device.
+    public void CancelFadePreparation()
+    {
+        if (_fadePreparation is not { } preparation) return;
+        _fadePreparation = null;
+        preparation.Cancellation.Cancel();
+        preparation.Take()?.Dispose();
+    }
+
+    private static bool IsApproachingFade(StudioTimelineMapClip clip, double time) =>
+        clip.Entry is { } join && time >= join.Start - FadeLookaheadSeconds && time < clip.ProjectStart;
+
     private void Draw(StudioTimelineLayer layer, ID3D11Texture2D target, int width, int height,
         StudioRenderQuality quality, CancellationToken cancellationToken)
     {
-        if (!_clips.TryGetValue(layer.Clip.ClipId, out var clip))
-        {
-            var single = _project.SchemaVersion < 2;
-            var project = single ? _project : StudioTimelineProjection.ProjectForClip(_project, layer.Clip.ClipId);
-            var paths = single ? _paths : StudioTimelineProjection.PathsForClip(_project, _paths, layer.Clip.ClipId);
-            var events = single
-                ? File.Exists(paths.EventsPath) ? StudioProjectJson.ReadEvents(File.ReadAllText(paths.EventsPath)) : new StudioEvents()
-                : StudioTimelineProjection.EventsForClip(_project, _paths, layer.Clip.ClipId);
-            var screen = StudioVideoSource.Open(paths.ScreenPath, "screen recording", _graphics, _manager);
-            try
-            {
-                var sideways = screen.RotationDegrees is 90 or 270;
-                project = project with
-                {
-                    Sources = project.Sources with
-                    {
-                        Screen = project.Sources.Screen with
-                        {
-                            Width = sideways ? screen.Height : screen.Width,
-                            Height = sideways ? screen.Width : screen.Height,
-                        },
-                    },
-                };
-                var layout = StudioLayoutPlan.Create(project, events);
-                var camera = paths.CameraPath is { } cameraPath
-                    ? StudioVideoSource.Open(cameraPath, "camera recording", _graphics, _manager) : null;
-                clip = new Clip(project, events, layout, screen, camera);
-                _clips.Add(layer.Clip.ClipId, clip);
-            }
-            catch
-            {
-                screen.Dispose();
-                throw;
-            }
-        }
+        var clip = GetClip(layer.Clip.ClipId);
         var resolved = clip.Layout.Resolve(layer.SourceTime, width, height);
-        StudioGpuVideoFrame? screenFrame = resolved.Screen is null ? null
-            : clip.Screen.GetFrame(StudioRenderingMath.SecondsToMfTicks(layer.SourceTime), cancellationToken);
-        StudioGpuVideoFrame? cameraFrame = clip.Camera is not null && resolved.Camera is { Visible: true } visible
-            ? clip.Camera.GetFrame(StudioRenderingMath.SecondsToMfTicks(visible.SourceTime), cancellationToken) : null;
+        var (screenFrame, cameraFrame) = Decode(clip, layer.SourceTime, resolved, cancellationToken);
         _renderer.Render(new StudioRenderRequest(clip.Project, clip.Events, _paths.ProjectDirectory,
             layer.SourceTime, width, height, screenFrame, cameraFrame, target, resolved, quality));
+    }
+
+    private Clip GetClip(string id)
+    {
+        if (_clips.TryGetValue(id, out var clip)) return clip;
+        clip = OpenClip(_project, id);
+        _clips.Add(id, clip);
+        return clip;
+    }
+
+    private Clip OpenClip(StudioProject manifest, string id)
+    {
+        var single = manifest.SchemaVersion < 2;
+        var project = single ? manifest : StudioTimelineProjection.ProjectForClip(manifest, id);
+        var paths = single ? _paths : StudioTimelineProjection.PathsForClip(manifest, _paths, id);
+        var events = single
+            ? File.Exists(paths.EventsPath) ? StudioProjectJson.ReadEvents(File.ReadAllText(paths.EventsPath)) : new StudioEvents()
+            : StudioTimelineProjection.EventsForClip(_project, _paths, id);
+        var screen = StudioVideoSource.Open(paths.ScreenPath, "screen recording", _graphics, _manager);
+        try
+        {
+            var sideways = screen.RotationDegrees is 90 or 270;
+            project = project with
+            {
+                Sources = project.Sources with
+                {
+                    Screen = project.Sources.Screen with
+                    {
+                        Width = sideways ? screen.Height : screen.Width,
+                        Height = sideways ? screen.Width : screen.Height,
+                    },
+                },
+            };
+            var layout = StudioLayoutPlan.Create(project, events);
+            var camera = paths.CameraPath is { } cameraPath
+                ? StudioVideoSource.Open(cameraPath, "camera recording", _graphics, _manager) : null;
+            return new Clip(project, events, layout, screen, camera);
+        }
+        catch
+        {
+            screen.Dispose();
+            throw;
+        }
+    }
+
+    private static (StudioGpuVideoFrame? Screen, StudioGpuVideoFrame? Camera) Decode(
+        Clip clip, double sourceTime, StudioResolvedFrame resolved, CancellationToken cancellationToken)
+    {
+        StudioGpuVideoFrame? screenFrame = resolved.Screen is null ? null
+            : clip.Screen.GetFrame(StudioRenderingMath.SecondsToMfTicks(sourceTime), cancellationToken);
+        StudioGpuVideoFrame? cameraFrame = clip.Camera is not null && resolved.Camera is { Visible: true } visible
+            ? clip.Camera.GetFrame(StudioRenderingMath.SecondsToMfTicks(visible.SourceTime), cancellationToken) : null;
+        return (screenFrame, cameraFrame);
     }
 
     public void ForgetTarget(ID3D11Texture2D target) => _renderer.ForgetTarget(target);
@@ -185,11 +300,37 @@ internal sealed class StudioTimelineRenderer : IDisposable
 
     public void Dispose()
     {
+        CancelFadePreparation();
         ReleaseBuffers();
         _renderer.Dispose();
         foreach (var clip in _clips.Values) clip.Dispose();
         _clips.Clear();
         _manager?.Dispose();
+    }
+
+    private static Clip WithOverlays(Clip clip, StudioOverlays overlays) =>
+        ReferenceEquals(clip.Project.Overlays, overlays) ? clip : clip with { Project = clip.Project with { Overlays = overlays } };
+
+    private sealed record FadePreparation(StudioTimelineMapClip Target, CancellationTokenSource Cancellation, Task<Clip> Result)
+    {
+        public Clip? Take()
+        {
+            using (Cancellation)
+            {
+                try
+                {
+                    var clip = Result.GetAwaiter().GetResult();
+                    if (!Cancellation.IsCancellationRequested) return clip;
+                    clip.Dispose();
+                }
+                catch (OperationCanceledException) when (Cancellation.IsCancellationRequested) { }
+                catch (Exception error) when (Cancellation.IsCancellationRequested)
+                {
+                    Capture.CaptureFlowTrace.Mark($"Discarded timeline fade decoder for {Target.ClipId}: {error.Message}");
+                }
+                return null;
+            }
+        }
     }
 
     private sealed record Clip(StudioProject Project, StudioEvents Events, StudioLayoutPlan Layout,

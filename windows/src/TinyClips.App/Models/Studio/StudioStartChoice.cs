@@ -17,6 +17,9 @@ public enum StudioStartChoiceKind
 
     /// <summary>The planned project whose id is <see cref="StudioStartChoice.Value"/>, opened on its next open segment.</summary>
     Continue,
+
+    /// <summary>The saved Studio project whose <c>.tinyclips</c> file is <see cref="StudioStartChoice.Value"/>.</summary>
+    OpenFile,
 }
 
 /// <summary>A choice made in the Studio start chooser.</summary>
@@ -30,6 +33,8 @@ public sealed record StudioStartChoice(StudioStartChoiceKind Kind, string? Value
     public static StudioStartChoice FromTemplate(string templateId, string? notice = null) => new(StudioStartChoiceKind.Template, templateId, notice);
 
     public static StudioStartChoice ContinuePlan(string projectId) => new(StudioStartChoiceKind.Continue, projectId);
+
+    public static StudioStartChoice OpenFile(string path) => new(StudioStartChoiceKind.OpenFile, path);
 }
 
 /// <summary>

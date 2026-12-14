@@ -13,6 +13,8 @@ enum StudioStartChoice: Equatable {
     case template(id: String, notice: String?)
     /// A planned project, opened on its next open segment.
     case continuePlan(projectID: String)
+    /// A saved project: its `.tinyclips` file or the folder that holds one.
+    case openProject(url: URL)
 }
 
 /// How the chooser closed with a choice, and whether "Don't ask again" was ticked. A cancelled
@@ -218,7 +220,7 @@ final class StudioStartModel: ObservableObject {
 /// the user said not to ask. Agent commands and segment recordings never see it.
 @MainActor
 final class StudioStartPanel: NSWindow, NSWindowDelegate {
-    private static let contentSize = NSSize(width: 460, height: 520)
+    private static let contentSize = NSSize(width: 460, height: 600)
 
     private let model: StudioStartModel
     private let hostController = NSViewController()
@@ -241,6 +243,7 @@ final class StudioStartPanel: NSWindow, NSWindowDelegate {
             model: model,
             onChoose: { [weak self] choice in self?.choose(choice) },
             onImport: { [weak self] in self?.chooseTemplateFile() },
+            onOpenProject: { [weak self] in self?.chooseProjectFile() },
             onReplace: { [weak self] in self?.replaceTemplate() },
             onCancel: { [weak self] in self?.close() }
         ))
@@ -284,6 +287,17 @@ final class StudioStartPanel: NSWindow, NSWindowDelegate {
         }
     }
 
+    private func chooseProjectFile() {
+        guard attachedSheet == nil else { return }
+        let panel = StudioWindowRegistry.makeOpenProjectPanel()
+        panel.beginSheetModal(for: self) { [weak self] response in
+            MainActor.assumeIsolated {
+                guard response == .OK, let url = panel.url else { return }
+                self?.choose(.openProject(url: url))
+            }
+        }
+    }
+
     private func importTemplate(from url: URL) {
         Task { [weak self] in
             guard let model = self?.model, let choice = await model.importTemplate(from: url, replace: false) else { return }
@@ -316,6 +330,7 @@ private struct StudioStartView: View {
     @ObservedObject var model: StudioStartModel
     let onChoose: (StudioStartChoice) -> Void
     let onImport: () -> Void
+    let onOpenProject: () -> Void
     let onReplace: () -> Void
     let onCancel: () -> Void
 
@@ -338,7 +353,7 @@ private struct StudioStartView: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
         }
-        .frame(width: 460, height: 520)
+        .frame(width: 460, height: 600)
         .background(UserWindowPresentationObserver())
     }
 
@@ -400,6 +415,16 @@ private struct StudioStartView: View {
                 }
                 .accessibilityIdentifier("StudioStartContinue")
             }
+
+            StudioStartCard(
+                title: "Open a Studio project",
+                detail: "Open a project you saved from Studio.",
+                systemImage: "folder",
+                hint: "Choose a saved Tiny Clips project and open it in Studio."
+            ) {
+                onOpenProject()
+            }
+            .accessibilityIdentifier("StudioStartOpenProject")
         }
         .defaultFocus($focus, .recordNow)
         .onAppear { focus = .recordNow }
