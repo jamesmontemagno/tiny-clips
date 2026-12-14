@@ -893,6 +893,18 @@ final class CaptureMathTests: XCTestCase {
         XCTAssertEqual(dismissals, [false])
     }
 
+    func testAutomationSaveFailurePreservesPriorErrorAndOmitsRecoveryPath() {
+        let kept = KeptUnfinishedRecording(url: URL(fileURLWithPath: "/Project/screen.mp4"), isInSaveFolder: false)
+        let failure = RecordingStopPresentation.automationSaveError(previous: nil, kept: kept)
+        XCTAssertEqual(failure.code, .internal)
+        XCTAssertTrue(failure.message.contains("could not be saved"))
+        XCTAssertTrue(failure.message.contains("temporary storage"))
+        XCTAssertFalse(failure.message.contains(kept.url.path))
+
+        let earlier = AutomationError(.permissionRequired, "Recording permission was lost.")
+        XCTAssertEqual(RecordingStopPresentation.automationSaveError(previous: earlier, kept: nil), earlier)
+    }
+
     func testWriterIsReleasedBeforeCleaningUpAnEmptyRecording() throws {
         let root = try makeUnfinishedRecordingFolder()
         defer { try? FileManager.default.removeItem(at: root) }

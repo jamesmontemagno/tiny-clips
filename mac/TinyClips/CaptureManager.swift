@@ -589,6 +589,13 @@ struct VideoRecordingArtifacts {
 }
 
 enum RecordingStopPresentation {
+    static func automationSaveError(previous: AutomationError?, kept: KeptUnfinishedRecording?) -> AutomationError {
+        // The writer's localized error can contain a file path. Only the local alert gets it.
+        let failure = previous ?? AutomationError(.internal, "The video recording could not be saved.")
+        guard let kept else { return failure }
+        return AutomationError(failure.code, kept.appendingNote(to: failure.message, includingPath: false))
+    }
+
     static func finish(
         errors: [String],
         dismissIndicator: (_ immediately: Bool) -> Void,
@@ -3372,6 +3379,11 @@ class CaptureManager: ObservableObject {
                         // Deleting the project's folder would delete the only copy of the file.
                         studioCoordinatorAtStop?.leaveUnfinishedProject()
                     }
+                }
+                if activeRecordingWasStartedByAutomation, !isStudioSegment {
+                    automationRecordingError = RecordingStopPresentation.automationSaveError(
+                        previous: automationRecordingError, kept: keptUnfinishedRecording
+                    )
                 }
                 if isStudioSegment {
                     if segmentError == nil { segmentError = error }
