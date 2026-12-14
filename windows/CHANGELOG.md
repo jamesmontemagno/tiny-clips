@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- The multi-display picker shows a snapshot of each display so you can see which screen to capture. Previews are not saved and are not available through Agent Control.
 - Studio's **How do you want to start?** window has **Open a Studio project**, which opens a project you saved as a `.tinyclips` file. This is UI-only.
 - Studio narration has a **Retry** button, and camera-only takes now offer **Restart**. Both discard only the current unsaved take, retain the devices and starting position, and repeat the countdown. These controls are UI-only.
 - Zoom Studio’s timeline with the compact slider, Ctrl-scroll or Ctrl+plus/minus. Scroll over the bottom trim bar to pan, or drag the playhead to either edge to keep scrubbing. The **Fit timeline** icon (Ctrl+0) restores the full view. Navigation changes only your view, not the video or Agent Control edits.

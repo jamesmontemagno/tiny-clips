@@ -1,14 +1,40 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Graphics.Canvas;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using TinyClips.Core.Capture;
+using Windows.Foundation;
 using Windows.Graphics;
+using Windows.Graphics.DirectX;
+using Windows.Graphics.Imaging;
 using Windows.System;
 
 namespace TinyClips.App;
 
-public sealed record ScreenPickerItem(MonitorInfo Monitor, string Title, string Subtitle);
+public sealed partial class ScreenPickerItem(MonitorInfo monitor, string title, string subtitle) : ObservableObject
+{
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PreviewPlaceholderVisibility))]
+    private ImageSource? preview;
+
+    [ObservableProperty]
+    private string previewStatus = "Loading preview...";
+
+    public MonitorInfo Monitor { get; } = monitor;
+    public string Title { get; } = title;
+    public string Subtitle { get; } = subtitle;
+    public string AccessibleName => $"{Title}, {Subtitle}";
+    public Visibility PreviewPlaceholderVisibility => Preview is null ? Visibility.Visible : Visibility.Collapsed;
+}
 
 /// <summary>
 /// A centered overlay that lets the user pick which physical display to capture when
@@ -18,8 +44,9 @@ public sealed partial class ScreenPickerWindow : Window
 {
     private const int CornerRadiusDip = 8;
 
-    private readonly TaskCompletionSource<MonitorInfo?> _result = new();
-    private bool _completed;
+    private readonly TaskCompletionSource<MonitorInfo?> _result = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly List<ScreenPickerItem> _items = [];
+    private MonitorInfo? _selectedMonitor;
     private bool _layoutApplied;
     private int _windowWidth;
     private int _windowHeight;
@@ -28,28 +55,111 @@ public sealed partial class ScreenPickerWindow : Window
     private ScreenPickerWindow(IReadOnlyList<MonitorInfo> monitors)
     {
         InitializeComponent();
-        WindowCaptureVisibility.Register(this);
+        WindowCaptureVisibility.Register(this, alwaysExcluded: true);
         ConfigurePresenter();
         RootGrid.KeyDown += OnKeyDown;
         Activated += OnActivated;
+        Closed += OnClosed;
 
-        var items = new List<ScreenPickerItem>();
         for (var i = 0; i < monitors.Count; i++)
         {
             var m = monitors[i];
             var title = m.IsPrimary ? $"Display {i + 1} (Primary)" : $"Display {i + 1}";
-            items.Add(new ScreenPickerItem(m, title, $"{m.Width} × {m.Height}"));
+            _items.Add(new ScreenPickerItem(m, title, $"{m.Width} × {m.Height}"));
         }
 
-        ScreenList.ItemsSource = items;
-        CenterOnPrimaryDisplay(560, 360);
+        ScreenList.ItemsSource = _items;
+        CenterOnPrimaryDisplay(560, monitors.Count > 2 ? 500 : 320);
     }
 
     public static Task<MonitorInfo?> RunAsync(IReadOnlyList<MonitorInfo> monitors)
     {
         var window = new ScreenPickerWindow(monitors);
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
+        if (OverlayWindowHelpers.ExcludeFromCapture(hwnd))
+        {
+            // Start the one-shot captures before activation. Showing the picker triggers composition
+            // without putting the picker itself in the frames.
+            _ = window.LoadPreviewsAsync(App.Services.GetRequiredService<IScreenCaptureService>());
+        }
+        else
+        {
+            Debug.WriteLine($"Display previews skipped: could not exclude the picker (Win32 {Marshal.GetLastWin32Error()}).");
+            foreach (var item in window._items)
+            {
+                item.PreviewStatus = "Preview unavailable";
+            }
+        }
         window.Activate();
         return window._result.Task;
+    }
+
+    private async Task LoadPreviewsAsync(IScreenCaptureService capture)
+    {
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        var previews = Task.WhenAll(_items.Select(item => LoadPreviewAsync(capture, item, cancellation.Token)));
+        if (await Task.WhenAny(previews, _result.Task) != previews)
+        {
+            cancellation.Cancel();
+        }
+
+        await previews;
+    }
+
+    private async Task LoadPreviewAsync(IScreenCaptureService capture, ScreenPickerItem item, CancellationToken token)
+    {
+        try
+        {
+            var frame = await capture.CaptureMonitorAsync(item.Monitor.HMonitor, cancellationToken: token);
+            if (_result.Task.IsCompleted)
+            {
+                return;
+            }
+
+            using var bitmap = await Task.Run(() => CreateThumbnail(frame), token);
+            if (_result.Task.IsCompleted)
+            {
+                return;
+            }
+
+            var image = new SoftwareBitmapSource();
+            await image.SetBitmapAsync(bitmap);
+            if (!_result.Task.IsCompleted)
+            {
+                item.Preview = image;
+            }
+        }
+        catch (Exception ex) when (ex is COMException or SharpGen.Runtime.SharpGenException
+            or ArgumentException or InvalidOperationException or NotSupportedException or TimeoutException
+            or UnauthorizedAccessException or OperationCanceledException)
+        {
+            if (!_result.Task.IsCompleted)
+            {
+                Debug.WriteLine($"Preview unavailable for {item.Title}: {ex}");
+                item.PreviewStatus = "Preview unavailable";
+            }
+        }
+    }
+
+    private static SoftwareBitmap CreateThumbnail(CapturedFrame frame)
+    {
+        var scale = Math.Min(1, Math.Min(480.0 / frame.Width, 270.0 / frame.Height));
+        var width = Math.Max(1, (int)Math.Round(frame.Width * scale));
+        var height = Math.Max(1, (int)Math.Round(frame.Height * scale));
+
+        var device = CanvasDevice.GetSharedDevice();
+        using var source = CanvasBitmap.CreateFromBytes(
+            device, frame.BgraPixels, frame.Width, frame.Height, DirectXPixelFormat.B8G8R8A8UIntNormalized, 96,
+            CanvasAlphaMode.Premultiplied);
+        using var thumbnail = new CanvasRenderTarget(device, width, height, 96);
+        using (var drawing = thumbnail.CreateDrawingSession())
+        {
+            drawing.Clear(Microsoft.UI.Colors.Transparent);
+            drawing.DrawImage(source, new Rect(0, 0, width, height), source.Bounds, 1, CanvasImageInterpolation.HighQualityCubic);
+        }
+
+        return SoftwareBitmap.CreateCopyFromBuffer(
+            thumbnail.GetPixelBytes().AsBuffer(), BitmapPixelFormat.Bgra8, width, height, BitmapAlphaMode.Premultiplied);
     }
 
     private void OnScreenClick(object sender, ItemClickEventArgs e)
@@ -57,6 +167,14 @@ public sealed partial class ScreenPickerWindow : Window
         if (e.ClickedItem is ScreenPickerItem item)
         {
             Complete(item.Monitor);
+        }
+    }
+
+    private void OnScreenContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+    {
+        if (!args.InRecycleQueue && args.Item is ScreenPickerItem item)
+        {
+            AutomationProperties.SetName(args.ItemContainer, item.AccessibleName);
         }
     }
 
@@ -73,7 +191,7 @@ public sealed partial class ScreenPickerWindow : Window
         OverlayWindowHelpers.ApplyRoundedRegion(
             WinRT.Interop.WindowNative.GetWindowHandle(this),
             _windowWidth, _windowHeight, _windowScale, CornerRadiusDip);
-        RootGrid.Focus(FocusState.Programmatic);
+        ScreenList.Focus(FocusState.Programmatic);
     }
 
     private void OnKeyDown(object sender, KeyRoutedEventArgs e)
@@ -103,6 +221,8 @@ public sealed partial class ScreenPickerWindow : Window
 
         if (DisplayArea.Primary?.WorkArea is { } work)
         {
+            w = Math.Min(w, work.Width);
+            h = Math.Min(h, work.Height);
             var x = work.X + Math.Max(0, (work.Width - w) / 2);
             var y = work.Y + Math.Max(0, (work.Height - h) / 2);
             AppWindow.Move(new PointInt32(x, y));
@@ -116,14 +236,18 @@ public sealed partial class ScreenPickerWindow : Window
 
     private void Complete(MonitorInfo? monitor)
     {
-        if (_completed)
+        if (_result.Task.IsCompleted)
         {
             return;
         }
 
-        _completed = true;
-        Activated -= OnActivated;
-        _result.TrySetResult(monitor);
+        _selectedMonitor = monitor;
         Close();
+    }
+
+    private void OnClosed(object sender, WindowEventArgs args)
+    {
+        Activated -= OnActivated;
+        _result.TrySetResult(_selectedMonitor);
     }
 }
