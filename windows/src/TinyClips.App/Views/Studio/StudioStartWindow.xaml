@@ -225,6 +225,26 @@
                             </StackPanel>
                         </Grid>
                     </Button>
+
+                    <Button
+                        x:Name="OpenProjectButton"
+                        AutomationProperties.AutomationId="StudioStartOpenProjectButton"
+                        AutomationProperties.HelpText="Open a project you saved as a .tinyclips file."
+                        AutomationProperties.Name="Open a Studio project"
+                        Click="OnOpenProjectClicked"
+                        Style="{StaticResource StudioStartCardButtonStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon AutomationProperties.AccessibilityView="Raw" Glyph="&#xE838;" Style="{StaticResource StudioStartCardIconStyle}" />
+                            <StackPanel Grid.Column="1" Spacing="2">
+                                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Open a Studio project" />
+                                <TextBlock Style="{StaticResource StudioStartCardDetailStyle}" Text="Open a project you saved as a .tinyclips file." />
+                            </StackPanel>
+                        </Grid>
+                    </Button>
                 </StackPanel>
 
                 <InfoBar

@@ -10,6 +10,7 @@ using TinyClips.App.Models.Studio;
 using TinyClips.App.ViewModels.Studio;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
+using TinyClips.Core.Studio;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
 using VirtualKey = Windows.System.VirtualKey;
@@ -18,13 +19,13 @@ namespace TinyClips.App.Views.Studio;
 
 /// <summary>
 /// Asked when Studio is started from the tray or its shortcut: record now as before, plan a
-/// video, start a plan from a template, or continue a planned project. It decides nothing
+/// video, start a plan from a template, continue a planned project, or open a saved project. It decides nothing
 /// itself: <see cref="Result"/> is the choice, which the app carries out.
 /// </summary>
 public sealed partial class StudioStartWindow : Window
 {
     private const int WindowWidthDip = 480;
-    private const int WindowHeightDip = 580;
+    private const int WindowHeightDip = 660;
     private const int MinimumWidthDip = 420;
     private const int MinimumHeightDip = 480;
 
@@ -179,6 +180,42 @@ public sealed partial class StudioStartWindow : Window
         {
             AutomationProperties.SetName(args.ItemContainer, item.AccessibleName);
             AutomationProperties.SetAutomationId(args.ItemContainer, item.AutomationId);
+        }
+    }
+
+    private async void OnOpenProjectClicked(object sender, RoutedEventArgs e)
+    {
+        if (_isImporting || _isClosed)
+        {
+            return;
+        }
+
+        string? path;
+        try
+        {
+            var picker = new FileOpenPicker
+            {
+                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                ViewMode = PickerViewMode.List,
+            };
+            picker.FileTypeFilter.Add(StudioProjectFolder.ProjectFileExtension);
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+            path = (await picker.PickSingleFileAsync())?.Path;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"The Studio project file picker could not be shown: {ex}");
+            ImportStatusBar.Severity = InfoBarSeverity.Error;
+            ImportStatusBar.Title = "Project couldn't be opened";
+            ImportStatusBar.Message = "Tiny Clips couldn't open the file picker.";
+            ReplaceTemplateButton.Visibility = Visibility.Collapsed;
+            ImportStatusBar.IsOpen = true;
+            return;
+        }
+
+        if (path is not null)
+        {
+            Complete(StudioStartChoice.OpenFile(path));
         }
     }
 

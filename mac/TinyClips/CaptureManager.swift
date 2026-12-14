@@ -2301,6 +2301,9 @@ class CaptureManager: ObservableObject {
         case .continuePlan(let projectID):
             StudioWindowRegistry.shared.open(projectID: projectID)
             return
+        case .openProject(let url):
+            StudioWindowRegistry.shared.openProjectFile(at: url)
+            return
         case .planBlank:
             (templateID, notice) = (nil, nil)
         case .template(let id, let templateNotice):

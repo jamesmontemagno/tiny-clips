@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- Studio's **How do you want to start?** window has **Open a Studio project**, which opens a project you saved as a `.tinyclips` file. This is UI-only.
 - Studio narration has a **Retry** button, and camera-only takes now offer **Restart**. Both discard only the current unsaved take, retain the devices and starting position, and repeat the countdown. These controls are UI-only.
 - Zoom Studio’s timeline with the compact slider, Ctrl-scroll or Ctrl+plus/minus. Scroll over the bottom trim bar to pan, or drag the playhead to either edge to keep scrubbing. The **Fit timeline** icon (Ctrl+0) restores the full view. Navigation changes only your view, not the video or Agent Control edits.
 - Studio backgrounds can now use a picture. Choose **Image** in the Background style control (**Solid · Gradient · Image**) and pick a still PNG, JPEG, or WebP of up to 32 megapixels. Studio copies the image into the project, fills the canvas with it, and includes it in exports and saved project folders. The action is undoable. **Save as Default Look** keeps the background colors but not the image, which stays with its project. This is UI-only and isn't available through Agent Control.

@@ -3059,6 +3059,13 @@ public partial class App : Application
             case StudioStartChoiceKind.Continue when choice.Value is { } projectId:
                 OpenStudioWindow(projectId);
                 return;
+            case StudioStartChoiceKind.OpenFile when choice.Value is { } path:
+                if (await OpenStudioProjectFileAsync(path) is { } failure)
+                {
+                    ShowMessageNotification(failure);
+                }
+
+                return;
             case StudioStartChoiceKind.PlanBlank:
             case StudioStartChoiceKind.Template when choice.Value is not null:
                 break;
