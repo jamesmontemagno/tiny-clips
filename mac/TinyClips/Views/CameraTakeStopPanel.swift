@@ -3,7 +3,19 @@ import AVFoundation
 import Combine
 import SwiftUI
 
-/// The camera-only recording monitor. Its preview layer uses the recorder's own session.
+/// What the camera take's recording panel shows as the take gets going: the camera once it runs,
+/// then the countdown over it, then the elapsed time once recording starts.
+@MainActor
+final class CameraTakeStopModel: ObservableObject {
+    /// The recorder's session, once the camera is running.
+    @Published var previewSession: AVCaptureSession?
+    @Published var countdownRemaining: Int?
+    /// When recording began. Nil while the camera starts and the countdown runs.
+    @Published var startedAt: Date?
+}
+
+/// The camera-only recording monitor. It opens before the camera starts and counts down over the live
+/// preview before recording; its preview layer uses the recorder's own session.
 final class CameraTakeStopPanel: NSPanel {
     private var onStop: (() -> Void)?
     private var onDiscard: (() -> Void)?
@@ -13,10 +25,8 @@ final class CameraTakeStopPanel: NSPanel {
 
     convenience init(
         cue: String?,
-        previewSession: AVCaptureSession,
-        startedAt: Date,
+        model: CameraTakeStopModel,
         recordsMicrophone: Bool,
-        countdownDuration: Int,
         onSetPaused: @escaping (Bool) -> Void,
         onDiscard: @escaping () -> Void,
         onRestart: @escaping () -> Void,
@@ -43,10 +53,8 @@ final class CameraTakeStopPanel: NSPanel {
 
         let hostingView = NSHostingView(rootView: CameraTakeStopView(
             cue: cue,
-            previewSession: previewSession,
-            startedAt: startedAt,
+            model: model,
             recordsMicrophone: recordsMicrophone,
-            countdownDuration: countdownDuration,
             onSetPaused: { [weak self] paused in
                 guard self?.onStop != nil else { return }
                 onSetPaused(paused)
@@ -97,10 +105,8 @@ private struct CameraTakeStopView: View {
     @ObservedObject private var settings = CaptureSettings.shared
 
     let cue: String?
-    let previewSession: AVCaptureSession
-    let startedAt: Date
+    @ObservedObject var model: CameraTakeStopModel
     let recordsMicrophone: Bool
-    let countdownDuration: Int
     let onSetPaused: (Bool) -> Void
     let onDiscard: () -> Void
     let onRestart: () -> Void
@@ -108,22 +114,37 @@ private struct CameraTakeStopView: View {
     @State private var elapsed: TimeInterval = 0
     @State private var pausedAt: Date?
     @State private var pausedDuration: TimeInterval = 0
-    @State private var restartCountdownRemaining: Int?
-    @State private var restartCountdownTask: Task<Void, Never>?
 
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    private var isRecording: Bool { model.startedAt != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ZStack {
-                CameraTakeRecordingPreview(session: previewSession)
-                    .frame(width: 320, height: 180)
-                    .background(.black)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .accessibilityLabel("Live camera preview")
+                Group {
+                    if let session = model.previewSession {
+                        CameraTakeRecordingPreview(session: session)
+                            .accessibilityLabel("Live camera preview")
+                    } else {
+                        VStack(spacing: 8) {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text("Starting camera…")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.85))
+                        }
+                        .environment(\.colorScheme, .dark)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Starting camera")
+                    }
+                }
+                .frame(width: 320, height: 180)
+                .background(.black)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
 
-                if let restartCountdownRemaining {
-                    Text("\(restartCountdownRemaining)")
+                if let countdownRemaining = model.countdownRemaining {
+                    Text("\(countdownRemaining)")
                         .font(.system(size: 48, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(.white)
@@ -134,7 +155,7 @@ private struct CameraTakeStopView: View {
                         }
                         .accessibilityElement()
                         .accessibilityLabel("Recording countdown")
-                        .accessibilityValue("\(restartCountdownRemaining) seconds")
+                        .accessibilityValue("\(countdownRemaining) seconds")
                         .accessibilityAddTraits(.updatesFrequently)
                 }
             }
@@ -151,20 +172,17 @@ private struct CameraTakeStopView: View {
                 }
         }
         .onAppear {
-            elapsed = (pausedAt ?? Date()).timeIntervalSince(startedAt) - pausedDuration
+            elapsed = currentElapsed()
         }
         .onReceive(timer) { _ in
-            elapsed = (pausedAt ?? Date()).timeIntervalSince(startedAt) - pausedDuration
-        }
-        .onDisappear {
-            restartCountdownTask?.cancel()
+            elapsed = currentElapsed()
         }
     }
 
     private var controls: some View {
         HStack(spacing: 10) {
             Circle()
-                .fill(pausedAt == nil ? Color.red : Color.secondary)
+                .fill(isRecording && pausedAt == nil ? Color.red : Color.secondary)
                 .frame(width: 10, height: 10)
                 .accessibilityHidden(true)
 
@@ -173,7 +191,7 @@ private struct CameraTakeStopView: View {
                 .foregroundStyle(.primary)
                 .font(.system(size: 13, weight: .medium))
                 .accessibilityLabel("Elapsed recording time")
-                .accessibilityValue(formattedTime)
+                .accessibilityValue(isRecording ? formattedTime : "Recording starts after the countdown")
 
             if let cue {
                 Text(cue)
@@ -192,6 +210,7 @@ private struct CameraTakeStopView: View {
                 .accessibilityLabel(recordsMicrophone ? "Microphone is recording" : "Microphone is off")
 
             Button(pausedAt == nil ? "Pause" : "Resume") {
+                guard let startedAt = model.startedAt else { return }
                 let now = Date()
                 if let pausedAt {
                     pausedDuration += now.timeIntervalSince(pausedAt)
@@ -204,18 +223,15 @@ private struct CameraTakeStopView: View {
                 elapsed = now.timeIntervalSince(startedAt) - pausedDuration
             }
             .accessibilityLabel(pausedAt == nil ? "Pause recording" : "Resume recording")
-            .disabled(restartCountdownRemaining != nil)
+            .disabled(!isRecording)
 
-            controlButton(title: "Start over", systemName: "arrow.counterclockwise", tint: .gray, action: startOver)
+            controlButton(title: "Start over", systemName: "arrow.counterclockwise", tint: .gray, action: onRestart)
                 .accessibilityHint("Discards this unsaved camera take and repeats the countdown with the same devices.")
-                .disabled(restartCountdownRemaining != nil)
+                .disabled(!isRecording)
 
-            controlButton(title: "Discard", systemName: "trash.fill", tint: .gray) {
-                restartCountdownTask?.cancel()
-                onDiscard()
-            }
-            .keyboardShortcut(.delete, modifiers: [])
-            .accessibilityHint("Deletes this take without starting another recording.")
+            controlButton(title: "Discard", systemName: "trash.fill", tint: .gray, action: onDiscard)
+                .keyboardShortcut(.delete, modifiers: [])
+                .accessibilityHint("Deletes this take without starting another recording.")
 
             Button(action: onStop) {
                 Image(systemName: "stop.fill")
@@ -232,7 +248,7 @@ private struct CameraTakeStopView: View {
                 : "Stop recording (\(settings.hotKeyBinding(for: .stopRecording).displayString))")
             .accessibilityLabel("Stop recording")
             .accessibilityHint("Stops recording and adds the take to the segment.")
-            .disabled(restartCountdownRemaining != nil)
+            .disabled(!isRecording)
         }
         .frame(width: 320)
     }
@@ -260,30 +276,9 @@ private struct CameraTakeStopView: View {
         CameraTakeTime.format(elapsed)
     }
 
-    private func startOver() {
-        guard restartCountdownRemaining == nil else { return }
-        guard countdownDuration > 0 else {
-            onRestart()
-            return
-        }
-
-        if pausedAt == nil {
-            let now = Date()
-            pausedAt = now
-            elapsed = now.timeIntervalSince(startedAt) - pausedDuration
-            onSetPaused(true)
-        }
-        restartCountdownRemaining = countdownDuration
-        restartCountdownTask = Task { @MainActor in
-            for remaining in stride(from: countdownDuration - 1, through: 0, by: -1) {
-                try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled else { return }
-                if remaining == 0 { break }
-                restartCountdownRemaining = remaining
-            }
-            restartCountdownRemaining = nil
-            onRestart()
-        }
+    private func currentElapsed() -> TimeInterval {
+        guard let startedAt = model.startedAt else { return 0 }
+        return (pausedAt ?? Date()).timeIntervalSince(startedAt) - pausedDuration
     }
 
     private func controlButton(title: String, systemName: String, tint: Color, action: @escaping () -> Void) -> some View {

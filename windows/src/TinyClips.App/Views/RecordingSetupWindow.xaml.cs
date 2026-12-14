@@ -85,11 +85,6 @@ public sealed partial class RecordingSetupWindow : Window
     private readonly bool _cameraOnly;
     private readonly CameraTakeMonitor? _cameraMonitor;
     private Func<AppWindow?>? _getTeleprompterWindow;
-    private readonly int _cameraCountdownSeconds;
-    private readonly DispatcherQueueTimer? _cameraCountdownTimer;
-    private RecordingSetupResult? _cameraCountdownResult;
-    private int _cameraCountdownRemaining;
-    private bool _cameraCountdownRunning;
     private bool _cameraDenied;
     private bool _microphonePermissionPending;
     private bool _webcamPermissionPending;
@@ -106,8 +101,7 @@ public sealed partial class RecordingSetupWindow : Window
         string? windowAreaSummary,
         RecordingSetupSegment? segment,
         bool cameraOnly = false,
-        bool hasScript = false,
-        int cameraCountdownSeconds = 0)
+        bool hasScript = false)
     {
         InitializeComponent();
         WindowCaptureVisibility.Register(this, alwaysExcluded: cameraOnly);
@@ -120,14 +114,6 @@ public sealed partial class RecordingSetupWindow : Window
         _showMouseClicks = !_cameraOnly && settings.ShouldShowMouseClickVisuals(captureType);
         _isStudioRecording = captureType == CaptureType.Video && (isStudioRecording || _cameraOnly);
         _segment = _isStudioRecording ? segment : null;
-        _cameraCountdownSeconds = _cameraOnly ? Math.Max(0, cameraCountdownSeconds) : 0;
-
-        if (_cameraCountdownSeconds > 0)
-        {
-            _cameraCountdownTimer = DispatcherQueue.CreateTimer();
-            _cameraCountdownTimer.Interval = TimeSpan.FromSeconds(1);
-            _cameraCountdownTimer.Tick += OnCameraCountdownTick;
-        }
 
         _microphonePreviewTimer = DispatcherQueue.CreateTimer();
         _microphonePreviewTimer.Interval = TimeSpan.FromMilliseconds(100);
@@ -250,7 +236,6 @@ public sealed partial class RecordingSetupWindow : Window
         MonitorInfo? monitor,
         RecordingSetupSegment segment,
         bool hasScript,
-        int countdownSeconds,
         CancellationToken cancellationToken,
         Func<AppWindow?>? getTeleprompterWindow = null)
     {
@@ -264,8 +249,7 @@ public sealed partial class RecordingSetupWindow : Window
             windowAreaSummary: null,
             segment,
             cameraOnly: true,
-            hasScript: hasScript,
-            cameraCountdownSeconds: countdownSeconds)
+            hasScript: hasScript)
         {
             _getTeleprompterWindow = getTeleprompterWindow,
         };
@@ -885,7 +869,7 @@ public sealed partial class RecordingSetupWindow : Window
 
     private void UpdateStartButtonEnabled()
     {
-        var isReady = IsReadyToStart && !_cameraCountdownRunning;
+        var isReady = IsReadyToStart;
         StartButton.IsEnabled = isReady;
 
         if (isReady)
@@ -913,12 +897,12 @@ public sealed partial class RecordingSetupWindow : Window
     {
         // Defensive: keeps Enter (see OnKeyDown) from bypassing a disabled Start button if
         // readiness changed in the same tick a key/click was already in flight.
-        if (!IsReadyToStart || _cameraCountdownRunning)
+        if (!IsReadyToStart)
         {
             return;
         }
 
-        var result = new RecordingSetupResult(
+        Complete(new RecordingSetupResult(
             _captureType == CaptureType.Video && AudioDevices.RecordSystemAudio,
             _captureType == CaptureType.Video && AudioDevices.RecordMicrophone,
             AudioDevices.SelectedMicrophoneId,
@@ -928,36 +912,7 @@ public sealed partial class RecordingSetupWindow : Window
             WebcamOptions.WebcamSizePreset,
             WebcamOptions.WebcamCornerPosition,
             WebcamOptions.WebcamCornerRadiusOrNull,
-            _showMouseClicks);
-        if (_cameraMonitor is not null && _cameraCountdownTimer is not null)
-        {
-            _cameraCountdownResult = result;
-            _cameraCountdownRemaining = _cameraCountdownSeconds;
-            _cameraCountdownRunning = true;
-            _cameraMonitor.ShowCountdown(_cameraCountdownRemaining);
-            WebcamOptions.IsEnabled = false;
-            AudioDevices.IsEnabled = false;
-            StartButton.IsEnabled = false;
-            _cameraCountdownTimer.Start();
-            return;
-        }
-
-        Complete(result);
-    }
-
-    private void OnCameraCountdownTick(DispatcherQueueTimer sender, object args)
-    {
-        if (_cameraCountdownRemaining <= 1)
-        {
-            _cameraCountdownTimer?.Stop();
-            _cameraCountdownRunning = false;
-            var result = _cameraCountdownResult;
-            _cameraCountdownResult = null;
-            Complete(result);
-            return;
-        }
-
-        _cameraMonitor?.ShowCountdown(--_cameraCountdownRemaining);
+            _showMouseClicks));
     }
 
     private void OnCancel(object sender, RoutedEventArgs e) => Complete(null);
@@ -997,19 +952,12 @@ public sealed partial class RecordingSetupWindow : Window
         }
 
         _closed = true;
-        _cameraCountdownTimer?.Stop();
-        _cameraCountdownResult = null;
         Close();
     }
 
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _closed = true;
-        if (_cameraCountdownTimer is not null)
-        {
-            _cameraCountdownTimer.Tick -= OnCameraCountdownTick;
-            _cameraCountdownTimer.Stop();
-        }
         ++_microphonePreviewRevision;
         _microphonePreviewTimer.Stop();
         _microphonePreviewTimer.Tick -= OnMicrophonePreviewTick;

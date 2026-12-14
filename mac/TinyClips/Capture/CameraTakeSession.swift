@@ -1,8 +1,9 @@
 import AppKit
 import AVFoundation
 
-/// One camera-only take for a plan segment: confirm the devices, count down if the user's recording
-/// countdown is on, record, then stop or discard. Only the plan's guided recording starts it.
+/// One camera-only take for a plan segment: confirm the devices, open the recording panel, count down over
+/// the live preview if the user's recording countdown is on, record, then stop or discard. Only the plan's
+/// guided recording starts it.
 @MainActor
 final class CameraTakeSession {
     private enum SetupOutcome {
@@ -36,6 +37,9 @@ final class CameraTakeSession {
 
     private var pendingSetup: CheckedContinuation<SetupOutcome, Never>?
     private var pendingRecording: CheckedContinuation<RecordingOutcome, Never>?
+    /// How the current attempt ended before anything waited on it: while the camera started or counted down.
+    private var earlyOutcome: RecordingOutcome?
+    private var countdownTask: Task<Bool, Never>?
 
     init(request: StudioSegmentRecordingRequest) {
         self.request = request
@@ -79,8 +83,15 @@ final class CameraTakeSession {
             let takeID = UUID()
             activeTakeID = takeID
             defer { activeTakeID = nil }
+            earlyOutcome = nil
+
+            // The recording panel and teleprompter come up first; the camera, then the countdown, follow in it.
+            let model = CameraTakeStopModel()
+            showStopPanel(model: model, recordsMicrophone: microphoneID != nil, onSetPaused: recorder.setPaused)
             do {
-                try await recorder.start(outputURL: outputURL, cameraID: choice.cameraID, microphoneID: microphoneID) { [weak self] error in
+                try await recorder.start(
+                    outputURL: outputURL, cameraID: choice.cameraID, microphoneID: microphoneID, startPaused: true
+                ) { [weak self] error in
                     Task { @MainActor in
                         guard let self, self.activeTakeID == takeID else { return }
                         self.recordingFailed(error)
@@ -88,26 +99,36 @@ final class CameraTakeSession {
                 }
             } catch {
                 try? FileManager.default.removeItem(at: outputURL)
+                dismissStopPanel()
                 throw error
-            }
-            guard !isAborted else {
-                await recorder.cancel()
-                return nil
             }
             guard let previewSession = recorder.session else {
                 await recorder.cancel()
+                dismissStopPanel()
                 throw CaptureError.webcamConnectionFailed
             }
+            model.previewSession = previewSession
 
-            let outcome = await waitForStop(
-                startedAt: Date(), recordsMicrophone: microphoneID != nil,
-                previewSession: previewSession, onSetPaused: recorder.setPaused
-            )
+            var counted = false
+            if earlyOutcome == nil, failure == nil, !isAborted {
+                counted = await runCountdown(model)
+            }
+            if counted, earlyOutcome == nil, failure == nil, !isAborted {
+                recorder.setPaused(false)
+                model.startedAt = Date()
+                teleprompterPanel?.resume()
+            }
+
+            let outcome = await waitForOutcome()
             dismissStopPanel()
             activeTakeID = nil
 
             switch outcome {
             case .stop:
+                guard model.startedAt != nil else {
+                    await recorder.cancel()
+                    return nil
+                }
                 do {
                     return try await recorder.stop()
                 } catch {
@@ -155,7 +176,6 @@ final class CameraTakeSession {
             availableCameraIDs: cameras.map { $0.id },
             availableMicrophoneIDs: microphones.map { $0.id }
         )
-        let countdownDuration = settings.videoCountdownEnabled ? settings.videoCountdownDuration : 0
 
         return await withCheckedContinuation { (continuation: CheckedContinuation<SetupOutcome, Never>) in
             guard !isAborted else {
@@ -166,7 +186,6 @@ final class CameraTakeSession {
             let panel = CameraTakeSetupPanel(
                 cue: request.cue,
                 hasScript: transcript != nil,
-                countdownDuration: countdownDuration,
                 notices: resolution.deviceNotices,
                 cameras: cameras,
                 microphones: microphones,
@@ -180,7 +199,7 @@ final class CameraTakeSession {
             )
             setupPanel = panel
             panel.show(at: Self.setupPanelOrigin)
-            showTeleprompter(clearOf: panel, resume: false)
+            showTeleprompter(clearOf: panel)
         }
     }
 
@@ -199,51 +218,73 @@ final class CameraTakeSession {
 
     // MARK: - Recording
 
-    private func waitForStop(startedAt: Date, recordsMicrophone: Bool, previewSession: AVCaptureSession,
-                             onSetPaused: @escaping (Bool) -> Void) async -> RecordingOutcome {
-        let settings = CaptureSettings.shared
-        let countdownDuration = settings.videoCountdownEnabled ? settings.videoCountdownDuration : 0
-        return await withCheckedContinuation { (continuation: CheckedContinuation<RecordingOutcome, Never>) in
-            if let failure {
-                continuation.resume(returning: .failed(failure))
-                return
-            }
-            guard !isAborted else {
-                continuation.resume(returning: .discard)
-                return
-            }
-            pendingRecording = continuation
-            let panel = CameraTakeStopPanel(
-                cue: request.cue,
-                previewSession: previewSession,
-                startedAt: startedAt,
-                recordsMicrophone: recordsMicrophone,
-                countdownDuration: countdownDuration,
-                onSetPaused: { [weak self] paused in
-                    onSetPaused(paused)
-                    if paused {
-                        self?.teleprompterPanel?.pause()
-                    } else {
-                        self?.teleprompterPanel?.resume()
-                    }
-                },
-                onDiscard: { [weak self] in
-                    self?.resolveRecording(.discard)
-                },
-                onRestart: { [weak self] in
-                    self?.resolveRecording(.restart)
-                },
-                onStop: { [weak self] in
-                    self?.resolveRecording(.stop)
+    private func showStopPanel(model: CameraTakeStopModel, recordsMicrophone: Bool,
+                               onSetPaused: @escaping (Bool) -> Void) {
+        let panel = CameraTakeStopPanel(
+            cue: request.cue,
+            model: model,
+            recordsMicrophone: recordsMicrophone,
+            onSetPaused: { [weak self, weak model] paused in
+                guard model?.startedAt != nil else { return }
+                onSetPaused(paused)
+                if paused {
+                    self?.teleprompterPanel?.pause()
+                } else {
+                    self?.teleprompterPanel?.resume()
                 }
-            )
-            stopPanel = panel
-            panel.show(at: Self.stopPanelOrigin)
-            showTeleprompter(clearOf: panel, resume: true)
+            },
+            onDiscard: { [weak self] in
+                self?.resolveRecording(.discard)
+            },
+            onRestart: { [weak self] in
+                self?.resolveRecording(.restart)
+            },
+            onStop: { [weak self] in
+                self?.resolveRecording(.stop)
+            }
+        )
+        stopPanel = panel
+        panel.show(at: Self.stopPanelOrigin)
+        showTeleprompter(clearOf: panel)
+    }
+
+    /// Counts down over the live preview with the user's recording countdown. False when the take ended first.
+    private func runCountdown(_ model: CameraTakeStopModel) async -> Bool {
+        let settings = CaptureSettings.shared
+        let duration = settings.videoCountdownEnabled ? settings.videoCountdownDuration : 0
+        guard duration > 0 else { return true }
+        let task = Task { @MainActor [weak model] () -> Bool in
+            defer { model?.countdownRemaining = nil }
+            for remaining in stride(from: duration, through: 1, by: -1) {
+                model?.countdownRemaining = remaining
+                do {
+                    try await Task.sleep(for: .seconds(1))
+                } catch {
+                    return false
+                }
+            }
+            return true
+        }
+        countdownTask = task
+        let completed = await task.value
+        countdownTask = nil
+        return completed
+    }
+
+    private func waitForOutcome() async -> RecordingOutcome {
+        if let earlyOutcome {
+            self.earlyOutcome = nil
+            return earlyOutcome
+        }
+        if let failure { return .failed(failure) }
+        if isAborted { return .discard }
+        return await withCheckedContinuation { (continuation: CheckedContinuation<RecordingOutcome, Never>) in
+            pendingRecording = continuation
         }
     }
 
-    private func showTeleprompter(clearOf stopPanel: NSPanel, resume: Bool) {
+    /// Shows the teleprompter paused; it starts scrolling when recording begins.
+    private func showTeleprompter(clearOf stopPanel: NSPanel) {
         guard let transcript else { return }
         let teleprompter: TeleprompterPanel
         if let existing = teleprompterPanel {
@@ -256,9 +297,6 @@ final class CameraTakeSession {
         // Make room for the teleprompter without covering the camera preview when possible.
         CameraTakePanelPlacement.move(stopPanel, clearOf: teleprompter.frame)
         teleprompter.reveal()
-        if resume {
-            teleprompter.resume()
-        }
     }
 
     private func dismissTeleprompter() {
@@ -273,7 +311,12 @@ final class CameraTakeSession {
     }
 
     private func resolveRecording(_ outcome: RecordingOutcome) {
-        guard let continuation = pendingRecording else { return }
+        countdownTask?.cancel()
+        guard let continuation = pendingRecording else {
+            // The take ended while the camera was starting or counting down; the attempt picks this up.
+            if earlyOutcome == nil { earlyOutcome = outcome }
+            return
+        }
         pendingRecording = nil
         continuation.resume(returning: outcome)
     }

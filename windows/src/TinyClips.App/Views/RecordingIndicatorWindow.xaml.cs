@@ -29,27 +29,19 @@ public sealed partial class RecordingIndicatorWindow : Window
     private bool _closed;
     private bool _paused;
     private bool _hasSegmentCue;
+    private bool _controlsEnabled = true;
+    private bool _waitingToRecord;
     private readonly CameraTakeMonitor? _cameraMonitor;
-    private readonly DispatcherQueueTimer? _cameraRestartCountdownTimer;
-    private readonly int _cameraRestartCountdownSeconds;
-    private int _cameraRestartCountdownRemaining;
+    private DispatcherQueueTimer? _cameraCountdownTimer;
+    private TaskCompletionSource<bool>? _cameraCountdown;
+    private int _cameraCountdownRemaining;
     private readonly FloatingWindowDragger _dragger;
 
-    public RecordingIndicatorWindow(
-        string stopHint,
-        CameraTakeMonitor? cameraMonitor = null,
-        int cameraRestartCountdownSeconds = 0)
+    public RecordingIndicatorWindow(string stopHint, CameraTakeMonitor? cameraMonitor = null)
     {
         InitializeComponent();
         _cameraMonitor = cameraMonitor;
         WindowCaptureVisibility.Register(this, alwaysExcluded: cameraMonitor is not null);
-        _cameraRestartCountdownSeconds = cameraMonitor is null ? 0 : Math.Max(0, cameraRestartCountdownSeconds);
-        if (_cameraRestartCountdownSeconds > 0)
-        {
-            _cameraRestartCountdownTimer = DispatcherQueue.CreateTimer();
-            _cameraRestartCountdownTimer.Interval = TimeSpan.FromSeconds(1);
-            _cameraRestartCountdownTimer.Tick += OnCameraRestartCountdownTick;
-        }
         if (cameraMonitor is not null)
         {
             CameraMonitorHost.Content = cameraMonitor;
@@ -103,11 +95,55 @@ public sealed partial class RecordingIndicatorWindow : Window
 
     public void SetStopEnabled(bool enabled)
     {
+        _controlsEnabled = enabled;
         if (!enabled)
         {
-            StopCameraRestartCountdown();
+            StopCameraCountdown(completed: false);
         }
-        SetControlsEnabled(enabled && !_finishRequested && !IsCameraRestartCountdownRunning);
+        UpdateControlsEnabled();
+    }
+
+    /// <summary>
+    /// Shows that the camera take hasn't started recording yet: only Discard works, and the hint
+    /// says to get ready. Clearing it brings back the controls of a recording.
+    /// </summary>
+    public void SetWaitingToRecord(bool waiting)
+    {
+        _waitingToRecord = waiting;
+        HotKeyText.Text = waiting ? "Get ready…" : _paused ? "Paused" : _stopHintText;
+        UpdateControlsEnabled();
+    }
+
+    /// <summary>
+    /// Counts down over the camera preview. Resolves true when it reaches zero, or false when the
+    /// take ends first: it was discarded or stopped, or the window closed.
+    /// </summary>
+    public Task<bool> RunCameraCountdownAsync(int seconds)
+    {
+        if (_finishRequested || _closed)
+        {
+            return Task.FromResult(false);
+        }
+
+        if (_cameraMonitor is null || seconds <= 0)
+        {
+            return Task.FromResult(true);
+        }
+
+        StopCameraCountdown(completed: false);
+        if (_cameraCountdownTimer is null)
+        {
+            _cameraCountdownTimer = DispatcherQueue.CreateTimer();
+            _cameraCountdownTimer.Interval = TimeSpan.FromSeconds(1);
+            _cameraCountdownTimer.Tick += OnCameraCountdownTick;
+        }
+
+        var countdown = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _cameraCountdown = countdown;
+        _cameraCountdownRemaining = seconds;
+        _cameraMonitor.ShowCountdown(seconds);
+        _cameraCountdownTimer.Start();
+        return countdown.Task;
     }
 
     /// <summary>Says which plan segment is being recorded, such as "Segment 2 of 5 — Demo". Set before it is shown.</summary>
@@ -131,7 +167,7 @@ public sealed partial class RecordingIndicatorWindow : Window
         _paused = paused;
         PauseButton.Visibility = paused ? Visibility.Collapsed : Visibility.Visible;
         ResumeButton.Visibility = paused ? Visibility.Visible : Visibility.Collapsed;
-        HotKeyText.Text = paused ? "Paused" : _stopHintText;
+        HotKeyText.Text = _waitingToRecord ? "Get ready…" : paused ? "Paused" : _stopHintText;
     }
 
     public void UpdateStopHint(string stopHint)
@@ -139,7 +175,7 @@ public sealed partial class RecordingIndicatorWindow : Window
         _stopHintText = string.IsNullOrWhiteSpace(stopHint)
             ? "Stop with button or tray"
             : $"Stop: {stopHint}";
-        if (!_paused)
+        if (!_paused && !_waitingToRecord)
         {
             HotKeyText.Text = _stopHintText;
         }
@@ -190,41 +226,30 @@ public sealed partial class RecordingIndicatorWindow : Window
 
     private void OnRestartClick(object sender, RoutedEventArgs e)
     {
-        if (_finishRequested || IsCameraRestartCountdownRunning)
-        {
-            return;
-        }
-        if (_cameraMonitor is not null && _cameraRestartCountdownTimer is not null)
-        {
-            _cameraRestartCountdownRemaining = _cameraRestartCountdownSeconds;
-            _cameraMonitor.ShowCountdown(_cameraRestartCountdownRemaining);
-            SetControlsEnabled(false);
-            DiscardButton.IsEnabled = true;
-            PauseRequested?.Invoke();
-            _cameraRestartCountdownTimer.Start();
-            return;
-        }
-
         CompleteWith(RestartRequested);
     }
 
-    private void OnCameraRestartCountdownTick(DispatcherQueueTimer sender, object args)
+    private void OnCameraCountdownTick(DispatcherQueueTimer sender, object args)
     {
-        if (--_cameraRestartCountdownRemaining <= 0)
+        if (--_cameraCountdownRemaining <= 0)
         {
-            CompleteWith(RestartRequested);
+            StopCameraCountdown(completed: true);
             return;
         }
 
-        _cameraMonitor?.ShowCountdown(_cameraRestartCountdownRemaining);
+        _cameraMonitor?.ShowCountdown(_cameraCountdownRemaining);
     }
 
-    internal bool IsCameraRestartCountdownRunning => _cameraRestartCountdownTimer?.IsRunning == true;
-
-    private void StopCameraRestartCountdown()
+    private void StopCameraCountdown(bool completed)
     {
-        _cameraRestartCountdownTimer?.Stop();
-        _cameraMonitor?.HideCountdown();
+        _cameraCountdownTimer?.Stop();
+        var countdown = _cameraCountdown;
+        _cameraCountdown = null;
+        if (countdown is not null)
+        {
+            _cameraMonitor?.HideCountdown();
+            countdown.TrySetResult(completed);
+        }
     }
 
     private void OnSystemAudioClick(object sender, RoutedEventArgs e)
@@ -259,7 +284,7 @@ public sealed partial class RecordingIndicatorWindow : Window
         }
 
         _finishRequested = true;
-        StopCameraRestartCountdown();
+        StopCameraCountdown(completed: false);
         SetControlsEnabled(false);
         StopRequested = null;
         PauseRequested = null;
@@ -269,6 +294,16 @@ public sealed partial class RecordingIndicatorWindow : Window
         SystemAudioMuteChanged = null;
         MicrophoneMuteChanged = null;
         callback?.Invoke();
+    }
+
+    private void UpdateControlsEnabled()
+    {
+        var enabled = _controlsEnabled && !_finishRequested;
+        SetControlsEnabled(enabled && !_waitingToRecord);
+        if (_waitingToRecord)
+        {
+            DiscardButton.IsEnabled = enabled;
+        }
     }
 
     private void SetControlsEnabled(bool enabled)
@@ -353,11 +388,11 @@ public sealed partial class RecordingIndicatorWindow : Window
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _closed = true;
-        if (_cameraRestartCountdownTimer is not null)
+        if (_cameraCountdownTimer is not null)
         {
-            _cameraRestartCountdownTimer.Tick -= OnCameraRestartCountdownTick;
-            _cameraRestartCountdownTimer.Stop();
+            _cameraCountdownTimer.Tick -= OnCameraCountdownTick;
         }
+        StopCameraCountdown(completed: false);
         _cameraMonitor?.Disconnect();
         StopRequested = null;
         PauseRequested = null;

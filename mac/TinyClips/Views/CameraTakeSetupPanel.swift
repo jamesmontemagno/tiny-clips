@@ -16,7 +16,6 @@ final class CameraTakeSetupPanel: NSPanel {
     convenience init(
         cue: String,
         hasScript: Bool,
-        countdownDuration: Int,
         notices: [String],
         cameras: [WebcamDeviceOption],
         microphones: [MicrophoneDeviceOption],
@@ -46,7 +45,6 @@ final class CameraTakeSetupPanel: NSPanel {
             microphonePreview: microphonePreview,
             cue: cue,
             hasScript: hasScript,
-            countdownDuration: countdownDuration,
             notices: notices,
             cameras: cameras,
             microphones: microphones,
@@ -86,7 +84,7 @@ final class CameraTakeSetupPanel: NSPanel {
         livePreview = nil
         contentView = nil
         await microphonePreview.finish()
-        // The countdown may be off. Wait for device release, not just for the panel to disappear.
+        // The recorder opens the camera next. Wait for device release, not just for the panel to disappear.
         if let preview {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 preview.stop { continuation.resume() }
@@ -110,7 +108,6 @@ private struct CameraTakeSetupView: View {
 
     let cue: String
     let hasScript: Bool
-    let countdownDuration: Int
     let notices: [String]
     let onPreview: (WebcamSetupPreviewView) -> Void
     let onRecord: (CameraTakeSetupChoice) -> Void
@@ -124,8 +121,6 @@ private struct CameraTakeSetupView: View {
     @State private var cameraAccess: CameraAccess
     @State private var microphoneNotice: String?
     @State private var microphoneRequestPending = false
-    @State private var countdownRemaining: Int?
-    @State private var countdownTask: Task<Void, Never>?
     /// The user wants the microphone on but access was denied. Re-applied when the app becomes active
     /// again, because they may have allowed it in System Settings.
     @State private var pendingMicrophoneEnable = false
@@ -134,7 +129,6 @@ private struct CameraTakeSetupView: View {
         microphonePreview: MicrophoneSetupMonitor,
         cue: String,
         hasScript: Bool,
-        countdownDuration: Int,
         notices: [String],
         cameras: [WebcamDeviceOption],
         microphones: [MicrophoneDeviceOption],
@@ -146,7 +140,6 @@ private struct CameraTakeSetupView: View {
         self.microphonePreview = microphonePreview
         self.cue = cue
         self.hasScript = hasScript
-        self.countdownDuration = countdownDuration
         self.notices = notices
         self.onPreview = onPreview
         self.onRecord = onRecord
@@ -203,13 +196,11 @@ private struct CameraTakeSetupView: View {
             VStack(alignment: .leading, spacing: 8) {
                 preview
                 cameraRow
-                    .disabled(countdownRemaining != nil)
                 microphoneRow
-                    .disabled(countdownRemaining != nil)
             }
 
             if hasScript {
-                Label("The teleprompter is ready while you prepare and starts scrolling when recording begins. It isn't recorded.",
+                Label("The teleprompter is ready while you prepare. It starts scrolling after the countdown, when recording begins. It isn't recorded.",
                       systemImage: "text.alignleft")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -252,9 +243,6 @@ private struct CameraTakeSetupView: View {
             await prepareInputs()
             updateMicrophonePreview()
         }
-        .onDisappear {
-            countdownTask?.cancel()
-        }
         .onChange(of: microphoneEnabled) { _, _ in updateMicrophonePreview() }
         .onChange(of: selectedMicrophoneID) { _, _ in updateMicrophonePreview() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -278,29 +266,11 @@ private struct CameraTakeSetupView: View {
     @ViewBuilder
     private var preview: some View {
         if cameraAccess == .granted && hasCamera {
-            ZStack {
-                WebcamSetupPreview(deviceID: selectedCameraID, videoGravity: .resizeAspect, onCreate: onPreview)
-                    .frame(width: Self.contentWidth, height: 180)
-                    .background(.black)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .accessibilityLabel("Camera preview")
-
-                if let countdownRemaining {
-                    Text("\(countdownRemaining)")
-                        .font(.system(size: 48, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.white)
-                        .frame(width: 100, height: 100)
-                        .background(.black.opacity(0.78), in: Circle())
-                        .overlay {
-                            Circle().strokeBorder(.white.opacity(0.35), lineWidth: 2)
-                        }
-                        .accessibilityElement()
-                        .accessibilityLabel("Recording countdown")
-                        .accessibilityValue("\(countdownRemaining) seconds")
-                        .accessibilityAddTraits(.updatesFrequently)
-                }
-            }
+            WebcamSetupPreview(deviceID: selectedCameraID, videoGravity: .resizeAspect, onCreate: onPreview)
+                .frame(width: Self.contentWidth, height: 180)
+                .background(.black)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .accessibilityLabel("Camera preview")
         } else {
             VStack(spacing: 8) {
                 Image(systemName: "video.slash.fill")
@@ -405,8 +375,8 @@ private struct CameraTakeSetupView: View {
             }
             .buttonStyle(.borderedProminent)
             .keyboardShortcut(.defaultAction)
-            .disabled(!canRecord || countdownRemaining != nil)
-            .accessibilityHint("Records the camera for this segment. The recording becomes the segment's active take.")
+            .disabled(!canRecord)
+            .accessibilityHint("Opens the recording panel and records the camera for this segment after the countdown. The recording becomes the segment's active take.")
         }
         .controlSize(.large)
     }
@@ -431,27 +401,11 @@ private struct CameraTakeSetupView: View {
     }
 
     private func record() {
-        let choice = CameraTakeSetupChoice(
+        onRecord(CameraTakeSetupChoice(
             cameraID: selectedCameraID,
             microphoneID: selectedMicrophoneID,
             microphoneEnabled: microphoneEnabled
-        )
-        guard countdownDuration > 0 else {
-            onRecord(choice)
-            return
-        }
-
-        countdownTask?.cancel()
-        countdownTask = Task { @MainActor in
-            for remaining in stride(from: countdownDuration, through: 1, by: -1) {
-                guard !Task.isCancelled else { return }
-                countdownRemaining = remaining
-                try? await Task.sleep(for: .seconds(1))
-            }
-            guard !Task.isCancelled else { return }
-            countdownRemaining = nil
-            onRecord(choice)
-        }
+        ))
     }
 
     /// Asks for camera access when the panel opens, and for the microphone when it starts out on.
