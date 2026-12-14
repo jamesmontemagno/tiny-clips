@@ -60,6 +60,7 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         Assert.Contains(nameof(StudioViewModel.Volume), names);
         Assert.Contains(nameof(StudioViewModel.CanvasAspectIndex), names);
         Assert.Contains(nameof(StudioViewModel.HasError), names);
+        Assert.Equal("ComboBox", _controls.Find(nameof(StudioViewModel.BackgroundStyleIndex)).Control);
 
         // A slider says in the markup how far it goes, which is what the tests below move it by.
         Assert.All(
@@ -1094,7 +1095,8 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
     {
         var viewModel = await OpenAsync(CreateEditedProject(), _controls);
         var groups = _controls.Bindings.Where(binding => binding.Control == "StudioSegmented"
-            || binding.Property is nameof(StudioViewModel.LayoutIndex) or nameof(StudioViewModel.CameraShapeIndex)).ToArray();
+            || binding.Property is nameof(StudioViewModel.LayoutIndex) or nameof(StudioViewModel.CameraShapeIndex)
+                or nameof(StudioViewModel.BackgroundStyleIndex)).ToArray();
         Assert.Equal(12, groups.Length);
 
         foreach (var group in groups)
