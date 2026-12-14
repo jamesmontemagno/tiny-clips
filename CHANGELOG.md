@@ -24,7 +24,7 @@ All notable changes to this project will be documented in this file.
 - What's New highlights Studio Plan Mode, multi-clip timelines, and the new screenshot drawing and annotation tools in Tiny Clips 2.4.
 
 ### Fixed
-- If saving a macOS recording fails at Stop, Tiny Clips releases the video writer before checking the unfinished file and closes the processing bar before showing the error. Agent Control stays responsive while the message is open, and `recording.status` reports save failures for agent-started videos. (#778)
+- If saving a macOS recording fails at Stop, Tiny Clips releases the video writer before checking the unfinished file and closes the processing bar before showing the error. Agent Control stays responsive while the message is open, and `recording.status` reports writer failures for agent-started videos without revealing local file paths. (#778)
 - Studio prepares narration playback before the countdown; macOS also removes the extra scheduled start delay. Countdown audio is discarded, without automatically trimming intentional pauses.
 - The floating recording bar keeps the full elapsed time visible for recordings over 10 minutes. After 59:59 it shows hours, such as `1:00:00`.
 - Studio no longer lags when you move or resize zooms, cuts, speed changes, or scene starts on the timeline. Blocks follow the pointer and show their timing; the project, preview, and playhead update once on release, as one undo step.

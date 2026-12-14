@@ -905,6 +905,34 @@ final class CaptureMathTests: XCTestCase {
         XCTAssertEqual(RecordingStopPresentation.automationSaveError(previous: earlier, kept: nil), earlier)
     }
 
+    func testWriterErrorDetailsStayLocalDuringCaptureAndAfterRecovery() throws {
+        let file = URL(fileURLWithPath: "/Project/screen.mp4")
+        let writer = NSError(domain: "Writer", code: -1, userInfo: [
+            NSLocalizedDescriptionKey: "Cannot write \(file.path)"
+        ])
+        let kept = KeptUnfinishedRecording(url: file, isInSaveFolder: false)
+        let stopped = RecordingStopPresentation.automationWriterFailure
+        XCTAssertEqual(stopped.message, "The recording stopped because its file could not be written.")
+        let recovered = RecordingStopPresentation.automationSaveError(previous: stopped, kept: kept)
+        XCTAssertEqual(recovered.message, "\(stopped.message) \(kept.note(includingPath: false))")
+        let alert = KeptUnfinishedRecording.saveFailureMessage(
+            details: writer.localizedDescription, stoppedByFailure: true, kept: kept
+        )
+        XCTAssertTrue(alert.contains(writer.localizedDescription))
+
+        for stoppedByWriter in [true, false] {
+            let agent = try XCTUnwrap(RecordingStopPresentation.segmentSaveError(
+                writer, forAutomation: true, stoppedByWriter: stoppedByWriter
+            ) as? AutomationError)
+            XCTAssertEqual(agent.code, .internal)
+            XCTAssertFalse(agent.message.contains(file.path))
+            let local = RecordingStopPresentation.segmentSaveError(
+                writer, forAutomation: false, stoppedByWriter: stoppedByWriter
+            )
+            XCTAssertEqual(local.localizedDescription, writer.localizedDescription)
+        }
+    }
+
     func testWriterIsReleasedBeforeCleaningUpAnEmptyRecording() throws {
         let root = try makeUnfinishedRecordingFolder()
         defer { try? FileManager.default.removeItem(at: root) }

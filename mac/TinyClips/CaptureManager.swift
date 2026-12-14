@@ -589,9 +589,18 @@ struct VideoRecordingArtifacts {
 }
 
 enum RecordingStopPresentation {
+    static let automationWriterFailure = AutomationError(.internal, "The recording stopped because its file could not be written.")
+    private static let automationSaveFailure = AutomationError(.internal, "The video recording could not be saved.")
+
+    // A Studio take reports its final error to the receiver, even if the writer already
+    // reported it during capture. Never replace the agent's summary with a local file path.
+    static func segmentSaveError(_ error: Error, forAutomation: Bool, stoppedByWriter: Bool = false) -> Error {
+        guard forAutomation else { return error }
+        return stoppedByWriter ? automationWriterFailure : automationSaveFailure
+    }
+
     static func automationSaveError(previous: AutomationError?, kept: KeptUnfinishedRecording?) -> AutomationError {
-        // The writer's localized error can contain a file path. Only the local alert gets it.
-        let failure = previous ?? AutomationError(.internal, "The video recording could not be saved.")
+        let failure = previous ?? automationSaveFailure
         guard let kept else { return failure }
         return AutomationError(failure.code, kept.appendingNote(to: failure.message, includingPath: false))
     }
@@ -626,6 +635,11 @@ private enum ActiveRecordingRequest {
 private enum StudioSegmentReceiver {
     case editor(CheckedContinuation<StudioProject?, Error>)
     case automation(validate: @MainActor () throws -> Void, attach: @MainActor (String) async throws -> Void)
+
+    var isAutomation: Bool {
+        if case .automation = self { return true }
+        return false
+    }
 
     @MainActor
     func validateStart() throws {
@@ -2730,8 +2744,10 @@ class CaptureManager: ObservableObject {
                         DispatchQueue.main.async { [weak captureManager] in
                             // Once Stop owns the session, it reports the webcam writer's result.
                             guard let captureManager, captureManager.activeRecordingSessionID == sessionID else { return }
-                            if captureManager.studioSegmentReceiver != nil {
-                                captureManager.studioSegmentInputError = StudioEditorInputError("The camera recording failed: \(message)")
+                            if let receiver = captureManager.studioSegmentReceiver {
+                                captureManager.studioSegmentInputError = StudioEditorInputError(
+                                    receiver.isAutomation ? "The camera recording failed." : "The camera recording failed: \(message)"
+                                )
                             }
                             SaveService.shared.showRecordingError("Webcam error: \(message)")
                         }
@@ -3084,10 +3100,7 @@ class CaptureManager: ObservableObject {
 
         debugRecordingLifecycle("Video writer failed for session \(sessionID): \(message)")
         if activeRecordingWasStartedByAutomation {
-            automationRecordingError = AutomationError(
-                .internal,
-                "The recording stopped because its file could not be written: \(message)"
-            )
+            automationRecordingError = RecordingStopPresentation.automationWriterFailure
         }
         stopRecording(streamFailureMessage: nil, writerFailureMessage: message)
     }
@@ -3298,6 +3311,7 @@ class CaptureManager: ObservableObject {
         // selection and downstream trimmer/save decisions stay consistent even if
         // the user changes preferences while export is in progress.
         let isStudioSegment = studioSegmentReceiver != nil
+        let isAutomationSegment = studioSegmentReceiver?.isAutomation == true
         let videoShowTrimmer = !isStudioSegment && streamFailureMessage == nil
             && !activeRecordingWasStartedByAutomation
             && CaptureSettings.shared.showTrimmer
@@ -3320,7 +3334,10 @@ class CaptureManager: ObservableObject {
         if let streamFailureMessage {
             segmentError = StudioEditorInputError("Screen capture stopped unexpectedly. Check Screen Recording permission and try again. \(streamFailureMessage)")
         } else if let writerFailureMessage {
-            segmentError = StudioEditorInputError("The recording stopped because its file could not be written. \(writerFailureMessage)")
+            segmentError = RecordingStopPresentation.segmentSaveError(
+                StudioEditorInputError("The recording stopped because its file could not be written. \(writerFailureMessage)"),
+                forAutomation: isAutomationSegment, stoppedByWriter: true
+            )
         }
         var partialOutputSaveError: String?
         var noPartialFramesWereCaptured = false
@@ -3386,7 +3403,9 @@ class CaptureManager: ObservableObject {
                     )
                 }
                 if isStudioSegment {
-                    if segmentError == nil { segmentError = error }
+                    if segmentError == nil {
+                        segmentError = RecordingStopPresentation.segmentSaveError(error, forAutomation: isAutomationSegment)
+                    }
                 } else if streamFailureMessage == nil {
                     alertsAfterRecordersStop.append(KeptUnfinishedRecording.saveFailureMessage(
                         details: writerFailureMessage ?? error.localizedDescription,
@@ -3525,7 +3544,9 @@ class CaptureManager: ObservableObject {
                 savedWebcamURL = try await recorder.stop()
             } catch {
                 if isStudioSegment {
-                    segmentError = StudioEditorInputError("The camera recording could not be saved: \(error.localizedDescription)")
+                    segmentError = StudioEditorInputError(isAutomationSegment
+                        ? "The camera recording could not be saved."
+                        : "The camera recording could not be saved: \(error.localizedDescription)")
                 } else {
                     alertsAfterRecordersStop.append("Webcam save failed: \(error.localizedDescription). The Studio project will have the screen only.")
                 }
