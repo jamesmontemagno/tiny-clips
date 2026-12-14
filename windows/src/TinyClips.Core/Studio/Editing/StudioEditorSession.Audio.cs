@@ -122,12 +122,11 @@ public sealed partial class StudioEditorSession
         var limit = _settings.MicrophoneLimiterEnabled;
         // A v1 preview uses source time. Play the actual edited picture on a silent project clock
         // for all versions without upgrading the document or changing its saved mutes.
-        await using var preview = await StudioTimelinePreview.OpenAsync(project, _paths!, new() { ForceMuted = true }, token);
+        await using var preview = await StudioTimelinePreview.OpenAsync(project, _paths!, new() { ForceMuted = true }, token, initialPosition: start);
         token.ThrowIfCancellationRequested();
         string? failure = null;
         preview.Failed += (_, e) => Volatile.Write(ref failure, e.Message);
         _narrationPreview = preview;
-        preview.Seek(start);
         RaiseChanged(StudioEditorChanges.Preview);
         try
         {

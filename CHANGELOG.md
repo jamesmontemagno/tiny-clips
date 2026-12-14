@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 ### Added
+- Studio narration has a **Retry** button, and camera-only takes have **Start over**. Both discard only the current unsaved take, keep the same devices and starting position, and repeat the countdown. These controls are UI-only.
 - **Region snapping inside apps (macOS).** Press **S** in the region selector to snap to a pane, web page, sidebar, or other area under the pointer, not just the whole window. Scroll or press **↑**/**↓** to pick a larger or smaller area; a label shows its type and size. Pointing at a title bar or tab strip still selects the whole window. TinyClips finds these areas from the window's visible edges and borders, so both the direct download and the App Store version snap inside apps with no extra permission. This is UI-only and isn't available through Agent Control. (#765)
 - Zoom Studio’s timeline with the compact slider, pinch or Command-plus/minus. Scroll over the bottom trim bar to pan, or drag the playhead to either edge to keep scrubbing. The **Fit timeline** icon (Command-0) restores the full view. Navigation changes only your view, not the video or Agent Control edits.
 - Studio backgrounds can now use a picture. Choose **Image** in the Background style control (**Solid · Gradient · Image**) and pick a still PNG, JPEG, or WebP of up to 32 megapixels. Studio copies the image into the project, fills the canvas with it, and includes it in exports and saved project folders. The action is undoable. **Save as Default Look** keeps the background colors but not the image, which stays with its project. This is UI-only and isn't available through Agent Control.
@@ -23,6 +24,7 @@ All notable changes to this project will be documented in this file.
 - What's New highlights Studio Plan Mode, multi-clip timelines, and the new screenshot drawing and annotation tools in Tiny Clips 2.4.
 
 ### Fixed
+- Studio prepares narration playback before the countdown; macOS also removes the extra scheduled start delay. Countdown audio is discarded, without automatically trimming intentional pauses.
 - Studio's Fade Through Black and Fade Through White transitions use separate video tracks at the join so playback can fade smoothly into the second clip. Clip timing and audio are unchanged.
 - The floating recording bar keeps the full elapsed time visible for recordings over 10 minutes. After 59:59 it shows hours, such as `1:00:00`.
 - Studio no longer lags when you move or resize zooms, cuts, speed changes, or scene starts on the timeline. Blocks follow the pointer and show their timing; the project, preview, and playhead update once on release, as one undo step.

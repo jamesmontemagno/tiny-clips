@@ -54,6 +54,9 @@ struct StudioNarrationTransport: View {
                 Text(StudioEditorModel.formattedTime(viewModel.narrationElapsed)).monospacedDigit()
                 Button("Stop", systemImage: "stop.fill") { viewModel.stopNarration() }
                     .buttonStyle(.borderedProminent).help("Keep this recording (Space)")
+                Button("Retry", systemImage: "arrow.counterclockwise") { viewModel.retryNarration() }
+                    .help("Discard this take and record again from the same playhead after the countdown")
+                    .accessibilityHint("Discards only this unsaved narration and repeats the countdown.")
             }
             Button("Cancel") { viewModel.cancelAssembly() }.help("Discard this recording (Escape)")
         }

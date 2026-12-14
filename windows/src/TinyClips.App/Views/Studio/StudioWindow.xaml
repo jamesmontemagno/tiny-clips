@@ -665,6 +665,12 @@
                     Style="{StaticResource AccentButtonStyle}"
                     Visibility="{x:Bind ViewModel.IsRecordingNarration, Mode=OneWay}" />
                 <Button
+                    AutomationProperties.Name="Retry narration"
+                    Click="{x:Bind ViewModel.RetryNarration}"
+                    Content="Retry"
+                    ToolTipService.ToolTip="Discard this take and record again from the same playhead after the countdown"
+                    Visibility="{x:Bind ViewModel.IsRecordingNarration, Mode=OneWay}" />
+                <Button
                     x:Name="CancelNarrationButton"
                     AutomationProperties.Name="Cancel narration"
                     Click="{x:Bind ViewModel.CancelNarration}"

@@ -34,21 +34,23 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
     private WaveOut? _wave;
     private Exception? _audioFailure;
 
-    private StudioTimelinePreview(StudioProject project, StudioProjectPaths paths, StudioPreviewOptions options)
+    private StudioTimelinePreview(StudioProject project, StudioProjectPaths paths, StudioPreviewOptions options, double initialPosition)
     {
         _project = project;
         _paths = paths;
         _options = options;
         _duration = StudioTimelineProjection.Duration(project);
         _fps = StudioRenderingMath.FrameRate(project.Sources.Screen.FrameRate).FramesPerSecond;
+        _position = Clamp(initialPosition);
         _worker = StudioWorker.Run("Tiny Clips Studio timeline", Run, _close.Token);
     }
 
     internal static async Task<StudioTimelinePreview> OpenAsync(StudioProject project, StudioProjectPaths paths,
-        StudioPreviewOptions options, CancellationToken cancellationToken)
+        StudioPreviewOptions options, CancellationToken cancellationToken, double initialPosition = 0)
     {
+        if (!double.IsFinite(initialPosition)) throw new ArgumentOutOfRangeException(nameof(initialPosition));
         cancellationToken.ThrowIfCancellationRequested();
-        var preview = new StudioTimelinePreview(project, paths, options);
+        var preview = new StudioTimelinePreview(project, paths, options, initialPosition);
         try
         {
             await preview._ready.Task.WaitAsync(cancellationToken).ConfigureAwait(false);

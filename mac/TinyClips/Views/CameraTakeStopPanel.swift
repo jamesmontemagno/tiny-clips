@@ -7,6 +7,7 @@ import SwiftUI
 final class CameraTakeStopPanel: NSPanel {
     private var onStop: (() -> Void)?
     private var onDiscard: (() -> Void)?
+    private var onRestart: (() -> Void)?
 
     override var canBecomeKey: Bool { true }
 
@@ -17,6 +18,7 @@ final class CameraTakeStopPanel: NSPanel {
         recordsMicrophone: Bool,
         onSetPaused: @escaping (Bool) -> Void,
         onDiscard: @escaping () -> Void,
+        onRestart: @escaping () -> Void,
         onStop: @escaping () -> Void
     ) {
         self.init(
@@ -27,6 +29,7 @@ final class CameraTakeStopPanel: NSPanel {
         )
         self.onStop = onStop
         self.onDiscard = onDiscard
+        self.onRestart = onRestart
         self.title = "Camera take recording"
         self.isReleasedWhenClosed = false
         self.level = .floating
@@ -50,12 +53,21 @@ final class CameraTakeStopPanel: NSPanel {
                 guard let panel = self, let onDiscard = panel.onDiscard else { return }
                 panel.onStop = nil
                 panel.onDiscard = nil
+                panel.onRestart = nil
                 onDiscard()
+            },
+            onRestart: { [weak self] in
+                guard let panel = self, let onRestart = panel.onRestart else { return }
+                panel.onStop = nil
+                panel.onDiscard = nil
+                panel.onRestart = nil
+                onRestart()
             },
             onStop: { [weak self] in
                 guard let panel = self, let onStop = panel.onStop else { return }
                 panel.onStop = nil
                 panel.onDiscard = nil
+                panel.onRestart = nil
                 onStop()
             }
         ))
@@ -72,6 +84,7 @@ final class CameraTakeStopPanel: NSPanel {
     func dismiss() {
         onStop = nil
         onDiscard = nil
+        onRestart = nil
         orderOut(nil)
         contentView = nil
     }
@@ -87,6 +100,7 @@ private struct CameraTakeStopView: View {
     let recordsMicrophone: Bool
     let onSetPaused: (Bool) -> Void
     let onDiscard: () -> Void
+    let onRestart: () -> Void
     let onStop: () -> Void
     @State private var elapsed: TimeInterval = 0
     @State private var pausedAt: Date?
@@ -164,6 +178,9 @@ private struct CameraTakeStopView: View {
                 elapsed = now.timeIntervalSince(startedAt) - pausedDuration
             }
             .accessibilityLabel(pausedAt == nil ? "Pause recording" : "Resume recording")
+
+            controlButton(title: "Start over", systemName: "arrow.counterclockwise", tint: .gray, action: onRestart)
+                .accessibilityHint("Discards this unsaved camera take and repeats the countdown with the same devices.")
 
             controlButton(title: "Discard", systemName: "trash.fill", tint: .gray, action: onDiscard)
                 .keyboardShortcut(.delete, modifiers: [])
