@@ -11,6 +11,9 @@ name: Nightly
 # and never push to NuGet, so the workflow can be exercised without touching the real feeds.
 
 on:
+  # TEMPORARY: remove before merging. workflow_dispatch only works once this file is on main.
+  push:
+    branches: [agents/nightly-builds-macos-windows-feeds]
   schedule:
     - cron: '0 8 * * *'
   workflow_dispatch:
