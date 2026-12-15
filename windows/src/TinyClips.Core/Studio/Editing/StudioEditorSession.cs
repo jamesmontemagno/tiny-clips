@@ -2292,6 +2292,7 @@ public sealed partial class StudioEditorSession
         }
 
         await WaitQuietlyAsync(_audioTask).ConfigureAwait(false);
+        await WaitQuietlyAsync(Task.WhenAll(_sourcePeaksTasks)).ConfigureAwait(false);
 
         // A screen recording that is being saved as a video is waited for; that never fails.
         // The session has not closed before the save has said what came of it, so whoever

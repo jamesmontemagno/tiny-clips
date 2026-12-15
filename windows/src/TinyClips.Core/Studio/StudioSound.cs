@@ -6,6 +6,20 @@ namespace TinyClips.Core.Studio;
 /// </summary>
 public static class StudioSound
 {
+    internal static double[] TrackGains(StudioScreenSource screen, StudioAudio audio, int count)
+    {
+        if (!screen.ExtensionData.TryGetValue("audioTracks", out var labels)
+            || labels.ValueKind != System.Text.Json.JsonValueKind.Array || labels.GetArrayLength() != count)
+            return Enumerable.Repeat(1d, count).ToArray();
+        return labels.EnumerateArray().Select(label => label.ValueKind == System.Text.Json.JsonValueKind.String
+            ? label.GetString() switch
+            {
+                "system" => Volume(audio.SystemVolume),
+                "microphone" => Volume(audio.MicrophoneVolume),
+                _ => 1,
+            } : 1).ToArray();
+    }
+
     /// <summary>A stored volume as it is used: between 0 and 1, and 1 when it is not a number.</summary>
     public static double Volume(double stored) =>
         double.IsNaN(stored) ? 1 : Math.Min(1, Math.Max(0, stored));

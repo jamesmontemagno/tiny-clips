@@ -879,6 +879,34 @@ final class StudioProjectFolderTests: XCTestCase {
     // MARK: - Timeline imports
 
     @MainActor
+    func testElementDeletePreservesThePlanSegmentAndCanBeUndone() async throws {
+        let url = outsideURL.appendingPathComponent("Clip.mp4")
+        try copyMovieFixture("native.mp4", to: url)
+        let project = try store.getOrCreateFlatProject(request: StudioFlatProjectRequest(
+            videoURL: url, width: 64, height: 48, duration: 1, appVersion: "test"
+        ))
+        let vm = StudioViewModel(projectID: project.id, store: store)
+        await vm.load()
+        defer { vm.tearDown() }
+        vm.createPlanFromTimeline()
+        while vm.isBusy { await Task.yield() }
+        let segmentID = try XCTUnwrap(vm.selectedSegmentID)
+        let clips = vm.manifest?.timeline?.clips
+        vm.addZoomAtPlayhead()
+        XCTAssertEqual(vm.zooms.count, 1)
+        XCTAssertTrue(vm.deleteSelectedElement(perform: false))
+        XCTAssertEqual(vm.zooms.count, 1)
+        XCTAssertTrue(vm.deleteSelectedElement())
+        XCTAssertTrue(vm.zooms.isEmpty)
+        XCTAssertEqual(vm.selectedSegmentID, segmentID)
+        XCTAssertEqual(vm.manifest?.timeline?.clips.map(\.id), clips?.map(\.id))
+        vm.undo()
+        XCTAssertEqual(vm.zooms.count, 1)
+        vm.selectNothing()
+        XCTAssertFalse(vm.deleteSelectedElement())
+    }
+
+    @MainActor
     func testDetailHeightFollowsTimelineEditsAndUndoButNotClipSelection() async throws {
         let url = outsideURL.appendingPathComponent("Clip.mp4")
         let second = outsideURL.appendingPathComponent("Second.mp4")

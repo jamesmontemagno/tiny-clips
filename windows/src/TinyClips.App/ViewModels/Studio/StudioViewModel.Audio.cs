@@ -279,6 +279,46 @@ public sealed partial class StudioViewModel
     }
 
     internal Dictionary<string, float[]> NarrationPeaks { get; } = [];
+    internal StudioSourceAudioPeaks? OriginalAudioPeaks { get; private set; }
+    private string? _originalAudioKey;
+    private CancellationTokenSource? _originalAudioCancel;
+
+    internal void LoadOriginalAudioPeaks()
+    {
+        var source = Project?.Sources.Screen;
+        var key = source is null || IsPlanOnly ? null : $"{source.File}:{source.Duration}";
+        if (_originalAudioKey == key || _session.IsClosed) return;
+        _originalAudioKey = key;
+        _originalAudioCancel?.Cancel();
+        OriginalAudioPeaks = null;
+        if (key is null) return;
+        var cancel = new CancellationTokenSource();
+        _originalAudioCancel = cancel;
+        _ = LoadOriginalAudioPeaksAsync(key, cancel);
+    }
+
+    private async Task LoadOriginalAudioPeaksAsync(string key, CancellationTokenSource cancel)
+    {
+        try
+        {
+            var peaks = await _session.ReadOriginalAudioPeaksAsync(cancel.Token);
+            if (cancel.IsCancellationRequested || _session.IsClosed || _originalAudioKey != key) return;
+            OriginalAudioPeaks = peaks;
+            OnPropertyChanged(nameof(OriginalAudioPeaks));
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested || _session.IsClosed) { }
+        catch (Exception ex) when (IsAudioError(ex))
+        {
+            if (!cancel.IsCancellationRequested && !_session.IsClosed && _originalAudioKey == key)
+                ShowError($"Could not read the original audio waveform: {ex.Message}");
+        }
+        finally
+        {
+            if (ReferenceEquals(_originalAudioCancel, cancel)) _originalAudioCancel = null;
+            cancel.Dispose();
+        }
+    }
+
     private bool _loadingPeaks;
 
     internal async Task LoadNarrationPeaksAsync()

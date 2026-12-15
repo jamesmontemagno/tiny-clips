@@ -151,9 +151,13 @@ public sealed partial class RecordingIndicatorWindow : Window
     {
         _hasSegmentCue = !string.IsNullOrWhiteSpace(cue);
         SegmentCueText.Text = _hasSegmentCue ? cue : string.Empty;
-        SegmentCueText.Visibility = _hasSegmentCue ? Visibility.Visible : Visibility.Collapsed;
+        SegmentCueText.Visibility = _hasSegmentCue && _cameraMonitor is null ? Visibility.Visible : Visibility.Collapsed;
         ToolTipService.SetToolTip(SegmentCueText, _hasSegmentCue ? cue : null);
         AutomationProperties.SetName(SegmentCueText, _hasSegmentCue ? $"Recording {cue}" : string.Empty);
+        CameraSegmentCueText.Text = SegmentCueText.Text;
+        CameraSegmentCueText.Visibility = _hasSegmentCue && _cameraMonitor is not null ? Visibility.Visible : Visibility.Collapsed;
+        ToolTipService.SetToolTip(CameraSegmentCueText, _hasSegmentCue ? cue : null);
+        AutomationProperties.SetName(CameraSegmentCueText, _hasSegmentCue ? $"Recording {cue}" : string.Empty);
     }
 
     /// <summary>Hides Restart for a recording that cannot start over in place. Set before it is shown.</summary>
@@ -358,7 +362,7 @@ public sealed partial class RecordingIndicatorWindow : Window
         var work = target.WorkArea;
         var cameraTake = CameraMonitorHost.Content is CameraTakeMonitor;
         var width = AppWindowPlacement.DipToPixels(_hasSegmentCue || cameraTake ? SegmentWidthDip : WidthDip, target.Scale);
-        var height = AppWindowPlacement.DipToPixels(HeightDip + (cameraTake ? 210 : 0), target.Scale);
+        var height = AppWindowPlacement.DipToPixels(HeightDip + (cameraTake ? 210 + (_hasSegmentCue ? 28 : 0) : 0), target.Scale);
         var topOffset = AppWindowPlacement.DipToPixels(TopOffsetDip, target.Scale);
         var regionOutsideOffset = AppWindowPlacement.DipToPixels(RegionOutsideOffsetDip, target.Scale);
         var x = work.X + Math.Max(0, (work.Width - width) / 2);

@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- Studio's bottom clip trim bar shows original audio with gaps for muted or silenced portions. This visualization is UI-only.
 - Agent Control supports filename/date-filtered Library pagination and explicitly requested saved-screenshot previews with `export` scope. Previews are bounded, preserve source files, and never attach automatically to captures; live capability metadata lets agents detect support.
 - Studio and the screenshot editor include eleven square image backdrops in a keyboard-accessible gallery, shared with macOS. Choose **None / Solid / Gradient / Image** using the style dropdown; only **Image** shows the gallery, with an outlined custom-image tile first. Studio copies gallery images into the project so saves and exports remain portable. The gallery is UI-only.
 - The multi-display picker shows a snapshot of each display so you can see which screen to capture. Previews are not saved and are not available through Agent Control.
@@ -20,6 +21,7 @@ own `CHANGELOG.md` at the repository root.
 - Camera-only takes open the recording window and teleprompter as soon as you press Record, then count down over the live camera preview there before recording starts. The teleprompter is visible while you set up, and the script starts scrolling when recording begins.
 
 ### Changed
+- Selected Studio narration labels fade to reveal the waveform, except in contrast themes where labels remain fully visible. Camera-only recording shows the segment name beneath the timer and controls without widening the recording window for long names. These changes are UI-only.
 - The screenshot editor's background placement control no longer explains **Fill** and **Fit**; both options are self-explanatory.
 - Applying a solid, gradient, or image backdrop in the screenshot editor adds 48 px padding when padding is zero, so the background is visible. Existing nonzero padding is preserved.
 - Region selection now uses **Confirm region selection** for keyboard-defined regions, mouse drags, and snapped areas. It remains off by default: Space or a click finishes a keyboard-defined region and captures immediately, while enabling the setting holds any selection for Enter. A click that does not move the pointer keeps the keyboard-adjusted crosshair.

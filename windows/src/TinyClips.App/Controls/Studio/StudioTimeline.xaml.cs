@@ -214,7 +214,12 @@ public sealed partial class StudioTimeline : UserControl
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (string.IsNullOrEmpty(e.PropertyName))
+        if (e.PropertyName == nameof(StudioViewModel.OriginalAudioPeaks))
+        {
+            TrimBar.SetWaveform(ViewModel.OriginalAudioPeaks, ViewModel.Project);
+            return;
+        }
+        if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(StudioViewModel.SelectedClipId))
         {
             UpdateTrimBar();
             UpdateLanes();
@@ -229,7 +234,10 @@ public sealed partial class StudioTimeline : UserControl
 
     // The bar is given what the editor holds after every change, so a handle that was asked for
     // a place it did not get, as it can be once there are cuts, shows where it really is.
-    private void UpdateTrimBar() =>
+    private void UpdateTrimBar()
+    {
+        ViewModel.LoadOriginalAudioPeaks();
+        TrimBar.SetWaveform(ViewModel.OriginalAudioPeaks, ViewModel.Project);
         TrimBar.Update(
             ViewModel.SourceDuration,
             ViewModel.TrimStart,
@@ -241,6 +249,7 @@ public sealed partial class StudioTimeline : UserControl
             ViewModel.TrimStartText,
             ViewModel.TrimEndText,
             ViewModel.PlayheadText);
+    }
 
     // Keep the label outside the track: drags, handles and playheads share the same origin and width.
     internal static void AddTrackIcon(Grid row, string glyph, string title)

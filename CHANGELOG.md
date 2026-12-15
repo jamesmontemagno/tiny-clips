@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 ### Added
+- Studio's bottom clip trim bar shows original audio, with gaps for muted or silenced portions, on macOS and Windows. This visualization is UI-only.
 - Agent Control supports filename/date-filtered Library pagination and explicitly requested saved-screenshot previews with `export` scope. Previews are bounded, preserve source files, and never attach automatically to captures; live capability metadata lets agents detect support.
 - Studio and the screenshot editor include an offline gallery of eleven square image backdrops: sculpted paper, silk, dunes, glass, mountain mist, stone, petals, glacial water, linen, pearl, and aurora. Choose **None / Solid / Gradient / Image** using the style dropdown; only **Image** shows the gallery, with an outlined custom-image tile first. Both platforms share the collection. Studio copies selections into the project for portable saves and exports. Gallery selection is UI-only.
 - The multi-display picker shows a snapshot of each display so you can see which screen to capture. Previews are not saved and are not available through Agent Control.
@@ -20,6 +21,7 @@ All notable changes to this project will be documented in this file.
 - Camera-only takes now close setup and open the recording window and teleprompter immediately after **Record**, then run the configured countdown over the live preview. Recording and script scrolling begin only after the countdown; preparation audio and video are not saved. **Discard** cancels without keeping a take, and **Start over** repeats this flow. The teleprompter remains visible during setup. (#782)
 
 ### Changed
+- Selected Studio narration labels fade to reveal their waveform, except in increased-contrast modes where labels remain fully visible. macOS narration recording uses compact icon controls, and camera-only recording shows the segment name beneath the timer and controls on both platforms. These changes are UI-only.
 - Bumped Tiny Clips for macOS to 2.5.0 for both the direct download and Mac App Store builds.
 - Applying a solid, gradient, or image backdrop in the screenshot editor adds 48 px padding when padding is zero, so the background is visible. Existing nonzero padding is preserved.
 - On macOS, press **Space** to start a region, then press **Space** again or click to capture it without pressing Return. To review keyboard selections, mouse drags, and snapped regions first, turn on **Confirm region selection** in Settings → General → Capture. The renamed setting keeps your previous choice. (#771)
@@ -31,6 +33,7 @@ All notable changes to this project will be documented in this file.
 - What's New highlights Studio Plan Mode, multi-clip timelines, and the new screenshot drawing and annotation tools in Tiny Clips 2.4.
 
 ### Fixed
+- Delete in macOS Studio removes the selected timeline element rather than a previously focused plan segment.
 - Starting Studio microphone narration on macOS waits for the video preview to be ready instead of crashing while preparing playback.
 - If saving a macOS recording fails at Stop, Tiny Clips releases the video writer before checking the unfinished file and closes the processing bar before showing the error. Agent Control stays responsive while the message is open, and `recording.status` reports writer failures for agent-started videos without revealing local file paths. (#778)
 - Studio prepares narration playback before the countdown; macOS also removes the extra scheduled start delay. Countdown audio is discarded, without automatically trimming intentional pauses.

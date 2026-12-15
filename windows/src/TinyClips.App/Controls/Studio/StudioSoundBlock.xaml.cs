@@ -8,8 +8,20 @@ namespace TinyClips.App.Controls.Studio;
 
 public sealed partial class StudioSoundBlock : StudioRangeBlock
 {
+    private readonly bool _isNarration;
+
     internal StudioSoundBlock(StudioLane lane, int? row)
-        : base(lane, row is null ? "StudioSilence_" : $"StudioNarration_{row}_", row is null ? "silence" : "narration", "where") => InitializeComponent();
+        : base(lane, row is null ? "StudioSilence_" : $"StudioNarration_{row}_", row is null ? "silence" : "narration", "where")
+    {
+        _isNarration = row is not null;
+        InitializeComponent();
+    }
+
+    private protected override void OnSelectionShown()
+    {
+        base.OnSelectionShown();
+        VisualStateManager.GoToState(this, IsSelected && _isNarration ? "NarrationLabelSelected" : "NarrationLabelNormal", false);
+    }
 
     internal void Update(int index, double width, bool selected, double start, double end,
         StudioAudioClip? voice, StudioNarrationSource? source, float[]? peaks, double from, double to)
