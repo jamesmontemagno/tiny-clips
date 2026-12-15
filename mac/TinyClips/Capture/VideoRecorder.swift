@@ -52,6 +52,13 @@ enum RecordingTimelineMath {
         guard timestamp.isNumeric, let origin, origin.isNumeric else { return true }
         return CMTimeCompare(timestamp, origin) >= 0
     }
+
+    static func microphoneTrackIsOverlong(_ duration: TimeInterval, recordingDuration: TimeInterval) -> Bool {
+        guard recordingDuration.isFinite, recordingDuration > 0, duration.isFinite else { return false }
+        // Allow for the audio offset, packet padding and small clock differences. A shorter
+        // track is normal when the microphone starts late or the user mutes it.
+        return duration - recordingDuration > max(1, recordingDuration * 0.1)
+    }
 }
 
 private func isPositiveNumericTime(_ time: CMTime) -> Bool {
@@ -454,6 +461,11 @@ struct MicrophoneSampleWatch {
 
     private var run: (start: TimeInterval, latest: TimeInterval)?
     private var didReport = false
+
+    /// Stop may invalidate the session before the queued live alert reaches the main thread.
+    func needsStopWarning(wroteAudio: Bool, showedAlert: Bool) -> Bool {
+        !showedAlert && (didReport || (!wroteAudio && run != nil))
+    }
 
     /// Returns true the one time the failure should be reported.
     mutating func shouldReport(sampleIsUsable: Bool, now: TimeInterval) -> Bool {
@@ -1395,6 +1407,24 @@ class VideoRecorder: NSObject, @unchecked Sendable {
         stream = nil
 
         return try await finishWriting()
+    }
+
+    /// Inspect the writer's own file, before an overlay or mixdown combines the audio tracks.
+    func microphoneWarningAfterStop(at url: URL, recordingDuration: TimeInterval, showedAlert: Bool) async -> String? {
+        let wroteAudio = lastMicrophonePresentationTime != nil
+        if microphoneFormatWatch.needsStopWarning(wroteAudio: wroteAudio, showedAlert: showedAlert) {
+            return "Some or all microphone audio is missing because the microphone sent an unexpected audio format."
+        }
+        // The microphone is added last. An empty system input may be omitted from the file.
+        guard wroteAudio, audioTrackKinds.last == .microphone else { return nil }
+        let asset = AVURLAsset(url: url)
+        guard let tracks = try? await asset.loadTracks(withMediaType: .audio),
+              tracks.count == audioTrackKinds.count || lastSystemAudioPresentationTime == nil,
+              let microphone = tracks.last,
+              let range = try? await microphone.load(.timeRange),
+              RecordingTimelineMath.microphoneTrackIsOverlong(range.duration.seconds, recordingDuration: recordingDuration)
+        else { return nil }
+        return "The microphone track is much longer than the recording and may sound distorted. Check the audio before sharing."
     }
 
     private func finishWriting() async throws -> URL {

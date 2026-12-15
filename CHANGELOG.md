@@ -31,6 +31,7 @@ All notable changes to this project will be documented in this file.
 - What's New highlights Studio Plan Mode, multi-clip timelines, and the new screenshot drawing and annotation tools in Tiny Clips 2.4.
 
 ### Fixed
+- macOS screen recordings skip microphone samples in an unexpected format. Tiny Clips warns if the mismatch persists or leaves the recording without microphone audio, or if the microphone track is much longer than the recording. (#789)
 - Starting Studio microphone narration on macOS waits for the video preview to be ready instead of crashing while preparing playback.
 - If saving a macOS recording fails at Stop, Tiny Clips releases the video writer before checking the unfinished file and closes the processing bar before showing the error. Agent Control stays responsive while the message is open, and `recording.status` reports writer failures for agent-started videos without revealing local file paths. (#778)
 - Studio prepares narration playback before the countdown; macOS also removes the extra scheduled start delay. Countdown audio is discarded, without automatically trimming intentional pauses.

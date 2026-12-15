@@ -840,38 +840,54 @@ final class CaptureMathTests: XCTestCase {
         let startup = try XCTUnwrap(AVAudioFormat(
             commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true
         ))
+        let bluetooth = try XCTUnwrap(AVAudioFormat(
+            commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: true
+        ))
         let converted = try XCTUnwrap(AVAudioFormat(settings: RecordingMicrophoneFormat.captureSettings))
         let sample = try makeFloatAudioSampleBuffer(samples: [0.25, -0.25])
-        var watch = MicrophoneSampleWatch()
-        let formats: [CMFormatDescription?] = [startup.formatDescription, converted.formatDescription, sample.formatDescription]
-        let usable = formats.map(RecordingMicrophoneFormat.matches)
-        XCTAssertEqual(usable, [false, true, true])
-        for (index, accepted) in usable.enumerated() {
-            XCTAssertFalse(watch.shouldReport(sampleIsUsable: accepted, now: Double(index) * 0.01))
-        }
-        let startupIsUsable = RecordingMicrophoneFormat.matches(startup.formatDescription)
-        XCTAssertFalse(watch.shouldReport(sampleIsUsable: startupIsUsable, now: 1))
-        XCTAssertFalse(watch.shouldReport(sampleIsUsable: startupIsUsable, now: 2))
-        XCTAssertTrue(watch.shouldReport(sampleIsUsable: startupIsUsable, now: 3))
-        XCTAssertFalse(watch.shouldReport(sampleIsUsable: startupIsUsable, now: 4))
+        let formats: [CMFormatDescription?] = [
+            startup.formatDescription, bluetooth.formatDescription, converted.formatDescription, sample.formatDescription,
+        ]
+        XCTAssertEqual(formats.map(RecordingMicrophoneFormat.matches), [false, false, true, true])
     }
 
     func testMicrophoneFormatRejectsChangesEvenWhenRateOrSampleTypeStaysTheSame() throws {
         let integer = try XCTUnwrap(AVAudioFormat(
             commonFormat: .pcmFormatInt16, sampleRate: 48_000, channels: 1, interleaved: true
         ))
-        let bluetooth = try XCTUnwrap(AVAudioFormat(
-            commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: true
-        ))
         let stereo = try makeFloatAudioSampleBuffer(samples: [0, 0.5], channelCount: 2)
         let planar = try makeFloatAudioSampleBuffer(samples: [0.5], isNonInterleaved: true)
         let bigEndian = try makeFloatAudioSampleBuffer(samples: [0.5], isBigEndian: true)
         XCTAssertFalse(RecordingMicrophoneFormat.matches(nil))
         XCTAssertFalse(RecordingMicrophoneFormat.matches(integer.formatDescription))
-        XCTAssertFalse(RecordingMicrophoneFormat.matches(bluetooth.formatDescription))
         XCTAssertFalse(RecordingMicrophoneFormat.matches(stereo.formatDescription))
         XCTAssertFalse(RecordingMicrophoneFormat.matches(planar.formatDescription))
         XCTAssertFalse(RecordingMicrophoneFormat.matches(bigEndian.formatDescription))
+    }
+
+    func testMicrophoneStopWarningCoversShortTakesAndUndeliveredLiveAlerts() {
+        var watch = MicrophoneSampleWatch()
+        XCTAssertFalse(watch.needsStopWarning(wroteAudio: false, showedAlert: false))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 0))
+        XCTAssertTrue(watch.needsStopWarning(wroteAudio: false, showedAlert: false))
+        XCTAssertFalse(watch.needsStopWarning(wroteAudio: true, showedAlert: false))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: true, now: 0.01))
+        XCTAssertFalse(watch.needsStopWarning(wroteAudio: false, showedAlert: false))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 1))
+        XCTAssertFalse(watch.shouldReport(sampleIsUsable: false, now: 2))
+        XCTAssertTrue(watch.shouldReport(sampleIsUsable: false, now: 3))
+        XCTAssertTrue(watch.needsStopWarning(wroteAudio: true, showedAlert: false))
+        XCTAssertFalse(watch.needsStopWarning(wroteAudio: false, showedAlert: true))
+    }
+
+    func testMicrophoneDurationCheckDetectsDoubledTrackButAllowsMuteAndOffset() {
+        XCTAssertTrue(RecordingTimelineMath.microphoneTrackIsOverlong(60, recordingDuration: 30))
+        XCTAssertFalse(RecordingTimelineMath.microphoneTrackIsOverlong(30, recordingDuration: 30))
+        XCTAssertFalse(RecordingTimelineMath.microphoneTrackIsOverlong(5, recordingDuration: 30))
+        XCTAssertFalse(RecordingTimelineMath.microphoneTrackIsOverlong(2.55, recordingDuration: 2))
+        XCTAssertFalse(RecordingTimelineMath.microphoneTrackIsOverlong(3_602, recordingDuration: 3_600))
+        XCTAssertFalse(RecordingTimelineMath.microphoneTrackIsOverlong(.infinity, recordingDuration: 30))
+        XCTAssertFalse(RecordingTimelineMath.microphoneTrackIsOverlong(30, recordingDuration: 0))
     }
 
     func testMicrophoneWithoutUsableTimingIsReportedOnceAfterAnUnbrokenRunOfSamples() {
