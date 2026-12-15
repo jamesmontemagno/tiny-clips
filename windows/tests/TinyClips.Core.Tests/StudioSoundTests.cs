@@ -13,6 +13,47 @@ public sealed class StudioSoundTests : StudioEditorSessionTestBase
     private const string Minimal = """ "id": "p", "sources": { "screen": { "width": 1920, "height": 1080, "duration": 10 } } """;
 
     [Fact]
+    public void OriginalWaveformUsesSourceTimeAndLeavesGapsForMutedAudio()
+    {
+        var project = new StudioProject { Sources = new() { Screen = new() { Width = 64, Height = 48, Duration = 8 } } };
+        var peaks = new StudioSourceAudioPeaks([[0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f]], 8);
+        Assert.Equal([0.5f, 0.6f, 0.7f, 0.8f], peaks.Levels(project, 4, 8, 4));
+        project = project with { Audio = project.Audio with { Silences = [new() { Start = 5, End = 7 }] } };
+        Assert.Equal([0.5f, 0, 0, 0.8f], peaks.Levels(project, 4, 8, 4));
+        project = project with
+        {
+            Edits = new()
+            {
+                Cuts = [new() { Start = 4, End = 5 }],
+                Speed = [new() { Start = 7, End = 8, Rate = 2 }],
+            },
+        };
+        Assert.Equal([0f, 0, 0, 0], peaks.Levels(project, 4, 8, 4));
+        project = project with { Audio = project.Audio with { Muted = true } };
+        Assert.Equal([0f, 0, 0, 0], peaks.Levels(project, 0, 4, 4));
+    }
+
+    [Fact]
+    public void OriginalWaveformKeepsUnmutedTracksAndMasterVolume()
+    {
+        var project = Read($$"""{ {{Minimal}} }""");
+        project.Sources.Screen.ExtensionData["audioTracks"] = System.Text.Json.JsonSerializer.SerializeToElement(new[] { "system", "microphone" });
+        project = project with { Audio = new() { SystemVolume = 0, Volume = 0.5 } };
+        var peaks = new StudioSourceAudioPeaks([[1, 0], [0, 0.8f]], 10);
+        Assert.Equal([0f, 0.4f], peaks.Levels(project, 0, 10, 2));
+        project = project with { Audio = project.Audio with { MicrophoneVolume = 0 } };
+        Assert.Equal([0f, 0], peaks.Levels(project, 0, 10, 2));
+    }
+
+    [Fact]
+    public void OriginalWaveformBucketsStereoSamplesByTheirSourceTimestamp()
+    {
+        var peaks = new float[4];
+        StudioSourceAudioPeaks.AddSamples(peaks, [short.MinValue, 0, 0, short.MaxValue], 2, 4, 2, 1);
+        Assert.Equal([0f, 0, 1, short.MaxValue / 32768f], peaks);
+    }
+
+    [Fact]
     public void InteractiveSilenceTimesSnapWithoutChangingTheOtherEdgeOrLosingTheEndOfTheRecording()
     {
         var added = StudioTimelineSound.SilenceAt(1.246, 4.03);

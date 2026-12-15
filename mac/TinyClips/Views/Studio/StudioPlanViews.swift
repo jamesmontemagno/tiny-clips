@@ -566,6 +566,9 @@ struct StudioPlanSidebar: View {
         }
         .listStyle(.sidebar)
         .onDeleteCommand {
+            let event = NSApp.currentEvent
+            guard event?.isARepeat != true, NSEvent.pressedMouseButtons == 0 else { return }
+            if viewModel.deleteSelectedElement() { return }
             if viewModel.canEditPlan, let id = viewModel.selectedSegmentID { viewModel.removeSegment(id) }
         }
         .frame(height: height)

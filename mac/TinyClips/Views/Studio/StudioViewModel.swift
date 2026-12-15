@@ -46,6 +46,9 @@ final class StudioViewModel: ObservableObject {
     @Published private(set) var selectedNarrationID: String?
     @Published private(set) var selectedSilenceIndex: Int?
     @Published private(set) var narrationPeaks: [String: [Float]] = [:]
+    @Published private(set) var originalAudioPeaks: StudioSourceAudioPeaks?
+    private(set) var originalAudioPeaksSourceID = ""
+    private var originalAudioCache: [(key: String, peaks: StudioSourceAudioPeaks)] = []
     private(set) var narrationInput = ""
     private var finishNarration = false
     private var retryNarrationRequested = false
@@ -1966,6 +1969,43 @@ final class StudioViewModel: ObservableObject {
     var videoDuration: Double { timelineMap?.duration ?? editor?.outputDuration ?? 0 }
     var canAddNarration: Bool { canAssemble && !isPlanOnly && projectPlayhead < videoDuration }
 
+    var originalAudioSourceID: String {
+        guard let source = project?.sources.screen else { return "" }
+        return "\(source.file):\(source.duration)"
+    }
+
+    func loadOriginalAudioPeaks() async {
+        originalAudioPeaks = nil
+        originalAudioPeaksSourceID = originalAudioSourceID
+        guard let project, !isPlanOnly, project.sources.screen.duration > 0 else { return }
+        let sourceID = originalAudioSourceID
+        do {
+            let url = try store.paths(for: project).screenURL
+            let info = try url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+            let key = "\(url.path):\(project.sources.screen.duration):\(info.fileSize ?? 0):\(info.contentModificationDate?.timeIntervalSince1970 ?? 0)"
+            if let cached = originalAudioCache.first(where: { $0.key == key }) {
+                originalAudioPeaks = cached.peaks
+                return
+            }
+            let duration = project.sources.screen.duration
+            let task = Task.detached(priority: .utility) {
+                try await StudioSourceAudioPeaks.read(url: url, duration: duration)
+            }
+            let peaks = try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: { task.cancel() }
+            try Task.checkCancellation()
+            guard !isTornDown, originalAudioSourceID == sourceID else { return }
+            if originalAudioCache.count >= 4 { originalAudioCache.removeFirst() }
+            originalAudioCache.append((key, peaks))
+            originalAudioPeaks = peaks
+        } catch is CancellationError {
+        } catch {
+            guard !Task.isCancelled, !isTornDown, originalAudioSourceID == sourceID else { return }
+            assemblyError = "Could not read the original audio waveform: \(error.localizedDescription)"
+        }
+    }
+
     func selectSound(narrationID: String? = nil, silence: Int? = nil) {
         selectNothing()
         selectedNarrationID = narrationID
@@ -2260,6 +2300,33 @@ final class StudioViewModel: ObservableObject {
         setSelectedAnnotationIndex(nil)
         if selectedNarrationID != nil { selectedNarrationID = nil }
         if selectedSilenceIndex != nil { selectedSilenceIndex = nil }
+    }
+
+    /// Returns true even when editing is blocked so Delete cannot fall through to the plan list.
+    @discardableResult
+    func deleteSelectedElement(perform: Bool = true) -> Bool {
+        let action: () -> Void
+        if inspectorPanel == .audio, let id = selectedNarrationID {
+            action = { self.editNarration(id, remove: true) }
+        } else if inspectorPanel == .audio, let index = selectedSilenceIndex {
+            action = { self.removeSilence(index) }
+        } else if inspectorPanel == .captions, selectedCaptionIndex != nil {
+            action = { self.removeSelectedCaption() }
+        } else if selectedCutIndex != nil {
+            action = { self.removeSelectedCut() }
+        } else if selectedZoomIndex != nil {
+            action = { self.removeSelectedZoom() }
+        } else if selectedSpeedIndex != nil {
+            action = { self.removeSelectedSpeed() }
+        } else if selectedAnnotationIndex != nil {
+            action = { self.removeSelectedAnnotation() }
+        } else {
+            return false
+        }
+        if perform, isEditable, !isInGesture, !isChoosingExportOptions {
+            action()
+        }
+        return true
     }
 
     /// Selects a zoom and moves the playhead to where it has moved in.

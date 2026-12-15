@@ -44,21 +44,24 @@ struct StudioNarrationTransport: View {
     @ObservedObject var viewModel: StudioViewModel
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             if let seconds = viewModel.narrationCountdown {
                 Label("Recording starts in \(seconds)", systemImage: "timer").font(.headline).monospacedDigit()
             } else {
-                Label("Recording narration", systemImage: "record.circle.fill").font(.headline)
-                Text(viewModel.narrationInput).lineLimit(1).frame(maxWidth: 155)
-                ProgressView(value: viewModel.narrationLevel).frame(width: 80).accessibilityLabel("Microphone level")
+                Image(systemName: "record.circle.fill").foregroundStyle(.red)
+                    .accessibilityLabel("Recording narration")
+                ProgressView(value: viewModel.narrationLevel).frame(width: 64)
+                    .help(viewModel.narrationInput).accessibilityLabel("Microphone level, \(viewModel.narrationInput)")
                 Text(StudioEditorModel.formattedTime(viewModel.narrationElapsed)).monospacedDigit()
                 Button("Stop", systemImage: "stop.fill") { viewModel.stopNarration() }
-                    .buttonStyle(.borderedProminent).help("Keep this recording (Space)")
+                    .labelStyle(.iconOnly).buttonStyle(.borderedProminent).help("Keep this recording (Space)")
                 Button("Retry", systemImage: "arrow.counterclockwise") { viewModel.retryNarration() }
+                    .labelStyle(.iconOnly)
                     .help("Discard this take and record again from the same playhead after the countdown")
                     .accessibilityHint("Discards only this unsaved narration and repeats the countdown.")
             }
-            Button("Cancel") { viewModel.cancelAssembly() }.help("Discard this recording (Escape)")
+            Button("Cancel", systemImage: "xmark") { viewModel.cancelAssembly() }
+                .labelStyle(.iconOnly).help("Discard this recording (Escape)")
         }
         .padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
     }
@@ -218,6 +221,7 @@ struct StudioSoundLane: View {
 }
 
 private struct StudioSoundBlock: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var viewModel: StudioViewModel
     let clip: StudioAudioClip?
     let index: Int?
@@ -266,6 +270,8 @@ private struct StudioSoundBlock: View {
                     if width > 90 { Text(clip?.title ?? "Silence").lineLimit(1).frame(maxWidth: width * 0.5, alignment: .leading) }
                     if end > duration, width > 62 { Image(systemName: "ellipsis") }
                 }.font(.caption2).padding(.horizontal, 3).background(Color(nsColor: .controlBackgroundColor))
+                    .opacity(selected && clip != nil ? 0.18 : 1)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: selected)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 7)
             }
             if selected { RoundedRectangle(cornerRadius: 4).strokeBorder(Color.accentColor, lineWidth: 2) }

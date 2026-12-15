@@ -20,6 +20,7 @@ public sealed partial class StudioSoundBlock : StudioRangeBlock
         Label.Visibility = width >= 94 ? Visibility.Visible : Visibility.Collapsed;
         Label.MaxWidth = width * 0.5;
         Label.Text = voice?.ProjectEnd > end ? title + " \u2026" : title;
+        LabelPlate.Opacity = selected && voice is not null ? 0.18 : 1;
         Waveform.Opacity = voice?.Muted == true ? 0.22 : 0.65;
         Waveform.Data = voice is not null && source is not null && peaks is { Length: > 0 }
             ? DrawWaveform(width, peaks, (voice.SourceStart + (end - start) * from) / source.Duration,

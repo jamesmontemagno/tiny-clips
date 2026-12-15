@@ -708,6 +708,7 @@ public sealed partial class StudioViewModel : ObservableObject
     /// </summary>
     public Task CloseAsync(bool deleteProject)
     {
+        _originalAudioCancel?.Cancel();
         DetachAnnotationClipboard();
         _captionNoticeTimer?.Dispose();
         _captionNoticeTimer = null;

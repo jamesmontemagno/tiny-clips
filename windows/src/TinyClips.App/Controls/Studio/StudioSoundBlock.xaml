@@ -23,6 +23,9 @@
         </Canvas>
         <StackPanel x:Name="LabelPlate" Margin="9,0" Padding="2,0" HorizontalAlignment="Left" VerticalAlignment="Center"
                     Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Orientation="Horizontal" Spacing="3">
+            <StackPanel.OpacityTransition>
+                <ScalarTransition Duration="0:0:0.15" />
+            </StackPanel.OpacityTransition>
             <FontIcon x:Name="SoundIcon" FontSize="12" />
             <TextBlock x:Name="Label" Style="{StaticResource CaptionTextBlockStyle}" TextTrimming="CharacterEllipsis" />
         </StackPanel>

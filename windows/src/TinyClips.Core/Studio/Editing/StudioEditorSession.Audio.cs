@@ -7,6 +7,35 @@ public sealed partial class StudioEditorSession
 {
     private StudioTimelinePreview? _narrationPreview;
     private Task _audioTask = Task.CompletedTask;
+    private readonly List<(string Key, StudioSourceAudioPeaks Peaks)> _sourcePeaksCache = [];
+    private readonly List<Task> _sourcePeaksTasks = [];
+
+    public Task<StudioSourceAudioPeaks> ReadOriginalAudioPeaksAsync(CancellationToken cancellationToken)
+    {
+        _sourcePeaksTasks.RemoveAll(task => task.IsCompleted);
+        var task = ReadOriginalAudioPeaksCoreAsync(cancellationToken);
+        _sourcePeaksTasks.Add(task);
+        return task;
+    }
+
+    private async Task<StudioSourceAudioPeaks> ReadOriginalAudioPeaksCoreAsync(CancellationToken cancellationToken)
+    {
+        var project = Project ?? throw new InvalidOperationException("The project is not open.");
+        var paths = _paths ?? throw new InvalidOperationException("The project is not open.");
+        var path = SelectedClipId is { } id
+            ? StudioTimelineProjection.PathsForClip(Model!.Manifest, paths, id).ScreenPath
+            : paths.ScreenPath;
+        var duration = project.Sources.Screen.Duration;
+        var info = new FileInfo(path);
+        var key = $"{path}:{duration}:{info.Length}:{info.LastWriteTimeUtc.Ticks}";
+        if (_sourcePeaksCache.FirstOrDefault(entry => entry.Key == key).Peaks is { } cached) return cached;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, cancellationToken);
+        var peaks = await Task.Run(() => StudioSourceAudioPeaks.Read(path, duration, linked.Token), linked.Token);
+        linked.Token.ThrowIfCancellationRequested();
+        if (_sourcePeaksCache.Count >= 4) _sourcePeaksCache.RemoveAt(0);
+        _sourcePeaksCache.Add((key, peaks));
+        return peaks;
+    }
 
     public bool CanAddNarration => CanAddClips && _preview is not null && ProjectPlayhead < ProjectDuration;
     public event Action<int>? NarrationCountingDown;

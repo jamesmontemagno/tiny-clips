@@ -2,6 +2,45 @@ import XCTest
 @testable import TinyClips
 
 final class StudioInspectorPanelTests: XCTestCase {
+    func testOriginalWaveformUsesSourceWindowAndHidesOnlyInaudibleSpans() {
+        var project = StudioProject(id: "waveform", sources: StudioSources(screen: StudioScreenSource(width: 64, height: 48, duration: 8)))
+        let peaks = StudioSourceAudioPeaks(tracks: [[0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]], duration: 8)
+        XCTAssertEqual(peaks.levels(project: project, start: 4, end: 8, count: 4), [0.5, 0.6, 0.7, 0.8])
+        project.audio.silences = [StudioTimeRange(start: 5, end: 7)]
+        XCTAssertEqual(peaks.levels(project: project, start: 4, end: 8, count: 4), [0.5, 0, 0, 0.8])
+        project.edits.cuts = [StudioTimeRange(start: 4, end: 5)]
+        project.edits.speed = [StudioSpeedRange(start: 7, end: 8, rate: 2)]
+        XCTAssertEqual(peaks.levels(project: project, start: 4, end: 8, count: 4), [0, 0, 0, 0])
+        project.audio.muted = true
+        XCTAssertEqual(peaks.levels(project: project, start: 0, end: 4, count: 4), [0, 0, 0, 0])
+    }
+
+    func testOriginalWaveformKeepsUnmutedTracksAndMasterVolume() {
+        var project = StudioProject(id: "waveform", sources: StudioSources(screen: StudioScreenSource(width: 64, height: 48, duration: 2)))
+        project.sources.screen.audioTracks = ["system", "microphone"]
+        project.audio.systemVolume = 0
+        project.audio.volume = 0.5
+        let peaks = StudioSourceAudioPeaks(tracks: [[1, 0], [0, 0.8]], duration: 2)
+        XCTAssertEqual(peaks.levels(project: project, start: 0, end: 2, count: 2), [0, 0.4])
+        project.audio.microphoneVolume = 0
+        XCTAssertEqual(peaks.levels(project: project, start: 0, end: 2, count: 2), [0, 0])
+    }
+
+    @MainActor
+    func testSelectedSoundConsumesDeleteEvenWhenEditsAreBlocked() {
+        let viewModel = StudioViewModel(projectID: UUID().uuidString)
+        defer { viewModel.tearDown() }
+        XCTAssertFalse(viewModel.deleteSelectedElement())
+        viewModel.selectSound(narrationID: "voice")
+        XCTAssertTrue(viewModel.deleteSelectedElement())
+        XCTAssertEqual(viewModel.selectedNarrationID, "voice")
+        viewModel.selectSound(silence: 0)
+        XCTAssertTrue(viewModel.deleteSelectedElement(perform: false))
+        XCTAssertEqual(viewModel.selectedSilenceIndex, 0)
+        viewModel.selectNothing()
+        XCTAssertFalse(viewModel.deleteSelectedElement())
+    }
+
     func testTimelineZoomKeepsPointerTimeAndResolvesShortAnnotationsNearTheEnd() {
         var view = StudioTimelineViewport()
         let current = StudioTimelinePositionState(clip: "clip", duration: 3600, projectDuration: 7200,
