@@ -31,6 +31,7 @@ class RelevantFilesTests(unittest.TestCase):
             "agent/tests/TinyClips.Cli.Tests/CliTests.cs",
             "agent/CHANGELOG.md",
             ".github/workflows/nightly.yml",
+            "shared/automation/README.md",
             "shared/studio/fixtures/basic/project.json",
         ]
         for platform in nightly.PLATFORMS:

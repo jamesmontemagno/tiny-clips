@@ -26,6 +26,17 @@ def read(xml):
 
 
 class AnnotateTests(unittest.TestCase):
+    def test_only_promotes_newer_builds_or_an_identical_retry(self):
+        newer = APPCAST.replace(b"202605200800", b"202605210800")
+        annotate_appcast.check_promotion(APPCAST, newer)
+        annotate_appcast.check_promotion(APPCAST, APPCAST)
+        with self.assertRaises(SystemExit):
+            annotate_appcast.check_promotion(newer, APPCAST)
+        with self.assertRaises(SystemExit):
+            annotate_appcast.check_promotion(APPCAST, APPCAST.replace(b"a.zip", b"b.zip"))
+        with self.assertRaises(SystemExit):
+            annotate_appcast.check_promotion(APPCAST.replace(b"202605200800", b"bad"), newer)
+
     def test_adds_notes_before_the_enclosure_and_keeps_the_signature(self):
         xml = annotate_appcast.annotate(
             APPCAST, "2.5.0-nightly.20260520.abc1234", "<ul><li>Fix</li></ul>", "https://example.test/notes"

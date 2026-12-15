@@ -48,7 +48,7 @@ FILTERS = {
         "include": (
             "agent/src/**",
             "agent/README.md",
-            "shared/automation/**",
+            "shared/automation/commands.json",
         ) + NUGET_AND_SDK_INPUTS,
         "exclude": ("**/fixtures/**",),
     },

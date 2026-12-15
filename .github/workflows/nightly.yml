@@ -363,7 +363,18 @@ jobs:
             --markdown-out "$RUNNER_TEMP/changes.md" \
             --html-out "$RUNNER_TEMP/changes.html"
 
-          python3 scripts/nightly/annotate_appcast.py \
+          # A retried job can reuse a stamp older than the live feed. Check before uploading even
+          # the versioned archive, as an equal-stamp retry could invalidate its existing signature.
+          set --
+          if output=$(gh release download "$FEED_TAG" --repo "$GITHUB_REPOSITORY" \
+              --pattern appcast.xml --output "$RUNNER_TEMP/published.xml" 2>&1); then
+            set -- --published-appcast "$RUNNER_TEMP/published.xml"
+          elif ! grep -qiE 'release not found|no assets match|there are no assets' <<<"$output"; then
+            echo "::error::Could not verify the current $FEED_TAG appcast: $output"
+            exit 1
+          fi
+
+          python3 scripts/nightly/annotate_appcast.py "$@" \
             --appcast "$RUNNER_TEMP/appcast.xml" \
             --version "$MARKETING_VERSION" \
             --notes-html "$RUNNER_TEMP/changes.html" \
