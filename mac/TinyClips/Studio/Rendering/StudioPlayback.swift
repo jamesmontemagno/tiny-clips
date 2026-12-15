@@ -54,6 +54,30 @@ final class StudioPlayback {
         return item
     }
 
+    func prepareNarration(at time: CMTime) async throws {
+        let preparationError = StudioEditorInputError("Could not prepare the video for recording.")
+        guard let item = player.currentItem else { throw preparationError }
+        player.isMuted = true
+        player.automaticallyWaitsToMinimizeStalling = false
+        guard await player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) else {
+            throw item.error ?? player.error ?? StudioEditorInputError("Could not position the video for recording.")
+        }
+
+        // A completed seek does not guarantee player readiness; preroll throws an Objective-C exception otherwise.
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(10)
+        while player.status != .readyToPlay {
+            guard player.status != .failed, item.status != .failed, clock.now < deadline else {
+                throw player.error ?? item.error ?? preparationError
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try Task.checkCancellation()
+        guard item.status != .failed, await player.preroll(atRate: 1) else {
+            throw player.error ?? item.error ?? preparationError
+        }
+    }
+
     @discardableResult
     func apply(
         project: StudioProject,

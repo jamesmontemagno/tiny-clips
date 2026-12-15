@@ -263,6 +263,19 @@ final class StudioTimelineRenderingTests: XCTestCase {
     }
 
     @MainActor
+    func testFreshNarrationPreviewPrerollsAtThePlayheadWithoutStartingPlayback() async throws {
+        let playback = StudioPlayback(project: try manifest(), paths: paths, renderSize: size)
+        _ = try await playback.makePlayerItem()
+        let time = CMTime(value: 1, timescale: 2)
+
+        try await playback.prepareNarration(at: time)
+
+        XCTAssertEqual(playback.player.currentTime().seconds, time.seconds, accuracy: 1.0 / 30)
+        XCTAssertEqual(playback.player.rate, 0)
+        XCTAssertTrue(playback.player.isMuted)
+    }
+
+    @MainActor
     func testPreviewAndExportFramesAcrossCut() async throws {
         let project = try manifest()
         let player = StudioPlayback(project: project, paths: paths, renderSize: size)

@@ -2097,15 +2097,8 @@ final class StudioViewModel: ObservableObject {
         let preview = StudioPlayback(project: project, events: events, paths: paths, renderSize: previewSize)
         let item = try await preview.makePlayerItem()
         let transport = preview.player
-        transport.isMuted = true
-        transport.automaticallyWaitsToMinimizeStalling = false
         let time = CMTime(seconds: start, preferredTimescale: 48_000)
-        guard await transport.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) else {
-            throw StudioEditorInputError("Could not position the video for recording.")
-        }
-        guard await transport.preroll(atRate: 1) else {
-            throw StudioEditorInputError("Could not prepare the video for recording.")
-        }
+        try await preview.prepareNarration(at: time)
         try Task.checkCancellation()
         let previousClip = selectedClipID
         let previousTime = playhead
