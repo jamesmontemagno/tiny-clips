@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Fixed
+- **Settings → Studio** now shows how much project storage counts toward the cleanup limit and how much is excluded. **Clean Up Now** explains why it can leave more than the limit on disk. This is a display change only; cleanup rules are unchanged. (#797)
+
 ## v2.5.0.0-mac - 2026-12-15
 
 ### Added

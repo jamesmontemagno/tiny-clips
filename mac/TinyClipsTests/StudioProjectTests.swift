@@ -1324,6 +1324,28 @@ final class StudioProjectTests: XCTestCase {
         XCTAssertEqual(storage.totalBytes, 2_260)
         XCTAssertEqual(storage.countedBytes, 60)
         XCTAssertEqual(storage.excludedBytes, 2_200)
+        XCTAssertTrue(storage.nothingRemovedText(sizeCapBytes: 60).contains("don’t count toward the limit"))
+    }
+
+    func testStorageExplainsWhyCleanupCanLeaveMoreThanTheLimit() throws {
+        let cap = StudioCleanupOptions().sizeCapBytes
+        var project = summary(id: "large", lastOpenedAt: fixedDate, isDraft: true, sizeOnDisk: cap * 2)
+        let draft = StudioStorageSummary(listing: .init(summaries: [project]))
+        let detail = try XCTUnwrap(draft.limitBreakdown(sizeCapBytes: cap))
+        XCTAssertTrue(detail.hasPrefix("0 B toward the limit"))
+        XCTAssertTrue(detail.hasSuffix("excluded"))
+        XCTAssertTrue(draft.nothingRemovedText(sizeCapBytes: cap).contains("Drafts, pinned projects"))
+        XCTAssertEqual(draft.nothingRemovedText(sizeCapBytes: draft.totalBytes), "Nothing to remove.")
+        XCTAssertNil(draft.limitBreakdown(sizeCapBytes: 0))
+        XCTAssertEqual(draft.nothingRemovedText(sizeCapBytes: 0), "Nothing to remove.")
+
+        project.isDraft = false
+        let exported = StudioStorageSummary(listing: .init(summaries: [project]))
+        XCTAssertTrue(exported.nothingRemovedText(sizeCapBytes: cap).contains("most recently opened project"))
+
+        let empty = StudioStorageSummary(listing: .init())
+        XCTAssertEqual(empty.storageText, "No projects")
+        XCTAssertNil(empty.limitBreakdown(sizeCapBytes: cap))
     }
 
     func testAnExportedProjectWhoseVideosAreAllGoneIsKeptAsADraftIs() {
