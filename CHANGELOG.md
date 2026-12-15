@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## v2.5.0.0-mac - 2026-12-15
+
 ### Added
 - **Tiny Clips Nightly (macOS).** A separate app built from `main` that updates itself through Sparkle, for trying changes before they ship. It installs next to Tiny Clips and keeps its own settings, captures, Studio projects, and Agent Control pairing; macOS asks again for permissions because it's a different app. A new nightly is published only when something that ships in the app changed. Download it from the [`mac-nightly` release](https://github.com/jamesmontemagno/tiny-clips/releases/tag/mac-nightly). **Settings → About** shows the commit it was built from. This is UI-only and isn't available through Agent Control. (#790)
 - Studio's bottom clip trim bar shows original audio, with gaps for muted or silenced portions, on macOS and Windows. This visualization is UI-only.
