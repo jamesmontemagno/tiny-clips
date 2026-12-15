@@ -21,7 +21,7 @@ own `CHANGELOG.md` at the repository root.
 - Camera-only takes open the recording window and teleprompter as soon as you press Record, then count down over the live camera preview there before recording starts. The teleprompter is visible while you set up, and the script starts scrolling when recording begins.
 
 ### Changed
-- Selected Studio narration labels fade to reveal the waveform. Camera-only recording shows the segment name beneath the timer and controls without widening the recording window for long names. These changes are UI-only.
+- Selected Studio narration labels fade to reveal the waveform, except in contrast themes where labels remain fully visible. Camera-only recording shows the segment name beneath the timer and controls without widening the recording window for long names. These changes are UI-only.
 - The screenshot editor's background placement control no longer explains **Fill** and **Fit**; both options are self-explanatory.
 - Applying a solid, gradient, or image backdrop in the screenshot editor adds 48 px padding when padding is zero, so the background is visible. Existing nonzero padding is preserved.
 - Region selection now uses **Confirm region selection** for keyboard-defined regions, mouse drags, and snapped areas. It remains off by default: Space or a click finishes a keyboard-defined region and captures immediately, while enabling the setting holds any selection for Enter. A click that does not move the pointer keeps the keyboard-adjusted crosshair.

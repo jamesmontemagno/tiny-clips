@@ -5,6 +5,18 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:TinyClips.App.Controls.Studio"
     IsTabStop="False">
+    <local:StudioRangeBlock.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Default">
+                    <x:Double x:Key="StudioSelectedNarrationLabelOpacity">0.18</x:Double>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <x:Double x:Key="StudioSelectedNarrationLabelOpacity">1</x:Double>
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+        </ResourceDictionary>
+    </local:StudioRangeBlock.Resources>
     <Grid>
         <VisualStateManager.VisualStateGroups>
             <VisualStateGroup x:Name="SelectionStates">
@@ -13,6 +25,14 @@
                     <VisualState.Setters>
                         <Setter Target="Outline.BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
                         <Setter Target="Outline.BorderThickness" Value="2" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+            <VisualStateGroup x:Name="NarrationLabelStates">
+                <VisualState x:Name="NarrationLabelNormal" />
+                <VisualState x:Name="NarrationLabelSelected">
+                    <VisualState.Setters>
+                        <Setter Target="LabelPlate.Opacity" Value="{ThemeResource StudioSelectedNarrationLabelOpacity}" />
                     </VisualState.Setters>
                 </VisualState>
             </VisualStateGroup>

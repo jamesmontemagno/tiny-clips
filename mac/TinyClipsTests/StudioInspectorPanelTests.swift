@@ -1,7 +1,15 @@
 import XCTest
+import SwiftUI
 @testable import TinyClips
 
 final class StudioInspectorPanelTests: XCTestCase {
+    func testNarrationLabelStaysReadableInIncreasedContrast() {
+        XCTAssertEqual(StudioNarrationLabelStyle.opacity(selected: true, isNarration: true, contrast: .increased), 1)
+        XCTAssertEqual(StudioNarrationLabelStyle.opacity(selected: true, isNarration: true, contrast: .standard), 0.18)
+        XCTAssertEqual(StudioNarrationLabelStyle.opacity(selected: false, isNarration: true, contrast: .standard), 1)
+        XCTAssertEqual(StudioNarrationLabelStyle.opacity(selected: true, isNarration: false, contrast: .standard), 1)
+    }
+
     func testOriginalWaveformUsesSourceWindowAndHidesOnlyInaudibleSpans() {
         var project = StudioProject(id: "waveform", sources: StudioSources(screen: StudioScreenSource(width: 64, height: 48, duration: 8)))
         let peaks = StudioSourceAudioPeaks(tracks: [[0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]], duration: 8)

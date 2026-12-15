@@ -1,5 +1,11 @@
 import SwiftUI
 
+enum StudioNarrationLabelStyle {
+    static func opacity(selected: Bool, isNarration: Bool, contrast: ColorSchemeContrast) -> Double {
+        selected && isNarration && contrast != .increased ? 0.18 : 1
+    }
+}
+
 struct StudioAddNarration: View {
     @ObservedObject var viewModel: StudioViewModel
     @State private var shown = false
@@ -222,6 +228,7 @@ struct StudioSoundLane: View {
 
 private struct StudioSoundBlock: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
     @ObservedObject var viewModel: StudioViewModel
     let clip: StudioAudioClip?
     let index: Int?
@@ -270,7 +277,7 @@ private struct StudioSoundBlock: View {
                     if width > 90 { Text(clip?.title ?? "Silence").lineLimit(1).frame(maxWidth: width * 0.5, alignment: .leading) }
                     if end > duration, width > 62 { Image(systemName: "ellipsis") }
                 }.font(.caption2).padding(.horizontal, 3).background(Color(nsColor: .controlBackgroundColor))
-                    .opacity(selected && clip != nil ? 0.18 : 1)
+                    .opacity(StudioNarrationLabelStyle.opacity(selected: selected, isNarration: clip != nil, contrast: contrast))
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: selected)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 7)
             }
