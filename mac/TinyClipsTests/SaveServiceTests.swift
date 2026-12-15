@@ -771,6 +771,21 @@ final class SaveServiceTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: unrelated), Data([7]))
     }
 
+    func testReleasePurgeLeavesNightlyRecordingAndScreenshotAlone() throws {
+        let nightly = AppChannel(infoDictionary: [AppChannel.infoKey: AppChannel.nightlyValue])
+        let screenshots = directoryURL.appendingPathComponent(nightly.screenshotDirectoryName, isDirectory: true)
+        try FileManager.default.createDirectory(at: screenshots, withIntermediateDirectories: true)
+        let recording = directoryURL.appendingPathComponent("\(nightly.temporaryPrefix)\(UUID().uuidString).mp4")
+        let screenshot = screenshots.appendingPathComponent("\(nightly.temporaryPrefix)\(UUID().uuidString).png")
+        try Data([1]).write(to: recording)
+        try Data([2]).write(to: screenshot)
+
+        XCTAssertFalse(TinyClipsTemporaryFiles.canSaveScreenshotPermanently(at: screenshot, root: directoryURL))
+        XCTAssertEqual(try TinyClipsTemporaryFiles.purge(root: directoryURL).removedCount, 0)
+        XCTAssertEqual(try Data(contentsOf: recording), Data([1]))
+        XCTAssertEqual(try Data(contentsOf: screenshot), Data([2]))
+    }
+
     func testTemporaryScreenshotFormatsWriteDirectlyAndDiscard() throws {
         let suiteName = "SaveServiceTests.TemporaryFormats.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))

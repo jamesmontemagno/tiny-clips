@@ -26,5 +26,10 @@ struct AppChannel: Equatable {
     /// The folder this app uses under Application Support, Pictures and Movies.
     var folderName: String { isNightly ? "TinyClips Nightly" : "TinyClips" }
 
+    var temporaryPrefix: String { folderName + "-" }
+    static let releaseScreenshots = "TinyClips-Screenshots"
+    static let nightlyScreenshots = "TinyClips Nightly-Screenshots"
+    var screenshotDirectoryName: String { isNightly ? Self.nightlyScreenshots : Self.releaseScreenshots }
+
     var shortCommit: String? { commit.map { String($0.prefix(7)) } }
 }

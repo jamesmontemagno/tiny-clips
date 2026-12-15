@@ -45,6 +45,9 @@ public sealed partial class GuideWindow : Window
     public GuideWindow()
     {
         InitializeComponent();
+#if TINYCLIPS_NIGHTLY_BUILD
+        AgentSetupCommands.Text = AgentControlSetup.Current.Command(AgentSetupCommands.Text);
+#endif
         WindowCaptureVisibility.Register(this);
 
         ExtendsContentIntoTitleBar = true;

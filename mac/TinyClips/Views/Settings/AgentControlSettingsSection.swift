@@ -256,8 +256,43 @@ struct AgentControlSetupView: View {
     }
 }
 
+struct AgentSetupCommands {
+    static let current = AgentSetupCommands(isNightly: AppChannel.current.isNightly, endpoint: AutomationEndpoint.socketPath)
+    let isNightly: Bool
+    let endpoint: String
+
+    private var environment: [String: String] {
+        [
+            "TINYCLIPS_AUTOMATION_ENDPOINT": endpoint,
+            "TINYCLIPS_AGENT_CONFIG": NSHomeDirectory() + "/.config/tinyclips/agent-nightly.json"
+        ]
+    }
+
+    func command(_ text: String) -> String {
+        guard isNightly else { return text }
+        let exports = environment.sorted { $0.key < $1.key }.map { key, value in
+            "export \(key)='\(value.replacingOccurrences(of: "'", with: "'\\''"))'"
+        }
+        return (exports + [text]).joined(separator: "\n")
+    }
+
+    func mcpConfiguration() throws -> String {
+        var server: [String: Any] = [
+            "command": "dotnet",
+            "args": ["dnx", "TinyClips", "--verbosity", "quiet", "--yes", "--", "mcp"]
+        ]
+        if isNightly { server["env"] = environment }
+        let data = try JSONSerialization.data(
+            withJSONObject: ["mcpServers": ["tinyclips": server]], options: [.sortedKeys, .withoutEscapingSlashes]
+        )
+        return String(decoding: data, as: UTF8.self)
+    }
+}
+
 /// The recommended way to connect an agent, one step per view. In a form each step is a row.
 struct AgentControlSetupSteps: View {
+    private let setup = AgentSetupCommands.current
+
     var body: some View {
         AgentSetupStep(number: 1, title: "Before you begin") {
             Link("Install the .NET 10 SDK", destination: URL(string: "https://dotnet.microsoft.com/download/dotnet/10.0")!)
@@ -280,10 +315,13 @@ struct AgentControlSetupSteps: View {
         AgentSetupStep(number: 3, title: "Pair your agent") {
             Text("Pair once, then approve the requested permissions in Tiny Clips.")
                 .fixedSize(horizontal: false, vertical: true)
-            AgentCommand("dnx TinyClips --yes -- pair --name \"My agent\"", label: "Copy pair command")
+            if setup.isNightly {
+                AgentSetupNote("These commands select Nightly in this terminal. Launch your agent from the same terminal or use the manual MCP configuration below.")
+            }
+            AgentCommand(setup.command("dnx TinyClips --yes -- pair --name \"My agent\""), label: "Copy pair command")
 
             AgentSetupSubheading("Check the connection")
-            AgentCommand("dnx TinyClips --yes -- status", label: "Copy status command")
+            AgentCommand(setup.command("dnx TinyClips --yes -- status"), label: "Copy status command")
         }
 
         AgentSetupStep(number: 4, title: "Try it") {
@@ -303,27 +341,30 @@ struct AgentControlSetupSteps: View {
 
 /// Ways to connect an agent that cannot install the plugin.
 struct AgentControlManualSetupSteps: View {
+    private let setup = AgentSetupCommands.current
+
     var body: some View {
         AgentSetupStep(title: "Use the CLI directly") {
             AgentSetupNote("For terminal agents and scripts without plugin support, choose either dnx or a global CLI install.")
 
             AgentSetupSubheading("Run without a global install")
-            AgentCommand("dnx TinyClips --yes -- pair --name \"My agent\"", label: "Copy dnx pair command")
-            AgentCommand("dnx TinyClips --yes -- status", label: "Copy dnx status command")
+            AgentCommand(setup.command("dnx TinyClips --yes -- pair --name \"My agent\""), label: "Copy dnx pair command")
+            AgentCommand(setup.command("dnx TinyClips --yes -- status"), label: "Copy dnx status command")
 
             AgentSetupSubheading("Or install once, then use the tinyclips command")
             AgentCommand("dotnet tool install -g TinyClips", label: "Copy global CLI install command")
-            AgentCommand("tinyclips pair --name \"My agent\"", label: "Copy global CLI pair command")
-            AgentCommand("tinyclips status", label: "Copy global CLI status command")
+            AgentCommand(setup.command("tinyclips pair --name \"My agent\""), label: "Copy global CLI pair command")
+            AgentCommand(setup.command("tinyclips status"), label: "Copy global CLI status command")
         }
 
         AgentSetupStep(title: "Manual MCP setup") {
             Text("For agents that support MCP but not plugins, pair using either route above, then add this local stdio server in the agent's MCP settings. The agent must run as the same macOS user. Restart or reload its MCP connection after configuring it.")
                 .fixedSize(horizontal: false, vertical: true)
-            AgentCommand(
-                "{\"mcpServers\":{\"tinyclips\":{\"command\":\"dotnet\",\"args\":[\"dnx\",\"TinyClips\",\"--verbosity\",\"quiet\",\"--yes\",\"--\",\"mcp\"]}}}",
-                label: "Copy MCP configuration"
-            )
+            if let configuration = try? setup.mcpConfiguration() {
+                AgentCommand(configuration, label: "Copy MCP configuration")
+            } else {
+                AgentSetupNote("Could not generate the MCP configuration. See the Agent integration guide for manual setup.")
+            }
             AgentSetupNote("If you installed the global CLI, use command tinyclips with args [\"mcp\"] instead. MCP setup varies by agent; workflow Skills are included with the plugin, not this manual configuration.")
         }
     }

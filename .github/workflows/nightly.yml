@@ -25,7 +25,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: nightly-${{ github.ref }}
+  # All non-default refs write to the same test feeds.
+  group: nightly-${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch || 'main') && 'production' || 'test' }}
   cancel-in-progress: false
 
 env:

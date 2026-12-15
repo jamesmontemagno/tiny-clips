@@ -40,15 +40,19 @@ public sealed partial class AgentControlSettingsViewModel : ObservableObject
 
     public string InstallCommand => "dotnet tool install -g TinyClips";
 
-    public string PairCommand => "dnx TinyClips --yes -- pair --name \"My agent\"";
+    public string PairInstructions => AgentControlSetup.Current.IsNightly
+        ? "Run in PowerShell. Launch your agent from the same shell to use Nightly, or use the manual MCP configuration below."
+        : "After installing either plugin option, pair this agent once from a terminal.";
 
-    public string StatusCommand => "dnx TinyClips --yes -- status";
+    public string PairCommand => AgentControlSetup.Current.Command("dnx TinyClips --yes -- pair --name \"My agent\"");
 
-    public string GlobalPairCommand => "tinyclips pair --name \"My agent\"";
+    public string StatusCommand => AgentControlSetup.Current.Command("dnx TinyClips --yes -- status");
 
-    public string GlobalStatusCommand => "tinyclips status";
+    public string GlobalPairCommand => AgentControlSetup.Current.Command("tinyclips pair --name \"My agent\"");
 
-    public string McpConfiguration => """{"mcpServers":{"tinyclips":{"command":"dotnet","args":["dnx","TinyClips","--verbosity","quiet","--yes","--","mcp"]}}}""";
+    public string GlobalStatusCommand => AgentControlSetup.Current.Command("tinyclips status");
+
+    public string McpConfiguration => AgentControlSetup.Current.McpConfiguration();
 
     [RelayCommand]
     private async Task CopySetupTextAsync(string text)
