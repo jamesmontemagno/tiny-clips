@@ -61,7 +61,7 @@ struct StudioPlanTemplateStore: Sendable {
         let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? fileManager.temporaryDirectory
         return base
-            .appendingPathComponent("TinyClips", isDirectory: true)
+            .appendingPathComponent(AppChannel.current.folderName, isDirectory: true)
             .appendingPathComponent("StudioTemplates", isDirectory: true)
     }
 

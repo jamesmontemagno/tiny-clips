@@ -130,7 +130,7 @@ internal sealed class AgentControlService
             return;
         }
 
-        var server = new AutomationPipeServer(_host);
+        var server = new AutomationPipeServer(_host, BuildFlavor.IsNightlyBuild ? AutomationPipeServer.NightlyPipeName : null);
         server.Faulted += OnServerFaulted;
         try
         {

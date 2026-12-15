@@ -46,6 +46,7 @@
     <Compile Include="..\..\src\TinyClips.App\Services\Studio\StudioRecentDrafts.cs" Link="Studio\StudioRecentDrafts.cs" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Package.appxmanifest" Link="Manifests\Package.appxmanifest" LogicalName="PackageManifest.Package.appxmanifest" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Package.Store.appxmanifest" Link="Manifests\Package.Store.appxmanifest" LogicalName="PackageManifest.Package.Store.appxmanifest" />
+    <EmbeddedResource Include="..\..\src\TinyClips.App\Package.Nightly.appxmanifest" Link="Manifests\Package.Nightly.appxmanifest" LogicalName="PackageManifest.Package.Nightly.appxmanifest" />
     <!-- How wide the tray popup is for three capture tiles and for four. -->
     <Compile Include="..\..\src\TinyClips.App\Infrastructure\TrayPopupLayout.cs" Link="TrayPopupLayout.cs" />
     <Compile Include="..\..\src\TinyClips.App\Infrastructure\CaptureVisibilityPolicy.cs" Link="CaptureVisibilityPolicy.cs" />

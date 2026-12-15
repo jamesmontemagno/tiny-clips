@@ -18,7 +18,8 @@ internal readonly record struct ForwardedActivation(ExtendedActivationKind Kind,
 /// </summary>
 internal static class SingleInstance
 {
-    private const string Key = "TinyClips.SingleInstance";
+    // Tiny Clips Nightly runs next to Tiny Clips, so its key is its own.
+    private const string Key = BuildFlavor.IsNightlyBuild ? "TinyClips.Nightly.SingleInstance" : "TinyClips.SingleInstance";
 
     // A running instance that cannot accept the activation within this time is hung. Starting a
     // second copy next to it would only add a second tray icon without working hotkeys, so the

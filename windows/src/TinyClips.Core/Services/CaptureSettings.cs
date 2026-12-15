@@ -61,6 +61,12 @@ public sealed class CaptureSettings : ICaptureSettings
         set => _settings.Set("gifSaveDirectory", value);
     }
 
+    /// <summary>
+    /// The folder created under Pictures and Videos. Tiny Clips Nightly sets its own at startup so its
+    /// captures stay apart from the release app's.
+    /// </summary>
+    public static string DefaultFolderName { get; set; } = "TinyClips";
+
     public static string DefaultSaveDirectory(CaptureType type)
     {
         var folder = type == CaptureType.Screenshot
@@ -87,7 +93,7 @@ public sealed class CaptureSettings : ICaptureSettings
             folder = AppContext.BaseDirectory;
         }
 
-        return Path.Combine(folder, "TinyClips");
+        return Path.Combine(folder, DefaultFolderName);
     }
 
     public AppTheme Theme

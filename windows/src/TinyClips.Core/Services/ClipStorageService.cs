@@ -47,7 +47,7 @@ public sealed class ClipStorageService : IClipStorageService
 
         return string.IsNullOrWhiteSpace(folder)
             ? CaptureSettings.DefaultSaveDirectory(type)
-            : Path.Combine(folder, "TinyClips");
+            : Path.Combine(folder, CaptureSettings.DefaultFolderName);
     }
 
     public string GenerateFilePath(CaptureType type, string? fileExtension = null, string? stemSuffix = null)

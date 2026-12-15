@@ -19,7 +19,7 @@ enum CameraTakeFiles {
         let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? fileManager.temporaryDirectory
         return base
-            .appendingPathComponent("TinyClips", isDirectory: true)
+            .appendingPathComponent(AppChannel.current.folderName, isDirectory: true)
             .appendingPathComponent(folderName, isDirectory: true)
     }
 

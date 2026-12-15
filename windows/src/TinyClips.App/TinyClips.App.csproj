@@ -38,11 +38,28 @@
     <TinyClipsStoreBuild Condition="'$(TinyClipsStoreBuild)' == ''">false</TinyClipsStoreBuild>
     <!-- Enables the direct release profile: bundled .NET runtime and Windows App SDK, no runtime prerequisites. -->
     <TinyClipsDirectReleaseBuild Condition="'$(TinyClipsDirectReleaseBuild)' == ''">false</TinyClipsDirectReleaseBuild>
+    <!--
+      Builds the side-by-side "Tiny Clips Nightly" package: its own identity, automation pipe and
+      single-instance key, updated from the nightly App Installer feed. Combine it with
+      TinyClipsDirectReleaseBuild for a release; TinyClipsNightlyCommit is the commit it is built from.
+    -->
+    <TinyClipsNightlyBuild Condition="'$(TinyClipsNightlyBuild)' == ''">false</TinyClipsNightlyBuild>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TinyClipsStoreBuild)' == 'true'">
     <DefineConstants>$(DefineConstants);TINYCLIPS_STORE_BUILD</DefineConstants>
   </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TinyClipsNightlyBuild)' == 'true'">
+    <DefineConstants>$(DefineConstants);TINYCLIPS_NIGHTLY_BUILD</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(TinyClipsNightlyBuild)' == 'true' and '$(TinyClipsNightlyCommit)' != ''">
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>TinyClipsCommit</_Parameter1>
+      <_Parameter2>$(TinyClipsNightlyCommit)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
 
   <PropertyGroup Condition="'$(TinyClipsDirectReleaseBuild)' == 'true'">
     <!--
@@ -61,6 +78,11 @@
   <ItemGroup Condition="'$(TinyClipsStoreBuild)' == 'true'">
     <!-- Keep the Store-assigned identity separate from the direct/winget package identity. -->
     <AppxManifest Include="Package.Store.appxmanifest" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TinyClipsNightlyBuild)' == 'true'">
+    <!-- The nightly package installs next to the release one, so it has an identity of its own. -->
+    <AppxManifest Include="Package.Nightly.appxmanifest" />
   </ItemGroup>
 
   <ItemGroup>
@@ -186,5 +208,8 @@
     <Error
       Condition="'$(TinyClipsDirectReleaseBuild)' == 'true' and '$(TinyClipsStoreBuild)' == 'true'"
       Text="TinyClipsDirectReleaseBuild and TinyClipsStoreBuild are mutually exclusive." />
+    <Error
+      Condition="'$(TinyClipsNightlyBuild)' == 'true' and '$(TinyClipsStoreBuild)' == 'true'"
+      Text="TinyClipsNightlyBuild and TinyClipsStoreBuild are mutually exclusive." />
   </Target>
 </Project>

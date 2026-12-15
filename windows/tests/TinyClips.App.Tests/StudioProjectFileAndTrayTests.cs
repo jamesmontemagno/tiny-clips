@@ -15,7 +15,22 @@ public sealed class StudioProjectFileTypeTests
 {
     private static readonly XNamespace Uap = "http://schemas.microsoft.com/appx/manifest/uap/windows10";
 
-    public static TheoryData<string> Manifests => ["Package.appxmanifest", "Package.Store.appxmanifest"];
+    public static TheoryData<string> Manifests => ["Package.appxmanifest", "Package.Store.appxmanifest", "Package.Nightly.appxmanifest"];
+
+    private static readonly XNamespace Foundation = "http://schemas.microsoft.com/appx/manifest/foundation/windows10";
+
+    [Fact]
+    public void NightlyPackage_InstallsBesideTheRelease_ButIsSignedAsIt()
+    {
+        var release = Read("Package.appxmanifest").Root!.Element(Foundation + "Identity")!;
+        var nightly = Read("Package.Nightly.appxmanifest").Root!.Element(Foundation + "Identity")!;
+
+        // A different name is what lets both packages be installed; the same publisher is what lets
+        // the release certificate profile sign it.
+        Assert.Equal("Refractored.TinyClips.Nightly", nightly.Attribute("Name")?.Value);
+        Assert.NotEqual(release.Attribute("Name")?.Value, nightly.Attribute("Name")?.Value);
+        Assert.Equal(release.Attribute("Publisher")?.Value, nightly.Attribute("Publisher")?.Value);
+    }
 
     [Theory]
     [MemberData(nameof(Manifests))]

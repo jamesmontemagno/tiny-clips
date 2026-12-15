@@ -218,7 +218,9 @@ struct QuickBugReportContext {
 #if APPSTORE
         let distribution = "Mac App Store"
 #else
-        let distribution = "Direct Download"
+        let distribution = AppChannel.current.isNightly
+            ? "Nightly (\(AppChannel.current.shortCommit ?? "unknown commit"))"
+            : "Direct Download"
 #endif
         return QuickBugReportContext(
             platform: "macOS",

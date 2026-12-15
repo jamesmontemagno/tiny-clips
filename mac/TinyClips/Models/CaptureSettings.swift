@@ -690,7 +690,7 @@ class CaptureSettings: ObservableObject {
             ? .picturesDirectory
             : .moviesDirectory
         let baseURL = FileManager.default.urls(for: searchPath, in: .userDomainMask).first ?? fallbackBase
-        return baseURL.appendingPathComponent("TinyClips", isDirectory: true)
+        return baseURL.appendingPathComponent(AppChannel.current.folderName, isDirectory: true)
     }
 
     /// The path to show people for a folder. In the App Store sandbox, Pictures and Movies are

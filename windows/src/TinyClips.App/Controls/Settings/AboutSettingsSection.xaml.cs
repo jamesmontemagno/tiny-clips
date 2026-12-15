@@ -28,7 +28,7 @@ public sealed partial class AboutSettingsSection : UserControl
     public SettingsViewModel ViewModel { get; }
 
     public bool IsStoreBuild => BuildFlavor.IsStoreBuild;
-    public bool IsDirectBuild => BuildFlavor.IsDirectBuild;
+    public bool IsDirectBuild => BuildFlavor.IsDirectBuild && !BuildFlavor.IsNightlyBuild;
 
     public AboutSettingsSection(SettingsViewModel viewModel)
     {
@@ -47,6 +47,7 @@ public sealed partial class AboutSettingsSection : UserControl
     {
         DirectBuildUpdatesCard.Visibility = IsDirectBuild ? Visibility.Visible : Visibility.Collapsed;
         StoreBuildUpdatesCard.Visibility = IsStoreBuild ? Visibility.Visible : Visibility.Collapsed;
+        NightlyBuildUpdatesCard.Visibility = BuildFlavor.IsNightlyBuild ? Visibility.Visible : Visibility.Collapsed;
         ThirdPartyNoticesCard.Visibility = System.IO.File.Exists(ThirdPartyNoticesPath) ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -117,7 +118,10 @@ public sealed partial class AboutSettingsSection : UserControl
 
     private void UpdateAboutInfo()
     {
-        _appVersion = QuickBugReport.GetAppVersion();
+        _appVersion = BuildFlavor.IsNightlyBuild
+            ? QuickBugReport.GetNightlyVersionLabel(QuickBugReport.GetAppVersion())
+            : QuickBugReport.GetAppVersion();
+
         AboutVersionText.Text = $"Version {_appVersion}";
         _detailedIssueUri = QuickBugReport.BuildDetailedIssueRequestUri(_appVersion);
         AboutCopyrightText.Text = $"© {DateTime.Now.Year} Refractored LLC";
