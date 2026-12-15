@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Fixed
+- On macOS, if the screen recording or Studio project fails to save, Tiny Clips keeps the finished webcam video and tells you where to find it. Webcam videos saved to the video folder also appear in Recent Captures. (#796)
+
 ## v2.5.0.0-mac - 2026-12-15
 
 ### Added

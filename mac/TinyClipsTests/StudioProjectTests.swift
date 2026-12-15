@@ -702,6 +702,35 @@ final class StudioProjectTests: XCTestCase {
     }
 
     @MainActor
+    func testFailedStudioProjectWriteLeavesUnrecognizedCameraFileForRecovery() async throws {
+        let coordinator = try StudioRecordingCoordinator(
+            store: StudioProjectStore(rootURL: directoryURL),
+            captureRegion: CaptureRegion(sourceRect: CGRect(x: 0, y: 0, width: 64, height: 48), displayID: 1, scaleFactor: 1),
+            captureKind: .region, initialCameraCorner: .topRight, clickVisualsEnabled: true, frameRate: 24
+        )
+        defer { coordinator.deleteUnfinishedProject() }
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/StudioRendering/native.mp4")
+        try FileManager.default.copyItem(at: fixture, to: coordinator.screenURL)
+        let camera = try XCTUnwrap(coordinator.cameraURL)
+        let contents = Data([1, 2, 3])
+        try contents.write(to: camera)
+        try FileManager.default.createDirectory(at: coordinator.paths.projectJSONURL, withIntermediateDirectories: false)
+        do {
+            _ = try await coordinator.completeRecording(
+                screenURL: coordinator.screenURL, cameraURL: camera,
+                screenFirstSampleTime: nil, cameraFirstSampleTime: nil,
+                recordedAudioTracks: [], mouseClicks: [], cameraCornerChanges: [],
+                clickOverlayStyle: .init(colorHex: "#FFFFFF", size: 10, strokeWidth: 2, opacity: 1, duration: 0.5),
+                branding: false, appVersion: "test", look: nil
+            )
+            XCTFail("A directory at project.json must prevent the project write")
+        } catch {
+            XCTAssertEqual(try Data(contentsOf: camera), contents)
+        }
+    }
+
+    @MainActor
     func testSegmentFinalizesNativeLayersOnlyAfterEventsCanBeSaved() async throws {
         let store = StudioProjectStore(rootURL: directoryURL, now: { self.fixedDate })
         let coordinator = try StudioRecordingCoordinator(
