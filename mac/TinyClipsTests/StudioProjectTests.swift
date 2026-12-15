@@ -669,6 +669,39 @@ final class StudioProjectTests: XCTestCase {
     }
 
     @MainActor
+    func testFailedStudioRecordingCleansUpOnlyAfterBothTracksAreSafe() throws {
+        let store = StudioProjectStore(rootURL: directoryURL)
+        let contents = Data([1, 2, 3])
+        for (keepScreen, canMoveCamera) in [(false, true), (true, true), (false, false)] {
+            let coordinator = try StudioRecordingCoordinator(
+                store: store, captureRegion: CaptureRegion(sourceRect: .zero, displayID: 1, scaleFactor: 1),
+                captureKind: .region, initialCameraCorner: .topRight, clickVisualsEnabled: true, frameRate: 24
+            )
+            let camera = try XCTUnwrap(coordinator.cameraURL)
+            try contents.write(to: camera)
+            if keepScreen { try contents.write(to: coordinator.screenURL) }
+            let destination = directoryURL.appendingPathComponent("\(coordinator.paths.id)-webcam.mp4")
+            if !canMoveCamera { try Data([9]).write(to: destination) }
+
+            let webcam = try XCTUnwrap(RecoveredWebcam.keep(fileAt: camera, movingTo: destination))
+            coordinator.finishFailedRecording(keepingScreen: keepScreen, webcam: webcam)
+            coordinator.deleteUnfinishedProject()
+
+            XCTAssertEqual(store.exists(id: coordinator.paths.id), keepScreen || !canMoveCamera)
+            XCTAssertEqual(webcam.isInSaveFolder, canMoveCamera)
+            XCTAssertEqual(webcam.url, canMoveCamera ? destination : camera)
+            XCTAssertEqual(try Data(contentsOf: webcam.url), contents)
+            if keepScreen { XCTAssertEqual(try Data(contentsOf: coordinator.screenURL), contents) }
+            if !canMoveCamera {
+                XCTAssertEqual(try Data(contentsOf: destination), Data([9]))
+                XCTAssertTrue(webcam.note(includingPath: true).contains(camera.path))
+                XCTAssertTrue(webcam.note(includingPath: true).contains("for a day"))
+                XCTAssertFalse(webcam.note(includingPath: false).contains(camera.path))
+            }
+        }
+    }
+
+    @MainActor
     func testSegmentFinalizesNativeLayersOnlyAfterEventsCanBeSaved() async throws {
         let store = StudioProjectStore(rootURL: directoryURL, now: { self.fixedDate })
         let coordinator = try StudioRecordingCoordinator(
