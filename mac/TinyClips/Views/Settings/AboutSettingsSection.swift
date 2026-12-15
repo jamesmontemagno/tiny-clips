@@ -27,8 +27,13 @@ struct AboutSettingsSection: View {
     }
 
     private var latestReleaseURL: URL {
-        URL(string: "https://github.com/jamesmontemagno/tiny-clips/releases?q=-mac&expanded=true")!
+        if channel.isNightly {
+            return URL(string: "https://github.com/jamesmontemagno/tiny-clips/releases/tag/mac-nightly")!
+        }
+        return URL(string: "https://github.com/jamesmontemagno/tiny-clips/releases?q=-mac&expanded=true")!
     }
+
+    private var channel: AppChannel { .current }
 
     var body: some View {
         SettingsFormSection {
@@ -41,10 +46,14 @@ struct AboutSettingsSection: View {
                             .frame(width: 64, height: 64)
                             .cornerRadius(14)
                     }
-                    Text("TinyClips")
+                    Text(channel.isNightly ? "Tiny Clips Nightly" : "TinyClips")
                         .font(.headline)
                     Text("v\(appVersion) (\(appBuild))")
                         .settingsDescription()
+                    if channel.isNightly {
+                        Text(channel.shortCommit.map { "Nightly build of main, commit \($0)" } ?? "Nightly build of main")
+                            .settingsDescription()
+                    }
                 }
                 Spacer()
             }
@@ -106,9 +115,11 @@ struct AboutSettingsSection: View {
             }
 
             linkRow(
-                "Download the Latest Version",
+                channel.isNightly ? "Download the Latest Nightly" : "Download the Latest Version",
                 destination: latestReleaseURL,
-                hint: "Opens the latest TinyClips release on GitHub so you can update manually if the in-app update fails."
+                hint: channel.isNightly
+                    ? "Opens the nightly builds on GitHub so you can update manually if the in-app update fails."
+                    : "Opens the latest TinyClips release on GitHub so you can update manually if the in-app update fails."
             )
             .help("If the automatic update check fails, download the newest release directly from GitHub.")
         }

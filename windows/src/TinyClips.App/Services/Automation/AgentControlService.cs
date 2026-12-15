@@ -1,10 +1,44 @@
 using System.Diagnostics;
 using System.IO;
+using System.Text.Json.Nodes;
 using TinyClips.Core.Automation;
 using TinyClips.Core.Services;
 using TinyClips.Core.Services.ClipsLibrary;
 
 namespace TinyClips.App;
+
+internal readonly record struct AgentControlSetup(bool IsNightly)
+{
+    public static AgentControlSetup Current { get; } = new(BuildFlavor.IsNightlyBuild);
+    public string PipeName => IsNightly ? AutomationPipeServer.NightlyPipeName : AutomationPipeServer.DefaultPipeName;
+    public string Endpoint => @"\\.\pipe\" + PipeName;
+    private static string NightlyConfig => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TinyClips", "agent-nightly.json");
+
+    public string Command(string command) => !IsNightly ? command :
+        $"$env:TINYCLIPS_AUTOMATION_ENDPOINT = '{Endpoint.Replace("'", "''")}'\n" +
+        $"$env:TINYCLIPS_AGENT_CONFIG = '{NightlyConfig.Replace("'", "''")}'\n" +
+        command;
+
+    public string McpConfiguration()
+    {
+        var server = new JsonObject
+        {
+            ["command"] = "dotnet",
+            ["args"] = new JsonArray("dnx", "TinyClips", "--verbosity", "quiet", "--yes", "--", "mcp"),
+        };
+        if (IsNightly)
+        {
+            server["env"] = new JsonObject
+            {
+                ["TINYCLIPS_AUTOMATION_ENDPOINT"] = Endpoint,
+                ["TINYCLIPS_AGENT_CONFIG"] = NightlyConfig,
+            };
+        }
+
+        return new JsonObject { ["mcpServers"] = new JsonObject { ["tinyclips"] = server } }.ToJsonString();
+    }
+}
 
 /// <summary>
 /// Owns agent control: the opt-in setting, the paired clients, the audit log, and the named pipe
@@ -49,7 +83,7 @@ internal sealed class AgentControlService
     /// <summary>Why the pipe could not be started, or null.</summary>
     public string? LastError { get; private set; }
 
-    public string Endpoint => @"\\.\pipe\" + AutomationPipeServer.DefaultPipeName;
+    public string Endpoint => AgentControlSetup.Current.Endpoint;
 
     public AutomationClientStore Clients { get; }
 
@@ -130,7 +164,7 @@ internal sealed class AgentControlService
             return;
         }
 
-        var server = new AutomationPipeServer(_host);
+        var server = new AutomationPipeServer(_host, AgentControlSetup.Current.PipeName);
         server.Faulted += OnServerFaulted;
         try
         {

@@ -14,10 +14,11 @@ struct AutomationClient: Codable, Identifiable, Equatable {
 
 enum AutomationStorage {
     /// `~/Library/Application Support/TinyClips` (inside the container for the App Store build).
+    /// A nightly uses `TinyClips Nightly`, so its socket and pairings stay apart from the release app.
     static var directory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        return base.appendingPathComponent("TinyClips", isDirectory: true)
+        return base.appendingPathComponent(AppChannel.current.folderName, isDirectory: true)
     }
 }
 

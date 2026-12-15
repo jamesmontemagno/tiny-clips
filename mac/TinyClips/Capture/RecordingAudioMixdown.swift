@@ -87,16 +87,15 @@ enum RecordingAudioMixdown {
     /// Where the mixed copy is written, and what to delete afterwards. A directory made for
     /// replacing `url` is on the same volume, so the copy can be moved into place.
     private static func makeReplacementURL(for url: URL) -> (fileURL: URL, cleanupURL: URL) {
-        let fileName = "TinyClips-\(UUID().uuidString).mp4"
+        let fileURL = TinyClipsTemporaryFiles.makeURL(fileExtension: "mp4")
         if let directory = try? FileManager.default.url(
             for: .itemReplacementDirectory,
             in: .userDomainMask,
             appropriateFor: url,
             create: true
         ) {
-            return (directory.appendingPathComponent(fileName), directory)
+            return (directory.appendingPathComponent(fileURL.lastPathComponent), directory)
         }
-        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
         return (fileURL, fileURL)
     }
 

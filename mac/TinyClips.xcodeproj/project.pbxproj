@@ -140,6 +140,7 @@
 		B10000000000000000000038 /* ScreenshotEditorViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000038 /* ScreenshotEditorViewModel.swift */; };
 		B10000000000000000000039 /* IdleSleepAssertion.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000039 /* IdleSleepAssertion.swift */; };
 		B1000000000000000000003A /* SingleInstanceCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000003A /* SingleInstanceCoordinator.swift */; };
+		D8A0C0DE0000000000000002 /* AppChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8A0C0DE0000000000000001 /* AppChannel.swift */; };
 		B1000000000000000000003B /* TextRecognitionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000003B /* TextRecognitionService.swift */; };
 		D51700000000000000000001 /* SensitiveTextDetection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D51700000000000000000003 /* SensitiveTextDetection.swift */; };
 		D51700000000000000000002 /* SensitiveTextDetection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D51700000000000000000003 /* SensitiveTextDetection.swift */; };
@@ -199,6 +200,7 @@
 		B20000000000000000000038 /* ScreenshotEditorViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000038 /* ScreenshotEditorViewModel.swift */; };
 		B20000000000000000000039 /* IdleSleepAssertion.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000039 /* IdleSleepAssertion.swift */; };
 		B2000000000000000000003A /* SingleInstanceCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000003A /* SingleInstanceCoordinator.swift */; };
+		D8A0C0DE0000000000000003 /* AppChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8A0C0DE0000000000000001 /* AppChannel.swift */; };
 		B2000000000000000000003B /* TextRecognitionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000003B /* TextRecognitionService.swift */; };
 		B2000000000000000000003E /* ScrollingPanoramaCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000003E /* ScrollingPanoramaCapture.swift */; };
 		B2000000000000000000003F /* ScrollingCapturePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000003F /* ScrollingCapturePanel.swift */; };
@@ -427,6 +429,7 @@
 		A1000000000000000000000E /* TinyClips.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TinyClips.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1000000000000000000000F /* SparkleController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SparkleController.swift; sourceTree = "<group>"; };
 		A1000000000000000000003A /* SingleInstanceCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SingleInstanceCoordinator.swift; sourceTree = "<group>"; };
+		D8A0C0DE0000000000000001 /* AppChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppChannel.swift; sourceTree = "<group>"; };
 		A1000000000000000000003B /* TextRecognitionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextRecognitionService.swift; sourceTree = "<group>"; };
 		D51700000000000000000003 /* SensitiveTextDetection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensitiveTextDetection.swift; sourceTree = "<group>"; };
 		A1000000000000000000003E /* ScrollingPanoramaCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollingPanoramaCapture.swift; sourceTree = "<group>"; };
@@ -747,6 +750,7 @@
 				A1000000000000000000000A /* PermissionManager.swift */,
 				A1000000000000000000000F /* SparkleController.swift */,
 				A1000000000000000000003A /* SingleInstanceCoordinator.swift */,
+				D8A0C0DE0000000000000001 /* AppChannel.swift */,
 				A1000000000000000000003B /* TextRecognitionService.swift */,
 				D51700000000000000000003 /* SensitiveTextDetection.swift */,
 				A10000000000000000000017 /* HotKeyManager.swift */,
@@ -1072,6 +1076,7 @@
 				B10000000000000000000038 /* ScreenshotEditorViewModel.swift in Sources */,
 				B10000000000000000000039 /* IdleSleepAssertion.swift in Sources */,
 				B1000000000000000000003A /* SingleInstanceCoordinator.swift in Sources */,
+				D8A0C0DE0000000000000002 /* AppChannel.swift in Sources */,
 				B1000000000000000000003B /* TextRecognitionService.swift in Sources */,
 				D51700000000000000000001 /* SensitiveTextDetection.swift in Sources */,
 				B1000000000000000000000F /* GifTrimmerWindow.swift in Sources */,
@@ -1221,6 +1226,7 @@
 				B20000000000000000000038 /* ScreenshotEditorViewModel.swift in Sources */,
 				B20000000000000000000039 /* IdleSleepAssertion.swift in Sources */,
 				B2000000000000000000003A /* SingleInstanceCoordinator.swift in Sources */,
+				D8A0C0DE0000000000000003 /* AppChannel.swift in Sources */,
 				B2000000000000000000003B /* TextRecognitionService.swift in Sources */,
 				D51700000000000000000002 /* SensitiveTextDetection.swift in Sources */,
 				B2000000000000000000000F /* GifTrimmerWindow.swift in Sources */,

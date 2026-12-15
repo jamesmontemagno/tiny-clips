@@ -234,7 +234,7 @@
                         </StackPanel>
                     </controls:SettingsCard>
                     <controls:SettingsCard
-                        Description="After installing either plugin option, pair this agent once from a terminal."
+                        Description="{x:Bind ViewModel.PairInstructions}"
                         Header="Pair the agent">
                         <StackPanel Spacing="8">
                             <TextBlock AutomationProperties.Name="Pair command" FontFamily="Consolas" IsTextSelectionEnabled="True" Text="{x:Bind ViewModel.PairCommand}" TextWrapping="Wrap" />

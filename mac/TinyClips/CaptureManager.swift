@@ -309,8 +309,7 @@ final class TemporaryEditorFileProtection: @unchecked Sendable {
 }
 
 enum TinyClipsTemporaryFiles {
-    private static let filenamePrefix = "TinyClips-"
-    private static let screenshotDirectoryName = "TinyClips-Screenshots"
+    private static let filenamePrefix = AppChannel.current.temporaryPrefix
     private final class Ownership: @unchecked Sendable {
         let lock = NSLock()
         var activePaths: Set<String> = []
@@ -336,7 +335,7 @@ enum TinyClipsTemporaryFiles {
     }
 
     private static func screenshotDirectory(in root: URL) -> URL {
-        root.appendingPathComponent(screenshotDirectoryName, isDirectory: true)
+        root.appendingPathComponent(AppChannel.current.screenshotDirectoryName, isDirectory: true)
     }
 
     static func makeURL(fileExtension: String) -> URL {
@@ -556,7 +555,11 @@ enum TinyClipsTemporaryFiles {
     }
 
     static func canSaveScreenshotPermanently(at url: URL, root: URL = directoryURL) -> Bool {
-        !isInsideAnyDirectory(url, directories: [screenshotDirectory(in: root)])
+        // Neither app can promise a permanent save inside the other app's purgeable directory.
+        !isInsideAnyDirectory(url, directories: [
+            root.appendingPathComponent(AppChannel.releaseScreenshots, isDirectory: true),
+            root.appendingPathComponent(AppChannel.nightlyScreenshots, isDirectory: true)
+        ])
     }
 
     private static func isTinyClipsTemporaryFile(_ fileURL: URL) -> Bool {

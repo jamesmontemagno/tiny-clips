@@ -1,0 +1,1157 @@
+name: Nightly
+
+# Publishes a side-by-side "Tiny Clips Nightly" build of the default branch for macOS and Windows,
+# and a prerelease of the Agent CLI on NuGet. A platform is only built when files that ship in its
+# app or package changed since its last nightly; see scripts/nightly/detect_changes.py.
+#
+# Each platform publishes two kinds of release:
+#   <platform>-nightly-<yyyyMMddHHmm>-<sha7>  one immutable release per build (the newest 10 are kept)
+#   <platform>-nightly                        the rolling feed the installed nightly app updates from
+# Runs from any other branch publish the same releases with a "-test" suffix (mac-nightly-test, ...)
+# and never push to NuGet, so the workflow can be exercised without touching the real feeds.
+
+on:
+  schedule:
+    - cron: '0 8 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Build even when nothing that ships changed: all, or any of mac, windows, agent (comma separated)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  # All non-default refs write to the same test feeds.
+  group: nightly-${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch || 'main') && 'production' || 'test' }}
+  cancel-in-progress: false
+
+env:
+  KEEP_BUILDS: '10'
+
+jobs:
+  detect:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      mac: ${{ steps.changes.outputs.mac }}
+      windows: ${{ steps.changes.outputs.windows }}
+      agent: ${{ steps.changes.outputs.agent }}
+      mac_base: ${{ steps.last.outputs.mac }}
+      windows_base: ${{ steps.last.outputs.windows }}
+      agent_base: ${{ steps.last.outputs.agent }}
+      suffix: ${{ steps.meta.outputs.suffix }}
+      stamp: ${{ steps.meta.outputs.stamp }}
+      short_sha: ${{ steps.meta.outputs.short_sha }}
+      publish_nuget: ${{ steps.meta.outputs.publish_nuget }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Test the nightly scripts
+        run: python3 -m unittest discover -s scripts/nightly
+
+      - name: Describe this run
+        id: meta
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ]; then
+            suffix=""
+            publish_nuget=true
+          else
+            suffix="-test"
+            publish_nuget=false
+          fi
+          {
+            echo "suffix=$suffix"
+            echo "publish_nuget=$publish_nuget"
+            echo "stamp=$(date -u +%Y%m%d%H%M)"
+            echo "short_sha=${GITHUB_SHA::7}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Read the last nightly of each platform
+        id: last
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUFFIX: ${{ steps.meta.outputs.suffix }}
+        run: |
+          set -euo pipefail
+
+          # A feed without a nightly.json has never published (or never finished), so it has no base.
+          read_commit() {
+            local tag="$1" directory output
+            directory=$(mktemp -d)
+            for attempt in 1 2 3; do
+              if output=$(gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern nightly.json --dir "$directory" 2>&1); then
+                jq -r '.commit // empty' "$directory/nightly.json"
+                return 0
+              fi
+              if grep -qiE 'release not found|no assets match' <<<"$output"; then
+                return 0
+              fi
+              sleep $((attempt * 5))
+            done
+            echo "::error::Could not read the last nightly of $tag: $output" >&2
+            return 1
+          }
+
+          mac=$(read_commit "mac-nightly$SUFFIX")
+          windows=$(read_commit "windows-nightly$SUFFIX")
+          agent=$(read_commit "agent-nightly$SUFFIX")
+          {
+            echo "mac=$mac"
+            echo "windows=$windows"
+            echo "agent=$agent"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Decide what to build
+        id: changes
+        env:
+          FORCE: ${{ inputs.force }}
+          MAC_BASE: ${{ steps.last.outputs.mac }}
+          WINDOWS_BASE: ${{ steps.last.outputs.windows }}
+          AGENT_BASE: ${{ steps.last.outputs.agent }}
+        run: |
+          set -euo pipefail
+          force=$(printf '%s' "${FORCE:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+          echo "### Changes since the last nightly" >> "$GITHUB_STEP_SUMMARY"
+          python3 scripts/nightly/detect_changes.py \
+            --head "$GITHUB_SHA" \
+            --mac-base "$MAC_BASE" \
+            --windows-base "$WINDOWS_BASE" \
+            --agent-base "$AGENT_BASE" \
+            --force "$force" \
+            2>> "$GITHUB_STEP_SUMMARY"
+
+  mac:
+    name: macOS nightly
+    needs: detect
+    if: needs.detect.outputs.mac == 'true'
+    runs-on: macos-26
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SCHEME: TinyClips
+      APP_NAME: Tiny Clips Nightly
+      BUNDLE_ID: com.tinyclips.app.nightly
+      SPARKLE_VERSION: '2.8.1'
+      STAMP: ${{ needs.detect.outputs.stamp }}
+      LAST_COMMIT: ${{ needs.detect.outputs.mac_base }}
+      FEED_TAG: mac-nightly${{ needs.detect.outputs.suffix }}
+      BUILD_TAG: mac-nightly${{ needs.detect.outputs.suffix }}-${{ needs.detect.outputs.stamp }}-${{ needs.detect.outputs.short_sha }}
+      ZIP_NAME: TinyClips-Nightly-${{ needs.detect.outputs.stamp }}-${{ needs.detect.outputs.short_sha }}.zip
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Setup Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.2'
+
+      - name: Install Apple Developer ID certificate
+        env:
+          DEVELOPER_ID_CERTIFICATE_BASE64: ${{ secrets.DEVELOPER_ID_CERTIFICATE_BASE64 }}
+          DEVELOPER_ID_CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          CERTIFICATE_PATH=$RUNNER_TEMP/certificate.p12
+          KEYCHAIN_PATH=$RUNNER_TEMP/app-signing.keychain-db
+
+          echo -n "$DEVELOPER_ID_CERTIFICATE_BASE64" | base64 --decode -o $CERTIFICATE_PATH
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
+          security set-keychain-settings -lut 21600 $KEYCHAIN_PATH
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
+
+          security import $CERTIFICATE_PATH -P "$DEVELOPER_ID_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k $KEYCHAIN_PATH
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
+
+          security list-keychain -d user -s $KEYCHAIN_PATH login.keychain
+
+          security find-identity -v -p codesigning $KEYCHAIN_PATH
+
+      - name: Resolve Swift packages
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project mac/${{ env.SCHEME }}.xcodeproj \
+            -scheme ${{ env.SCHEME }}
+
+      - name: Give the build its nightly identity
+        run: |
+          set -euo pipefail
+          if [[ ! "$STAMP" =~ ^[0-9]{12}$ ]]; then
+            echo "::error::Expected a yyyyMMddHHmm stamp. Got '$STAMP'."
+            exit 1
+          fi
+
+          plist=mac/TinyClips/Info.plist
+          base=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$plist")
+          version="${base%%-*}-nightly.${STAMP:0:8}.${GITHUB_SHA::7}"
+          feed="https://github.com/$GITHUB_REPOSITORY/releases/download/$FEED_TAG/appcast.xml"
+
+          set_key() {
+            /usr/libexec/PlistBuddy -c "Set :$1 $2" "$plist" 2>/dev/null ||
+              /usr/libexec/PlistBuddy -c "Add :$1 string $2" "$plist"
+          }
+          set_key CFBundleShortVersionString "$version"
+          set_key CFBundleVersion "$STAMP"
+          set_key CFBundleDisplayName "$APP_NAME"
+          set_key SUFeedURL "$feed"
+          set_key TinyClipsChannel nightly
+          set_key TinyClipsCommit "$GITHUB_SHA"
+
+          echo "Version: $version (build $STAMP)"
+          echo "Feed: $feed"
+          echo "MARKETING_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Build and Archive
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          xcodebuild archive \
+            -project mac/${{ env.SCHEME }}.xcodeproj \
+            -scheme ${{ env.SCHEME }} \
+            -configuration Release \
+            -archivePath $RUNNER_TEMP/${{ env.SCHEME }}.xcarchive \
+            CODE_SIGN_STYLE=Automatic \
+            CODE_SIGN_IDENTITY=- \
+            DEVELOPMENT_TEAM=$APPLE_TEAM_ID \
+            PRODUCT_BUNDLE_IDENTIFIER=$BUNDLE_ID \
+            MARKETING_VERSION=$MARKETING_VERSION \
+            CURRENT_PROJECT_VERSION=$STAMP \
+            OTHER_CODE_SIGN_FLAGS="--timestamp --options=runtime"
+
+      - name: Export Archive
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          cat > $RUNNER_TEMP/ExportOptions.plist << EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>method</key>
+              <string>developer-id</string>
+              <key>teamID</key>
+              <string>$APPLE_TEAM_ID</string>
+          </dict>
+          </plist>
+          EOF
+
+          xcodebuild -exportArchive \
+            -archivePath $RUNNER_TEMP/${{ env.SCHEME }}.xcarchive \
+            -exportPath $RUNNER_TEMP/Export \
+            -exportOptionsPlist $RUNNER_TEMP/ExportOptions.plist \
+            -allowProvisioningUpdates
+
+          # The nightly installs as its own app, and Sparkle keeps replacing that same bundle name.
+          mv "$RUNNER_TEMP/Export/${{ env.SCHEME }}.app" "$RUNNER_TEMP/Export/$APP_NAME.app"
+
+      - name: Check the nightly identity
+        run: |
+          set -euo pipefail
+          info="$RUNNER_TEMP/Export/$APP_NAME.app/Contents/Info.plist"
+          expect() {
+            actual=$(/usr/libexec/PlistBuddy -c "Print :$1" "$info")
+            if [ "$actual" != "$2" ]; then
+              echo "::error::$1 is '$actual', expected '$2'."
+              exit 1
+            fi
+          }
+          expect CFBundleIdentifier "$BUNDLE_ID"
+          expect CFBundleShortVersionString "$MARKETING_VERSION"
+          expect CFBundleVersion "$STAMP"
+          expect TinyClipsChannel nightly
+          expect TinyClipsCommit "$GITHUB_SHA"
+          expect SUFeedURL "https://github.com/$GITHUB_REPOSITORY/releases/download/$FEED_TAG/appcast.xml"
+
+      - name: Notarize App
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent \
+            "$RUNNER_TEMP/Export/$APP_NAME.app" \
+            "$RUNNER_TEMP/Nightly-notarize.zip"
+
+          SUBMISSION_OUTPUT=$(xcrun notarytool submit "$RUNNER_TEMP/Nightly-notarize.zip" \
+            --apple-id "$APPLE_ID" \
+            --password "$APP_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" \
+            --wait \
+            --output-format json)
+
+          echo "$SUBMISSION_OUTPUT"
+
+          SUBMISSION_ID=$(echo "$SUBMISSION_OUTPUT" | jq -r '.id')
+          STATUS=$(echo "$SUBMISSION_OUTPUT" | jq -r '.status')
+
+          if [ "$STATUS" != "Accepted" ]; then
+            echo "Notarization failed with status: $STATUS"
+            echo "Fetching notarization log..."
+            xcrun notarytool log "$SUBMISSION_ID" \
+              --apple-id "$APPLE_ID" \
+              --password "$APP_PASSWORD" \
+              --team-id "$APPLE_TEAM_ID"
+            exit 1
+          fi
+
+          echo "Notarization succeeded!"
+          xcrun stapler staple "$RUNNER_TEMP/Export/$APP_NAME.app"
+
+      - name: Create Distribution ZIP
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent \
+            "$RUNNER_TEMP/Export/$APP_NAME.app" \
+            "$RUNNER_TEMP/$ZIP_NAME"
+
+      - name: Verify Signature
+        run: |
+          spctl -a -vv "$RUNNER_TEMP/Export/$APP_NAME.app"
+          codesign -dvv "$RUNNER_TEMP/Export/$APP_NAME.app"
+          xcrun stapler validate "$RUNNER_TEMP/Export/$APP_NAME.app"
+
+      - name: Download Sparkle
+        run: |
+          curl -L -o $RUNNER_TEMP/Sparkle.tar.xz \
+            "https://github.com/sparkle-project/Sparkle/releases/download/${{ env.SPARKLE_VERSION }}/Sparkle-${{ env.SPARKLE_VERSION }}.tar.xz"
+          mkdir -p $RUNNER_TEMP/Sparkle
+          tar -xf $RUNNER_TEMP/Sparkle.tar.xz -C $RUNNER_TEMP/Sparkle
+
+      - name: Generate Appcast
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          # The feed only ever lists the newest build, so the appcast is generated from that one archive.
+          mkdir -p $RUNNER_TEMP/release-files
+          cp "$RUNNER_TEMP/$ZIP_NAME" $RUNNER_TEMP/release-files/
+
+          echo "$SPARKLE_PRIVATE_KEY" > $RUNNER_TEMP/sparkle_private_key
+
+          $RUNNER_TEMP/Sparkle/bin/generate_appcast \
+            --ed-key-file $RUNNER_TEMP/sparkle_private_key \
+            --download-url-prefix "https://github.com/$GITHUB_REPOSITORY/releases/download/$BUILD_TAG/" \
+            $RUNNER_TEMP/release-files
+
+          mv $RUNNER_TEMP/release-files/appcast.xml $RUNNER_TEMP/appcast.xml
+          rm -f $RUNNER_TEMP/sparkle_private_key
+
+          grep -q 'sparkle:edSignature' $RUNNER_TEMP/appcast.xml
+
+      - name: Write release notes
+        run: |
+          set -euo pipefail
+          python3 scripts/nightly/changelog.py \
+            --platform mac \
+            --base "$LAST_COMMIT" \
+            --head "$GITHUB_SHA" \
+            --repo "$GITHUB_REPOSITORY" \
+            --markdown-out "$RUNNER_TEMP/changes.md" \
+            --html-out "$RUNNER_TEMP/changes.html"
+
+          # A retried job can reuse a stamp older than the live feed. Check before uploading even
+          # the versioned archive, as an equal-stamp retry could invalidate its existing signature.
+          set --
+          if output=$(gh release download "$FEED_TAG" --repo "$GITHUB_REPOSITORY" \
+              --pattern appcast.xml --output "$RUNNER_TEMP/published.xml" 2>&1); then
+            set -- --published-appcast "$RUNNER_TEMP/published.xml"
+          elif ! grep -qiE 'release not found|no assets match|there are no assets' <<<"$output"; then
+            echo "::error::Could not verify the current $FEED_TAG appcast: $output"
+            exit 1
+          fi
+
+          python3 scripts/nightly/annotate_appcast.py "$@" \
+            --appcast "$RUNNER_TEMP/appcast.xml" \
+            --version "$MARKETING_VERSION" \
+            --notes-html "$RUNNER_TEMP/changes.html" \
+            --notes-url "https://github.com/$GITHUB_REPOSITORY/releases/tag/$BUILD_TAG"
+
+          {
+            cat "$RUNNER_TEMP/changes.md"
+            echo
+            echo "## Install"
+            echo "Download [$ZIP_NAME](https://github.com/$GITHUB_REPOSITORY/releases/download/$BUILD_TAG/$ZIP_NAME), unzip it and move **$APP_NAME** to Applications. It installs next to Tiny Clips, keeps its own settings and captures, and then updates itself from the nightly feed."
+            echo
+            echo "The nightly is a different app from Tiny Clips, so macOS asks again for screen recording, camera, microphone and accessibility access."
+            echo
+            echo "## Build validation"
+            echo "- Built from commit \`$GITHUB_SHA\`."
+            echo "- Apple notarization and stapling completed successfully."
+            echo "- Signature verification passed (\`spctl\`, \`codesign\` and \`stapler\`)."
+            echo "- The Sparkle appcast is signed and was published to the \`$FEED_TAG\` release."
+          } > "$RUNNER_TEMP/release-notes.md"
+
+      - name: Publish the build
+        run: |
+          set -euo pipefail
+
+          ensure_release() {
+            if ! gh release view "$1" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release create "$1" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+                --title "$2" --notes "$3" --prerelease --latest=false
+            fi
+          }
+
+          upload() {
+            local tag="$1"
+            shift
+            for attempt in 1 2 3; do
+              if gh release upload "$tag" "$@" --repo "$GITHUB_REPOSITORY" --clobber; then
+                return 0
+              fi
+              sleep $((attempt * 5))
+            done
+            echo "::error::Could not upload to $tag."
+            return 1
+          }
+
+          # The immutable build first: the feed must never point at an archive that is not there yet.
+          if ! gh release view "$BUILD_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$BUILD_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Tiny Clips Nightly for macOS $MARKETING_VERSION" \
+              --notes-file "$RUNNER_TEMP/release-notes.md" --prerelease --latest=false
+          fi
+          upload "$BUILD_TAG" "$RUNNER_TEMP/$ZIP_NAME"
+
+          ensure_release "$FEED_TAG" "Tiny Clips Nightly for macOS (auto-update feed)" \
+            "Rolling Sparkle feed of Tiny Clips Nightly. appcast.xml always describes the newest build and TinyClips-Nightly.zip is a copy of it. Every build also has its own mac-nightly release."
+          cp "$RUNNER_TEMP/$ZIP_NAME" "$RUNNER_TEMP/TinyClips-Nightly.zip"
+          upload "$FEED_TAG" "$RUNNER_TEMP/TinyClips-Nightly.zip"
+          upload "$FEED_TAG" "$RUNNER_TEMP/appcast.xml"
+
+          verified=false
+          for attempt in 1 2 3; do
+            rm -rf "$RUNNER_TEMP/verify" && mkdir "$RUNNER_TEMP/verify"
+            if gh release download "$FEED_TAG" --repo "$GITHUB_REPOSITORY" --pattern appcast.xml --dir "$RUNNER_TEMP/verify" &&
+               cmp "$RUNNER_TEMP/verify/appcast.xml" "$RUNNER_TEMP/appcast.xml"; then
+              verified=true
+              break
+            fi
+            sleep $((attempt * 5))
+          done
+          if [ "$verified" != true ]; then
+            echo "::error::The published appcast does not match the one that was generated."
+            exit 1
+          fi
+
+          # Written last: a build only counts once its feed is live, so a failed run is retried tomorrow.
+          jq -n --arg commit "$GITHUB_SHA" --arg version "$MARKETING_VERSION" --arg tag "$BUILD_TAG" \
+            --arg builtAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{commit: $commit, version: $version, tag: $tag, builtAt: $builtAt}' > "$RUNNER_TEMP/nightly.json"
+          upload "$FEED_TAG" "$RUNNER_TEMP/nightly.json"
+
+          {
+            echo "### macOS nightly"
+            echo "- Version: \`$MARKETING_VERSION\`"
+            echo "- Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$BUILD_TAG"
+            echo "- Feed: https://github.com/$GITHUB_REPOSITORY/releases/download/$FEED_TAG/appcast.xml"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep only the newest builds
+        continue-on-error: true
+        run: python3 scripts/nightly/prune_releases.py --prefix "$FEED_TAG" --keep "$KEEP_BUILDS"
+
+      - name: Cleanup keychain
+        if: always()
+        run: |
+          security delete-keychain $RUNNER_TEMP/app-signing.keychain-db || true
+
+  windows:
+    name: Windows nightly
+    needs: detect
+    if: needs.detect.outputs.windows == 'true'
+    runs-on: windows-latest
+    environment: windows-nightly
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      APP_PROJECT: windows/src/TinyClips.App/TinyClips.App.csproj
+      NIGHTLY_MANIFEST: windows/src/TinyClips.App/Package.Nightly.appxmanifest
+      SIGNTOOL_TIMESTAMP_URL: http://timestamp.acs.microsoft.com
+      STAMP: ${{ needs.detect.outputs.stamp }}
+      LAST_COMMIT: ${{ needs.detect.outputs.windows_base }}
+      FEED_TAG: windows-nightly${{ needs.detect.outputs.suffix }}
+      BUILD_TAG: windows-nightly${{ needs.detect.outputs.suffix }}-${{ needs.detect.outputs.stamp }}-${{ needs.detect.outputs.short_sha }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Place NuGet caches in runner temp
+        if: runner.os == 'Windows' && runner.environment == 'github-hosted'
+        shell: pwsh
+        run: |
+          $packages = Join-Path $env:RUNNER_TEMP 'nuget\packages'
+          $httpCache = Join-Path $env:RUNNER_TEMP 'nuget\http-cache'
+          New-Item -ItemType Directory -Force -Path $packages, $httpCache | Out-Null
+          "NUGET_PACKAGES=$packages" >> $env:GITHUB_ENV
+          "NUGET_HTTP_CACHE_PATH=$httpCache" >> $env:GITHUB_ENV
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Set nightly version
+        shell: pwsh
+        run: |
+          # Package versions are four numbers of at most 65535, so the date and time are folded into
+          # the middle two: yyyy.Mdd.Hmm.0, for example 2026.520.800.0 for 08:00 on May 20th.
+          $stamp = [datetime]::ParseExact($env:STAMP, 'yyyyMMddHHmm', [Globalization.CultureInfo]::InvariantCulture)
+          $packageVersion = "$($stamp.Year).$($stamp.Month * 100 + $stamp.Day).$($stamp.Hour * 100 + $stamp.Minute).0"
+          "PACKAGE_VERSION=$packageVersion" >> $env:GITHUB_ENV
+          "Package version: $packageVersion"
+
+      - name: Stamp package manifest version
+        shell: pwsh
+        run: |
+          $content = Get-Content $env:NIGHTLY_MANIFEST -Raw
+          $content = $content -creplace '(<Identity[\s\S]*?Version=")[^"]+(")', "`${1}$env:PACKAGE_VERSION`${2}"
+          Set-Content -Path $env:NIGHTLY_MANIFEST -Value $content -Encoding UTF8
+
+      - name: Build and package MSIX
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts/windows | Out-Null
+          "### Nightly package sizes" >> $env:GITHUB_STEP_SUMMARY
+          "| Architecture | Compressed size |" >> $env:GITHUB_STEP_SUMMARY
+          "|---|---:|" >> $env:GITHUB_STEP_SUMMARY
+
+          # The nightly is the direct release profile (bundled .NET and Windows App SDK, CoreCLR) with the
+          # nightly identity. Build and MSIX packaging stay in one invocation so the executable keeps the
+          # registration-free WinRT activatable-class metadata clean machines need.
+          $platforms = @(
+            @{ Platform = "x64";   Rid = "win-x64";   Asset = "x64" }
+            @{ Platform = "ARM64"; Rid = "win-arm64"; Asset = "arm64" }
+          )
+          $releaseBase = "https://github.com/$env:GITHUB_REPOSITORY/releases/download"
+
+          foreach ($p in $platforms) {
+            $packageDir = "artifacts/windows/package/$($p.Asset)"
+            New-Item -ItemType Directory -Force -Path $packageDir | Out-Null
+            $packageDirFull = (Resolve-Path $packageDir).Path + [IO.Path]::DirectorySeparatorChar
+            $packageName = "TinyClips-Nightly-$env:PACKAGE_VERSION-$($p.Asset).msix"
+            $packageUri = "$releaseBase/$env:BUILD_TAG/$packageName"
+            $appInstallerUri = "$releaseBase/$env:FEED_TAG/TinyClips-Nightly-$($p.Asset).appinstaller"
+            $appInstallerPath = "artifacts/windows/TinyClips-Nightly-$($p.Asset).appinstaller"
+
+            # The App Installer configuration ships only as a standalone release asset. It is not
+            # embedded in the MSIX; Assert-DirectPackage.ps1 rejects packages that embed it.
+            & ./windows/packaging/New-AppInstaller.ps1 `
+              -ManifestPath $env:NIGHTLY_MANIFEST `
+              -AppInstallerPath $appInstallerPath `
+              -Architecture $p.Asset `
+              -PackageUri $packageUri `
+              -AppInstallerUri $appInstallerUri
+
+            dotnet build $env:APP_PROJECT `
+              -c Release `
+              -p:Platform=$($p.Platform) `
+              -p:RuntimeIdentifier=$($p.Rid) `
+              -p:TinyClipsDirectReleaseBuild=true `
+              -p:TinyClipsNightlyBuild=true `
+              -p:TinyClipsNightlyCommit=$env:GITHUB_SHA `
+              -p:PublishAot=false `
+              -p:SelfContained=true `
+              -p:WindowsAppSDKSelfContained=true `
+              -p:PublishTrimmed=false `
+              -p:EnableMsixTooling=true `
+              -p:GenerateAppxPackageOnBuild=true `
+              -p:AppxPackageDir=$packageDirFull `
+              -p:AppxBundle=Never `
+              -p:UapAppxPackageBuildMode=SideloadOnly `
+              -p:AppxPackageSigningEnabled=false `
+              -v:minimal
+            if ($LASTEXITCODE -ne 0) { throw "MSIX build failed for $($p.Platform)." }
+
+            $produced = Get-ChildItem $packageDir -Recurse -Filter *.msix |
+              Where-Object { $_.Name -notmatch 'symbols' } |
+              Select-Object -First 1
+            if (-not $produced) { throw "No MSIX produced for $($p.Platform)." }
+
+            & windows/packaging/Assert-DirectPackage.ps1 `
+              -MsixPath $produced.FullName `
+              -Architecture $p.Asset
+
+            [xml]$appInstallerDocument = Get-Content $appInstallerPath -Raw
+            $appInstallerNamespaces = [Xml.XmlNamespaceManager]::new($appInstallerDocument.NameTable)
+            $appInstallerNamespaces.AddNamespace("ai", "http://schemas.microsoft.com/appx/appinstaller/2018")
+            $appInstallerRoot = $appInstallerDocument.SelectSingleNode("/ai:AppInstaller", $appInstallerNamespaces)
+            $mainPackage = $appInstallerDocument.SelectSingleNode("/ai:AppInstaller/ai:MainPackage", $appInstallerNamespaces)
+            $onLaunch = $appInstallerDocument.SelectSingleNode("/ai:AppInstaller/ai:UpdateSettings/ai:OnLaunch", $appInstallerNamespaces)
+            $backgroundTask = $appInstallerDocument.SelectSingleNode("/ai:AppInstaller/ai:UpdateSettings/ai:AutomaticBackgroundTask", $appInstallerNamespaces)
+
+            if ($appInstallerRoot.Version -ne $env:PACKAGE_VERSION -or $mainPackage.Version -ne $env:PACKAGE_VERSION) {
+              throw "App Installer version for $($p.Platform) does not match $env:PACKAGE_VERSION."
+            }
+            if ($mainPackage.Name -ne "Refractored.TinyClips.Nightly" -or
+                $mainPackage.Publisher -ne "CN=Refractored LLC, O=Refractored LLC, L=Seattle, S=Washington, C=US" -or
+                $mainPackage.ProcessorArchitecture -ne $p.Asset -or
+                $mainPackage.Uri -ne $packageUri -or
+                $appInstallerRoot.Uri -ne $appInstallerUri) {
+              throw "App Installer identity or nightly URL is invalid for $($p.Platform)."
+            }
+            if (-not $onLaunch -or $onLaunch.HoursBetweenUpdateChecks -ne "24") {
+              throw "App Installer for $($p.Platform) must check on launch about every 24 hours."
+            }
+            if (-not $backgroundTask) {
+              throw "App Installer for $($p.Platform) must check for updates in the background."
+            }
+
+            $releasePackage = "artifacts/windows/$packageName"
+            Copy-Item $produced.FullName $releasePackage -Force
+            $sizeMiB = [Math]::Round((Get-Item $releasePackage).Length / 1MB, 2)
+            "| $($p.Asset) | $sizeMiB MiB |" >> $env:GITHUB_STEP_SUMMARY
+          }
+
+      - name: Azure login
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Download Artifact Signing client
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts/tools | Out-Null
+          $nuget = Join-Path (Resolve-Path artifacts/tools) "nuget.exe"
+          Invoke-WebRequest -Uri https://dist.nuget.org/win-x86-commandline/latest/nuget.exe -OutFile $nuget
+          & $nuget install Microsoft.ArtifactSigning.Client -OutputDirectory artifacts/tools -ExcludeVersion -NonInteractive
+
+      - name: Sign MSIX packages
+        shell: pwsh
+        run: |
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe |
+            Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (!$signtool) {
+            throw "SignTool x64 was not found."
+          }
+
+          $dlib = Get-ChildItem artifacts/tools/Microsoft.ArtifactSigning.Client -Recurse -Filter Azure.CodeSigning.Dlib.dll |
+            Where-Object { $_.FullName -match '\\bin\\x64\\' } |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (!$dlib) {
+            throw "Azure.CodeSigning.Dlib.dll x64 was not found."
+          }
+
+          $metadataPath = Join-Path (Resolve-Path artifacts/windows) "artifact-signing-metadata.json"
+          @{
+            Endpoint = "${{ secrets.AZURE_ARTIFACT_SIGNING_ENDPOINT }}"
+            CodeSigningAccountName = "${{ secrets.AZURE_ARTIFACT_SIGNING_ACCOUNT_NAME }}"
+            CertificateProfileName = "${{ secrets.AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE_NAME }}"
+            CorrelationId = "${{ github.repository }}-${{ github.run_id }}"
+            ExcludeCredentials = @(
+              "ManagedIdentityCredential",
+              "WorkloadIdentityCredential",
+              "SharedTokenCacheCredential",
+              "VisualStudioCredential",
+              "VisualStudioCodeCredential",
+              "AzurePowerShellCredential",
+              "AzureDeveloperCliCredential",
+              "InteractiveBrowserCredential"
+            )
+          } | ConvertTo-Json | Set-Content -Path $metadataPath -Encoding UTF8
+
+          foreach ($asset in @("x64", "arm64")) {
+            & $signtool sign /v /fd SHA256 /tr $env:SIGNTOOL_TIMESTAMP_URL /td SHA256 /dlib "$dlib" /dmdf "$metadataPath" "artifacts/windows/TinyClips-Nightly-$env:PACKAGE_VERSION-$asset.msix"
+            if ($LASTEXITCODE -ne 0) { throw "Signing the $asset package failed." }
+          }
+
+      - name: Verify signatures
+        shell: pwsh
+        run: |
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe |
+            Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1 -ExpandProperty FullName
+
+          foreach ($asset in @("x64", "arm64")) {
+            & $signtool verify /pa /v "artifacts/windows/TinyClips-Nightly-$env:PACKAGE_VERSION-$asset.msix"
+            if ($LASTEXITCODE -ne 0) { throw "Signature verification failed for $asset." }
+          }
+
+      - name: Run WACK
+        shell: pwsh
+        run: |
+          $appcert = "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe"
+          if (!(Test-Path $appcert)) {
+            throw "Windows App Certification Kit appcert.exe was not found at '$appcert'."
+          }
+
+          New-Item -ItemType Directory -Force -Path artifacts/windows/wack | Out-Null
+          $wackDir = Resolve-Path artifacts/windows/wack
+          foreach ($asset in @("x64", "arm64")) {
+            $report = Join-Path $wackDir "TinyClips-Nightly-$env:PACKAGE_VERSION-$asset-wack.xml"
+            & $appcert test -appxpackagepath (Resolve-Path "artifacts/windows/TinyClips-Nightly-$env:PACKAGE_VERSION-$asset.msix") -reportoutputpath $report
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path $report)) {
+              throw "WACK did not complete for $asset (exit code $LASTEXITCODE)."
+            }
+            [xml]$xml = Get-Content $report -Raw
+            if ($xml.REPORT.OVERALL_RESULT -ne "PASS") {
+              throw "WACK failed for ${asset}: $($xml.REPORT.OVERALL_RESULT)"
+            }
+          }
+
+      - name: Write release notes
+        shell: pwsh
+        run: |
+          python scripts/nightly/changelog.py `
+            --platform windows `
+            "--base=$env:LAST_COMMIT" `
+            --head $env:GITHUB_SHA `
+            --repo $env:GITHUB_REPOSITORY `
+            --markdown-out artifacts/windows/changes.md `
+            --html-out artifacts/windows/changes.html
+          if ($LASTEXITCODE -ne 0) { throw "Could not write the nightly changelog." }
+
+          $feed = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:FEED_TAG"
+          $notes = @(Get-Content artifacts/windows/changes.md)
+          $notes += ""
+          $notes += "## Install"
+          $notes += "Open the App Installer file for your architecture: [x64]($feed/TinyClips-Nightly-x64.appinstaller) or [ARM64]($feed/TinyClips-Nightly-arm64.appinstaller). Tiny Clips Nightly installs next to Tiny Clips, keeps its own settings and captures, and updates itself from the nightly feed. Windows checks about every 24 hours and when the app starts."
+          $notes += ""
+          $notes += "Open ``$feed/TinyClips-Nightly-x64.appinstaller`` with ``ms-appinstaller:?source=`` in front of it to skip the browser download."
+          $notes += ""
+          $notes += "## Build validation"
+          $notes += "- Built from commit ``$env:GITHUB_SHA``."
+          $notes += "- Package inspection confirmed architecture, bundled .NET and WinUI/Windows App SDK runtime files, no WindowsAppRuntime framework dependency, and no embedded App Installer configuration."
+          $notes += "- Azure Artifact Signing, SignTool verification and WACK passed for x64 and ARM64."
+          $notes | Set-Content -Path artifacts/windows/release-notes.md -Encoding UTF8
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-nightly
+          path: |
+            artifacts/windows/*.msix
+            artifacts/windows/*.appinstaller
+            artifacts/windows/release-notes.md
+            artifacts/windows/wack/*.xml
+
+      - name: Publish the build
+        shell: pwsh
+        run: |
+          $repo = $env:GITHUB_REPOSITORY
+
+          function Publish-Assets([string] $tag, [string[]] $files) {
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+              gh release upload $tag @files --repo $repo --clobber 2>&1 | ForEach-Object { Write-Host $_ }
+              if ($LASTEXITCODE -eq 0) { return $true }
+              if ($attempt -lt 3) { Start-Sleep -Seconds (5 * $attempt) }
+            }
+            return $false
+          }
+
+          # The immutable build first: the feed must never point at a package that is not there yet.
+          gh release view $env:BUILD_TAG --repo $repo *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $env:BUILD_TAG `
+              --repo $repo `
+              --target $env:GITHUB_SHA `
+              --title "Tiny Clips Nightly for Windows $env:PACKAGE_VERSION" `
+              --notes-file artifacts/windows/release-notes.md `
+              --prerelease `
+              --latest=false
+            if ($LASTEXITCODE -ne 0) { throw "Could not create the $env:BUILD_TAG release." }
+          }
+          $buildAssets = @(
+            Get-ChildItem artifacts/windows -File |
+              Where-Object { $_.Extension -in '.msix', '.appinstaller' } |
+              ForEach-Object { $_.FullName }
+            Get-ChildItem artifacts/windows/wack -Filter *.xml | ForEach-Object { $_.FullName }
+          )
+          if (-not (Publish-Assets $env:BUILD_TAG $buildAssets)) {
+            throw "Could not upload the build assets after three attempts."
+          }
+          $global:LASTEXITCODE = 0
+
+      - name: Promote to the nightly feed
+        shell: pwsh
+        run: |
+          $repo = $env:GITHUB_REPOSITORY
+          $feed = $env:FEED_TAG
+          $rollingDir = "artifacts/windows/rolling"
+          New-Item -ItemType Directory -Force -Path $rollingDir | Out-Null
+          foreach ($architecture in @("x64", "arm64")) {
+            Copy-Item "artifacts/windows/TinyClips-Nightly-$architecture.appinstaller" $rollingDir -Force
+          }
+
+          gh release view $feed --repo $repo *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $feed `
+              --repo $repo `
+              --target $env:GITHUB_SHA `
+              --title "Tiny Clips Nightly for Windows (auto-update channel)" `
+              --notes "Rolling App Installer metadata for Tiny Clips Nightly. Each file references the signed MSIX of the newest build in its own windows-nightly release. The source archives identify only the commit that created this channel; use the App Installer assets for current channel state." `
+              --prerelease `
+              --latest=false
+            if ($LASTEXITCODE -ne 0) { throw "Could not create the $feed rolling release." }
+          }
+
+          # A channel that never finished publishing has no App Installer files and nothing to protect.
+          $existingAssets = (gh release view $feed --repo $repo --json assets | ConvertFrom-Json).assets
+          if ($LASTEXITCODE -ne 0) { throw "Could not read the existing $feed channel." }
+          $channelWasEmpty = -not ($existingAssets | Where-Object { $_.name -like '*.appinstaller' })
+
+          $currentDir = "artifacts/windows/current-appinstaller"
+          New-Item -ItemType Directory -Force -Path $currentDir | Out-Null
+          if (-not $channelWasEmpty) {
+            $downloadedCurrent = $false
+            for ($attempt = 1; $attempt -le 3 -and -not $downloadedCurrent; $attempt++) {
+              gh release download $feed `
+                --repo $repo `
+                --pattern "*.appinstaller" `
+                --dir $currentDir `
+                --clobber
+              $downloadedCurrent = $LASTEXITCODE -eq 0
+              if (-not $downloadedCurrent -and $attempt -lt 3) { Start-Sleep -Seconds (5 * $attempt) }
+            }
+            if (-not $downloadedCurrent) {
+              throw "Could not read the existing $feed channel; refusing to promote without a downgrade check."
+            }
+            foreach ($architecture in @("x64", "arm64")) {
+              if (-not (Test-Path "$currentDir/TinyClips-Nightly-$architecture.appinstaller")) {
+                throw "The existing $feed channel is missing its $architecture App Installer; repair it before promoting."
+              }
+            }
+            foreach ($currentInstaller in Get-ChildItem $currentDir -Filter *.appinstaller) {
+              [xml]$current = Get-Content $currentInstaller.FullName -Raw
+              $currentVersion = [version]$current.AppInstaller.Version
+              $candidateVersion = [version]$env:PACKAGE_VERSION
+              if ($currentVersion -gt $candidateVersion) {
+                throw "Refusing to downgrade $feed from $($current.AppInstaller.Version) to $env:PACKAGE_VERSION."
+              }
+              $candidateInstaller = Join-Path $rollingDir $currentInstaller.Name
+              if ($currentVersion -eq $candidateVersion -and
+                  (Get-FileHash $currentInstaller.FullName).Hash -ne (Get-FileHash $candidateInstaller).Hash) {
+                throw "Refusing to replace $feed version $env:PACKAGE_VERSION with different App Installer metadata."
+              }
+            }
+          }
+          $global:LASTEXITCODE = 0
+
+          function Publish-AppInstallers([string] $sourceDirectory) {
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+              gh release upload $feed `
+                "$sourceDirectory/TinyClips-Nightly-x64.appinstaller" `
+                "$sourceDirectory/TinyClips-Nightly-arm64.appinstaller" `
+                --repo $repo `
+                --clobber 2>&1 | ForEach-Object { Write-Host $_ }
+              if ($LASTEXITCODE -eq 0) { return $true }
+              if ($attempt -lt 3) { Start-Sleep -Seconds (5 * $attempt) }
+            }
+            return $false
+          }
+
+          function Restore-PreviousChannel {
+            if ($channelWasEmpty) {
+              gh release delete $feed --repo $repo --cleanup-tag --yes
+              return
+            }
+            if (-not (Publish-AppInstallers $currentDir)) {
+              throw "Promotion failed and the previous $feed channel could not be restored."
+            }
+          }
+
+          if (-not (Publish-AppInstallers $rollingDir)) {
+            Restore-PreviousChannel
+            throw "Could not publish rolling App Installer assets after three attempts."
+          }
+
+          try {
+            $verifyDir = "artifacts/windows/verify-appinstaller"
+            New-Item -ItemType Directory -Force -Path $verifyDir | Out-Null
+            gh release download $feed `
+              --repo $repo `
+              --pattern "*.appinstaller" `
+              --dir $verifyDir `
+              --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Could not download rolling App Installer assets for verification." }
+
+            foreach ($architecture in @("x64", "arm64")) {
+              $local = "$rollingDir/TinyClips-Nightly-$architecture.appinstaller"
+              $publishedFile = "$verifyDir/TinyClips-Nightly-$architecture.appinstaller"
+              if (-not (Test-Path $publishedFile) -or
+                  (Get-FileHash $local).Hash -ne (Get-FileHash $publishedFile).Hash) {
+                throw "Published $architecture App Installer does not match the release artifact."
+              }
+            }
+          }
+          catch {
+            Restore-PreviousChannel
+            throw
+          }
+
+          # Written last: a build only counts once its feed is live, so a failed run is retried tomorrow.
+          @{
+            commit = $env:GITHUB_SHA
+            version = $env:PACKAGE_VERSION
+            tag = $env:BUILD_TAG
+            builtAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+          } | ConvertTo-Json | Set-Content -Path artifacts/windows/nightly.json -Encoding UTF8
+          $recorded = $false
+          for ($attempt = 1; $attempt -le 3 -and -not $recorded; $attempt++) {
+            gh release upload $feed artifacts/windows/nightly.json --repo $repo --clobber
+            $recorded = $LASTEXITCODE -eq 0
+            if (-not $recorded -and $attempt -lt 3) { Start-Sleep -Seconds (5 * $attempt) }
+          }
+          if (-not $recorded) { throw "Could not record the published nightly." }
+          $global:LASTEXITCODE = 0
+
+          "### Windows nightly" >> $env:GITHUB_STEP_SUMMARY
+          "- Version: ``$env:PACKAGE_VERSION``" >> $env:GITHUB_STEP_SUMMARY
+          "- Release: https://github.com/$repo/releases/tag/$env:BUILD_TAG" >> $env:GITHUB_STEP_SUMMARY
+          "- Install: ``ms-appinstaller:?source=https://github.com/$repo/releases/download/$feed/TinyClips-Nightly-x64.appinstaller``" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Keep only the newest builds
+        continue-on-error: true
+        shell: pwsh
+        run: python scripts/nightly/prune_releases.py --prefix $env:FEED_TAG --keep $env:KEEP_BUILDS
+
+  agent:
+    name: Agent CLI nightly
+    needs: detect
+    if: needs.detect.outputs.agent == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      STAMP: ${{ needs.detect.outputs.stamp }}
+      LAST_COMMIT: ${{ needs.detect.outputs.agent_base }}
+      FEED_TAG: agent-nightly${{ needs.detect.outputs.suffix }}
+      PUBLISH_NUGET: ${{ needs.detect.outputs.publish_nuget }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          dotnet-version: 10.0.x
+
+      # The committed versions still match each other here, so the repository's own checks apply.
+      - name: Restore
+        run: dotnet restore agent/TinyClips.Agent.slnx
+
+      - name: Build
+        run: dotnet build agent/TinyClips.Agent.slnx -c Release --no-restore
+
+      - name: Test CLI, contract, and plugin
+        run: dotnet test agent/TinyClips.Agent.slnx -c Release --no-build
+
+      - name: Choose the nightly version
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+          import xml.etree.ElementTree as ET
+
+          committed = ET.parse("agent/src/TinyClips.Cli/TinyClips.Cli.csproj").findtext(".//PackageVersion")
+          match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-.+)?", committed or "")
+          if not match:
+              raise SystemExit(f"Cannot read the committed package version: {committed!r}")
+          major, minor, patch = (int(part) for part in match.groups())
+
+          # A nightly must sort below the release it leads up to. Once the committed version has been
+          # released, the next release is a patch ahead of it.
+          released = subprocess.run(
+              ["git", "tag", "--list", f"agent-v{major}.{minor}.{patch}"], capture_output=True, check=True, text=True
+          ).stdout.strip()
+          if released:
+              patch += 1
+
+          version = f"{major}.{minor}.{patch}-nightly.{os.environ['STAMP']}"
+          print(f"Nightly version: {version} (committed {committed})")
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              env.write(f"NIGHTLY_VERSION={version}\n")
+          PY
+
+      # Only this CI checkout is stamped: the plugin, MCP launch and registry metadata must all name the
+      # package version for the package smoke tests, and nothing here is committed.
+      - name: Stamp the nightly version
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+
+          version = os.environ["NIGHTLY_VERSION"]
+
+          def rewrite(path, update):
+              file = pathlib.Path(path)
+              data = json.loads(file.read_text(encoding="utf-8"))
+              update(data)
+              file.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+          def plugin(data):
+              data["version"] = version
+
+          def launch(data):
+              data["mcpServers"]["tinyclips"]["args"][1] = f"TinyClips@{version}"
+
+          def registry(data):
+              data["version"] = version
+              data["packages"][0]["version"] = version
+
+          rewrite("plugin.json", plugin)
+          rewrite("mcp.json", launch)
+          rewrite("agent/src/TinyClips.Cli/.mcp/server.json", registry)
+          PY
+
+      - name: Pack the nightly tool
+        run: |
+          dotnet pack agent/src/TinyClips.Cli/TinyClips.Cli.csproj -c Release \
+            -p:PackageVersion="$NIGHTLY_VERSION" -o agent/nightly-out
+          ls -l agent/nightly-out
+
+      - name: Smoke test installed tool and dnx MCP
+        env:
+          TINYCLIPS_PACKAGE_DIRECTORY: ${{ github.workspace }}/agent/nightly-out
+        run: dotnet test agent/tests/TinyClips.Package.Tests/TinyClips.Package.Tests.csproj -c Release
+
+      - name: Write release notes
+        run: |
+          set -euo pipefail
+          python3 scripts/nightly/changelog.py \
+            --platform agent \
+            --base "$LAST_COMMIT" \
+            --head "$GITHUB_SHA" \
+            --repo "$GITHUB_REPOSITORY" \
+            --markdown-out "$RUNNER_TEMP/changes.md" \
+            --html-out "$RUNNER_TEMP/changes.html"
+          {
+            echo "## $NIGHTLY_VERSION"
+            echo
+            cat "$RUNNER_TEMP/changes.md"
+            echo
+            echo "## Install"
+            echo
+            echo '```text'
+            echo "dotnet tool install -g TinyClips --version $NIGHTLY_VERSION"
+            echo '```'
+            echo
+            echo "Or follow the nightly: \`dotnet tool install -g TinyClips --prerelease\`, then \`dotnet tool update -g TinyClips --prerelease\`."
+            echo
+            echo "To drive a Tiny Clips Nightly app instead of Tiny Clips, point the CLI at its endpoint and use a pairing of its own. See docs/agent-integration.md."
+            echo
+            echo "## Build validation"
+            echo "- Built from commit \`$GITHUB_SHA\`."
+            echo "- The Agent solution built and passed its tests, and the packed nightly package passed the installed tool and dnx MCP smoke tests."
+          } > "$RUNNER_TEMP/release-notes.md"
+
+      - name: Get temporary NuGet API key
+        if: env.PUBLISH_NUGET == 'true'
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: jamesmontemagno
+
+      - name: Publish NuGet prerelease
+        if: env.PUBLISH_NUGET == 'true'
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          dotnet nuget push "agent/nightly-out/TinyClips.$NIGHTLY_VERSION.nupkg" \
+            --api-key "$NUGET_API_KEY" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate
+
+      - name: Publish the nightly release
+        run: |
+          set -euo pipefail
+          package="agent/nightly-out/TinyClips.$NIGHTLY_VERSION.nupkg"
+
+          if ! gh release view "$FEED_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$FEED_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Tiny Clips Agent nightly" --notes-file "$RUNNER_TEMP/release-notes.md" \
+              --prerelease --latest=false
+          fi
+          gh release edit "$FEED_TAG" --repo "$GITHUB_REPOSITORY" --title "Tiny Clips Agent nightly $NIGHTLY_VERSION" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" --prerelease --latest=false
+
+          # Only the newest package stays attached; every nightly remains on NuGet.org.
+          for stale in $(gh release view "$FEED_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name | select(endswith(".nupkg"))'); do
+            gh release delete-asset "$FEED_TAG" "$stale" --repo "$GITHUB_REPOSITORY" --yes
+          done
+          for attempt in 1 2 3; do
+            if gh release upload "$FEED_TAG" "$package" --repo "$GITHUB_REPOSITORY" --clobber; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then
+              echo "::error::Could not upload the package to $FEED_TAG."
+              exit 1
+            fi
+            sleep $((attempt * 5))
+          done
+
+          # Written last: a build only counts once its package is published, so a failed run is retried tomorrow.
+          jq -n --arg commit "$GITHUB_SHA" --arg version "$NIGHTLY_VERSION" --arg tag "$FEED_TAG" \
+            --arg builtAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{commit: $commit, version: $version, tag: $tag, builtAt: $builtAt}' > "$RUNNER_TEMP/nightly.json"
+          gh release upload "$FEED_TAG" "$RUNNER_TEMP/nightly.json" --repo "$GITHUB_REPOSITORY" --clobber
+
+          {
+            echo "### Agent CLI nightly"
+            echo "- Version: \`$NIGHTLY_VERSION\`"
+            if [ "$PUBLISH_NUGET" = true ]; then
+              echo "- NuGet: https://www.nuget.org/packages/TinyClips/$NIGHTLY_VERSION"
+            else
+              echo "- NuGet: skipped, because this run is not on the default branch."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  summary:
+    name: Summary
+    needs: [detect, mac, windows, agent]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report the result
+        env:
+          DETECT: ${{ needs.detect.result }}
+          MAC: ${{ needs.mac.result }}
+          WINDOWS: ${{ needs.windows.result }}
+          AGENT: ${{ needs.agent.result }}
+        run: |
+          {
+            echo "### Nightly result"
+            echo "| Platform | Result |"
+            echo "| --- | --- |"
+            echo "| macOS | $MAC |"
+            echo "| Windows | $WINDOWS |"
+            echo "| Agent CLI | $AGENT |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for result in "$DETECT" "$MAC" "$WINDOWS" "$AGENT"; do
+            if [ "$result" = failure ] || [ "$result" = cancelled ]; then
+              echo "::error::At least one nightly job did not succeed."
+              exit 1
+            fi
+          done

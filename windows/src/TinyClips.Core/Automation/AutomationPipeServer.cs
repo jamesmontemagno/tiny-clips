@@ -15,6 +15,12 @@ public sealed class AutomationPipeServer : IAsyncDisposable
 {
     public const string PipeNamePrefix = "TinyClips.Automation.";
 
+    /// <summary>
+    /// The prefix of the pipe Tiny Clips Nightly serves. It installs next to Tiny Clips, and a pipe
+    /// name is shared by the whole machine, so it cannot use <see cref="PipeNamePrefix"/>.
+    /// </summary>
+    public const string NightlyPipeNamePrefix = "TinyClips.Nightly.Automation.";
+
     /// <summary>A request line longer than this closes the connection.</summary>
     public const int MaxLineBytes = 1024 * 1024;
 
@@ -39,6 +45,8 @@ public sealed class AutomationPipeServer : IAsyncDisposable
     }
 
     public static string DefaultPipeName => PipeNamePrefix + Environment.UserName;
+
+    public static string NightlyPipeName => NightlyPipeNamePrefix + Environment.UserName;
 
     public string PipeName { get; }
 

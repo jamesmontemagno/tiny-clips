@@ -888,4 +888,28 @@ final class CaptureSettingsTests: XCTestCase {
         XCTAssertTrue(defaults.bool(forKey: LegacyUploadcareData.removedKey))
         XCTAssertTrue(defaults.bool(forKey: "saveDirectory"))
     }
+
+    func testNightlyChannelKeepsItsFoldersApartFromTheReleaseApp() {
+        let release = AppChannel(infoDictionary: ["CFBundleName": "TinyClips"])
+        XCTAssertFalse(release.isNightly)
+        XCTAssertNil(release.commit)
+        XCTAssertEqual(release.folderName, "TinyClips")
+
+        let nightly = AppChannel(infoDictionary: [
+            AppChannel.infoKey: AppChannel.nightlyValue,
+            AppChannel.commitInfoKey: "0123456789abcdef"
+        ])
+        XCTAssertTrue(nightly.isNightly)
+        XCTAssertEqual(nightly.folderName, "TinyClips Nightly")
+        XCTAssertEqual(nightly.shortCommit, "0123456")
+
+        XCTAssertFalse(AppChannel(infoDictionary: [AppChannel.infoKey: "beta"]).isNightly)
+        XCTAssertNil(AppChannel(infoDictionary: [AppChannel.commitInfoKey: "  "]).commit)
+        XCTAssertFalse(AppChannel(infoDictionary: nil).isNightly)
+    }
+
+    func testTheTestHostIsNotANightly() {
+        XCTAssertEqual(AppChannel.current.folderName, "TinyClips")
+        XCTAssertEqual(CaptureSettings.defaultSaveDirectoryURL(for: .video).lastPathComponent, "TinyClips")
+    }
 }

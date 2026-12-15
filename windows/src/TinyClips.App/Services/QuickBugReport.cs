@@ -21,7 +21,14 @@ internal static class QuickBugReport
 
     public static string GetAppBuild() => Math.Max(GetPackageVersion().Revision, 0).ToString();
 
-    public static string GetDistributionChannel() => BuildFlavor.IsStoreBuild ? "Microsoft Store" : "Direct Download / Winget";
+    public static string GetDistributionChannel() =>
+        BuildFlavor.IsNightlyBuild ? (BuildFlavor.ShortCommitSha.Length > 0 ? $"Nightly ({BuildFlavor.ShortCommitSha})" : "Nightly")
+        : BuildFlavor.IsStoreBuild ? "Microsoft Store"
+        : "Direct Download / Winget";
+
+    /// <summary>A nightly's package version with the commit it was built from, such as "2026.1215.0800.0 nightly (a1b2c3d)".</summary>
+    public static string GetNightlyVersionLabel(string version) =>
+        BuildFlavor.ShortCommitSha.Length > 0 ? $"{version} nightly ({BuildFlavor.ShortCommitSha})" : $"{version} nightly";
 
     public static Uri BuildDetailedIssueRequestUri(string version)
     {

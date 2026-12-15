@@ -206,8 +206,10 @@ does not start that feature or change its settings.
 | macOS (direct) | Unix socket `~/Library/Application Support/TinyClips/automation.sock` |
 | macOS (App Store) | Unix socket `~/Library/Containers/com.refractored.tinyclips/Data/tinyclips-automation.sock` |
 | Windows | Named pipe `\\.\pipe\TinyClips.Automation.<UserName>` (current-user ACL) |
+| macOS (Tiny Clips Nightly) | Unix socket `~/Library/Application Support/TinyClips Nightly/automation.sock` |
+| Windows (Tiny Clips Nightly) | Named pipe `\\.\pipe\TinyClips.Nightly.Automation.<UserName>` (current-user ACL) |
 
-`TINYCLIPS_AUTOMATION_ENDPOINT` selects a single endpoint for the CLI. Without an override, the CLI tries the standard endpoints before sending a request. `TINYCLIPS_AGENT_CONFIG` overrides the pairing configuration file; relative paths are resolved from the CLI's working directory.
+`TINYCLIPS_AUTOMATION_ENDPOINT` selects a single endpoint for the CLI. Without an override, the CLI tries the standard endpoints of the release app before sending a request; it never falls back to a nightly. `TINYCLIPS_AGENT_CONFIG` overrides the pairing configuration file; relative paths are resolved from the CLI's working directory.
 
 The CLI and MCP server wait up to 150 seconds for ordinary requests and two hours for long media operations: Studio export, portable project copy, caption generation, `editor.trim`, and timeline import/insert/split/trim (the first clip edit may copy an external original). Set `TINYCLIPS_REQUEST_TIMEOUT_SECONDS` in the CLI or MCP server's environment to override the deadline, or set it to `0` for no deadline. Explicit caller cancellation still applies.
 
@@ -218,6 +220,28 @@ Framing is one UTF-8 JSON object per line (`\n`). A connection may send several 
 {"id":"1","ok":true,"result":{"path":"/Users/me/Desktop/TinyClips 2026-11-01.png"}}
 {"id":"2","ok":false,"error":{"code":"missing_scope","message":"This client was not granted the record scope."}}
 ```
+
+### Use a nightly app with the CLI
+
+[Tiny Clips Nightly](../README.md#nightly-builds) is a separate app with its own endpoint, Agent Control setting, and pairings, so a plain `tinyclips` command keeps talking to the release app. The protocol is unchanged, and the nightly still reports the `direct` build in `session.hello`. To drive a nightly instead, point the CLI at its endpoint and give it a pairing of its own. Pairing writes the saved token, and sharing the release app's file would replace that token:
+
+```sh
+# macOS
+export TINYCLIPS_AUTOMATION_ENDPOINT="$HOME/Library/Application Support/TinyClips Nightly/automation.sock"
+export TINYCLIPS_AGENT_CONFIG="$HOME/.config/tinyclips/agent-nightly.json"
+tinyclips pair --name "My agent (nightly)"
+tinyclips status
+```
+
+```powershell
+# Windows
+$env:TINYCLIPS_AUTOMATION_ENDPOINT = "\\.\pipe\TinyClips.Nightly.Automation.$env:USERNAME"
+$env:TINYCLIPS_AGENT_CONFIG = "$env:APPDATA\TinyClips\agent-nightly.json"
+tinyclips pair --name "My agent (nightly)"
+tinyclips status
+```
+
+Turn on Agent Control in the nightly's own **Settings → Agent Control** first. Set `TINYCLIPS_TOKEN` instead of `TINYCLIPS_AGENT_CONFIG` if you keep the token elsewhere. For an MCP client, set the same variables in the server's `env` block. Nightly CLI builds (`dotnet tool install -g TinyClips --prerelease`) work with release and nightly apps alike.
 
 ### Session commands
 

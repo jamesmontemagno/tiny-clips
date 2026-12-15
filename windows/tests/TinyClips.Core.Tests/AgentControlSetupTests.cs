@@ -1,4 +1,6 @@
+using System.Text.Json.Nodes;
 using TinyClips.App;
+using TinyClips.Core.Automation;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
 
@@ -6,6 +8,25 @@ namespace TinyClips.Core.Tests;
 
 public sealed class AgentControlSetupTests
 {
+    [Fact]
+    public void NightlyCommandsAndMcpUseTheListeningPipeAndSeparatePairing()
+    {
+        var setup = new AgentControlSetup(IsNightly: true);
+        var command = setup.Command("tinyclips status");
+        var env = JsonNode.Parse(setup.McpConfiguration())!["mcpServers"]!["tinyclips"]!["env"]!;
+        Assert.NotEqual(AutomationPipeServer.DefaultPipeName, setup.PipeName);
+        Assert.Equal(@"\\.\pipe\" + setup.PipeName, (string?)env["TINYCLIPS_AUTOMATION_ENDPOINT"]);
+        var config = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TinyClips", "agent-nightly.json");
+        Assert.Equal(config, (string?)env["TINYCLIPS_AGENT_CONFIG"]);
+        Assert.Contains($"$env:TINYCLIPS_AUTOMATION_ENDPOINT = '{setup.Endpoint.Replace("'", "''")}'", command);
+        Assert.Contains($"$env:TINYCLIPS_AGENT_CONFIG = '{config.Replace("'", "''")}'", command);
+        Assert.EndsWith("tinyclips status", command);
+
+        var release = new AgentControlSetup(IsNightly: false);
+        Assert.Equal("tinyclips status", release.Command("tinyclips status"));
+        Assert.Null(JsonNode.Parse(release.McpConfiguration())!["mcpServers"]!["tinyclips"]!["env"]);
+    }
+
     [Fact]
     public void FirstEnableRequestsSetupOnlyOnce()
     {

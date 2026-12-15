@@ -260,6 +260,41 @@ Required repository secrets:
 The Azure identity must have the **Artifact Signing Certificate Profile Signer** role on the
 certificate profile.
 
+### Nightly builds
+
+`.github/workflows/nightly.yml` publishes **Tiny Clips Nightly**, a second package that installs
+beside the release app. It builds `windows/src/TinyClips.App/Package.Nightly.appxmanifest`
+(`-p:TinyClipsNightlyBuild=true`) instead of `Package.appxmanifest`. The identity is
+`Refractored.TinyClips.Nightly`, with the same publisher and signing as the release package, so it
+has its own package family, local data, startup task, and Agent Control pipe. The build is the
+direct release profile (self-contained, CoreCLR) with the commit stamped in; the project rejects
+combining it with `TinyClipsStoreBuild`.
+
+Nightly versions are `yyyy.Mdd.Hmm.0` (for example `2026.520.800.0` for 08:00 on May 20th), so
+each build is higher than the last. The workflow publishes only when files that ship in the
+Windows app changed since the last nightly (`scripts/nightly/detect_changes.py`); a manual run can
+set `force`. It then:
+
+1. Builds, validates (`Assert-DirectPackage.ps1`), signs, and runs WACK for x64 and ARM64, using the
+   same steps as the release workflow.
+2. Creates the immutable `windows-nightly-<yyyyMMddHHmm>-<sha7>` release with the MSIX files and
+   the commits since the last nightly. The newest 10 of these are kept.
+3. Promotes `TinyClips-Nightly-x64.appinstaller` and `TinyClips-Nightly-arm64.appinstaller` to the
+   rolling `windows-nightly` release, refusing a downgrade and verifying the uploaded files, then
+   records the built commit in `nightly.json`. A failed run records nothing, so the next night
+   tries again.
+
+```text
+https://github.com/jamesmontemagno/tiny-clips/releases/download/windows-nightly/TinyClips-Nightly-x64.appinstaller
+```
+
+Nightlies update only through App Installer. They are not submitted to winget or the Store, and
+the app's own update check is off in a nightly build. The job runs in the `windows-nightly`
+GitHub environment, whose federated credential on the Azure signing identity has the subject
+`repo:jamesmontemagno/tiny-clips:environment:windows-nightly`. A run from a branch other than the
+default branch publishes the same releases with a `-test` suffix (`windows-nightly-test`) so the
+workflow can be tried without touching the real channel.
+
 ## 2. Publish to winget
 
 The three-file manifest in this folder (`*.yaml`) is the winget submission. After a signed

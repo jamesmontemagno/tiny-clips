@@ -185,6 +185,9 @@ public partial class App : Application
 
     public App()
     {
+#if TINYCLIPS_NIGHTLY_BUILD
+        CaptureSettings.DefaultFolderName = "TinyClips Nightly";
+#endif
         InitializeComponent();
         RegisterGlobalExceptionHandlers();
         var services = new ServiceCollection().AddTinyClipsCore();
@@ -235,7 +238,7 @@ public partial class App : Application
         // Create the shared D3D capture device off the UI thread so the first capture is instant.
         _ = Task.Run(() => RunStartupStep("ScreenCaptureWarmUp", () =>
             Services.GetRequiredService<IScreenCaptureService>().WarmUp()));
-#if !TINYCLIPS_STORE_BUILD
+#if !TINYCLIPS_STORE_BUILD && !TINYCLIPS_NIGHTLY_BUILD
         RunStartupStep(nameof(RunStartupUpdateCheckAsync), () => _ = RunStartupUpdateCheckAsync());
 #endif
         RunStartupStep(nameof(ScheduleStudioProjectCleanup), ScheduleStudioProjectCleanup);
@@ -1065,12 +1068,14 @@ public partial class App : Application
             Dismiss);
         footerActions.Children.Add(_trayTextButton);
 #if !TINYCLIPS_STORE_BUILD
+#if !TINYCLIPS_NIGHTLY_BUILD
         footerActions.Children.Add(CreateFooterButton(
             GlyphCheckForUpdates,
             "Check for updates",
             "TrayCheckForUpdatesButton",
             new AsyncRelayCommand(CheckForUpdatesFromTrayAsync),
             Dismiss));
+#endif
 #else
         footerActions.Children.Add(CreateFooterButton(
             GlyphHeart,

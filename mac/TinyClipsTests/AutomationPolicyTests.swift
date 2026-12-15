@@ -5,6 +5,24 @@ import UniformTypeIdentifiers
 @testable import TinyClips
 
 final class AutomationPolicyTests: XCTestCase {
+    func testNightlySetupUsesTheSameSocketAndPairingForShellAndMCP() throws {
+        let endpoint = "/Users/test/Library/Application Support/TinyClips Nightly/automation.sock"
+        let setup = AgentSetupCommands(isNightly: true, endpoint: endpoint)
+        let command = setup.command("tinyclips status")
+        let json = try setup.mcpConfiguration()
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        let servers = try XCTUnwrap(root["mcpServers"] as? [String: [String: Any]])
+        let env = try XCTUnwrap(servers["tinyclips"]?["env"] as? [String: String])
+        XCTAssertEqual(env["TINYCLIPS_AUTOMATION_ENDPOINT"], endpoint)
+        XCTAssertEqual(env["TINYCLIPS_AGENT_CONFIG"], NSHomeDirectory() + "/.config/tinyclips/agent-nightly.json")
+        for (key, value) in env {
+            XCTAssertTrue(command.contains("export \(key)='\(value)'"))
+        }
+        let release = AgentSetupCommands(isNightly: false, endpoint: "/release")
+        XCTAssertEqual(release.command("tinyclips status"), "tinyclips status")
+        XCTAssertFalse(try release.mcpConfiguration().contains("TINYCLIPS_"))
+    }
+
     private struct PolicyFixture: Decodable {
         struct Case: Decodable {
             var name: String

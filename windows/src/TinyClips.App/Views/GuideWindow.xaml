@@ -437,7 +437,7 @@
                                 <TextBlock AutomationProperties.Name="Plugin repository URL" FontFamily="Consolas" IsTextSelectionEnabled="True"
                                            Style="{StaticResource GuideBodyStyle}" Text="https://github.com/jamesmontemagno/tiny-clips.git" />
                                 <local:GuideRow Glyph="&#xE72E;" Title="2. Enable, pair, and check status" Subtitle="Enable Agent Control and keep Tiny Clips running on the same PC as the agent, under the same OS account. Run the commands below in that environment, approve pairing in Tiny Clips, then start a fresh agent session. Remote/container agents do not automatically reach your desktop." />
-                                <TextBlock AutomationProperties.Name="Agent pairing and status commands" FontFamily="Consolas" IsTextSelectionEnabled="True"
+                                <TextBlock x:Name="AgentSetupCommands" AutomationProperties.Name="Agent pairing and status commands" FontFamily="Consolas" IsTextSelectionEnabled="True"
                                            Style="{StaticResource GuideBodyStyle}"
                                            Text="dnx TinyClips --yes -- pair --name &quot;My agent&quot;&#x0a;dnx TinyClips --yes -- status" />
                                 <local:GuideRow Glyph="&#xE8A5;" Title="3. Try a focused request" Subtitle="Start with a safe screenshot and a new output copy. Your agent needs image-inspection support to examine the result and its own browser/desktop tools to click, type, or scroll in other apps." />
