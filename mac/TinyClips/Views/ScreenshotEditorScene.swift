@@ -246,9 +246,16 @@ private final class ScreenshotEditorWindowObserverView: NSView {
             button.action = #selector(requestWindowClose(_:))
         }
         closeObserver = NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: window)
-            .sink { [weak self] _ in
+            .sink { [weak self, weak window] _ in
                 MainActor.assumeIsolated {
                     self?.onClose?()
+                }
+                // SwiftUI's focus responder keeps a strong reference to the window from inside the
+                // window's own view graph, so a closed editor never deallocates its window, view
+                // model, or decoded image. Detaching the hosting view after the close breaks the cycle.
+                DispatchQueue.main.async {
+                    guard let window, !window.isVisible else { return }
+                    window.contentView = nil
                 }
             }
         DispatchQueue.main.async { [weak self, weak window] in
