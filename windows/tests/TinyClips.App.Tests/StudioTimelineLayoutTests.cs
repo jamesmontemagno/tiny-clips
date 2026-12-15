@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using TinyClips.App.Controls.Studio;
 using TinyClips.Core.Studio;
 
@@ -5,6 +6,24 @@ namespace TinyClips.App.Tests;
 
 public sealed class StudioTimelineLayoutTests : StudioViewModelTestBase
 {
+    [Fact]
+    public void SelectedNarrationLabelUsesOpaqueHighContrastThemeResource()
+    {
+        using var stream = typeof(StudioTimelineLayoutTests).Assembly.GetManifestResourceStream("StudioMarkup.StudioSoundBlock.xaml");
+        Assert.NotNull(stream);
+        var document = XDocument.Load(stream);
+        XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var dictionaries = document.Descendants().Where(e => e.Name.LocalName == "ResourceDictionary").ToArray();
+        string Opacity(string theme) => Assert.Single(
+            Assert.Single(dictionaries, d => (string?)d.Attribute(xaml + "Key") == theme).Elements(),
+            e => (string?)e.Attribute(xaml + "Key") == "StudioSelectedNarrationLabelOpacity").Value;
+        Assert.Equal("0.18", Opacity("Default"));
+        Assert.Equal("1", Opacity("HighContrast"));
+        var state = Assert.Single(document.Descendants(), e => (string?)e.Attribute(xaml + "Name") == "NarrationLabelSelected");
+        var setter = Assert.Single(state.Descendants(), e => (string?)e.Attribute("Target") == "LabelPlate.Opacity");
+        Assert.Equal("{ThemeResource StudioSelectedNarrationLabelOpacity}", (string?)setter.Attribute("Value"));
+    }
+
     [Fact]
     public void ZoomKeepsPointerTimeAndResolvesShortAnnotationsNearTheEnd()
     {

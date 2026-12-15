@@ -2545,6 +2545,24 @@ private struct StudioTrimBar: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
 
+                if viewModel.originalAudioPeaksSourceID == viewModel.originalAudioSourceID,
+                   let peaks = viewModel.originalAudioPeaks, let project = viewModel.project {
+                    Canvas { context, size in
+                        let count = max(1, Int(usable / 2))
+                        let levels = peaks.levels(project: project, start: window.start, end: window.start + window.span, count: count)
+                        var path = Path()
+                        for (i, peak) in levels.enumerated() where peak > 0 {
+                            let x = handleWidth + (CGFloat(i) + 0.5) * usable / CGFloat(count)
+                            let half = max(0.5, size.height * 0.4 * CGFloat(peak.squareRoot()))
+                            path.move(to: CGPoint(x: x, y: size.height / 2 - half))
+                            path.addLine(to: CGPoint(x: x, y: size.height / 2 + half))
+                        }
+                        context.stroke(path, with: .color(.primary.opacity(0.65)), lineWidth: 1)
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+
                 cutGaps(trimStart: trimStart, trimEnd: trimEnd, usable: usable)
 
                 handle(isStart: true, time: trimStart, usable: usable, duration: duration)
@@ -2579,6 +2597,7 @@ private struct StudioTrimBar: View {
             .clipped()
             .contentShape(Rectangle())
             .coordinateSpace(.named(Self.space))
+            .task(id: viewModel.originalAudioSourceID) { await viewModel.loadOriginalAudioPeaks() }
             .onChange(of: scrubbing) { _, active in
                 if !active { grabOffset = nil; scrubX = nil }
             }

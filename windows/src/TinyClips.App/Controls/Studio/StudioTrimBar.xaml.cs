@@ -3,7 +3,9 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using TinyClips.Core.Studio;
+using Windows.Foundation;
 
 namespace TinyClips.App.Controls.Studio;
 
@@ -48,6 +50,37 @@ public sealed partial class StudioTrimBar : UserControl
     private double _scrubStartX;
     private double _grabOffset;
     private readonly DispatcherTimer _edgeScroll = new() { Interval = TimeSpan.FromMilliseconds(33) };
+    private StudioSourceAudioPeaks? _audioPeaks;
+    private StudioProject? _audioProject;
+
+    internal void SetWaveform(StudioSourceAudioPeaks? peaks, StudioProject? project)
+    {
+        if (ReferenceEquals(peaks, _audioPeaks) && ReferenceEquals(project, _audioProject)) return;
+        _audioPeaks = peaks;
+        _audioProject = project;
+        DrawWaveform();
+    }
+
+    private void DrawWaveform()
+    {
+        Waveform.Data = null;
+        if (_audioPeaks is null || _audioProject is null || Root.ActualHeight <= 0 || _window.Span <= 0) return;
+        var count = Math.Max(1, (int)(UsableWidth / 2));
+        var levels = _audioPeaks.Levels(_audioProject, _window.Start, _window.Start + _window.Span, count);
+        var geometry = new GeometryGroup();
+        for (var i = 0; i < count; i++)
+        {
+            if (levels[i] <= 0) continue;
+            var x = HandleWidth + (i + 0.5) * UsableWidth / count;
+            var half = Math.Max(0.5, Root.ActualHeight * 0.4 * Math.Sqrt(levels[i]));
+            geometry.Children.Add(new LineGeometry
+            {
+                StartPoint = new Point(x, Root.ActualHeight / 2 - half),
+                EndPoint = new Point(x, Root.ActualHeight / 2 + half),
+            });
+        }
+        Waveform.Data = geometry;
+    }
 
     internal bool IsTracking => _isScrubbing || _dragThumb is not null;
     internal event Action<double>? ScrubScrollRequested;
@@ -170,6 +203,7 @@ public sealed partial class StudioTrimBar : UserControl
 
     private void PlaceParts()
     {
+        DrawWaveform();
         var height = Root.ActualHeight;
         var usable = UsableWidth;
         var startX = Fraction(_trimStart) * usable;

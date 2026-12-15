@@ -1,6 +1,87 @@
 import AVFoundation
 import Foundation
 
+struct StudioSourceAudioPeaks: Sendable {
+    let tracks: [[Float]]
+    let duration: Double
+
+    func levels(project: StudioProject, start: Double, end: Double, count: Int) -> [Float] {
+        guard count > 0 else { return [] }
+        var result = Array(repeating: Float.zero, count: count)
+        guard !project.audio.muted, duration > 0, end > start else { return result }
+        let gains = StudioSound.trackGains(project: project, trackCount: tracks.count)
+        let ranges = StudioTimeMap(sourceDuration: duration, edits: project.edits).pieces.filter { $0.rate == 1 }
+            .flatMap { StudioTimelineSound.audible($0.start, $0.end, silences: project.audio.silences) }
+        for i in 0..<count {
+            let a = start + (end - start) * Double(i) / Double(count)
+            let b = start + (end - start) * Double(i + 1) / Double(count)
+            let time = (a + b) / 2
+            guard ranges.contains(where: { time >= $0.start && time < $0.end }) else { continue }
+            for (track, gain) in zip(tracks, gains) where !track.isEmpty && gain > 0 {
+                let first = min(track.count - 1, max(0, Int(a / duration * Double(track.count))))
+                let last = min(track.count - 1, max(first, Int(ceil(b / duration * Double(track.count))) - 1))
+                result[i] += (track[first...last].max() ?? 0) * Float(gain)
+            }
+            result[i] = min(1, result[i])
+        }
+        return result
+    }
+
+    static func read(url: URL, duration: Double) async throws -> Self {
+        guard duration.isFinite, duration > 0 else { throw StudioEditorInputError("The clip has no valid audio duration.") }
+        let asset = AVURLAsset(url: url)
+        let audio = try await asset.loadTracks(withMediaType: .audio)
+        var tracks: [[Float]] = []
+        for track in audio {
+            try Task.checkCancellation()
+            let reader = try AVAssetReader(asset: asset)
+            defer { reader.cancelReading() }
+            let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+                AVFormatIDKey: kAudioFormatLinearPCM,
+                AVSampleRateKey: 48_000,
+                AVNumberOfChannelsKey: 2,
+                AVLinearPCMBitDepthKey: 16,
+                AVLinearPCMIsFloatKey: false,
+                AVLinearPCMIsBigEndianKey: false,
+                AVLinearPCMIsNonInterleaved: false
+            ])
+            output.alwaysCopiesSampleData = false
+            guard reader.canAdd(output) else { throw StudioEditorInputError("Cannot decode the clip's original audio.") }
+            reader.add(output)
+            guard reader.startReading() else { throw reader.error ?? StudioEditorInputError("Cannot read the clip's original audio.") }
+            var peaks = Array(repeating: Float.zero, count: 8192)
+            while let sample = output.copyNextSampleBuffer() {
+                try Task.checkCancellation()
+                let frames = CMSampleBufferGetNumSamples(sample)
+                guard frames > 0 else { continue }
+                guard let block = CMSampleBufferGetDataBuffer(sample),
+                      CMBlockBufferGetDataLength(block) == frames * 4 else {
+                    throw StudioEditorInputError("The clip's decoded audio is incomplete.")
+                }
+                var samples = Array(repeating: Int16.zero, count: frames * 2)
+                let status = samples.withUnsafeMutableBytes {
+                    CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: frames * 4, destination: $0.baseAddress!)
+                }
+                guard status == kCMBlockBufferNoErr else { throw StudioEditorInputError("Cannot read the clip's decoded audio.") }
+                let start = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+                guard start.isFinite else { throw StudioEditorInputError("The clip's audio has an invalid timestamp.") }
+                for frame in 0..<frames {
+                    let time = start + Double(frame) / 48_000
+                    guard time >= 0, time < duration else { continue }
+                    let slot = min(peaks.count - 1, Int(time / duration * Double(peaks.count)))
+                    let peak = Float(max(abs(Int(samples[frame * 2])), abs(Int(samples[frame * 2 + 1])))) / 32768
+                    peaks[slot] = max(peaks[slot], peak)
+                }
+            }
+            guard reader.status == .completed else {
+                throw reader.error ?? StudioEditorInputError("Reading the clip's original audio did not finish.")
+            }
+            tracks.append(peaks)
+        }
+        return Self(tracks: tracks, duration: duration)
+    }
+}
+
 /// Project-owned audio has one portable format, independent of the input device or decoder.
 enum StudioNarrationMedia {
     static let rate = 48_000.0

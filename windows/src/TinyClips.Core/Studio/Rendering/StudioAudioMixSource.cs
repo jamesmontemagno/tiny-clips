@@ -68,17 +68,9 @@ internal sealed class StudioAudioMixSource : IStudioPcmSource, IDisposable
                 format = source.Format;
             }
             double[]? gains = null;
-            if (screen is not null && audio is not null
-                && screen.ExtensionData.TryGetValue("audioTracks", out var labels)
-                && labels.ValueKind == System.Text.Json.JsonValueKind.Array && labels.GetArrayLength() == streams.Count)
+            if (screen is not null && audio is not null)
             {
-                gains = labels.EnumerateArray().Select(label => label.ValueKind == System.Text.Json.JsonValueKind.String
-                    ? label.GetString() switch
-                    {
-                        "system" => StudioSound.Volume(audio.SystemVolume),
-                        "microphone" => StudioSound.Volume(audio.MicrophoneVolume),
-                        _ => 1,
-                    } : 1).ToArray();
+                gains = StudioSound.TrackGains(screen, audio, streams.Count);
             }
             return new StudioAudioMixSource(sources, format!, (long)Math.Ceiling(duration * format!.SampleRate), gains);
         }
