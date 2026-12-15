@@ -847,6 +847,7 @@ class CaptureManager: ObservableObject {
     private let idleSleepAssertion = IdleSleepAssertion()
     private(set) var lastVideoRecordingArtifacts: VideoRecordingArtifacts?
     private var didShowVideoCodecFallbackNotice = false
+    private var didShowMicrophoneError = false
     @Published private var screenshotPickerPanel: CapturePickerPanel?
     private var screenshotPickerPosition: NSPoint?
     @Published private var recordingPickerPanel: CapturePickerPanel?
@@ -2687,6 +2688,7 @@ class CaptureManager: ObservableObject {
                 do {
                     self.activeRecordingSessionID = sessionID
                     self.didShowVideoCodecFallbackNotice = false
+                    self.didShowMicrophoneError = false
                     self.debugRecordingLifecycle("Starting video session \(sessionID)")
                     let captureManager = self
                     recorder.onStreamFailure = { [weak captureManager] error in
@@ -2723,6 +2725,7 @@ class CaptureManager: ObservableObject {
                     recorder.onMicrophoneError = { [weak captureManager] message in
                         DispatchQueue.main.async { [weak captureManager] in
                             guard let captureManager, captureManager.activeRecordingSessionID == sessionID else { return }
+                            captureManager.didShowMicrophoneError = true
                             captureManager.microphoneWarningMessage = message
                             if automationDevices != nil {
                                 captureManager.automationRecordingError = AutomationError(.internal, message)
@@ -3371,11 +3374,26 @@ class CaptureManager: ObservableObject {
         if let recorder = videoRecorderAtStop {
             do {
                 updateProcessingProgress(0.15, status: "Exporting video...")
+                // A still screen can stop producing frames well before the microphone stops.
+                // Compare with elapsed, unpaused capture time, not the last video frame.
+                let recordingDuration = recorder.isMicrophoneCaptureActive ? recorder.currentTimelineTime().seconds : 0
                 savedVideoURL = try await (
                     streamFailureMessage == nil
                         ? recorder.stop()
                         : recorder.finishAfterStreamFailure()
                 )
+                if let savedVideoURL, let warning = await recorder.microphoneWarningAfterStop(
+                    at: savedVideoURL, recordingDuration: recordingDuration, showedAlert: didShowMicrophoneError
+                ) {
+                    if isStudioSegment {
+                        segmentError = segmentError ?? StudioEditorInputError(warning)
+                    } else {
+                        alertsAfterRecordersStop.append(warning)
+                        if activeRecordingWasStartedByAutomation, automationRecordingError == nil {
+                            automationRecordingError = AutomationError(.internal, warning)
+                        }
+                    }
+                }
                 updateProcessingProgress(
                     0.55,
                     status: studioCoordinatorAtStop == nil ? "Applying overlays..." : "Saving Studio project..."

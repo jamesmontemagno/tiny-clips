@@ -52,6 +52,13 @@ enum RecordingTimelineMath {
         guard timestamp.isNumeric, let origin, origin.isNumeric else { return true }
         return CMTimeCompare(timestamp, origin) >= 0
     }
+
+    static func microphoneTrackIsOverlong(_ duration: TimeInterval, recordingDuration: TimeInterval) -> Bool {
+        guard recordingDuration.isFinite, recordingDuration > 0, duration.isFinite else { return false }
+        // Allow for the audio offset, packet padding and small clock differences. A shorter
+        // track is normal when the microphone starts late or the user mutes it.
+        return duration - recordingDuration > max(1, recordingDuration * 0.1)
+    }
 }
 
 private func isPositiveNumericTime(_ time: CMTime) -> Bool {
@@ -411,10 +418,42 @@ struct KeptUnfinishedRecording: Equatable {
     }
 }
 
-/// Decides when to say that the microphone's audio is not being recorded because its samples
-/// have no usable timestamp. One odd sample is dropped quietly; an unbroken run of them that
-/// lasts `tolerance` is reported once.
-struct MicrophoneTimingWatch {
+/// Validate against the requested PCM, not the first buffer: a microphone can start
+/// in Int16 and switch to Float32 after the writer has already configured its converter.
+enum RecordingMicrophoneFormat {
+    static let sampleRate: Double = 48_000
+    static let channels: UInt32 = 1
+
+    static var captureSettings: [String: Any] {
+        [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: sampleRate,
+            AVNumberOfChannelsKey: channels,
+            AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsFloatKey: true,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false,
+        ]
+    }
+
+    static func matches(_ description: CMFormatDescription?) -> Bool {
+        guard let description,
+              let format = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee else { return false }
+        return format.mFormatID == kAudioFormatLinearPCM
+            && format.mSampleRate == sampleRate
+            && format.mChannelsPerFrame == channels
+            && format.mBitsPerChannel == 32
+            && format.mFormatFlags & kAudioFormatFlagIsFloat != 0
+            && format.mFormatFlags & (kAudioFormatFlagIsBigEndian | kAudioFormatFlagIsNonInterleaved) == 0
+            && format.mBytesPerFrame == UInt32(MemoryLayout<Float>.stride)
+            && format.mFramesPerPacket == 1
+            && format.mBytesPerPacket == format.mBytesPerFrame
+    }
+}
+
+/// One odd format or timestamp is dropped quietly; an unbroken run of bad samples
+/// that lasts `tolerance` is reported once.
+struct MicrophoneSampleWatch {
     static let tolerance: TimeInterval = 2
     /// Samples further apart than this are not one run. No samples are looked at while the
     /// recording is paused or the microphone is muted, so a run must not continue across that.
@@ -422,6 +461,11 @@ struct MicrophoneTimingWatch {
 
     private var run: (start: TimeInterval, latest: TimeInterval)?
     private var didReport = false
+
+    /// Stop may invalidate the session before the queued live alert reaches the main thread.
+    func needsStopWarning(wroteAudio: Bool, showedAlert: Bool) -> Bool {
+        !showedAlert && (didReport || (!wroteAudio && run != nil))
+    }
 
     /// Returns true the one time the failure should be reported.
     mutating func shouldReport(sampleIsUsable: Bool, now: TimeInterval) -> Bool {
@@ -816,7 +860,8 @@ class VideoRecorder: NSObject, @unchecked Sendable {
     private var recordingStartedAtUptime: TimeInterval?
     private var didReportStreamFailure = false
     private var didReportWriterFailure = false
-    private var microphoneTimingWatch = MicrophoneTimingWatch()
+    private var microphoneFormatWatch = MicrophoneSampleWatch()
+    private var microphoneTimingWatch = MicrophoneSampleWatch()
     private(set) var resolvedRegion: CaptureRegion?
     /// Presentation timestamp (host-clock based) of the first screen frame written.
     /// Used to align the separately-recorded webcam track to the audio timeline.
@@ -968,8 +1013,8 @@ class VideoRecorder: NSObject, @unchecked Sendable {
         if recordMicrophone {
             let micInput = AVAssetWriterInput(mediaType: .audio, outputSettings: [
                 AVFormatIDKey: kAudioFormatMPEG4AAC,
-                AVSampleRateKey: 48000,
-                AVNumberOfChannelsKey: 1,
+                AVSampleRateKey: RecordingMicrophoneFormat.sampleRate,
+                AVNumberOfChannelsKey: RecordingMicrophoneFormat.channels,
                 AVEncoderBitRateKey: 128000,
             ])
             micInput.expectsMediaDataInRealTime = true
@@ -985,7 +1030,8 @@ class VideoRecorder: NSObject, @unchecked Sendable {
         self.hasWrittenVideoFrame = false
         self.didReportStreamFailure = false
         self.didReportWriterFailure = false
-        self.microphoneTimingWatch = MicrophoneTimingWatch()
+        self.microphoneFormatWatch = MicrophoneSampleWatch()
+        self.microphoneTimingWatch = MicrophoneSampleWatch()
         self.lastVideoPresentationTime = nil
         self.lastSystemAudioPresentationTime = nil
         self.lastMicrophonePresentationTime = nil
@@ -1049,20 +1095,7 @@ class VideoRecorder: NSObject, @unchecked Sendable {
         session.addInput(input)
 
         let output = AVCaptureAudioDataOutput()
-        // Ask for one fixed format. With audioSettings unset, the format of the delivered
-        // buffers can change mid-stream (seen with a two-channel USB microphone: interleaved
-        // Int16 for the first buffers, then non-interleaved Float32). The asset writer then
-        // fails with -12737 and the whole recording is lost. The sample rate and channel
-        // count match the microphone writer input (micInput), so keep the two in step.
-        output.audioSettings = [
-            AVFormatIDKey: kAudioFormatLinearPCM,
-            AVSampleRateKey: 48000,
-            AVNumberOfChannelsKey: 1,
-            AVLinearPCMBitDepthKey: 32,
-            AVLinearPCMIsFloatKey: true,
-            AVLinearPCMIsBigEndianKey: false,
-            AVLinearPCMIsNonInterleaved: false,
-        ]
+        output.audioSettings = RecordingMicrophoneFormat.captureSettings
         let delegate = MicrophoneOutputDelegate { [weak self] sampleBuffer in
             self?.handleMicrophoneSampleBuffer(sampleBuffer)
         }
@@ -1083,19 +1116,25 @@ class VideoRecorder: NSObject, @unchecked Sendable {
     private func handleMicrophoneSampleBuffer(_ sampleBuffer: CMSampleBuffer) {
         guard sampleBuffer.isValid else { return }
 
-        let level = rmsLevel(from: sampleBuffer)
+        let matchesFormat = RecordingMicrophoneFormat.matches(sampleBuffer.formatDescription)
+        let level = matchesFormat ? rmsLevel(from: sampleBuffer) : 0
         onMicrophoneLevel?(level)
 
         let now = CACurrentMediaTime()
         if level > microphoneSignalThreshold {
             lastMicSignalAt = now
             onMicrophoneWarning?(nil)
-        } else if now - lastMicSignalAt > microphoneSignalTimeoutSeconds {
+        } else if matchesFormat, now - lastMicSignalAt > microphoneSignalTimeoutSeconds {
             onMicrophoneWarning?("No microphone input detected or microphone may be muted.")
         }
 
         writingQueue.async { [weak self] in
             guard let self, !self.isPaused, !self.microphoneMuted, self.hasStartedWriting, let micAudioInput = self.micAudioInput, micAudioInput.isReadyForMoreMediaData else { return }
+            if self.microphoneFormatWatch.shouldReport(sampleIsUsable: matchesFormat, now: now) {
+                self.onMicrophoneError?("The microphone is sending an unexpected audio format. Recording continues without microphone audio until the expected format returns.")
+            }
+            guard matchesFormat else { return }
+
             // A sample without a numeric timestamp has no place on the timeline. Re-stamping
             // it after the last sample, as the clamp below does for a late one, would write
             // its audio over what is already there, so it is dropped instead.
@@ -1370,6 +1409,24 @@ class VideoRecorder: NSObject, @unchecked Sendable {
         return try await finishWriting()
     }
 
+    /// Inspect the writer's own file, before an overlay or mixdown combines the audio tracks.
+    func microphoneWarningAfterStop(at url: URL, recordingDuration: TimeInterval, showedAlert: Bool) async -> String? {
+        let wroteAudio = lastMicrophonePresentationTime != nil
+        if microphoneFormatWatch.needsStopWarning(wroteAudio: wroteAudio, showedAlert: showedAlert) {
+            return "Some or all microphone audio is missing because the microphone sent an unexpected audio format."
+        }
+        // The microphone is added last. An empty system input may be omitted from the file.
+        guard wroteAudio, audioTrackKinds.last == .microphone else { return nil }
+        let asset = AVURLAsset(url: url)
+        guard let tracks = try? await asset.loadTracks(withMediaType: .audio),
+              tracks.count == audioTrackKinds.count || lastSystemAudioPresentationTime == nil,
+              let microphone = tracks.last,
+              let range = try? await microphone.load(.timeRange),
+              RecordingTimelineMath.microphoneTrackIsOverlong(range.duration.seconds, recordingDuration: recordingDuration)
+        else { return nil }
+        return "The microphone track is much longer than the recording and may sound distorted. Check the audio before sharing."
+    }
+
     private func finishWriting() async throws -> URL {
         return try await withCheckedThrowingContinuation { continuation in
             writingQueue.async {
@@ -1508,7 +1565,8 @@ class VideoRecorder: NSObject, @unchecked Sendable {
         recordingStartedAtUptime = nil
         didReportStreamFailure = false
         didReportWriterFailure = false
-        microphoneTimingWatch = MicrophoneTimingWatch()
+        microphoneFormatWatch = MicrophoneSampleWatch()
+        microphoneTimingWatch = MicrophoneSampleWatch()
     }
 
     /// Runs on the writing queue. A failed writer rejects every later sample, so the failure is
