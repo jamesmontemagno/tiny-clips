@@ -11,9 +11,6 @@ name: Nightly
 # and never push to NuGet, so the workflow can be exercised without touching the real feeds.
 
 on:
-  # TEMPORARY: remove before merging. workflow_dispatch only works once this file is on main.
-  push:
-    branches: [agents/nightly-builds-macos-windows-feeds]
   schedule:
     - cron: '0 8 * * *'
   workflow_dispatch:
@@ -64,7 +61,7 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
         run: |
           set -euo pipefail
-          if [ "$GITHUB_REF_NAME" = "$DEFAULT_BRANCH" ]; then
+          if [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ]; then
             suffix=""
             publish_nuget=true
           else
@@ -693,13 +690,14 @@ jobs:
           New-Item -ItemType Directory -Force -Path artifacts/windows/wack | Out-Null
           $wackDir = Resolve-Path artifacts/windows/wack
           foreach ($asset in @("x64", "arm64")) {
-            & $appcert test -appxpackagepath (Resolve-Path "artifacts/windows/TinyClips-Nightly-$env:PACKAGE_VERSION-$asset.msix") -reportoutputpath (Join-Path $wackDir "TinyClips-Nightly-$env:PACKAGE_VERSION-$asset-wack.xml")
-          }
-
-          foreach ($report in Get-ChildItem artifacts/windows/wack/*.xml) {
-            [xml]$xml = Get-Content $report.FullName
+            $report = Join-Path $wackDir "TinyClips-Nightly-$env:PACKAGE_VERSION-$asset-wack.xml"
+            & $appcert test -appxpackagepath (Resolve-Path "artifacts/windows/TinyClips-Nightly-$env:PACKAGE_VERSION-$asset.msix") -reportoutputpath $report
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path $report)) {
+              throw "WACK did not complete for $asset (exit code $LASTEXITCODE)."
+            }
+            [xml]$xml = Get-Content $report -Raw
             if ($xml.REPORT.OVERALL_RESULT -ne "PASS") {
-              throw "WACK failed for $($report.Name): $($xml.REPORT.OVERALL_RESULT)"
+              throw "WACK failed for ${asset}: $($xml.REPORT.OVERALL_RESULT)"
             }
           }
 
