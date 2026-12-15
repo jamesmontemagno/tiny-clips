@@ -26,14 +26,16 @@
                 <ThemeShadow />
             </Border.Shadow>
 
-            <Grid RowSpacing="8">
+            <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <ContentPresenter x:Name="CameraMonitorHost" Visibility="Collapsed"
+                                  Margin="0,0,0,8"
                                   HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
-                <Grid x:Name="ControlsBar" Grid.RowSpan="2" ColumnSpacing="12">
+                <Grid x:Name="ControlsBar" Grid.RowSpan="3" ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
@@ -139,6 +141,16 @@
                             ToolTipService.ToolTip="Stop recording" />
                     </StackPanel>
                 </Grid>
+                <TextBlock
+                    x:Name="CameraSegmentCueText"
+                    Grid.Row="2"
+                    Margin="0,8,0,0"
+                    AutomationProperties.AutomationId="CameraRecordingSegmentCue"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Style="{StaticResource BodyTextBlockStyle}"
+                    TextTrimming="CharacterEllipsis"
+                    TextWrapping="NoWrap"
+                    Visibility="Collapsed" />
             </Grid>
         </Border>
     </Grid>

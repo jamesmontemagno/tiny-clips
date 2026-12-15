@@ -160,6 +160,16 @@ private struct CameraTakeStopView: View {
                 }
             }
             controls
+            if let cue {
+                Text(cue)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(width: 320, alignment: .leading)
+                    .help(cue)
+                    .accessibilityLabel("Recording \(cue)")
+            }
         }
         .padding(14)
         .fixedSize()
@@ -193,15 +203,7 @@ private struct CameraTakeStopView: View {
                 .accessibilityLabel("Elapsed recording time")
                 .accessibilityValue(isRecording ? formattedTime : "Recording starts after the countdown")
 
-            if let cue {
-                Text(cue)
-                    .font(.system(size: 12, weight: .medium))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .help(cue)
-                    .accessibilityLabel("Recording \(cue)")
-            }
+            Spacer(minLength: 0)
 
             Image(systemName: recordsMicrophone ? "mic.fill" : "mic.slash.fill")
                 .font(.system(size: 12))

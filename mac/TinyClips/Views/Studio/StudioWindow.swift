@@ -924,6 +924,12 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
 
     /// The key window is asked before the menu bar, so these work even when the menu is not shown.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if attachedSheet == nil, !(firstResponder is NSText), modifiers.isEmpty,
+           Int(event.keyCode) == kVK_Delete || Int(event.keyCode) == kVK_ForwardDelete,
+           viewModel.deleteSelectedElement(perform: !event.isARepeat && !isMouseButtonHeld) {
+            return true
+        }
         if handleCommandKey(event) {
             return true
         }
@@ -1029,32 +1035,7 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
         let isFirstPress = !event.isARepeat
         let changesProject = isFirstPress && !isMouseButtonHeld
         if keyCode == kVK_Delete || keyCode == kVK_ForwardDelete {
-            if viewModel.inspectorPanel == .audio {
-                if let clip = viewModel.selectedNarration {
-                    if changesProject { viewModel.editNarration(clip.id, remove: true) }
-                    return true
-                }
-                if let index = viewModel.selectedSilenceIndex {
-                    if changesProject { viewModel.removeSilence(index) }
-                    return true
-                }
-            }
-            if viewModel.selectedCutIndex != nil {
-                if changesProject { viewModel.removeSelectedCut() }
-                return true
-            }
-            if viewModel.selectedZoomIndex != nil {
-                if changesProject { viewModel.removeSelectedZoom() }
-                return true
-            }
-            if viewModel.selectedSpeedIndex != nil {
-                if changesProject { viewModel.removeSelectedSpeed() }
-                return true
-            }
-            if viewModel.selectedAnnotationIndex != nil {
-                if changesProject { viewModel.removeSelectedAnnotation() }
-                return true
-            }
+            return viewModel.deleteSelectedElement(perform: changesProject)
         }
 
         switch keyCode {
