@@ -229,10 +229,12 @@ internal sealed partial class WindowChecks
         {
             if (Descendant<Grid>(editor.Window.Content, "StudioAnnotationTools") is not { } grid)
             {
-                return (Width: 0.0, Buttons: Array.Empty<(double X, double Y, double Width, double Height, bool LabelFits)>());
+                return (Width: 0.0, Buttons: Array.Empty<(string Label, double X, double Y, double Width, double Height, double LabelWidth, double LabelWants, bool LabelFits)>());
             }
 
             grid.UpdateLayout();
+            // Layout rounds a label's wanted width up to whole device pixels, so allow one of them.
+            var pixel = 1 / (grid.XamlRoot?.RasterizationScale is > 0 and var scale ? scale : 1);
             var buttons = grid.Children.OfType<Button>().Select(button =>
             {
                 var place = button.TransformToVisual(grid).TransformPoint(default);
@@ -240,23 +242,25 @@ internal sealed partial class WindowChecks
                 var labelLeft = label?.TransformToVisual(button).TransformPoint(default).X ?? -1;
                 var labelFits = label is not null && labelLeft >= -0.5
                     && labelLeft + label.ActualWidth <= button.ActualWidth + 0.5
-                    && label.DesiredSize.Width <= label.ActualWidth + 0.5;
-                return (X: place.X, Y: place.Y, Width: button.ActualWidth, Height: button.ActualHeight, LabelFits: labelFits);
-            }).ToArray();
+                    && label.DesiredSize.Width <= label.ActualWidth + pixel + 0.01;
+                return (Label: label?.Text ?? "", X: place.X, Y: place.Y, Width: button.ActualWidth, Height: button.ActualHeight,
+                    LabelWidth: label?.ActualWidth ?? 0, LabelWants: label?.DesiredSize.Width ?? 0, LabelFits: labelFits);
+            }).OrderBy(tool => Math.Round(tool.Y)).ThenBy(tool => tool.X).ToArray();
             return (Width: grid.ActualWidth, Buttons: buttons);
         });
         var tools = toolLayout.Buttons;
-        var toolsFit = tools.Length == 8
+        var toolsFit = tools.Length == 7
             && tools.All(tool => tool.Width > 0 && tool.Height > 0 && tool.X >= -0.5 && tool.X + tool.Width <= toolLayout.Width + 0.5 && tool.LabelFits)
             && tools.Take(4).All(tool => Same(tool.Y, tools[0].Y, 0.5))
             && tools.Skip(4).All(tool => Same(tool.Y, tools[4].Y, 0.5))
             && tools[4].Y >= tools[0].Y + tools[0].Height
             && Enumerable.Range(1, 3).All(index => tools[index].X >= tools[index - 1].X + tools[index - 1].Width - 0.5)
-            && Enumerable.Range(0, 4).All(index => Same(tools[index].X, tools[index + 4].X, 0.5));
+            && Enumerable.Range(0, 3).All(index => Same(tools[index].X, tools[index + 4].X, 0.5));
         _report.Check(
-            "the eight annotation tools fit in four columns and two rows with their labels visible",
+            "the seven annotation tools fit in four columns and two rows with their labels visible",
             toolsFit,
-            $"grid width {toolLayout.Width:0.#}; " + string.Join("; ", tools.Select(tool => $"{tool.Width:0.#}x{tool.Height:0.#} at ({tool.X:0.#},{tool.Y:0.#}), label fits {tool.LabelFits}")));
+            $"grid width {toolLayout.Width:0.#}; " + string.Join("; ", tools.Select(tool =>
+                $"{tool.Label} {tool.Width:0.#}x{tool.Height:0.#} at ({tool.X:0.#},{tool.Y:0.#}), label {tool.LabelWidth:0.#} of {tool.LabelWants:0.#} wanted, fits {tool.LabelFits}")));
 
         // A brings the lane, with the arrow selected and its panel on show.
         Timeline.Mark("16: A adds an arrow at the playhead");

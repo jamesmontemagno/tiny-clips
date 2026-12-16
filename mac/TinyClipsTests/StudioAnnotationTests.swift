@@ -778,6 +778,51 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertFalse(far.isOnHorizontalCenter)
     }
 
+    func testATurnedTextOrEmojiFollowsThePointer() throws {
+        for (kind, rotation) in [(StudioAnnotationKind.text, 90.0), (StudioAnnotationKind.text, 180), (StudioAnnotationKind.emoji, -45), (StudioAnnotationKind.emoji, 180)] {
+            let turned = StudioAnnotation(kind: kind, attach: .frame, x: 0.2, y: 0.2, rotation: rotation)
+            let move = try XCTUnwrap(moved(turned, .box, 100, 50))
+            XCTAssertEqual(move.x, 0.3, accuracy: 1e-9, "\(kind) at \(rotation)°")
+            XCTAssertEqual(move.y, 0.3, accuracy: 1e-9, "\(kind) at \(rotation)°")
+        }
+    }
+
+    func testATurnedArrowKeepsWhatIsDraggedUnderThePointerAndTheOtherEndWhereItIs() throws {
+        // Turned a quarter about its tip at (200, 100), the tail is drawn at (100, 200).
+        let arrow = StudioAnnotation(attach: .frame, x: 0.2, y: 0.2, offsetX: 0.2, offsetY: 0.2, rotation: 90)
+        let tail = try XCTUnwrap(moved(arrow, .tail, 50, -25))
+        XCTAssertEqual(tail.x, 0.2, accuracy: 1e-9)
+        assertDrawnFarEnd(of: arrow, after: tail, is: StudioAnnotationPoint(x: 150, y: 175), "The tail is under the pointer")
+
+        let tip = try XCTUnwrap(moved(arrow, .tip, 100, 50))
+        XCTAssertEqual(tip.x, 0.3, accuracy: 1e-9)
+        XCTAssertEqual(tip.y, 0.3, accuracy: 1e-9)
+        assertDrawnFarEnd(of: arrow, after: tip, is: StudioAnnotationPoint(x: 100, y: 200), "The tail stays where it is")
+    }
+
+    func testATurnedCalloutsBoxFollowsThePointerAndSettlesOnTheCenterLines() throws {
+        // Turned half about its point at (200, 100), the box is drawn at (150, 50).
+        let callout = StudioAnnotation(kind: StudioAnnotationKind.callout, attach: .frame, x: 0.2, y: 0.2, offsetX: 0.1, offsetY: 0.1, rotation: 180)
+        let box = try XCTUnwrap(moved(callout, .box, 50, 25))
+        XCTAssertEqual(box.x, 0.2, accuracy: 1e-9)
+        assertDrawnFarEnd(of: callout, after: box, is: StudioAnnotationPoint(x: 200, y: 75), "The box is under the pointer")
+
+        let centered = try XCTUnwrap(moved(callout, .box, 348, 198))
+        XCTAssertTrue(centered.isOnVerticalCenter)
+        XCTAssertTrue(centered.isOnHorizontalCenter)
+        assertDrawnFarEnd(of: callout, after: centered, is: StudioAnnotationPoint(x: 500, y: 250), "It settles on the middle of the picture")
+    }
+
+    /// Where the far end of `annotation` is drawn once `move` is written, on the 1000 by 500 canvas.
+    private func assertDrawnFarEnd(of annotation: StudioAnnotation, after move: StudioAnnotationMove, is expected: StudioAnnotationPoint,
+                                   _ message: String, file: StaticString = #filePath, line: UInt = #line) {
+        let anchor = StudioAnnotationPoint(x: move.x * 1000, y: move.y * 500)
+        let far = StudioAnnotationPoint(x: anchor.x + move.offsetX * 500, y: anchor.y + move.offsetY * 500)
+        let drawn = StudioAnnotationGeometry.rotate(far, around: anchor, degrees: annotation.rotation)
+        XCTAssertEqual(drawn.x, expected.x, accuracy: 1e-6, message, file: file, line: line)
+        XCTAssertEqual(drawn.y, expected.y, accuracy: 1e-6, message, file: file, line: line)
+    }
+
     func testAScreenPointStaysOnWhatTheFrameShows() throws {
         let frame = wholeCanvas(source: StudioRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5))
         let arrow = StudioAnnotation(x: 0.3, y: 0.3, offsetX: 0.1, offsetY: 0.1)

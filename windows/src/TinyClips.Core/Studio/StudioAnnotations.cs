@@ -784,12 +784,16 @@ public static class StudioAnnotationGeometry
         var offsetY = Math.Clamp(annotation.OffsetY, -1, 1);
         var far = new StudioPoint(anchor.X + (offsetX * shortSide), anchor.Y + (offsetY * shortSide));
         var isFarEnd = part == StudioAnnotationPart.Tail || (part == StudioAnnotationPart.Box && annotation.Kind == StudioAnnotationKinds.Callout);
+        var rotation = NormalizeRotation(annotation.Rotation);
 
         // A box pushed inside the canvas is not where its numbers say, and it is what was taken hold of.
         var from = part == StudioAnnotationPart.Box && drawnBoxCenter is { } center ? center : isFarEnd ? far : anchor;
 
-        var x = from.X + byX;
-        var y = from.Y + byY;
+        // Everything is drawn turned about the anchor, so the pointer moves what it holds where it
+        // is in the picture. The offsets are kept unturned, and are worked out again from there.
+        var shown = Rotate(from, anchor, rotation);
+        var x = shown.X + byX;
+        var y = shown.Y + byY;
         var reach = shortSide * SnapShareOfShortSide;
         var isOnVerticalCenter = Math.Abs(x - (canvasWidth / 2)) <= reach;
         var isOnHorizontalCenter = Math.Abs(y - (canvasHeight / 2)) <= reach;
@@ -799,10 +803,11 @@ public static class StudioAnnotationGeometry
             Math.Clamp(annotation.X, 0, 1), Math.Clamp(annotation.Y, 0, 1), offsetX, offsetY, isOnVerticalCenter, isOnHorizontalCenter);
         if (isFarEnd)
         {
+            var unturned = Rotate(target, anchor, -rotation);
             move = move with
             {
-                OffsetX = Math.Clamp((target.X - anchor.X) / shortSide, -1, 1),
-                OffsetY = Math.Clamp((target.Y - anchor.Y) / shortSide, -1, 1),
+                OffsetX = Math.Clamp((unturned.X - anchor.X) / shortSide, -1, 1),
+                OffsetY = Math.Clamp((unturned.Y - anchor.Y) / shortSide, -1, 1),
             };
         }
         else
@@ -820,10 +825,12 @@ public static class StudioAnnotationGeometry
                     return null;
                 }
 
+                // The far end stays where it is in the picture, turned about the new anchor.
+                var farThere = Rotate(Rotate(far, anchor, rotation), newAnchor, -rotation);
                 move = move with
                 {
-                    OffsetX = Math.Clamp((far.X - newAnchor.X) / shortSide, -1, 1),
-                    OffsetY = Math.Clamp((far.Y - newAnchor.Y) / shortSide, -1, 1),
+                    OffsetX = Math.Clamp((farThere.X - newAnchor.X) / shortSide, -1, 1),
+                    OffsetY = Math.Clamp((farThere.Y - newAnchor.Y) / shortSide, -1, 1),
                 };
             }
         }

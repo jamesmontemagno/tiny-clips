@@ -545,11 +545,15 @@ enum StudioAnnotationGeometry {
         let offsetY = StudioCanvasMath.clamped(annotation.offsetY, -1, 1) * shortSide
         let far = StudioAnnotationPoint(x: anchor.x + offsetX, y: anchor.y + offsetY)
         let isFarEnd = part == .tail || (part == .box && annotation.kind == StudioAnnotationKind.callout)
+        let rotation = normalizeRotation(annotation.rotation)
         // A box pushed inside the canvas is not where its numbers say, and it is what was taken hold of.
         let from = part == .box ? (drawnBoxCenter ?? (isFarEnd ? far : anchor)) : (isFarEnd ? far : anchor)
 
-        var x = from.x + byX
-        var y = from.y + byY
+        // Everything is drawn turned about the anchor, so the pointer moves what it holds where it
+        // is in the picture. The offsets are kept unturned, and are worked out again from there.
+        let shown = rotate(from, around: anchor, degrees: rotation)
+        var x = shown.x + byX
+        var y = shown.y + byY
         let reach = shortSide * snapShareOfShortSide
         let isOnVerticalCenter = abs(x - canvasWidth / 2) <= reach
         let isOnHorizontalCenter = abs(y - canvasHeight / 2) <= reach
@@ -566,8 +570,9 @@ enum StudioAnnotationGeometry {
             isOnHorizontalCenter: isOnHorizontalCenter
         )
         if isFarEnd {
-            move.offsetX = StudioCanvasMath.clamped((target.x - anchor.x) / shortSide, -1, 1)
-            move.offsetY = StudioCanvasMath.clamped((target.y - anchor.y) / shortSide, -1, 1)
+            let unturned = rotate(target, around: anchor, degrees: -rotation)
+            move.offsetX = StudioCanvasMath.clamped((unturned.x - anchor.x) / shortSide, -1, 1)
+            move.offsetY = StudioCanvasMath.clamped((unturned.y - anchor.y) / shortSide, -1, 1)
         } else {
             guard let moved = point(at: target, attach: annotation.attach, frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight) else { return nil }
             move.x = moved.x
@@ -577,8 +582,10 @@ enum StudioAnnotationGeometry {
                 placed.x = moved.x
                 placed.y = moved.y
                 guard let (newAnchor, _) = anchorAndOpacity(placed, frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight) else { return nil }
-                move.offsetX = StudioCanvasMath.clamped((far.x - newAnchor.x) / shortSide, -1, 1)
-                move.offsetY = StudioCanvasMath.clamped((far.y - newAnchor.y) / shortSide, -1, 1)
+                // The far end stays where it is in the picture, turned about the new anchor.
+                let farThere = rotate(rotate(far, around: anchor, degrees: rotation), around: newAnchor, degrees: -rotation)
+                move.offsetX = StudioCanvasMath.clamped((farThere.x - newAnchor.x) / shortSide, -1, 1)
+                move.offsetY = StudioCanvasMath.clamped((farThere.y - newAnchor.y) / shortSide, -1, 1)
             }
         }
         if annotation.kind == StudioAnnotationKind.arrow, part != .body,

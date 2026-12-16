@@ -1359,20 +1359,17 @@ struct StudioAnnotationPreviewLayer: View {
                     guides = Guides()
                     return
                 }
-                var delta = StudioAnnotationPoint(x: Double(value.translation.width) * scale, y: Double(value.translation.height) * scale)
-                if part == .tail || (part == .box && handle.area == nil) {
-                    delta = StudioAnnotationGeometry.rotate(delta, around: StudioAnnotationPoint(x: 0, y: 0), degrees: -current.start.rotation)
-                }
+                // The geometry turns the pointer's move into the annotation's own frame where it needs to.
                 if let move = viewModel.moveAnnotation(
                     at: current.index,
                     from: current.start,
                     part: part,
-                    byX: delta.x,
-                    byY: delta.y,
+                    byX: Double(value.translation.width) * scale,
+                    byY: Double(value.translation.height) * scale,
                     drawnBoxCenter: current.drawnBoxCenter,
                     canvasSize: canvasSize
                 ) {
-                    guides = Guides(vertical: current.start.rotation == 0 && move.isOnVerticalCenter, horizontal: current.start.rotation == 0 && move.isOnHorizontalCenter)
+                    guides = Guides(vertical: move.isOnVerticalCenter, horizontal: move.isOnHorizontalCenter)
                 }
             }
             .onEnded { _ in endDrag() }

@@ -33,7 +33,7 @@ public sealed partial class StudioPreviewOverlay
 
     /// <summary>The grip geometry at pointer-down, independent of subsequent updates to the element.</summary>
     private sealed record AnnotationGrip(int Index, StudioAnnotationPart Part, StudioPoint? DrawnBoxCenter = null,
-        StudioPoint? Anchor = null, StudioPoint? HandlePoint = null, double Rotation = 0);
+        StudioPoint? Anchor = null, StudioPoint? HandlePoint = null);
 
     private void UpdateAnnotations()
     {
@@ -121,7 +121,7 @@ public sealed partial class StudioPreviewOverlay
         rotation.CenterX = (handle.Tip.X - box.X) / pixelsPerDip;
         rotation.CenterY = (handle.Tip.Y - box.Y) / pixelsPerDip;
         var center = new StudioPoint(box.X + (box.Width / 2), box.Y + (box.Height / 2));
-        area.Tag = new AnnotationGrip(handle.Index, StudioAnnotationPart.Box, center, Rotation: handle.Rotation);
+        area.Tag = new AnnotationGrip(handle.Index, StudioAnnotationPart.Box, center);
     }
 
     private void UpdateSelection(StudioAnnotationHandle handle, double pixelsPerDip)
@@ -154,7 +154,7 @@ public sealed partial class StudioPreviewOverlay
             if (i < outline.Points.Count) outline.Points[i] = dip;
             else outline.Points.Add(dip);
             UpdateGrip(point, new AnnotationGrip(handle.Index, parts[i],
-                Anchor: handle.Tip, HandlePoint: point, Rotation: handle.Rotation), pixelsPerDip);
+                Anchor: handle.Tip, HandlePoint: point), pixelsPerDip);
         }
 
         var top = StudioAnnotationGeometry.Rotate(new(box.X + box.Width / 2, box.Y), handle.Tip, handle.Rotation);
@@ -176,7 +176,7 @@ public sealed partial class StudioPreviewOverlay
         if (handle.Tail is { } tail)
         {
             tail = StudioAnnotationGeometry.Rotate(tail, handle.Tip, handle.Rotation);
-            UpdateGrip(tail, new AnnotationGrip(handle.Index, StudioAnnotationPart.Tail, Rotation: handle.Rotation), pixelsPerDip);
+            UpdateGrip(tail, new AnnotationGrip(handle.Index, StudioAnnotationPart.Tail), pixelsPerDip);
         }
     }
 
@@ -296,15 +296,10 @@ public sealed partial class StudioPreviewOverlay
             return;
         }
 
-        var delta = new StudioPoint(deltaX * pixelsPerDip, deltaY * pixelsPerDip);
-        if (grip.Part == StudioAnnotationPart.Tail || (grip.Part == StudioAnnotationPart.Box && !StudioAnnotationKinds.IsArea(start.Kind)))
+        // The geometry turns the pointer's move into the annotation's own frame where it needs to.
+        if (_viewModel.DragAnnotation(grip.Index, start, grip.Part, deltaX * pixelsPerDip, deltaY * pixelsPerDip, grip.DrawnBoxCenter) is { } move)
         {
-            delta = StudioAnnotationGeometry.Rotate(delta, default, -grip.Rotation);
-        }
-
-        if (_viewModel.DragAnnotation(grip.Index, start, grip.Part, delta.X, delta.Y, grip.DrawnBoxCenter) is { } move)
-        {
-            ShowAnnotationGuides(grip.Rotation == 0 && move.IsOnVerticalCenter, grip.Rotation == 0 && move.IsOnHorizontalCenter);
+            ShowAnnotationGuides(move.IsOnVerticalCenter, move.IsOnHorizontalCenter);
         }
     }
 
