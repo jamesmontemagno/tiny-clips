@@ -456,11 +456,7 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
         }
     }
 
-    public StudioStorageSummary GetStorageSummary()
-    {
-        var summaries = ListSummaries();
-        return new StudioStorageSummary(summaries.Count, summaries.Sum(summary => summary.SizeBytes));
-    }
+    public StudioStorageSummary GetStorageSummary() => StudioStorageSummary.FromListing(ListLibraryProjects());
 
     public StudioProject RecordExport(string projectId, string exportedPath)
     {
@@ -880,10 +876,9 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
     {
         var isFlat = project.Sources.Screen.External;
         var externalExists = !isFlat || File.Exists(project.Sources.Screen.File);
-        // A plan with nothing recorded has no recording to be missing.
-        var sourceExists = StudioProjectMedia.HasNoRootRecording(project) || (isFlat
-            ? externalExists
-            : File.Exists(Path.Combine(folder.Directory, project.Sources.Screen.File)));
+        var hasScreenRecording = !isFlat && File.Exists(Path.Combine(folder.Directory, project.Sources.Screen.File));
+        // A blank plan can be opened even though there is no recording to save.
+        var sourceExists = StudioProjectMedia.HasNoRootRecording(project) || (isFlat ? externalExists : hasScreenRecording);
 
         // A video on a drive that is not connected counts as missing, which keeps the project.
         var exportMissing = project.Exports.Length > 0 && !project.Exports.Any(IsStillWhereItWasSaved);
@@ -891,6 +886,7 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
             folder.Id, project.Name, project.CreatedAt, project.LastOpenedAt, project.Exports.Length == 0,
             isFlat, project.KeepSources, DirectorySize(folder.Directory), externalExists, exportMissing, sourceExists)
         {
+            HasScreenRecording = hasScreenRecording,
             IsPlanned = project.SchemaVersion >= 2 && project.Plan is not null,
             IsPlanOnly = StudioEditorModel.IsPlanOnlyProject(project),
             OpenSegmentCount = project.SchemaVersion >= 2 ? project.Plan?.OpenSegmentCount ?? 0 : 0,
@@ -1101,6 +1097,9 @@ public sealed record StudioProjectSummary(
     StudioTakeReference? TakeOf = null,
     int TakeCount = 0)
 {
+    /// <summary>Whether the screen recording is in the project folder to be saved out of it.</summary>
+    public bool HasScreenRecording { get; init; }
+
     /// <summary>Whether the project has a plan of segments to record (section 17).</summary>
     public bool IsPlanned { get; init; }
 
@@ -1197,7 +1196,31 @@ public sealed record StudioUnreadableProject(string Id, DateTimeOffset CreatedAt
 
 public sealed record StudioProjectListing(IReadOnlyList<StudioProjectSummary> Summaries, IReadOnlyList<StudioUnreadableProject> Unreadable);
 
-public sealed record StudioStorageSummary(int ProjectCount, long TotalBytes);
+/// <summary>
+/// All project folders in the listing, including unreadable ones. Open and most recently
+/// opened projects still count toward the size limit even when the size rule keeps them.
+/// </summary>
+public sealed record StudioStorageSummary(int ProjectCount, long TotalBytes, long CountedBytes)
+{
+    public long ExcludedBytes => TotalBytes - CountedBytes;
+
+    public static StudioStorageSummary FromListing(StudioProjectListing listing)
+    {
+        ArgumentNullException.ThrowIfNull(listing);
+        var total = listing.Unreadable.Sum(project => project.SizeBytes);
+        long counted = 0;
+        foreach (var project in listing.Summaries)
+        {
+            total = checked(total + project.SizeBytes);
+            if (project.IsRemovableByCleanup)
+            {
+                counted = checked(counted + project.SizeBytes);
+            }
+        }
+
+        return new StudioStorageSummary(listing.Summaries.Count + listing.Unreadable.Count, total, counted);
+    }
+}
 
 public sealed record StudioCleanupOptions(int RetentionDays = 30, long SizeCapBytes = 10L * 1024 * 1024 * 1024);
 

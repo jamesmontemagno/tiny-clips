@@ -928,6 +928,7 @@ Each export adds `{ path, exportedAt, bytes }` to `exports`, where `bytes` is th
 - Cleanup deletes the whole project folder. The exported video is untouched, and opening it in Studio later creates a flat project.
 - A folder that cannot be deleted because a file is in use is skipped and tried again next time. One failure does not stop the rest.
 - Cleanup runs shortly after app launch, each time an editor window closes, and when asked for in Settings. When both cleanup limits are 0, no project or unfinished recording folder is deleted automatically.
+- **Settings → Studio** shows total storage for all listed projects, including unreadable ones. When a storage limit is set, it also shows the eligible bytes that count toward that limit and the remaining, excluded bytes. The limit guides cleanup, not whether a project can be saved.
 
 ## 13. Fixtures
 

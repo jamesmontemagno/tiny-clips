@@ -37,6 +37,7 @@ own `CHANGELOG.md` at the repository root.
 - Studio’s timeline uses one fewer row. **Add clip** sits left of the clips, and a lone clip fills the strip. **Clip** sits beside **Add zoom**; edit buttons switch to icons with tooltips when their names won’t fit. Find **Add narration** in the **Audio** inspector.
 
 ### Fixed
+- **Settings → Studio** now shows how much project storage counts toward the limit and how much is excluded. **Clean up now** explains why it can leave storage above the limit. This is a UI-only fix; cleanup rules are unchanged. (#797)
 - The **Stop** button now cancels camera-only takes while the camera starts or the countdown runs, without saving a take. Pause and Restart remain disabled until recording begins. This is a UI-only fix; Agent Control is unchanged. (#782)
 - Studio prepares the narration preview at the selected playhead before the countdown, rather than first decoding the beginning of the project. Countdown audio is discarded; intentional pauses are not automatically trimmed.
 - Studio's Fade Through Black and Fade Through White transitions prepare the second clip before the join so playback no longer jumps past the fade-in when a decoder is slow to start. Clip timing and audio are unchanged.

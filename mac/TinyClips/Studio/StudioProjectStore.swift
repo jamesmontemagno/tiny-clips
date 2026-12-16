@@ -401,8 +401,23 @@ struct StudioUnreadableProject: Equatable, Sendable {
 }
 
 struct StudioStorageSummary: Equatable, Sendable {
-    var projectCount: Int
-    var totalBytes: Int64
+    let projectCount: Int
+    let totalBytes: Int64
+    let countedBytes: Int64
+    var excludedBytes: Int64 { totalBytes - countedBytes }
+
+    init(listing: StudioProjectListing) {
+        projectCount = listing.summaries.count + listing.unreadable.count
+        var total = listing.unreadable.reduce(Int64(0)) { $0 + max(0, $1.sizeOnDisk) }
+        var counted: Int64 = 0
+        for project in listing.summaries {
+            let bytes = max(0, project.sizeOnDisk)
+            total += bytes
+            if project.isRemovableByCleanup { counted += bytes }
+        }
+        totalBytes = total
+        countedBytes = counted
+    }
 }
 
 struct StudioProjectListing: Equatable, Sendable {
@@ -758,13 +773,7 @@ final class StudioProjectStore {
     }
 
     func storageSummary() throws -> StudioStorageSummary {
-        try withLock {
-            let summaries = try listSummariesUnlocked()
-            return StudioStorageSummary(
-                projectCount: summaries.count,
-                totalBytes: summaries.reduce(Int64(0)) { $0 + $1.sizeOnDisk }
-            )
-        }
+        StudioStorageSummary(listing: try listLibraryProjects())
     }
 
     @discardableResult

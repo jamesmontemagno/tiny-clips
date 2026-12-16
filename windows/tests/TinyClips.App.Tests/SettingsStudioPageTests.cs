@@ -209,6 +209,25 @@ public sealed partial class SettingsStudioPageTests
     }
 
     [Fact]
+    public void Storage_ExplainsTheLimitAndWrapsTheSummaryAndLiveCleanupStatus()
+    {
+        var elements = SettingsMarkup.Elements(StudioPage);
+        var summary = elements.Single(element => element.Attr(Id) == "StudioStorageSummaryText");
+        Assert.Equal("{x:Bind ViewModel.StudioStorageDisplay, Mode=OneWay}", summary.Attr("Text"));
+        Assert.Equal("Wrap", summary.Attr("TextWrapping"));
+        var explanation = summary.ElementsAfterSelf().First();
+        Assert.Contains("Drafts, pinned projects and projects without an available export don’t count toward the storage limit", explanation.Attr("Text"));
+        Assert.Equal("Wrap", explanation.Attr("TextWrapping"));
+        var limit = elements.Single(element => element.Attr("Header") == "Storage limit");
+        Assert.Contains("guides cleanup, not what you can save", limit.Attr("Description"));
+
+        var status = elements.Single(element => element.Attr(Id) == "StudioCleanupStatusText");
+        Assert.Equal("{x:Bind ViewModel.StudioCleanupStatus, Mode=OneWay}", status.Attr("Text"));
+        Assert.Equal("Wrap", status.Attr("TextWrapping"));
+        Assert.Equal("Polite", status.Attr("AutomationProperties.LiveSetting"));
+    }
+
+    [Fact]
     public void TheStudioPage_NamesEveryControl_AndSetsNoColourOfItsOwn()
     {
         var column = SettingsMarkup.Elements(StudioPage).First(element => element.Name.LocalName == "StackPanel");

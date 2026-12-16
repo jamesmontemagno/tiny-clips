@@ -8,8 +8,9 @@ import SwiftUI
 /// out of it, and with a row goes whatever listens on it.
 @MainActor
 private final class StudioSettingsProjects: ObservableObject {
-    @Published private(set) var projects: [StudioProjectSummary] = []
-    @Published private(set) var unreadableProjects: [StudioUnreadableProject] = []
+    private let library = StudioLibraryProjects()
+    var listing: StudioProjectListing { library.listing }
+    @Published private(set) var storage = StudioStorageSummary(listing: .init())
 
     /// The projects that are open in an editor, as of the last reload. Kept here because the
     /// registry that knows them tells nobody when they change.
@@ -18,6 +19,9 @@ private final class StudioSettingsProjects: ObservableObject {
     private var changes: AnyCancellable?
 
     init() {
+        // The draft rows and the storage figures come from the same background scan.
+        library.$listing.map(StudioStorageSummary.init(listing:)).assign(to: &$storage)
+
         // An editor opened or closed. While it was open it may have exported its project, or
         // deleted it, and nothing else tells this list.
         changes = NotificationCenter.default.publisher(for: .studioProjectsDidChange)
@@ -27,24 +31,37 @@ private final class StudioSettingsProjects: ObservableObject {
             }
     }
 
-    func reload() {
+    @discardableResult
+    func reload() -> Task<Void, Never>? {
         openProjectIDs = StudioWindowRegistry.shared.openProjectIDs
-        // On the App Store build this is what opens a save folder the user chose. The list
-        // says whether each exported video is still where it was saved, and could not see into
-        // that folder otherwise.
-        _ = SaveService.shared.outputDirectoryURL(for: .video)
-        Task {
-            // Sizing every project reads the disk, so it stays off the main thread.
-            let loaded = await Task.detached(priority: .utility) {
-                (
-                    (try? StudioProjectStore.shared.listSummaries()) ?? [],
-                    (try? StudioProjectStore.shared.listUnreadableProjects()) ?? []
-                )
-            }.value
-            projects = loaded.0
-            unreadableProjects = loaded.1
-        }
+        return library.refresh()
     }
+}
+
+extension StudioStorageSummary {
+    var storageText: String {
+        guard projectCount > 0 else { return "No projects" }
+        let label = projectCount == 1 ? "project" : "projects"
+        return "\(projectCount) \(label), \(sizeText(totalBytes))"
+    }
+
+    func limitBreakdown(sizeCapBytes: Int64) -> String? {
+        guard projectCount > 0, sizeCapBytes > 0 else { return nil }
+        return "\(sizeText(countedBytes)) toward the limit · \(sizeText(excludedBytes)) excluded"
+    }
+
+    func nothingRemovedText(sizeCapBytes: Int64) -> String {
+        guard sizeCapBytes > 0, totalBytes > sizeCapBytes else { return "Nothing to remove." }
+        if countedBytes <= sizeCapBytes {
+            return "Nothing to remove. Drafts, pinned projects and other protected projects don’t count toward the limit."
+        }
+        return "Nothing removed. The size rule keeps open projects and the most recently opened project. Cleanup retries failed deletions later."
+    }
+}
+
+private func sizeText(_ bytes: Int64) -> String {
+    // Use the same 1,024-based units as StudioCleanupOptions.
+    bytes == 0 ? "0 B" : ByteCountFormatter.string(fromByteCount: bytes, countStyle: .binary)
 }
 
 /// Settings for Tiny Clips Studio: project storage and drafts without an available exported video.
@@ -141,7 +158,7 @@ struct StudioSettingsSection: View {
         SettingsFormSection(
             "Storage",
             icon: "internaldrive",
-            footer: "Studio keeps the original screen and camera recordings so a video can be rearranged later. Removing a project does not remove the videos you exported from it. Drafts are never removed automatically, and neither is a project whose exported video is gone."
+            footer: "The limit controls automatic cleanup, not how much you can save. Drafts, projects marked “Keep this project” and projects with missing exports don’t count toward the limit and are never removed automatically. Cleanup never deletes exported videos."
         ) {
             Picker("Keep exported projects for", selection: $settings.studioSourceRetentionDays) {
                 Text("7 days").tag(7)
@@ -161,8 +178,13 @@ struct StudioSettingsSection: View {
             }
             .help("When exported projects use more than this, the ones opened longest ago are removed first, and the one you opened last is always kept. Drafts and projects you keep are not counted.")
 
-            LabeledContent("Storage used") {
-                Text(storageText)
+            LabeledContent {
+                Text(studioProjects.storage.storageText)
+            } label: {
+                Text("Storage used")
+                if let detail = studioProjects.storage.limitBreakdown(sizeCapBytes: settings.studioCleanupOptions.sizeCapBytes) {
+                    Text(detail)
+                }
             }
 
             SettingsActionRow(
@@ -177,9 +199,10 @@ struct StudioSettingsSection: View {
             }
         }
 
-        if !draftRows.isEmpty {
-            SettingsFormSection("Drafts", icon: "doc.on.doc", footer: savedRecordingNoteText) {
-                ForEach(draftRows) { row in
+        let rows = draftRows
+        if !rows.isEmpty {
+            SettingsFormSection("Drafts", icon: "doc.on.doc", footer: savedRecordingNoteText(in: rows)) {
+                ForEach(rows) { row in
                     draftRow(row)
                 }
             }
@@ -187,8 +210,8 @@ struct StudioSettingsSection: View {
     }
 
     /// What the last save of a screen recording said, while its draft is still in the list.
-    private var savedRecordingNoteText: String? {
-        guard let note = savedRecordingNote, draftRows.contains(where: { $0.id == note.projectID }) else {
+    private func savedRecordingNoteText(in rows: [DraftRow]) -> String? {
+        guard let note = savedRecordingNote, rows.contains(where: { $0.id == note.projectID }) else {
             return nil
         }
         return note.text
@@ -248,7 +271,7 @@ struct StudioSettingsSection: View {
     /// exporting, the ones whose exported video is gone, and after them the ones Studio cannot
     /// read.
     private var draftRows: [DraftRow] {
-        let drafts = studioProjects.projects
+        let drafts = studioProjects.listing.summaries
             .filter { $0.isDraftOrLostItsExport }
             .sorted { $0.createdAt > $1.createdAt }
             .map { project in
@@ -262,8 +285,7 @@ struct StudioSettingsSection: View {
                     deletionNote: project.takeDeletionNote
                 )
             }
-        let unreadable = studioProjects.unreadableProjects
-            .sorted { $0.createdAt > $1.createdAt }
+        let unreadable = studioProjects.listing.unreadable
             .map { project in
                 DraftRow(
                     id: project.id,
@@ -286,26 +308,6 @@ struct StudioSettingsSection: View {
         return notes.isEmpty ? nil : notes.joined(separator: " ")
     }
 
-    private var projectCount: Int {
-        studioProjects.projects.count + studioProjects.unreadableProjects.count
-    }
-
-    private var totalBytes: Int64 {
-        studioProjects.projects.reduce(Int64(0)) { $0 + max(0, $1.sizeOnDisk) }
-            + studioProjects.unreadableProjects.reduce(Int64(0)) { $0 + max(0, $1.sizeOnDisk) }
-    }
-
-    private var storageText: String {
-        switch projectCount {
-        case 0:
-            return "No projects"
-        case 1:
-            return "1 project, \(sizeText(totalBytes))"
-        default:
-            return "\(projectCount) projects, \(sizeText(totalBytes))"
-        }
-    }
-
     private func displayName(_ project: StudioProjectSummary) -> String {
         let name = project.name.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty ? "Untitled Recording" : name
@@ -315,35 +317,31 @@ struct StudioSettingsSection: View {
         "\(Self.dateFormatter.string(from: createdAt)), \(sizeText(bytes))"
     }
 
-    private func sizeText(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-    }
-
     // MARK: - Actions
 
     private func cleanUpNow() {
         isCleaningUp = true
         cleanUpResult = nil
+        let sizeCapBytes = settings.studioCleanupOptions.sizeCapBytes
         StudioMaintenance.cleanUp { removed in
-            isCleaningUp = false
-            let result: String?
-            switch removed {
-            case .none:
-                result = nil
-            case .some(0):
-                result = "Nothing to remove."
-            case .some(1):
-                result = "Removed 1 project."
-            case .some(let count):
-                result = "Removed \(count) projects."
-            }
-            cleanUpResult = result
-            if let result {
+            Task {
+                await studioProjects.reload()?.value
+                isCleaningUp = false
+                guard let removed else { return }
+                let result: String
+                switch removed {
+                case 0:
+                    result = studioProjects.storage.nothingRemovedText(sizeCapBytes: sizeCapBytes)
+                case 1:
+                    result = "Removed 1 project."
+                default:
+                    result = "Removed \(removed) projects."
+                }
+                cleanUpResult = result
                 // The line appears beside a button that already has the focus, where VoiceOver
                 // would not come by it.
                 AccessibilityAnnouncementService.shared.announce(result, priority: .medium)
             }
-            studioProjects.reload()
         }
     }
 

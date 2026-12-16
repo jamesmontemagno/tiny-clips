@@ -795,7 +795,9 @@ public sealed partial class SettingsViewModel : ObservableObject
         await RefreshStudioCaptionModelsAsync();
     }
 
-    /// <summary>Project count and total size, such as "3 projects, 1.2 GB".</summary>
+    private StudioStorageSummary? _studioStorageSummary;
+
+    /// <summary>Project count and total size, with the breakdown when a storage limit is set.</summary>
     [ObservableProperty]
     private string _studioStorageDisplay = "Calculating\u2026";
 
@@ -1160,7 +1162,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         if (_studioProjects is null)
         {
-            StudioStorageDisplay = "Couldn't read Studio project storage.";
+            ShowStudioStorage(null);
             StudioDrafts.Clear();
             return Task.CompletedTask;
         }
@@ -1182,26 +1184,15 @@ public sealed partial class SettingsViewModel : ObservableObject
         try
         {
             // Sizing every project folder reads the disk, so it stays off the UI thread.
-            var listed = await Task.Run(() =>
+            var (listing, storage) = await Task.Run(() =>
             {
-                var summaries = _studioProjects.ListSummaries();
-                var unreadable = _studioProjects.ListUnreadableProjects();
-
-                // Whether each row can offer its screen recording to be saved.
-                var withRecording = summaries
-                    .Where(IsShownAsDraft)
-                    .Where(summary => _studioProjects.FindScreenRecording(summary.Id) is not null)
-                    .Select(summary => summary.Id)
-                    .ToHashSet(StringComparer.Ordinal);
-                return (Summaries: summaries, Unreadable: unreadable, WithRecording: withRecording);
+                var projects = _studioProjects.ListLibraryProjects();
+                return (projects, StudioStorageSummary.FromListing(projects));
             });
             if (!_closed && generation == _studioRefreshGeneration)
             {
-                var storage = new StudioStorageSummary(
-                    listed.Summaries.Count + listed.Unreadable.Count,
-                    listed.Summaries.Sum(summary => summary.SizeBytes) + listed.Unreadable.Sum(project => project.SizeBytes));
-                StudioStorageDisplay = FormatStudioStorage(storage);
-                ShowStudioDrafts(listed.Summaries, listed.Unreadable, listed.WithRecording);
+                ShowStudioStorage(storage);
+                ShowStudioDrafts(listing);
             }
         }
         catch (Exception ex)
@@ -1209,13 +1200,10 @@ public sealed partial class SettingsViewModel : ObservableObject
             Debug.WriteLine($"Unable to read Studio project storage: {ex}");
             if (!_closed && generation == _studioRefreshGeneration)
             {
-                StudioStorageDisplay = "Couldn't read Studio project storage.";
+                ShowStudioStorage(null);
             }
         }
     }
-
-    // Include edits to external videos here; only the tray menu omits their duplicate entries.
-    private static bool IsShownAsDraft(StudioProjectSummary summary) => summary.IsDraftOrLostItsExport;
 
     /// <summary>
     /// Shows projects without an available export, newest first, and after them the
@@ -1223,13 +1211,11 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// changes by itself is brought up to date, so a button in the list does not lose keyboard
     /// focus because another row changed.
     /// </summary>
-    private void ShowStudioDrafts(
-        IReadOnlyList<StudioProjectSummary> summaries,
-        IReadOnlyList<StudioUnreadableProject> unreadable,
-        IReadOnlySet<string> withRecording)
+    private void ShowStudioDrafts(StudioProjectListing listing)
     {
-        var drafts = summaries
-            .Where(IsShownAsDraft)
+        // Include edits to external videos here; only the tray menu omits their duplicate entries.
+        var drafts = listing.Summaries
+            .Where(summary => summary.IsDraftOrLostItsExport)
             .OrderByDescending(summary => summary.CreatedAt)
             .Select(summary => new StudioDraftItem(
                 summary.Id,
@@ -1242,9 +1228,9 @@ public sealed partial class SettingsViewModel : ObservableObject
                     StudioTakeLinkage.DraftNote(summary),
                 }.OfType<string>()),
                 canOpen: true,
-                canSaveRecording: withRecording.Contains(summary.Id),
+                canSaveRecording: summary.HasScreenRecording,
                 deleteNote: StudioTakeLinkage.DeleteNote(summary)))
-            .Concat(unreadable
+            .Concat(listing.Unreadable
                 .OrderByDescending(project => project.CreatedAt)
                 .Select(project => new StudioDraftItem(
                     project.Id,
@@ -1395,6 +1381,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         StudioCleanupStatus = "Cleaning up\u2026";
         try
         {
+            var limit = _settings.GetStudioCleanupOptions().SizeCapBytes;
             var result = await _studioCleanup.RunAsync();
             await RefreshStudioStorageAsync();
             if (!_closed)
@@ -1402,7 +1389,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 StudioCleanupStatus = result switch
                 {
                     null => "Cleanup couldn't finish. Try again later.",
-                    { DeletedProjectCount: 0 } => "Nothing needed cleaning up.",
+                    { DeletedProjectCount: 0 } => GetNothingRemovedStatus(limit),
                     { DeletedProjectCount: 1 } => "Removed 1 project.",
                     _ => $"Removed {result.DeletedProjectCount:N0} projects.",
                 };
@@ -1414,10 +1401,32 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
-    private static string FormatStudioStorage(StudioStorageSummary summary)
+    private string GetNothingRemovedStatus(long limit)
     {
+        if (_studioStorageSummary is not { } summary || limit <= 0 || summary.TotalBytes <= limit)
+        {
+            return "Nothing needed cleaning up.";
+        }
+
+        return summary.CountedBytes <= limit
+            ? "Nothing to remove. Drafts, pinned projects and other protected projects don’t count toward the limit."
+            : "Nothing removed. The size rule keeps open projects and the most recently opened project. Cleanup retries failed deletions later.";
+    }
+
+    private void ShowStudioStorage(StudioStorageSummary? summary)
+    {
+        _studioStorageSummary = summary;
+        if (summary is null)
+        {
+            StudioStorageDisplay = "Couldn't read Studio project storage.";
+            return;
+        }
+
         var projectLabel = summary.ProjectCount == 1 ? "project" : "projects";
-        return $"{summary.ProjectCount:N0} {projectLabel}, {FormatFileSize(summary.TotalBytes)}";
+        var total = $"{summary.ProjectCount:N0} {projectLabel}, {FormatFileSize(summary.TotalBytes)}";
+        StudioStorageDisplay = summary.ProjectCount > 0 && _settings.StudioStorageCapGigabytes > 0
+            ? $"{total} total\n{FormatFileSize(summary.CountedBytes)} toward the limit · {FormatFileSize(summary.ExcludedBytes)} excluded"
+            : total;
     }
 
     private void RestoreScalarSettings(SettingsSectionKind? kind = null)
@@ -2089,6 +2098,10 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
 
         Persist(SettingsSectionKind.Studio, () => _settings.StudioStorageCapGigabytes = (int)Math.Round(value));
+        if (_studioStorageSummary is not null)
+        {
+            ShowStudioStorage(_studioStorageSummary);
+        }
     }
 
     partial void OnShowVideoCapturePickerChanged(bool value) =>
