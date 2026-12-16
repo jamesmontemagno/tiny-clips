@@ -1184,22 +1184,15 @@ public sealed partial class SettingsViewModel : ObservableObject
         try
         {
             // Sizing every project folder reads the disk, so it stays off the UI thread.
-            var (listing, storage, withRecording) = await Task.Run(() =>
+            var (listing, storage) = await Task.Run(() =>
             {
                 var projects = _studioProjects.ListLibraryProjects();
-
-                // Whether each row can offer its screen recording to be saved.
-                var recordings = projects.Summaries
-                    .Where(IsShownAsDraft)
-                    .Where(summary => _studioProjects.FindScreenRecording(summary.Id) is not null)
-                    .Select(summary => summary.Id)
-                    .ToHashSet(StringComparer.Ordinal);
-                return (projects, StudioStorageSummary.FromListing(projects), recordings);
+                return (projects, StudioStorageSummary.FromListing(projects));
             });
             if (!_closed && generation == _studioRefreshGeneration)
             {
                 ShowStudioStorage(storage);
-                ShowStudioDrafts(listing.Summaries, listing.Unreadable, withRecording);
+                ShowStudioDrafts(listing);
             }
         }
         catch (Exception ex)
@@ -1212,22 +1205,17 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
-    // Include edits to external videos here; only the tray menu omits their duplicate entries.
-    private static bool IsShownAsDraft(StudioProjectSummary summary) => summary.IsDraftOrLostItsExport;
-
     /// <summary>
     /// Shows projects without an available export, newest first, and after them the
     /// projects that cannot be read. Rows that are still there keep their place, and only what
     /// changes by itself is brought up to date, so a button in the list does not lose keyboard
     /// focus because another row changed.
     /// </summary>
-    private void ShowStudioDrafts(
-        IReadOnlyList<StudioProjectSummary> summaries,
-        IReadOnlyList<StudioUnreadableProject> unreadable,
-        IReadOnlySet<string> withRecording)
+    private void ShowStudioDrafts(StudioProjectListing listing)
     {
-        var drafts = summaries
-            .Where(IsShownAsDraft)
+        // Include edits to external videos here; only the tray menu omits their duplicate entries.
+        var drafts = listing.Summaries
+            .Where(summary => summary.IsDraftOrLostItsExport)
             .OrderByDescending(summary => summary.CreatedAt)
             .Select(summary => new StudioDraftItem(
                 summary.Id,
@@ -1240,9 +1228,9 @@ public sealed partial class SettingsViewModel : ObservableObject
                     StudioTakeLinkage.DraftNote(summary),
                 }.OfType<string>()),
                 canOpen: true,
-                canSaveRecording: withRecording.Contains(summary.Id),
+                canSaveRecording: summary.HasScreenRecording,
                 deleteNote: StudioTakeLinkage.DeleteNote(summary)))
-            .Concat(unreadable
+            .Concat(listing.Unreadable
                 .OrderByDescending(project => project.CreatedAt)
                 .Select(project => new StudioDraftItem(
                     project.Id,
@@ -1393,6 +1381,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         StudioCleanupStatus = "Cleaning up\u2026";
         try
         {
+            var limit = _settings.GetStudioCleanupOptions().SizeCapBytes;
             var result = await _studioCleanup.RunAsync();
             await RefreshStudioStorageAsync();
             if (!_closed)
@@ -1400,7 +1389,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 StudioCleanupStatus = result switch
                 {
                     null => "Cleanup couldn't finish. Try again later.",
-                    { DeletedProjectCount: 0 } => GetNothingRemovedStatus(),
+                    { DeletedProjectCount: 0 } => GetNothingRemovedStatus(limit),
                     { DeletedProjectCount: 1 } => "Removed 1 project.",
                     _ => $"Removed {result.DeletedProjectCount:N0} projects.",
                 };
@@ -1412,9 +1401,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
-    private string GetNothingRemovedStatus()
+    private string GetNothingRemovedStatus(long limit)
     {
-        var limit = _settings.GetStudioCleanupOptions().SizeCapBytes;
         if (_studioStorageSummary is not { } summary || limit <= 0 || summary.TotalBytes <= limit)
         {
             return "Nothing needed cleaning up.";
@@ -1422,7 +1410,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         return summary.CountedBytes <= limit
             ? "Nothing to remove. Drafts, pinned projects and other protected projects don’t count toward the limit."
-            : "Nothing to remove. The size rule keeps open projects and the most recently opened project.";
+            : "Nothing removed. The size rule keeps open projects and the most recently opened project. Cleanup retries failed deletions later.";
     }
 
     private void ShowStudioStorage(StudioStorageSummary? summary)

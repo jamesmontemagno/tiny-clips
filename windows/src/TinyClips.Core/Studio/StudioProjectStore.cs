@@ -876,10 +876,9 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
     {
         var isFlat = project.Sources.Screen.External;
         var externalExists = !isFlat || File.Exists(project.Sources.Screen.File);
-        // A plan with nothing recorded has no recording to be missing.
-        var sourceExists = StudioProjectMedia.HasNoRootRecording(project) || (isFlat
-            ? externalExists
-            : File.Exists(Path.Combine(folder.Directory, project.Sources.Screen.File)));
+        var hasScreenRecording = !isFlat && File.Exists(Path.Combine(folder.Directory, project.Sources.Screen.File));
+        // A blank plan can be opened even though there is no recording to save.
+        var sourceExists = StudioProjectMedia.HasNoRootRecording(project) || (isFlat ? externalExists : hasScreenRecording);
 
         // A video on a drive that is not connected counts as missing, which keeps the project.
         var exportMissing = project.Exports.Length > 0 && !project.Exports.Any(IsStillWhereItWasSaved);
@@ -887,6 +886,7 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
             folder.Id, project.Name, project.CreatedAt, project.LastOpenedAt, project.Exports.Length == 0,
             isFlat, project.KeepSources, DirectorySize(folder.Directory), externalExists, exportMissing, sourceExists)
         {
+            HasScreenRecording = hasScreenRecording,
             IsPlanned = project.SchemaVersion >= 2 && project.Plan is not null,
             IsPlanOnly = StudioEditorModel.IsPlanOnlyProject(project),
             OpenSegmentCount = project.SchemaVersion >= 2 ? project.Plan?.OpenSegmentCount ?? 0 : 0,
@@ -1097,6 +1097,9 @@ public sealed record StudioProjectSummary(
     StudioTakeReference? TakeOf = null,
     int TakeCount = 0)
 {
+    /// <summary>Whether the screen recording is in the project folder to be saved out of it.</summary>
+    public bool HasScreenRecording { get; init; }
+
     /// <summary>Whether the project has a plan of segments to record (section 17).</summary>
     public bool IsPlanned { get; init; }
 

@@ -825,6 +825,7 @@ public sealed class StudioProjectStoreTests : IDisposable
         var sources = project.Sources;
         store.Save(project with { Sources = sources with { Screen = sources.Screen with { File = "take-two.mp4" } } });
         Assert.Equal(renamed, store.FindScreenRecording(project.Id));
+        Assert.True(Assert.Single(store.ListLibraryProjects().Summaries).HasScreenRecording);
 
         store.Delete(project.Id);
         Assert.Null(store.FindScreenRecording(project.Id));

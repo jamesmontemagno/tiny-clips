@@ -306,11 +306,26 @@ public sealed class SettingsViewModelStudioTests : IDisposable
             vm.StudioDrafts.Select(row => row.Note));
         Assert.Equal([true, true, true, false], vm.StudioDrafts.Select(row => row.CanOpen));
         Assert.Equal([true, false, true, true], vm.StudioDrafts.Select(row => row.CanSaveRecording));
+        Assert.Equal(0, _counted.CallsTo(nameof(IStudioProjectStore.FindScreenRecording)));
         Assert.All(vm.StudioDrafts, row => Assert.False(row.IsOpen));
         Assert.Equal(Visibility.Visible, vm.StudioDraftsVisibility);
 
         // The numbers count every project, also the exported one that is no row.
         Assert.StartsWith("5 projects, ", vm.StudioStorageDisplay);
+    }
+
+    [Fact]
+    public async Task ABlankPlan_CanBeOpenedButHasNoRecordingToSave()
+    {
+        _projects.CreatePlannedProject("Plan", null, "1.9.0");
+        var vm = CreateViewModel();
+        Show(vm, SettingsSectionKind.Studio);
+        await vm.EnsureStudioStorageInitializedAsync();
+
+        var plan = Assert.Single(vm.StudioDrafts);
+        Assert.True(plan.CanOpen);
+        Assert.False(plan.CanSaveRecording);
+        Assert.Equal(0, _counted.CallsTo(nameof(IStudioProjectStore.FindScreenRecording)));
     }
 
     [Fact]
@@ -495,6 +510,7 @@ public sealed class SettingsViewModelStudioTests : IDisposable
         var (path, error) = await vm.SaveStudioScreenRecordingAsync(row);
 
         Assert.Null(error);
+        Assert.Equal(1, _counted.CallsTo(nameof(IStudioProjectStore.FindScreenRecording)));
         Assert.Equal(Path.Combine(VideosFolder, "Saved video 1.mp4"), path);
         Assert.Equal([CaptureType.Video], _names.AskedFor);
         Assert.Equal(Recording, File.ReadAllBytes(path!));
@@ -609,7 +625,7 @@ public sealed class SettingsViewModelStudioTests : IDisposable
     [InlineData(1, 0, Gigabyte + 1, ProtectedProjectsStatus)]
     [InlineData(1, Gigabyte - 1, 2, ProtectedProjectsStatus)]
     [InlineData(1, Gigabyte, 1, ProtectedProjectsStatus)]
-    [InlineData(1, Gigabyte + 1, 1, "Nothing to remove. The size rule keeps open projects and the most recently opened project.")]
+    [InlineData(1, Gigabyte + 1, 1, "Nothing removed. The size rule keeps open projects and the most recently opened project. Cleanup retries failed deletions later.")]
     public async Task CleanUpNow_ExplainsOnlyAnEnabledLimitExceededByTheRefreshedTotal(
         int limit, long counted, long excluded, string expected)
     {
@@ -628,6 +644,22 @@ public sealed class SettingsViewModelStudioTests : IDisposable
         Assert.Equal(expected, vm.StudioCleanupStatus);
         Assert.Equal(Visibility.Visible, vm.StudioCleanupStatusVisibility);
         Assert.Equal(2, _counted.CallsTo(nameof(IStudioProjectStore.ListLibraryProjects)));
+    }
+
+    [Fact]
+    public async Task CleanUpNow_ReportsTheLimitItRanWithEvenIfTheSettingChangesBeforeRefresh()
+    {
+        _settings.StudioStorageCapGigabytes = 1;
+        _counted.ListingOverride = new StudioProjectListing(
+            [], [new StudioUnreadableProject("damaged", _clock.GetUtcNow(), Gigabyte + 1, false)]);
+        var vm = CreateViewModel();
+        Show(vm, SettingsSectionKind.Studio);
+        _cleanup.CleanupCompleted += (_, _) => _settings.StudioStorageCapGigabytes = 0;
+
+        await vm.CleanUpStudioProjectsAsync();
+
+        Assert.Equal(ProtectedProjectsStatus, vm.StudioCleanupStatus);
+        Assert.DoesNotContain("toward the limit", vm.StudioStorageDisplay);
     }
 
     [Fact]
