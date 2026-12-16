@@ -15,14 +15,16 @@ public sealed class EditorEscapeTests
     }
 
     [Theory]
-    [InlineData(true, true, ScreenshotEditorEscapeAction.LeaveToTextInput)]
-    [InlineData(true, false, ScreenshotEditorEscapeAction.LeaveToTextInput)]
-    [InlineData(false, true, ScreenshotEditorEscapeAction.ClearCropSelection)]
-    [InlineData(false, false, ScreenshotEditorEscapeAction.Close)]
+    [InlineData(true, true, true, ScreenshotEditorEscapeAction.LeaveToTextInput)]
+    [InlineData(true, false, true, ScreenshotEditorEscapeAction.LeaveToTextInput)]
+    [InlineData(false, true, true, ScreenshotEditorEscapeAction.ClearCropSelection)]
+    [InlineData(false, true, false, ScreenshotEditorEscapeAction.ClearCropSelection)]
+    [InlineData(false, false, true, ScreenshotEditorEscapeAction.ClearAnnotationSelection)]
+    [InlineData(false, false, false, ScreenshotEditorEscapeAction.Close)]
     public void ResolveEditorAction_TakesOnlyTheFirstStepThatApplies(
-        bool textInputHasFocus, bool hasCropSelection, ScreenshotEditorEscapeAction expected)
+        bool textInputHasFocus, bool hasCropSelection, bool hasAnnotationSelection, ScreenshotEditorEscapeAction expected)
     {
-        Assert.Equal(expected, EditorEscape.ResolveEditorAction(textInputHasFocus, hasCropSelection));
+        Assert.Equal(expected, EditorEscape.ResolveEditorAction(textInputHasFocus, hasCropSelection, hasAnnotationSelection));
     }
 
     [Theory]

@@ -634,7 +634,7 @@ struct ScreenshotEditorCanvasView: View {
         case .magnify:
             return "Click a detail to magnify it. For keyboard placement or selection, move to the Magnify canvas or Selected lens element."
         case .move:
-            return "Select an annotation, drag inside it to move, drag a corner handle to resize, or drag the rotation grip above it to rotate. Right-click to clear the selection."
+            return "Select an annotation, drag inside it to move, drag a corner handle to resize, or drag the rotation grip above it to rotate. Click blank space or press Escape to clear the selection."
         case .background:
             return "Use the Background section in the sidebar to add padding, a background, and a frame."
         case .crop:
@@ -642,7 +642,7 @@ struct ScreenshotEditorCanvasView: View {
         default:
             let placement = [.emoji, .number, .text, .callout, .pointer].contains(viewModel.selectedTool) ? "Click" : "Drag"
             if viewModel.editableSelectionIndex != nil {
-                return "Drag the selected annotation or its handles to adjust it. Right-click to deselect and change tool defaults. \(placement) elsewhere to add another. Use Move to select an older annotation."
+                return "Drag the selected annotation or its handles to adjust it. Press Escape or right-click to deselect and change tool defaults. \(placement) elsewhere to add another. Use Move to select an older annotation."
             }
             return "\(placement) to add an annotation. It will be selected for editing."
         }

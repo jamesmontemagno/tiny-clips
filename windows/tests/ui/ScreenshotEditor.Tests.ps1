@@ -276,12 +276,19 @@ Test-UI "Rectangle gestures edit only their starting target and keep the drawing
         Invoke-UI drag (PointAt .40 .45) (PointAt .52 .63) @firstTarget # resize A
         Invoke-UI drag (PointAt .48 .56) (PointAt .64 .56) @firstTarget # move from the expanded body
 
-        # A left click outside is too small to commit and leaves A selected.
+        # A click outside clears selection without adding an annotation or changing tools.
         Invoke-UI click --at (PointAt .12 .52) @firstTarget
-        Assert-StrokeWidth 15
-        # Right-click clears A and shows the tool's defaults without editing A.
-        Invoke-UI click --at (PointAt .12 .52) @firstTarget --right
         Invoke-UI wait-for "EditorDeleteButton" @firstTarget -p IsEnabled --value False -t 3000
+        Assert-StrokeWidth 4
+        Invoke-UI wait-for "EditorToolRectangle" @firstTarget --value On -t 3000
+
+        Invoke-UI invoke "EditorToolSelect" @firstTarget
+        Invoke-UI click --at (PointAt .64 .49) @firstTarget
+        Assert-StrokeWidth 15
+        Invoke-UI send-keys "escape" @firstTarget --via send-input
+        Invoke-UI wait-for "EditorDeleteButton" @firstTarget -p IsEnabled --value False -t 3000
+        Invoke-UI wait-for "ScreenshotEditorTitleBar" @firstTarget -t 3000
+        Invoke-UI invoke "EditorToolRectangle" @firstTarget
         Assert-StrokeWidth 4
         Invoke-UI set-value "EditorStrokeSlider" 9 @firstTarget
         Invoke-UI drag (PointAt .12 .52) (PointAt .60 .67) @firstTarget

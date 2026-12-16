@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 - **Tiny Clips - Nightly** now uses that name in macOS and in the app, with a green app icon including in the menu bar when idle. The recording indicator stays red.
 
 ### Fixed
+- In the screenshot editor, clicking blank space with a drawing tool or pressing Esc deselects the annotation without closing the editor. New annotations are still selected automatically.
 - On macOS, if the screen recording or Studio project fails to save, Tiny Clips keeps the finished webcam video and tells you where to find it. Webcam videos saved to the video folder also appear in Recent Captures. (#796)
 - **Settings → Studio** now shows how much project storage counts toward the cleanup limit and how much is excluded. **Clean Up Now** explains why it can leave more than the limit on disk. This is a display change only; cleanup rules are unchanged. (#797)
 

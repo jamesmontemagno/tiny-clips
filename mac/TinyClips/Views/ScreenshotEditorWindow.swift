@@ -2617,7 +2617,8 @@ struct ScreenshotEditorView: View {
         switch ScreenshotEditorEscapeAction.resolve(
             isEditingTextAnnotation: viewModel.textEditPosition != nil,
             textFieldHasFocus: textFieldHasFocus,
-            hasCropSelection: viewModel.hasCropSelection
+            hasCropSelection: viewModel.hasCropSelection,
+            hasAnnotationSelection: viewModel.editableSelectionIndex != nil
         ) {
         case .cancelTextAnnotation:
             viewModel.cancelTextAnnotation()
@@ -2625,6 +2626,8 @@ struct ScreenshotEditorView: View {
             return false
         case .clearCropSelection:
             viewModel.clearCropSelection()
+        case .clearAnnotationSelection:
+            viewModel.clearAnnotationSelection()
         case .close:
             close(trigger: .escapeKey)
         }

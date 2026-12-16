@@ -2054,8 +2054,9 @@ public sealed partial class EditorCanvas : UserControl
 
         // Below Fit the zoomed overlay no longer covers the viewport. Only accept bare
         // viewport hits here, never bubbled content or scroll bar presses.
+        var isViewportMargin = sender is ScrollView;
         if (sender is ScrollView viewport &&
-            (_controller.Tool != EditTool.Crop || _spacePressed ||
+            (_spacePressed ||
              e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch ||
              !(ReferenceEquals(e.OriginalSource, viewport.ScrollPresenter) || ReferenceEquals(e.OriginalSource, viewport))))
         {
@@ -2097,6 +2098,16 @@ public sealed partial class EditorCanvas : UserControl
 
         var p = pointerPoint.Position;
         var tool = _controller.Tool;
+
+        if (isViewportMargin && tool != EditTool.Crop)
+        {
+            if (_controller.SelectedAnnotation is not null)
+            {
+                _controller.Select(null);
+                e.Handled = true;
+            }
+            return;
+        }
 
         if (tool == EditTool.Crop)
         {
@@ -2151,6 +2162,7 @@ public sealed partial class EditorCanvas : UserControl
         if (tool == EditTool.Magnify)
         {
             if (IsInsideScreenshot(pixel)) _controller.PlaceLens(pixel);
+            else if (_controller.SelectedAnnotation is not null) _controller.Select(null);
             return;
         }
 
@@ -2264,9 +2276,10 @@ public sealed partial class EditorCanvas : UserControl
             UpdateCropSelection(e.GetCurrentPoint(OverlayCanvas).Position, isFinal: true);
         }
         FinishPointerInteraction();
-        if (wasDragging && _controller.Tool != EditTool.Crop)
+        if (wasDragging && _controller.Tool != EditTool.Crop &&
+            !_controller.CommitActiveAnnotation() && _controller.SelectedAnnotation is not null)
         {
-            _controller.CommitActiveAnnotation();
+            _controller.Select(null);
         }
     }
 

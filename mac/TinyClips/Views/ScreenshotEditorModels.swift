@@ -1522,16 +1522,19 @@ enum ScreenshotEditorEscapeAction: Equatable {
     /// Esc in a sidebar text field leaves the field; it never closes the editor.
     case leaveTextField
     case clearCropSelection
+    case clearAnnotationSelection
     case close
 
     static func resolve(
         isEditingTextAnnotation: Bool,
         textFieldHasFocus: Bool,
-        hasCropSelection: Bool
+        hasCropSelection: Bool,
+        hasAnnotationSelection: Bool
     ) -> ScreenshotEditorEscapeAction {
         if isEditingTextAnnotation { return .cancelTextAnnotation }
         if textFieldHasFocus { return .leaveTextField }
         if hasCropSelection { return .clearCropSelection }
+        if hasAnnotationSelection { return .clearAnnotationSelection }
         return .close
     }
 }

@@ -1633,11 +1633,12 @@ final class CaptureMathTests: XCTestCase {
     }
 
     func testScreenshotEditorEscapeTakesOneStepAtATimeBeforeClosing() {
-        func action(annotation: Bool, textField: Bool, crop: Bool) -> ScreenshotEditorEscapeAction {
+        func action(annotation: Bool, textField: Bool, crop: Bool, selected: Bool = false) -> ScreenshotEditorEscapeAction {
             ScreenshotEditorEscapeAction.resolve(
                 isEditingTextAnnotation: annotation,
                 textFieldHasFocus: textField,
-                hasCropSelection: crop
+                hasCropSelection: crop,
+                hasAnnotationSelection: selected
             )
         }
 
@@ -1646,6 +1647,10 @@ final class CaptureMathTests: XCTestCase {
         XCTAssertEqual(action(annotation: false, textField: true, crop: true), .leaveTextField)
         XCTAssertEqual(action(annotation: false, textField: true, crop: false), .leaveTextField)
         XCTAssertEqual(action(annotation: false, textField: false, crop: true), .clearCropSelection)
+        XCTAssertEqual(action(annotation: true, textField: true, crop: true, selected: true), .cancelTextAnnotation)
+        XCTAssertEqual(action(annotation: false, textField: true, crop: false, selected: true), .leaveTextField)
+        XCTAssertEqual(action(annotation: false, textField: false, crop: true, selected: true), .clearCropSelection)
+        XCTAssertEqual(action(annotation: false, textField: false, crop: false, selected: true), .clearAnnotationSelection)
         XCTAssertEqual(action(annotation: false, textField: false, crop: false), .close)
     }
 

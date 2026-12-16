@@ -78,7 +78,7 @@
                 </Canvas>
                 <Canvas
                     x:Name="OverlayCanvas"
-                    AutomationProperties.HelpText="In Crop, Alt and arrows resize, arrows move, Shift steps ten pixels, Enter applies, and Escape clears. In Magnify, Enter places a lens at the image center, Control Tab selects the next lens, and arrow keys move the selected lens. In Text, Control Tab selects the next text or callout and Enter edits its text. Arrow keys move a selected callout, Shift Left or Right changes its width, and Alt and arrows move its tip. Right-click deselects. Hold Space and drag to pan."
+                    AutomationProperties.HelpText="In Crop, Alt and arrows resize, arrows move, Shift steps ten pixels, Enter applies, and Escape clears. In Magnify, Enter places a lens at the image center, Control Tab selects the next lens, and arrow keys move the selected lens. In Text, Control Tab selects the next text or callout and Enter edits its text. Arrow keys move a selected callout, Shift Left or Right changes its width, and Alt and arrows move its tip. Press Escape or right-click to deselect an annotation. Hold Space and drag to pan."
                     AutomationProperties.Name="Screenshot annotation canvas"
                     Background="Transparent"
                     DoubleTapped="OnOverlayDoubleTapped"

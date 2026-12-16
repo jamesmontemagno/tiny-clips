@@ -1750,13 +1750,13 @@ internal sealed class EditorController : IDisposable
         AnnotationVisualInvalidated?.Invoke(this, ann);
     }
 
-    /// <summary>Commits the active drag annotation if it is large/long enough to be meaningful.</summary>
-    public void CommitActiveAnnotation()
+    /// <summary>Returns whether the active drawing was large enough to commit.</summary>
+    public bool CommitActiveAnnotation()
     {
         var ann = ActiveAnnotation;
         if (ann is null)
         {
-            return;
+            return false;
         }
 
         if (ann.Tool == EditTool.Pen)
@@ -1782,6 +1782,7 @@ internal sealed class EditorController : IDisposable
         {
             ActiveAnnotationDiscarded?.Invoke(this, ann);
         }
+        return significant;
     }
 
     /// <summary>
