@@ -8,7 +8,6 @@
     xmlns:local="using:TinyClips.App"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:ui="using:CommunityToolkit.WinUI"
-    Title="Welcome to Tiny Clips"
     mc:Ignorable="d">
     <Window.SystemBackdrop>
         <MicaBackdrop />
@@ -41,7 +40,7 @@
             Grid.Row="0"
             AutomationProperties.AutomationId="OnboardingTitleBar"
             IsPaneToggleButtonVisible="False"
-            Title="Welcome to Tiny Clips">
+            Title="{x:Bind Title}">
             <TitleBar.IconSource>
                 <ImageIconSource ImageSource="/Assets/AppIcon.ico" />
             </TitleBar.IconSource>
@@ -65,7 +64,9 @@
                 <TextBlock
                     HorizontalAlignment="Center"
                     Style="{StaticResource TitleLargeTextBlockStyle}"
-                    Text="Welcome to Tiny Clips" />
+                    Text="{x:Bind Title}"
+                    TextAlignment="Center"
+                    TextWrapping="Wrap" />
                 <TextBlock
                     MaxWidth="540"
                     HorizontalAlignment="Center"

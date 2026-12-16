@@ -21,7 +21,7 @@ class OnboardingWizardWindow: NSWindow, NSWindowDelegate {
         self.delegate = self
         self.isReleasedWhenClosed = false
         self.contentMinSize = NSSize(width: 460, height: 390)
-        self.title = "Welcome to Tiny Clips"
+        self.title = "Welcome to \(AppChannel.current.displayName)"
         self.center()
 
         let hostingView = NSHostingView(rootView: OnboardingWizardView(
@@ -461,10 +461,10 @@ private struct OnboardingWizardView: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 16) {
                 Image(systemName: "apple.logo")
-                Text("Tiny Clips")
+                Text(AppChannel.current.displayName)
                     .fontWeight(.semibold)
                 Spacer()
-                Image(systemName: "camera.viewfinder")
+                IdleMenuBarIcon()
                     .padding(8)
                     .background(Color.accentColor.opacity(0.2), in: RoundedRectangle(cornerRadius: 6))
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.accentColor, lineWidth: 2))
@@ -474,11 +474,11 @@ private struct OnboardingWizardView: View {
             .padding(12)
             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("macOS menu bar illustration. Tiny Clips is the camera icon near the clock.")
+            .accessibilityLabel("macOS menu bar illustration. Find \(AppChannel.current.displayName) near the clock.")
 
-            Label("Find Tiny Clips in your menu bar", systemImage: "arrow.up")
+            Label("Find \(AppChannel.current.displayName) in your menu bar", systemImage: "arrow.up")
                 .font(.headline)
-            Text("Click the camera icon at the top of your screen to start a capture or open Settings.")
+            Text("Click the icon at the top of your screen to start a capture or open Settings.")
                 .foregroundStyle(.secondary)
 
             Text("Or use a key binding")

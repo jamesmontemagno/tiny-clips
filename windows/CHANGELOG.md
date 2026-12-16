@@ -5,6 +5,9 @@ own `CHANGELOG.md` at the repository root.
 
 ## [Unreleased]
 
+### Changed
+- **Tiny Clips - Nightly** now uses that name in Windows and in the app, with green icons in Start, the system tray, and the app so you can tell it apart from the release build.
+
 ### Fixed
 - The live webcam preview no longer grows or gets clipped when recording a display with a different scale, such as a 150% secondary monitor. Saved video is unchanged.
 - If the screen recording or Studio project fails to save, Tiny Clips now saves the finished camera video separately as a `(webcam).mp4` file and lists it in Recent Captures. If it can't move the camera file, the notification tells you where to copy it from temporary storage. Regular Video still records the camera directly into the screen video. (#796)

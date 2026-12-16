@@ -29,6 +29,7 @@ public sealed partial class AboutSettingsSection : UserControl
 
     public bool IsStoreBuild => BuildFlavor.IsStoreBuild;
     public bool IsDirectBuild => BuildFlavor.IsDirectBuild && !BuildFlavor.IsNightlyBuild;
+    public string AppHeading => BuildFlavor.IsNightlyBuild ? BuildFlavor.DisplayName : "Tiny Clips for Windows";
 
     public AboutSettingsSection(SettingsViewModel viewModel)
     {

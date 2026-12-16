@@ -893,6 +893,7 @@ final class CaptureSettingsTests: XCTestCase {
         let release = AppChannel(infoDictionary: ["CFBundleName": "TinyClips"])
         XCTAssertFalse(release.isNightly)
         XCTAssertNil(release.commit)
+        XCTAssertEqual(release.displayName, "Tiny Clips")
         XCTAssertEqual(release.folderName, "TinyClips")
 
         let nightly = AppChannel(infoDictionary: [
@@ -900,6 +901,7 @@ final class CaptureSettingsTests: XCTestCase {
             AppChannel.commitInfoKey: "0123456789abcdef"
         ])
         XCTAssertTrue(nightly.isNightly)
+        XCTAssertEqual(nightly.displayName, "Tiny Clips - Nightly")
         XCTAssertEqual(nightly.folderName, "TinyClips Nightly")
         XCTAssertEqual(nightly.shortCommit, "0123456")
 

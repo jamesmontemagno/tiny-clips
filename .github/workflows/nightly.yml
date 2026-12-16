@@ -1,6 +1,6 @@
 name: Nightly
 
-# Publishes a side-by-side "Tiny Clips Nightly" build of the default branch for macOS and Windows,
+# Publishes a side-by-side "Tiny Clips - Nightly" build of the default branch for macOS and Windows,
 # and a prerelease of the Agent CLI on NuGet. A platform is only built when files that ship in its
 # app or package changed since its last nightly; see scripts/nightly/detect_changes.py.
 #
@@ -140,7 +140,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       SCHEME: TinyClips
-      APP_NAME: Tiny Clips Nightly
+      APP_NAME: Tiny Clips - Nightly
       BUNDLE_ID: com.tinyclips.app.nightly
       SPARKLE_VERSION: '2.8.1'
       STAMP: ${{ needs.detect.outputs.stamp }}
@@ -154,6 +154,14 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Prepare green macOS nightly icons
+        run: |
+          python -m pip install --only-binary=:all: Pillow==12.3.0
+          python shared/nightly_icons.py mac
 
       - name: Setup Xcode
         uses: maxim-lobanov/setup-xcode@v1
@@ -207,6 +215,7 @@ jobs:
           }
           set_key CFBundleShortVersionString "$version"
           set_key CFBundleVersion "$STAMP"
+          set_key CFBundleName "$APP_NAME"
           set_key CFBundleDisplayName "$APP_NAME"
           set_key SUFeedURL "$feed"
           set_key TinyClipsChannel nightly
@@ -229,6 +238,7 @@ jobs:
             CODE_SIGN_IDENTITY=- \
             DEVELOPMENT_TEAM=$APPLE_TEAM_ID \
             PRODUCT_BUNDLE_IDENTIFIER=$BUNDLE_ID \
+            INFOPLIST_KEY_CFBundleDisplayName="$APP_NAME" \
             MARKETING_VERSION=$MARKETING_VERSION \
             CURRENT_PROJECT_VERSION=$STAMP \
             OTHER_CODE_SIGN_FLAGS="--timestamp --options=runtime"
@@ -256,7 +266,7 @@ jobs:
             -exportOptionsPlist $RUNNER_TEMP/ExportOptions.plist \
             -allowProvisioningUpdates
 
-          # The nightly installs as its own app, and Sparkle keeps replacing that same bundle name.
+          # Give the downloadable bundle its nightly name without changing the product being archived.
           mv "$RUNNER_TEMP/Export/${{ env.SCHEME }}.app" "$RUNNER_TEMP/Export/$APP_NAME.app"
 
       - name: Check the nightly identity
@@ -271,6 +281,8 @@ jobs:
             fi
           }
           expect CFBundleIdentifier "$BUNDLE_ID"
+          expect CFBundleName "$APP_NAME"
+          expect CFBundleDisplayName "$APP_NAME"
           expect CFBundleShortVersionString "$MARKETING_VERSION"
           expect CFBundleVersion "$STAMP"
           expect TinyClipsChannel nightly
@@ -422,13 +434,13 @@ jobs:
           # The immutable build first: the feed must never point at an archive that is not there yet.
           if ! gh release view "$BUILD_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$BUILD_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "Tiny Clips Nightly for macOS $MARKETING_VERSION" \
+              --title "$APP_NAME for macOS $MARKETING_VERSION" \
               --notes-file "$RUNNER_TEMP/release-notes.md" --prerelease --latest=false
           fi
           upload "$BUILD_TAG" "$RUNNER_TEMP/$ZIP_NAME"
 
-          ensure_release "$FEED_TAG" "Tiny Clips Nightly for macOS (auto-update feed)" \
-            "Rolling Sparkle feed of Tiny Clips Nightly. appcast.xml always describes the newest build and TinyClips-Nightly.zip is a copy of it. Every build also has its own mac-nightly release."
+          ensure_release "$FEED_TAG" "$APP_NAME for macOS (auto-update feed)" \
+            "Rolling Sparkle feed of $APP_NAME. appcast.xml always describes the newest build and TinyClips-Nightly.zip is a copy of it. Every build also has its own mac-nightly release."
           cp "$RUNNER_TEMP/$ZIP_NAME" "$RUNNER_TEMP/TinyClips-Nightly.zip"
           upload "$FEED_TAG" "$RUNNER_TEMP/TinyClips-Nightly.zip"
           upload "$FEED_TAG" "$RUNNER_TEMP/appcast.xml"
@@ -494,6 +506,15 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Prepare green Windows nightly icons
+        shell: bash
+        run: |
+          python -m pip install --only-binary=:all: Pillow==12.3.0
+          python shared/nightly_icons.py windows
 
       - name: Place NuGet caches in runner temp
         if: runner.os == 'Windows' && runner.environment == 'github-hosted'
@@ -729,7 +750,7 @@ jobs:
           $notes = @(Get-Content artifacts/windows/changes.md)
           $notes += ""
           $notes += "## Install"
-          $notes += "Open the App Installer file for your architecture: [x64]($feed/TinyClips-Nightly-x64.appinstaller) or [ARM64]($feed/TinyClips-Nightly-arm64.appinstaller). Tiny Clips Nightly installs next to Tiny Clips, keeps its own settings and captures, and updates itself from the nightly feed. Windows checks about every 24 hours and when the app starts."
+          $notes += "Open the App Installer file for your architecture: [x64]($feed/TinyClips-Nightly-x64.appinstaller) or [ARM64]($feed/TinyClips-Nightly-arm64.appinstaller). Tiny Clips - Nightly installs next to Tiny Clips, keeps its own settings and captures, and updates itself from the nightly feed. Windows checks about every 24 hours and when the app starts."
           $notes += ""
           $notes += "Open ``$feed/TinyClips-Nightly-x64.appinstaller`` with ``ms-appinstaller:?source=`` in front of it to skip the browser download."
           $notes += ""
@@ -769,7 +790,7 @@ jobs:
             gh release create $env:BUILD_TAG `
               --repo $repo `
               --target $env:GITHUB_SHA `
-              --title "Tiny Clips Nightly for Windows $env:PACKAGE_VERSION" `
+              --title "Tiny Clips - Nightly for Windows $env:PACKAGE_VERSION" `
               --notes-file artifacts/windows/release-notes.md `
               --prerelease `
               --latest=false
@@ -802,8 +823,8 @@ jobs:
             gh release create $feed `
               --repo $repo `
               --target $env:GITHUB_SHA `
-              --title "Tiny Clips Nightly for Windows (auto-update channel)" `
-              --notes "Rolling App Installer metadata for Tiny Clips Nightly. Each file references the signed MSIX of the newest build in its own windows-nightly release. The source archives identify only the commit that created this channel; use the App Installer assets for current channel state." `
+              --title "Tiny Clips - Nightly for Windows (auto-update channel)" `
+              --notes "Rolling App Installer metadata for Tiny Clips - Nightly. Each file references the signed MSIX of the newest build in its own windows-nightly release. The source archives identify only the commit that created this channel; use the App Installer assets for current channel state." `
               --prerelease `
               --latest=false
             if ($LASTEXITCODE -ne 0) { throw "Could not create the $feed rolling release." }
@@ -1060,7 +1081,7 @@ jobs:
             echo
             echo "Or follow the nightly: \`dotnet tool install -g TinyClips --prerelease\`, then \`dotnet tool update -g TinyClips --prerelease\`."
             echo
-            echo "To drive a Tiny Clips Nightly app instead of Tiny Clips, point the CLI at its endpoint and use a pairing of its own. See docs/agent-integration.md."
+            echo "To drive Tiny Clips - Nightly instead of Tiny Clips, point the CLI at its endpoint and use a pairing of its own. See docs/agent-integration.md."
             echo
             echo "## Build validation"
             echo "- Built from commit \`$GITHUB_SHA\`."

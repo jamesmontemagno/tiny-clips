@@ -1,7 +1,7 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 
 <!--
-  Tiny Clips Nightly installs next to Tiny Clips. The identity name is the only thing that tells
+  Tiny Clips - Nightly installs next to Tiny Clips. The identity name is the only thing that tells
   the two packages apart for Windows, so a nightly never replaces or is replaced by a release.
   The publisher stays the same: the nightly is signed with the release certificate profile.
   The nightly workflow stamps Identity Version (yyyy.MMdd.HHmm.0) before it builds.
@@ -22,7 +22,7 @@
   <mp:PhoneIdentity PhoneProductId="6C3F2A50-8D1B-4E57-9A73-5B0E7C1D2F84" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
   <Properties>
-    <DisplayName>Tiny Clips Nightly</DisplayName>
+    <DisplayName>Tiny Clips - Nightly</DisplayName>
     <PublisherDisplayName>Refractored LLC</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
@@ -41,7 +41,7 @@
       Executable="$targetnametoken$.exe"
       EntryPoint="$targetentrypoint$">
       <uap:VisualElements
-        DisplayName="Tiny Clips Nightly"
+        DisplayName="Tiny Clips - Nightly"
         Description="Nightly build of Tiny Clips: capture screenshots, video, and GIFs of any screen region."
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"
@@ -57,7 +57,7 @@
           <uap5:StartupTask
             TaskId="TinyClipsLaunchAtLogin"
             Enabled="false"
-            DisplayName="Tiny Clips Nightly" />
+            DisplayName="Tiny Clips - Nightly" />
         </uap5:Extension>
         <uap:Extension Category="windows.fileTypeAssociation">
           <uap:FileTypeAssociation Name="image">

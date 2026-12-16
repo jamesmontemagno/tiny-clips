@@ -23,6 +23,9 @@ struct AppChannel: Equatable {
         self.commit = commit?.isEmpty == false ? commit : nil
     }
 
+    var displayName: String { isNightly ? "Tiny Clips - Nightly" : "Tiny Clips" }
+    var settingsWindowTitle: String { "\(displayName) Settings" }
+
     /// The folder this app uses under Application Support, Pictures and Movies.
     var folderName: String { isNightly ? "TinyClips Nightly" : "TinyClips" }
 

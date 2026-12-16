@@ -206,8 +206,8 @@ does not start that feature or change its settings.
 | macOS (direct) | Unix socket `~/Library/Application Support/TinyClips/automation.sock` |
 | macOS (App Store) | Unix socket `~/Library/Containers/com.refractored.tinyclips/Data/tinyclips-automation.sock` |
 | Windows | Named pipe `\\.\pipe\TinyClips.Automation.<UserName>` (current-user ACL) |
-| macOS (Tiny Clips Nightly) | Unix socket `~/Library/Application Support/TinyClips Nightly/automation.sock` |
-| Windows (Tiny Clips Nightly) | Named pipe `\\.\pipe\TinyClips.Nightly.Automation.<UserName>` (current-user ACL) |
+| macOS (Tiny Clips - Nightly) | Unix socket `~/Library/Application Support/TinyClips Nightly/automation.sock` |
+| Windows (Tiny Clips - Nightly) | Named pipe `\\.\pipe\TinyClips.Nightly.Automation.<UserName>` (current-user ACL) |
 
 `TINYCLIPS_AUTOMATION_ENDPOINT` selects a single endpoint for the CLI. Without an override, the CLI tries the standard endpoints of the release app before sending a request; it never falls back to a nightly. `TINYCLIPS_AGENT_CONFIG` overrides the pairing configuration file; relative paths are resolved from the CLI's working directory.
 
@@ -223,7 +223,7 @@ Framing is one UTF-8 JSON object per line (`\n`). A connection may send several 
 
 ### Use a nightly app with the CLI
 
-[Tiny Clips Nightly](../README.md#nightly-builds) is a separate app with its own endpoint, Agent Control setting, and pairings, so a plain `tinyclips` command keeps talking to the release app. The protocol is unchanged, and the nightly still reports the `direct` build in `session.hello`. To drive a nightly instead, point the CLI at its endpoint and give it a pairing of its own. Pairing writes the saved token, and sharing the release app's file would replace that token:
+[Tiny Clips - Nightly](../README.md#nightly-builds) is a separate app with its own endpoint, Agent Control setting, and pairings, so a plain `tinyclips` command keeps talking to the release app. The protocol is unchanged, and the nightly still reports the `direct` build in `session.hello`. To drive a nightly instead, point the CLI at its endpoint and give it a pairing of its own. Pairing writes the saved token, and sharing the release app's file would replace that token:
 
 ```sh
 # macOS

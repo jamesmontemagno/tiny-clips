@@ -19,7 +19,7 @@
                 Text="About" />
 
             <controls:SettingsExpander
-                Header="Tiny Clips for Windows"
+                Header="{x:Bind AppHeading}"
                 IsExpanded="True">
                 <controls:SettingsExpander.HeaderIcon>
                     <BitmapIcon ShowAsMonochrome="False" UriSource="/Assets/AppIcon.ico" />

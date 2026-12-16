@@ -11,11 +11,13 @@ internal static class BuildFlavor
     public const bool IsDirectBuild = !IsStoreBuild;
 
 #if TINYCLIPS_NIGHTLY_BUILD
-    /// <summary>The side-by-side Tiny Clips Nightly package, updated from the nightly App Installer feed.</summary>
+    /// <summary>The side-by-side Tiny Clips - Nightly package, updated from the nightly App Installer feed.</summary>
     public const bool IsNightlyBuild = true;
 #else
     public const bool IsNightlyBuild = false;
 #endif
+
+    public const string DisplayName = IsNightlyBuild ? "Tiny Clips - Nightly" : "Tiny Clips";
 
     /// <summary>The commit a nightly was built from, or an empty string for any other build.</summary>
     public static string CommitSha { get; } = ReadCommit();

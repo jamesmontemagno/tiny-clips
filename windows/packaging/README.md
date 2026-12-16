@@ -262,7 +262,7 @@ certificate profile.
 
 ### Nightly builds
 
-`.github/workflows/nightly.yml` publishes **Tiny Clips Nightly**, a second package that installs
+`.github/workflows/nightly.yml` publishes **Tiny Clips - Nightly**, a second package that installs
 beside the release app. It builds `windows/src/TinyClips.App/Package.Nightly.appxmanifest`
 (`-p:TinyClipsNightlyBuild=true`) instead of `Package.appxmanifest`. The identity is
 `Refractored.TinyClips.Nightly`, with the same publisher and signing as the release package, so it
