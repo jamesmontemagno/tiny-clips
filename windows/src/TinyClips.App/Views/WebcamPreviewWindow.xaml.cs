@@ -17,8 +17,10 @@ namespace TinyClips.App;
 public sealed partial class WebcamPreviewWindow : Window
 {
     private readonly IWebcamCaptureService _capture;
+    private readonly MonitorInfo? _monitor;
     private readonly RectInt32 _captureBounds;
     private readonly int _margin;
+    private readonly SizeInt32 _previewSize;
     private readonly WebcamShape _shape;
     private readonly double? _cornerRadius;
     private const int ShapeInsetDip = 2;
@@ -43,6 +45,7 @@ public sealed partial class WebcamPreviewWindow : Window
         InitializeComponent();
         WindowCaptureVisibility.Register(this, alwaysExcluded: true);
         _capture = capture;
+        _monitor = monitor;
         _captureBounds = ResolveCaptureBounds(target, monitor, regionInVirtualDesktop);
         _corner = corner;
         _shape = shape;
@@ -51,7 +54,7 @@ public sealed partial class WebcamPreviewWindow : Window
         _margin = Math.Clamp((int)Math.Round(Math.Min(_captureBounds.Width, _captureBounds.Height) * 0.03), 12, 40);
 
         ConfigurePresenter();
-        ResizePreview(size, shape);
+        _previewSize = CalculatePreviewSize(size, shape);
         PreviewSurface.ConfigureShape(shape, cornerRadius);
 
         // Non-rectangular shapes are clipped twice: by the anti-aliased XAML shape and by the
@@ -74,13 +77,27 @@ public sealed partial class WebcamPreviewWindow : Window
             return;
         }
 
+        AppWindowPlacement.PrepareForTargetMonitor(AppWindow, hwnd, _monitor);
         SnapTo(_corner);
         PreviewSurface.Attach(_capture);
         AppWindow.Show(false);
 
         // Shape the window only after the first present: applying SetWindowRgn beforehand can
         // leave a WinUI surface blank (see CountdownWindow.RunAsync).
-        ApplyWindowShape(hwnd);
+        if (_shape != WebcamShape.Rectangle)
+        {
+            OverlayWindowHelpers.RemoveSystemBorder(hwnd);
+            ApplyWindowShape(hwnd);
+            AppWindow.Changed += OnAppWindowChanged;
+        }
+    }
+
+    private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
+    {
+        if (args.DidSizeChange && !_closed)
+        {
+            ApplyWindowShape(WindowNative.GetWindowHandle(this));
+        }
     }
 
     /// <summary>
@@ -90,12 +107,6 @@ public sealed partial class WebcamPreviewWindow : Window
     /// </summary>
     private void ApplyWindowShape(nint hwnd)
     {
-        if (_shape == WebcamShape.Rectangle)
-        {
-            return;
-        }
-
-        OverlayWindowHelpers.RemoveSystemBorder(hwnd);
         var size = AppWindow.Size;
         if (_shape == WebcamShape.Circle)
         {
@@ -122,7 +133,7 @@ public sealed partial class WebcamPreviewWindow : Window
         Close();
     }
 
-    private void ResizePreview(WebcamSizePreset size, WebcamShape shape)
+    private SizeInt32 CalculatePreviewSize(WebcamSizePreset size, WebcamShape shape)
     {
         var fraction = size switch
         {
@@ -161,20 +172,7 @@ public sealed partial class WebcamPreviewWindow : Window
             height = Math.Min(height, Math.Max(2, _captureBounds.Height - 2));
         }
 
-        AppWindow.Resize(new SizeInt32(width, height));
-
-        // Windows can enforce a minimum tracking size, so the window may come back non-square. A
-        // circular preview stretched into a non-square window renders as an oval, so square it up
-        // against whatever size actually took effect.
-        if (shape == WebcamShape.Circle)
-        {
-            var actual = AppWindow.Size;
-            if (actual.Width != actual.Height)
-            {
-                var side = Math.Max(actual.Width, actual.Height);
-                AppWindow.Resize(new SizeInt32(side, side));
-            }
-        }
+        return new SizeInt32(width, height);
     }
 
     private void ConfigurePresenter()
@@ -251,13 +249,42 @@ public sealed partial class WebcamPreviewWindow : Window
 
     private void SnapTo(WebcamCornerPosition corner)
     {
+        var position = GetCornerPosition(corner, _previewSize);
+        AppWindow.MoveAndResize(new RectInt32(position.X, position.Y, _previewSize.Width, _previewSize.Height));
+
+        // A drag can end on a different-DPI display. Snapping back may trigger Windows' suggested
+        // DPI resize, so restore the intended physical size after the move.
+        var actual = AppWindow.Size;
+        if (actual.Width != _previewSize.Width || actual.Height != _previewSize.Height)
+        {
+            AppWindow.Resize(_previewSize);
+            actual = AppWindow.Size;
+        }
+
+        // Windows can enforce a non-square minimum tracking size.
+        if (_shape == WebcamShape.Circle && actual.Width != actual.Height)
+        {
+            var side = Math.Max(actual.Width, actual.Height);
+            AppWindow.Resize(new SizeInt32(side, side));
+        }
+
+        var anchor = GetCornerPosition(corner, AppWindow.Size);
+        var current = AppWindow.Position;
+        if (current.X != anchor.X || current.Y != anchor.Y)
+        {
+            AppWindow.Move(anchor);
+        }
+    }
+
+    private PointInt32 GetCornerPosition(WebcamCornerPosition corner, SizeInt32 size)
+    {
         var x = IsLeft(corner)
             ? _captureBounds.X + _margin
-            : _captureBounds.X + _captureBounds.Width - AppWindow.Size.Width - _margin;
+            : _captureBounds.X + _captureBounds.Width - size.Width - _margin;
         var y = IsTop(corner)
             ? _captureBounds.Y + _margin
-            : _captureBounds.Y + _captureBounds.Height - AppWindow.Size.Height - _margin;
-        AppWindow.Move(new PointInt32(x, y));
+            : _captureBounds.Y + _captureBounds.Height - size.Height - _margin;
+        return new PointInt32(x, y);
     }
 
     private WebcamCornerPosition NearestCorner(PointInt32 center)
@@ -310,6 +337,7 @@ public sealed partial class WebcamPreviewWindow : Window
     {
         _closed = true;
         _cornerChanged = null;
+        AppWindow.Changed -= OnAppWindowChanged;
         PreviewSurface.Detach();
     }
 
