@@ -3,8 +3,11 @@ using System.Diagnostics;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using TinyClips.Core.Services;
+using Windows.ApplicationModel;
+using Windows.Management.Deployment;
 
 namespace TinyClips.App.Settings.Sections;
 
@@ -184,6 +187,55 @@ public sealed partial class AboutSettingsSection : UserControl
         {
             CheckForUpdatesButton.IsEnabled = true;
         }
+    }
+
+    private async void OnCheckForNightlyUpdatesClicked(object sender, RoutedEventArgs e)
+    {
+        CheckForNightlyUpdatesButton.IsEnabled = false;
+        try
+        {
+            SetNightlyUpdateStatus("Checking for Nightly updates...");
+
+            // Windows denies update queries on Package.Current itself.
+            var package = new PackageManager().FindPackageForUser(string.Empty, Package.Current.Id.FullName);
+            if (package?.GetAppInstallerInfo() is null)
+            {
+                SetNightlyUpdateStatus("No App Installer update feed is registered. Use the Nightly installer to enable updates.");
+                return;
+            }
+
+            var result = await package.CheckUpdateAvailabilityAsync();
+            switch (result.Availability)
+            {
+                case PackageUpdateAvailability.Available:
+                case PackageUpdateAvailability.Required:
+                    SetNightlyUpdateStatus("A Nightly update is available. Get the Nightly installer to update now.");
+                    break;
+                case PackageUpdateAvailability.NoUpdates:
+                    SetNightlyUpdateStatus("You're on the latest Nightly build.");
+                    break;
+                default:
+                    Debug.WriteLine($"Nightly update check returned {result.Availability}: {result.ExtendedError}");
+                    SetNightlyUpdateStatus("Couldn't check for Nightly updates. Try again or get the latest Nightly installer.");
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Nightly update check failed: {ex}");
+            SetNightlyUpdateStatus("Couldn't check for Nightly updates. Try again or get the latest Nightly installer.");
+        }
+        finally
+        {
+            CheckForNightlyUpdatesButton.IsEnabled = true;
+        }
+    }
+
+    private void SetNightlyUpdateStatus(string message)
+    {
+        NightlyUpdateStatusText.Text = message;
+        FrameworkElementAutomationPeer.CreatePeerForElement(NightlyUpdateStatusText)
+            ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     private async void OnCopyWingetCommandClicked(object sender, RoutedEventArgs e)
