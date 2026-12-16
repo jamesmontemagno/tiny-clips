@@ -3562,7 +3562,7 @@ final class StudioEditorModelTests: XCTestCase {
         let clip = try XCTUnwrap(map.clips.last)
         let fps = 30.0
         // The player draws each project frame at its start, at the source time the clip has then.
-        func source(atFrame frame: Double) -> Double {
+        func sourceTime(atFrame frame: Double) -> Double {
             clip.timeMap.outputToSource(min(max(0, frame / fps - clip.projectStart), clip.timeMap.outputDuration))
         }
         var recordingGridWasLate = false
@@ -3571,11 +3571,11 @@ final class StudioEditorModelTests: XCTestCase {
             let start = try XCTUnwrap(map.shownFrameStart(clipID: clip.id, sourceTime: playhead, framesPerSecond: fps))
             let frame = (try XCTUnwrap(map.projectTime(clipID: clip.id, sourceTime: playhead)) * fps + 1e-6).rounded(.down)
             XCTAssertLessThanOrEqual(start, playhead)
-            XCTAssertLessThanOrEqual(start, source(atFrame: frame) + 1e-9, "Drawn on the frame in view at \(playhead)")
+            XCTAssertLessThanOrEqual(start, sourceTime(atFrame: frame) + 1e-9, "Drawn on the frame in view at \(playhead)")
             if (frame - 1) / fps >= clip.projectStart {
-                XCTAssertGreaterThan(start, source(atFrame: frame - 1), "Not drawn on the frame before at \(playhead)")
+                XCTAssertGreaterThan(start, sourceTime(atFrame: frame - 1), "Not drawn on the frame before at \(playhead)")
             }
-            if (playhead * fps).rounded(.down) / fps > source(atFrame: frame) + 1e-9 { recordingGridWasLate = true }
+            if (playhead * fps).rounded(.down) / fps > sourceTime(atFrame: frame) + 1e-9 { recordingGridWasLate = true }
             playhead += 0.0037
         }
         XCTAssertTrue(recordingGridWasLate, "A start on the recording's frames would sometimes come a frame late")
