@@ -1,0 +1,340 @@
+{
+  "description": "Star, polygon, triangle, diamond, heart, checkmark, and xmark areas: their rect, the star and polygon parameters with their defaults and limits, the inside fill, and open checkmark and xmark shapes that are never filled",
+  "project": {
+    "schemaVersion": 1,
+    "id": "00000000-0000-0000-0000-000000000001",
+    "sources": {
+      "screen": {
+        "width": 1920,
+        "height": 1080,
+        "duration": 20
+      }
+    },
+    "canvas": {
+      "padding": 0
+    },
+    "screen": {
+      "cornerRadius": 0,
+      "shadow": 0
+    },
+    "scenes": [
+      {
+        "start": 0,
+        "layout": "screen"
+      }
+    ],
+    "overlays": {
+      "annotations": [
+        {
+          "kind": "star",
+          "attach": "frame",
+          "start": 0,
+          "end": 20,
+          "x": 0.25,
+          "y": 0.3,
+          "width": 0.2,
+          "height": 0.3
+        },
+        {
+          "kind": "star",
+          "attach": "frame",
+          "start": 0,
+          "end": 20,
+          "x": 0.5,
+          "y": 0.5,
+          "width": 0.1,
+          "height": 0.1,
+          "starPoints": 20,
+          "starInnerRatio": 0.05,
+          "shapeFill": "#ffd60a"
+        },
+        {
+          "kind": "polygon",
+          "attach": "frame",
+          "start": 0,
+          "end": 20,
+          "x": 0.75,
+          "y": 0.3,
+          "width": 0.1,
+          "height": 0.2,
+          "polygonSides": 3
+        },
+        {
+          "kind": "triangle",
+          "attach": "frame",
+          "start": 0,
+          "end": 20,
+          "x": 0.25,
+          "y": 0.75,
+          "width": 0.1,
+          "height": 0.1
+        },
+        {
+          "kind": "diamond",
+          "attach": "frame",
+          "start": 0,
+          "end": 20,
+          "x": 0.5,
+          "y": 0.75,
+          "width": 0.1,
+          "height": 0.1,
+          "style": "blue"
+        },
+        {
+          "kind": "heart",
+          "attach": "frame",
+          "start": 0,
+          "end": 20,
+          "x": 0.75,
+          "y": 0.75,
+          "width": 0.1,
+          "height": 0.1,
+          "shapeFill": "#ff453a",
+          "shapeFillOpacity": 0.8
+        },
+        {
+          "kind": "checkmark",
+          "attach": "frame",
+          "start": 0,
+          "end": 20,
+          "x": 0.1,
+          "y": 0.1,
+          "width": 0.1,
+          "height": 0.1,
+          "shapeFill": "#ffd60a"
+        },
+        {
+          "kind": "xmark",
+          "attach": "frame",
+          "start": 0,
+          "end": 20,
+          "x": 0.9,
+          "y": 0.1,
+          "width": 0.1,
+          "height": 0.1
+        },
+        {
+          "kind": "polygon",
+          "attach": "frame",
+          "start": 0,
+          "end": 20,
+          "x": 0.5,
+          "y": 0.2,
+          "width": 0.1,
+          "height": 0.1,
+          "polygonSides": 8.4
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "time": 1,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "textSize": {
+        "width": 300,
+        "height": 40
+      },
+      "expected": [
+        {
+          "index": 0,
+          "kind": "star",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 480.0,
+            "y": 324.0
+          },
+          "rect": {
+            "x": 288.0,
+            "y": 162.0,
+            "width": 384.0,
+            "height": 324.0
+          },
+          "stroke": 9.72,
+          "radius": 0,
+          "shapeFill": "",
+          "shapeFillOpacity": 0.35,
+          "starPoints": 5,
+          "starInnerRatio": 0.45
+        },
+        {
+          "index": 1,
+          "kind": "star",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 960.0,
+            "y": 540.0
+          },
+          "rect": {
+            "x": 864.0,
+            "y": 486.0,
+            "width": 192.0,
+            "height": 108.0
+          },
+          "stroke": 9.72,
+          "radius": 0,
+          "shapeFill": "#FFD60A",
+          "shapeFillOpacity": 0.35,
+          "starPoints": 12,
+          "starInnerRatio": 0.2
+        },
+        {
+          "index": 2,
+          "kind": "polygon",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 1440.0,
+            "y": 324.0
+          },
+          "rect": {
+            "x": 1344.0,
+            "y": 216.0,
+            "width": 192.0,
+            "height": 216.0
+          },
+          "stroke": 9.72,
+          "radius": 0,
+          "shapeFill": "",
+          "shapeFillOpacity": 0.35,
+          "polygonSides": 5
+        },
+        {
+          "index": 3,
+          "kind": "triangle",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 480.0,
+            "y": 810.0
+          },
+          "rect": {
+            "x": 384.0,
+            "y": 756.0,
+            "width": 192.0,
+            "height": 108.0
+          },
+          "stroke": 9.72,
+          "radius": 0,
+          "shapeFill": "",
+          "shapeFillOpacity": 0.35
+        },
+        {
+          "index": 4,
+          "kind": "diamond",
+          "opacity": 1,
+          "fill": "#0A84FF",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 960.0,
+            "y": 810.0
+          },
+          "rect": {
+            "x": 864.0,
+            "y": 756.0,
+            "width": 192.0,
+            "height": 108.0
+          },
+          "stroke": 9.72,
+          "radius": 0,
+          "shapeFill": "",
+          "shapeFillOpacity": 0.35
+        },
+        {
+          "index": 5,
+          "kind": "heart",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 1440.0,
+            "y": 810.0
+          },
+          "rect": {
+            "x": 1344.0,
+            "y": 756.0,
+            "width": 192.0,
+            "height": 108.0
+          },
+          "stroke": 9.72,
+          "radius": 0,
+          "shapeFill": "#FF453A",
+          "shapeFillOpacity": 0.8
+        },
+        {
+          "index": 6,
+          "kind": "checkmark",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 192.0,
+            "y": 108.0
+          },
+          "rect": {
+            "x": 96.0,
+            "y": 54.0,
+            "width": 192.0,
+            "height": 108.0
+          },
+          "stroke": 9.72,
+          "radius": 0,
+          "shapeFill": "",
+          "shapeFillOpacity": 0.35
+        },
+        {
+          "index": 7,
+          "kind": "xmark",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 1728.0,
+            "y": 108.0
+          },
+          "rect": {
+            "x": 1632.0,
+            "y": 54.0,
+            "width": 192.0,
+            "height": 108.0
+          },
+          "stroke": 9.72,
+          "radius": 0,
+          "shapeFill": "",
+          "shapeFillOpacity": 0.35
+        },
+        {
+          "index": 8,
+          "kind": "polygon",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 960.0,
+            "y": 216.0
+          },
+          "rect": {
+            "x": 864.0,
+            "y": 162.0,
+            "width": 192.0,
+            "height": 108.0
+          },
+          "stroke": 9.72,
+          "radius": 0,
+          "shapeFill": "",
+          "shapeFillOpacity": 0.35,
+          "polygonSides": 8
+        }
+      ]
+    }
+  ]
+}

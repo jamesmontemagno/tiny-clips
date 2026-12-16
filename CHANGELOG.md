@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Added
+- **More shapes in the screenshot editor and Studio.** The screenshot editor's Rectangle and Circle tools are now one **Shape** button. Its menu adds a star (adjustable points and pointiness), triangle, diamond, polygon (adjustable sides), heart, checkmark, and X mark. Rectangles can have rounded corners. Closed shapes support fill, opacity, and stroke position; checkmarks and X marks are open strokes and are never filled. Studio's annotation tools add the same shapes to videos. Agents can draw them with `editor.annotate` (`starPoints`, `starInnerRatio`, `polygonSides`, and `cornerRadius` on rectangles) and edit them in Studio projects with `studio.project.edit`.
+
 ### Changed
 - **Tiny Clips - Nightly** now uses that name in macOS and in the app, with a green app icon including in the menu bar when idle. The recording indicator stays red.
 

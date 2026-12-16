@@ -53,6 +53,32 @@ final class StudioAnnotationTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testAgentShapeFieldsAndEditorClamping() throws {
+        try AutomationCommandRouter.validateAnnotationLenses(in: ["overlays": ["annotations": [
+            ["kind": "star", "starPoints": 20, "starInnerRatio": 0.05], ["kind": "polygon", "polygonSides": 3], ["kind": "future", "polygonSides": 7]
+        ] as [[String: Any]]]])
+        let invalid: [[String: Any]] = [["kind": "rectangle", "starPoints": 5], ["kind": "polygon", "starInnerRatio": 0.5],
+                                        ["kind": "star", "polygonSides": 6], ["kind": "star", "starPoints": "five"]]
+        for item in invalid {
+            XCTAssertThrowsError(try AutomationCommandRouter.validateAnnotationLenses(in: ["overlays": ["annotations": [item]]])) { error in
+                XCTAssertEqual((error as? AutomationError)?.code, .invalidParams)
+            }
+        }
+
+        var editor = model()
+        let star = try XCTUnwrap(editor.addAnnotation(kind: StudioAnnotationKind.star, at: 1, events: nil).index)
+        _ = editor.setAnnotationStarPoints(at: star, to: 20)
+        _ = editor.setAnnotationStarInnerRatio(at: star, to: 0.05)
+        XCTAssertEqual(editor.project.overlays.annotations[star].starPoints, 12)
+        XCTAssertEqual(editor.project.overlays.annotations[star].starInnerRatio ?? 0, 0.2, accuracy: 1e-6)
+        let transfer = StudioAnnotationTransfer(annotation: editor.project.overlays.annotations[star], outputDurationSeconds: 3)
+        XCTAssertEqual(try StudioAnnotationTransfer.decode(transfer.encoded()), transfer)
+        let check = try XCTUnwrap(editor.addAnnotation(kind: StudioAnnotationKind.checkmark, at: 1, events: nil).index)
+        _ = editor.setAnnotationShapeFill(at: check, to: "#FF453A")
+        XCTAssertEqual(editor.project.overlays.annotations[check].shapeFill, "")
+    }
+
     func testClipboardPreservesValuesTheRendererClamps() throws {
         let annotation = StudioAnnotation(start: -1, end: 5, x: 2, offsetX: -4, scale: 4, width: 3, shapeFillOpacity: 2)
         let transfer = StudioAnnotationTransfer(annotation: annotation, outputDurationSeconds: 3)
@@ -314,6 +340,9 @@ final class StudioAnnotationTests: XCTestCase {
                     near(item.radius, expected.radius ?? .nan, "\(name) radius")
                     XCTAssertEqual(item.shapeFill, expected.shapeFill, "\(name) shapeFill")
                     near(item.shapeFillOpacity, expected.shapeFillOpacity ?? .nan, "\(name) shapeFillOpacity")
+                    if let points = expected.starPoints { XCTAssertEqual(item.starPoints, points, "\(name) starPoints") }
+                    if let ratio = expected.starInnerRatio { near(item.starInnerRatio, ratio, "\(name) starInnerRatio") }
+                    if let sides = expected.polygonSides { XCTAssertEqual(item.polygonSides, sides, "\(name) polygonSides") }
                 }
                 continue
             }
@@ -1085,6 +1114,9 @@ final class StudioAnnotationTests: XCTestCase {
             var rect: StudioRect?
             var shapeFill: String?
             var shapeFillOpacity: Double?
+            var starPoints: Int?
+            var starInnerRatio: Double?
+            var polygonSides: Int?
             var redactStyle: String?
             var redactAmount: Double?
             var zoom: Double?

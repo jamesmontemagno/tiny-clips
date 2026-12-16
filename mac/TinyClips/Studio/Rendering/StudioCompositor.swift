@@ -816,10 +816,14 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         ])
     }
 
-    /// A rectangle or an ellipse, its inside fill under its outline, or a solid redaction.
+    /// A rectangle, an ellipse, or another shape, its inside fill under its outline, or a solid redaction.
     private func areaImage(_ area: StudioResolvedAnnotation, renderSize: CGSize) -> CIImage? {
         let isRedaction = area.kind == StudioAnnotationKind.redact
-        let reach = isRedaction ? 0 : area.stroke / 2
+        let shapeKind = StudioAnnotationKind.shapeKind(area.kind)
+        let isOpenShape = shapeKind.map { !$0.isClosed } ?? false
+        let hasSharpCorners = shapeKind.map { $0 != .rectangle && $0 != .ellipse && $0.isClosed } ?? false
+        // A mitered point reaches up to the miter limit's half widths past its corner.
+        let reach = isRedaction ? 0 : hasSharpCorners ? area.stroke * 5 : area.stroke / 2
         guard area.rect.width > 0, area.rect.height > 0, let bitmap = AnnotationBitmap(
             minX: area.rect.x - reach,
             minY: area.rect.y - reach,
@@ -837,6 +841,7 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             "\(Int(bitmap.width))x\(Int(bitmap.height))",
             bitmap.key(Double(rect.minX)), bitmap.key(Double(rect.minY)), bitmap.key(Double(rect.width)), bitmap.key(Double(rect.height)),
             bitmap.key(area.stroke), bitmap.key(area.radius),
+            "\(area.starPoints)", bitmap.key(area.starInnerRatio), "\(area.polygonSides)",
         ].joined(separator: "|")
         let image = StudioCompositorImageCache.shared.image(for: key, in: .annotation) {
             guard let context = bitmap.makeContext() else { return nil }
@@ -850,12 +855,18 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             let path: CGPath
             if area.kind == StudioAnnotationKind.ellipse {
                 path = CGPath(ellipseIn: rect, transform: nil)
+            } else if let kind = shapeKind, kind != .rectangle {
+                var parameters = ShapeParameters()
+                if area.starPoints > 0 { parameters.starPoints = area.starPoints }
+                if area.starInnerRatio > 0 { parameters.starInnerRatio = CGFloat(area.starInnerRatio) }
+                if area.polygonSides > 0 { parameters.polygonSides = area.polygonSides }
+                path = ShapeGeometry.path(for: kind, in: rect, parameters: parameters, flipped: true)
             } else {
                 // Core Graphics will not take a corner rounder than half a side.
                 let radius = max(0, min(CGFloat(area.radius), rect.width / 2, rect.height / 2))
                 path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
             }
-            if !area.shapeFill.isEmpty, area.shapeFillOpacity > 0,
+            if !isOpenShape, !area.shapeFill.isEmpty, area.shapeFillOpacity > 0,
                let inside = Self.annotationColor(area.shapeFill).copy(alpha: CGFloat(area.shapeFillOpacity)) {
                 context.setFillColor(inside)
                 context.addPath(path)
@@ -864,6 +875,10 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             if area.stroke > 0 {
                 context.setStrokeColor(color)
                 context.setLineWidth(CGFloat(area.stroke))
+                if isOpenShape {
+                    context.setLineCap(.round)
+                    context.setLineJoin(.round)
+                }
                 context.addPath(path)
                 context.strokePath()
             }

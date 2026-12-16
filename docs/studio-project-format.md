@@ -188,14 +188,17 @@ A crop is **valid** when `x >= 0`, `y >= 0`, `width >= 0.05`, `height >= 0.05`, 
 | Property | Type | Default | Clamp | Notes |
 |---|---|---|---|---|
 | `id` | string | `""` | | Names the annotation for an editor between edits. It has no effect on the picture |
-| `kind` | string | `arrow` | | `arrow`, `callout`, `text`, `rectangle`, `ellipse`, `redact`, `emoji`, or `magnify`. **A kind the reader does not know is kept as it is and not drawn.** This is the one enumeration that does not read as its default: a later kind drawn and saved as an arrow would be lost |
+| `kind` | string | `arrow` | | `arrow`, `callout`, `text`, `rectangle`, `ellipse`, `star`, `triangle`, `diamond`, `polygon`, `heart`, `checkmark`, `xmark`, `redact`, `emoji`, or `magnify`. **A kind the reader does not know is kept as it is and not drawn.** This is the one enumeration that does not read as its default: a later kind drawn and saved as an arrow would be lost |
 | `attach` | enum | `screen` | | `screen`: `x` and `y` are normalized in the screen frame, like a click. `frame`: they are normalized in the canvas |
 | `start`, `end` | number | 0 | | Source time. Shown while `start <= t < end`, so without an `end` it is never shown |
-| `x`, `y` | number | 0.5 | 0 to 1 | What an arrow or a callout points at, the center of a text box or an emoji, or the center of a rectangle, ellipse, redaction, or lens |
+| `x`, `y` | number | 0.5 | 0 to 1 | What an arrow or a callout points at, the center of a text box or an emoji, or the center of a shape, redaction, or lens |
 | `offsetX`, `offsetY` | number | -0.12, 0.12 | -1 to 1 | In canvas short sides, from `x`, `y`. Where an arrow's tail is, or the center of a callout's box. Text, emoji, and the area kinds do not use them |
-| `width`, `height` | number | 0.2, 0.15 | 0 to 1 | The size of a rectangle, an ellipse, or a redaction, normalized like `x` and `y`: in the screen frame for `screen`, in the canvas for `frame`. Other kinds do not use them |
+| `width`, `height` | number | 0.2, 0.15 | 0 to 1 | The size of a shape or a redaction, normalized like `x` and `y`: in the screen frame for `screen`, in the canvas for `frame`. Other kinds do not use them |
 | `cornerRadius` | number | 0 | 0 to 0.5 | A rectangle's corner radius, in canvas short sides. Other kinds do not use it |
-| `shapeFill` | string | `""` | | `#RRGGBB` fills the inside of a rectangle or an ellipse, in either case. Anything else, an empty text included, leaves the inside empty |
+| `starPoints` | integer | 5 | 4 to 12, rounded | A star's number of points. Other kinds do not use it; it is omitted when not set |
+| `starInnerRatio` | number | 0.45 | 0.2 to 0.9 | A star's inner radius as a fraction of its outer radius; lower is pointier. Other kinds do not use it |
+| `polygonSides` | integer | 6 | 5 to 12, rounded | A polygon's number of sides. Other kinds do not use it |
+| `shapeFill` | string | `""` | | `#RRGGBB` fills the inside of a closed shape (every shape but `checkmark` and `xmark`), in either case. Anything else, an empty text included, leaves the inside empty |
 | `shapeFillOpacity` | number | 0.35 | 0 to 1 | How opaque `shapeFill` is |
 | `redactStyle` | enum | `blur` | | `blur`, `pixelate`, or `solid`. Only a redaction uses it |
 | `redactLevel` | enum | `medium` | | `light`, `medium`, or `heavy`: how strongly `blur` and `pixelate` hide. Only a redaction uses it |
@@ -705,7 +708,7 @@ otherwise: the left edge when anchor.x < box.x, otherwise the right edge
 
 Each frame, take the visible picture (background, screen, clicks and camera) before any annotations. In the lens input only, cover all active redactions in opaque black, even blur, pixelate, or fading redactions. Expand each resolved rectangle by two render pixels before rotating to cover partially sampled edge pixels. Every lens reads this same safe picture, never another lens. For an offset `d` from the center, sample at `anchor + d / zoom`; glass bends the samples inward in the outer 24% of the radius only. See the [sampling fixture](../shared/screenshot/fixtures/magnify/lens.json) and [shared GPU shader](../shared/studio/StudioMagnify.hlsl). Composite the lens and shadow with the resolved opacity, draw other annotations normally, then branding and captions. At a dissolve, compose both clips independently before blending.
 
-**Areas: rectangle, ellipse, and redact.** These cover an area instead of pointing at a place. They follow the rules above for which are drawn, except that they have no text, and they have this area in place of an anchor:
+**Areas: shapes and redact.** The shapes are `rectangle`, `ellipse`, `star`, `triangle`, `diamond`, `polygon`, `heart`, `checkmark`, and `xmark`. These cover an area instead of pointing at a place. They follow the rules above for which are drawn, except that they have no text, and they have this area in place of an anchor:
 
 ```
 c  = (clamp(x, 0, 1), clamp(y, 0, 1))
@@ -727,7 +730,7 @@ attach screen:
 
 So a `screen` area grows and moves with a zoom, unlike the sizes of the other kinds, because it covers a part of the recording. It is drawn while any of it is in view, and is not clipped to the screen card. Everything is clipped to the canvas.
 
-A **rectangle** is an outline of width `stroke` in the fill color, centered on the edge of `rect`, with corners of `radius = min(clamp(cornerRadius, 0, 0.5) * m, rect.width / 2, rect.height / 2)`. An **ellipse** is the same outline of the ellipse inside `rect`. When `shapeFill` is `#RRGGBB`, the inside of either is first filled with it at `clamp(shapeFillOpacity, 0, 1)`; otherwise it is left empty. `textColor` is not used.
+A **rectangle** is an outline of width `stroke` in the fill color, centered on the edge of `rect`, with corners of `radius = min(clamp(cornerRadius, 0, 0.5) * m, rect.width / 2, rect.height / 2)`. An **ellipse** is the same outline of the ellipse inside `rect`. The other shapes are the same outline of the screenshot editor's unit-box outlines stretched to `rect`, as given by the [shape fixture](../shared/screenshot/fixtures/shapes/shapes.json): a `star` with `starPoints` points and `starInnerRatio`, a regular `polygon` with `polygonSides` sides, a `triangle`, a `diamond`, and a `heart`. A `checkmark` and an `xmark` are open strokes with round caps and joins, and are never filled. When `shapeFill` is `#RRGGBB`, the inside of a closed shape is first filled with it at `clamp(shapeFillOpacity, 0, 1)`; otherwise it is left empty. `textColor` is not used. A reader older than these shapes keeps them and does not draw them.
 
 A **redaction** hides what is under `rect`: everything drawn before it in this frame, from the background up to the annotations below it in the list. It has no outline.
 
@@ -742,7 +745,7 @@ heavy     m * 0.022    m * 0.028
 - `pixelate`: `rect` divided into square cells of that side, starting at its top left. Each cell is filled with one color, the average of the picture under the part of the cell inside `rect`. A renderer may get the average from its own downscaling filter, so cells may differ a little in color between platforms.
 - `solid`: `rect` filled with the fill color. Only this one is sure to hide text: a light blur or large text can stay readable.
 
-The fixtures give each area's `rect`, its `anchor` as the center of `rect`, and `redactAmount`: the sigma for `blur`, the cell for `pixelate`, and 0 for `solid`. A rectangle and an ellipse also give `stroke`, `radius` (0 for an ellipse), `shapeFill` (in capitals, or `""`), and the clamped `shapeFillOpacity`.
+The fixtures give each area's `rect`, its `anchor` as the center of `rect`, and `redactAmount`: the sigma for `blur`, the cell for `pixelate`, and 0 for `solid`. A shape also gives `stroke`, `radius` (0 for every shape but a rectangle), `shapeFill` (in capitals, or `""`, always `""` for a checkmark or an xmark), and the clamped `shapeFillOpacity`; a star gives its resolved `starPoints` and `starInnerRatio` and a polygon its `polygonSides`.
 
 **Emoji.** An `emoji` draws its `text` in color, in the platform's color emoji font (Segoe UI Emoji on Windows, Apple Color Emoji on macOS), so the art differs between platforms. It has no box, does not wrap, and draws a `\n` as a new line. `style`, `fill`, and `textColor` do not change it.
 

@@ -25,7 +25,8 @@ PEN_DIR = FIXTURES / "pen"
 POINTER_DIR = FIXTURES / "pointer"
 CALLOUT_DIR = FIXTURES / "callout"
 MAGNIFY_DIR = FIXTURES / "magnify"
-FIXTURE_DIRS = [ARROW_DIR, ALIGNMENT_DIR, LINE_DIR, PEN_DIR, POINTER_DIR, CALLOUT_DIR, MAGNIFY_DIR]
+SHAPES_DIR = FIXTURES / "shapes"
+FIXTURE_DIRS = [ARROW_DIR, ALIGNMENT_DIR, LINE_DIR, PEN_DIR, POINTER_DIR, CALLOUT_DIR, MAGNIFY_DIR, SHAPES_DIR]
 
 # Arrow geometry. Points are y-down; widths are in source-image pixels and `scale` is the
 # caller's units per image pixel. An arrow is one filled outline: a tapered shaft along a
@@ -818,8 +819,158 @@ def generate_magnify():
     return {"description": "Source sampling scales at fractions of the Magnify lens radius.", "cases": cases}
 
 
+# Shapes. Every shape is laid out in a unit box (y-down) and stretched to its bounds, so the
+# platforms only need to share the unit outlines and the parameter clamps.
+SHAPE_KINDS = ["rectangle", "ellipse", "star", "triangle", "diamond", "polygon", "heart", "checkmark", "xmark"]
+OPEN_SHAPE_KINDS = {"checkmark", "xmark"}
+STAR_POINTS_RANGE = (4, 12)
+STAR_POINTS_DEFAULT = 5
+STAR_INNER_RATIO_RANGE = (0.2, 0.9)
+STAR_INNER_RATIO_DEFAULT = 0.45
+POLYGON_SIDES_RANGE = (5, 12)
+POLYGON_SIDES_DEFAULT = 6
+HEART_START = (0.5, 0.22)
+HEART_CURVES = [
+    ((0.38, 0.02), (0.0, 0.04), (0.0, 0.36)),
+    ((0.0, 0.62), (0.3, 0.8), (0.5, 1.0)),
+    ((0.7, 0.8), (1.0, 0.62), (1.0, 0.36)),
+    ((1.0, 0.04), (0.62, 0.02), (0.5, 0.22)),
+]
+CHECKMARK_POINTS = [(0.0, 0.55), (0.36, 0.9), (1.0, 0.1)]
+
+
+def round_half_away(value):
+    return int(math.floor(abs(value) + 0.5)) * (1 if value >= 0 else -1)
+
+
+def star_points(value):
+    if value is None or not math.isfinite(value):
+        return STAR_POINTS_DEFAULT
+    return int(clamp(round_half_away(value), *STAR_POINTS_RANGE))
+
+
+def star_inner_ratio(value):
+    if value is None or not math.isfinite(value):
+        return STAR_INNER_RATIO_DEFAULT
+    return clamp(value, *STAR_INNER_RATIO_RANGE)
+
+
+def polygon_sides(value):
+    if value is None or not math.isfinite(value):
+        return POLYGON_SIDES_DEFAULT
+    return int(clamp(round_half_away(value), *POLYGON_SIDES_RANGE))
+
+
+def unit_to_bounds(bounds, u, v):
+    return point(bounds["x"] + u * bounds["width"], bounds["y"] + v * bounds["height"])
+
+
+def radial(count, radius_at):
+    """Vertices around the unit box center, starting straight up and turning clockwise (y-down)."""
+    pts = []
+    for k in range(count):
+        angle = -math.pi / 2 + 2 * math.pi * k / count
+        r = radius_at(k)
+        pts.append((0.5 + r * math.cos(angle), 0.5 + r * math.sin(angle)))
+    return pts
+
+
+def unit_shape(kind, params):
+    if kind == "triangle":
+        return [[(0.5, 0.0), (1.0, 1.0), (0.0, 1.0)]]
+    if kind == "diamond":
+        return [[(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5)]]
+    if kind == "polygon":
+        return [radial(polygon_sides(params.get("polygonSides")), lambda k: 0.5)]
+    if kind == "star":
+        n = star_points(params.get("starPoints"))
+        ratio = star_inner_ratio(params.get("starInnerRatio"))
+        return [radial(2 * n, lambda k: 0.5 if k % 2 == 0 else 0.5 * ratio)]
+    if kind == "checkmark":
+        return [CHECKMARK_POINTS]
+    if kind == "xmark":
+        return [[(0.0, 0.0), (1.0, 1.0)], [(1.0, 0.0), (0.0, 1.0)]]
+    raise ValueError(f"no unit outline for {kind!r}")
+
+
+def shape_geometry(kind, bounds, params):
+    if kind not in SHAPE_KINDS:
+        raise ValueError(f"unknown shape {kind!r}")
+    if kind == "rectangle":
+        limit = min(bounds["width"], bounds["height"]) / 2
+        radius = params.get("cornerRadius") or 0
+        radius = clamp(radius if math.isfinite(radius) else 0, 0, max(0, limit))
+        return {"closed": True, "fillable": True, "rect": bounds, "cornerRadius": radius}
+    if kind == "ellipse":
+        return {"closed": True, "fillable": True, "rect": bounds}
+    if kind == "heart":
+        return {
+            "closed": True,
+            "fillable": True,
+            "start": unit_to_bounds(bounds, *HEART_START),
+            "curves": [
+                {
+                    "control1": unit_to_bounds(bounds, *c1),
+                    "control2": unit_to_bounds(bounds, *c2),
+                    "end": unit_to_bounds(bounds, *end),
+                }
+                for c1, c2, end in HEART_CURVES
+            ],
+        }
+    closed = kind not in OPEN_SHAPE_KINDS
+    return {
+        "closed": closed,
+        "fillable": closed,
+        "subpaths": [[unit_to_bounds(bounds, u, v) for u, v in sub] for sub in unit_shape(kind, params)],
+    }
+
+
+def generate_shapes():
+    box = rect(40, 30, 200, 120)
+    tall = rect(10, 10, 40, 160)
+    cases = []
+
+    def add_case(kind, bounds, **params):
+        case = {"kind": kind, "bounds": bounds}
+        case.update(params)
+        resolved = {}
+        if kind == "star":
+            resolved = {"starPoints": star_points(params.get("starPoints")),
+                        "starInnerRatio": star_inner_ratio(params.get("starInnerRatio"))}
+        elif kind == "polygon":
+            resolved = {"polygonSides": polygon_sides(params.get("polygonSides"))}
+        case["expected"] = dict(resolved, **shape_geometry(kind, bounds, params))
+        cases.append(case)
+
+    for kind in SHAPE_KINDS:
+        add_case(kind, box)
+    add_case("rectangle", box, cornerRadius=24)
+    add_case("rectangle", tall, cornerRadius=500)
+    add_case("star", tall, starPoints=8, starInnerRatio=0.6)
+    add_case("star", box, starPoints=20, starInnerRatio=0.05)
+    add_case("star", box, starPoints=4.5, starInnerRatio=1.5)
+    add_case("star", box, starPoints=2)
+    add_case("polygon", box, polygonSides=5)
+    add_case("polygon", tall, polygonSides=12)
+    add_case("polygon", box, polygonSides=3)
+    add_case("polygon", box, polygonSides=30)
+    add_case("triangle", tall)
+    add_case("heart", tall)
+    add_case("checkmark", tall)
+    return {
+        "description": "Shape outlines in source-image pixels (y-down). Closed subpaths are filled and stroked as polygons; open ones (checkmark, xmark) are stroked only with the annotation's cap and join. Hearts are one closed cubic Bezier path from start. Rectangles round their corners by cornerRadius, clamped to half the shorter side; ellipses fill their rect.",
+        "ranges": {
+            "starPoints": {"min": STAR_POINTS_RANGE[0], "max": STAR_POINTS_RANGE[1], "default": STAR_POINTS_DEFAULT},
+            "starInnerRatio": {"min": STAR_INNER_RATIO_RANGE[0], "max": STAR_INNER_RATIO_RANGE[1], "default": STAR_INNER_RATIO_DEFAULT},
+            "polygonSides": {"min": POLYGON_SIDES_RANGE[0], "max": POLYGON_SIDES_RANGE[1], "default": POLYGON_SIDES_DEFAULT},
+        },
+        "cases": cases,
+    }
+
+
 def generated_files():
     files = {Path("magnify") / "lens.json": generate_magnify()}
+    files[Path("shapes") / "shapes.json"] = generate_shapes()
     for filename, fixture in generate_arrows().items():
         files[Path("arrow") / filename] = fixture
     for filename, fixture in generate_pens().items():

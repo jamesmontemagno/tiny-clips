@@ -3058,6 +3058,21 @@ final class StudioViewModel: ObservableObject {
         editAnnotation(at: index) { $0.setAnnotationShapeFillOpacity(at: index, to: opacity) }
     }
 
+    func setSelectedAnnotationStarPoints(_ points: Double) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotation(at: index) { $0.setAnnotationStarPoints(at: index, to: points) }
+    }
+
+    func setSelectedAnnotationStarInnerRatio(_ ratio: Double) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotation(at: index) { $0.setAnnotationStarInnerRatio(at: index, to: ratio) }
+    }
+
+    func setSelectedAnnotationPolygonSides(_ sides: Double) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotation(at: index) { $0.setAnnotationPolygonSides(at: index, to: sides) }
+    }
+
     func setSelectedAnnotationRedactStyle(_ style: StudioRedactStyle) {
         guard let index = selectedAnnotationIndex else { return }
         editAnnotation(at: index) { $0.setAnnotationRedactStyle(at: index, to: style) }

@@ -56,15 +56,31 @@ enum StudioAnnotationKind {
     static let emoji = "emoji"
 
     static let magnify = "magnify"
-    static let known: [String] = [arrow, callout, text, rectangle, ellipse, redact, emoji, magnify]
+    static let star = "star"
+    static let triangle = "triangle"
+    static let diamond = "diamond"
+    static let polygon = "polygon"
+    static let heart = "heart"
+    static let checkmark = "checkmark"
+    static let xmark = "xmark"
+    /// Every outline kind, in the order the add menu lists them.
+    static let shapes: [String] = [rectangle, ellipse, star, triangle, diamond, polygon, heart, checkmark, xmark]
+    static let known: [String] = [arrow, callout, text, rectangle, ellipse, redact, emoji, magnify,
+                                  star, triangle, diamond, polygon, heart, checkmark, xmark]
 
     static func isKnown(_ kind: String) -> Bool { known.contains(kind) }
 
-    /// A rectangle, an ellipse, or a redaction: a kind that covers an area instead of pointing at a place.
-    static func isArea(_ kind: String) -> Bool { kind == rectangle || kind == ellipse || kind == redact }
+    /// A shape or a redaction: a kind that covers an area instead of pointing at a place.
+    static func isArea(_ kind: String) -> Bool { isShape(kind) || kind == redact }
 
-    /// A rectangle or an ellipse: an area drawn as an outline.
-    static func isShape(_ kind: String) -> Bool { kind == rectangle || kind == ellipse }
+    /// A rectangle, an ellipse, or another outline such as a star: an area drawn as an outline.
+    static func isShape(_ kind: String) -> Bool { shapes.contains(kind) }
+
+    /// The outline a shape kind draws, shared with the screenshot editor.
+    static func shapeKind(_ kind: String) -> ShapeKind? { isShape(kind) ? ShapeKind(rawValue: kind) : nil }
+
+    /// Checkmarks and X marks are open strokes and are never filled.
+    static func isFillable(_ kind: String) -> Bool { shapeKind(kind)?.isClosed ?? false }
 }
 
 /// Timed markup or a magnifying lens over a clip's picture.
@@ -104,6 +120,10 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
     var zoom: Double?
     var diameter: Double?
     var glassOptics: Bool?
+    /// A star's points and the depth of its notches, and a polygon's sides. Nil uses the defaults.
+    var starPoints: Double?
+    var starInnerRatio: Double?
+    var polygonSides: Double?
     var extra: [String: StudioJSONValue]
 
     var lens: MagnifyLens {
@@ -150,6 +170,9 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         zoom: Double? = nil,
         diameter: Double? = nil,
         glassOptics: Bool? = nil,
+        starPoints: Double? = nil,
+        starInnerRatio: Double? = nil,
+        polygonSides: Double? = nil,
         extra: [String: StudioJSONValue] = [:]
     ) {
         self.id = id
@@ -179,6 +202,9 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         self.zoom = zoom
         self.diameter = diameter
         self.glassOptics = glassOptics
+        self.starPoints = starPoints
+        self.starInnerRatio = starInnerRatio
+        self.polygonSides = polygonSides
         self.extra = extra
     }
 
@@ -213,8 +239,11 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         zoom = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("zoom"))
         diameter = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("diameter"))
         glassOptics = try container.decodeIfPresent(Bool.self, forKey: StudioJSONKey("glassOptics"))
+        starPoints = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("starPoints"))
+        starInnerRatio = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("starInnerRatio"))
+        polygonSides = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("polygonSides"))
         extra = try StudioJSON.decodeExtra(from: container, excluding: [
-            "zoom", "diameter", "glassOptics",
+            "zoom", "diameter", "glassOptics", "starPoints", "starInnerRatio", "polygonSides",
             "id", "kind", "attach", "start", "end", "x", "y", "offsetX", "offsetY", "text", "style", "size", "fill", "textColor", "scale",
             "width", "height", "cornerRadius", "shapeFill", "shapeFillOpacity", "redactStyle", "redactLevel", "shadow", "rotation",
         ])
@@ -250,6 +279,9 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         try container.encodeIfPresent(zoom, forKey: StudioJSONKey("zoom"))
         try container.encodeIfPresent(diameter, forKey: StudioJSONKey("diameter"))
         try container.encodeIfPresent(glassOptics, forKey: StudioJSONKey("glassOptics"))
+        try container.encodeIfPresent(starPoints, forKey: StudioJSONKey("starPoints"))
+        try container.encodeIfPresent(starInnerRatio, forKey: StudioJSONKey("starInnerRatio"))
+        try container.encodeIfPresent(polygonSides, forKey: StudioJSONKey("polygonSides"))
     }
 }
 
@@ -289,6 +321,10 @@ struct StudioResolvedAnnotation: Equatable, Sendable {
     /// The inside fill of a rectangle or an ellipse, as `#RRGGBB`, or "" for none.
     var shapeFill: String = ""
     var shapeFillOpacity: Double = 0
+    /// A star's points and notch depth, and a polygon's sides, clamped. 0 for other kinds.
+    var starPoints: Int = 0
+    var starInnerRatio: Double = 0
+    var polygonSides: Int = 0
     var redactStyle: StudioRedactStyle = .blur
     /// The blur's standard deviation or the pixel cell's side, in canvas pixels. 0 for a solid one.
     var redactAmount: Double = 0
@@ -841,8 +877,14 @@ enum StudioAnnotationGeometry {
         if annotation.kind == StudioAnnotationKind.rectangle {
             resolved.radius = min(StudioCanvasMath.clamped(annotation.cornerRadius, 0, maximumCornerRadius) * shortSide, rect.width / 2, rect.height / 2)
         }
-        resolved.shapeFill = customColor(annotation.shapeFill) ?? ""
+        resolved.shapeFill = StudioAnnotationKind.isFillable(annotation.kind) ? customColor(annotation.shapeFill) ?? "" : ""
         resolved.shapeFillOpacity = StudioCanvasMath.clamped(annotation.shapeFillOpacity, 0, 1)
+        if annotation.kind == StudioAnnotationKind.star {
+            resolved.starPoints = ShapeGeometry.clampedStarPoints(annotation.starPoints)
+            resolved.starInnerRatio = Double(ShapeGeometry.clampedStarInnerRatio(annotation.starInnerRatio))
+        } else if annotation.kind == StudioAnnotationKind.polygon {
+            resolved.polygonSides = ShapeGeometry.clampedPolygonSides(annotation.polygonSides)
+        }
         return resolved
     }
 
@@ -1148,7 +1190,7 @@ struct StudioAnnotationTransfer: Codable, Equatable, Sendable {
         if let optics = annotation["glassOptics"] {
             guard case .bool = optics else { throw StudioAnnotationTransferError.invalid }
         }
-        for key in ["zoom", "diameter"] where annotation[key] != nil {
+        for key in ["zoom", "diameter", "starPoints", "starInnerRatio", "polygonSides"] where annotation[key] != nil {
             guard case .number(let value) = annotation[key], value.isFinite else { throw StudioAnnotationTransferError.invalid }
         }
         var numbers: [String: Double] = [:]
@@ -1456,6 +1498,8 @@ extension StudioEditorModel {
     /// The inside fill of a rectangle or an ellipse as `#RRGGBB`, a color picker's colors being one
     /// undo step as with the other colors, or "" for no fill, which is a step of its own.
     mutating func setAnnotationShapeFill(at index: Int, to color: String) -> StudioAnnotationEditResult {
+        guard project.overlays.annotations.indices.contains(index),
+              StudioAnnotationKind.isFillable(project.overlays.annotations[index].kind) else { return annotationUnchanged(index) }
         if color.isEmpty {
             endAnnotationColorChoice()
             return editAnnotation(at: index) { $0.shapeFill = "" }
@@ -1466,6 +1510,23 @@ extension StudioEditorModel {
     mutating func setAnnotationShapeFillOpacity(at index: Int, to opacity: Double) -> StudioAnnotationEditResult {
         guard opacity.isFinite else { return annotationUnchanged(index) }
         return editAnnotation(at: index) { $0.shapeFillOpacity = StudioCanvasMath.clamped(opacity, 0, 1) }
+    }
+
+    /// A star's points, clamped to whole points the shape allows.
+    mutating func setAnnotationStarPoints(at index: Int, to points: Double) -> StudioAnnotationEditResult {
+        guard points.isFinite else { return annotationUnchanged(index) }
+        return editAnnotation(at: index) { $0.starPoints = Double(ShapeGeometry.clampedStarPoints(points)) }
+    }
+
+    /// How deep a star's notches go: the inner radius as a share of the outer one.
+    mutating func setAnnotationStarInnerRatio(at index: Int, to ratio: Double) -> StudioAnnotationEditResult {
+        guard ratio.isFinite else { return annotationUnchanged(index) }
+        return editAnnotation(at: index) { $0.starInnerRatio = Double(ShapeGeometry.clampedStarInnerRatio(ratio)) }
+    }
+
+    mutating func setAnnotationPolygonSides(at index: Int, to sides: Double) -> StudioAnnotationEditResult {
+        guard sides.isFinite else { return annotationUnchanged(index) }
+        return editAnnotation(at: index) { $0.polygonSides = Double(ShapeGeometry.clampedPolygonSides(sides)) }
     }
 
     mutating func setAnnotationRedactStyle(at index: Int, to style: StudioRedactStyle) -> StudioAnnotationEditResult {
@@ -1625,6 +1686,13 @@ extension StudioEditorModel {
         case StudioAnnotationKind.text: return "Text"
         case StudioAnnotationKind.rectangle: return "Rectangle"
         case StudioAnnotationKind.ellipse: return "Ellipse"
+        case StudioAnnotationKind.star: return "Star"
+        case StudioAnnotationKind.triangle: return "Triangle"
+        case StudioAnnotationKind.diamond: return "Diamond"
+        case StudioAnnotationKind.polygon: return "Polygon"
+        case StudioAnnotationKind.heart: return "Heart"
+        case StudioAnnotationKind.checkmark: return "Checkmark"
+        case StudioAnnotationKind.xmark: return "X mark"
         case StudioAnnotationKind.redact: return "Redaction"
         case StudioAnnotationKind.emoji: return "Emoji"
         case StudioAnnotationKind.magnify: return "Magnify"

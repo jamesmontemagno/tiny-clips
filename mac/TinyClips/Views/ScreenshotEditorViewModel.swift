@@ -128,6 +128,24 @@ class ScreenshotEditorViewModel: ObservableObject {
     @Published var pointerDefault = PointerAppearance()
     @Published private var defaultPointerSize = PointerGeometry.defaultSidePixels
     @Published var recentEmoji: [String] = []
+    /// The kind the Shape button picks, which may be a rectangle or ellipse.
+    @Published private(set) var lastShapeKind: ShapeKind = .rectangle {
+        didSet { UserDefaults.standard.set(lastShapeKind.rawValue, forKey: Self.lastShapeKindDefaultsKey) }
+    }
+    /// The kind the Shape tool draws; never a rectangle or ellipse, which keep their own tools.
+    @Published private(set) var shapeToolKind: ShapeKind = .star {
+        didSet { UserDefaults.standard.set(shapeToolKind.rawValue, forKey: Self.shapeToolKindDefaultsKey) }
+    }
+    /// Outline options for new shapes.
+    @Published private(set) var shapeParameters = ShapeParameters() {
+        didSet {
+            let defaults = UserDefaults.standard
+            defaults.set(shapeParameters.starPoints, forKey: Self.starPointsDefaultsKey)
+            defaults.set(Double(shapeParameters.starInnerRatio), forKey: Self.starInnerRatioDefaultsKey)
+            defaults.set(shapeParameters.polygonSides, forKey: Self.polygonSidesDefaultsKey)
+            defaults.set(Double(shapeParameters.cornerRadius), forKey: Self.rectangleCornerRadiusDefaultsKey)
+        }
+    }
     @Published var backgroundStyle: ExportBackgroundStyle = .transparent
     @Published var backgroundColor: Color = Color(red: 0.96, green: 0.96, blue: 0.98)
     @Published var backgroundSecondaryColor: Color = Color(red: 0.84, green: 0.90, blue: 0.99)
@@ -231,12 +249,48 @@ class ScreenshotEditorViewModel: ObservableObject {
         if let lastUsed = recentEmoji.first {
             self.selectedEmoji = lastUsed
         }
+        let defaults = UserDefaults.standard
+        if let kind = defaults.string(forKey: Self.lastShapeKindDefaultsKey).flatMap(ShapeKind.init(rawValue:)) {
+            self.lastShapeKind = kind
+        }
+        if let kind = defaults.string(forKey: Self.shapeToolKindDefaultsKey).flatMap(ShapeKind.init(rawValue:)),
+           kind.editTool == .shape {
+            self.shapeToolKind = kind
+        }
+        var storedShape = ShapeParameters()
+        if defaults.object(forKey: Self.starPointsDefaultsKey) != nil {
+            storedShape.starPoints = ShapeGeometry.clampedStarPoints(Double(defaults.integer(forKey: Self.starPointsDefaultsKey)))
+        }
+        if defaults.object(forKey: Self.starInnerRatioDefaultsKey) != nil {
+            storedShape.starInnerRatio = ShapeGeometry.clampedStarInnerRatio(defaults.double(forKey: Self.starInnerRatioDefaultsKey))
+        }
+        if defaults.object(forKey: Self.polygonSidesDefaultsKey) != nil {
+            storedShape.polygonSides = ShapeGeometry.clampedPolygonSides(Double(defaults.integer(forKey: Self.polygonSidesDefaultsKey)))
+        }
+        let storedRadius = CGFloat(defaults.double(forKey: Self.rectangleCornerRadiusDefaultsKey))
+        if storedRadius.isFinite {
+            storedShape.cornerRadius = min(max(storedRadius, ShapeGeometry.cornerRadiusRange.lowerBound), ShapeGeometry.cornerRadiusRange.upperBound)
+        }
+        self.shapeParameters = storedShape
         let tool = settings.screenshotEditorDefaultEditTool
-        self.selectedTool = tool.toolbarTool
+        switch tool {
+        case .callout: self.selectedTool = .text
+        case .shape: self.selectedTool = lastShapeKind.editTool
+        default: self.selectedTool = tool
+        }
+        if tool == .shape, lastShapeKind.editTool == .shape {
+            self.shapeToolKind = lastShapeKind
+        }
         self.defaultCalloutShape = tool == .callout ? .rectangle : nil
     }
 
     private static let recentEmojiDefaultsKey = "screenshotEditor.recentEmoji"
+    private static let lastShapeKindDefaultsKey = "screenshotEditor.shapeKind"
+    private static let shapeToolKindDefaultsKey = "screenshotEditor.shapeToolKind"
+    private static let starPointsDefaultsKey = "screenshotEditor.starPoints"
+    private static let starInnerRatioDefaultsKey = "screenshotEditor.starInnerRatio"
+    private static let polygonSidesDefaultsKey = "screenshotEditor.polygonSides"
+    private static let rectangleCornerRadiusDefaultsKey = "screenshotEditor.rectangleCornerRadius"
 
     var canFindSensitiveText: Bool {
         originalImage != nil && !isFindingSensitiveText && currentAnnotation == nil
@@ -545,7 +599,7 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     var showsLineWidthControl: Bool {
         switch inspectorTool {
-        case .rectangle, .circle, .arrow, .line, .pencil:
+        case .rectangle, .circle, .shape, .arrow, .line, .pencil:
             return true
         default:
             return false
@@ -564,13 +618,84 @@ class ScreenshotEditorViewModel: ObservableObject {
         inspectorTool == .arrow
     }
 
-    var showsStartCapControl: Bool { inspectorTool.usesStartCap }
+    var showsStartCapControl: Bool { inspectorShapeKind.map { !$0.isClosed } ?? inspectorTool.usesStartCap }
 
-    var showsEndCapControl: Bool { inspectorTool.usesEndCap }
+    var showsEndCapControl: Bool { inspectorShapeKind == nil && inspectorTool.usesEndCap }
 
-    var showsLineJoinControl: Bool { inspectorTool.usesJoin }
+    var showsLineJoinControl: Bool { inspectorShapeKind?.usesJoin ?? inspectorTool.usesJoin }
 
-    var showsStrokeAlignmentControl: Bool { inspectorTool.usesAlignment }
+    var showsStrokeAlignmentControl: Bool { inspectorShapeKind?.isClosed ?? inspectorTool.usesAlignment }
+
+    var showsShapeFillControl: Bool { inspectorShapeKind?.isClosed ?? false }
+
+    /// The outline of the selected shape, or the one the active shape tool draws next.
+    var inspectorShapeKind: ShapeKind? {
+        if let index = editableSelectionIndex { return annotations[index].drawnShapeKind }
+        switch selectedTool {
+        case .rectangle: return .rectangle
+        case .circle: return .ellipse
+        case .shape: return shapeToolKind
+        default: return nil
+        }
+    }
+
+    /// The kind shown on the Shape button.
+    var toolbarShapeKind: ShapeKind {
+        if let kind = editableSelectionIndex.flatMap({ annotations[$0].drawnShapeKind }) { return kind }
+        switch selectedTool {
+        case .rectangle: return .rectangle
+        case .circle: return .ellipse
+        case .shape: return shapeToolKind
+        default: return lastShapeKind
+        }
+    }
+
+    var inspectorShapeParameters: ShapeParameters {
+        if let index = editableSelectionIndex, annotations[index].drawnShapeKind != nil {
+            return annotations[index].shapeParameters
+        }
+        return shapeParameters
+    }
+
+    /// Selects the shape tools with the last kind used.
+    func selectShapeTool() {
+        chooseShapeKind(lastShapeKind)
+    }
+
+    /// Picks the kind new shapes draw, or turns the selected shape into it.
+    func chooseShapeKind(_ kind: ShapeKind) {
+        lastShapeKind = kind
+        if kind.editTool == .shape { shapeToolKind = kind }
+        if let index = editableSelectionIndex, annotations[index].drawnShapeKind != nil {
+            guard annotations[index].drawnShapeKind != kind else { return }
+            recordHistory()
+            annotations[index].tool = kind.editTool
+            if kind.editTool == .shape { annotations[index].shapeKind = kind }
+            markDirty()
+            return
+        }
+        selectedTool = kind.editTool
+    }
+
+    /// Changes the selected shape's outline options, or those of new shapes.
+    func updateShapeParameters(_ update: (inout ShapeParameters) -> Void) {
+        if let index = editableSelectionIndex, annotations[index].drawnShapeKind != nil {
+            var parameters = annotations[index].shapeParameters
+            update(&parameters)
+            guard parameters != annotations[index].shapeParameters else { return }
+            // A slider drag is one undo step, recorded at its first change.
+            if !isAdjustingSelectedLineWidth || !didRecordLineWidthAdjustment {
+                recordHistory()
+                didRecordLineWidthAdjustment = isAdjustingSelectedLineWidth
+            }
+            annotations[index].shapeParameters = parameters
+            markDirty()
+            return
+        }
+        var parameters = shapeParameters
+        update(&parameters)
+        if parameters != shapeParameters { shapeParameters = parameters }
+    }
 
     var showsEmojiPicker: Bool {
         inspectorTool == .emoji
@@ -1065,7 +1190,7 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     private var primaryStyleControlsVisible: Bool {
         switch inspectorTool {
-        case .rectangle, .circle, .arrow, .line, .pencil, .text, .callout, .number:
+        case .rectangle, .circle, .shape, .arrow, .line, .pencil, .text, .callout, .number:
             return true
         case .move, .background, .crop, .blur, .emoji, .pointer, .magnify:
             return false
@@ -1405,13 +1530,20 @@ class ScreenshotEditorViewModel: ObservableObject {
         return index
     }
 
+    private func selectedIndex(where matches: (ScreenshotAnnotation) -> Bool) -> Int? {
+        guard let index = editableSelectionIndex, matches(annotations[index]) else {
+            return nil
+        }
+        return index
+    }
+
     func selectedStartCap() -> StrokeCap? {
-        selectedIndex(using: \.usesStartCap).map { annotations[$0].startCap }
+        selectedIndex(where: { $0.usesStartCap }).map { annotations[$0].startCap }
     }
 
     @discardableResult
     func updateSelectedStartCap(_ cap: StrokeCap) -> Bool {
-        guard let index = selectedIndex(using: \.usesStartCap) else { return false }
+        guard let index = selectedIndex(where: { $0.usesStartCap }) else { return false }
         guard annotations[index].startCap != cap else { return true }
         recordHistory()
         annotations[index].startCap = cap
@@ -1420,12 +1552,12 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     func selectedEndCap() -> StrokeCap? {
-        selectedIndex(using: \.usesEndCap).map { annotations[$0].endCap }
+        selectedIndex(where: { $0.usesEndCap }).map { annotations[$0].endCap }
     }
 
     @discardableResult
     func updateSelectedEndCap(_ cap: StrokeCap) -> Bool {
-        guard let index = selectedIndex(using: \.usesEndCap) else { return false }
+        guard let index = selectedIndex(where: { $0.usesEndCap }) else { return false }
         guard annotations[index].endCap != cap else { return true }
         recordHistory()
         annotations[index].endCap = cap
@@ -1434,12 +1566,12 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     func selectedLineJoin() -> StrokeJoin? {
-        selectedIndex(using: \.usesJoin).map { annotations[$0].lineJoin }
+        selectedIndex(where: { $0.usesJoin }).map { annotations[$0].lineJoin }
     }
 
     @discardableResult
     func updateSelectedLineJoin(_ join: StrokeJoin) -> Bool {
-        guard let index = selectedIndex(using: \.usesJoin) else { return false }
+        guard let index = selectedIndex(where: { $0.usesJoin }) else { return false }
         guard annotations[index].lineJoin != join else { return true }
         recordHistory()
         annotations[index].lineJoin = join
@@ -1481,12 +1613,12 @@ class ScreenshotEditorViewModel: ObservableObject {
     var showsOutlineControls: Bool { inspectorTool.usesOutline }
 
     func selectedStrokeAlignment() -> StrokeAlignment? {
-        selectedIndex(using: \.usesAlignment).map { annotations[$0].strokeAlignment }
+        selectedIndex(where: { $0.usesAlignment }).map { annotations[$0].strokeAlignment }
     }
 
     @discardableResult
     func updateSelectedStrokeAlignment(_ alignment: StrokeAlignment) -> Bool {
-        guard let index = selectedIndex(using: \.usesAlignment) else { return false }
+        guard let index = selectedIndex(where: { $0.usesAlignment }) else { return false }
         recordHistory()
         annotations[index].strokeAlignment = alignment
         markDirty()
@@ -1688,7 +1820,9 @@ class ScreenshotEditorViewModel: ObservableObject {
                 lineJoin: lineJoin,
                 strokeAlignment: tool.usesOutline ? outlineAlignment : strokeAlignment,
                 outlineColor: outlineColor,
-                outlineWidth: outlineWidth
+                outlineWidth: outlineWidth,
+                shapeKind: shapeToolKind,
+                shapeParameters: shapeParameters
             )
         }
     }
@@ -1705,7 +1839,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             commitDragHistory()
         case .tool(.crop):
             finishCropSelectionDrag(displaySize: displaySize)
-        case .tool(.pencil), .tool(.rectangle), .tool(.circle), .tool(.line), .tool(.arrow), .tool(.blur):
+        case .tool(.pencil), .tool(.rectangle), .tool(.circle), .tool(.shape), .tool(.line), .tool(.arrow), .tool(.blur):
             guard let annotation = currentAnnotation else { return }
             let w = abs(annotation.rect.width), h = abs(annotation.rect.height)
             let isLine = annotation.tool == .arrow || annotation.tool == .line
@@ -2548,6 +2682,19 @@ class ScreenshotEditorViewModel: ObservableObject {
                 CGPoint(x: shape.minX, y: shape.maxY), CGPoint(x: shape.maxX, y: shape.maxY),
             ].map { RotatableAnnotationGeometry.rotate($0, around: center, by: annotation.rotation) }
             return bounds(of: corners)
+        case .shape:
+            let rect = RotatableAnnotationGeometry.scaledRect(annotation.rect.standardized, in: size)
+            // Twice the width covers an outside stroke; miter joins reach past it at sharp points.
+            let stroked = ShapeGeometry.path(for: annotation.shapeKind, in: rect, parameters: annotation.shapeParameters)
+                .copy(strokingWithWidth: max(annotation.lineWidth, 1) * 2, lineCap: .round,
+                      lineJoin: annotation.lineJoin.cgLineJoin, miterLimit: 10)
+            let shape = stroked.boundingBoxOfPath.union(rect)
+            let center = CGPoint(x: rect.midX, y: rect.midY)
+            let corners = [
+                CGPoint(x: shape.minX, y: shape.minY), CGPoint(x: shape.maxX, y: shape.minY),
+                CGPoint(x: shape.minX, y: shape.maxY), CGPoint(x: shape.maxX, y: shape.maxY),
+            ].map { RotatableAnnotationGeometry.rotate($0, around: center, by: annotation.rotation) }
+            return bounds(of: corners)
         case .rectangle, .circle, .number, .emoji:
             let corners = RotatableAnnotationGeometry.corners(of: annotation.rect.standardized, rotation: annotation.rotation, in: size)
             let extra = annotation.tool == .rectangle || annotation.tool == .circle ? annotation.lineWidth : 0
@@ -2591,7 +2738,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             return CGRect(x: start.x, y: start.y, width: end.x - start.x, height: end.y - start.y)
         }
 
-        if isAspectLocked && (selectedTool == .rectangle || selectedTool == .circle) {
+        if isAspectLocked && (selectedTool == .rectangle || selectedTool == .circle || selectedTool == .shape) {
             let dx = end.x - start.x
             let dy = end.y - start.y
             let pixelWidth = max(1.0, imagePixelSize.width)
@@ -3541,6 +3688,20 @@ class ScreenshotEditorViewModel: ObservableObject {
             }
             ctx.restoreGState()
 
+        case .rectangle where annotation.shapeParameters.cornerRadius > 0:
+            withRotation(annotation, around: pixelRect, in: ctx) { rect in
+                ctx.saveGState()
+                defer { ctx.restoreGState() }
+                let path = ShapeGeometry.path(for: .rectangle, in: rect, parameters: annotation.shapeParameters, flipped: true)
+                if annotation.fillColor != .clear {
+                    ctx.setFillColor(NSColor(annotation.fillColor).cgColor)
+                    ctx.addPath(path)
+                    ctx.fillPath()
+                }
+                ctx.setLineJoin(annotation.lineJoin.cgLineJoin)
+                strokeAlignedCG(path, alignment: annotation.strokeAlignment, width: strokeWidth, in: ctx)
+            }
+
         case .rectangle:
             withRotation(annotation, around: pixelRect, in: ctx) { rect in
                 if annotation.fillColor != .clear {
@@ -3563,6 +3724,27 @@ class ScreenshotEditorViewModel: ObservableObject {
                     ctx.fillEllipse(in: rect)
                 }
                 strokeAlignedCG(CGPath(ellipseIn: rect, transform: nil), alignment: annotation.strokeAlignment, width: strokeWidth, in: ctx)
+            }
+
+        case .shape:
+            withRotation(annotation, around: pixelRect, in: ctx) { rect in
+                ctx.saveGState()
+                defer { ctx.restoreGState() }
+                let kind = annotation.shapeKind
+                let path = ShapeGeometry.path(for: kind, in: rect.standardized, parameters: annotation.shapeParameters, flipped: true)
+                ctx.setLineJoin(annotation.lineJoin.cgLineJoin)
+                if kind.isClosed {
+                    if annotation.fillColor != .clear {
+                        ctx.setFillColor(NSColor(annotation.fillColor).cgColor)
+                        ctx.addPath(path)
+                        ctx.fillPath()
+                    }
+                    strokeAlignedCG(path, alignment: annotation.strokeAlignment, width: strokeWidth, in: ctx)
+                } else {
+                    ctx.setLineCap(annotation.startCap.cgLineCap)
+                    ctx.addPath(path)
+                    ctx.strokePath()
+                }
             }
 
         case .arrow:
@@ -3918,12 +4100,11 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     private var selectedShapeIndex: Int? {
-        selectedIndex(using: { [.rectangle, .circle, .arrow, .line, .pencil].contains($0) })
+        selectedIndex(using: { [.rectangle, .circle, .shape, .arrow, .line, .pencil].contains($0) })
     }
 
     private var selectedFillableShapeIndex: Int? {
-        guard let index = selectedShapeIndex,
-              annotations[index].tool == .rectangle || annotations[index].tool == .circle else {
+        guard let index = selectedShapeIndex, annotations[index].isFillableShape else {
             return nil
         }
         return index
