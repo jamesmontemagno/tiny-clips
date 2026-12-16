@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -30,6 +31,11 @@ internal sealed partial class WindowChecks
             closed.Add(LibraryClosed());
             closed.Add(RegionSelectorClosed(closeBeforeBackdrop: false));
             closed.Add(RegionSelectorClosed(closeBeforeBackdrop: true));
+        }
+
+        foreach (var monitor in OnUi(() => TinyClips.App.App.Services.GetRequiredService<IMonitorService>().GetMonitors()))
+        {
+            CheckRegionSelection(monitor);
         }
 
         // Release framework state tied to the last presented window, just as the Studio probe does.
@@ -157,6 +163,53 @@ internal sealed partial class WindowChecks
                 Until(() => !Native.Exists(handle), gone => gone, 5));
         }
         return tracked;
+    }
+
+    private void CheckRegionSelection(MonitorInfo monitor)
+    {
+        var region = new PixelRect(10, 10, 80, 60);
+        RegionSelectResult? selection = null;
+        var window = OnUi(() =>
+        {
+            RegionSelectWindow? made = null;
+            made = new RegionSelectWindow(monitor, Task.FromResult<CapturedFrame?>(null), result => selection = result,
+                onMagnifierKeyDown: _ => { }, onDeactivated: () => { },
+                onSnapKeyDown: _ => { }, onHover: (_, _, _) => { }, onSnapStep: _ => { },
+                onSnapWheel: (_, _) => false,
+                onSnapCommit: () => { }, keyboardOwner: () => made, tryClaimMonitor: _ => true,
+                onKeyboardSelectionStarted: _ => { }, onSelectionReview: () => { }, confirmRegionSelection: false,
+                showInstructions: false, initialX: region.X, initialY: region.Y);
+            ((OverlappedPresenter)made.AppWindow.Presenter).IsAlwaysOnTop = false;
+            _services.Windows.ActivateWindow(made);
+            return made;
+        });
+        try
+        {
+            var ready = Until(() => OnUi(() => ((FrameworkElement)window.Content).FindName("OverlayCanvas")
+                is FrameworkElement { ActualWidth: > 0, ActualHeight: > 0 }), loaded => loaded, 10);
+            _report.Check($"{monitor.DeviceName}: region selector laid out", ready);
+            if (!ready)
+            {
+                return;
+            }
+
+            var (client, scale) = OnUi(() => (window.AppWindow.ClientSize, ((FrameworkElement)window.Content).XamlRoot.RasterizationScale));
+            _report.Check($"{monitor.DeviceName}: region selector client area fills the display",
+                client.Width == monitor.Width && client.Height == monitor.Height,
+                $"client={client.Width}x{client.Height}, display={monitor.Width}x{monitor.Height}, scale={scale:P0}");
+            OnUi(() =>
+            {
+                window.SetSnapMode(true);
+                window.SetSnapHighlight(region, null);
+                window.CompleteSnap();
+            });
+            _report.Check($"{monitor.DeviceName}: region selection completes in display pixels",
+                selection is { } result && result.HMonitor == monitor.HMonitor && result.Region == region);
+        }
+        finally
+        {
+            OnUi(window.CloseFromController);
+        }
     }
 
     private static ClosedAppWindow Track(string kind, Window window, object state) =>

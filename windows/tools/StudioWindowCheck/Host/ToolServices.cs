@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using TinyClips.App.Services.ClipsLibrary;
 using TinyClips.App.Services.Studio;
+using TinyClips.Core.Capture;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
 using TinyClips.Core.Services.ClipsLibrary;
@@ -98,6 +99,7 @@ internal sealed class ToolServices : IDisposable
 
         _appServices = new ServiceCollection()
             .AddSingleton<ICaptureSettings>(Settings)
+            .AddSingleton<IMonitorService, MonitorService>()
             .AddSingleton<IClipStorageService>(Storage)
             .AddSingleton<IStudioProjectStore>(Store)
             .AddSingleton(Tracker)
