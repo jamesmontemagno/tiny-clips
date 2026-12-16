@@ -11,13 +11,13 @@
     {
       "name": "tinyclips",
       "description": "Let AI agents capture, record, annotate, edit Studio projects, and manage clips in Tiny Clips.",
-      "version": "0.4.1",
+      "version": "0.5.0",
       "source": {
         "source": "github",
         "repo": "jamesmontemagno/tiny-clips",
         "path": ".",
-        "ref": "agent-v0.4.1",
-        "sha": "8bb6fac5791c5df8d8a5ccf863c69b0877cfaf12"
+        "ref": "agent-v0.5.0",
+        "sha": "50ec3946b266457b236f3fc602f5ae858ce49413"
       }
     }
   ]
