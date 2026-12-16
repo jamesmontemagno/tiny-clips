@@ -377,14 +377,15 @@ public sealed partial class ScreenshotEditorWindow : Window
 
     private void OnEscapeKey(KeyRoutedEventArgs e)
     {
-        var action = EditorEscape.ResolveEditorAction(IsTextInputSource(e.OriginalSource), _hasPendingCropSelection);
+        var action = EditorEscape.ResolveEditorAction(
+            IsTextInputSource(e.OriginalSource), _hasPendingCropSelection, _controller.SelectedAnnotation is not null);
         if (action == ScreenshotEditorEscapeAction.LeaveToTextInput)
         {
             return;
         }
 
         e.Handled = true;
-        if (_isClosed || _isOutputBusy || _isDeletingSource || _isClosePromptOpen)
+        if (e.KeyStatus.WasKeyDown || _isClosed || _isOutputBusy || _isDeletingSource || _isClosePromptOpen)
         {
             return;
         }
@@ -398,6 +399,13 @@ public sealed partial class ScreenshotEditorWindow : Window
         if (action == ScreenshotEditorEscapeAction.ClearCropSelection)
         {
             Canvas.ClearCropSelection();
+            return;
+        }
+
+        if (action == ScreenshotEditorEscapeAction.ClearAnnotationSelection)
+        {
+            Canvas.CancelActiveInteraction();
+            _controller.Select(null);
             return;
         }
 

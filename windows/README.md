@@ -70,7 +70,7 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
 - **Editor & trimmers** — an optional post-capture **screenshot editor** (crop, copy, save / save-a-copy),
   a **video trimmer**, and a **GIF trimmer**, each openable automatically after capture. `Esc`
   closes each of them, asking first unless **Confirm before closing editors with Esc** is turned
-  off in General settings; in the editor it clears a crop selection first.
+  off in General settings; in the editor it clears a crop or annotation selection first.
   In **Crop** (`C`), drag a corner or side to trim the screenshot without scaling it, or draw a
   selection starting inside the image or in the margin. Drag inside a selection to move it.
   With the canvas focused, `Alt+Left` or `Alt+Up` trims the right or bottom edge. Use `Alt+Right`

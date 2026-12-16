@@ -1545,7 +1545,10 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     private func finishTap(at point: CGPoint, displaySize: CGSize) {
         guard textEditPosition == nil else { return }
-        if case .ignored = canvasDrag { return }
+        if case .ignored = canvasDrag {
+            if editableSelectionIndex != nil { selectedAnnotationIndex = nil }
+            return
+        }
         guard acceptsPress(at: point, for: selectedTool) else { return }
         if selectedTool == .move {
             selectedAnnotationIndex = annotationIndex(at: point)
@@ -1564,7 +1567,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         case .emoji: placeEmojiAnnotation(at: point)
         case .pointer: placePointerAnnotation(at: point)
         case .crop: handleCropTap(at: point, displaySize: displaySize)
-        default: break
+        default: selectedAnnotationIndex = nil
         }
     }
 

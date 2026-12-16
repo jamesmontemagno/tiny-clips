@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Fixed
+- In the screenshot editor, clicking blank space with a drawing tool or pressing Esc deselects the annotation without closing the editor. New annotations are still selected automatically.
 - If the screen recording or Studio project fails to save, Tiny Clips now saves the finished camera video separately as a `(webcam).mp4` file and lists it in Recent Captures. If it can't move the camera file, the notification tells you where to copy it from temporary storage. Regular Video still records the camera directly into the screen video. (#796)
 
 ## [v2.5.0-windows] - 2026-12-15

@@ -7,6 +7,7 @@ public enum ScreenshotEditorEscapeAction
     LeaveToTextInput,
     ClearCropSelection,
     Close,
+    ClearAnnotationSelection,
 }
 
 /// <summary>What an editor or trimmer has to confirm before Esc closes it.</summary>
@@ -35,15 +36,21 @@ public enum EditorEscapeSurface
 /// </summary>
 public static class EditorEscape
 {
-    public static ScreenshotEditorEscapeAction ResolveEditorAction(bool textInputHasFocus, bool hasCropSelection)
+    public static ScreenshotEditorEscapeAction ResolveEditorAction(
+        bool textInputHasFocus, bool hasCropSelection, bool hasAnnotationSelection)
     {
         if (textInputHasFocus)
         {
             return ScreenshotEditorEscapeAction.LeaveToTextInput;
         }
 
-        return hasCropSelection
-            ? ScreenshotEditorEscapeAction.ClearCropSelection
+        if (hasCropSelection)
+        {
+            return ScreenshotEditorEscapeAction.ClearCropSelection;
+        }
+
+        return hasAnnotationSelection
+            ? ScreenshotEditorEscapeAction.ClearAnnotationSelection
             : ScreenshotEditorEscapeAction.Close;
     }
 

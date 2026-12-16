@@ -1076,6 +1076,34 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testPencilTapOnBlankCanvasDeselectsWithoutDrawingOrSwitchingTools() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let size = CGSize(width: 400, height: 200)
+        let start = CGPoint(x: 0.2, y: 0.2)
+        let end = CGPoint(x: 0.4, y: 0.4)
+        editor.selectedTool = .pencil
+        editor.handleDragEnd(start: start, end: end, displaySize: size)
+        XCTAssertEqual(editor.selectedAnnotationIndex, 0)
+        let stroke = try XCTUnwrap(editor.annotations.first)
+        editor.markSaved()
+
+        editor.handleDragEnd(start: end, end: end, displaySize: size)
+        XCTAssertEqual(editor.selectedAnnotationIndex, 0)
+
+        let blank = CGPoint(x: 0.8, y: 0.8)
+        editor.handleDragEnd(start: blank, end: blank, displaySize: size)
+        XCTAssertNil(editor.selectedAnnotationIndex)
+        XCTAssertEqual(editor.selectedTool, .pencil)
+        XCTAssertEqual(editor.annotations.map(\.id), [stroke.id])
+        XCTAssertFalse(editor.hasUnsavedChanges)
+
+        editor.handleDragEnd(start: blank, end: CGPoint(x: 0.9, y: 0.9), displaySize: size)
+        XCTAssertEqual(editor.annotations.count, 2)
+        XCTAssertEqual(editor.selectedAnnotationIndex, 1)
+    }
+
+    @MainActor
     func testClearingSelectionRestoresDefaultsWithoutChangingTheAnnotation() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }
