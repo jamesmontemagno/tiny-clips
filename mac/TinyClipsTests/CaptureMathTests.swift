@@ -1181,6 +1181,69 @@ final class CaptureMathTests: XCTestCase {
         )
     }
 
+    func testSavedWebcamStaysInPlaceAndIsReportedOnScreenSaveFailure() throws {
+        let root = try makeUnfinishedRecordingFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("Saved/Take-webcam.mp4")
+        try Data([1, 2, 3]).write(to: file)
+        let webcam = try XCTUnwrap(RecoveredWebcam.keep(fileAt: file, movingTo: nil))
+        XCTAssertEqual(webcam.url, file)
+        XCTAssertTrue(webcam.isInSaveFolder)
+        XCTAssertEqual(try Data(contentsOf: file), Data([1, 2, 3]))
+
+        for stoppedByWriter in [true, false] {
+            let message = KeptUnfinishedRecording.saveFailureMessage(
+                details: "Cannot Save", stoppedByFailure: stoppedByWriter, kept: nil, webcam: webcam
+            )
+            XCTAssertTrue(message.contains(file.path))
+            XCTAssertTrue(message.contains("Cannot Save"))
+            XCTAssertFalse(message.contains("No recording could be saved"))
+            XCTAssertFalse(message.contains("repair"))
+        }
+        let unfinished = KeptUnfinishedRecording(url: root.appendingPathComponent("screen.mp4"), isInSaveFolder: false)
+        let message = KeptUnfinishedRecording.saveFailureMessage(
+            details: "Cannot Save", stoppedByFailure: true, kept: unfinished, webcam: webcam
+        )
+        XCTAssertTrue(message.contains(unfinished.note(includingPath: true)))
+        XCTAssertTrue(message.contains(file.path))
+        XCTAssertFalse(webcam.note(includingPath: false).contains(root.path))
+        XCTAssertTrue(webcam.note(includingPath: false).contains("video save folder"))
+    }
+
+    @MainActor
+    func testDeferredVideoRecoverySavesWebcamWithoutOverwritingAndAddsItToRecent() async throws {
+        let root = try makeUnfinishedRecordingFolder()
+        let camera = TinyClipsTemporaryFiles.makeURL(fileExtension: "mp4")
+        let screen = root.appendingPathComponent("Saved/Take.mp4")
+        let existing = root.appendingPathComponent("Saved/Take-webcam.mp4")
+        let expected = root.appendingPathComponent("Saved/Take-webcam 2.mp4")
+        defer {
+            RecentCaptureStore.shared.remove(url: expected)
+            try? FileManager.default.removeItem(at: camera)
+            try? FileManager.default.removeItem(at: root)
+        }
+        try Data([1]).write(to: existing)
+        try Data([2]).write(to: camera)
+
+        let webcam = await CaptureManager().recoverWebcam(at: camera, fromStudio: false, beside: screen)
+
+        XCTAssertEqual(webcam?.url, expected)
+        XCTAssertEqual(try Data(contentsOf: existing), Data([1]))
+        XCTAssertEqual(try Data(contentsOf: expected), Data([2]))
+        XCTAssertTrue(RecentCaptureStore.shared.items.contains { $0.path == expected.standardizedFileURL.path && $0.type == .video })
+    }
+
+    func testMissingOrEmptyWebcamIsNotReportedAsRecovered() throws {
+        let root = try makeUnfinishedRecordingFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("camera.mp4")
+        let destination = root.appendingPathComponent("Saved/Take-webcam.mp4")
+        XCTAssertNil(RecoveredWebcam.keep(fileAt: file, movingTo: destination))
+        try Data().write(to: file)
+        XCTAssertNil(RecoveredWebcam.keep(fileAt: file, movingTo: destination))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+    }
+
     /// A folder for one test, with a `Saved` folder in it for the unfinished file to move to.
     private func makeUnfinishedRecordingFolder() throws -> URL {
         let root = FileManager.default.temporaryDirectory

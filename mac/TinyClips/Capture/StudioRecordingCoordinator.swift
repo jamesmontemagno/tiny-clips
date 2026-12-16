@@ -110,10 +110,6 @@ final class StudioRecordingCoordinator {
             cameraInfo = try await Self.mediaInfo(for: cameraURL)
         } else if let cameraURL, FileManager.default.fileExists(atPath: cameraURL.path) {
             cameraInfo = try? await Self.mediaInfo(for: cameraURL)
-            if cameraInfo == nil {
-                // The project will not reference an unreadable camera track, so do not keep it.
-                try? FileManager.default.removeItem(at: cameraURL)
-            }
         }
 
         let cameraStartOffset = Self.startOffset(
@@ -164,6 +160,10 @@ final class StudioRecordingCoordinator {
         }
         let project = try store.completeRecording(id: paths.id, request: request)
         completedProjectID = paths.id
+        if cameraInfo == nil, let cameraURL {
+            // Only discard an unreferenced track once the project no longer needs recovery.
+            try? FileManager.default.removeItem(at: cameraURL)
+        }
         cursorSamples = []
         // A finished project is a draft, which cleanup never removes by itself.
         StudioMaintenance.recordingDidEnd(projectID: paths.id)
@@ -179,8 +179,8 @@ final class StudioRecordingCoordinator {
         return project
     }
 
-    /// Deletes the project folder unless the recording was completed, or was left where it is
-    /// with `leaveUnfinishedProject()`. Safe to call more than once.
+    /// Deletes the project folder unless the recording was completed or retained for recovery.
+    /// Safe to call more than once.
     func deleteUnfinishedProject() {
         stopCursorSampling()
         StudioMaintenance.recordingDidEnd(projectID: paths.id)
@@ -188,13 +188,12 @@ final class StudioRecordingCoordinator {
         try? store.delete(id: paths.id)
     }
 
-    /// Ends the recording and leaves the project folder where it is. For a recording that could
-    /// be saved neither as a project nor as a regular video: the folder then holds the only copy
-    /// of the screen recording. Storage cleanup removes such a folder after a day.
-    func leaveUnfinishedProject() {
-        keepsUnfinishedFolder = true
-        stopCursorSampling()
-        StudioMaintenance.recordingDidEnd(projectID: paths.id)
+    /// Wait for both tracks before allowing cleanup to remove the project directory.
+    func finishFailedRecording(keepingScreen: Bool, webcam: RecoveredWebcam?) {
+        if keepingScreen || webcam?.isInSaveFolder == false {
+            keepsUnfinishedFolder = true
+        }
+        deleteUnfinishedProject()
     }
 
     /// The webcam corner settings are compared case-insensitively everywhere else in the app.

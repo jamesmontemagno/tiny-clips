@@ -22,6 +22,7 @@ public sealed class VideoRecordingServiceStartTests : IDisposable
     private readonly NoSettings _saved = new();
     private readonly NoCamera _camera = new();
     private readonly NoNames _storage = new();
+    private readonly NoAnalytics _analytics = new();
     private readonly VideoRecordingService _recorder;
     private readonly string _lastRecording;
 
@@ -35,7 +36,7 @@ public sealed class VideoRecordingServiceStartTests : IDisposable
             _monitors,
             _storage,
             new CaptureSettings(_saved),
-            new NoAnalytics(),
+            _analytics,
             _camera,
             new StudioProjectStore(Path.Combine(_directory, "Projects")));
         _saved.MayBeRead = false;
@@ -301,6 +302,141 @@ public sealed class VideoRecordingServiceStartTests : IDisposable
         Assert.Equal([1, 2, 3], File.ReadAllBytes(failure.UnfinishedPath!));
         Assert.Contains(paths.CameraPath!, failure.Details);
         Assert.Equal([4, 5, 6], File.ReadAllBytes(paths.CameraPath!));
+        Assert.Null(failure.SavedCameraPath);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task FailedStudioScreen_RecoversFinishedCameraWithoutReportingScreenSuccess(bool writerFailed, bool canMove)
+    {
+        var paths = SimulateStudioRecording();
+        File.WriteAllBytes(paths.ScreenPath, writerFailed ? [1, 2, 3] : []);
+        if (writerFailed)
+        {
+            typeof(VideoRecordingService).GetField("_transcodeTask", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(_recorder, Task.FromException(new IOException("Disk full")));
+        }
+        _storage.Destination = Path.Combine(_directory, "Take (unfinished).mp4");
+        _storage.CameraDestination = Path.Combine(_directory, "Take (webcam).mp4");
+        if (!canMove) { File.WriteAllBytes(_storage.CameraDestination, [9]); }
+        var failures = new List<VideoRecordingFailure>();
+        _recorder.RecordingFailed += (_, failure) => failures.Add(failure);
+        _recorder.RecordingCompleted += (_, _) => Assert.Fail("No completed screen recording");
+
+        Assert.Null(await _recorder.StopAsync());
+
+        var failure = Assert.Single(failures);
+        Assert.Equal(writerFailed ? _storage.Destination : null, failure.UnfinishedPath);
+        if (writerFailed) { Assert.Equal([1, 2, 3], File.ReadAllBytes(failure.UnfinishedPath!)); }
+        var camera = canMove ? _storage.CameraDestination : paths.CameraPath!;
+        Assert.Equal(canMove ? camera : null, failure.SavedCameraPath);
+        Assert.Equal(canMove ? null : camera, failure.TemporaryCameraPath);
+        Assert.Contains(camera, failure.Details);
+        Assert.Contains(canMove ? "video save folder" : "temporary", failure.AutomationMessage);
+        Assert.DoesNotContain(_directory, failure.AutomationMessage);
+        Assert.Equal(!canMove, Directory.Exists(paths.ProjectDirectory));
+        Assert.Equal([4, 5, 6], File.ReadAllBytes(camera));
+        if (!canMove) { Assert.Equal([9], File.ReadAllBytes(_storage.CameraDestination)); }
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task FailedStudioProject_RescuesScreenAndCameraIndependently(bool moveScreen, bool moveCamera)
+    {
+        var paths = SimulateStudioRecording();
+        // Nonempty, but not an MP4: the project cannot be built from the screen track.
+        File.WriteAllBytes(paths.ScreenPath, [1, 2, 3]);
+        _storage.Destination = moveScreen ? Path.Combine(_directory, "Take.mp4") : null;
+        _storage.CameraDestination = moveCamera ? Path.Combine(_directory, "Take (webcam).mp4") : null;
+        _analytics.AllowVideo = true;
+        var failures = new List<VideoRecordingFailure>();
+        _recorder.RecordingFailed += (_, failure) => failures.Add(failure);
+
+        var screen = await _recorder.StopAsync();
+
+        var failure = Assert.Single(failures);
+        Assert.Equal(_storage.Destination ?? paths.ScreenPath, screen);
+        Assert.Equal(screen, failure.FallbackScreenPath);
+        Assert.Null(failure.UnfinishedPath);
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(screen!));
+        Assert.Equal(_storage.CameraDestination, failure.SavedCameraPath);
+        var camera = _storage.CameraDestination ?? paths.CameraPath!;
+        Assert.Equal([4, 5, 6], File.ReadAllBytes(camera));
+        Assert.Contains(camera, failure.Details);
+        Assert.Contains("Studio project", failure.AutomationMessage);
+        Assert.DoesNotContain(_directory, failure.AutomationMessage);
+        Assert.Equal(!moveCamera || !moveScreen, Directory.Exists(paths.ProjectDirectory));
+        Assert.Equal(1, _analytics.Videos);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MissingStudioScreen_DoesNotReportMissingOrEmptyCamera(bool empty)
+    {
+        var paths = SimulateStudioRecording();
+        if (empty) { File.WriteAllBytes(paths.CameraPath!, []); }
+        else { File.Delete(paths.CameraPath!); }
+        var failures = new List<VideoRecordingFailure>();
+        _recorder.RecordingFailed += (_, failure) => failures.Add(failure);
+
+        Assert.Null(await _recorder.StopAsync());
+
+        var failure = Assert.Single(failures);
+        Assert.Null(failure.SavedCameraPath);
+        Assert.Null(failure.TemporaryCameraPath);
+        Assert.DoesNotContain("camera", failure.Details, StringComparison.OrdinalIgnoreCase);
+        Assert.False(Directory.Exists(paths.ProjectDirectory));
+    }
+
+    [Fact]
+    public async Task MissingStudioScreen_SaveFolderInProjectDoesNotLoseCamera()
+    {
+        var paths = SimulateStudioRecording();
+        _storage.CameraDestination = Path.Combine(paths.ProjectDirectory, "Take (webcam).mp4");
+        var failures = new List<VideoRecordingFailure>();
+        _recorder.RecordingFailed += (_, failure) => failures.Add(failure);
+
+        Assert.Null(await _recorder.StopAsync());
+
+        var failure = Assert.Single(failures);
+        Assert.Null(failure.SavedCameraPath);
+        Assert.Equal(paths.CameraPath, failure.TemporaryCameraPath);
+        Assert.Equal([4, 5, 6], File.ReadAllBytes(paths.CameraPath!));
+    }
+
+    [Fact]
+    public async Task StudioDiscard_DeletesBothTracksWithoutRecovery()
+    {
+        var paths = SimulateStudioRecording();
+        File.WriteAllBytes(paths.ScreenPath, [1]);
+        _storage.CameraDestination = Path.Combine(_directory, "Take (webcam).mp4");
+        _recorder.RecordingFailed += (_, _) => Assert.Fail("Discard is not a save failure");
+
+        await _recorder.CancelAsync();
+
+        Assert.False(Directory.Exists(paths.ProjectDirectory));
+        Assert.False(File.Exists(_storage.CameraDestination));
+    }
+
+    private StudioProjectPaths SimulateStudioRecording()
+    {
+        SimulateRecording();
+        SetActiveOptions(new VideoRecordingOptions { RecordForStudio = true, WebcamEnabled = true });
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var service = typeof(VideoRecordingService);
+        var paths = (StudioProjectPaths)service.GetMethod("BeginStudioRecording", flags)!.Invoke(_recorder, null)!;
+        service.GetField("_outputPath", flags)!.SetValue(_recorder, paths.ScreenPath);
+        File.WriteAllBytes(paths.CameraPath!, [4, 5, 6]);
+        var recorder = new StudioCameraRecorder(paths.CameraPath!, RecordingTimeline.FromOrigin(TimeSpan.Zero), 30);
+        typeof(StudioCameraRecorder).GetProperty(nameof(StudioCameraRecorder.HasFinalizedVideo))!.SetValue(recorder, true);
+        service.GetField("_studioCameraRecorder", flags)!.SetValue(_recorder, recorder);
+        return paths;
     }
 
     private void SimulateRecording()
@@ -398,18 +534,26 @@ public sealed class VideoRecordingServiceStartTests : IDisposable
     {
         public string? VideoFolder { get; set; }
         public string? Destination { get; set; }
+        public string? CameraDestination { get; set; }
 
         public string FileExtensionFor(CaptureType type) => throw NotReached("a file extension");
 
         public string GenerateFilePath(CaptureType type, string? fileExtension = null, string? stemSuffix = null) =>
-            Destination ?? throw NotReached("a file name");
+            (stemSuffix == "(webcam)" ? CameraDestination : Destination) ?? throw NotReached("a file name");
 
         public string OutputDirectory(CaptureType type) => VideoFolder ?? throw NotReached("the save folder");
     }
 
     private sealed class NoAnalytics : IClipAnalyticsService
     {
-        public void RecordCapture(CaptureType type) => throw NotReached("the capture counts");
+        public bool AllowVideo { get; set; }
+        public int Videos { get; private set; }
+
+        public void RecordCapture(CaptureType type)
+        {
+            if (!AllowVideo || type != CaptureType.Video) { throw NotReached("the capture counts"); }
+            Videos++;
+        }
 
         public IReadOnlyList<DailyCaptureAnalytics> GetDailyCounts(int days) => throw NotReached("the capture counts");
 

@@ -3348,6 +3348,7 @@ class CaptureManager: ObservableObject {
                 forAutomation: isAutomationSegment, stoppedByWriter: true
             )
         }
+        var videoSaveFailureDetails: String?
         var partialOutputSaveError: String?
         var noPartialFramesWereCaptured = false
         var keptUnfinishedRecording: KeptUnfinishedRecording?
@@ -3416,10 +3417,6 @@ class CaptureManager: ObservableObject {
                             isTemporary: isTemporary
                         )
                     }
-                    if keptUnfinishedRecording?.isInSaveFolder == false {
-                        // Deleting the project's folder would delete the only copy of the file.
-                        studioCoordinatorAtStop?.leaveUnfinishedProject()
-                    }
                 }
                 if activeRecordingWasStartedByAutomation, !isStudioSegment {
                     automationRecordingError = RecordingStopPresentation.automationSaveError(
@@ -3431,11 +3428,8 @@ class CaptureManager: ObservableObject {
                         segmentError = RecordingStopPresentation.segmentSaveError(error, forAutomation: isAutomationSegment)
                     }
                 } else if streamFailureMessage == nil {
-                    alertsAfterRecordersStop.append(KeptUnfinishedRecording.saveFailureMessage(
-                        details: writerFailureMessage ?? error.localizedDescription,
-                        stoppedByFailure: writerFailureMessage != nil,
-                        kept: keptUnfinishedRecording
-                    ))
+                    // Studio's camera is still recording. Report both outcomes together.
+                    videoSaveFailureDetails = writerFailureMessage ?? error.localizedDescription
                 } else if let captureError = error as? CaptureError, case .noFrames = captureError {
                     noPartialFramesWereCaptured = true
                 } else {
@@ -3583,6 +3577,8 @@ class CaptureManager: ObservableObject {
             }
         }
 
+        var shouldRecoverWebcam = savedVideoURL == nil
+        var keepingStudioScreen = keptUnfinishedRecording?.isInSaveFolder == false
         if let studioCoordinatorAtStop {
             if let studioScreenURL = savedVideoURL {
                 do {
@@ -3604,7 +3600,7 @@ class CaptureManager: ObservableObject {
                 } catch where isStudioSegment {
                     // The caller needs the native take, never a flattened substitute. Preserve the
                     // separate recordings in place if a project or its event file could not be saved.
-                    studioCoordinatorAtStop.leaveUnfinishedProject()
+                    keepingStudioScreen = true
                     let recovery: String
                     if case .editor = studioSegmentReceiver {
                         recovery = "The source recordings are kept for a day at \(studioCoordinatorAtStop.paths.projectDirectory.path)."
@@ -3614,18 +3610,24 @@ class CaptureManager: ObservableObject {
                     segmentError = StudioEditorInputError("The Studio recording could not be saved: \(error.localizedDescription) \(recovery)")
                     savedVideoURL = nil
                 } catch {
-                    // Keep the screen recording as an ordinary video instead of losing it with the project.
+                    // Rescue the two recordings independently before cleaning up the project.
+                    shouldRecoverWebcam = true
                     let rescueURL = videoShouldSaveImmediately
                         ? SaveService.shared.generateURL(for: .video)
                         : TinyClipsTemporaryFiles.makeURL(fileExtension: CaptureType.video.fileExtension)
-                    var wasRescued = false
                     do {
                         try FileManager.default.moveItem(at: studioScreenURL, to: rescueURL)
                         savedVideoURL = rescueURL
-                        wasRescued = true
                         alertsAfterRecordersStop.append("The Studio project could not be saved, so the recording was kept as a regular video. \(error.localizedDescription)")
+                        if activeRecordingWasStartedByAutomation, automationRecordingError == nil {
+                            automationRecordingError = AutomationError(
+                                .internal,
+                                "The Studio project could not be saved. The screen recording was saved as a regular video."
+                            )
+                        }
                     } catch {
                         savedVideoURL = nil
+                        keepingStudioScreen = true
                         alertsAfterRecordersStop.append("Studio project save failed: \(error.localizedDescription) The screen recording is still at \(studioScreenURL.path), where it is kept for a day.")
                         if activeRecordingWasStartedByAutomation {
                             automationRecordingError = AutomationError(
@@ -3634,17 +3636,7 @@ class CaptureManager: ObservableObject {
                             )
                         }
                     }
-                    savedWebcamURL = nil
-                    if wasRescued {
-                        studioCoordinatorAtStop.deleteUnfinishedProject()
-                    } else {
-                        // The recording could not be moved out either, so the project's folder
-                        // holds the only copy of it. Deleting the folder would lose the recording.
-                        studioCoordinatorAtStop.leaveUnfinishedProject()
-                    }
                 }
-            } else {
-                studioCoordinatorAtStop.deleteUnfinishedProject()
             }
             if completedStudioProject != nil {
                 updateProcessingProgress(1.0, status: "Done")
@@ -3664,8 +3656,22 @@ class CaptureManager: ObservableObject {
                 savedVideoURL = recoveryURL
             } catch {
                 savedVideoURL = nil
+                shouldRecoverWebcam = true
                 partialOutputSaveError = error.localizedDescription
             }
+        }
+
+        var recoveredWebcam: RecoveredWebcam?
+        if shouldRecoverWebcam, let cameraURL = savedWebcamURL {
+            recoveredWebcam = await recoverWebcam(
+                at: cameraURL,
+                fromStudio: studioCoordinatorAtStop != nil,
+                beside: videoShouldSaveImmediately ? savedVideoURL : nil
+            )
+            savedWebcamURL = recoveredWebcam?.url
+        }
+        if completedStudioProject == nil {
+            studioCoordinatorAtStop?.finishFailedRecording(keepingScreen: keepingStudioScreen, webcam: recoveredWebcam)
         }
 
         if let completedStudioProject {
@@ -3858,6 +3864,7 @@ class CaptureManager: ObservableObject {
                 showTrimmer(
                     for: savedVideoURL,
                     saveImmediately: videoShouldSaveImmediately,
+                    webcamURL: studioCoordinatorAtStop == nil ? savedWebcamURL : nil,
                     reopenPickerAfterClose: shouldReturnToPickerAfterRecording
                 )
             } else {
@@ -3879,6 +3886,9 @@ class CaptureManager: ObservableObject {
                     let includesPath: Bool
                     if case .editor = studioSegmentReceiver { includesPath = true } else { includesPath = false }
                     reason = keptUnfinishedRecording.appendingNote(to: reason, includingPath: includesPath)
+                }
+                if let recoveredWebcam {
+                    reason += " \(recoveredWebcam.note(includingPath: !isAutomationSegment))"
                 }
                 if let error = segmentError as? AutomationError {
                     finishStudioSegment(.failure(AutomationError(error.code, reason)))
@@ -3902,6 +3912,14 @@ class CaptureManager: ObservableObject {
             return
         }
 
+        if let videoSaveFailureDetails {
+            alertsAfterRecordersStop.append(KeptUnfinishedRecording.saveFailureMessage(
+                details: videoSaveFailureDetails,
+                stoppedByFailure: writerFailureMessage != nil,
+                kept: keptUnfinishedRecording,
+                webcam: recoveredWebcam
+            ))
+        }
         if let streamFailureMessage {
             let didSavePartialOutput = savedVideoURL != nil || savedGifURL != nil
             let partialOutputMessage: String
@@ -3911,6 +3929,8 @@ class CaptureManager: ObservableObject {
                 partialOutputMessage = "The partial recording could not be finished. \(keptUnfinishedRecording.note(includingPath: true))"
             } else if let partialOutputSaveError {
                 partialOutputMessage = "Tiny Clips could not save the partial recording: \(partialOutputSaveError)"
+            } else if recoveredWebcam != nil {
+                partialOutputMessage = "No partial screen recording could be saved."
             } else if noPartialFramesWereCaptured {
                 partialOutputMessage = "No captured frames could be saved."
             } else {
@@ -3919,6 +3939,15 @@ class CaptureManager: ObservableObject {
             alertsAfterRecordersStop.append(
                 "Screen capture stopped unexpectedly. \(partialOutputMessage) Check Screen Recording permission in System Settings, then start a new recording. Details: \(streamFailureMessage)"
             )
+        }
+
+        if let recoveredWebcam {
+            if videoSaveFailureDetails == nil {
+                alertsAfterRecordersStop.append(recoveredWebcam.note(includingPath: true))
+            }
+            if activeRecordingWasStartedByAutomation, let failure = automationRecordingError {
+                automationRecordingError = AutomationError(failure.code, "\(failure.message) \(recoveredWebcam.note(includingPath: false))")
+            }
         }
 
         RecordingStopPresentation.finish(
@@ -4123,7 +4152,9 @@ class CaptureManager: ObservableObject {
         }
     }
 
-    private func showTrimmer(for url: URL, saveImmediately: Bool, reopenPickerAfterClose: Bool = false) {
+    private func showTrimmer(
+        for url: URL, saveImmediately: Bool, webcamURL: URL? = nil, reopenPickerAfterClose: Bool = false
+    ) {
         let window = VideoTrimmerWindow(
             videoURL: url,
             discardsCaptureOnCancel: !saveImmediately
@@ -4139,7 +4170,17 @@ class CaptureManager: ObservableObject {
                         try FileManager.default.moveItem(at: resultURL, to: finalURL)
                         SaveService.shared.handleSavedFile(url: finalURL, type: .video)
                     } catch {
-                        SaveService.shared.showError("Video save failed: \(error.localizedDescription)")
+                        let details = error.localizedDescription
+                        if let webcamURL {
+                            Task {
+                                let webcam = await self.recoverWebcam(at: webcamURL, fromStudio: false, beside: finalURL)
+                                SaveService.shared.showRecordingError(KeptUnfinishedRecording.saveFailureMessage(
+                                    details: details, stoppedByFailure: false, kept: nil, webcam: webcam
+                                ))
+                            }
+                        } else {
+                            SaveService.shared.showError("Video save failed: \(details)")
+                        }
                     }
                 }
             } else {
@@ -5031,10 +5072,22 @@ class CaptureManager: ObservableObject {
 
     private func webcamCompanionURL(for primaryVideoURL: URL) -> URL {
         let stem = primaryVideoURL.deletingPathExtension().lastPathComponent
-        return primaryVideoURL
-            .deletingLastPathComponent()
-            .appendingPathComponent("\(stem)-webcam")
-            .appendingPathExtension("mp4")
+        return SaveService.uniqueURL(in: primaryVideoURL.deletingLastPathComponent(), filename: "\(stem)-webcam.mp4")
+    }
+
+    func recoverWebcam(at cameraURL: URL, fromStudio: Bool, beside screenURL: URL?) async -> RecoveredWebcam? {
+        let isTemporary = fromStudio
+            || cameraURL.deletingLastPathComponent().standardizedFileURL == TinyClipsTemporaryFiles.directoryURL.standardizedFileURL
+        let destination = isTemporary
+            ? webcamCompanionURL(for: screenURL ?? SaveService.shared.generateURL(for: .video))
+            : nil
+        let webcam = await Task.detached(priority: .userInitiated) {
+            RecoveredWebcam.keep(fileAt: cameraURL, movingTo: destination)
+        }.value
+        if let webcam, webcam.isInSaveFolder {
+            RecentCaptureStore.shared.record(url: webcam.url, type: .video)
+        }
+        return webcam
     }
 
     private func nextRecordingSessionID() -> UInt64 {

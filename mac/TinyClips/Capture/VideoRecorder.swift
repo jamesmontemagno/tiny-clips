@@ -347,6 +347,49 @@ struct RecordingWriterResult {
     }
 }
 
+/// A failed move must not cost either track its only copy. An unknown size may still hold data.
+private func keepRecordingFile(at url: URL, movingTo destination: URL?, fileManager: FileManager = .default) -> URL? {
+    do {
+        let attributes = try fileManager.attributesOfItem(atPath: url.path)
+        if let size = attributes[.size] as? NSNumber, size.int64Value == 0 {
+            try? fileManager.removeItem(at: url)
+            return nil
+        }
+    } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
+        return nil
+    } catch {
+        // The size is unknown, so the file is treated as holding the recording.
+    }
+    guard let destination else { return url }
+    do {
+        try fileManager.moveItem(at: url, to: destination)
+        return destination
+    } catch {
+        return url
+    }
+}
+
+/// A finalized camera track that survived a screen or Studio project save failure.
+struct RecoveredWebcam: Equatable {
+    let url: URL
+    let isInSaveFolder: Bool
+
+    /// A nil destination means Video already wrote the companion to the save folder.
+    static func keep(fileAt url: URL, movingTo destination: URL?) -> RecoveredWebcam? {
+        guard let kept = keepRecordingFile(at: url, movingTo: destination) else { return nil }
+        return RecoveredWebcam(url: kept, isInSaveFolder: destination == nil || kept == destination)
+    }
+
+    func note(includingPath: Bool) -> String {
+        if isInSaveFolder {
+            return "The webcam recording was saved \(includingPath ? "at \(url.path)" : "in the video save folder")."
+        }
+        return includingPath
+            ? "The webcam recording is temporarily available at \(url.path). Copy it now to keep it."
+            : "The webcam recording was kept in temporary storage."
+    }
+}
+
 /// The file of a recording that could not be finished, kept so that it is not lost.
 struct KeptUnfinishedRecording: Equatable {
     let url: URL
@@ -355,31 +398,14 @@ struct KeptUnfinishedRecording: Equatable {
 
     /// Moves the unfinished file to `destination`, a new file in the save folder. A file that
     /// cannot be moved stays where it is; `isTemporary` says whether cleanup removes it there.
-    /// Returns nil when there is no file, or when nothing was written to it, which leaves no
-    /// file behind. A file whose size cannot be read is kept: it may hold the recording.
     static func keep(
         fileAt url: URL,
         movingTo destination: URL,
         isTemporary: Bool,
         fileManager: FileManager = .default
     ) -> KeptUnfinishedRecording? {
-        do {
-            let attributes = try fileManager.attributesOfItem(atPath: url.path)
-            if let size = attributes[.size] as? NSNumber, size.int64Value == 0 {
-                try? fileManager.removeItem(at: url)
-                return nil
-            }
-        } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
-            return nil
-        } catch {
-            // The size is unknown, so the file is treated as holding the recording.
-        }
-        do {
-            try fileManager.moveItem(at: url, to: destination)
-            return KeptUnfinishedRecording(url: destination, isInSaveFolder: true)
-        } catch {
-            return KeptUnfinishedRecording(url: url, isInSaveFolder: !isTemporary)
-        }
+        guard let kept = keepRecordingFile(at: url, movingTo: destination, fileManager: fileManager) else { return nil }
+        return KeptUnfinishedRecording(url: kept, isInSaveFolder: !isTemporary || kept == destination)
     }
 
     /// Says where the file is. It has no index, so it is not described as a saved video. An
@@ -407,13 +433,15 @@ struct KeptUnfinishedRecording: Equatable {
     static func saveFailureMessage(
         details: String,
         stoppedByFailure: Bool,
-        kept: KeptUnfinishedRecording?
+        kept: KeptUnfinishedRecording?,
+        webcam: RecoveredWebcam? = nil
     ) -> String {
-        guard stoppedByFailure || kept != nil else { return "Video save failed: \(details)" }
+        guard stoppedByFailure || kept != nil || webcam != nil else { return "Video save failed: \(details)" }
         let summary = stoppedByFailure
             ? "Recording stopped because the video file could not be written."
-            : "Video save failed."
-        let outcome = kept?.note(includingPath: true) ?? "No recording could be saved."
+            : (webcam == nil ? "Video save failed." : "The screen recording could not be saved.")
+        let notes = [kept?.note(includingPath: true), webcam?.note(includingPath: true)].compactMap { $0 }
+        let outcome = notes.isEmpty ? "No recording could be saved." : notes.joined(separator: " ")
         return "\(summary) \(outcome) Details: \(details)"
     }
 }

@@ -22,6 +22,7 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 - On macOS, `recording.status` keeps reporting `microphone: true` while a video recording is paused. The microphone now stays on through a pause, with its audio discarded, because restarting it after a long pause could break the recording; `camera` is still false while paused. If a recording's file stops accepting frames, the recording now stops by itself, and an agent-started take reports it in the status `error`. No command, parameter, or scope changed.
 
 ### Fixed
+- On macOS and Windows, `recording.status.error` reports screen and Studio save failures, even when the screen video was kept separately. It distinguishes a saved camera video from a temporary camera file without revealing local paths. On Windows, only Studio records a separate camera file, and an automatic stop now reports `processing` during recovery instead of returning `idle` before the result is ready. (#796)
 - On macOS, Agent Control stays responsive while a recording save error is open. After `recording.stop`, CLI and MCP callers can poll `recording.status` until `state` is `idle` and check `error` for failures saving an agent-started video or Studio recording. Writer errors and recovery notes omit local file paths. (#778)
 
 ## 0.4.1 - 2026-12-09
