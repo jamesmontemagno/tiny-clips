@@ -1289,6 +1289,7 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
                 nameof(StudioViewModel.AnnotationLensZoom) or nameof(StudioViewModel.AnnotationLensDiameter) or nameof(StudioViewModel.AnnotationGlassOptics) => 1,
                 nameof(StudioViewModel.AnnotationStarPoints) or nameof(StudioViewModel.AnnotationStarInnerRatio) => 2,
                 nameof(StudioViewModel.AnnotationPolygonSides) => 3,
+                nameof(StudioViewModel.AnnotationFillOpacity) => 4,
                 _ => 0,
             });
         }
@@ -1344,6 +1345,7 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
                 new StudioAnnotation { Id = "lens", Kind = StudioAnnotationKinds.Magnify, Start = 2, End = 4 },
                 new StudioAnnotation { Id = "star", Kind = StudioAnnotationKinds.Star, Start = 2, End = 4 },
                 new StudioAnnotation { Id = "polygon", Kind = StudioAnnotationKinds.Polygon, Start = 2, End = 4 },
+                new StudioAnnotation { Id = "title", Kind = StudioAnnotationKinds.Text, Start = 2, End = 4, Text = "Title" },
             ],
         },
     });

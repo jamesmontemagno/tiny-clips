@@ -187,9 +187,13 @@ public sealed partial class StudioSceneRenderer
             }
 
             var radius = (float)annotation.Radius;
-            _context.FillRoundedRectangle(
-                new RoundedRectangle(new RawRectF((float)box.X, (float)box.Y, (float)(box.X + box.Width), (float)(box.Y + box.Height)), radius, radius),
-                _brush);
+            if (annotation.FillOpacity > 0)
+            {
+                _brush.Color = annotation.FillOpacity < 1 ? new Color4(fill.R, fill.G, fill.B, fill.A * (float)annotation.FillOpacity) : fill;
+                _context.FillRoundedRectangle(
+                    new RoundedRectangle(new RawRectF((float)box.X, (float)box.Y, (float)(box.X + box.Width), (float)(box.Y + box.Height)), radius, radius),
+                    _brush);
+            }
 
             // The layout is as wide as the most text can be and centers its lines in that, so
             // its middle goes on the middle of the box.

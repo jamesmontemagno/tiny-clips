@@ -634,6 +634,12 @@ struct StudioAnnotationInspectorSection: View {
                 colorName: Self.styleName(colors.fill),
                 onClosed: { viewModel.endAnnotationColorChoice() }
             )
+            if annotation.kind == StudioAnnotationKind.text {
+                slider("Fill opacity", annotation.resolvedFillOpacity, 0...1) {
+                    viewModel.setSelectedAnnotationFillOpacity($0)
+                }
+                .help("How see-through the box behind the text is. The text stays solid.")
+            }
             if annotation.kind != StudioAnnotationKind.arrow {
                 SwatchColorPicker(
                     label: "Text color",

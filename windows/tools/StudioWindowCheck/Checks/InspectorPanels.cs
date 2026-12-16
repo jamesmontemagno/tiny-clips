@@ -111,7 +111,7 @@ internal sealed partial class WindowChecks
             "StudioPreviousAnnotationButton", "StudioAnnotationPositionText", "StudioAnnotationDetailText", "StudioNextAnnotationButton",
             "StudioAnnotationEmptyHint", "StudioAnnotationHint", "StudioAnnotationLayerList", "StudioAnnotationNotDrawnNote", "StudioAnnotationTextBox",
             "StudioAnnotationEmojiChoice", "StudioAnnotationEmojiTextBox", "StudioAnnotationMoreEmojiButton", "StudioAnnotationMoreEmojiHint", "StudioAnnotationShadowToggle",
-            "StudioAnnotationStyleChoice", "StudioAnnotationCustomNote", "StudioAnnotationFillColorPicker", "StudioAnnotationTextColorPicker", "StudioAnnotationScaleSlider", "StudioAnnotationRotationSlider",
+            "StudioAnnotationStyleChoice", "StudioAnnotationCustomNote", "StudioAnnotationFillColorPicker", "StudioAnnotationFillOpacitySlider", "StudioAnnotationTextColorPicker", "StudioAnnotationScaleSlider", "StudioAnnotationRotationSlider",
             "StudioAnnotationRedactStyleChoice", "StudioAnnotationRedactStyleBlur", "StudioAnnotationRedactStylePixelate", "StudioAnnotationRedactStyleSolid",
             "StudioAnnotationRedactLevelChoice", "StudioAnnotationRedactLevelLight", "StudioAnnotationRedactLevelMedium", "StudioAnnotationRedactLevelHeavy",
             "StudioAnnotationRedactNote", "StudioAnnotationShapeFillCheckBox",

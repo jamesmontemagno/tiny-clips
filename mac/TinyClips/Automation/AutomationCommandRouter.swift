@@ -1312,13 +1312,14 @@ final class AutomationCommandRouter {
         }
     }
 
-    /// A star's points and pointiness, and a polygon's sides: numbers, on the shapes that use them.
-    /// Values out of range are clamped when the annotation is drawn.
+    /// A star's points and pointiness, a polygon's sides, and a text box's fill opacity: numbers,
+    /// on the kinds that use them. Values out of range are clamped when the annotation is drawn.
     private static func validateAnnotationShape(_ item: [String: Any]) throws {
         let fields: [(key: String, kind: String)] = [
             ("starPoints", StudioAnnotationKind.star),
             ("starInnerRatio", StudioAnnotationKind.star),
             ("polygonSides", StudioAnnotationKind.polygon),
+            ("fillOpacity", StudioAnnotationKind.text),
         ]
         let kind = item["kind"] as? String ?? StudioAnnotationKind.arrow
         for field in fields {

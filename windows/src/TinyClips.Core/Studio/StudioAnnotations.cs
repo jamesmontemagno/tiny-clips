@@ -80,6 +80,9 @@ public readonly record struct StudioResolvedAnnotation(
 
     public double ShapeFillOpacity { get; init; }
 
+    /// <summary>How opaque a text box's fill is, 0 to 1. Always 1 for other kinds.</summary>
+    public double FillOpacity { get; init; } = 1;
+
     /// <summary>A star's points and pointiness and a polygon's sides, clamped.</summary>
     public TinyClips.Core.Editing.ShapeOptions ShapeOptions { get; init; } = TinyClips.Core.Editing.ShapeOptions.Default;
 
@@ -366,7 +369,10 @@ public static class StudioAnnotationGeometry
         var center = kind == StudioAnnotationKinds.Callout ? new StudioPoint(anchor.X + offset.X, anchor.Y + offset.Y) : anchor;
         var maxTextWidth = Math.Max(font, (canvasWidth * MaxBoxWidthInCanvases) - (2 * font * PadXInFonts));
         resolved = new StudioResolvedAnnotation(
-            index, kind, opacity, fill, textColor, anchor, 0, default, default, 0, false, center, font, maxTextWidth, font * RadiusInFonts, annotation.Text);
+            index, kind, opacity, fill, textColor, anchor, 0, default, default, 0, false, center, font, maxTextWidth, font * RadiusInFonts, annotation.Text)
+        {
+            FillOpacity = annotation.ResolvedFillOpacity,
+        };
         return true;
     }
 

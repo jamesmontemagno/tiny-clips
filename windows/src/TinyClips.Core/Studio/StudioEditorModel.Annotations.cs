@@ -313,6 +313,12 @@ public sealed partial class StudioEditorModel
             ShapeFillOpacity = Math.Clamp(opacity, 0, 1),
         });
 
+    /// <summary>How opaque a text box's fill is, 0 to 1. Other kinds are left as they are.</summary>
+    public StudioAnnotationEditResult SetAnnotationFillOpacity(int index, double opacity) =>
+        !double.IsFinite(opacity) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation.Kind == StudioAnnotationKinds.Text
+            ? annotation with { FillOpacity = Math.Clamp(opacity, 0, 1) }
+            : annotation);
+
     /// <summary>How round the corners of a rectangle are, as a share of the canvas's short side.</summary>
     public StudioAnnotationEditResult SetAnnotationCornerRadius(int index, double radius) =>
         !double.IsFinite(radius) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation with

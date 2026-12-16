@@ -45,6 +45,9 @@ public sealed partial class StudioViewModel
         nameof(AnnotationFillColor),
         nameof(AnnotationTextColor),
         nameof(HasAnnotationTextColor),
+        nameof(HasAnnotationFillOpacity),
+        nameof(AnnotationFillOpacity),
+        nameof(AnnotationFillOpacityText),
         nameof(AnnotationStyleIndex),
         nameof(HasCustomAnnotationColors),
         nameof(AnnotationScale),
@@ -365,6 +368,7 @@ public sealed partial class StudioViewModel
         Notify(before.CornerRadius != after.CornerRadius, nameof(AnnotationCornerRadius), nameof(AnnotationCornerRadiusText));
         Notify(before.Zoom != after.Zoom, nameof(AnnotationLensZoom), nameof(AnnotationLensZoomText), false);
         Notify(before.ShapeFillOpacity != after.ShapeFillOpacity, nameof(AnnotationShapeFillOpacity), nameof(AnnotationShapeFillOpacityText), false);
+        Notify(before.FillOpacity != after.FillOpacity, nameof(AnnotationFillOpacity), nameof(AnnotationFillOpacityText), false);
         Notify(before.StarPoints != after.StarPoints, nameof(AnnotationStarPoints), nameof(AnnotationStarPointsText), false);
         Notify(before.StarInnerRatio != after.StarInnerRatio, nameof(AnnotationStarInnerRatio), nameof(AnnotationStarInnerRatioText), false);
         Notify(before.PolygonSides != after.PolygonSides, nameof(AnnotationPolygonSides), nameof(AnnotationPolygonSidesText), false);
@@ -402,6 +406,24 @@ public sealed partial class StudioViewModel
     };
 
     public bool HasAnnotationTextColor => SelectedAnnotation?.Kind is StudioAnnotationKinds.Callout or StudioAnnotationKinds.Text;
+
+    /// <summary>Whether the selected annotation is a text box, whose fill can be see-through.</summary>
+    public bool HasAnnotationFillOpacity => SelectedAnnotation?.Kind == StudioAnnotationKinds.Text;
+
+    /// <summary>How opaque the selected text box's fill is, 0 to 1. The text stays opaque.</summary>
+    public double AnnotationFillOpacity
+    {
+        get => SelectedAnnotation?.ResolvedFillOpacity ?? 1;
+        set
+        {
+            if (HasAnnotationFillOpacity && SelectedAnnotationIndex is { } index && IsRequest(value, AnnotationFillOpacity))
+            {
+                _session.SetAnnotationFillOpacity(index, value);
+            }
+        }
+    }
+
+    public string AnnotationFillOpacityText => PercentText(AnnotationFillOpacity);
 
     /// <summary>Whether the selected annotation has a color chosen by hand, so that no style is what it looks like.</summary>
     public bool HasCustomAnnotationColors =>

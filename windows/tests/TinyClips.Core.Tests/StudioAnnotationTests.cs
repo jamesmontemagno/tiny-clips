@@ -204,6 +204,7 @@ public sealed class StudioAnnotationTests
 
             Near(label, "maxTextWidth", entry["maxTextWidth"], item.MaxTextWidth);
             Near(label, "radius", entry["radius"], item.Radius);
+            Near(label, "fillOpacity", entry["fillOpacity"] ?? JsonValue.Create(1.0), item.FillOpacity);
             var placed = StudioAnnotationGeometry.LayoutBox(item, textWidth, textHeight, width, height);
             NearRect(label, "box", entry["box"], placed.Box);
             NearRect(label, "textRect", entry["textRect"], placed.TextRect);
@@ -297,6 +298,35 @@ public sealed class StudioAnnotationTests
     }
 
     [Fact]
+    public void ATextBoxsFillOpacity_IsWrittenOnlyWhenSet_AndOnlyTextUsesIt()
+    {
+        var project = StudioProjectJson.ReadProject(MinimalProject.Replace("OVERLAYS", """
+            { "annotations": [
+              { "id": "t", "kind": "text", "start": 0, "end": 2, "text": "Hi", "fillOpacity": 0.25 },
+              { "id": "c", "kind": "callout", "start": 0, "end": 2, "text": "Hi", "fillOpacity": 0.25 },
+              { "id": "p", "kind": "text", "start": 0, "end": 2, "text": "Hi" }
+            ] }
+            """));
+
+        var written = JsonNode.Parse(StudioProjectJson.WriteProject(project))!["overlays"]!["annotations"]!;
+        Assert.Equal(0.25, written[0]!["fillOpacity"]!.GetValue<double>());
+        Assert.Equal(0.25, written[1]!["fillOpacity"]!.GetValue<double>());
+        Assert.Null(written[2]!.AsObject()["fillOpacity"]);
+        var annotations = project.Overlays.Annotations;
+        Assert.Equal((0.25, 1.0, 1.0), (annotations[0].ResolvedFillOpacity, annotations[1].ResolvedFillOpacity, annotations[2].ResolvedFillOpacity));
+
+        var frame = StudioLayoutResolver.Resolve(project, 1, 1920, 1080);
+        Assert.True(StudioAnnotationGeometry.TryResolve(annotations[1], 1, frame, 1, 1920, 1080, out var callout));
+        Assert.Equal(1, callout.FillOpacity);
+
+        var model = new StudioEditorModel(project);
+        model.SetAnnotationFillOpacity(2, 1.5);
+        model.SetAnnotationFillOpacity(1, 0.5);
+        model.SetAnnotationFillOpacity(0, double.NaN);
+        Assert.Equal((0.25, 0.25, 1.0), (model.Project.Overlays.Annotations[0].FillOpacity, model.Project.Overlays.Annotations[1].FillOpacity, model.Project.Overlays.Annotations[2].FillOpacity));
+    }
+
+    [Fact]
     public void Areas_RoundTripTheirProperties_AndReadUnknownRedactionsAsTheDefault()
     {
         var project = StudioProjectJson.ReadProject(MinimalProject.Replace("OVERLAYS", """
@@ -347,6 +377,8 @@ public sealed class StudioAnnotationTests
     [InlineData("""{"kind":"rectangle","starInnerRatio":0.5}""")]
     [InlineData("""{"kind":"star","polygonSides":7}""")]
     [InlineData("""{"kind":"star","starPoints":"five"}""")]
+    [InlineData("""{"kind":"callout","fillOpacity":0.5}""")]
+    [InlineData("""{"kind":"text","fillOpacity":"half"}""")]
     public void AgentRejectsInvalidLensValues(string json)
     {
         var patch = new JsonObject { ["overlays"] = new JsonObject { ["annotations"] = new JsonArray(JsonNode.Parse(json)) } };
@@ -359,6 +391,7 @@ public sealed class StudioAnnotationTests
     [InlineData("""{"kind":"polygon","polygonSides":3}""")]
     [InlineData("""{"kind":"heart"}""")]
     [InlineData("""{"kind":"hexagram","starPoints":6}""")]
+    [InlineData("""{"kind":"text","fillOpacity":2}""")]
     public void AgentShapeOptions_OutOfRangeAreKeptToBeClamped(string json)
     {
         var patch = new JsonObject { ["overlays"] = new JsonObject { ["annotations"] = new JsonArray(JsonNode.Parse(json)) } };

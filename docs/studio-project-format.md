@@ -212,6 +212,7 @@ A crop is **valid** when `x >= 0`, `y >= 0`, `width >= 0.05`, `height >= 0.05`, 
 | `size` | enum | `medium` | | `small`, `medium`, or `large` (section 6.10) |
 | `fill` | string | `""` | | `#RRGGBB` in place of the style's fill, in either case. Anything else, an empty text included, leaves the style's |
 | `textColor` | string | `""` | | `#RRGGBB` in place of the style's text color, in the same way. An arrow does not use it |
+| `fillOpacity` | number | 1 | 0 to 1 | `text` only: how opaque the box's fill is. The text stays opaque. Omitted when not set, and other kinds do not use it |
 | `scale` | number | 1 | 0.5 to 3 | What `size` is multiplied by |
 
 ### Studio annotation clipboard interchange
@@ -685,7 +686,7 @@ box.y        = max(0, min(center.y - box.height / 2, H - box.height))
 textRect     = (box.x + padX, box.y + padY, tw, th)
 ```
 
-The box is pushed back inside the canvas where it would stick out. The lower bound is applied last, so its top and left stay in view when it is larger than the canvas. It is filled with the style's fill, with corners of `radius`, and the text is in the style's text color.
+The box is pushed back inside the canvas where it would stick out. The lower bound is applied last, so its top and left stay in view when it is larger than the canvas. It is filled with the style's fill, with corners of `radius`, and the text is in the style's text color. A text box's fill is drawn at `clamp(fillOpacity, 0, 1)` of its alpha, and not at all at 0; omitted, it is 1. A callout's box and pointer are always opaque. The fixtures give each box's resolved `fillOpacity`, 1 when it is not listed.
 
 **A callout's pointer** is a filled triangle in the style's fill, from the box to `anchor`. It is left out when `anchor` is inside the box or on its edge.
 

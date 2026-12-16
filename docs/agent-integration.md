@@ -418,8 +418,8 @@ On a single-source project, `studio.project.edit` can change `overlays.annotatio
 - A `redact` hides what is under it: `redactStyle` is `blur`, `pixelate`, or `solid` (filled with the style's color), and `redactLevel` is `light`, `medium`, or `heavy`. Use `solid` for passwords, keys, and other secrets: blur and pixelate can leave large text readable. Put a redaction on `screen` so it stays on what it hides through zooms, and give it a margin around the secret.
 - `style` is `red`, `blue`, `yellow`, `white`, or `dark`. `size` is `small`, `medium`, or `large`.
 - Keep any entry you do not understand as it is: a `kind` this version does not draw is stored and left out of the picture.
-- `fill` and `textColor` are `#RRGGBB` and stand in for the colors of `style`, and `scale`, 0.5 to 3, multiplies `size`. Leave them out for the style's look.
-- On single-source projects, the Annotate panel and preview edit this same list. Agents can patch text, emoji, shadow, style, colors, size, area, corners, fill, redaction style and strength, what it is attached to, position, timing, and drawing order within each group. To delete an item, leave it out. Give an annotation a stable `id`: an open editor keeps its selection on an annotation by its `id` through an edit.
+- `fill` and `textColor` are `#RRGGBB` and stand in for the colors of `style`, and `scale`, 0.5 to 3, multiplies `size`. Leave them out for the style's look. A `text` box also takes `fillOpacity` (0 to 1, default 1) to let the picture show through its box while the text stays solid; it is rejected on other kinds.
+- On single-source projects, the Annotate panel and preview edit this same list. Agents can patch text, emoji, shadow, style, colors, fill opacity, size, area, corners, fill, redaction style and strength, what it is attached to, position, timing, and drawing order within each group. To delete an item, leave it out. Give an annotation a stable `id`: an open editor keeps its selection on an annotation by its `id` through an edit.
 
 The full rules are in section 6.10 of [`studio-project-format.md`](studio-project-format.md).
 

@@ -226,6 +226,9 @@ public sealed partial class StudioEditorSession
     public StudioAnnotationEditResult SetAnnotationShapeFillOpacity(int index, double opacity) =>
         EditAnnotationSlider(index, model => model.SetAnnotationShapeFillOpacity(index, opacity));
 
+    public StudioAnnotationEditResult SetAnnotationFillOpacity(int index, double opacity) =>
+        EditAnnotationSlider(index, model => model.SetAnnotationFillOpacity(index, opacity));
+
     public StudioAnnotationEditResult SetAnnotationCornerRadius(int index, double radius) =>
         EditAnnotationSlider(index, model => model.SetAnnotationCornerRadius(index, radius));
 

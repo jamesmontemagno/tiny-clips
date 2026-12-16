@@ -153,8 +153,8 @@ The region selector's magnifier must also detach its Win2D `Draw` handler on clo
 
 `--only annotation-drag` measures 60 annotation moves on the preview, checks that
 the selection handle follows without being replaced, and checks one-step undo. It also drives
-Outline width and Fill opacity through the bound sliders in single recordings and two-clip
-timelines, measuring layout and checking for full binding refreshes during a gesture.
+Outline width and Fill opacity through the bound sliders, and a text box's Fill opacity, in single
+recordings and two-clip timelines, measuring layout and checking for full binding refreshes during a gesture.
 It does not use the clipboard.
 
 `--only audio` checks the clip controls and single-clip width at both window sizes, then splits

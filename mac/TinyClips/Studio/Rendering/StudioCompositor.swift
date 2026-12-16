@@ -1071,6 +1071,7 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         let textRect = bitmap.rect(placed.textRect)
         var key = [
             "box", annotation.fill, annotation.textColor, annotation.text, bitmap.key(annotation.font), bitmap.key(annotation.radius),
+            bitmap.key(annotation.fillOpacity),
             "\(Int(bitmap.width))x\(Int(bitmap.height))",
             bitmap.key(Double(boxRect.minX)), bitmap.key(Double(boxRect.minY)),
             bitmap.key(Double(boxRect.width)), bitmap.key(Double(boxRect.height)),
@@ -1100,8 +1101,15 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
                 context.closePath()
                 context.fillPath()
             }
-            context.addPath(cgPath(for: boxRect, radius: annotation.radius, shape: .roundedRectangle))
-            context.fillPath()
+            // Only a text box can be see-through, and it has no pointer to show through it.
+            if annotation.fillOpacity > 0 {
+                let fill = Self.annotationColor(annotation.fill)
+                context.setFillColor(annotation.fillOpacity < 1
+                    ? fill.copy(alpha: fill.alpha * CGFloat(annotation.fillOpacity)) ?? fill
+                    : fill)
+                context.addPath(cgPath(for: boxRect, radius: annotation.radius, shape: .roundedRectangle))
+                context.fillPath()
+            }
 
             context.textMatrix = .identity
             let frame = CTFramesetterCreateFrame(

@@ -201,6 +201,26 @@ internal static partial class RendererChecks
         var edge = 540 - (font * 0.6) - (font * 0.45) + 2;
         ExpectColor(context, stacked, 960, edge + 4, "#0A84FF", "the last of two on top");
 
+        // A text box's fill opacity lets the picture through its box; at 0 only its text is drawn.
+        var seeThrough = first with { Fill = "#FFFFFF", TextColor = "#1C1C1E", FillOpacity = 0.4 };
+        var translucent = bench.Render(WithAnnotations(baseProject, seeThrough), time: 1);
+        var under = plain.Pixel(960, (int)(edge + 4));
+        var wanted = new Rgb(under.R + ((255 - under.R) * 0.4), under.G + ((255 - under.G) * 0.4), under.B + ((255 - under.B) * 0.4));
+        var blended = translucent.Pixel(960, (int)(edge + 4));
+        context.Expect(blended.Distance(wanted) <= 4, $"a text box at fill opacity 0.4: {blended}, expected {wanted} over {under}");
+        var clear = bench.Render(WithAnnotations(baseProject, seeThrough with { FillOpacity = 0 }), time: 1);
+        ExpectUnchanged(context, clear, plain, 960, edge + 4, "a text box at fill opacity 0");
+        var ink = 0;
+        for (var x = 760; x < 1160; x++)
+        {
+            if (clear.Pixel(x, 540).Distance(plain.Pixel(x, 540)) > 60)
+            {
+                ink++;
+            }
+        }
+
+        context.Expect(ink > 20, $"the text of a clear text box was not drawn: {ink} changed pixels across it");
+
         // A kind from a later version draws nothing, and neither does a box with nothing to say.
         var nothing = bench.Render(WithAnnotations(baseProject, first with { Kind = "highlight" }, first with { Text = "   " }), time: 1);
         ExpectUnchanged(context, nothing, plain, 960, edge + 4, "a later kind and an empty box");

@@ -2053,6 +2053,18 @@
                                         ColorChanged="OnAnnotationFillColorChanged"
                                         ColorChoiceEnded="OnAnnotationColorChoiceEnded" />
                                 </StackPanel>
+                                <!--  A text box's fill can be see-through; its text stays opaque.  -->
+                                <local:StudioSliderRow
+                                    Title="Fill opacity"
+                                    GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                    GestureStarted="{x:Bind ViewModel.BeginGesture}"
+                                    Maximum="1"
+                                    Minimum="0"
+                                    SliderAutomationId="StudioAnnotationFillOpacitySlider"
+                                    Step="0.05"
+                                    ValueText="{x:Bind ViewModel.AnnotationFillOpacityText, Mode=OneWay}"
+                                    Value="{x:Bind ViewModel.AnnotationFillOpacity, Mode=TwoWay}"
+                                    Visibility="{x:Bind ViewModel.HasAnnotationFillOpacity, Mode=OneWay}" />
                                 </StackPanel>
                                 <StackPanel Spacing="4" Visibility="{x:Bind ViewModel.HasAnnotationTextColor, Mode=OneWay}">
                                     <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="Text color" />

@@ -117,7 +117,9 @@ public static class AutomationStudioTimeline
             throw Invalid("starPoints and starInnerRatio are only used by star.");
         if (item.ContainsKey("polygonSides") && kind != StudioAnnotationKinds.Polygon)
             throw Invalid("polygonSides is only used by polygon.");
-        foreach (var field in new[] { "starPoints", "starInnerRatio", "polygonSides" })
+        if (item.ContainsKey("fillOpacity") && kind != StudioAnnotationKinds.Text)
+            throw Invalid("fillOpacity is only used by text.");
+        foreach (var field in new[] { "starPoints", "starInnerRatio", "polygonSides", "fillOpacity" })
             if (item.ContainsKey(field)) _ = Number(item, field);
     }
 

@@ -3119,6 +3119,12 @@ final class StudioViewModel: ObservableObject {
         editAnnotationGesture(at: index) { $0.setAnnotationShapeFillOpacity(at: index, to: opacity) }
     }
 
+    /// How opaque the selected text box's fill is; its text stays opaque.
+    func setSelectedAnnotationFillOpacity(_ opacity: Double) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotationGesture(at: index) { $0.setAnnotationFillOpacity(at: index, to: opacity) }
+    }
+
     func setSelectedAnnotationStarPoints(_ points: Double) {
         guard let index = selectedAnnotationIndex else { return }
         editAnnotationGesture(at: index) { $0.setAnnotationStarPoints(at: index, to: points) }

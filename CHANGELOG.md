@@ -13,6 +13,7 @@ All notable changes to this project will be documented in this file.
 - In the macOS screenshot editor, hold Shift while dragging a selected rectangle, ellipse, or shape's corner to make it a perfect shape, as when drawing it. The opposite corner stays put; a rotated shape grows about its center. Without Shift, a rotated shape's corner follows the pointer, so one made perfect can be stretched again. This is UI-only.
 - In macOS Studio, clicking the preview away from the selected annotation, including the camera or the space around the picture, deselects it. Esc now deselects a selected annotation first, then closes the editor on the next press, as in the screenshot editor.
 - **Tiny Clips - Nightly** now uses that name in macOS and in the app, with a green app icon including in the menu bar when idle. The recording indicator stays red.
+- Studio text boxes have a **Fill opacity** slider in the Annotate inspector, so footage can show through the box behind a title while the text stays solid. Callouts stay opaque. Agents can set it with `studio.project.edit` (`fillOpacity`, 0–1, on `text` only); older versions keep it and draw the box opaque.
 
 ### Fixed
 - In macOS Studio, dragging annotation sliders or preview handles now updates the annotation without recalculating the timeline on every move.

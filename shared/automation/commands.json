@@ -139,6 +139,7 @@
         "starPoints": { "type": "integer", "minimum": 4, "maximum": 12, "description": "Star only: number of points, default 5." },
         "starInnerRatio": { "type": "number", "minimum": 0.2, "maximum": 0.9, "description": "Star only: inner radius as a fraction of the outer radius, default 0.45." },
         "polygonSides": { "type": "integer", "minimum": 5, "maximum": 12, "description": "Polygon only: number of sides, default 6." },
+        "fillOpacity": { "type": "number", "minimum": 0, "maximum": 1, "description": "Text only: opacity of the box behind the text, default 1. The text stays opaque." },
         "zoom": { "type": "number", "minimum": 1, "maximum": 5, "description": "Magnify only: factor relative to the live picture, default 2." },
         "diameter": { "type": "number", "minimum": 0.05, "maximum": 1, "description": "Magnify only: fraction of the shorter canvas side, default 0.3." },
         "glassOptics": { "type": "boolean", "description": "Magnify only: bend light at the rim (default true). False keeps plain magnification and the shadow." }

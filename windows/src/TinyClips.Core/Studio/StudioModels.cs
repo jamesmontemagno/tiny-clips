@@ -627,6 +627,18 @@ public sealed record StudioAnnotation
     /// <summary><c>#RRGGBB</c> in place of the style's text color. Anything else leaves the style's.</summary>
     public string TextColor { get; init; } = string.Empty;
 
+    /// <summary>
+    /// For a text box: how opaque its fill is, 0 to 1, while the text stays opaque. Null leaves it
+    /// fully opaque and is not written, so older projects and readers are unchanged.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? FillOpacity { get; init; }
+
+    /// <summary><see cref="FillOpacity"/> as it is drawn: clamped, and 1 for every kind but text.</summary>
+    [JsonIgnore]
+    public double ResolvedFillOpacity =>
+        Kind == StudioAnnotationKinds.Text && FillOpacity is { } opacity && double.IsFinite(opacity) ? Math.Clamp(opacity, 0, 1) : 1;
+
     /// <summary>What <see cref="Size"/> is multiplied by.</summary>
     public double Scale { get; init; } = 1;
     public double Rotation { get; init; }

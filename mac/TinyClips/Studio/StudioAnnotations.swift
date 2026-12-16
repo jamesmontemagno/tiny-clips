@@ -102,6 +102,8 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
     /// `#RRGGBB` in place of the style's colors. Anything else leaves the style's.
     var fill: String
     var textColor: String
+    /// A text box's fill opacity, 0 to 1; its text stays opaque. Nil is opaque and is not written.
+    var fillOpacity: Double?
     /// What `size` is multiplied by.
     var scale: Double
     var rotation: Double
@@ -142,6 +144,12 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
     static let defaultHeight = 0.15
     static let defaultShapeFillOpacity = 0.35
 
+    /// `fillOpacity` as it is drawn: clamped, and 1 for every kind but text.
+    var resolvedFillOpacity: Double {
+        guard kind == StudioAnnotationKind.text, let fillOpacity, fillOpacity.isFinite else { return 1 }
+        return StudioCanvasMath.clamped(fillOpacity, 0, 1)
+    }
+
     init(
         id: String = "",
         kind: String = StudioAnnotationKind.arrow,
@@ -157,6 +165,7 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         size: StudioAnnotationSize = .medium,
         fill: String = "",
         textColor: String = "",
+        fillOpacity: Double? = nil,
         scale: Double = 1,
         rotation: Double = 0,
         width: Double = StudioAnnotation.defaultWidth,
@@ -189,6 +198,7 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         self.size = size
         self.fill = fill
         self.textColor = textColor
+        self.fillOpacity = fillOpacity
         self.scale = scale
         self.rotation = rotation
         self.width = width
@@ -224,6 +234,7 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         size = try container.decodeEnum("size", default: .medium)
         fill = try container.decodeString("fill", default: "")
         textColor = try container.decodeString("textColor", default: "")
+        fillOpacity = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("fillOpacity"))
         scale = try container.decodeDouble("scale", default: 1)
         rotation = try container.decodeDouble("rotation", default: 0)
         width = try container.decodeDouble("width", default: Self.defaultWidth)
@@ -243,7 +254,7 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         starInnerRatio = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("starInnerRatio"))
         polygonSides = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("polygonSides"))
         extra = try StudioJSON.decodeExtra(from: container, excluding: [
-            "zoom", "diameter", "glassOptics", "starPoints", "starInnerRatio", "polygonSides",
+            "zoom", "diameter", "glassOptics", "starPoints", "starInnerRatio", "polygonSides", "fillOpacity",
             "id", "kind", "attach", "start", "end", "x", "y", "offsetX", "offsetY", "text", "style", "size", "fill", "textColor", "scale",
             "width", "height", "cornerRadius", "shapeFill", "shapeFillOpacity", "redactStyle", "redactLevel", "shadow", "rotation",
         ])
@@ -282,6 +293,7 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         try container.encodeIfPresent(starPoints, forKey: StudioJSONKey("starPoints"))
         try container.encodeIfPresent(starInnerRatio, forKey: StudioJSONKey("starInnerRatio"))
         try container.encodeIfPresent(polygonSides, forKey: StudioJSONKey("polygonSides"))
+        try container.encodeIfPresent(fillOpacity, forKey: StudioJSONKey("fillOpacity"))
     }
 }
 
@@ -321,6 +333,8 @@ struct StudioResolvedAnnotation: Equatable, Sendable {
     /// The inside fill of a rectangle or an ellipse, as `#RRGGBB`, or "" for none.
     var shapeFill: String = ""
     var shapeFillOpacity: Double = 0
+    /// How opaque a text box's fill is, 0 to 1. Always 1 for other kinds.
+    var fillOpacity: Double = 1
     /// A star's points and notch depth, and a polygon's sides, clamped. 0 for other kinds.
     var starPoints: Int = 0
     var starInnerRatio: Double = 0
@@ -884,6 +898,7 @@ enum StudioAnnotationGeometry {
         resolved.maxTextWidth = max(font, canvasWidth * maxBoxWidthInCanvases - 2 * font * padXInFonts)
         resolved.radius = font * radiusInFonts
         resolved.text = annotation.text
+        resolved.fillOpacity = annotation.resolvedFillOpacity
         return resolved
     }
 
@@ -1233,7 +1248,7 @@ struct StudioAnnotationTransfer: Codable, Equatable, Sendable {
         if let optics = annotation["glassOptics"] {
             guard case .bool = optics else { throw StudioAnnotationTransferError.invalid }
         }
-        for key in ["zoom", "diameter", "starPoints", "starInnerRatio", "polygonSides"] where annotation[key] != nil {
+        for key in ["zoom", "diameter", "starPoints", "starInnerRatio", "polygonSides", "fillOpacity"] where annotation[key] != nil {
             guard case .number(let value) = annotation[key], value.isFinite else { throw StudioAnnotationTransferError.invalid }
         }
         var numbers: [String: Double] = [:]
@@ -1553,6 +1568,13 @@ extension StudioEditorModel {
     mutating func setAnnotationShapeFillOpacity(at index: Int, to opacity: Double) -> StudioAnnotationEditResult {
         guard opacity.isFinite else { return annotationUnchanged(index) }
         return editAnnotation(at: index) { $0.shapeFillOpacity = StudioCanvasMath.clamped(opacity, 0, 1) }
+    }
+
+    /// How opaque a text box's fill is, 0 to 1. Other kinds are left as they are.
+    mutating func setAnnotationFillOpacity(at index: Int, to opacity: Double) -> StudioAnnotationEditResult {
+        guard opacity.isFinite, project.overlays.annotations.indices.contains(index),
+              project.overlays.annotations[index].kind == StudioAnnotationKind.text else { return annotationUnchanged(index) }
+        return editAnnotation(at: index) { $0.fillOpacity = StudioCanvasMath.clamped(opacity, 0, 1) }
     }
 
     /// A star's points, clamped to whole points the shape allows.

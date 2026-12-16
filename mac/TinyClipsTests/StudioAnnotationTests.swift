@@ -57,10 +57,12 @@ final class StudioAnnotationTests: XCTestCase {
     @MainActor
     func testAgentShapeFieldsAndEditorClamping() throws {
         try AutomationCommandRouter.validateAnnotationLenses(in: ["overlays": ["annotations": [
-            ["kind": "star", "starPoints": 20, "starInnerRatio": 0.05], ["kind": "polygon", "polygonSides": 3], ["kind": "future", "polygonSides": 7]
+            ["kind": "star", "starPoints": 20, "starInnerRatio": 0.05], ["kind": "polygon", "polygonSides": 3], ["kind": "future", "polygonSides": 7],
+            ["kind": "text", "fillOpacity": 2],
         ] as [[String: Any]]]])
         let invalid: [[String: Any]] = [["kind": "rectangle", "starPoints": 5], ["kind": "polygon", "starInnerRatio": 0.5],
-                                        ["kind": "star", "polygonSides": 6], ["kind": "star", "starPoints": "five"]]
+                                        ["kind": "star", "polygonSides": 6], ["kind": "star", "starPoints": "five"],
+                                        ["kind": "callout", "fillOpacity": 0.5], ["kind": "text", "fillOpacity": "half"]]
         for item in invalid {
             XCTAssertThrowsError(try AutomationCommandRouter.validateAnnotationLenses(in: ["overlays": ["annotations": [item]]])) { error in
                 XCTAssertEqual((error as? AutomationError)?.code, .invalidParams)
@@ -427,6 +429,7 @@ final class StudioAnnotationTests: XCTestCase {
             near(item.font, expected.font ?? .nan, "\(name) font")
             near(item.maxTextWidth, expected.maxTextWidth ?? .nan, "\(name) maxTextWidth")
             near(item.radius, expected.radius ?? .nan, "\(name) radius")
+            near(item.fillOpacity, expected.fillOpacity ?? 1, "\(name) fillOpacity")
             let placed = StudioAnnotationGeometry.layoutBox(
                 item,
                 textWidth: testCase.textSize.width,
@@ -928,6 +931,35 @@ final class StudioAnnotationTests: XCTestCase {
 
     // MARK: Areas
 
+    func testATextBoxsFillOpacityIsWrittenOnlyWhenSetAndOnlyTextUsesIt() throws {
+        let project = try project(overlays: #"""
+        { "annotations": [
+          { "kind": "text", "attach": "frame", "start": 0, "end": 2, "text": "Hi", "fillOpacity": 0.25 },
+          { "kind": "callout", "attach": "frame", "start": 0, "end": 2, "text": "Hi", "fillOpacity": 0.25 },
+          { "kind": "text", "attach": "frame", "start": 0, "end": 2, "text": "Hi" }
+        ] }
+        """#)
+        let list = project.overlays.annotations
+        XCTAssertEqual(list.map(\.fillOpacity), [0.25, 0.25, nil])
+        XCTAssertEqual(list.map(\.resolvedFillOpacity), [0.25, 1, 1])
+        XCTAssertTrue(list.allSatisfy { $0.extra.isEmpty }, "fillOpacity is not kept as an unknown property")
+
+        let written = try JSONSerialization.jsonObject(with: StudioJSON.makeEncoder().encode(project)) as? [String: Any]
+        let annotations = (written?["overlays"] as? [String: Any])?["annotations"] as? [[String: Any]]
+        XCTAssertEqual(annotations?[0]["fillOpacity"] as? Double, 0.25)
+        XCTAssertNil(annotations?[2]["fillOpacity"], "An opaque text box writes nothing new")
+
+        let frame = StudioLayoutResolver.resolve(project: project, time: 1, canvasWidth: 1920, canvasHeight: 1080, events: nil)
+        let callout = try XCTUnwrap(StudioAnnotationGeometry.resolve(list[1], index: 1, frame: frame, time: 1, canvasWidth: 1920, canvasHeight: 1080))
+        XCTAssertEqual(callout.fillOpacity, 1)
+
+        var editor = StudioEditorModel(project: project)
+        _ = editor.setAnnotationFillOpacity(at: 2, to: 1.5)
+        _ = editor.setAnnotationFillOpacity(at: 1, to: 0.5)
+        _ = editor.setAnnotationFillOpacity(at: 0, to: .nan)
+        XCTAssertEqual(editor.project.overlays.annotations.map(\.fillOpacity), [0.25, 0.25, 1])
+    }
+
     func testAreaPropertiesRoundTripAndTakeTheirDefaults() throws {
         let project = try project(overlays: #"""
         { "annotations": [
@@ -1252,6 +1284,7 @@ final class StudioAnnotationTests: XCTestCase {
             var rect: StudioRect?
             var shapeFill: String?
             var shapeFillOpacity: Double?
+            var fillOpacity: Double?
             var starPoints: Int?
             var starInnerRatio: Double?
             var polygonSides: Int?
@@ -1416,6 +1449,35 @@ final class StudioAnnotationDrawingTests: XCTestCase {
         XCTAssertTrue(row.contains { $0.allSatisfy { $0 > 250 } }, "the box's fill is on the row through its middle")
         XCTAssertTrue(row.contains { $0.allSatisfy { $0 < 60 } }, "the text's ink is on the row through its middle")
         assertColor(drawn, 1000, 500, black, "beside the box")
+    }
+
+    func testATextBoxsFillOpacityLetsThroughWhatIsUnderItButNotItsText() {
+        var text = StudioResolvedAnnotation(
+            index: 0,
+            kind: StudioAnnotationKind.text,
+            opacity: 1,
+            fill: "#FFFFFF",
+            textColor: "#FF0000",
+            anchor: StudioAnnotationPoint(x: 640, y: 500),
+            boxCenter: StudioAnnotationPoint(x: 640, y: 500),
+            font: 40,
+            maxTextWidth: 400,
+            radius: 8,
+            text: "MMMM"
+        )
+        text.fillOpacity = 0.5
+        let half = pixels(compositor.drawAnnotations([text], over: background, renderSize: size), x: 440, y: 500, width: 400)
+
+        XCTAssertTrue(half.contains { $0.allSatisfy { abs($0 - 128) <= 3 } }, "half of the white box over black")
+        XCTAssertFalse(half.contains { $0.allSatisfy { $0 > 250 } }, "no part of the box is opaque")
+        XCTAssertTrue(half.contains { $0[0] > 250 && $0[1] < 10 && $0[2] < 10 }, "the text's ink stays solid red")
+
+        // Another opacity is another picture, not the one drawn before it.
+        text.fillOpacity = 0
+        let clear = pixels(compositor.drawAnnotations([text], over: background, renderSize: size), x: 440, y: 500, width: 400)
+
+        XCTAssertFalse(clear.contains { $0[1] > 10 }, "no box at all: only red text over black")
+        XCTAssertTrue(clear.contains { $0[0] > 250 }, "the text is still drawn")
     }
 
     private func emoji(_ text: String, shadow: Bool = false) -> StudioResolvedAnnotation {

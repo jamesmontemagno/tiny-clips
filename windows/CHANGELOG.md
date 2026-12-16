@@ -11,6 +11,7 @@ own `CHANGELOG.md` at the repository root.
 - In Studio, hold Shift while dragging a shape's corner on the preview to make it a perfect shape, such as a square, circle, or regular star, as when drawing in the screenshot editor. The opposite corner stays put. Redactions resize freely. This is UI-only.
 - In the screenshot editor, hold Shift while dragging a selected rectangle, ellipse, or shape's corner to make it a perfect shape, as when drawing it. The opposite corner stays put; a rotated shape grows about its center. Without Shift, a rotated shape's corner follows the pointer, so one made perfect can be stretched again. This is UI-only.
 - Windows Nightly can check for updates on demand in **Settings → About** and links to the Nightly installer. Automatic updates through App Installer are unchanged. This check is UI-only.
+- Studio text boxes have a **Fill opacity** slider in the Annotate inspector, so footage can show through the box behind a title while the text stays solid. Callouts stay opaque. Agents can set it with `studio.project.edit` (`fillOpacity`, 0–1, on `text` only); older versions keep it and draw the box opaque.
 
 ### Changed
 - **Tiny Clips - Nightly** now uses that name in Windows and in the app, with green icons in Start, the system tray, and the app so you can tell it apart from the release build.

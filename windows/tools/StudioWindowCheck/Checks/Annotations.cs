@@ -188,6 +188,9 @@ internal sealed partial class WindowChecks
             root.UpdateLayout();
             CheckSlider("StudioAnnotationScaleSlider", "Outline width", 0.5, 0.05, 50, () => vm.AnnotationScale);
             CheckSlider("StudioAnnotationShapeFillOpacitySlider", "Fill opacity", 0, 0.05, 20, () => vm.AnnotationShapeFillOpacity);
+            vm.AddTextAtPlayhead();
+            root.UpdateLayout();
+            CheckSlider("StudioAnnotationFillOpacitySlider", "Text fill opacity", 0, 0.05, 20, () => vm.AnnotationFillOpacity);
 
             void CheckSlider(string id, string name, double minimum, double step, int count, Func<double> read)
             {
