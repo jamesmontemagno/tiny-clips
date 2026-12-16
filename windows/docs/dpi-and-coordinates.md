@@ -130,6 +130,13 @@ video/GIF window click overlays remain unchanged.
 - Re-query scale on `XamlRoot.Changed` if an overlay can move between monitors mid-gesture.
 - Keep saved images at native pixel size; only the optional *scale* setting downsamples on save.
 
+The live webcam preview is sized in physical pixels relative to the capture bounds. Move the
+hidden preview to the target display before applying that size, and update the native clipping
+region when the window size changes. To check this on mixed-DPI displays, record the 150%
+secondary display with a circular webcam preview. Verify that the circle fits its corner at the
+start, then drag it onto the other display and release; it should snap back at its original size.
+The saved video uses a separate compositor, not the live preview window.
+
 ## Screenshot-editor output
 
 The editor uses `ScreenshotExportSize` for both its accessible output-resolution label and
