@@ -26,6 +26,19 @@ struct CaptureBehaviorSettingsSection: View {
                 help: "When off, finishing a selection with Space, a click, a drag, or snapping captures it immediately."
             )
 
+            SettingsSliderRow(
+                title: "Slow pointer speed",
+                value: Binding(
+                    get: { Double(settings.regionSlowPointerPercent) },
+                    set: { settings.regionSlowPointerPercent = Int($0.rounded()) }
+                ),
+                range: Double(CaptureSettings.regionSlowPointerPercentRange.lowerBound)
+                    ... Double(CaptureSettings.regionSlowPointerPercentRange.upperBound),
+                step: 1,
+                valueText: "\(settings.regionSlowPointerPercent)%",
+                help: "How fast the mouse pointer moves while you hold Command in the region selector, to aim at an exact pixel."
+            )
+
             SettingsToggleRow(
                 title: "Include TinyClips in captures",
                 description: "For demos and development. TinyClips windows can appear in captures and in window selection.",

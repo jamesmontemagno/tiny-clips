@@ -1,0 +1,124 @@
+import Foundation
+
+/// A width:height ratio the region picker can lock a drag to while Shift is held.
+struct RegionAspectRatio: Equatable {
+    let id: String
+    let width: Int
+    let height: Int
+}
+
+/// Pure geometry for a mouse-dragged region in display-local capture-pixel edges (top-left
+/// origin, 0 through the display's pixel width and height): an optional locked aspect ratio,
+/// drawing out from the centre, and moving the whole region while dragging.
+enum RegionDragGeometry {
+    static let square = RegionAspectRatio(id: "1:1", width: 1, height: 1)
+
+    /// The ratios number keys 1 to 5 pick, in key order.
+    static let aspectRatios: [RegionAspectRatio] = [
+        square,
+        RegionAspectRatio(id: "16:9", width: 16, height: 9),
+        RegionAspectRatio(id: "9:16", width: 9, height: 16),
+        RegionAspectRatio(id: "4:3", width: 4, height: 3),
+        RegionAspectRatio(id: "3:2", width: 3, height: 2),
+    ]
+
+    /// The saved ratio, or a square when nothing or something unknown is saved.
+    static func aspectRatio(_ id: String?) -> RegionAspectRatio {
+        aspectRatios.first { $0.id == id } ?? square
+    }
+
+    /// The region from `anchor` to `pointer`. With `fromCenter` the anchor is the centre and the
+    /// pointer one corner. A locked ratio grows to cover the pointer on its longer side and
+    /// shrinks, keeping the ratio, where it would leave the frame.
+    static func region(
+        anchor: RegionPixelPoint, pointer: RegionPixelPoint,
+        fromCenter: Bool, ratio: RegionAspectRatio?, frameWidth: Int, frameHeight: Int
+    ) -> RegionPixelRect {
+        precondition(frameWidth > 0 && frameHeight > 0, "Frame dimensions must be positive.")
+        if let ratio {
+            precondition(ratio.width > 0 && ratio.height > 0, "Aspect ratio sides must be positive.")
+        }
+
+        let anchor = RegionPixelPoint(x: clamp(anchor.x, 0, frameWidth), y: clamp(anchor.y, 0, frameHeight))
+        let pointer = RegionPixelPoint(x: clamp(pointer.x, 0, frameWidth), y: clamp(pointer.y, 0, frameHeight))
+        let signX = pointer.x < anchor.x ? -1 : 1
+        let signY = pointer.y < anchor.y ? -1 : 1
+        var width = Double(abs(pointer.x - anchor.x))
+        var height = Double(abs(pointer.y - anchor.y))
+
+        // Room from the anchor towards the pointer; from the centre, the room on both sides.
+        var roomX = Double(signX > 0 ? frameWidth - anchor.x : anchor.x)
+        var roomY = Double(signY > 0 ? frameHeight - anchor.y : anchor.y)
+        if fromCenter {
+            roomX = Double(min(anchor.x, frameWidth - anchor.x))
+            roomY = Double(min(anchor.y, frameHeight - anchor.y))
+        }
+
+        if let ratio {
+            let target = Double(ratio.width) / Double(ratio.height)
+            if height == 0 || width / height >= target {
+                height = width / target
+            } else {
+                width = height * target
+            }
+
+            let fit = min(
+                width > roomX ? roomX / width : 1,
+                height > roomY ? roomY / height : 1
+            )
+            width *= fit
+            height *= fit
+        } else {
+            width = min(width, roomX)
+            height = min(height, roomY)
+        }
+
+        let extentX = Int(width.rounded(.toNearestOrEven))
+        let extentY = Int(height.rounded(.toNearestOrEven))
+        if fromCenter {
+            return RegionPixelRect(
+                x: anchor.x - extentX, y: anchor.y - extentY, width: extentX * 2, height: extentY * 2
+            )
+        }
+
+        return RegionPixelRect(
+            x: signX > 0 ? anchor.x : anchor.x - extentX,
+            y: signY > 0 ? anchor.y : anchor.y - extentY,
+            width: extentX,
+            height: extentY
+        )
+    }
+
+    /// Moves the anchor with the pointer while the whole region is being moved, so the region
+    /// keeps its size and the corner under the pointer stays there. The anchor stops at the frame.
+    static func moveAnchor(
+        _ anchor: RegionPixelPoint, previousPointer: RegionPixelPoint, pointer: RegionPixelPoint,
+        frameWidth: Int, frameHeight: Int
+    ) -> RegionPixelPoint {
+        RegionPixelPoint(
+            x: clamp(anchor.x + pointer.x - previousPointer.x, 0, frameWidth),
+            y: clamp(anchor.y + pointer.y - previousPointer.y, 0, frameHeight)
+        )
+    }
+
+    /// The region corner diagonally opposite the pointer, and the capture pixel just inside the
+    /// region there, for the second magnifier while the region is moved.
+    static func oppositeCorner(
+        of region: RegionPixelRect, pointer: RegionPixelPoint
+    ) -> (edge: RegionPixelPoint, pixel: RegionPixelPoint) {
+        let right = region.x + region.width
+        let bottom = region.y + region.height
+        let useLeft = abs(pointer.x - region.x) >= abs(pointer.x - right)
+        let useTop = abs(pointer.y - region.y) >= abs(pointer.y - bottom)
+        let edge = RegionPixelPoint(x: useLeft ? region.x : right, y: useTop ? region.y : bottom)
+        let pixel = RegionPixelPoint(
+            x: useLeft || region.width == 0 ? region.x : right - 1,
+            y: useTop || region.height == 0 ? region.y : bottom - 1
+        )
+        return (edge, pixel)
+    }
+
+    private static func clamp(_ value: Int, _ lower: Int, _ upper: Int) -> Int {
+        min(max(value, lower), upper)
+    }
+}
