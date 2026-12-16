@@ -272,6 +272,7 @@ public sealed partial class RegionSelectWindow : Window
     private void ConfigurePresenter()
     {
         var presenter = OverlappedPresenter.CreateForContextMenu();
+        presenter.SetBorderAndTitleBar(false, false);
         presenter.IsAlwaysOnTop = true;
         AppWindow.SetPresenter(presenter);
 

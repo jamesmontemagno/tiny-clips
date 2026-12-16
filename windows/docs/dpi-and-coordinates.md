@@ -35,7 +35,8 @@ The app runs **Per-Monitor-V2** DPI aware (the WinUI 3 default). Consequences:
 Graphics.Capture targets a whole monitor (or window); a *region* is the monitor frame cropped
 to a sub-rectangle. The pipeline:
 
-1. The region-select overlay covers the monitor using its **physical** `OuterBounds`.
+1. The borderless region-select overlay covers the monitor using its **physical** `OuterBounds`.
+   Its client area fills those bounds so WinUI pointer coordinates and the backdrop share the same origin.
 2. The user's drag (in DIPs, from pointer events) is converted to **physical pixels** using the
    overlay's `RasterizationScale`. Both edges are rounded independently, yielding a half-open,
    monitor-relative `PixelRect`; the release position is the final edge.
