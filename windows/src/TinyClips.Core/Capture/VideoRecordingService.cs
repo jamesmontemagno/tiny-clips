@@ -2296,7 +2296,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
                     }
                 }
 
-                if (failure is not null && paths.CameraPath is { } camera && UnfinishedRecording.MayHaveData(camera))
+                if (failure is not null && paths.CameraPath is { } camera && HasNonEmptyOutputFile(camera))
                 {
                     // An encoder can leave bytes behind even if it failed to finalize its MP4.
                     // Preserve those too, but only publish a finished video to the save folder.
@@ -2306,8 +2306,11 @@ public sealed class VideoRecordingService : IVideoRecordingService
                     failure = failure with { SavedCameraPath = saved, TemporaryCameraPath = saved is null ? camera : null };
                 }
 
-                CleanupStudioRecording(deleteProject: shouldDiscard ||
-                    failure is { IsTemporary: false, TemporaryCameraPath: null });
+                // Studio allocates a camera path even when the camera is off. An unreadable
+                // path should prevent deletion, but is not evidence of a recovered camera file.
+                var canDeleteFailedProject = failure is { IsTemporary: false } &&
+                    (paths.CameraPath is null || !UnfinishedRecording.MayHaveData(paths.CameraPath));
+                CleanupStudioRecording(deleteProject: shouldDiscard || canDeleteFailedProject);
                 CaptureFlowTrace.Mark(studioProjectId is null ? "video stop: studio project not made" : "video stop: studio project saved");
             }
 

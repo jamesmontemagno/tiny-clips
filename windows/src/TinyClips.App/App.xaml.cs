@@ -3264,7 +3264,7 @@ public partial class App : Application
             _activeRecordingWasPickerInitiated = false;
             _activeRecordingWasStartedByAutomation = false;
             _completedRecordingWasPickerInitiated = wasPickerInitiated;
-            if (_isExiting)
+            if (_isExiting && failure is null)
             {
                 AbandonStudioTake();
                 return;
@@ -3293,7 +3293,7 @@ public partial class App : Application
                 }
 
                 // A failed Studio project can still have a regular screen video for the trimmer.
-                if (path is null)
+                if (_isExiting || path is null)
                 {
                     return;
                 }
@@ -3649,6 +3649,14 @@ public partial class App : Application
         });
     }
 
+    private static async Task StopVideoAndProcessResultAsync(IVideoRecordingService video)
+    {
+        await video.StopAsync();
+        // Even a synchronous stop posts OnRecordingEnded to the UI queue. Let it report
+        // recovery before clearing the active take or terminating the process on Quit.
+        await Task.Yield();
+    }
+
     private async Task StopActiveRecordingAsync(bool throwOnFailure = false)
     {
         // A camera take cleans up after itself where it is recorded.
@@ -3672,7 +3680,7 @@ public partial class App : Application
                 HideRecordingIndicator();
                 ShowProcessingIndicator(CaptureType.Video, _activeRecordingSelection);
                 CaptureFlowTrace.Mark("video: processing indicator shown");
-                await video.StopAsync();
+                await StopVideoAndProcessResultAsync(video);
                 CaptureFlowTrace.Mark("video: StopAsync returned");
             }
             else if (gif.IsRecording)
@@ -5421,9 +5429,10 @@ public partial class App : Application
 
             var video = Services.GetRequiredService<IVideoRecordingService>();
             var gif = Services.GetRequiredService<IGifRecordingService>();
-            if (video.IsRecording)
+            if (video.IsRecording || _activeRecordingType == CaptureType.Video)
             {
-                await video.StopAsync();
+                // Overlapping stops wait for any automatic save/recovery already in progress.
+                await StopVideoAndProcessResultAsync(video);
             }
 
             if (gif.IsRecording)
