@@ -5,6 +5,8 @@ own `CHANGELOG.md` at the repository root.
 
 ## [Unreleased]
 
+## [v2.5.0-windows] - 2026-12-15
+
 ### Added
 - **Tiny Clips Nightly (Windows).** A separate app built from `main` that updates itself through App Installer, for trying changes before they ship. It installs next to Tiny Clips with its own package identity, settings, captures (`Pictures\TinyClips Nightly` and `Videos\TinyClips Nightly`), launch-at-login entry, and Agent Control pairing. A new nightly is published only when something that ships in the app changed. Install it with the x64 or ARM64 [App Installer](https://github.com/jamesmontemagno/tiny-clips/releases/tag/windows-nightly); it isn't published to winget or the Store. **Settings → About** shows the commit it was built from. This is UI-only and isn't available through Agent Control. (#790)
 - Studio's bottom clip trim bar shows original audio with gaps for muted or silenced portions. This visualization is UI-only.
