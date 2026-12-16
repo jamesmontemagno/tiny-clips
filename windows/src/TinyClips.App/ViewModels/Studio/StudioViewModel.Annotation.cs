@@ -379,8 +379,8 @@ public sealed partial class StudioViewModel
     }
 
     /// <summary>Where a drag on the preview leaves an annotation. See <see cref="StudioEditorSession.DragAnnotation"/>.</summary>
-    public StudioAnnotationMove? DragAnnotation(int index, StudioAnnotation start, StudioAnnotationPart part, double byX, double byY, StudioPoint? drawnBoxCenter = null) =>
-        _session.DragAnnotation(index, start, part, byX, byY, drawnBoxCenter, CanvasWidth, CanvasHeight);
+    public StudioAnnotationMove? DragAnnotation(int index, StudioAnnotation start, StudioAnnotationPart part, double byX, double byY, StudioPoint? drawnBoxCenter = null, bool keepsSidesEqual = false) =>
+        _session.DragAnnotation(index, start, part, byX, byY, drawnBoxCenter, CanvasWidth, CanvasHeight, keepsSidesEqual);
 
     /// <summary>A color has been chosen: the next one is another undo step.</summary>
     public void EndAnnotationColorChoice() => _session.EndAnnotationColorChoice();

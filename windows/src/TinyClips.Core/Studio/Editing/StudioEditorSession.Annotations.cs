@@ -260,8 +260,9 @@ public sealed partial class StudioEditorSession
     /// <summary>
     /// Where a drag on the preview leaves an annotation that was <paramref name="start"/> when it
     /// began. What the move did is handed back so that the preview can show a center line it settled on.
+    /// <paramref name="keepsSidesEqual"/> is Shift on a corner of a shape: see <see cref="StudioAnnotationGeometry.GetAreaMoved"/>.
     /// </summary>
-    public StudioAnnotationMove? DragAnnotation(int index, StudioAnnotation start, StudioAnnotationPart part, double byX, double byY, StudioPoint? drawnBoxCenter, double canvasWidth, double canvasHeight)
+    public StudioAnnotationMove? DragAnnotation(int index, StudioAnnotation start, StudioAnnotationPart part, double byX, double byY, StudioPoint? drawnBoxCenter, double canvasWidth, double canvasHeight, bool keepsSidesEqual = false)
     {
         if (!IsEditable || Model is not { } model)
         {
@@ -270,7 +271,7 @@ public sealed partial class StudioEditorSession
 
         var frame = StudioLayoutResolver.Resolve(model.Project, _events, Playhead, canvasWidth, canvasHeight);
         var moved = StudioAnnotationKinds.IsArea(start.Kind)
-            ? StudioAnnotationGeometry.GetAreaMoved(start, part, byX, byY, frame, canvasWidth, canvasHeight)
+            ? StudioAnnotationGeometry.GetAreaMoved(start, part, byX, byY, frame, canvasWidth, canvasHeight, keepsSidesEqual)
             : StudioAnnotationGeometry.GetMoved(start, part, byX, byY, frame, canvasWidth, canvasHeight, drawnBoxCenter);
         if (moved is not { } move)
         {

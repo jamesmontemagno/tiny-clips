@@ -523,18 +523,22 @@ enum StudioAnnotationGeometry {
     /// the tail of an arrow whose tip moves, the box of a callout whose point moves. Whatever is
     /// dragged settles on the middle of the canvas when it comes close. Nil when it isn't in the
     /// picture, or when it would make an arrow too short to see or to take hold of again.
+    /// `keepsSidesEqual` is Shift on a corner of a shape: its sides stay equal in the picture, as
+    /// Shift draws a shape in the screenshot editor.
     static func moved(
         _ annotation: StudioAnnotation,
         part: StudioAnnotationPart,
         byX: Double,
         byY: Double,
         drawnBoxCenter: StudioAnnotationPoint? = nil,
+        keepsSidesEqual: Bool = false,
         frame: StudioResolvedFrame,
         canvasWidth: Double,
         canvasHeight: Double
     ) -> StudioAnnotationMove? {
         if StudioAnnotationKind.isArea(annotation.kind) {
-            return movedArea(annotation, part: part, byX: byX, byY: byY, frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
+            return movedArea(annotation, part: part, byX: byX, byY: byY, keepsSidesEqual: keepsSidesEqual,
+                             frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
         }
         guard byX.isFinite, byY.isFinite, canvasWidth > 0, canvasHeight > 0,
               let (anchor, _) = anchorAndOpacity(annotation, frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight) else {
@@ -624,14 +628,36 @@ enum StudioAnnotationGeometry {
         )
     }
 
+    /// The longest equal sides, in canvas pixels, that an area's width and height can both hold:
+    /// they are kept as shares of the canvas, or of the recording where it is fixed to the screen,
+    /// and neither share goes past 1.
+    private static func largestEvenSide(
+        attach: StudioAnnotationAttach,
+        frame: StudioResolvedFrame,
+        canvasWidth: Double,
+        canvasHeight: Double
+    ) -> Double {
+        if attach == .screen, let screen = frame.screen, screen.source.width > 0, screen.source.height > 0 {
+            return min(screen.rect.width / screen.source.width, screen.rect.height / screen.source.height)
+        }
+        return min(canvasWidth, canvasHeight)
+    }
+
     /// A drag of a whole area, which keeps its size, or of one of its corners, which keeps the
     /// opposite corner where it is. What is dragged settles on the middle of the canvas when it
     /// comes close. Nil when the area is not in the picture.
+    ///
+    /// With `keepsSidesEqual`, a corner of a shape keeps its sides equal in the picture: a
+    /// square, a circle or a regular star. The corner goes as far as the pointer does along
+    /// either side, never past the corner that stays, and no further than the project's numbers
+    /// can hold. It does not settle on a center line, which would make the sides unequal again.
+    /// A redaction, and a move of the whole shape, are not changed by it.
     private static func movedArea(
         _ annotation: StudioAnnotation,
         part: StudioAnnotationPart,
         byX: Double,
         byY: Double,
+        keepsSidesEqual: Bool = false,
         frame: StudioResolvedFrame,
         canvasWidth: Double,
         canvasHeight: Double
@@ -693,11 +719,21 @@ enum StudioAnnotationGeometry {
         let fixedY = movesDown ? rect.y : rect.y + rect.height
         var x = (movesRight ? rect.x + rect.width : rect.x) + delta.x
         var y = (movesDown ? rect.y + rect.height : rect.y) + delta.y
-        move.isOnVerticalCenter = normalizeRotation(annotation.rotation) == 0 && abs(x - canvasWidth / 2) <= reach
-        move.isOnHorizontalCenter = normalizeRotation(annotation.rotation) == 0 && abs(y - canvasHeight / 2) <= reach
-        if move.isOnVerticalCenter { x = canvasWidth / 2 }
-        if move.isOnHorizontalCenter { y = canvasHeight / 2 }
         let least = shortSide * smallestAreaInShortSides
+        if keepsSidesEqual, StudioAnnotationKind.isShape(annotation.kind) {
+            let signX: Double = movesRight ? 1 : -1
+            let signY: Double = movesDown ? 1 : -1
+            let side = min(
+                largestEvenSide(attach: annotation.attach, frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight),
+                max(least, signX * (x - fixedX), signY * (y - fixedY)))
+            x = fixedX + signX * side
+            y = fixedY + signY * side
+        } else {
+            move.isOnVerticalCenter = normalizeRotation(annotation.rotation) == 0 && abs(x - canvasWidth / 2) <= reach
+            move.isOnHorizontalCenter = normalizeRotation(annotation.rotation) == 0 && abs(y - canvasHeight / 2) <= reach
+            if move.isOnVerticalCenter { x = canvasWidth / 2 }
+            if move.isOnHorizontalCenter { y = canvasHeight / 2 }
+        }
         let limitedX = movesRight ? max(x, fixedX + least) : min(x, fixedX - least)
         let limitedY = movesDown ? max(y, fixedY + least) : min(y, fixedY - least)
         if limitedX != x { move.isOnVerticalCenter = false }

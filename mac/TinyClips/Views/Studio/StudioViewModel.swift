@@ -3285,7 +3285,8 @@ final class StudioViewModel: ObservableObject {
     }
 
     /// Where a drag on the preview leaves an annotation that was `start` when it began. What the
-    /// move did is handed back so that the preview can show a center line it settled on.
+    /// move did is handed back so that the preview can show a center line it settled on. With
+    /// `keepsSidesEqual` (Shift), a shape's corner keeps its sides equal.
     @discardableResult
     func moveAnnotation(
         at index: Int,
@@ -3294,13 +3295,15 @@ final class StudioViewModel: ObservableObject {
         byX: Double,
         byY: Double,
         drawnBoxCenter: StudioAnnotationPoint?,
+        keepsSidesEqual: Bool = false,
         canvasSize: CGSize
     ) -> StudioAnnotationMove? {
         guard let project else { return nil }
         let width = Double(canvasSize.width)
         let height = Double(canvasSize.height)
         let frame = StudioLayoutResolver.resolve(project: project, time: playhead, canvasWidth: width, canvasHeight: height, events: events)
-        guard let move = StudioAnnotationGeometry.moved(start, part: part, byX: byX, byY: byY, drawnBoxCenter: drawnBoxCenter, frame: frame, canvasWidth: width, canvasHeight: height) else {
+        guard let move = StudioAnnotationGeometry.moved(start, part: part, byX: byX, byY: byY, drawnBoxCenter: drawnBoxCenter,
+                                                        keepsSidesEqual: keepsSidesEqual, frame: frame, canvasWidth: width, canvasHeight: height) else {
             return nil
         }
         editAnnotationGesture(at: index) { $0.moveAnnotation(at: index, to: move) }

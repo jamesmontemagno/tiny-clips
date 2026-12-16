@@ -1291,6 +1291,7 @@ struct StudioAnnotationPreviewLayer: View {
             .contentShape(Rectangle())
             .offset(x: center.x - target / 2, y: center.y - target / 2)
             .pointerStyle(.frameResize(position: position))
+            .help(StudioAnnotationKind.isShape(handle.kind) ? "Drag to resize. Hold Shift for a perfect shape." : "Drag to resize")
             .gesture(dragGesture(handle, part: part, gripPoint: point))
     }
 
@@ -1367,6 +1368,7 @@ struct StudioAnnotationPreviewLayer: View {
                     byX: Double(value.translation.width) * scale,
                     byY: Double(value.translation.height) * scale,
                     drawnBoxCenter: current.drawnBoxCenter,
+                    keepsSidesEqual: part.isCorner && NSEvent.modifierFlags.contains(.shift),
                     canvasSize: canvasSize
                 ) {
                     guides = Guides(vertical: move.isOnVerticalCenter, horizontal: move.isOnHorizontalCenter)

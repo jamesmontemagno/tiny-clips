@@ -502,6 +502,13 @@ public static class StudioAnnotationGeometry
     /// on the middle of the canvas when it comes close, and the area never grows too small to take
     /// hold of again. Null when it isn't in the picture.
     /// </summary>
+    /// <param name="keepsSidesEqual">
+    /// Shift on a corner of a shape: its sides stay equal in the picture, a square, a circle or a
+    /// regular star, as Shift draws a shape in the screenshot editor. The corner goes as far as the
+    /// pointer does along either side, never past the corner that stays, and no further than the
+    /// project's numbers can hold. It does not settle on a center line, which would make the sides
+    /// unequal again. A redaction, and a move of the whole shape, are not changed by it.
+    /// </param>
     public static StudioAnnotationMove? GetAreaMoved(
         StudioAnnotation annotation,
         StudioAnnotationPart part,
@@ -509,7 +516,8 @@ public static class StudioAnnotationGeometry
         double byY,
         in StudioResolvedFrame frame,
         double canvasWidth,
-        double canvasHeight)
+        double canvasHeight,
+        bool keepsSidesEqual = false)
     {
         ArgumentNullException.ThrowIfNull(annotation);
         if (!double.IsFinite(byX) || !double.IsFinite(byY) || !(canvasWidth > 0) || !(canvasHeight > 0)
@@ -520,8 +528,9 @@ public static class StudioAnnotationGeometry
 
         var shortSide = Math.Min(canvasWidth, canvasHeight);
         var reach = shortSide * SnapShareOfShortSide;
-        if (NormalizeRotation(annotation.Rotation) != 0 &&
-            part is StudioAnnotationPart.TopLeft or StudioAnnotationPart.TopRight or StudioAnnotationPart.BottomLeft or StudioAnnotationPart.BottomRight)
+        var isCorner = part is StudioAnnotationPart.TopLeft or StudioAnnotationPart.TopRight or StudioAnnotationPart.BottomLeft or StudioAnnotationPart.BottomRight;
+        var isEven = isCorner && keepsSidesEqual && StudioAnnotationKinds.IsShape(annotation.Kind);
+        if (isEven || (NormalizeRotation(annotation.Rotation) != 0 && isCorner))
         {
             reach = 0;
         }
@@ -544,6 +553,21 @@ public static class StudioAnnotationGeometry
             isOnHorizontalCenter = Math.Abs(y - midY) <= reach;
             x = isOnVerticalCenter ? midX : x;
             y = isOnHorizontalCenter ? midY : y;
+            if (isEven)
+            {
+                var stayX = isLeft ? right : left;
+                var stayY = isTop ? bottom : top;
+                var signX = isLeft ? -1 : 1;
+                var signY = isTop ? -1 : 1;
+                var side = Math.Min(
+                    LargestEvenSide(annotation.Attach, frame, canvasWidth, canvasHeight),
+                    Math.Max(smallest, Math.Max(signX * (x - stayX), signY * (y - stayY))));
+                x = stayX + (signX * side);
+                y = stayY + (signY * side);
+                isOnVerticalCenter = false;
+                isOnHorizontalCenter = false;
+            }
+
             if (isLeft)
             {
                 left = Math.Min(x, right - smallest);
@@ -631,6 +655,16 @@ public static class StudioAnnotationGeometry
             Height = height,
         };
     }
+
+    /// <summary>
+    /// The longest equal sides, in canvas pixels, that an area's width and height can both hold:
+    /// they are kept as shares of the canvas, or of the recording where it is fixed to the screen,
+    /// and neither share goes past 1.
+    /// </summary>
+    private static double LargestEvenSide(StudioAnnotationAttach attach, in StudioResolvedFrame frame, double canvasWidth, double canvasHeight) =>
+        attach == StudioAnnotationAttach.Screen && frame.Screen is { } screen && screen.Source.Width > 0 && screen.Source.Height > 0
+            ? Math.Min(screen.Rect.Width / screen.Source.Width, screen.Rect.Height / screen.Source.Height)
+            : Math.Min(canvasWidth, canvasHeight);
 
     /// <summary>The box of a callout or a text whose text measures <paramref name="textWidth"/> by <paramref name="textHeight"/>.</summary>
     public static StudioAnnotationBox LayoutBox(in StudioResolvedAnnotation resolved, double textWidth, double textHeight, double canvasWidth, double canvasHeight)

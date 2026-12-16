@@ -259,6 +259,74 @@ final class StudioAnnotationTests: XCTestCase {
         }
     }
 
+    func testShiftOnAShapesCornerKeepsItsSidesEqualInThePicture() throws {
+        // 200 by 100 pixels on a 1000 by 500 canvas, its top left corner at (150, 75).
+        let star = StudioAnnotation(kind: StudioAnnotationKind.star, attach: .frame, end: 5, x: 0.25, y: 0.25, width: 0.2, height: 0.2)
+        func even(_ part: StudioAnnotationPart, _ x: Double, _ y: Double, _ annotation: StudioAnnotation? = nil) throws -> StudioAnnotationMove {
+            try XCTUnwrap(StudioAnnotationGeometry.moved(annotation ?? star, part: part, byX: x, byY: y, keepsSidesEqual: true,
+                                                         frame: wholeCanvas(), canvasWidth: 1000, canvasHeight: 500))
+        }
+
+        // The pointer goes 100 pixels right, so the corner goes to (450, 375): 300 pixels a side.
+        let square = try even(.bottomRight, 100, 0)
+        XCTAssertEqual(square.x, 0.3, accuracy: 1e-9)
+        XCTAssertEqual(square.y, 0.45, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(square.width), 0.3, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(square.height), 0.6, accuracy: 1e-9)
+
+        // Without Shift the corner settles on the middle of the canvas; with it, the sides stay equal.
+        XCTAssertTrue(try XCTUnwrap(moved(star, .bottomRight, 148, 0)).isOnVerticalCenter)
+        let near = try even(.bottomRight, 148, 0)
+        XCTAssertFalse(near.isOnVerticalCenter || near.isOnHorizontalCenter)
+        XCTAssertEqual(try XCTUnwrap(near.width) * 1000, try XCTUnwrap(near.height) * 500, accuracy: 1e-6)
+
+        // Past the corner that stays, it keeps the smallest square that can be taken hold of again.
+        let smallest = try even(.topLeft, 900, 900)
+        let smallestWidth = try XCTUnwrap(smallest.width)
+        let smallestHeight = try XCTUnwrap(smallest.height)
+        XCTAssertEqual(smallestWidth * 1000, smallestHeight * 500, accuracy: 1e-6)
+        XCTAssertEqual(smallest.x + smallestWidth / 2, 0.35, accuracy: 1e-9)
+        XCTAssertEqual(smallest.y + smallestHeight / 2, 0.35, accuracy: 1e-9)
+
+        // Far out, it stops where the height would go past the whole canvas.
+        let largest = try even(.bottomRight, 2000, 0)
+        XCTAssertEqual(try XCTUnwrap(largest.width), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(largest.height), 1, accuracy: 1e-9)
+
+        // A redaction, and a move of the whole shape, are as they were.
+        let redaction = try even(.bottomRight, 100, 0, StudioAnnotation(kind: StudioAnnotationKind.redact, attach: .frame, end: 5, x: 0.25, y: 0.25, width: 0.2, height: 0.2))
+        XCTAssertEqual(try XCTUnwrap(redaction.width), 0.3, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(redaction.height), 0.2, accuracy: 1e-9)
+        let whole = try even(.box, 100, 50)
+        XCTAssertEqual(whole.x, 0.35, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(whole.width), 0.2, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(whole.height), 0.2, accuracy: 1e-9)
+    }
+
+    func testShiftOnARotatedShapesCornerKeepsTheOppositeCornerWhereItWas() throws {
+        let start = StudioAnnotation(kind: StudioAnnotationKind.ellipse, attach: .frame, end: 5, rotation: 90, width: 0.2, height: 0.2)
+        let move = try XCTUnwrap(StudioAnnotationGeometry.moved(start, part: .bottomRight, byX: 0, byY: 100, keepsSidesEqual: true,
+                                                                frame: wholeCanvas(), canvasWidth: 1000, canvasHeight: 500))
+        let width = try XCTUnwrap(move.width) * 1000
+        let height = try XCTUnwrap(move.height) * 500
+        XCTAssertEqual(width, 300, accuracy: 1e-6)
+        XCTAssertEqual(height, 300, accuracy: 1e-6)
+        let fixedCorner = StudioAnnotationGeometry.rotate(StudioAnnotationPoint(x: 400, y: 200), around: StudioAnnotationPoint(x: 500, y: 250), degrees: 90)
+        let center = StudioAnnotationPoint(x: move.x * 1000, y: move.y * 500)
+        let after = StudioAnnotationGeometry.rotate(StudioAnnotationPoint(x: center.x - width / 2, y: center.y - height / 2), around: center, degrees: 90)
+        XCTAssertEqual(after.x, fixedCorner.x, accuracy: 1e-6)
+        XCTAssertEqual(after.y, fixedCorner.y, accuracy: 1e-6)
+    }
+
+    func testShiftOnAScreenShapesCornerStopsWhereTheRecordingCanStillHoldEqualSides() throws {
+        // The frame shows the top left quarter of the recording, so a share of it is 2000 pixels across and 1000 down.
+        let start = StudioAnnotation(kind: StudioAnnotationKind.rectangle, attach: .screen, end: 5, x: 0.25, y: 0.25, width: 0.1, height: 0.1)
+        let move = try XCTUnwrap(StudioAnnotationGeometry.moved(start, part: .bottomRight, byX: 5000, byY: 0, keepsSidesEqual: true,
+            frame: wholeCanvas(source: StudioRect(x: 0, y: 0, width: 0.5, height: 0.5)), canvasWidth: 1000, canvasHeight: 500))
+        XCTAssertEqual(try XCTUnwrap(move.height), 1, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(move.width) * 2000, try XCTUnwrap(move.height) * 1000, accuracy: 1e-6)
+    }
+
     func testRotatedAreaCanEnterTheCropWithItsCenterOutsideIt() throws {
         let frame = StudioResolvedFrame(sceneIndex: 0, layout: .screen,
             screen: StudioResolvedScreen(rect: StudioRect(x: 0, y: 0, width: 1000, height: 500),

@@ -407,6 +407,73 @@ public sealed class StudioAnnotationTests
         Assert.Equal(0.35, smallest.X + (smallest.Width!.Value / 2), 6);
     }
 
+    [Fact]
+    public void ShiftOnAShapesCorner_KeepsItsSidesEqualInThePicture_WhileTheOppositeCornerStays()
+    {
+        // 200 by 100 pixels on a 1000 by 500 canvas, its top left corner at (150, 75).
+        var star = new StudioAnnotation { Kind = StudioAnnotationKinds.Star, Attach = StudioAnnotationAttach.Frame, End = 5, X = 0.25, Y = 0.25, Width = 0.2, Height = 0.2 };
+        var frame = default(StudioResolvedFrame);
+
+        // The pointer goes 100 pixels right, so the corner goes to (450, 375): 300 pixels a side.
+        var even = StudioAnnotationGeometry.GetAreaMoved(star, StudioAnnotationPart.BottomRight, 100, 0, frame, 1000, 500, keepsSidesEqual: true)!.Value;
+        Assert.Equal((0.3, 0.45, 0.3, 0.6), (even.X, even.Y, even.Width!.Value, even.Height!.Value), new TupleComparer());
+
+        // Without Shift the corner settles on the middle of the canvas; with it, the sides stay equal.
+        Assert.True(StudioAnnotationGeometry.GetAreaMoved(star, StudioAnnotationPart.BottomRight, 148, 0, frame, 1000, 500)!.Value.IsOnVerticalCenter);
+        var near = StudioAnnotationGeometry.GetAreaMoved(star, StudioAnnotationPart.BottomRight, 148, 0, frame, 1000, 500, keepsSidesEqual: true)!.Value;
+        Assert.False(near.IsOnVerticalCenter || near.IsOnHorizontalCenter);
+        Assert.Equal(near.Width!.Value * 1000, near.Height!.Value * 500, 6);
+
+        // Past the corner that stays, it keeps the smallest square that can be taken hold of again.
+        var smallest = StudioAnnotationGeometry.GetAreaMoved(star, StudioAnnotationPart.TopLeft, 900, 900, frame, 1000, 500, keepsSidesEqual: true)!.Value;
+        Assert.Equal(smallest.Width!.Value * 1000, smallest.Height!.Value * 500, 6);
+        Assert.Equal(0.35, smallest.X + (smallest.Width.Value / 2), 6);
+        Assert.Equal(0.35, smallest.Y + (smallest.Height.Value / 2), 6);
+
+        // Far out, it stops where the height would go past the whole canvas.
+        var largest = StudioAnnotationGeometry.GetAreaMoved(star, StudioAnnotationPart.BottomRight, 2000, 0, frame, 1000, 500, keepsSidesEqual: true)!.Value;
+        Assert.Equal(0.5, largest.Width!.Value, 6);
+        Assert.Equal(1.0, largest.Height!.Value, 6);
+    }
+
+    [Fact]
+    public void ShiftLeavesARedactionAndAMoveOfTheWholeShapeAsTheyWere()
+    {
+        var area = new StudioAnnotation { Kind = StudioAnnotationKinds.Redact, Attach = StudioAnnotationAttach.Frame, End = 5, X = 0.25, Y = 0.25, Width = 0.2, Height = 0.2 };
+        var redaction = StudioAnnotationGeometry.GetAreaMoved(area, StudioAnnotationPart.BottomRight, 100, 0, default, 1000, 500, keepsSidesEqual: true)!.Value;
+        Assert.Equal((0.3, 0.25, 0.3, 0.2), (redaction.X, redaction.Y, redaction.Width!.Value, redaction.Height!.Value), new TupleComparer());
+
+        var shape = area with { Kind = StudioAnnotationKinds.Rectangle };
+        var moved = StudioAnnotationGeometry.GetAreaMoved(shape, StudioAnnotationPart.Box, 100, 50, default, 1000, 500, keepsSidesEqual: true)!.Value;
+        Assert.Equal((0.35, 0.35, 0.2, 0.2), (moved.X, moved.Y, moved.Width!.Value, moved.Height!.Value), new TupleComparer());
+    }
+
+    [Fact]
+    public void ShiftOnARotatedShapesCorner_KeepsItsSidesEqual_AndTheOppositeCornerWhereItWas()
+    {
+        var start = new StudioAnnotation { Kind = StudioAnnotationKinds.Ellipse, Attach = StudioAnnotationAttach.Frame, End = 5, Width = 0.2, Height = 0.2, Rotation = 90 };
+        var move = StudioAnnotationGeometry.GetAreaMoved(start, StudioAnnotationPart.BottomRight, 0, 100, default, 1000, 500, keepsSidesEqual: true)!.Value;
+        Assert.Equal(300, move.Width!.Value * 1000, 6);
+        Assert.Equal(300, move.Height!.Value * 500, 6);
+        var fixedCorner = StudioAnnotationGeometry.Rotate(new(400, 200), new(500, 250), 90);
+        var center = new StudioPoint(move.X * 1000, move.Y * 500);
+        var after = StudioAnnotationGeometry.Rotate(new(center.X - move.Width.Value * 500, center.Y - move.Height.Value * 250), center, 90);
+        Assert.Equal(fixedCorner.X, after.X, 6);
+        Assert.Equal(fixedCorner.Y, after.Y, 6);
+    }
+
+    [Fact]
+    public void ShiftOnAScreenShapesCorner_StopsWhereTheRecordingCanStillHoldEqualSides()
+    {
+        // The frame shows the top left quarter of the recording, so a share of it is 2000 pixels across and 1000 down.
+        var frame = new StudioResolvedFrame(0, StudioLayout.Screen,
+            new StudioResolvedScreen(new(0, 0, 1000, 500), new(0, 0, 0.5, 0.5), 0, default), null);
+        var start = new StudioAnnotation { Kind = StudioAnnotationKinds.Rectangle, Attach = StudioAnnotationAttach.Screen, End = 5, X = 0.25, Y = 0.25, Width = 0.1, Height = 0.1 };
+        var move = StudioAnnotationGeometry.GetAreaMoved(start, StudioAnnotationPart.BottomRight, 5000, 0, frame, 1000, 500, keepsSidesEqual: true)!.Value;
+        Assert.Equal(1.0, move.Height!.Value, 6);
+        Assert.Equal(move.Width!.Value * 2000, move.Height.Value * 1000, 6);
+    }
+
     private sealed class TupleComparer : IEqualityComparer<(double, double, double, double)>
     {
         public bool Equals((double, double, double, double) x, (double, double, double, double) y) =>

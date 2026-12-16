@@ -335,6 +335,21 @@ public sealed class StudioEditorSessionAnnotationTests : StudioEditorSessionTest
     }
 
     [Fact]
+    public async Task ShiftOnAShapesCorner_PassesThroughTheSession_AndLeavesEqualSidesOnThePreview()
+    {
+        var session = await OpenAsync(CreateProject());
+        session.AddAnnotationAtPlayhead(StudioAnnotationKinds.Star);
+        var start = session.SelectedAnnotation!;
+
+        session.BeginGesture();
+        Assert.NotNull(session.DragAnnotation(0, start, StudioAnnotationPart.BottomRight, 160, 20, null, 1920, 1080, keepsSidesEqual: true));
+        session.EndGesture();
+
+        var box = Assert.Single(session.GetAnnotationHandles(1920, 1080)).Box!.Value;
+        Assert.Equal(box.Width, box.Height, 3);
+    }
+
+    [Fact]
     public async Task AnnotationSliders_CoalescePreviewAndSaveOnlyAfterRelease()
     {
         var id = CreateProject();

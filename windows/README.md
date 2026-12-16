@@ -475,6 +475,8 @@ not the package version, when replacing the highlights.
   **Advanced → Attach to** pins it to a point on the recording (**Screen**) or to a spot in the
   output (**Frame**). The lens includes the visible camera and click rings, masks redacted pixels,
   and stays below other annotations. In Studio, `M` still adds an emoji.
+  Drag a shape's corner on the preview to resize it; hold `Shift` while dragging for a perfect
+  shape (equal sides, as in the screenshot editor). The opposite corner stays put; redactions resize freely.
   Text-entry controls retain native text copy/paste. Annotation clipboard actions are UI-only,
   not Agent API commands, and are unavailable during playback, dragging, export, or project save.
   Paste preserves position, size, attachment, style, and edited playback duration, clamping to
