@@ -85,9 +85,10 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   whether it can extend past the screenshot. Lenses mask redacted pixels and sit below other markup.
   **Shape** (`S`) draws the last shape you used; its flyout offers **Rectangle** (`R`), **Ellipse**
   (`O`), **Star**, **Triangle**, **Diamond**, **Polygon**, **Heart**, **Checkmark**, and **X mark**.
-  Hold `Shift` for even sides. The inspector rounds a rectangle's corners (0–100 px), sets a star's
-  points (4–12) and pointiness, or a polygon's sides (5–12), and can switch a selected shape to
-  another kind. Closed shapes can be filled; checkmarks and X marks are strokes only.
+  Hold `Shift` for even sides, while drawing or while dragging a selected shape's corner. The
+  inspector rounds a rectangle's corners (0–100 px), sets a star's points (4–12) and pointiness, or
+  a polygon's sides (5–12), and can switch a selected shape to another kind. Closed shapes can be
+  filled; checkmarks and X marks are strokes only.
   `editor.annotate` accepts the same kinds as `type`, with `cornerRadius`, `starPoints`,
   `starInnerRatio`, and `polygonSides`; a `screenshotEditorDefaultTool` of `shape` opens the last kind.
   In **Text** (`T`), click the image or choose **Add text at center**. Type above the live preview:

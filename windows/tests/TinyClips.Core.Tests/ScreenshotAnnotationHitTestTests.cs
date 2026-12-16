@@ -7,6 +7,31 @@ namespace TinyClips.Core.Tests;
 public sealed class ScreenshotAnnotationHitTestTests
 {
     [Theory]
+    // Dragging the bottom-right corner from a top-left anchor; the farther axis sets both sides.
+    [InlineData(80, 100, 1, 1, 100, 100)]
+    [InlineData(-120, 30, 1, 1, -120, 120)]
+    // Level with the anchor on one axis, it goes the handle's way on that axis.
+    [InlineData(0, 50, -1, -1, -50, 50)]
+    [InlineData(40, 0, -1, -1, 40, -40)]
+    [InlineData(0, 0, 1, 1, 0, 0)]
+    public void ShiftKeepsAShapesSidesEqual(double dx, double dy, int fallbackX, int fallbackY, double cornerX, double cornerY)
+    {
+        var anchor = new PointD(200, 100);
+        var corner = ShapeGeometry.EvenSidedCorner(anchor, new PointD(anchor.X + dx, anchor.Y + dy), fallbackX, fallbackY);
+        Assert.Equal(anchor.X + cornerX, corner.X, 9);
+        Assert.Equal(anchor.Y + cornerY, corner.Y, 9);
+        Assert.Equal(Math.Abs(corner.X - anchor.X), Math.Abs(corner.Y - anchor.Y), 9);
+    }
+
+    [Fact]
+    public void ARotatedEvenSidedShapesCornerIsAsFarFromItsCenterAsThePointer()
+    {
+        var side = ShapeGeometry.EvenSideForCornerDistance(50);
+        var corner = RotatableAnnotationGeometry.Corners(new RectD(-side / 2, -side / 2, side, side), 30)[3];
+        Assert.Equal(50, RotatableAnnotationGeometry.Distance(corner, new PointD(0, 0)), 9);
+    }
+
+    [Theory]
     [InlineData(EditTool.Rectangle)]
     [InlineData(EditTool.Ellipse)]
     [InlineData(EditTool.Pen)]

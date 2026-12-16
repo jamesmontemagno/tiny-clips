@@ -1749,7 +1749,7 @@ class ScreenshotEditorViewModel: ObservableObject {
                 annotations[index].rect = MagnifyLens.place(at: center, percent: percent, imageSize: imagePixelSize)
                 markDirty()
             case .rotation: rotateAnnotation(at: index, toward: current, snaps: isAspectLocked)
-            case .corner(let handle): resizeAnnotation(at: index, from: handle, to: current)
+            case .corner(let handle): resizeAnnotation(at: index, from: handle, to: current, keepsSidesEqual: isAspectLocked)
             case .bend: bendArrow(at: index, toward: current, displaySize: displaySize)
             case .calloutTip:
                 var candidate = annotations[index]
@@ -2027,7 +2027,9 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     /// Scales a rotated annotation uniformly about its center so corner drags work at any angle.
-    private func resizeRotatedAnnotation(at index: Int, from handle: AnnotationResizeHandle, to point: CGPoint) {
+    /// With `keepsSidesEqual` (Shift), a shape becomes even-sided, its corner as far from the
+    /// center as the pointer.
+    private func resizeRotatedAnnotation(at index: Int, from handle: AnnotationResizeHandle, to point: CGPoint, keepsSidesEqual: Bool = false) {
         var annotation = annotations[index]
         let size = hitTestImageSize
         let pixelPoint = CGPoint(x: point.x * size.width, y: point.y * size.height)
@@ -2049,6 +2051,11 @@ class ScreenshotEditorViewModel: ObservableObject {
             let originalSide = dragOriginalRect.width * size.width
             let side = EmojiAnnotationMath.clampSidePixels(originalSide * (draggedDistance / originalDistance), imageSize: size)
             annotation.rect = EmojiAnnotationMath.normalizedRect(centeredAt: normalizedCenter, sidePixels: side, imageSize: size)
+        } else if keepsSidesEqual && annotation.tool.keepsSidesEqualWithShift {
+            let side = max(draggedDistance * 2.0.squareRoot(), 2)
+            let width = side / max(size.width, 1)
+            let height = side / max(size.height, 1)
+            annotation.rect = CGRect(x: normalizedCenter.x - width / 2, y: normalizedCenter.y - height / 2, width: width, height: height)
         } else {
             var scale = draggedDistance / originalDistance
             if annotation.tool == .text {
@@ -2079,7 +2086,9 @@ class ScreenshotEditorViewModel: ObservableObject {
         markDirty()
     }
 
-    private func resizeAnnotation(at index: Int, from handle: AnnotationResizeHandle, to point: CGPoint) {
+    /// Drags a corner, keeping the opposite one where it was. With `keepsSidesEqual` (Shift), a
+    /// shape keeps its sides equal, as when drawing it.
+    private func resizeAnnotation(at index: Int, from handle: AnnotationResizeHandle, to point: CGPoint, keepsSidesEqual: Bool = false) {
         if annotations[index].tool == .callout {
             var annotation = annotations[index]
             let left = handle == .topLeft || handle == .bottomLeft
@@ -2113,7 +2122,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             return
         }
         if annotations[index].tool == .emoji || annotations[index].tool == .pointer || annotations[index].isRotated {
-            resizeRotatedAnnotation(at: index, from: handle, to: point)
+            resizeRotatedAnnotation(at: index, from: handle, to: point, keepsSidesEqual: keepsSidesEqual)
             return
         }
         var annotation = annotations[index]
@@ -2122,11 +2131,16 @@ class ScreenshotEditorViewModel: ObservableObject {
             x: handle == .topLeft || handle == .bottomLeft ? originalBounds.maxX : originalBounds.minX,
             y: handle == .topLeft || handle == .topRight ? originalBounds.maxY : originalBounds.minY
         )
+        let leftHandle = handle == .topLeft || handle == .bottomLeft
+        let topHandle = handle == .topLeft || handle == .topRight
+        let corner = keepsSidesEqual && annotation.tool.keepsSidesEqualWithShift
+            ? evenSidedCorner(from: opposite, to: point, fallback: (leftHandle ? -1 : 1, topHandle ? -1 : 1))
+            : point
         var resizedBounds = CGRect(
-            x: min(point.x, opposite.x),
-            y: min(point.y, opposite.y),
-            width: max(abs(point.x - opposite.x), 0.001),
-            height: max(abs(point.y - opposite.y), 0.001)
+            x: min(corner.x, opposite.x),
+            y: min(corner.y, opposite.y),
+            width: max(abs(corner.x - opposite.x), 0.001),
+            height: max(abs(corner.y - opposite.y), 0.001)
         )
         if annotation.tool == .text || annotation.tool == .number {
             let pixelWidth = max(imagePixelSize.width, 1)
@@ -2738,16 +2752,8 @@ class ScreenshotEditorViewModel: ObservableObject {
             return CGRect(x: start.x, y: start.y, width: end.x - start.x, height: end.y - start.y)
         }
 
-        if isAspectLocked && (selectedTool == .rectangle || selectedTool == .circle || selectedTool == .shape) {
-            let dx = end.x - start.x
-            let dy = end.y - start.y
-            let pixelWidth = max(1.0, imagePixelSize.width)
-            let pixelHeight = max(1.0, imagePixelSize.height)
-            let side = max(abs(dx * pixelWidth), abs(dy * pixelHeight))
-            let constrainedEnd = CGPoint(
-                x: start.x + ((dx >= 0 ? side : -side) / pixelWidth),
-                y: start.y + ((dy >= 0 ? side : -side) / pixelHeight)
-            )
+        if isAspectLocked && selectedTool.keepsSidesEqualWithShift {
+            let constrainedEnd = evenSidedCorner(from: start, to: end)
             return CGRect(
                 x: min(start.x, constrainedEnd.x),
                 y: min(start.y, constrainedEnd.y),
@@ -2762,6 +2768,20 @@ class ScreenshotEditorViewModel: ObservableObject {
             width: abs(end.x - start.x),
             height: abs(end.y - start.y)
         )
+    }
+
+    /// The corner a drag from `anchor` to `point` reaches when Shift keeps a shape's sides equal in
+    /// image pixels: as far from `anchor` on both axes as the farther of the two, toward the
+    /// pointer. On an axis the pointer is level with `anchor`, it goes the `fallback` way.
+    private func evenSidedCorner(from anchor: CGPoint, to point: CGPoint, fallback: (x: CGFloat, y: CGFloat) = (1, 1)) -> CGPoint {
+        let dx = point.x - anchor.x
+        let dy = point.y - anchor.y
+        let pixelWidth = max(1.0, imagePixelSize.width)
+        let pixelHeight = max(1.0, imagePixelSize.height)
+        let side = max(abs(dx * pixelWidth), abs(dy * pixelHeight))
+        let signX: CGFloat = dx > 0 ? 1 : dx < 0 ? -1 : fallback.x
+        let signY: CGFloat = dy > 0 ? 1 : dy < 0 ? -1 : fallback.y
+        return CGPoint(x: anchor.x + signX * side / pixelWidth, y: anchor.y + signY * side / pixelHeight)
     }
 
     func beginTextAtCenter() {

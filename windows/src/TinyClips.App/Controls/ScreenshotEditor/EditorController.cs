@@ -1850,9 +1850,9 @@ internal sealed class EditorController : IDisposable
             // Shift constrains rectangles/ellipses to a perfect square/circle.
             if (shiftDown && ann.Tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape)
             {
-                var side = Math.Max(Math.Abs(currentPixel.X - startPixel.X), Math.Abs(currentPixel.Y - startPixel.Y));
-                endX = startPixel.X + Math.Sign(currentPixel.X - startPixel.X) * side;
-                endY = startPixel.Y + Math.Sign(currentPixel.Y - startPixel.Y) * side;
+                var corner = ShapeGeometry.EvenSidedCorner(new(startPixel.X, startPixel.Y), new(currentPixel.X, currentPixel.Y));
+                endX = corner.X;
+                endY = corner.Y;
             }
             var x = Math.Min(endX, startPixel.X);
             var y = Math.Min(endY, startPixel.Y);
@@ -2067,6 +2067,11 @@ internal sealed class EditorController : IDisposable
         AnnotationVisualInvalidated?.Invoke(this, ann);
     }
 
+    /// <summary>
+    /// Drags <paramref name="handle"/> to <paramref name="pixelPoint"/>, keeping the opposite corner
+    /// where it was. With <paramref name="keepsSidesEqual"/> (Shift), a rectangle, ellipse or shape
+    /// keeps its sides equal, as when drawing it.
+    /// </summary>
     public void ResizeAnnotation(
         Annotation ann,
         Rect originalBounds,
@@ -2075,7 +2080,8 @@ internal sealed class EditorController : IDisposable
         double originalSizeScale,
         TextBoxStyle originalTextBoxStyle,
         AnnotationResizeHandle handle,
-        Point pixelPoint)
+        Point pixelPoint,
+        bool keepsSidesEqual = false)
     {
         if (ann.Tool == EditTool.Magnify && _bitmap is not null)
         {
@@ -2100,6 +2106,7 @@ internal sealed class EditorController : IDisposable
             AnnotationVisualInvalidated?.Invoke(this, ann);
             return;
         }
+        var keepsShapeSidesEqual = keepsSidesEqual && ann.Tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape;
         if (ann.Tool is EditTool.Emoji or EditTool.Pointer || ann.IsRotated)
         {
             ResizeRotatedAboutCenter(
@@ -2108,7 +2115,8 @@ internal sealed class EditorController : IDisposable
                 originalFontSize,
                 originalTextBoxStyle,
                 handle,
-                pixelPoint);
+                pixelPoint,
+                keepsShapeSidesEqual);
             return;
         }
 
@@ -2118,6 +2126,15 @@ internal sealed class EditorController : IDisposable
         var oppositeY = handle is AnnotationResizeHandle.TopLeft or AnnotationResizeHandle.TopRight
             ? originalBounds.Bottom
             : originalBounds.Top;
+        if (keepsShapeSidesEqual)
+        {
+            var corner = ShapeGeometry.EvenSidedCorner(
+                new(oppositeX, oppositeY),
+                new(pixelPoint.X, pixelPoint.Y),
+                handle is AnnotationResizeHandle.TopLeft or AnnotationResizeHandle.BottomLeft ? -1 : 1,
+                handle is AnnotationResizeHandle.TopLeft or AnnotationResizeHandle.TopRight ? -1 : 1);
+            pixelPoint = new Point(corner.X, corner.Y);
+        }
         var resized = new Rect(
             Math.Min(pixelPoint.X, oppositeX),
             Math.Min(pixelPoint.Y, oppositeY),
@@ -2209,7 +2226,8 @@ internal sealed class EditorController : IDisposable
     /// <summary>
     /// Scales a rotated annotation uniformly about its center by comparing the dragged corner's
     /// distance from the center with the original corner's, so the gesture works identically at
-    /// any rotation.
+    /// any rotation. With <paramref name="keepsSidesEqual"/>, a shape becomes even-sided, its
+    /// corners as far from the center as the pointer.
     /// </summary>
     private void ResizeRotatedAboutCenter(
         Annotation ann,
@@ -2217,7 +2235,8 @@ internal sealed class EditorController : IDisposable
         double originalFontSize,
         TextBoxStyle originalTextBoxStyle,
         AnnotationResizeHandle handle,
-        Point pixelPoint)
+        Point pixelPoint,
+        bool keepsSidesEqual = false)
     {
         var original = ToRectD(originalBounds);
         var center = original.Center;
@@ -2267,6 +2286,12 @@ internal sealed class EditorController : IDisposable
             }
             default:
             {
+                if (keepsSidesEqual)
+                {
+                    var side = Math.Max(ShapeGeometry.EvenSideForCornerDistance(draggedDistance), 2);
+                    resized = new RectD(center.X - side / 2, center.Y - side / 2, side, side);
+                    break;
+                }
                 var minimumScale = Math.Max(2 / Math.Max(original.Width, 1), 2 / Math.Max(original.Height, 1));
                 scale = Math.Max(scale, minimumScale);
                 var width = original.Width * scale;

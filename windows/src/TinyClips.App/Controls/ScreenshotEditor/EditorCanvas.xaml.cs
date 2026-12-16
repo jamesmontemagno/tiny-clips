@@ -392,6 +392,9 @@ public sealed partial class EditorCanvas : UserControl
             HintText.Text = tool switch
             {
                 _ when _controller.SelectedAnnotation.Tool == EditTool.Magnify => "Drag the lens to move it, or pull the rim handle to resize. Arrow keys nudge it.",
+                _ when _controller.SelectedAnnotation.Tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape => tool == EditTool.Select
+                    ? "Drag the selection or its handles to adjust it. Hold Shift on a corner for a perfect shape. Right-click to clear the selection."
+                    : "Drag the selection or its handles to adjust it. Hold Shift on a corner for a perfect shape. Right-click for defaults, or draw elsewhere.",
                 EditTool.Select => "Drag the selection or its handles to adjust it. Right-click to clear the selection.",
                 EditTool.Text when _controller.SelectedAnnotation.Tool == EditTool.Callout => "Drag the body or tip to move it. Double-click to edit text; right-click for tool defaults.",
                 EditTool.Text => "Drag the selection to move it; double-click text to edit. Right-click for tool defaults.",
@@ -2315,7 +2318,8 @@ public sealed partial class EditorCanvas : UserControl
                     _resizeOriginalSizeScale,
                     _resizeOriginalTextBoxStyle,
                     handle,
-                    pixel);
+                    pixel,
+                    EditorController.IsShiftDown());
                 return;
             }
             var targetCanvas = new Point(p.X - _moveOffset.X, p.Y - _moveOffset.Y);

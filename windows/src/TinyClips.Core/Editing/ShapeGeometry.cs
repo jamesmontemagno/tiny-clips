@@ -127,6 +127,28 @@ public static class ShapeGeometry
         return double.IsFinite(radius) ? Math.Clamp(radius, 0, limit) : 0;
     }
 
+    /// <summary>
+    /// The corner a drag from <paramref name="anchor"/> to <paramref name="point"/> reaches when
+    /// Shift keeps a shape's sides equal, drawing it or dragging a corner: as far from the anchor
+    /// on both axes as the farther of the two, toward the pointer. On an axis the pointer is level
+    /// with the anchor, it goes the fallback way: 1 for right or down, -1 for left or up.
+    /// </summary>
+    public static PointD EvenSidedCorner(PointD anchor, PointD point, int fallbackX = 1, int fallbackY = 1)
+    {
+        var dx = point.X - anchor.X;
+        var dy = point.Y - anchor.Y;
+        var side = Math.Max(Math.Abs(dx), Math.Abs(dy));
+        var signX = dx > 0 ? 1 : dx < 0 ? -1 : fallbackX < 0 ? -1 : 1;
+        var signY = dy > 0 ? 1 : dy < 0 ? -1 : fallbackY < 0 ? -1 : 1;
+        return new PointD(anchor.X + signX * side, anchor.Y + signY * side);
+    }
+
+    /// <summary>
+    /// The side of an even-sided shape, turned about its center, whose corners are
+    /// <paramref name="cornerDistance"/> from it: Shift while dragging a turned shape's corner.
+    /// </summary>
+    public static double EvenSideForCornerDistance(double cornerDistance) => Math.Abs(cornerDistance) * Math.Sqrt(2);
+
     public static ShapeOutline Outline(ShapeKind kind, RectD bounds, ShapeOptions options)
     {
         var clamped = new ShapeOptions(options.StarPoints, options.StarInnerRatio, options.PolygonSides);

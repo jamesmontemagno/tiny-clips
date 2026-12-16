@@ -290,6 +290,10 @@ enum EditTool: String, CaseIterable {
     /// Closed shapes align their stroke; arrows and lines align their outline.
     var usesAlignment: Bool { self == .rectangle || self == .circle || self == .shape || self == .arrow || self == .line }
 
+    /// Shapes whose sides Shift keeps equal, drawing or dragging a corner: a square, a circle, a
+    /// regular star. Redactions and the rest keep their free proportions.
+    var keepsSidesEqualWithShift: Bool { self == .rectangle || self == .circle || self == .shape }
+
     /// Arrows and lines are filled bodies (in the annotation's color, at its line width) that can
     /// carry a separate outline.
     var usesOutline: Bool { self == .arrow || self == .line }
