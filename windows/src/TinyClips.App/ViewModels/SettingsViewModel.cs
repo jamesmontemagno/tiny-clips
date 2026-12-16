@@ -498,6 +498,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     private double _recentCapturesLimit;
 
     [ObservableProperty]
+    private double _regionSlowPointerPercent;
+
+    [ObservableProperty]
     private bool _launchAtLogin;
 
     /// <summary>False when Windows owns the toggle (policy-locked), so the UI disables it.</summary>
@@ -1469,6 +1472,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             {
                 ConfirmRegionSelectionAfterDragging = _settings.ConfirmRegionSelectionAfterDragging;
                 ShowRegionCaptureInstructions = _settings.ShowRegionCaptureInstructions;
+                RegionSlowPointerPercent = _settings.RegionSlowPointerPercent;
                 ShowBrandingOverlay = _settings.ShowBrandingOverlay;
                 IncludeTinyClipsInCapture = _settings.IncludeTinyClipsInCapture;
                 MultiMonitorCaptureModeIndex = _settings.MultiMonitorCaptureMode switch
@@ -1850,6 +1854,30 @@ public sealed partial class SettingsViewModel : ObservableObject
         else if (normalized != saved)
         {
             _settings.RecentCapturesLimit = normalized;
+        }
+    }
+
+    partial void OnRegionSlowPointerPercentChanged(double value)
+    {
+        if (IsPersistenceSuppressed(SettingsSectionKind.CaptureBehavior))
+        {
+            return;
+        }
+
+        var saved = _settings.RegionSlowPointerPercent;
+        var normalized = double.IsNaN(value)
+            ? saved
+            : (int)Math.Clamp(
+                Math.Round(value),
+                CaptureSettings.MinRegionSlowPointerPercent,
+                CaptureSettings.MaxRegionSlowPointerPercent);
+        if (value != normalized)
+        {
+            RegionSlowPointerPercent = normalized;
+        }
+        else if (normalized != saved)
+        {
+            _settings.RegionSlowPointerPercent = normalized;
         }
     }
 

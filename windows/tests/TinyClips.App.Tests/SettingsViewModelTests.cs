@@ -653,6 +653,30 @@ public sealed class SettingsViewModelTests
     }
 
     [Fact]
+    public void RegionSlowPointerPercent_LoadsPersistsClampsAndResetsInCaptureBehavior()
+    {
+        var fixture = new Fixture();
+        var vm = fixture.CreateViewModel();
+        Realize(vm, SettingsSectionKind.CaptureBehavior);
+
+        Assert.Equal(12, vm.RegionSlowPointerPercent);
+        vm.RegionSlowPointerPercent = 25;
+        Assert.Equal(25, fixture.Settings.RegionSlowPointerPercent);
+        vm.RegionSlowPointerPercent = 80;
+        Assert.Equal(50, vm.RegionSlowPointerPercent);
+        Assert.Equal(50, fixture.Settings.RegionSlowPointerPercent);
+
+        vm.ResetAllSettings();
+        Assert.Equal(12, vm.RegionSlowPointerPercent);
+        Assert.Equal(12, fixture.Settings.RegionSlowPointerPercent);
+
+        var box = Assert.Single(SettingsMarkup.Elements("CaptureBehaviorSettingsSection.xaml"),
+            element => element.Attr("AutomationProperties.AutomationId") == "RegionSlowPointerPercentBox");
+        Assert.Equal("NumberBox", box.Name.LocalName);
+        Assert.Equal("{x:Bind ViewModel.RegionSlowPointerPercent, Mode=TwoWay}", box.Attr("Value"));
+    }
+
+    [Fact]
     public void ShowRegionCaptureInstructions_LoadsPersistsAndResetsInCaptureBehavior()
     {
         var fixture = new Fixture();

@@ -169,6 +169,9 @@ See the [Windows README](windows/README.md) for full build, layout, and CI detai
 | Recognize Text | Not set by default; configure in Settings → Keyboard shortcuts |
 | Picker: Region / Screen / Window | R / S / W |
 | Region selection: Move / set corners / capture | Arrows / Shift+Arrows / Space / Enter |
+| Region selection: Nudge corner while dragging / slow pointer | Arrows, Shift+Arrows / hold Ctrl |
+| Region selection: Move region / lock ratio / from center, while dragging | hold Space / Shift / Alt |
+| Region selection: Ratio Shift locks to | 1–5 (1:1, 16:9, 9:16, 4:3, 3:2) |
 | Region selection: Magnify | M |
 | Picker: Cancel | Esc |
 | Stop Recording | Not set by default; optional, active only during recording |

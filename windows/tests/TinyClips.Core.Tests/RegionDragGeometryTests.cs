@@ -1,0 +1,79 @@
+using TinyClips.Core.Capture;
+
+namespace TinyClips.Core.Tests;
+
+public sealed class RegionDragGeometryTests
+{
+    private static readonly RegionAspectRatio Wide = RegionDragGeometry.AspectRatio("16:9");
+
+    [Fact]
+    public void FreeDragSpansAnchorToPointerInAnyDirection()
+    {
+        Assert.Equal(new PixelRect(10, 20, 30, 40), RegionDragGeometry.Region((10, 20), (40, 60), false, null, 100, 100));
+        Assert.Equal(new PixelRect(10, 20, 30, 40), RegionDragGeometry.Region((40, 60), (10, 20), false, null, 100, 100));
+    }
+
+    [Fact]
+    public void FromCenterMirrorsThePointerAroundTheAnchor()
+    {
+        Assert.Equal(new PixelRect(40, 45, 20, 10), RegionDragGeometry.Region((50, 50), (60, 55), true, null, 100, 100));
+        Assert.Equal(new PixelRect(40, 45, 20, 10), RegionDragGeometry.Region((50, 50), (40, 45), true, null, 100, 100));
+    }
+
+    [Fact]
+    public void FromCenterStopsWhereEitherSideWouldLeaveTheFrame()
+    {
+        // 10 px of room to the left limits the width on both sides.
+        Assert.Equal(new PixelRect(0, 30, 20, 40), RegionDragGeometry.Region((10, 50), (40, 70), true, null, 100, 100));
+    }
+
+    [Fact]
+    public void LockedRatioCoversThePointerOnItsLongerSide()
+    {
+        Assert.Equal(new PixelRect(0, 0, 30, 30), RegionDragGeometry.Region((0, 0), (30, 10), false, RegionDragGeometry.Square, 100, 100));
+        Assert.Equal(new PixelRect(0, 0, 160, 90), RegionDragGeometry.Region((0, 0), (160, 20), false, Wide, 400, 400));
+        Assert.Equal(new PixelRect(0, 0, 160, 90), RegionDragGeometry.Region((0, 0), (10, 90), false, Wide, 400, 400));
+    }
+
+    [Fact]
+    public void LockedRatioKeepsItsSignTowardsThePointer()
+    {
+        Assert.Equal(new PixelRect(70, 70, 30, 30), RegionDragGeometry.Region((100, 100), (90, 70), false, RegionDragGeometry.Square, 200, 200));
+    }
+
+    [Fact]
+    public void LockedRatioShrinksInsteadOfLeavingTheFrame()
+    {
+        // A square from (80, 10) towards (100, 60) has only 20 px to the right.
+        Assert.Equal(new PixelRect(80, 10, 20, 20), RegionDragGeometry.Region((80, 10), (100, 60), false, RegionDragGeometry.Square, 100, 100));
+        // From the centre, the nearest frame side limits both halves.
+        Assert.Equal(new PixelRect(0, 40, 20, 20), RegionDragGeometry.Region((10, 50), (40, 90), true, RegionDragGeometry.Square, 100, 100));
+    }
+
+    [Fact]
+    public void MoveAnchorFollowsThePointerAndStopsAtTheFrame()
+    {
+        Assert.Equal((15, 18), RegionDragGeometry.MoveAnchor((10, 20), (50, 50), (55, 48), 100, 100));
+        Assert.Equal((0, 100), RegionDragGeometry.MoveAnchor((10, 95), (50, 50), (30, 70), 100, 100));
+    }
+
+    [Fact]
+    public void OppositeCornerIsDiagonalFromThePointerWithThePixelInside()
+    {
+        var region = new PixelRect(10, 20, 30, 40);
+        Assert.Equal(((10, 20), (10, 20)), RegionDragGeometry.OppositeCorner(region, (40, 60)));
+        Assert.Equal(((40, 60), (39, 59)), RegionDragGeometry.OppositeCorner(region, (10, 20)));
+        Assert.Equal(((40, 20), (39, 20)), RegionDragGeometry.OppositeCorner(region, (10, 60)));
+    }
+
+    [Theory]
+    [InlineData("16:9", 16, 9)]
+    [InlineData("9:16", 9, 16)]
+    [InlineData(null, 1, 1)]
+    [InlineData("21:9", 1, 1)]
+    public void SavedRatioFallsBackToSquare(string? id, int width, int height)
+    {
+        var ratio = RegionDragGeometry.AspectRatio(id);
+        Assert.Equal((width, height), (ratio.Width, ratio.Height));
+    }
+}

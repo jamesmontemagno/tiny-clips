@@ -755,6 +755,26 @@ public sealed class CaptureSettings : ICaptureSettings
         set => _settings.Set("showRegionCaptureInstructions", value);
     }
 
+    public const int MinRegionSlowPointerPercent = 5;
+    public const int MaxRegionSlowPointerPercent = 50;
+    public const int DefaultRegionSlowPointerPercent = 12;
+
+    public int RegionSlowPointerPercent
+    {
+        get => Math.Clamp(
+            _settings.Get("regionSlowPointerPercent", DefaultRegionSlowPointerPercent),
+            MinRegionSlowPointerPercent, MaxRegionSlowPointerPercent);
+        set => _settings.Set(
+            "regionSlowPointerPercent",
+            Math.Clamp(value, MinRegionSlowPointerPercent, MaxRegionSlowPointerPercent));
+    }
+
+    public string RegionAspectRatio
+    {
+        get => Capture.RegionDragGeometry.AspectRatio(_settings.Get("regionAspectRatio", "1:1")).Id;
+        set => _settings.Set("regionAspectRatio", Capture.RegionDragGeometry.AspectRatio(value).Id);
+    }
+
     public bool IncludeTinyClipsInCapture
     {
         get => _settings.Get("includeTinyClipsInCapture", false);
@@ -1125,6 +1145,8 @@ public sealed class CaptureSettings : ICaptureSettings
         RegionMagnifierEnabled = false;
         ConfirmRegionSelectionAfterDragging = false;
         ShowRegionCaptureInstructions = true;
+        RegionSlowPointerPercent = DefaultRegionSlowPointerPercent;
+        RegionAspectRatio = "1:1";
         IncludeTinyClipsInCapture = false;
         ShowBrandingOverlay = false;
         TeleprompterEnabled = false;

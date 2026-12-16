@@ -105,7 +105,8 @@ public sealed class SettingsCaptureGroupingTests
         var files = SettingsMarkup.AutomationIds("FilesAndSavingSettingsSection.xaml");
         var capture = Groups("CaptureBehaviorSettingsSection.xaml", "Capture Behavior");
         Assert.Equal(
-            ["MultiMonitorCaptureModeComboBox", "ShowRegionCaptureInstructionsToggle", "ConfirmRegionSelectionToggle"],
+            ["MultiMonitorCaptureModeComboBox", "ShowRegionCaptureInstructionsToggle", "ConfirmRegionSelectionToggle",
+             "RegionSlowPointerPercentBox"],
             capture["Display and region selection"]);
         Assert.Equal(["IncludeTinyClipsInCaptureToggle", "ShowBrandingOverlayToggle"], capture["Capture contents"]);
         Assert.Contains("ConfirmEditorEscapeToggle", general);
