@@ -206,11 +206,11 @@ public sealed class SettingsViewModelStudioTests : IDisposable
 
         // A read would be started on another thread, so it is given the time to show up.
         await Task.Delay(300, TestContext.Current.CancellationToken);
-        Assert.Equal(0, _counted.CallsTo(nameof(IStudioProjectStore.ListSummaries)));
+        Assert.Equal(0, _counted.CallsTo(nameof(IStudioProjectStore.ListLibraryProjects)));
 
         // The Studio page asks when it is made, and General, which is made when Settings opens, does not.
         await vm.EnsureStudioStorageInitializedAsync();
-        Assert.Equal(1, _counted.CallsTo(nameof(IStudioProjectStore.ListSummaries)));
+        Assert.Equal(1, _counted.CallsTo(nameof(IStudioProjectStore.ListLibraryProjects)));
         Assert.StartsWith("1 project, ", vm.StudioStorageDisplay);
     }
 
@@ -306,11 +306,26 @@ public sealed class SettingsViewModelStudioTests : IDisposable
             vm.StudioDrafts.Select(row => row.Note));
         Assert.Equal([true, true, true, false], vm.StudioDrafts.Select(row => row.CanOpen));
         Assert.Equal([true, false, true, true], vm.StudioDrafts.Select(row => row.CanSaveRecording));
+        Assert.Equal(0, _counted.CallsTo(nameof(IStudioProjectStore.FindScreenRecording)));
         Assert.All(vm.StudioDrafts, row => Assert.False(row.IsOpen));
         Assert.Equal(Visibility.Visible, vm.StudioDraftsVisibility);
 
         // The numbers count every project, also the exported one that is no row.
         Assert.StartsWith("5 projects, ", vm.StudioStorageDisplay);
+    }
+
+    [Fact]
+    public async Task ABlankPlan_CanBeOpenedButHasNoRecordingToSave()
+    {
+        _projects.CreatePlannedProject("Plan", null, "1.9.0");
+        var vm = CreateViewModel();
+        Show(vm, SettingsSectionKind.Studio);
+        await vm.EnsureStudioStorageInitializedAsync();
+
+        var plan = Assert.Single(vm.StudioDrafts);
+        Assert.True(plan.CanOpen);
+        Assert.False(plan.CanSaveRecording);
+        Assert.Equal(0, _counted.CallsTo(nameof(IStudioProjectStore.FindScreenRecording)));
     }
 
     [Fact]
@@ -349,8 +364,38 @@ public sealed class SettingsViewModelStudioTests : IDisposable
         await vm.EnsureStudioStorageInitializedAsync();
         await vm.EnsureStudioStorageInitializedAsync();
 
-        Assert.Equal(1, _counted.CallsTo(nameof(IStudioProjectStore.ListSummaries)));
+        Assert.Equal(1, _counted.CallsTo(nameof(IStudioProjectStore.ListLibraryProjects)));
+        Assert.Equal(0, _counted.CallsTo(nameof(IStudioProjectStore.ListSummaries)));
+        Assert.Equal(0, _counted.CallsTo(nameof(IStudioProjectStore.ListUnreadableProjects)));
+        Assert.Equal(0, _counted.CallsTo(nameof(IStudioProjectStore.GetStorageSummary)));
         Assert.StartsWith("1 project, ", vm.StudioStorageDisplay);
+        Assert.Contains("0 B toward the limit", vm.StudioStorageDisplay);
+    }
+
+    [Fact]
+    public async Task ChangingTheLimit_UpdatesTheBreakdownWithoutReadingProjectsAgain()
+    {
+        var now = _clock.GetUtcNow();
+        _counted.ListingOverride = new StudioProjectListing(
+            [new StudioProjectSummary("last", "Last", now, now, false, false, false, 42)],
+            [new StudioUnreadableProject("damaged", now, 17, false)]);
+        var vm = CreateViewModel();
+        Show(vm, SettingsSectionKind.Studio);
+        await vm.EnsureStudioStorageInitializedAsync();
+        const string breakdown = "2 projects, 59 B total\n42 B toward the limit · 17 B excluded";
+        Assert.Equal(breakdown, vm.StudioStorageDisplay);
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        vm.StudioStorageCapGigabytes = 0;
+        Assert.Equal("2 projects, 59 B", vm.StudioStorageDisplay);
+        Assert.Contains(nameof(SettingsViewModel.StudioStorageDisplay), changed);
+        changed.Clear();
+
+        vm.StudioStorageCapGigabytes = 1;
+        Assert.Equal(breakdown, vm.StudioStorageDisplay);
+        Assert.Contains(nameof(SettingsViewModel.StudioStorageDisplay), changed);
+        Assert.Equal(1, _counted.CallsTo(nameof(IStudioProjectStore.ListLibraryProjects)));
     }
 
     [Fact]
@@ -362,7 +407,7 @@ public sealed class SettingsViewModelStudioTests : IDisposable
         await vm.EnsureStudioStorageInitializedAsync();
 
         Assert.False(Directory.Exists(ProjectsFolder));
-        Assert.StartsWith("0 projects, ", vm.StudioStorageDisplay);
+        Assert.Equal("0 projects, 0 B", vm.StudioStorageDisplay);
         Assert.Empty(vm.StudioDrafts);
     }
 
@@ -465,6 +510,7 @@ public sealed class SettingsViewModelStudioTests : IDisposable
         var (path, error) = await vm.SaveStudioScreenRecordingAsync(row);
 
         Assert.Null(error);
+        Assert.Equal(1, _counted.CallsTo(nameof(IStudioProjectStore.FindScreenRecording)));
         Assert.Equal(Path.Combine(VideosFolder, "Saved video 1.mp4"), path);
         Assert.Equal([CaptureType.Video], _names.AskedFor);
         Assert.Equal(Recording, File.ReadAllBytes(path!));
@@ -568,6 +614,53 @@ public sealed class SettingsViewModelStudioTests : IDisposable
     }
 
     // ---- Clean up now
+
+    private const long Gigabyte = 1024L * 1024 * 1024;
+    private const string ProtectedProjectsStatus =
+        "Nothing to remove. Drafts, pinned projects and other protected projects don’t count toward the limit.";
+
+    [Theory]
+    [InlineData(0, Gigabyte + 1, 1, "Nothing needed cleaning up.")]
+    [InlineData(1, Gigabyte - 1, 1, "Nothing needed cleaning up.")]
+    [InlineData(1, 0, Gigabyte + 1, ProtectedProjectsStatus)]
+    [InlineData(1, Gigabyte - 1, 2, ProtectedProjectsStatus)]
+    [InlineData(1, Gigabyte, 1, ProtectedProjectsStatus)]
+    [InlineData(1, Gigabyte + 1, 1, "Nothing removed. The size rule keeps open projects and the most recently opened project. Cleanup retries failed deletions later.")]
+    public async Task CleanUpNow_ExplainsOnlyAnEnabledLimitExceededByTheRefreshedTotal(
+        int limit, long counted, long excluded, string expected)
+    {
+        _settings.StudioStorageCapGigabytes = limit;
+        var vm = CreateViewModel();
+        Show(vm, SettingsSectionKind.Studio);
+        await vm.EnsureStudioStorageInitializedAsync();
+
+        // Change the listing after the initial read, without creating gigabyte-sized files.
+        var now = _clock.GetUtcNow();
+        _counted.ListingOverride = new StudioProjectListing(
+            counted == 0 ? [] : [new StudioProjectSummary("last", "Last", now, now, false, false, false, counted)],
+            [new StudioUnreadableProject("damaged", now, excluded, false)]);
+        await vm.CleanUpStudioProjectsAsync();
+
+        Assert.Equal(expected, vm.StudioCleanupStatus);
+        Assert.Equal(Visibility.Visible, vm.StudioCleanupStatusVisibility);
+        Assert.Equal(2, _counted.CallsTo(nameof(IStudioProjectStore.ListLibraryProjects)));
+    }
+
+    [Fact]
+    public async Task CleanUpNow_ReportsTheLimitItRanWithEvenIfTheSettingChangesBeforeRefresh()
+    {
+        _settings.StudioStorageCapGigabytes = 1;
+        _counted.ListingOverride = new StudioProjectListing(
+            [], [new StudioUnreadableProject("damaged", _clock.GetUtcNow(), Gigabyte + 1, false)]);
+        var vm = CreateViewModel();
+        Show(vm, SettingsSectionKind.Studio);
+        _cleanup.CleanupCompleted += (_, _) => _settings.StudioStorageCapGigabytes = 0;
+
+        await vm.CleanUpStudioProjectsAsync();
+
+        Assert.Equal(ProtectedProjectsStatus, vm.StudioCleanupStatus);
+        Assert.DoesNotContain("toward the limit", vm.StudioStorageDisplay);
+    }
 
     [Fact]
     public async Task CleanUpNow_SaysWhatItRemoved_AndShowsTheNumbersAfterIt()
@@ -977,6 +1070,8 @@ public class CountingStore : DispatchProxy
 
     public IStudioProjectStore Inner { get; set; } = null!;
 
+    public StudioProjectListing? ListingOverride { get; set; }
+
     public ManualResetEventSlim FirstListWasRead { get; } = new();
 
     public void HoldTheFirstListOfProjects() => _mayHandOverTheFirstList.Reset();
@@ -1000,6 +1095,11 @@ public class CountingStore : DispatchProxy
             number = _calls[targetMethod.Name] = _calls.GetValueOrDefault(targetMethod.Name) + 1;
         }
 
+        if (targetMethod.Name == nameof(IStudioProjectStore.ListLibraryProjects) && ListingOverride is { } listing)
+        {
+            return listing;
+        }
+
         object? result;
         try
         {
@@ -1011,7 +1111,8 @@ public class CountingStore : DispatchProxy
             throw;
         }
 
-        if (number == 1 && targetMethod.Name == nameof(IStudioProjectStore.ListSummaries))
+        if (number == 1 && (targetMethod.Name == nameof(IStudioProjectStore.ListLibraryProjects)
+            || targetMethod.Name == nameof(IStudioProjectStore.ListSummaries)))
         {
             FirstListWasRead.Set();
             Assert.True(_mayHandOverTheFirstList.Wait(TimeSpan.FromSeconds(60)), "the test never let the first list of projects be handed over");

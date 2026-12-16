@@ -131,6 +131,35 @@ public sealed class StudioCleanupPolicyTests
         Assert.Empty(plan.ProjectIdsToDelete);
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(100, false)]
+    [InlineData(99, true)]
+    public void StorageSummary_CountsTheSameBytesAsTheSizeRule(long limit, bool isOverLimit)
+    {
+        var listing = new StudioProjectListing(
+            [
+                Eligible("draft", Now, isDraft: true, sizeBytes: 1),
+                Eligible("pinned", Now, keepSources: true, sizeBytes: 2),
+                Eligible("flat", Now, isFlat: true, sizeBytes: 4),
+                Eligible("missing", Now, exportMissing: true, sizeBytes: 8),
+                Eligible("undated", DateTimeOffset.UnixEpoch, sizeBytes: 16),
+                Eligible("unfinished", Now, sizeBytes: 32) with { IsPlanned = true, OpenSegmentCount = 1 },
+                Eligible("older", Now.AddDays(-1), sizeBytes: 40),
+                Eligible("last", Now, sizeBytes: 60),
+            ],
+            [new StudioUnreadableProject("unreadable", Now, 64, false)]);
+
+        var storage = StudioStorageSummary.FromListing(listing);
+
+        Assert.Equal(9, storage.ProjectCount);
+        Assert.Equal(227, storage.TotalBytes);
+        Assert.Equal(100, storage.CountedBytes);
+        Assert.Equal(127, storage.ExcludedBytes);
+        var plan = StudioCleanupPolicy.Plan(listing.Summaries, Now, new StudioCleanupOptions(0, limit));
+        Assert.Equal(isOverLimit ? new[] { "older" } : [], plan.ProjectIdsToDelete);
+    }
+
     [Fact]
     public void Plan_SizeRuleStopsOnceWhatCleanupMayRemoveIsUnderTheLimit()
     {

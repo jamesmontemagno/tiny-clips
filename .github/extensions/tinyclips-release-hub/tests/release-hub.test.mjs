@@ -294,6 +294,8 @@ test("rejects invalid versions and unexpected metadata without changing files", 
 
 test("creates an Agent bump PR on an isolated branch without publishing a tag", { skip: process.platform === "win32" && "The fake gh executable uses a Unix shebang." }, async (t) => {
     const root = createAgentFixture(t);
+    // Keep the starting version below the target, including on release branches.
+    await bumpAgentVersion(root, "0.4.0");
     const remote = join(root, "remote.git");
     const bin = join(root, "bin");
     const state = join(root, "pr.json");

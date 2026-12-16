@@ -555,8 +555,10 @@ not the package version, when replacing the highlights.
   whose exported video is no longer where it was saved (a file of another size under its name
   counts as gone), and any project Studio cannot read. Each can be deleted, and has **Save
   recording** to save its screen recording as an ordinary video. Cleanup never removes them.
-  The storage limit counts only what cleanup may remove, and never removes the project that was
-  opened last. With both cleanup limits set to 0, automatic cleanup is disabled.
+  With a storage limit set, Settings shows total space, how much counts toward the limit and
+  how much is excluded. Drafts, pinned projects and projects without an available export don’t
+  count. The limit guides cleanup, not what you can save. The size rule keeps open projects and
+  the most recently opened project. With both cleanup limits set to 0, automatic cleanup is disabled.
 
 Projects are kept in the app's local data folder under `TinyClips\Projects`. That folder belongs
 to the installed app: uninstalling Tiny Clips, or resetting it in Windows Settings, deletes it,

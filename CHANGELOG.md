@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 - On macOS, if the screen recording or Studio project fails to save, Tiny Clips keeps the finished webcam video and tells you where to find it. Webcam videos saved to the video folder also appear in Recent Captures. (#796)
+- **Settings → Studio** now shows how much project storage counts toward the cleanup limit and how much is excluded. **Clean Up Now** explains why it can leave more than the limit on disk. This is a display change only; cleanup rules are unchanged. (#797)
 
 ## v2.5.0.0-mac - 2026-12-15
 

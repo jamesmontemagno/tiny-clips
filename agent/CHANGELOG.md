@@ -4,6 +4,8 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-15
+
 ### Added
 - Nightly prereleases of the CLI on NuGet.org (`dotnet tool install -g TinyClips --prerelease`, versions like `X.Y.Z-nightly.yyyyMMddHHmm`), published only when the CLI, MCP server, plugin, or contract changed. The `agent-nightly` release links the newest one. The contract is unchanged; to drive a Tiny Clips Nightly app, set `TINYCLIPS_AUTOMATION_ENDPOINT` and a pairing of its own, as described in the [agent integration guide](../docs/agent-integration.md#use-a-nightly-app-with-the-cli). (#790)
 - Live `commands --supported` and read-only `doctor [--command ...]` / `tinyclips_doctor` diagnostics, without exposing credentials or claiming unknown grants/device permissions.

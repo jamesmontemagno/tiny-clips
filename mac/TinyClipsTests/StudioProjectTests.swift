@@ -1369,6 +1369,49 @@ final class StudioProjectTests: XCTestCase {
         )
     }
 
+    func testStorageCountsOnlyCleanupEligibleBytesButIncludesEveryProjectInTheTotal() {
+        let listing = StudioProjectListing(summaries: [
+            summary(id: "draft", lastOpenedAt: fixedDate, isDraft: true, sizeOnDisk: 100),
+            summary(id: "pinned", lastOpenedAt: fixedDate, isDraft: false, keepSources: true, sizeOnDisk: 200),
+            summary(id: "flat", lastOpenedAt: fixedDate, isDraft: false, isFlat: true, sizeOnDisk: 300),
+            summary(id: "gone", lastOpenedAt: fixedDate, isDraft: false, sizeOnDisk: 400, exportMissing: true),
+            summary(id: "undated", lastOpenedAt: Date(timeIntervalSince1970: 0), isDraft: false, sizeOnDisk: 500),
+            summary(id: "exported", lastOpenedAt: fixedDate, isDraft: false, sizeOnDisk: 60)
+        ], unreadable: [
+            StudioUnreadableProject(id: "damaged", createdAt: fixedDate, sizeOnDisk: 700, hasScreenRecording: false)
+        ])
+
+        let storage = StudioStorageSummary(listing: listing)
+        XCTAssertEqual(storage.projectCount, 7)
+        XCTAssertEqual(storage.totalBytes, 2_260)
+        XCTAssertEqual(storage.countedBytes, 60)
+        XCTAssertEqual(storage.excludedBytes, 2_200)
+        XCTAssertTrue(storage.nothingRemovedText(sizeCapBytes: 60).contains("don’t count toward the limit"))
+    }
+
+    func testStorageExplainsWhyCleanupCanLeaveMoreThanTheLimit() throws {
+        let cap = StudioCleanupOptions().sizeCapBytes
+        var project = summary(id: "large", lastOpenedAt: fixedDate, isDraft: true, sizeOnDisk: cap * 2)
+        let draft = StudioStorageSummary(listing: .init(summaries: [project]))
+        let detail = try XCTUnwrap(draft.limitBreakdown(sizeCapBytes: cap))
+        XCTAssertTrue(detail.hasPrefix("0 B toward the limit"))
+        XCTAssertTrue(detail.hasSuffix("excluded"))
+        XCTAssertTrue(draft.nothingRemovedText(sizeCapBytes: cap).contains("Drafts, pinned projects"))
+        XCTAssertEqual(draft.nothingRemovedText(sizeCapBytes: draft.totalBytes), "Nothing to remove.")
+        XCTAssertNil(draft.limitBreakdown(sizeCapBytes: 0))
+        XCTAssertEqual(draft.nothingRemovedText(sizeCapBytes: 0), "Nothing to remove.")
+
+        project.isDraft = false
+        let exported = StudioStorageSummary(listing: .init(summaries: [project]))
+        let message = exported.nothingRemovedText(sizeCapBytes: cap)
+        XCTAssertTrue(message.contains("most recently opened project"))
+        XCTAssertTrue(message.contains("retries failed deletions"))
+
+        let empty = StudioStorageSummary(listing: .init())
+        XCTAssertEqual(empty.storageText, "No projects")
+        XCTAssertNil(empty.limitBreakdown(sizeCapBytes: cap))
+    }
+
     func testAnExportedProjectWhoseVideosAreAllGoneIsKeptAsADraftIs() {
         let now = Date(timeIntervalSince1970: 100 * 24 * 60 * 60)
         let videoGone = summary(
@@ -1729,6 +1772,7 @@ final class StudioProjectTests: XCTestCase {
         XCTAssertEqual(listing.summaries.map(\.id), [readable.id])
         XCTAssertEqual(try store.listSummaries(), listing.summaries)
         XCTAssertEqual(try store.listUnreadableProjects(), unreadable)
+        XCTAssertEqual(try store.storageSummary(), StudioStorageSummary(listing: listing))
         XCTAssertEqual(unreadable.map(\.id), [damagedID, newerID])
         XCTAssertFalse(unreadable.map(\.id).contains(unfinished.id))
         XCTAssertEqual(unreadable.map(\.hasScreenRecording), [true, false])

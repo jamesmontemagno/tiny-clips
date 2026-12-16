@@ -825,6 +825,7 @@ public sealed class StudioProjectStoreTests : IDisposable
         var sources = project.Sources;
         store.Save(project with { Sources = sources with { Screen = sources.Screen with { File = "take-two.mp4" } } });
         Assert.Equal(renamed, store.FindScreenRecording(project.Id));
+        Assert.True(Assert.Single(store.ListLibraryProjects().Summaries).HasScreenRecording);
 
         store.Delete(project.Id);
         Assert.Null(store.FindScreenRecording(project.Id));
@@ -859,6 +860,26 @@ public sealed class StudioProjectStoreTests : IDisposable
 
         File.Delete(paths.ScreenPath);
         Assert.Null(store.FindScreenRecording(project.Id));
+    }
+
+    [Fact]
+    public void GetStorageSummary_IncludesUnreadableFoldersOnlyInTheTotal()
+    {
+        var store = CreateStore();
+        Assert.Equal(new StudioStorageSummary(0, 0, 0), store.GetStorageSummary());
+
+        var exported = CreateCompletedProject(store);
+        store.RecordExport(exported.Id, WriteExportedVideo("available"));
+        var exportedBytes = Assert.Single(store.ListSummaries()).SizeBytes;
+        var damaged = CreateCompletedProject(store);
+        File.WriteAllText(store.GetPaths(damaged.Id).ProjectJsonPath, "{");
+
+        var storage = store.GetStorageSummary();
+
+        Assert.Equal(2, storage.ProjectCount);
+        Assert.Equal(exportedBytes + 1, storage.TotalBytes);
+        Assert.Equal(exportedBytes, storage.CountedBytes);
+        Assert.Equal(1, storage.ExcludedBytes);
     }
 
     [Fact]
