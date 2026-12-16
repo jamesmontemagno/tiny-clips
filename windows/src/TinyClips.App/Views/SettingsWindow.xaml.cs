@@ -74,6 +74,7 @@ public sealed partial class SettingsWindow : Window
         using (_openTrace?.Measure(WindowOpenPhase.Xaml))
         {
             InitializeComponent();
+            Title = $"{BuildFlavor.DisplayName} Settings";
             WindowCaptureVisibility.Register(this);
         }
 

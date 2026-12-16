@@ -39,6 +39,7 @@ public sealed partial class OnboardingWindow : Window
         ViewModel = new OnboardingViewModel(App.Services.GetRequiredService<ILaunchAtLoginService>(), _settings);
 
         InitializeComponent();
+        Title = $"Welcome to {BuildFlavor.DisplayName}";
         WindowCaptureVisibility.Register(this);
 
         ExtendsContentIntoTitleBar = true;

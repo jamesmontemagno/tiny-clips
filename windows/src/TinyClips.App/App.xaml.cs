@@ -721,7 +721,7 @@ public partial class App : Application
 
         _taskbarIcon = new TaskbarIcon
         {
-            ToolTipText = "Tiny Clips",
+            ToolTipText = BuildFlavor.DisplayName,
             IconSource = new BitmapImage(new Uri("ms-appx:///Assets/TrayIcon.ico")),
             NoLeftClickDelay = true,
         };
@@ -963,7 +963,7 @@ public partial class App : Application
 
         content.Children.Add(BuildTrayHeader(new TextBlock
         {
-            Text = "Tiny Clips",
+            Text = BuildFlavor.DisplayName,
             Margin = new Thickness(0, 0, 0, 2),
             Style = ResourceStyle("BodyStrongTextBlockStyle"),
         }));
@@ -4462,9 +4462,10 @@ public partial class App : Application
 
         if (_taskbarIcon is { } icon)
         {
-            icon.ToolTipText = TrayToolTipWithAgentState(video.IsRecording ? "Tiny Clips — Recording video"
-                : gif.IsRecording ? "Tiny Clips — Recording GIF"
-                : s_cameraTakeActive ? "Tiny Clips — Recording camera take" : "Tiny Clips");
+            string recording = video.IsRecording ? " — Recording video"
+                : gif.IsRecording ? " — Recording GIF"
+                : s_cameraTakeActive ? " — Recording camera take" : string.Empty;
+            icon.ToolTipText = TrayToolTipWithAgentState(BuildFlavor.DisplayName + recording);
         }
 
         if (_videoTile is not null)

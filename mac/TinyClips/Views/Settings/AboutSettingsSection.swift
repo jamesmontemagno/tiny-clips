@@ -46,7 +46,7 @@ struct AboutSettingsSection: View {
                             .frame(width: 64, height: 64)
                             .cornerRadius(14)
                     }
-                    Text(channel.isNightly ? "Tiny Clips Nightly" : "TinyClips")
+                    Text(channel.isNightly ? channel.displayName : "TinyClips")
                         .font(.headline)
                     Text("v\(appVersion) (\(appBuild))")
                         .settingsDescription()

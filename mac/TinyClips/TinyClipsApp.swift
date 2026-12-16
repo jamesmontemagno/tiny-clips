@@ -223,7 +223,7 @@ struct TinyClipsApp: App {
             AppWindowCommands()
         }
 
-        Window("Tiny Clips Settings", id: "settings-window") {
+        Window(AppChannel.current.settingsWindowTitle, id: "settings-window") {
             SettingsView(captureManager: captureManager)
         }
         .defaultSize(width: 720, height: 460)

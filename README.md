@@ -180,13 +180,15 @@ Onboarding offers only Screenshot, Record Video, and Record GIF.
 
 ## Nightly Builds
 
-Tiny Clips Nightly is a separate app built from `main` that updates itself, for trying changes before they ship. It installs next to Tiny Clips and keeps its own settings, permissions, Agent Control pairing, and captures (`TinyClips Nightly` folders, or `TinyClips Nightly` under Pictures and Videos on Windows). Expect rough edges; use the release app for work you can't redo.
+Look for the green Tiny Clips icon on macOS and Windows to distinguish Nightly from the release app.
+
+Tiny Clips - Nightly is a separate app built from `main` that updates itself, for trying changes before they ship. It installs next to Tiny Clips and keeps its own settings, permissions, Agent Control pairing, and captures (`TinyClips Nightly` folders, or `TinyClips Nightly` under Pictures and Videos on Windows). Expect rough edges; use the release app for work you can't redo.
 
 A nightly is published only when something that ships in that app or package changed since its last nightly. Runs at 08:00 UTC skip a platform whose app, build, and packaging files are untouched, and documentation or changelog changes alone never produce one. Every macOS and Windows build also has its own release with the commits since the previous one, and the newest 10 of each are kept. Agent CLI nightlies stay on NuGet.org.
 
 | | Install | Updates |
 |---|---|---|
-| macOS | [TinyClips-Nightly.zip](https://github.com/jamesmontemagno/tiny-clips/releases/download/mac-nightly/TinyClips-Nightly.zip), then move **Tiny Clips Nightly** to Applications. macOS asks again for Screen Recording, camera, microphone, and accessibility access because it's a different app. | Sparkle, from the `mac-nightly` release feed. |
+| macOS | [TinyClips-Nightly.zip](https://github.com/jamesmontemagno/tiny-clips/releases/download/mac-nightly/TinyClips-Nightly.zip), then move **Tiny Clips - Nightly** to Applications. macOS asks again for Screen Recording, camera, microphone, and accessibility access because it's a different app. | Sparkle, from the `mac-nightly` release feed. |
 | Windows | Open [x64](https://github.com/jamesmontemagno/tiny-clips/releases/download/windows-nightly/TinyClips-Nightly-x64.appinstaller) or [ARM64](https://github.com/jamesmontemagno/tiny-clips/releases/download/windows-nightly/TinyClips-Nightly-arm64.appinstaller) App Installer. | App Installer checks in the background and when the app starts. winget and the Microsoft Store carry release builds only. |
 | Agent CLI | `dotnet tool install -g TinyClips --prerelease` | `dotnet tool update -g TinyClips --prerelease`, or run one with `dnx TinyClips@<version>`. Versions look like `X.Y.Z-nightly.yyyyMMddHHmm`. |
 

@@ -235,7 +235,7 @@ final class AutomationCommandRouter {
         let topic = try Self.guideTopic(window: window, value: params["guideTopic"])
         switch window {
         case "settings":
-            guard AutomationWindowOpener.shared.open(id: "settings-window", title: "Tiny Clips Settings") else {
+            guard AutomationWindowOpener.shared.open(id: "settings-window", title: AppChannel.current.settingsWindowTitle) else {
                 throw AutomationError(.busy, "Tiny Clips is still starting.")
             }
         case "library":

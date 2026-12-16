@@ -20,6 +20,18 @@ public sealed class StudioProjectFileTypeTests
     private static readonly XNamespace Foundation = "http://schemas.microsoft.com/appx/manifest/foundation/windows10";
 
     [Fact]
+    public void NightlyPackage_DisplaysTheNightlyNameInWindows()
+    {
+        XNamespace startup = "http://schemas.microsoft.com/appx/manifest/uap/windows10/5";
+        const string expected = "Tiny Clips - Nightly";
+        var nightly = Read("Package.Nightly.appxmanifest");
+
+        Assert.Equal(expected, nightly.Root!.Element(Foundation + "Properties")!.Element(Foundation + "DisplayName")?.Value);
+        Assert.Equal(expected, nightly.Descendants(Uap + "VisualElements").Single().Attribute("DisplayName")?.Value);
+        Assert.Equal(expected, nightly.Descendants(startup + "StartupTask").Single().Attribute("DisplayName")?.Value);
+    }
+
+    [Fact]
     public void NightlyPackage_InstallsBesideTheRelease_ButIsSignedAsIt()
     {
         var release = Read("Package.appxmanifest").Root!.Element(Foundation + "Identity")!;

@@ -251,7 +251,9 @@ struct MenuBarContentView: View {
         let start = Date()
         let timeout: TimeInterval = 2.0
         func tryCheck() {
-            let settingsIsKey = NSApp.keyWindow.map { $0.identifier?.rawValue == "settings-window" || $0.title == "Tiny Clips Settings" } ?? false
+            let settingsIsKey = NSApp.keyWindow.map {
+                $0.identifier?.rawValue == "settings-window" || $0.title == AppChannel.current.settingsWindowTitle
+            } ?? false
             if settingsIsKey || Date().timeIntervalSince(start) >= timeout {
                 sparkleController.checkForUpdates()
             } else {
@@ -264,7 +266,9 @@ struct MenuBarContentView: View {
     private func bringSettingsWindowToFront() {
         DispatchQueue.main.async {
             NSRunningApplication.current.activate(options: [.activateAllWindows])
-            if let settingsWindow = NSApp.windows.first(where: { $0.identifier?.rawValue == "settings-window" || $0.title == "Tiny Clips Settings" }) {
+            if let settingsWindow = NSApp.windows.first(where: {
+                $0.identifier?.rawValue == "settings-window" || $0.title == AppChannel.current.settingsWindowTitle
+            }) {
                 settingsWindow.makeKeyAndOrderFront(nil)
                 settingsWindow.orderFrontRegardless()
             }
@@ -272,7 +276,9 @@ struct MenuBarContentView: View {
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
             NSRunningApplication.current.activate(options: [.activateAllWindows])
-            if let settingsWindow = NSApp.windows.first(where: { $0.identifier?.rawValue == "settings-window" || $0.title == "Tiny Clips Settings" }) {
+            if let settingsWindow = NSApp.windows.first(where: {
+                $0.identifier?.rawValue == "settings-window" || $0.title == AppChannel.current.settingsWindowTitle
+            }) {
                 settingsWindow.makeKeyAndOrderFront(nil)
                 settingsWindow.orderFrontRegardless()
             }
@@ -805,21 +811,41 @@ private struct RecentCapturesPopoverView: View {
 
 // MARK: - Menu Bar Label
 
+struct IdleMenuBarIcon: View {
+    var body: some View {
+        if AppChannel.current.isNightly {
+            Image(nsImage: NSApp.applicationIconImage)
+                .renderingMode(.original)
+                .resizable()
+                .frame(width: 18, height: 18)
+                .accessibilityLabel(Text(AppChannel.current.displayName))
+        } else {
+            Image(systemName: "camera.viewfinder")
+        }
+    }
+}
+
 struct MenuBarLabelView: View {
     @ObservedObject var captureManager: CaptureManager
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Image(systemName: captureManager.isRecording ? "record.circle.fill" : "camera.viewfinder")
-            .foregroundStyle(captureManager.isRecording ? .red : .primary)
-            .onAppear {
-                ScreenshotEditorRegistry.shared.installOpener { sessionID in
-                    openWindow(id: ScreenshotEditorRegistry.windowID, value: sessionID)
-                }
-                AutomationWindowOpener.shared.install { windowID in
-                    openWindow(id: windowID)
-                }
+        Group {
+            if captureManager.isRecording {
+                Image(systemName: "record.circle.fill")
+                    .foregroundStyle(.red)
+            } else {
+                IdleMenuBarIcon()
             }
+        }
+        .onAppear {
+            ScreenshotEditorRegistry.shared.installOpener { sessionID in
+                openWindow(id: ScreenshotEditorRegistry.windowID, value: sessionID)
+            }
+            AutomationWindowOpener.shared.install { windowID in
+                openWindow(id: windowID)
+            }
+        }
     }
 }
 

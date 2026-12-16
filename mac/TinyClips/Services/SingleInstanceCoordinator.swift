@@ -163,7 +163,7 @@ final class SingleInstanceCoordinator: ObservableObject {
         NSRunningApplication.current.activate(options: [.activateAllWindows])
 
         guard let settingsWindow = NSApp.windows.first(where: {
-            $0.identifier?.rawValue == "settings-window" || $0.title == "Tiny Clips Settings"
+            $0.identifier?.rawValue == "settings-window" || $0.title == AppChannel.current.settingsWindowTitle
         }) else {
             return
         }
