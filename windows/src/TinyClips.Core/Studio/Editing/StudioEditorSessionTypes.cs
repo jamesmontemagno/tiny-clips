@@ -153,12 +153,16 @@ public enum StudioEditorChanges
     /// <summary>Only the selected zoom's focus changed during a gesture.</summary>
     ZoomFocus = 4096,
 
-    All = State | Project | Playback | Export | Selection | Scene | ScreenRecording | Inspector | ProjectFolder | Captions | Preview | AnnotationGeometry | ZoomFocus,
+    /// <summary>A slider changed the selected annotation without changing its timing or layer.</summary>
+    AnnotationSlider = 8192,
+
+    All = State | Project | Playback | Export | Selection | Scene | ScreenRecording | Inspector | ProjectFolder | Captions | Preview | AnnotationGeometry | ZoomFocus | AnnotationSlider,
 }
 
 public sealed class StudioEditorChangedEventArgs(StudioEditorChanges changes) : EventArgs
 {
     public StudioEditorChanges Changes { get; } = changes;
+    public StudioAnnotation? PreviousAnnotation { get; init; }
 
     public bool Includes(StudioEditorChanges change) => (Changes & change) != 0;
 }

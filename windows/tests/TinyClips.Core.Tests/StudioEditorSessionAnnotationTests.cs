@@ -335,6 +335,45 @@ public sealed class StudioEditorSessionAnnotationTests : StudioEditorSessionTest
     }
 
     [Fact]
+    public async Task AnnotationSliders_CoalescePreviewAndSaveOnlyAfterRelease()
+    {
+        var id = CreateProject();
+        var root = StudioTimelineEditing.ToTimelineProject(Projects.Load(id));
+        Projects.Save(root with { Timeline = StudioTimelineEditing.Split(root.Timeline!, root.Timeline!.Clips[0].Id, 5)! });
+        var session = await OpenAsync(id);
+        session.AddAnnotationAtPlayhead(StudioAnnotationKinds.Rectangle);
+        var start = session.SelectedAnnotation!;
+        Log.Clear();
+        Changes.Clear();
+        Preview.Calls.Clear();
+        session.BeginGesture();
+        session.SetAnnotationScale(0, 1.5);
+        session.SetAnnotationScale(0, 2);
+        session.SetAnnotationScale(0, 2);
+        Assert.Single(Preview.Calls, call => call == "UpdateProject");
+        Advance(20);
+        Assert.Equal(StudioProjectJson.WriteProject(session.Manifest!), StudioProjectJson.WriteProject(Preview.LastProject!));
+        session.SetAnnotationScale(0, 2.5);
+        Advance(StudioEditorSession.AutosaveDelay.TotalMilliseconds * 2);
+        Assert.Equal(0, LogCount("store.save"));
+        session.SetAnnotationScale(0, 1.75);
+        session.SetAnnotationScale(0, 1.25);
+        Assert.Equal(Enumerable.Repeat(StudioEditorChanges.AnnotationSlider, 5), Changes);
+        session.EndGesture();
+        Assert.Equal(StudioEditorChanges.Project, Changes[^1]);
+        Assert.Equal(StudioProjectJson.WriteProject(session.Manifest!), StudioProjectJson.WriteProject(Preview.LastProject!));
+        var updates = Preview.Calls.Count;
+        Advance(StudioEditorSession.AutosaveDelay.TotalMilliseconds);
+        Assert.Equal(updates, Preview.Calls.Count);
+        Assert.Equal(1, LogCount("store.save"));
+        var final = session.SelectedAnnotation;
+        session.Undo();
+        Assert.Equal(start, session.SelectedAnnotation);
+        session.Redo();
+        Assert.Equal(final, session.SelectedAnnotation);
+    }
+
+    [Fact]
     public void Delete_RemovesTheSelectedAnnotation()
     {
         var input = new StudioShortcutInput(StudioShortcutKey.Delete, false, false, false, false, false, true, false) { HasSelectedAnnotation = true };

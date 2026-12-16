@@ -708,6 +708,7 @@ public sealed partial class StudioEditorSession
         var couldUndo = model.CanUndo;
         var couldRedo = model.CanRedo;
         model.CommitEditingGroup();
+        FinishAnnotationPreview();
         var geometryDragChanged = _annotationDragChanged || _zoomFocusDragChanged;
         if (geometryDragChanged)
         {
@@ -2262,6 +2263,7 @@ public sealed partial class StudioEditorSession
     {
         var wasReady = IsReady;
         _isClosed = true;
+        FinishAnnotationPreview();
         _lifetime.Cancel();
         _exportCancellation?.Cancel();
         _projectFolderCancellation?.Cancel();
@@ -2429,7 +2431,7 @@ public sealed partial class StudioEditorSession
         return completion.Task;
     }
 
-    private void RaiseChanged(StudioEditorChanges changes)
+    private void RaiseChanged(StudioEditorChanges changes, StudioAnnotation? previousAnnotation = null)
     {
         if ((changes & (StudioEditorChanges.Project | StudioEditorChanges.Playback | StudioEditorChanges.State
             | StudioEditorChanges.Export | StudioEditorChanges.ProjectFolder | StudioEditorChanges.Captions)) != 0)
@@ -2444,7 +2446,7 @@ public sealed partial class StudioEditorSession
             changes |= StudioEditorChanges.Scene;
         }
 
-        Changed?.Invoke(this, new StudioEditorChangedEventArgs(changes));
+        Changed?.Invoke(this, new StudioEditorChangedEventArgs(changes) { PreviousAnnotation = previousAnnotation });
     }
 
     private void ReportError(StudioEditorErrorKind kind, string message) =>

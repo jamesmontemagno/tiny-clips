@@ -16,6 +16,23 @@ struct StudioTakeNotice: Equatable {
     var message: String { "Take also saved as draft “\(libraryName)” in the Library." }
 }
 
+/// Only the annotation inspector and preview handles need to follow intermediate slider values.
+/// Keep a single model so a save or close during a gesture still sees the latest edit.
+@MainActor
+final class StudioEditorState: ObservableObject {
+    @Published fileprivate(set) var model: StudioEditorModel?
+
+    init(model: StudioEditorModel? = nil) {
+        self.model = model
+    }
+
+    func applyAnnotationSample(_ change: (inout StudioEditorModel) -> StudioAnnotationEditResult) -> Bool {
+        guard var current = model, current.isGroupingEdits, change(&current).changed else { return false }
+        model = current
+        return true
+    }
+}
+
 /// Drives one Studio editor window: the project being edited, the live preview, autosave, and export.
 ///
 /// Inspectors use `playhead` in selected-source time. A v2 player seeks in assembled project time.
@@ -33,7 +50,14 @@ final class StudioViewModel: ObservableObject {
     let projectID: String
 
     @Published private(set) var state: LoadState = .loading
-    @Published private(set) var editor: StudioEditorModel?
+    let editorState = StudioEditorState()
+    private(set) var editor: StudioEditorModel? {
+        get { editorState.model }
+        set {
+            objectWillChange.send()
+            editorState.model = newValue
+        }
+    }
     @Published private(set) var player: AVPlayer?
     @Published private(set) var playhead: Double = 0 {
         didSet { followPlayheadIntoScene() }
@@ -187,6 +211,8 @@ final class StudioViewModel: ObservableObject {
     private var pendingPlaybackPaths: StudioProjectPaths?
     private var playback: StudioPlayback?
     private(set) var isInGesture = false
+    private var annotationGestureChanged = false
+    private var annotationPreviewTask: Task<Void, Never>?
     private var needsPreviewRefresh = false
     private var isRefreshingPreview = false
     private var timeObserver: Any?
@@ -1210,6 +1236,15 @@ final class StudioViewModel: ObservableObject {
         editor?.commitEditingGroup()
         guard isInGesture else { return }
         isInGesture = false
+        if annotationGestureChanged {
+            annotationGestureChanged = false
+            if annotationPreviewTask != nil {
+                annotationPreviewTask?.cancel()
+                annotationPreviewTask = nil
+                if !isTornDown { refreshPreview() }
+            }
+            if hasUnsavedEdits, !isTornDown { scheduleSave() }
+        }
         // A canvas size that waited for the drag to end is applied now.
         if let project = manifest, Self.renderSize(for: project, longSide: Self.previewLongSide) != previewSize {
             refreshPreview()
@@ -3016,34 +3051,38 @@ final class StudioViewModel: ObservableObject {
 
     func setSelectedAnnotationScale(_ scale: Double) {
         guard let index = selectedAnnotationIndex else { return }
-        editAnnotation(at: index) { $0.setAnnotationScale(at: index, to: scale) }
+        editAnnotationGesture(at: index) { $0.setAnnotationScale(at: index, to: scale) }
     }
 
     func setSelectedAnnotationLens(zoom: Double? = nil, diameter: Double? = nil, glassOptics: Bool? = nil) {
         guard let index = selectedAnnotationIndex else { return }
-        editAnnotation(at: index) { $0.setAnnotationLens(at: index, zoom: zoom, diameter: diameter, glassOptics: glassOptics) }
+        if let glassOptics {
+            editAnnotation(at: index) { $0.setAnnotationLens(at: index, zoom: zoom, diameter: diameter, glassOptics: glassOptics) }
+        } else {
+            editAnnotationGesture(at: index) { $0.setAnnotationLens(at: index, zoom: zoom, diameter: diameter) }
+        }
     }
 
     func setSelectedAnnotationRotation(_ rotation: Double) {
         guard let index = selectedAnnotationIndex else { return }
-        editAnnotation(at: index) { $0.setAnnotationRotation(at: index, to: rotation) }
+        editAnnotationGesture(at: index) { $0.setAnnotationRotation(at: index, to: rotation) }
     }
 
     func transformAnnotation(at index: Int, from start: StudioAnnotation, part: StudioAnnotationPart,
                              anchor: StudioAnnotationPoint, pressed: StudioAnnotationPoint, current: StudioAnnotationPoint) {
         guard let move = StudioAnnotationGeometry.transform(start, part: part, anchor: anchor, pressed: pressed, current: current) else { return }
-        editAnnotation(at: index) { $0.moveAnnotation(at: index, to: move) }
+        editAnnotationGesture(at: index) { $0.moveAnnotation(at: index, to: move) }
     }
 
     /// The width and height of the selected rectangle, ellipse, or redaction, normalized.
     func setSelectedAnnotationSize(width: Double, height: Double) {
         guard let index = selectedAnnotationIndex else { return }
-        editAnnotation(at: index) { $0.setAnnotationSize(at: index, width: width, height: height) }
+        editAnnotationGesture(at: index) { $0.setAnnotationSize(at: index, width: width, height: height) }
     }
 
     func setSelectedAnnotationCornerRadius(_ radius: Double) {
         guard let index = selectedAnnotationIndex else { return }
-        editAnnotation(at: index) { $0.setAnnotationCornerRadius(at: index, to: radius) }
+        editAnnotationGesture(at: index) { $0.setAnnotationCornerRadius(at: index, to: radius) }
     }
 
     /// Fills the inside of the selected rectangle or ellipse with `color`, or empties it with nil.
@@ -3055,22 +3094,22 @@ final class StudioViewModel: ObservableObject {
 
     func setSelectedAnnotationShapeFillOpacity(_ opacity: Double) {
         guard let index = selectedAnnotationIndex else { return }
-        editAnnotation(at: index) { $0.setAnnotationShapeFillOpacity(at: index, to: opacity) }
+        editAnnotationGesture(at: index) { $0.setAnnotationShapeFillOpacity(at: index, to: opacity) }
     }
 
     func setSelectedAnnotationStarPoints(_ points: Double) {
         guard let index = selectedAnnotationIndex else { return }
-        editAnnotation(at: index) { $0.setAnnotationStarPoints(at: index, to: points) }
+        editAnnotationGesture(at: index) { $0.setAnnotationStarPoints(at: index, to: points) }
     }
 
     func setSelectedAnnotationStarInnerRatio(_ ratio: Double) {
         guard let index = selectedAnnotationIndex else { return }
-        editAnnotation(at: index) { $0.setAnnotationStarInnerRatio(at: index, to: ratio) }
+        editAnnotationGesture(at: index) { $0.setAnnotationStarInnerRatio(at: index, to: ratio) }
     }
 
     func setSelectedAnnotationPolygonSides(_ sides: Double) {
         guard let index = selectedAnnotationIndex else { return }
-        editAnnotation(at: index) { $0.setAnnotationPolygonSides(at: index, to: sides) }
+        editAnnotationGesture(at: index) { $0.setAnnotationPolygonSides(at: index, to: sides) }
     }
 
     func setSelectedAnnotationRedactStyle(_ style: StudioRedactStyle) {
@@ -3254,7 +3293,7 @@ final class StudioViewModel: ObservableObject {
         guard let move = StudioAnnotationGeometry.moved(start, part: part, byX: byX, byY: byY, drawnBoxCenter: drawnBoxCenter, frame: frame, canvasWidth: width, canvasHeight: height) else {
             return nil
         }
-        editAnnotation(at: index) { $0.moveAnnotation(at: index, to: move) }
+        editAnnotationGesture(at: index) { $0.moveAnnotation(at: index, to: move) }
         return move
     }
 
@@ -3268,12 +3307,12 @@ final class StudioViewModel: ObservableObject {
 
     func setSelectedAnnotationPoint(x: Double, y: Double) {
         guard let index = selectedAnnotationIndex else { return }
-        editAnnotation(at: index) { $0.setAnnotationPoint(at: index, x: x, y: y) }
+        editAnnotationGesture(at: index) { $0.setAnnotationPoint(at: index, x: x, y: y) }
     }
 
     func setSelectedAnnotationOffset(x: Double, y: Double) {
         guard let index = selectedAnnotationIndex else { return }
-        editAnnotation(at: index) { $0.setAnnotationOffset(at: index, x: x, y: y) }
+        editAnnotationGesture(at: index) { $0.setAnnotationOffset(at: index, x: x, y: y) }
     }
 
     func bringSelectedAnnotationForward() {
@@ -3284,6 +3323,34 @@ final class StudioViewModel: ObservableObject {
     func sendSelectedAnnotationBack() {
         guard let index = selectedAnnotationIndex else { return }
         editAnnotation(at: index) { $0.moveAnnotationLayer(at: index, by: -1) }
+    }
+
+    /// Geometry and appearance cannot change timing, selection, layer order or sound.
+    private func editAnnotationGesture(
+        at index: Int,
+        _ change: (inout StudioEditorModel) -> StudioAnnotationEditResult
+    ) {
+        guard isEditable, !isTornDown else { return }
+        guard isInGesture, selectedAnnotationIndex == index, editor?.isGroupingEdits == true else {
+            editAnnotation(at: index, change)
+            return
+        }
+        guard editorState.applyAnnotationSample(change) else { return }
+        if !annotationGestureChanged {
+            saveTask?.cancel()
+            saveTask = nil
+            annotationGestureChanged = true
+        }
+        hasUnsavedEdits = true
+
+        // Never restart the delay on a new sample: even a continuous drag gets live frames.
+        guard annotationPreviewTask == nil else { return }
+        annotationPreviewTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 16_000_000)
+            guard !Task.isCancelled, let self, !self.isTornDown else { return }
+            self.annotationPreviewTask = nil
+            self.refreshPreview()
+        }
     }
 
     /// An edit to one annotation. The selection goes with it when it is the selected one. An edit
@@ -4027,6 +4094,7 @@ final class StudioViewModel: ObservableObject {
         destinationScope?.stopAccessingSecurityScopedResource()
         destinationScope = nil
         saveTask?.cancel()
+        annotationPreviewTask?.cancel()
         previewTask?.cancel()
         sourceEventsTask?.cancel()
         assemblyTask?.cancel()

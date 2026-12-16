@@ -732,6 +732,12 @@ public sealed partial class StudioViewModel : ObservableObject
 
     private void OnSessionChanged(object? sender, StudioEditorChangedEventArgs e)
     {
+        if (e.Includes(StudioEditorChanges.AnnotationSlider) && e.PreviousAnnotation is { } before && SelectedAnnotation is { } after)
+        {
+            RaiseAnnotationSliderChanges(before, after);
+            if (e.Changes == StudioEditorChanges.AnnotationSlider) return;
+        }
+
         RaiseAnnotationClipboardAvailability();
         if (e.Includes(StudioEditorChanges.State)
             || e.Includes(StudioEditorChanges.Project)

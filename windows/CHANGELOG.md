@@ -14,6 +14,7 @@ own `CHANGELOG.md` at the repository root.
 - **Tiny Clips - Nightly** now uses that name in Windows and in the app, with green icons in Start, the system tray, and the app so you can tell it apart from the release build.
 
 ### Fixed
+- Dragging Studio annotation sliders such as **Outline width** and **Fill opacity** now updates the preview and slider values without refreshing the entire editor on every move.
 - Region capture no longer silently cancels at 150% and other fractional display scales because of the selection overlay's border. (#804)
 - In the screenshot editor, clicking blank space with a drawing tool or pressing Esc deselects the annotation without closing the editor. New annotations are still selected automatically.
 - The live webcam preview no longer grows or gets clipped when recording a display with a different scale, such as a 150% secondary monitor. Saved video is unchanged.

@@ -132,6 +132,35 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         await CloseAsync(vm);
     }
 
+    [Fact]
+    public async Task AnnotationSliders_KeepLabelsAndHandlesInStepWithoutRefreshingTheWindow()
+    {
+        var vm = await OpenAsync(CreateEditedProject(), _controls);
+        vm.SelectAnnotation(2);
+        Pump();
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        vm.BeginGesture();
+        vm.AnnotationShapeFillOpacity = 0.65;
+        vm.AnnotationStarPoints = 7;
+        Pump();
+        Assert.Contains(nameof(vm.AnnotationShapeFillOpacityText), changes);
+        Assert.Contains(nameof(vm.AnnotationStarPointsText), changes);
+        Assert.DoesNotContain(nameof(vm.AnnotationHandles), changes);
+        vm.AnnotationScale = 1.5;
+        Pump();
+        Assert.Contains(nameof(vm.AnnotationHandles), changes);
+        Assert.Contains(nameof(vm.AnnotationScaleText), changes);
+        Assert.DoesNotContain(string.Empty, changes);
+        Assert.Empty(_controls.OutOfStep());
+        vm.EndGesture();
+        Assert.Single(changes, name => name == string.Empty);
+        vm.Undo();
+        Pump();
+        Assert.Empty(_controls.OutOfStep());
+        await CloseAsync(vm);
+    }
+
     // ---- Opening
 
     [Fact]

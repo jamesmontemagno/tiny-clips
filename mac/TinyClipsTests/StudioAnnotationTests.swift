@@ -1,4 +1,5 @@
 import XCTest
+import Combine
 import CoreImage
 import CoreMedia
 @testable import TinyClips
@@ -871,6 +872,30 @@ final class StudioAnnotationTests: XCTestCase {
             editor.undo()
             XCTAssertEqual(editor.project.overlays.annotations.count, count)
         }
+    }
+
+    @MainActor
+    func testAnnotationSliderPublishesOnlyChangedSamplesAndCommitsOneUndoStep() throws {
+        var original = model([StudioAnnotation(kind: StudioAnnotationKind.rectangle, end: 3)])
+        let before = original.project.overlays.annotations[0]
+        original.beginEditingGroup()
+        let state = StudioEditorState(model: original)
+        var notifications = 0
+        let subscription = state.objectWillChange.sink { notifications += 1 }
+        defer { subscription.cancel() }
+        XCTAssertTrue(state.applyAnnotationSample { $0.setAnnotationScale(at: 0, to: 1.5) })
+        XCTAssertFalse(state.applyAnnotationSample { $0.setAnnotationScale(at: 0, to: 1.5) })
+        XCTAssertTrue(state.applyAnnotationSample { $0.setAnnotationShapeFillOpacity(at: 0, to: 0.65) })
+        XCTAssertEqual(notifications, 2)
+        var edited = try XCTUnwrap(state.model)
+        edited.commitEditingGroup()
+        let after = edited.previewProject.overlays.annotations[0]
+        XCTAssertEqual(after.scale, 1.5)
+        XCTAssertEqual(after.shapeFillOpacity, 0.65)
+        edited.undo()
+        XCTAssertEqual(edited.project.overlays.annotations[0], before)
+        edited.redo()
+        XCTAssertEqual(edited.project.overlays.annotations[0], after)
     }
 
     func testTheAreaEditsStayInRangeAndAreUndone() {

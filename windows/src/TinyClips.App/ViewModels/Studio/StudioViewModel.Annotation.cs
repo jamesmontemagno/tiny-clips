@@ -342,6 +342,35 @@ public sealed partial class StudioViewModel
     /// <summary>What is on the picture at the playhead, for the preview to let a pointer take hold of.</summary>
     public IReadOnlyList<StudioAnnotationHandle> AnnotationHandles => _session.GetAnnotationHandles(CanvasWidth, CanvasHeight);
 
+    private void RaiseAnnotationSliderChanges(StudioAnnotation before, StudioAnnotation after)
+    {
+        var handlesChanged = false;
+        void Notify(bool changed, string value, string text, bool affectsHandles = true)
+        {
+            if (!changed) return;
+            OnPropertyChanged(value);
+            OnPropertyChanged(text);
+            handlesChanged |= affectsHandles;
+        }
+
+        Notify(before.Scale != after.Scale, nameof(AnnotationScale), nameof(AnnotationScaleText));
+        Notify(before.Rotation != after.Rotation, nameof(AnnotationRotation), nameof(AnnotationRotationText));
+        Notify(before.Width != after.Width, nameof(AnnotationWidth), nameof(AnnotationWidthText));
+        Notify(before.Height != after.Height, nameof(AnnotationHeight), nameof(AnnotationHeightText));
+        Notify(before.X != after.X, nameof(AnnotationX), nameof(AnnotationXText));
+        Notify(before.Y != after.Y, nameof(AnnotationY), nameof(AnnotationYText));
+        Notify(before.OffsetX != after.OffsetX, nameof(AnnotationOffsetX), nameof(AnnotationOffsetXText));
+        Notify(before.OffsetY != after.OffsetY, nameof(AnnotationOffsetY), nameof(AnnotationOffsetYText));
+        Notify(before.Diameter != after.Diameter, nameof(AnnotationLensDiameter), nameof(AnnotationLensDiameterText));
+        Notify(before.CornerRadius != after.CornerRadius, nameof(AnnotationCornerRadius), nameof(AnnotationCornerRadiusText));
+        Notify(before.Zoom != after.Zoom, nameof(AnnotationLensZoom), nameof(AnnotationLensZoomText), false);
+        Notify(before.ShapeFillOpacity != after.ShapeFillOpacity, nameof(AnnotationShapeFillOpacity), nameof(AnnotationShapeFillOpacityText), false);
+        Notify(before.StarPoints != after.StarPoints, nameof(AnnotationStarPoints), nameof(AnnotationStarPointsText), false);
+        Notify(before.StarInnerRatio != after.StarInnerRatio, nameof(AnnotationStarInnerRatio), nameof(AnnotationStarInnerRatioText), false);
+        Notify(before.PolygonSides != after.PolygonSides, nameof(AnnotationPolygonSides), nameof(AnnotationPolygonSidesText), false);
+        if (handlesChanged) OnPropertyChanged(nameof(AnnotationHandles));
+    }
+
     /// <summary>Selects an annotation pressed on the preview, and hands back what it is before it is dragged.</summary>
     public StudioAnnotation? BeginAnnotationDrag(int index)
     {

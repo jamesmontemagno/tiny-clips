@@ -11,6 +11,8 @@ public sealed partial class StudioEditorSession
 {
     private int? _selectedAnnotationIndex;
     private bool _annotationDragChanged;
+    private ITimer? _annotationPreviewTimer;
+    private bool _annotationPreviewPending;
 
     /// <summary>The annotation the inspector shows, as its place in the list, or null.</summary>
     public int? SelectedAnnotationIndex =>
@@ -170,13 +172,15 @@ public sealed partial class StudioEditorSession
     public void EndAnnotationColorChoice() => Model?.EndAnnotationColorChoice();
 
     public StudioAnnotationEditResult SetAnnotationScale(int index, double scale) =>
-        EditAnnotation(index, model => model.SetAnnotationScale(index, scale));
+        EditAnnotationSlider(index, model => model.SetAnnotationScale(index, scale));
 
     public StudioAnnotationEditResult SetAnnotationLens(int index, double? zoom = null, double? diameter = null, bool? glassOptics = null) =>
-        EditAnnotation(index, model => model.SetAnnotationLens(index, zoom, diameter, glassOptics));
+        glassOptics.HasValue
+            ? EditAnnotation(index, model => model.SetAnnotationLens(index, zoom, diameter, glassOptics))
+            : EditAnnotationSlider(index, model => model.SetAnnotationLens(index, zoom, diameter));
 
     public StudioAnnotationEditResult SetAnnotationRotation(int index, double rotation) =>
-        EditAnnotation(index, model => model.SetAnnotationRotation(index, rotation));
+        EditAnnotationSlider(index, model => model.SetAnnotationRotation(index, rotation));
 
     public void TransformAnnotation(int index, StudioAnnotation start, StudioAnnotationPart part, StudioPoint anchor, StudioPoint pressed, StudioPoint current)
     {
@@ -193,16 +197,16 @@ public sealed partial class StudioEditorSession
         EditAnnotation(index, model => model.SetAnnotationShapeFilled(index, isFilled));
 
     public StudioAnnotationEditResult SetAnnotationShapeFillOpacity(int index, double opacity) =>
-        EditAnnotation(index, model => model.SetAnnotationShapeFillOpacity(index, opacity));
+        EditAnnotationSlider(index, model => model.SetAnnotationShapeFillOpacity(index, opacity));
 
     public StudioAnnotationEditResult SetAnnotationCornerRadius(int index, double radius) =>
-        EditAnnotation(index, model => model.SetAnnotationCornerRadius(index, radius));
+        EditAnnotationSlider(index, model => model.SetAnnotationCornerRadius(index, radius));
 
     public StudioAnnotationEditResult SetAnnotationShapeOptions(int index, double? starPoints, double? starInnerRatio, double? polygonSides) =>
-        EditAnnotation(index, model => model.SetAnnotationShapeOptions(index, starPoints, starInnerRatio, polygonSides));
+        EditAnnotationSlider(index, model => model.SetAnnotationShapeOptions(index, starPoints, starInnerRatio, polygonSides));
 
     public StudioAnnotationEditResult SetAnnotationSize(int index, double width, double height) =>
-        EditAnnotation(index, model => model.SetAnnotationSize(index, width, height));
+        EditAnnotationSlider(index, model => model.SetAnnotationSize(index, width, height));
 
     public StudioAnnotationEditResult SetAnnotationRedactStyle(int index, StudioRedactStyle style) =>
         EditAnnotation(index, model => model.SetAnnotationRedactStyle(index, style));
@@ -277,16 +281,25 @@ public sealed partial class StudioEditorSession
         return move;
     }
 
-    private void ApplyAnnotationDrag(int index, StudioAnnotationMove move)
+    private void ApplyAnnotationDrag(int index, StudioAnnotationMove move) =>
+        EditAnnotationGesture(index, model => model.MoveAnnotation(index, move), slider: false);
+
+    private StudioAnnotationEditResult EditAnnotationSlider(int index, Func<StudioEditorModel, StudioAnnotationEditResult> change) =>
+        EditAnnotationGesture(index, change, slider: true);
+
+    // These edits cannot move the selection or change timing. Only the end of the gesture
+    // needs the full project notification and autosave.
+    private StudioAnnotationEditResult EditAnnotationGesture(int index, Func<StudioEditorModel, StudioAnnotationEditResult> change, bool slider)
     {
-        if (Model is not { IsGroupingEdits: true } model || SelectedAnnotationIndex != index)
+        if (!IsEditable || Model is not { IsGroupingEdits: true } model || SelectedAnnotationIndex != index)
         {
-            EditAnnotation(index, editor => editor.MoveAnnotation(index, move));
-            return;
+            return EditAnnotation(index, change);
         }
-        if (!model.MoveAnnotation(index, move).Changed)
+        var before = model.Project.Overlays.Annotations[index];
+        var result = change(model);
+        if (!result.Changed)
         {
-            return;
+            return result;
         }
         if (!_annotationDragChanged)
         {
@@ -294,8 +307,53 @@ public sealed partial class StudioEditorSession
             _annotationDragChanged = true;
         }
         _hasUnsavedEdits = true;
+        if (slider)
+        {
+            RequestAnnotationPreview();
+            RaiseChanged(StudioEditorChanges.AnnotationSlider, before);
+        }
+        else
+        {
+            SyncPreview();
+            RaiseChanged(StudioEditorChanges.AnnotationGeometry);
+        }
+        return result;
+    }
+
+    // Show the first change immediately, then submit only the latest value per frame.
+    // A one-shot tick also covers a pointer that stops moving without being released.
+    private void RequestAnnotationPreview()
+    {
+        if (_annotationPreviewTimer is not null)
+        {
+            _annotationPreviewPending = true;
+            return;
+        }
+
+        var interval = TimeSpan.FromMilliseconds(16);
+        ITimer? timer = null;
+        timer = _annotationPreviewTimer = _timeProvider.CreateTimer(_ => _post(() =>
+        {
+            if (timer is null || timer != _annotationPreviewTimer) return;
+            if (!_annotationPreviewPending)
+            {
+                FinishAnnotationPreview();
+                return;
+            }
+            _annotationPreviewPending = false;
+            timer.Change(interval, Timeout.InfiniteTimeSpan);
+            SyncPreview();
+        }), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        timer.Change(interval, Timeout.InfiniteTimeSpan);
         SyncPreview();
-        RaiseChanged(StudioEditorChanges.AnnotationGeometry);
+    }
+
+    private void FinishAnnotationPreview()
+    {
+        _annotationPreviewTimer?.Dispose();
+        _annotationPreviewTimer = null;
+        if (_annotationPreviewPending && !_isClosed) SyncPreview();
+        _annotationPreviewPending = false;
     }
 
     public StudioAnnotationEditResult SetAnnotationText(int index, string text) =>
@@ -315,10 +373,10 @@ public sealed partial class StudioEditorSession
     }
 
     public StudioAnnotationEditResult SetAnnotationPoint(int index, double x, double y) =>
-        EditAnnotation(index, model => model.SetAnnotationPoint(index, x, y));
+        EditAnnotationSlider(index, model => model.SetAnnotationPoint(index, x, y));
 
     public StudioAnnotationEditResult SetAnnotationOffset(int index, double offsetX, double offsetY) =>
-        EditAnnotation(index, model => model.SetAnnotationOffset(index, offsetX, offsetY));
+        EditAnnotationSlider(index, model => model.SetAnnotationOffset(index, offsetX, offsetY));
 
     /// <summary>Draws an annotation one place higher, over the one above it.</summary>
     public StudioAnnotationEditResult BringAnnotationForward(int index) =>

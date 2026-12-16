@@ -387,6 +387,7 @@ struct StudioAnnotationOverlapList: View {
 /// in, and the selected one's look. What is rarely changed is under Advanced.
 struct StudioAnnotationInspectorSection: View {
     @ObservedObject var viewModel: StudioViewModel
+    @ObservedObject var editorState: StudioEditorState
     @FocusState private var isTextFocused: Bool
     @FocusState private var isEmojiFocused: Bool
     @AppStorage("studioAnnotationAdvancedExpanded") private var isAdvancedExpanded = false
@@ -1140,6 +1141,7 @@ struct StudioAnnotationHandle: Equatable, Identifiable {
 /// shown any of this, as it isn't shown the handle over the camera.
 struct StudioAnnotationPreviewLayer: View {
     @ObservedObject var viewModel: StudioViewModel
+    @ObservedObject var editorState: StudioEditorState
     let geometry: StudioEditorCanvasGeometry
     let canvasSize: CGSize
     let space: String

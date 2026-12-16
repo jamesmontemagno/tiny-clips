@@ -152,7 +152,10 @@ The region selector's magnifier must also detach its Win2D `Draw` handler on clo
 `RemoveFromVisualTree` alone releases rendering resources but left these windows retained.
 
 `--only annotation-drag` measures 60 annotation moves on the preview, checks that
-the selection handle follows without being replaced, and checks one-step undo. It does not use the clipboard.
+the selection handle follows without being replaced, and checks one-step undo. It also drives
+Outline width and Fill opacity through the bound sliders in single recordings and two-clip
+timelines, measuring layout and checking for full binding refreshes during a gesture.
+It does not use the clipboard.
 
 `--only audio` checks the clip controls and single-clip width at both window sizes, then splits
 from the Clip menu and undoes it. It simulates 200% text in the test window's toolbar to check

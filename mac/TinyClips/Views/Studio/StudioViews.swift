@@ -506,7 +506,7 @@ private struct StudioPreviewView: View {
                     bubbleHandle(bubble: bubble, geometry: geometry, canvasSize: canvasSize)
                 }
 
-                StudioAnnotationPreviewLayer(viewModel: viewModel, geometry: geometry, canvasSize: canvasSize, space: Self.space)
+                StudioAnnotationPreviewLayer(viewModel: viewModel, editorState: viewModel.editorState, geometry: geometry, canvasSize: canvasSize, space: Self.space)
             }
             .coordinateSpace(.named(Self.space))
         }
@@ -722,7 +722,7 @@ private struct StudioInspectorView: View {
         case .speed:
             StudioSpeedInspectorSection(viewModel: viewModel)
         case .annotate:
-            StudioAnnotationInspectorSection(viewModel: viewModel)
+            StudioAnnotationInspectorSection(viewModel: viewModel, editorState: viewModel.editorState)
         case .captions:
             StudioCaptionsInspectorSection(viewModel: viewModel)
         case .audio:

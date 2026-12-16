@@ -90,11 +90,61 @@ internal sealed partial class WindowChecks
                 _report.Check("one undo returns the annotation to its original position", vm.Annotations[0] == start, "60 drag samples");
             });
             CheckLensControls(editor);
+            CheckAnnotationSliders(editor, label);
         }
         finally
         {
             CloseQuietly(editor);
         }
+    }
+
+    private void CheckAnnotationSliders(Editor editor, string label)
+    {
+        OnUi(() =>
+        {
+            var vm = editor.Window.ViewModel;
+            vm.AddRectangleAtPlayhead();
+            vm.AnnotationShapeFilled = true;
+            var root = editor.Window.Content;
+            root.UpdateLayout();
+            CheckSlider("StudioAnnotationScaleSlider", "Outline width", 0.5, 0.05, 50, () => vm.AnnotationScale);
+            CheckSlider("StudioAnnotationShapeFillOpacitySlider", "Fill opacity", 0, 0.05, 20, () => vm.AnnotationShapeFillOpacity);
+
+            void CheckSlider(string id, string name, double minimum, double step, int count, Func<double> read)
+            {
+                if (Descendant<Slider>(root, id) is not { } slider)
+                {
+                    _report.Check($"{name} slider is present", false, label);
+                    return;
+                }
+
+                var before = read();
+                var refreshes = 0;
+                var live = true;
+                var samples = new List<double>();
+                void Count(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+                {
+                    if (string.IsNullOrEmpty(e.PropertyName)) refreshes++;
+                }
+                vm.BeginGesture();
+                vm.PropertyChanged += Count;
+                for (var i = 1; i <= count; i++)
+                {
+                    var tick = Stopwatch.GetTimestamp();
+                    slider.Value = minimum + i * step;
+                    root.UpdateLayout();
+                    samples.Add(Stopwatch.GetElapsedTime(tick).TotalMilliseconds);
+                    live &= Same(read(), minimum + i * step);
+                }
+                vm.PropertyChanged -= Count;
+                vm.EndGesture();
+                var final = read();
+                vm.Undo();
+                _report.Check($"{name} updates live without refreshing all bindings and undoes in one step",
+                    live && refreshes == 0 && Same(final, minimum + count * step) && Same(read(), before),
+                    $"{label}; live: {live}; {refreshes} full refreshes in {count} samples; median {samples.Order().ElementAt(count / 2):F2} ms, p95 {samples.Order().ElementAt((int)Math.Ceiling(count * 0.95) - 1):F2} ms");
+            }
+        });
     }
 
     private void CheckLensControls(Editor editor)
