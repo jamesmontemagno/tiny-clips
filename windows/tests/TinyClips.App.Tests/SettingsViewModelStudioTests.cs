@@ -1111,7 +1111,8 @@ public class CountingStore : DispatchProxy
             throw;
         }
 
-        if (number == 1 && targetMethod.Name == nameof(IStudioProjectStore.ListLibraryProjects))
+        if (number == 1 && (targetMethod.Name == nameof(IStudioProjectStore.ListLibraryProjects)
+            || targetMethod.Name == nameof(IStudioProjectStore.ListSummaries)))
         {
             FirstListWasRead.Set();
             Assert.True(_mayHandOverTheFirstList.Wait(TimeSpan.FromSeconds(60)), "the test never let the first list of projects be handed over");
