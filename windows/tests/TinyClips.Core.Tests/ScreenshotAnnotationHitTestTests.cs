@@ -31,6 +31,29 @@ public sealed class ScreenshotAnnotationHitTestTests
         Assert.Equal(50, RotatableAnnotationGeometry.Distance(corner, new PointD(0, 0)), 9);
     }
 
+    [Fact]
+    public void ARotatedShapeMadeEvenWithShiftCanBeStretchedAgain()
+    {
+        // A square turned 30°, as Shift left it; its corner is dragged without Shift.
+        var square = new RectD(100, 50, 80, 80);
+        var center = square.Center;
+        var pointer = RotatableAnnotationGeometry.Rotate(new PointD(center.X + 60, center.Y + 25), center, 30);
+
+        var stretched = ShapeGeometry.RotatedBoundsReaching(square, 30, pointer);
+
+        Assert.Equal(120, stretched.Width, 9);
+        Assert.Equal(50, stretched.Height, 9);
+        Assert.Equal(center.X, stretched.Center.X, 9);
+        Assert.Equal(center.Y, stretched.Center.Y, 9);
+        var corner = RotatableAnnotationGeometry.Corners(stretched, 30)[3];
+        Assert.Equal(0, RotatableAnnotationGeometry.Distance(corner, pointer), 9);
+
+        // Dragged onto its center, it keeps the smallest size.
+        var smallest = ShapeGeometry.RotatedBoundsReaching(square, 30, center);
+        Assert.Equal(2, smallest.Width, 9);
+        Assert.Equal(2, smallest.Height, 9);
+    }
+
     [Theory]
     [InlineData(EditTool.Rectangle)]
     [InlineData(EditTool.Ellipse)]

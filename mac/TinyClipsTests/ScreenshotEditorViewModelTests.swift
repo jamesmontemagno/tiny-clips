@@ -1014,6 +1014,22 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         XCTAssertEqual(square.midX, 0.4, accuracy: 1e-9)
         XCTAssertEqual(square.midY, 0.45, accuracy: 1e-9)
         XCTAssertEqual(editor.annotations[0].rotation, .pi / 6, accuracy: 1e-9)
+
+        // Without Shift, the turned square stretches again: its dragged corner is under the
+        // pointer in its own frame, and it keeps its center and turn.
+        var madeEven = turned
+        madeEven.rect = square
+        let squareCorner = RotatableAnnotationGeometry.corners(of: square, rotation: turned.rotation, in: size)[3]
+        let squareCenter = CGPoint(x: square.midX * 400, y: square.midY * 200)
+        let stretchedTo = RotatableAnnotationGeometry.rotate(CGPoint(x: squareCenter.x + 60, y: squareCenter.y + 25),
+                                                             around: squareCenter, by: turned.rotation)
+        let stretched = drag(madeEven, from: CGPoint(x: squareCorner.x / 400, y: squareCorner.y / 200),
+                             to: CGPoint(x: stretchedTo.x / 400, y: stretchedTo.y / 200), shift: false)
+        XCTAssertEqual(stretched.width * 400, 120, accuracy: 1e-6)
+        XCTAssertEqual(stretched.height * 200, 50, accuracy: 1e-6)
+        XCTAssertEqual(stretched.midX, 0.4, accuracy: 1e-9)
+        XCTAssertEqual(stretched.midY, 0.45, accuracy: 1e-9)
+        XCTAssertEqual(editor.annotations[0].rotation, .pi / 6, accuracy: 1e-9)
     }
 
     @MainActor

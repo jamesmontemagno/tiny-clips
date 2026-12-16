@@ -2028,9 +2028,11 @@ class ScreenshotEditorViewModel: ObservableObject {
         markDirty()
     }
 
-    /// Scales a rotated annotation uniformly about its center so corner drags work at any angle.
-    /// With `keepsSidesEqual` (Shift), a shape becomes even-sided, its corner as far from the
-    /// center as the pointer.
+    /// Resizes a rotated annotation about its center so corner drags work at any angle. Most
+    /// annotations scale uniformly. A rectangle, circle or shape instead puts its dragged corner
+    /// under the pointer in its own frame, so its proportions can change, also after Shift made
+    /// it even. With `keepsSidesEqual` (Shift), a shape becomes even-sided, its corner as far
+    /// from the center as the pointer.
     private func resizeRotatedAnnotation(at index: Int, from handle: AnnotationResizeHandle, to point: CGPoint, keepsSidesEqual: Bool = false) {
         var annotation = annotations[index]
         let size = hitTestImageSize
@@ -2057,6 +2059,11 @@ class ScreenshotEditorViewModel: ObservableObject {
             let side = max(draggedDistance * 2.0.squareRoot(), 2)
             let width = side / max(size.width, 1)
             let height = side / max(size.height, 1)
+            annotation.rect = CGRect(x: normalizedCenter.x - width / 2, y: normalizedCenter.y - height / 2, width: width, height: height)
+        } else if annotation.tool.keepsSidesEqualWithShift {
+            let local = RotatableAnnotationGeometry.rotate(pixelPoint, around: center, by: -dragOriginalRotation)
+            let width = max(abs(local.x - center.x) * 2, 2) / max(size.width, 1)
+            let height = max(abs(local.y - center.y) * 2, 2) / max(size.height, 1)
             annotation.rect = CGRect(x: normalizedCenter.x - width / 2, y: normalizedCenter.y - height / 2, width: width, height: height)
         } else {
             var scale = draggedDistance / originalDistance

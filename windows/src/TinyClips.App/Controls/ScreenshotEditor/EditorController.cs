@@ -2226,10 +2226,12 @@ internal sealed class EditorController : IDisposable
     }
 
     /// <summary>
-    /// Scales a rotated annotation uniformly about its center by comparing the dragged corner's
-    /// distance from the center with the original corner's, so the gesture works identically at
-    /// any rotation. With <paramref name="keepsSidesEqual"/>, a shape becomes even-sided, its
-    /// corners as far from the center as the pointer.
+    /// Resizes a rotated annotation about its center, so the gesture works identically at any
+    /// rotation. Most annotations scale uniformly, comparing the dragged corner's distance from
+    /// the center with the original corner's. A rectangle, ellipse or shape instead puts its
+    /// dragged corner under the pointer in its own frame, so its proportions can change, also
+    /// after Shift made it even. With <paramref name="keepsSidesEqual"/>, a shape becomes
+    /// even-sided, its corners as far from the center as the pointer.
     /// </summary>
     private void ResizeRotatedAboutCenter(
         Annotation ann,
@@ -2292,6 +2294,11 @@ internal sealed class EditorController : IDisposable
                 {
                     var side = Math.Max(ShapeGeometry.EvenSideForCornerDistance(draggedDistance), 2);
                     resized = new RectD(center.X - side / 2, center.Y - side / 2, side, side);
+                    break;
+                }
+                if (ann.Tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape)
+                {
+                    resized = ShapeGeometry.RotatedBoundsReaching(original, ann.Rotation, new PointD(pixelPoint.X, pixelPoint.Y));
                     break;
                 }
                 var minimumScale = Math.Max(2 / Math.Max(original.Width, 1), 2 / Math.Max(original.Height, 1));

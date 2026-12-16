@@ -149,6 +149,21 @@ public static class ShapeGeometry
     /// </summary>
     public static double EvenSideForCornerDistance(double cornerDistance) => Math.Abs(cornerDistance) * Math.Sqrt(2);
 
+    /// <summary>
+    /// Where a shape turned <paramref name="degrees"/> about the center of <paramref name="bounds"/>
+    /// is stretched to when a corner is dragged to <paramref name="point"/> without Shift: it keeps
+    /// its center and turn, and its dragged corner is under the pointer in its own frame, so its
+    /// proportions follow the pointer. Each side is at least <paramref name="minimumSide"/>.
+    /// </summary>
+    public static RectD RotatedBoundsReaching(RectD bounds, double degrees, PointD point, double minimumSide = 2)
+    {
+        var center = bounds.Center;
+        var local = RotatableAnnotationGeometry.Rotate(point, center, -degrees);
+        var width = Math.Max(Math.Abs(local.X - center.X) * 2, minimumSide);
+        var height = Math.Max(Math.Abs(local.Y - center.Y) * 2, minimumSide);
+        return new RectD(center.X - (width / 2), center.Y - (height / 2), width, height);
+    }
+
     public static ShapeOutline Outline(ShapeKind kind, RectD bounds, ShapeOptions options)
     {
         var clamped = new ShapeOptions(options.StarPoints, options.StarInnerRatio, options.PolygonSides);
