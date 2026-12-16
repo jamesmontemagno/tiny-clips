@@ -288,9 +288,11 @@ set `force`. It then:
 https://github.com/jamesmontemagno/tiny-clips/releases/download/windows-nightly/TinyClips-Nightly-x64.appinstaller
 ```
 
-Nightlies update only through App Installer. They are not submitted to winget or the Store, and
-the app's own update check is off in a nightly build. The job runs in the `windows-nightly`
-GitHub environment, whose federated credential on the Azure signing identity has the subject
+Nightlies update only through App Installer. They are not submitted to winget or the Store.
+In **Settings → About**, **Check for updates** queries the registered App Installer feed without
+installing anything. **Get Nightly installer** opens the Nightly release page for a manual update
+or to set up automatic updates if the app was installed from a standalone MSIX. The job runs in
+the `windows-nightly` GitHub environment, whose federated credential on the Azure signing identity has the subject
 `repo:jamesmontemagno/tiny-clips:environment:windows-nightly`. A run from a branch other than the
 default branch publishes the same releases with a `-test` suffix (`windows-nightly-test`) so the
 workflow can be tried without touching the real channel.

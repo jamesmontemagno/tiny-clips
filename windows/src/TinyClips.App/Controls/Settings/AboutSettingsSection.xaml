@@ -86,9 +86,31 @@
 
                     <controls:SettingsCard
                         x:Name="NightlyBuildUpdatesCard"
-                        Description="Nightly builds update automatically from the nightly feed, usually when Tiny Clips restarts. They are unstable and unsupported; the release version of Tiny Clips is not affected."
+                        Description="App Installer checks for signed Nightly updates automatically. This does not affect the release version of Tiny Clips."
                         Header="Updates (Nightly build)"
-                        Visibility="Collapsed" />
+                        Visibility="Collapsed">
+                        <StackPanel Spacing="8">
+                            <TextBlock
+                                x:Name="NightlyUpdateStatusText"
+                                AutomationProperties.LiveSetting="Polite"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                TextAlignment="Right"
+                                TextWrapping="Wrap" />
+                            <StackPanel
+                                HorizontalAlignment="Right"
+                                Orientation="Horizontal"
+                                Spacing="8">
+                                <Button
+                                    x:Name="CheckForNightlyUpdatesButton"
+                                    Content="Check for updates"
+                                    Click="OnCheckForNightlyUpdatesClicked" />
+                                <HyperlinkButton
+                                    Content="Get Nightly installer"
+                                    NavigateUri="https://github.com/jamesmontemagno/tiny-clips/releases/tag/windows-nightly" />
+                            </StackPanel>
+                        </StackPanel>
+                    </controls:SettingsCard>
 
                     <controls:SettingsCard
                         AutomationProperties.AutomationId="AboutRepoLink"

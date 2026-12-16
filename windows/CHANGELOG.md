@@ -5,6 +5,9 @@ own `CHANGELOG.md` at the repository root.
 
 ## [Unreleased]
 
+### Added
+- Windows Nightly can check for updates on demand in **Settings → About** and links to the Nightly installer. Automatic updates through App Installer are unchanged. This check is UI-only.
+
 ### Changed
 - **Tiny Clips - Nightly** now uses that name in Windows and in the app, with green icons in Start, the system tray, and the app so you can tell it apart from the release build.
 
