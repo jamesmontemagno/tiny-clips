@@ -55,7 +55,7 @@ extension StudioStorageSummary {
         if countedBytes <= sizeCapBytes {
             return "Nothing to remove. Drafts, pinned projects and other protected projects don’t count toward the limit."
         }
-        return "Nothing to remove. The storage limit keeps open projects and the most recently opened project."
+        return "Nothing removed. The size rule keeps open projects and the most recently opened project. Cleanup retries failed deletions later."
     }
 }
 

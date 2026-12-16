@@ -1341,7 +1341,9 @@ final class StudioProjectTests: XCTestCase {
 
         project.isDraft = false
         let exported = StudioStorageSummary(listing: .init(summaries: [project]))
-        XCTAssertTrue(exported.nothingRemovedText(sizeCapBytes: cap).contains("most recently opened project"))
+        let message = exported.nothingRemovedText(sizeCapBytes: cap)
+        XCTAssertTrue(message.contains("most recently opened project"))
+        XCTAssertTrue(message.contains("retries failed deletions"))
 
         let empty = StudioStorageSummary(listing: .init())
         XCTAssertEqual(empty.storageText, "No projects")

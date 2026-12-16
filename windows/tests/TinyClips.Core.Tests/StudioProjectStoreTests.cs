@@ -862,6 +862,26 @@ public sealed class StudioProjectStoreTests : IDisposable
     }
 
     [Fact]
+    public void GetStorageSummary_IncludesUnreadableFoldersOnlyInTheTotal()
+    {
+        var store = CreateStore();
+        Assert.Equal(new StudioStorageSummary(0, 0, 0), store.GetStorageSummary());
+
+        var exported = CreateCompletedProject(store);
+        store.RecordExport(exported.Id, WriteExportedVideo("available"));
+        var exportedBytes = Assert.Single(store.ListSummaries()).SizeBytes;
+        var damaged = CreateCompletedProject(store);
+        File.WriteAllText(store.GetPaths(damaged.Id).ProjectJsonPath, "{");
+
+        var storage = store.GetStorageSummary();
+
+        Assert.Equal(2, storage.ProjectCount);
+        Assert.Equal(exportedBytes + 1, storage.TotalBytes);
+        Assert.Equal(exportedBytes, storage.CountedBytes);
+        Assert.Equal(1, storage.ExcludedBytes);
+    }
+
+    [Fact]
     public void ListUnreadableProjects_IsWhatListSummariesLeavesOut()
     {
         var store = CreateStore();

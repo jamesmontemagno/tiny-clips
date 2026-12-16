@@ -456,11 +456,7 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
         }
     }
 
-    public StudioStorageSummary GetStorageSummary()
-    {
-        var summaries = ListSummaries();
-        return new StudioStorageSummary(summaries.Count, summaries.Sum(summary => summary.SizeBytes));
-    }
+    public StudioStorageSummary GetStorageSummary() => StudioStorageSummary.FromListing(ListLibraryProjects());
 
     public StudioProject RecordExport(string projectId, string exportedPath)
     {
@@ -1197,7 +1193,31 @@ public sealed record StudioUnreadableProject(string Id, DateTimeOffset CreatedAt
 
 public sealed record StudioProjectListing(IReadOnlyList<StudioProjectSummary> Summaries, IReadOnlyList<StudioUnreadableProject> Unreadable);
 
-public sealed record StudioStorageSummary(int ProjectCount, long TotalBytes);
+/// <summary>
+/// All project folders in the listing, including unreadable ones. Open and most recently
+/// opened projects still count toward the size limit even when the size rule keeps them.
+/// </summary>
+public sealed record StudioStorageSummary(int ProjectCount, long TotalBytes, long CountedBytes)
+{
+    public long ExcludedBytes => TotalBytes - CountedBytes;
+
+    public static StudioStorageSummary FromListing(StudioProjectListing listing)
+    {
+        ArgumentNullException.ThrowIfNull(listing);
+        var total = listing.Unreadable.Sum(project => project.SizeBytes);
+        long counted = 0;
+        foreach (var project in listing.Summaries)
+        {
+            total = checked(total + project.SizeBytes);
+            if (project.IsRemovableByCleanup)
+            {
+                counted = checked(counted + project.SizeBytes);
+            }
+        }
+
+        return new StudioStorageSummary(listing.Summaries.Count + listing.Unreadable.Count, total, counted);
+    }
+}
 
 public sealed record StudioCleanupOptions(int RetentionDays = 30, long SizeCapBytes = 10L * 1024 * 1024 * 1024);
 
