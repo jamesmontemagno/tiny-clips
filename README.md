@@ -108,6 +108,9 @@ TinyClips requires **Screen Recording** permission. On first launch, macOS will 
 | Region selection: Move 1 / 10 pixels | Arrows / Shift+Arrows |
 | Region selection: Start / finish | Space / Space or click |
 | Region selection: Confirm (when **Confirm region selection** is on) | Return |
+| Region selection: Nudge corner while dragging / slow pointer | Arrows, Shift+Arrows / hold Command |
+| Region selection: Move region / lock ratio / from center, while dragging | hold Space / Shift / Option |
+| Region selection: Ratio Shift locks to | 1–5 (1:1, 16:9, 9:16, 4:3, 3:2) |
 | Region selection: Magnify | M |
 | Picker: Cancel | Esc |
 | Screenshot editor: Close | Esc / ⌘W |

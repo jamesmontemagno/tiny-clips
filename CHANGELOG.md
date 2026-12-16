@@ -7,6 +7,8 @@ All notable changes to this project will be documented in this file.
 ### Added
 - Choose **Copy**, **Save As…**, or **Share…** from a saved capture’s notification. Copy puts the full screenshot or the entire recording file on the clipboard, even when automatic copying is off. Clicking the notification still reveals the capture in Finder. (#858)
 - Turn on **Freeze before selecting** in Screenshot settings or the countdown menu to freeze the displays when the centered countdown ends, then select a region, screen, or window area. Off by default. If the selected display moves or changes size, the capture cancels rather than saving the wrong area.
+- The region picker on macOS is easier to aim to the exact pixel. While dragging, the arrow keys nudge the corner under the pointer by one capture pixel (Shift: ten), and releasing the button keeps it there. Before dragging, arrows also move the mouse pointer to the crosshair, so a drag starts where you nudged. Hold **Command** to slow the mouse pointer; **Settings → Capture Behavior → Slow pointer speed** sets how slow (5–50%, default 12%). This is UI-only.
+- While dragging a region on macOS, hold **Space** to move the whole region, **Shift** to lock it to a ratio, and **Option** to draw it out from its center. Press **1**–**5** to pick 1:1, 16:9, 9:16, 4:3 or 3:2; the choice is remembered. While Space is held, a second magnifier shows the opposite corner. A dragged region can now be as small as 2 × 2 capture pixels. This is UI-only.
 
 ### Changed
 - With the countdown off, the **Screenshot Region** shortcut now freezes the screen before you select so you can capture menus and tooltips. Snap and magnify still work on frozen selections. (#825)

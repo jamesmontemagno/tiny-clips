@@ -119,6 +119,37 @@ struct RegionMagnifierGeometry: Equatable {
         )
     }
 
+    /// The display's size in capture pixels, the range of selection points.
+    var selectionSize: (width: Int, height: Int) {
+        (max(1, Int((screenFrame.width * scale).rounded())), max(1, Int((screenFrame.height * scale).rounded())))
+    }
+
+    /// The view point (bottom-left origin) on a display-local capture-pixel edge.
+    func viewPoint(forSelectionPoint point: RegionPixelPoint) -> CGPoint {
+        CGPoint(x: CGFloat(point.x) / scale, y: screenFrame.height - CGFloat(point.y) / scale)
+    }
+
+    func viewRect(forSelectionRect rect: RegionPixelRect) -> CGRect {
+        CGRect(
+            x: CGFloat(rect.x) / scale,
+            y: screenFrame.height - CGFloat(rect.y + rect.height) / scale,
+            width: CGFloat(rect.width) / scale,
+            height: CGFloat(rect.height) / scale
+        )
+    }
+
+    func imageBoundary(forSelectionPoint point: RegionPixelPoint) -> CGPoint {
+        CGPoint(
+            x: min(max(CGFloat(point.x) - (contentRect.minX * scale).rounded(), 0), CGFloat(pixelWidth)),
+            y: min(max(CGFloat(point.y) - (contentRect.minY * scale).rounded(), 0), CGFloat(pixelHeight))
+        )
+    }
+
+    func imagePixel(forSelectionPixel point: RegionPixelPoint) -> CGPoint {
+        let edge = imageBoundary(forSelectionPoint: point)
+        return CGPoint(x: min(edge.x, CGFloat(pixelWidth - 1)), y: min(edge.y, CGFloat(pixelHeight - 1)))
+    }
+
     func sampleBounds(forViewPoint point: CGPoint, side: Int = 16) -> CGRect {
         sampleBounds(forImageBoundary: imageBoundary(forViewPoint: point), side: side)
     }
@@ -265,12 +296,15 @@ struct RegionMagnifierFilterPolicy {
 private struct RegionMagnifierRequest {
     let token: Int
     let bounds: CGRect
+    /// A second area to sample, for the magnifier on the opposite corner while a region moves.
+    var secondaryBounds: CGRect?
 }
 
 private struct RegionMagnifierSample {
     let token: Int
     let bounds: CGRect
     let image: CGImage
+    var secondary: (bounds: CGRect, image: CGImage)?
 }
 
 private enum RegionMagnifierError: LocalizedError {
@@ -457,17 +491,26 @@ private final class RegionMagnifierSampler: NSObject, SCStreamOutput, SCStreamDe
             return
         }
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-        guard let source = CVPixelBufferGetBaseAddress(buffer) else {
+        guard let source = CVPixelBufferGetBaseAddress(buffer),
+              let image = Self.crop(source, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), to: request.bounds)
+        else {
             reportFailure(RegionMagnifierError.invalidFrame)
             return
         }
+        var sample = RegionMagnifierSample(token: request.token, bounds: request.bounds, image: image)
+        if let bounds = request.secondaryBounds,
+           let secondary = Self.crop(source, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), to: bounds) {
+            sample.secondary = (bounds, secondary)
+        }
+        DispatchQueue.main.async { [onSample] in onSample(sample) }
+    }
 
-        let x = Int(request.bounds.minX)
-        let y = Int(request.bounds.minY)
-        let width = Int(request.bounds.width)
-        let height = Int(request.bounds.height)
+    private static func crop(_ source: UnsafeMutableRawPointer, bytesPerRow sourceStride: Int, to bounds: CGRect) -> CGImage? {
+        let x = Int(bounds.minX)
+        let y = Int(bounds.minY)
+        let width = Int(bounds.width)
+        let height = Int(bounds.height)
         let stride = width * 4
-        let sourceStride = CVPixelBufferGetBytesPerRow(buffer)
         var pixels = Data(count: stride * height)
         pixels.withUnsafeMutableBytes { bytes in
             guard let destination = bytes.baseAddress else { return }
@@ -477,26 +520,209 @@ private final class RegionMagnifierSampler: NSObject, SCStreamOutput, SCStreamDe
                 )
             }
         }
-        guard let provider = CGDataProvider(data: pixels as CFData),
-              let image = CGImage(
-                width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: stride,
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGBitmapInfo.byteOrder32Little.union(
-                    CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue)
-                ),
-                provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
-              ) else {
-            reportFailure(RegionMagnifierError.invalidFrame)
-            return
-        }
-        let sample = RegionMagnifierSample(token: request.token, bounds: request.bounds, image: image)
-        DispatchQueue.main.async { [onSample] in onSample(sample) }
+        guard let provider = CGDataProvider(data: pixels as CFData) else { return nil }
+        return CGImage(
+            width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: stride,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo.byteOrder32Little.union(
+                CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue)
+            ),
+            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+        )
     }
 
     private func reportFailure(_ error: Error) {
         guard !reportedFailure else { return }
         reportedFailure = true
         DispatchQueue.main.async { [onFailure] in onFailure(error) }
+    }
+}
+
+/// The region picker's pointer in capture pixels. It slows the mouse while Command is held, and
+/// puts the pointer on exact capture pixels for arrow nudges and keyboard aiming.
+///
+/// macOS only warps the cursor to whole points, so on a Retina display the real cursor cannot sit
+/// on every capture pixel. The pointer is therefore the real cursor plus a sub-point offset, which
+/// warps set and later mouse moves keep. While slowing, the cursor is detached from the mouse and
+/// hidden, each move's delta is scaled by `RegionPrecisionPointer`, and the cursor follows the
+/// slowed position on the display it started on. `end()` always re-attaches and shows it.
+@MainActor
+private final class RegionCursorController {
+    /// Command, not Control: Control-click is a right-click and Control-arrows switch Spaces.
+    static let slowModifier: NSEvent.ModifierFlags = .command
+
+    private struct Display: Equatable {
+        let frame: CGRect
+        let scale: CGFloat
+
+        var size: (width: Int, height: Int) {
+            (max(1, Int((frame.width * scale).rounded())), max(1, Int((frame.height * scale).rounded())))
+        }
+
+        func pixel(forGlobal point: CGPoint) -> RegionPixelPoint {
+            clamp(RegionPixelPoint(
+                x: Int(((point.x - frame.minX) * scale).rounded()),
+                y: Int(((frame.maxY - point.y) * scale).rounded())
+            ))
+        }
+
+        func global(forPixel pixel: RegionPixelPoint) -> CGPoint {
+            CGPoint(x: frame.minX + CGFloat(pixel.x) / scale, y: frame.maxY - CGFloat(pixel.y) / scale)
+        }
+
+        /// The cursor stays on the display: the last pixel column and row map to the far edges.
+        func clamp(_ pixel: RegionPixelPoint) -> RegionPixelPoint {
+            RegionPixelPoint(x: min(max(pixel.x, 0), size.width - 1), y: min(max(pixel.y, 0), size.height - 1))
+        }
+    }
+
+    private var precision: RegionPrecisionPointer
+    private var residual = CGPoint.zero
+    /// The display the pointer is slowed on; nil when it is not slowed.
+    private var slowDisplay: Display?
+    /// Capture pixels from the real cursor to the pointer, on `offsetDisplay`.
+    private var offset = RegionPixelPoint(x: 0, y: 0)
+    private var offsetDisplay: Display?
+    /// Where the last warp put the real cursor.
+    private var cursorPixel = RegionPixelPoint(x: 0, y: 0)
+    private var cursorHidden = false
+    private var detached = false
+    var onSlowEnded: (() -> Void)?
+
+    init(slowPointerPercent: Int) {
+        precision = RegionPrecisionPointer(factor: Double(slowPointerPercent) / 100) ?? RegionPrecisionPointer()
+    }
+
+    var isSlowing: Bool { slowDisplay != nil }
+
+    /// The pointer for a mouse event at `location` (AppKit global coordinates), slowed while
+    /// Command is held. Nil when the event's own location is the pointer.
+    func pointer(
+        for event: NSEvent, at location: CGPoint, frame: CGRect, scale: CGFloat
+    ) -> (location: CGPoint, slowed: Bool)? {
+        let display = Display(frame: frame, scale: scale)
+        guard event.modifierFlags.contains(Self.slowModifier) else {
+            end()
+            guard offsetDisplay == display, offset.x != 0 || offset.y != 0 else { return nil }
+            let pixel = display.pixel(forGlobal: location)
+            return (display.global(forPixel: display.clamp(
+                RegionPixelPoint(x: pixel.x + offset.x, y: pixel.y + offset.y)
+            )), false)
+        }
+        if let slowDisplay, slowDisplay != display {
+            end()
+        }
+        guard slowDisplay != nil else {
+            begin(on: display, at: location)
+            return (display.global(forPixel: precision.lastWarp), true)
+        }
+
+        residual.x += event.deltaX * scale
+        residual.y += event.deltaY * scale
+        let step = RegionPixelPoint(x: Int(residual.x.rounded(.towardZero)), y: Int(residual.y.rounded(.towardZero)))
+        residual.x -= CGFloat(step.x)
+        residual.y -= CGFloat(step.y)
+        let previous = precision.lastWarp
+        guard step.x != 0 || step.y != 0 else { return (display.global(forPixel: previous), true) }
+
+        let moved = RegionPixelPoint(x: previous.x + step.x, y: previous.y + step.y)
+        var settled = precision.next(moved) ?? moved
+        let clamped = display.clamp(settled)
+        if clamped != settled {
+            precision.rebase(clamped)
+            settled = clamped
+        }
+        if settled != previous {
+            warp(to: settled, on: display)
+        }
+        return (display.global(forPixel: settled), true)
+    }
+
+    /// Moves the pointer by whole capture pixels and returns its new AppKit global location.
+    func nudge(dx: Int, dy: Int, frame: CGRect, scale: CGFloat) -> CGPoint {
+        let display = Display(frame: frame, scale: scale)
+        let start = slowDisplay == display ? precision.lastWarp : currentPixel(on: display)
+        return move(to: RegionPixelPoint(x: start.x + dx, y: start.y + dy), on: display)
+    }
+
+    /// Puts the pointer on a capture-pixel edge, so a press after keyboard aiming starts there.
+    @discardableResult
+    func move(to pixel: RegionPixelPoint, frame: CGRect, scale: CGFloat) -> CGPoint {
+        move(to: pixel, on: Display(frame: frame, scale: scale))
+    }
+
+    func end() {
+        if detached {
+            CGAssociateMouseAndMouseCursorPosition(1)
+            detached = false
+        }
+        if cursorHidden {
+            NSCursor.unhide()
+            cursorHidden = false
+        }
+        guard let display = slowDisplay else { return }
+        // Keep the slowed position as the pointer, although the cursor is on a whole point.
+        let pointer = precision.lastWarp
+        offset = RegionPixelPoint(x: pointer.x - cursorPixel.x, y: pointer.y - cursorPixel.y)
+        offsetDisplay = display
+        precision.reset()
+        residual = .zero
+        slowDisplay = nil
+        onSlowEnded?()
+    }
+
+    private func currentPixel(on display: Display) -> RegionPixelPoint {
+        let pixel = display.pixel(forGlobal: NSEvent.mouseLocation)
+        guard offsetDisplay == display else { return pixel }
+        return display.clamp(RegionPixelPoint(x: pixel.x + offset.x, y: pixel.y + offset.y))
+    }
+
+    private func move(to pixel: RegionPixelPoint, on display: Display) -> CGPoint {
+        if let slowDisplay, slowDisplay != display {
+            end()
+        }
+        let target = display.clamp(pixel)
+        warp(to: target, on: display)
+        if isSlowing {
+            precision.rebase(target)
+            residual = .zero
+        } else {
+            offset = RegionPixelPoint(x: target.x - cursorPixel.x, y: target.y - cursorPixel.y)
+            offsetDisplay = display
+        }
+        return display.global(forPixel: target)
+    }
+
+    private func begin(on display: Display, at location: CGPoint) {
+        var start = display.pixel(forGlobal: location)
+        if offsetDisplay == display {
+            start = display.clamp(RegionPixelPoint(x: start.x + offset.x, y: start.y + offset.y))
+        }
+        slowDisplay = display
+        _ = precision.next(start)
+        residual = .zero
+        // The crosshair shows the slowed position; the system cursor would hop between warps.
+        if !cursorHidden {
+            NSCursor.hide()
+            cursorHidden = true
+        }
+        if !detached {
+            detached = CGAssociateMouseAndMouseCursorPosition(0) == .success
+        }
+        warp(to: start, on: display)
+    }
+
+    /// Warps the real cursor to the whole point at or before `pixel`, and remembers its pixel.
+    private func warp(to pixel: RegionPixelPoint, on display: Display) {
+        let primaryHeight = CaptureCoordinateMath.primaryDisplayHeight(forDisplayFrames: NSScreen.screens.map(\.frame))
+        let location = display.global(forPixel: pixel)
+        let point = CGPoint(x: location.x.rounded(.down), y: (primaryHeight - location.y).rounded(.down))
+        CGWarpMouseCursorPosition(point)
+        cursorPixel = display.pixel(forGlobal: CGPoint(x: point.x, y: primaryHeight - point.y))
+        // A warp pauses mouse input briefly unless the cursor is attached again right away.
+        if !detached {
+            CGAssociateMouseAndMouseCursorPosition(1)
+        }
     }
 }
 
@@ -559,6 +785,12 @@ private class RegionSelectorController {
     private var snapSession = 0
     /// The overlay the pointer was last over while snapping; only it shows the highlight.
     private weak var snapView: RegionSelectionView?
+    private let cursor = RegionCursorController(
+        slowPointerPercent: CaptureSettings.shared.regionSlowPointerPercent
+    )
+    private var aspectRatio = RegionDragGeometry.aspectRatio(CaptureSettings.shared.regionAspectRatio)
+    /// True while Space moving a region turned the magnifier on although M had it off.
+    private var magnifierShownForMove = false
 
     init(
         screen: NSScreen? = nil,
@@ -619,6 +851,8 @@ private class RegionSelectorController {
             }
             view.confirmRegionSelection = confirmRegionSelection
             view.showRegionCaptureInstructions = showRegionCaptureInstructions
+            view.cursorController = cursor
+            view.aspectRatio = aspectRatio
             view.setAccessibilityElement(true)
             let confirmation = confirmRegionSelection
                 ? "Press Return to confirm the selected region."
@@ -626,7 +860,7 @@ private class RegionSelectorController {
             let modeHint = (frozenFrames == nil ? "" : "Screen frozen. ")
                 + "Press S to snap to the area under the pointer. Use Up Arrow and Down Arrow to choose a larger or smaller area, then click or press Return to select it."
             view.setAccessibilityLabel(
-                "Choose a region to capture. Use arrow keys to move one capture pixel, or Shift and an arrow key to move ten pixels. Press Space to start, then press Space or click to finish. You can also drag with the mouse. \(modeHint) \(confirmation) Press M to toggle the pixel magnifier, or Escape to cancel."
+                "Choose a region to capture. Use arrow keys to move one capture pixel, or Shift and an arrow key to move ten pixels. Press Space to start, then press Space or click to finish. You can also drag with the mouse. While dragging, arrow keys move the pointer one capture pixel, Shift and an arrow key ten pixels. Hold Command to slow the pointer, Space to move the whole region, Shift to lock it to a ratio, and Option to draw it from the center. Press 1 to 5 to choose 1 to 1, 16 to 9, 9 to 16, 4 to 3 or 3 to 2. \(modeHint) \(confirmation) Press M to toggle the pixel magnifier, or Escape to cancel."
             )
             view.onComplete = { [weak self] region in
                 self?.finish(with: region)
@@ -673,6 +907,10 @@ private class RegionSelectorController {
                 guard let self, let view, let window = view.window else { return }
                 self.commitSnap(in: view, at: window.convertPoint(toScreen: view.convert(point, to: nil)))
             }
+            view.onMoveHeldChanged = { [weak self, weak view] held in
+                guard let self, let view else { return }
+                self.moveRegionMagnifiers(held, in: view)
+            }
             view.onExit = { [weak self, weak view] in
                 guard let self, let view, self.magnifierView === view,
                       !view.isDragging, !view.keyboardSelectionActive else { return }
@@ -683,7 +921,10 @@ private class RegionSelectorController {
             windows.append(window)
         }
 
-        localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        cursor.onSlowEnded = { [weak self] in
+            self?.selectionViews.forEach { $0.slowPointerEnded() }
+        }
+        localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak self] event in
             guard let self else { return event }
             return self.handleKey(event)
         }
@@ -696,7 +937,15 @@ private class RegionSelectorController {
             forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
+                self?.cursor.end()
                 self?.setMagnifierActive(false)
+            }
+        })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.cursor.end()
             }
         })
         observers.append(NotificationCenter.default.addObserver(
@@ -771,9 +1020,39 @@ private class RegionSelectorController {
             return nil
         }
         guard windows.contains(where: { $0.isKeyWindow }) else { return event }
+        if event.type == .flagsChanged {
+            if !event.modifierFlags.contains(RegionCursorController.slowModifier) {
+                cursor.end()
+            }
+            selectionViews.forEach { $0.setModifiers(event.modifierFlags) }
+            return event
+        }
+        if let dragging = selectionViews.first(where: { $0.isMouseDragging }),
+           let handled = handleDragKey(event, in: dragging) {
+            return handled ? nil : event
+        }
+        if event.type == .keyUp, event.keyCode == 49, selectionViews.contains(where: { $0.moveHeld }) {
+            selectionViews.forEach { $0.setMoveHeld(false) }
+            return nil
+        }
+        guard event.type == .keyDown else { return event }
+        if let index = Self.aspectRatioIndex(event) {
+            if !event.isARepeat {
+                setAspectRatio(RegionDragGeometry.aspectRatios[index])
+            }
+            return nil
+        }
         if event.type == .keyDown,
            event.charactersIgnoringModifiers?.lowercased() == "m",
            event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+            if magnifierShownForMove {
+                // M while Space shows the magnifier keeps it on, now as the saved choice.
+                magnifierShownForMove = false
+                if !event.isARepeat {
+                    CaptureSettings.shared.regionMagnifierEnabled = true
+                }
+                return nil
+            }
             let active = magnifierState.activeAfterKeyDown(isRepeat: event.isARepeat)
             if !event.isARepeat {
                 CaptureSettings.shared.regionMagnifierEnabled = active
@@ -855,6 +1134,69 @@ private class RegionSelectorController {
             view.beginKeyboardSelection(at: keyboardStartPoint(in: view), geometry: geometry)
         }
         return view.handleKeyboardEvent(event) ? nil : event
+    }
+
+    /// Keys while a mouse drag is in progress: arrows nudge the pointer, Space moves the region.
+    /// Returns nil for keys the drag does not use.
+    private func handleDragKey(_ event: NSEvent, in view: RegionSelectionView) -> Bool? {
+        let keyCode = Int(event.keyCode)
+        switch event.type {
+        case .keyDown where [123, 124, 125, 126].contains(keyCode):
+            guard !event.modifierFlags.contains(.control) else { return true }
+            let step = event.modifierFlags.contains(.shift) ? 10 : 1
+            switch keyCode {
+            case 123: view.nudgePointer(dx: -step, dy: 0)
+            case 124: view.nudgePointer(dx: step, dy: 0)
+            case 125: view.nudgePointer(dx: 0, dy: step)
+            default: view.nudgePointer(dx: 0, dy: -step)
+            }
+            return true
+        case .keyDown where keyCode == 49:
+            // Space moves the dragged region; it must not start or finish a keyboard selection.
+            view.setMoveHeld(true)
+            return true
+        case .keyUp where keyCode == 49:
+            view.setMoveHeld(false)
+            return true
+        case .keyDown where [36, 76].contains(keyCode):
+            return true
+        default:
+            return nil
+        }
+    }
+
+    /// Number keys 1 to 5, on the main row or the keypad, pick the ratio Shift locks to.
+    private static func aspectRatioIndex(_ event: NSEvent) -> Int? {
+        guard event.type == .keyDown, !event.modifierFlags.contains(.control) else { return nil }
+        let keys: [UInt16] = [18, 19, 20, 21, 23]
+        let keypad: [UInt16] = [83, 84, 85, 86, 87]
+        return keys.firstIndex(of: event.keyCode) ?? keypad.firstIndex(of: event.keyCode)
+    }
+
+    private func setAspectRatio(_ ratio: RegionAspectRatio) {
+        aspectRatio = ratio
+        CaptureSettings.shared.regionAspectRatio = ratio.id
+        selectionViews.forEach { $0.aspectRatio = ratio }
+        AccessibilityAnnouncementService.shared.announce("Shift locks the region to \(ratio.id)", priority: .medium)
+    }
+
+    /// Space moving a region shows a magnifier on the pointer and one on the opposite corner,
+    /// even when M has the magnifier off.
+    private func moveRegionMagnifiers(_ held: Bool, in view: RegionSelectionView) {
+        guard !didFinish else { return }
+        if held {
+            if !magnifierState.isActive {
+                magnifierShownForMove = true
+                setMagnifierActive(true)
+            } else {
+                moveMagnifier(in: view, to: view.magnifierPoint)
+            }
+        } else if magnifierShownForMove {
+            magnifierShownForMove = false
+            setMagnifierActive(false)
+        } else {
+            moveMagnifier(in: view, to: view.magnifierPoint)
+        }
     }
 
     private static func isRegionSelectionKey(_ event: NSEvent) -> Bool {
@@ -1152,10 +1494,15 @@ private class RegionSelectorController {
             return
         }
         guard !samplerFailed, samplerReady, let sampler, let geometry = view.magnifierGeometry else { return }
-        let request = RegionMagnifierRequest(
+        var request = RegionMagnifierRequest(
             token: magnifierState.nextRequest(),
             bounds: geometry.liveSampleBounds(forImageBoundary: view.magnifierImageBoundary(geometry))
         )
+        if let corner = view.moveMagnifierCorner {
+            request.secondaryBounds = geometry.liveSampleBounds(
+                forImageBoundary: geometry.imageBoundary(forSelectionPoint: corner.edge)
+            )
+        }
         sampler.update(request)
     }
 
@@ -1253,6 +1600,8 @@ private class RegionSelectorController {
     private func finish(with region: CaptureRegion?) {
         guard !didFinish else { return }
         didFinish = true
+        cursor.end()
+        magnifierShownForMove = false
         keyboardOwner = nil
         keyboardGeometrySessions.removeAll()
         setMagnifierActive(false)
@@ -1288,6 +1637,22 @@ private class RegionSelectionView: NSView {
     var onSnapStep: ((Int) -> Bool)?
     /// Asks to capture the snap area at this view point (a click while snapping).
     var onSnapCommit: ((NSPoint) -> Void)?
+    /// Space started or stopped moving the dragged region.
+    var onMoveHeldChanged: ((Bool) -> Void)?
+    var cursorController: RegionCursorController?
+    /// The ratio Shift locks a drag to.
+    var aspectRatio = RegionDragGeometry.square {
+        didSet { refreshDrag() }
+    }
+    /// Where the slowed pointer is while Command is held; the system cursor is hidden then.
+    private var slowPointerPoint: NSPoint?
+    /// The drag's anchor corner (or centre with Option) in display-local capture-pixel edges.
+    private var dragAnchor: RegionPixelPoint?
+    private var lastPointerEdge: RegionPixelPoint?
+    private var modifiers: NSEvent.ModifierFlags = []
+    private(set) var moveHeld = false
+    /// The region the drag selects; release captures exactly this.
+    private var dragRegion: RegionPixelRect?
 
     private var startPoint: NSPoint?
     private var currentPoint: NSPoint?
@@ -1329,6 +1694,120 @@ private class RegionSelectionView: NSView {
 
     var isDragging: Bool { startPoint != nil }
     var isMouseDragging: Bool { startPoint != nil }
+
+    /// The capture-pixel grid of this display: the magnifier's when it matches, else the screen's.
+    private var pointerGeometry: RegionMagnifierGeometry? {
+        guard let screen = window?.screen else { return nil }
+        return magnifierGeometry.flatMap { $0.screenFrame == screen.frame ? $0 : nil }
+            ?? RegionMagnifierGeometry(
+                screenFrame: screen.frame,
+                contentRect: CGRect(origin: .zero, size: screen.frame.size),
+                scale: screen.backingScaleFactor
+            )
+    }
+
+    /// The region corner opposite the pointer while Space moves the region, for a second magnifier.
+    var moveMagnifierCorner: (edge: RegionPixelPoint, pixel: RegionPixelPoint)? {
+        guard moveHeld, freeform, let region = dragRegion, let pointer = lastPointerEdge else { return nil }
+        return RegionDragGeometry.oppositeCorner(of: region, pointer: pointer)
+    }
+
+    /// The pointer for a mouse event: slowed while Command is held, and kept on the capture pixel
+    /// a nudge put it on; otherwise the event's location.
+    private func pointerPoint(for event: NSEvent) -> NSPoint {
+        modifiers = event.modifierFlags
+        let point = clampedPoint(convert(event.locationInWindow, from: nil))
+        guard let cursorController, let window, let geometry = pointerGeometry,
+              let pointer = cursorController.pointer(
+                for: event, at: window.convertPoint(toScreen: event.locationInWindow),
+                frame: geometry.screenFrame, scale: geometry.scale
+              ) else { return point }
+        let adjusted = clampedPoint(convert(window.convertPoint(fromScreen: pointer.location), from: nil))
+        if pointer.slowed {
+            slowPointerPoint = adjusted
+            needsDisplay = true
+        }
+        return adjusted
+    }
+
+    func slowPointerEnded() {
+        guard slowPointerPoint != nil else { return }
+        slowPointerPoint = nil
+        needsDisplay = true
+    }
+
+    /// Shift, Option and Command changed; the region follows at once, without a mouse move.
+    func setModifiers(_ flags: NSEvent.ModifierFlags) {
+        modifiers = flags
+        refreshDrag()
+        needsDisplay = true
+    }
+
+    func setMoveHeld(_ held: Bool) {
+        guard held != moveHeld, !held || (isMouseDragging && freeform) else { return }
+        moveHeld = held
+        refreshDrag()
+        onMoveHeldChanged?(held)
+    }
+
+    /// Moves the real cursor by whole capture pixels during a drag, so arrows fine-tune the corner
+    /// under the pointer and releasing the button keeps it.
+    func nudgePointer(dx: Int, dy: Int) {
+        guard isMouseDragging, let cursorController, let window, let geometry = pointerGeometry else { return }
+        let global = cursorController.nudge(dx: dx, dy: dy, frame: geometry.screenFrame, scale: geometry.scale)
+        let point = clampedPoint(convert(window.convertPoint(fromScreen: global), from: nil))
+        if cursorController.isSlowing {
+            slowPointerPoint = point
+        }
+        dragPointer(to: point)
+    }
+
+    private func dragPointer(to point: NSPoint) {
+        guard let start = startPoint else { return }
+        updateDrag(from: start, to: point)
+        guard !hasStartCorner else { return }
+        currentPoint = point
+        updateDragRegion()
+        onMove?(point)
+        needsDisplay = true
+    }
+
+    private func refreshDrag() {
+        guard isMouseDragging, freeform, let point = currentPoint else { return }
+        updateDragRegion()
+        onMove?(point)
+        needsDisplay = true
+    }
+
+    /// Builds the region from the anchor and the pointer. Space moves the anchor with the pointer,
+    /// Shift locks the ratio and Option makes the anchor the centre.
+    private func updateDragRegion() {
+        guard let point = currentPoint, let geometry = pointerGeometry else { return }
+        let pointer = geometry.selectionPoint(forViewPoint: point)
+        guard freeform, var anchor = dragAnchor else {
+            lastPointerEdge = pointer
+            return
+        }
+        let size = geometry.selectionSize
+        if moveHeld, let previous = lastPointerEdge {
+            anchor = RegionDragGeometry.moveAnchor(
+                anchor, previousPointer: previous, pointer: pointer, frameWidth: size.width, frameHeight: size.height
+            )
+            dragAnchor = anchor
+        }
+        lastPointerEdge = pointer
+        dragRegion = RegionDragGeometry.region(
+            anchor: anchor, pointer: pointer,
+            fromCenter: modifiers.contains(.option),
+            ratio: modifiers.contains(.shift) ? aspectRatio : nil,
+            frameWidth: size.width, frameHeight: size.height
+        )
+    }
+
+    private var dragCaptureRegion: CaptureRegion? {
+        guard freeform, let region = dragRegion, let geometry = pointerGeometry else { return nil }
+        return keyboardCaptureRegion(region, geometry: geometry)
+    }
     var keyboardAimViewPoint: NSPoint {
         guard let geometry = keyboardGeometry, let point = keyboardSelection?.point else { return magnifierPoint }
         return NSPoint(
@@ -1398,6 +1877,8 @@ private class RegionSelectionView: NSView {
             }
             selection.move(dx: delta.x, dy: delta.y)
             keyboardSelection = selection
+            // Keep the real cursor on the crosshair, so a press after nudging starts there.
+            cursorController?.move(to: selection.point, frame: geometry.screenFrame, scale: geometry.scale)
             moveMagnifier(to: keyboardAimViewPoint)
             updateKeyboardAccessibilityValue()
             onMove?(keyboardAimViewPoint)
@@ -1530,9 +2011,8 @@ private class RegionSelectionView: NSView {
             }
             drawKeyboardCrosshair(at: keyboardAimViewPoint)
             drawKeyboardReadout()
-        } else if freeform, let start = startPoint, let current = currentPoint {
-            let rawRect = makeRect(from: start, to: current)
-            let selectionRect = displayRect(for: rawRect) ?? rawRect
+        } else if freeform, startPoint != nil, let region = dragRegion, let geometry = pointerGeometry {
+            let selectionRect = geometry.viewRect(forSelectionRect: region)
 
             // Clear the selection area
             NSColor.clear.setFill()
@@ -1552,13 +2032,19 @@ private class RegionSelectionView: NSView {
             dashedPath.stroke()
 
             // Draw dimensions label
-            drawDimensionsLabel(for: rawRect)
+            drawDimensionsLabel(for: region, near: selectionRect)
         } else if snapMode, let snapFrame {
             drawSnap(snapFrame)
+        }
+        if let slowPointerPoint, !keyboardSelectionActive {
+            drawKeyboardCrosshair(at: slowPointerPoint)
         }
         drawHint()
         if magnifierVisible {
             drawMagnifier()
+            if let corner = moveMagnifierCorner {
+                drawMoveMagnifier(corner)
+            }
         }
     }
 
@@ -1690,11 +2176,13 @@ private class RegionSelectionView: NSView {
             case .ready:
                 text = "Return to capture · Esc to cancel"
             }
+        } else if isMouseDragging && freeform {
+            text = "Space moves · Shift locks \(aspectRatio.id) (1–5 change) · ⌥ from center · Arrows nudge · ⌘ slows · Release to \(action) · Esc to cancel"
         } else if snapMode {
             text = "Click or Return to \(action)  ·  Scroll or ↑ ↓ for a larger or smaller area  ·  Drag to select  ·  S to stop snapping  ·  Esc to cancel"
         } else {
             text = (frozenImage == nil ? "" : "Screen frozen · ")
-                + "Drag or use arrows · Space to start · S to snap · M to magnify · Esc to cancel"
+                + "Drag or use arrows · Space to start · ⌘ to slow · Shift locks \(aspectRatio.id) (1–5) · S to snap · M to magnify · Esc to cancel"
         }
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 12, weight: .medium),
@@ -1818,9 +2306,45 @@ private class RegionSelectionView: NSView {
     }
 
     private func drawMagnifier() {
+        let geometry = magnifierGeometry
+        let labelEdge: CGPoint?
+        if let geometry, !magnifierUnavailable {
+            if keyboardSelectionActive, let point = keyboardSelection?.point {
+                labelEdge = CGPoint(x: CGFloat(point.x), y: CGFloat(point.y))
+            } else {
+                labelEdge = geometry.imageBoundary(forViewPoint: magnifierPoint)
+            }
+        } else {
+            labelEdge = nil
+        }
+        drawMagnifierPanel(
+            at: magnifierPoint,
+            sample: magnifierSample.map { ($0.bounds, $0.image) },
+            pixel: geometry?.imagePixel(forViewPoint: magnifierPoint),
+            edge: geometry.map(magnifierImageBoundary),
+            labelEdge: labelEdge
+        )
+    }
+
+    /// The second magnifier, on the region corner opposite the pointer while Space moves it.
+    private func drawMoveMagnifier(_ corner: (edge: RegionPixelPoint, pixel: RegionPixelPoint)) {
+        guard let geometry = magnifierGeometry ?? pointerGeometry else { return }
+        drawMagnifierPanel(
+            at: geometry.viewPoint(forSelectionPoint: corner.edge),
+            sample: magnifierGeometry == nil ? nil : magnifierSample?.secondary,
+            pixel: geometry.imagePixel(forSelectionPixel: corner.pixel),
+            edge: geometry.imageBoundary(forSelectionPoint: corner.edge),
+            labelEdge: magnifierUnavailable ? nil : CGPoint(x: CGFloat(corner.edge.x), y: CGFloat(corner.edge.y))
+        )
+    }
+
+    private func drawMagnifierPanel(
+        at point: NSPoint, sample: (bounds: CGRect, image: CGImage)?,
+        pixel: CGPoint?, edge: CGPoint?, labelEdge: CGPoint?
+    ) {
         let panelSize = CGSize(width: 180, height: showRegionCaptureInstructions ? 204 : 180)
         let origin = RegionMagnifierGeometry.placeMagnifier(
-            at: magnifierPoint, in: bounds.size, magnifier: panelSize, gap: 20
+            at: point, in: bounds.size, magnifier: panelSize, gap: 20
         )
         let panel = NSRect(origin: origin, size: panelSize)
         NSColor(white: 0.11, alpha: 0.96).setFill()
@@ -1831,9 +2355,11 @@ private class RegionSelectionView: NSView {
         let imageRect = NSRect(x: panel.minX + 10, y: panel.maxY - 170, width: 160, height: 160)
         NSColor(white: 0.06, alpha: 1).setFill()
         imageRect.fill()
-        if let geometry = magnifierGeometry, let sample = magnifierSample,
+        if let geometry = magnifierGeometry, let sample, let pixel, let edge,
            let context = NSGraphicsContext.current?.cgContext {
-            drawMagnifierSample(sample, geometry: geometry, in: imageRect, context: context)
+            drawMagnifierSample(
+                sample, geometry: geometry, pixel: pixel, edge: edge, in: imageRect, context: context
+            )
         } else {
             let message = magnifierUnavailable ? "Magnifier unavailable" : "Loading magnifier…"
             let attributes: [NSAttributedString.Key: Any] = [
@@ -1855,14 +2381,8 @@ private class RegionSelectionView: NSView {
         ("PIXEL EDGE" as NSString).draw(
             at: NSPoint(x: panel.minX + 10, y: panel.minY + 11), withAttributes: labelAttributes
         )
-        if let geometry = magnifierGeometry, !magnifierUnavailable {
-            let edge: CGPoint
-            if keyboardSelectionActive, let point = keyboardSelection?.point {
-                edge = CGPoint(x: CGFloat(point.x), y: CGFloat(point.y))
-            } else {
-                edge = geometry.imageBoundary(forViewPoint: magnifierPoint)
-            }
-            let text = "\(Int(edge.x)), \(Int(edge.y)) px"
+        if let labelEdge {
+            let text = "\(Int(labelEdge.x)), \(Int(labelEdge.y)) px"
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: RegionLabelFont.monospaced10,
                 .foregroundColor: NSColor.white,
@@ -1875,13 +2395,12 @@ private class RegionSelectionView: NSView {
     }
 
     private func drawMagnifierSample(
-        _ sample: RegionMagnifierSample, geometry: RegionMagnifierGeometry,
-        in imageRect: NSRect, context: CGContext
+        _ sample: (bounds: CGRect, image: CGImage), geometry: RegionMagnifierGeometry,
+        pixel: CGPoint, edge: CGPoint, in imageRect: NSRect, context: CGContext
     ) {
         // Samples arrive after the pointer moves. Lay out the panel for where the pointer is now and
         // put the latest sample at its own place in it, so the crosshair and pixel box stay locked
         // to the pointer instead of jumping ahead of a stale image for a frame.
-        let edge = magnifierImageBoundary(geometry)
         let frame = geometry.sampleBounds(forImageBoundary: edge)
         let cellWidth = imageRect.width / frame.width
         let cellHeight = imageRect.height / frame.height
@@ -1900,10 +2419,8 @@ private class RegionSelectionView: NSView {
         if keyboardSelectionActive, let keyboardGeometry,
            let pixels = keyboardSelection?.previewRegion, pixels.width > 0, pixels.height > 0 {
             highlightedRegion = keyboardCaptureRegion(pixels, geometry: keyboardGeometry)
-        } else if freeform, let start = startPoint, let current = currentPoint {
-            highlightedRegion = captureRegion(for: makeRect(from: start, to: current))
         } else {
-            highlightedRegion = nil
+            highlightedRegion = dragCaptureRegion
         }
         if let region = highlightedRegion {
             let selection = CaptureCoordinateMath.cropPixelRect(
@@ -1938,7 +2455,6 @@ private class RegionSelectionView: NSView {
         grid.lineWidth = 1
         grid.stroke()
 
-        let pixel = geometry.imagePixel(forViewPoint: magnifierPoint)
         let pixelRect = NSRect(
             x: imageRect.minX + (pixel.x - frame.minX) * cellWidth,
             y: imageRect.maxY - (pixel.y - frame.minY + 1) * cellHeight,
@@ -1965,16 +2481,15 @@ private class RegionSelectionView: NSView {
         context.restoreGState()
     }
 
-    private func drawDimensionsLabel(for rect: NSRect) {
+    /// The readout is the drag region itself, so it always matches what release captures.
+    private func drawDimensionsLabel(for region: RegionPixelRect, near rect: NSRect) {
         guard showRegionCaptureInstructions else { return }
-        guard rect.width >= 1, rect.height >= 1 else { return }
-        guard let region = captureRegion(for: rect) else { return }
+        guard region.width >= 1, region.height >= 1 else { return }
 
-        let pixelWidth = region.pixelWidth
-        let pixelHeight = region.pixelHeight
-        let x = Int((region.sourceRect.minX * region.scaleFactor).rounded())
-        let y = Int((region.sourceRect.minY * region.scaleFactor).rounded())
-        let text = "X \(x), Y \(y)  ·  \(pixelWidth) × \(pixelHeight) px"
+        var text = "X \(region.x), Y \(region.y)  ·  \(region.width) × \(region.height) px"
+        if modifiers.contains(.shift) {
+            text += "  ·  \(aspectRatio.id)"
+        }
         let attrs: [NSAttributedString.Key: Any] = [
             .font: RegionLabelFont.monospaced12,
             .foregroundColor: NSColor.white,
@@ -1998,9 +2513,14 @@ private class RegionSelectionView: NSView {
     override func mouseDown(with event: NSEvent) {
         let anchored = hasStartCorner
         guard anchored || beginMouseSelection() else { return }
-        let point = clampedPoint(convert(event.locationInWindow, from: nil))
+        let point = pointerPoint(for: event)
         startPoint = point
         currentPoint = point
+        modifiers = event.modifierFlags
+        dragAnchor = pointerGeometry?.selectionPoint(forViewPoint: point)
+        lastPointerEdge = dragAnchor
+        dragRegion = nil
+        moveHeld = false
         // Keep an anchored corner or snap target until the press becomes a freeform drag.
         freeform = !anchored && !snapMode
         if !anchored { onMove?(point) }
@@ -2015,7 +2535,7 @@ private class RegionSelectionView: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        let point = clampedPoint(convert(event.locationInWindow, from: nil))
+        let point = pointerPoint(for: event)
         if keyboardPreparation || keyboardSelectionActive {
             guard event.deltaX != 0 || event.deltaY != 0 else { return }
             if keyboardPreparation {
@@ -2075,21 +2595,27 @@ private class RegionSelectionView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let start = startPoint else { return }
-        let current = clampedPoint(convert(event.locationInWindow, from: nil))
-        updateDrag(from: start, to: current)
-        guard !hasStartCorner else { return }
-        currentPoint = current
-        onMove?(current)
-        needsDisplay = true
+        guard startPoint != nil else { return }
+        dragPointer(to: pointerPoint(for: event))
     }
 
     override func mouseUp(with event: NSEvent) {
         guard let start = startPoint else { return }
-        let end = clampedPoint(convert(event.locationInWindow, from: nil))
-        updateDrag(from: start, to: end)
+        let end = pointerPoint(for: event)
+        // The region is the last one drawn, so Space, Shift and Option still apply at release.
+        dragPointer(to: end)
+        let region = dragRegion
+        let geometry = pointerGeometry
+        let wasMoving = moveHeld
         startPoint = nil
         currentPoint = nil
+        dragAnchor = nil
+        lastPointerEdge = nil
+        dragRegion = nil
+        moveHeld = false
+        if wasMoving {
+            onMoveHeldChanged?(false)
+        }
         needsDisplay = true
         if !freeform {
             if keyboardPreparation {
@@ -2102,15 +2628,12 @@ private class RegionSelectionView: NSView {
             return
         }
         freeform = false
-        let selectionRect = makeRect(from: start, to: end)
-
-        guard selectionRect.width >= 10, selectionRect.height >= 10 else {
+        guard let region, region.width >= 2, region.height >= 2, let geometry else {
             onMove?(end)
             return
         }
-
-        guard let region = captureRegion(for: selectionRect) else { return }
-        finishPointerSelection(region)
+        guard let capture = keyboardCaptureRegion(region, geometry: geometry) else { return }
+        finishPointerSelection(capture)
     }
 
     override func keyDown(with event: NSEvent) {
@@ -2153,15 +2676,6 @@ private class RegionSelectionView: NSView {
         onMove?(keyboardAimViewPoint)
         updateKeyboardAccessibilityValue()
         announceReady()
-    }
-
-    private func makeRect(from p1: NSPoint, to p2: NSPoint) -> NSRect {
-        NSRect(
-            x: min(p1.x, p2.x),
-            y: min(p1.y, p2.y),
-            width: abs(p2.x - p1.x),
-            height: abs(p2.y - p1.y)
-        )
     }
 
     private func clampedPoint(_ point: NSPoint) -> NSPoint {
