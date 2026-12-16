@@ -310,6 +310,38 @@ final class ScreenshotFixtureTests: XCTestCase {
         }
     }
 
+    func testMiterJoinsGrowSharpShapeBoundsToTheirTips() {
+        let rect = CGRect(x: 0, y: 0, width: 200, height: 200)
+        var parameters = ShapeParameters()
+        parameters.starPoints = 4
+        parameters.starInnerRatio = 0.2
+        // Each tip's neighbors sit 20 px from the center, 45° off its axis.
+        let dx = 20 * cos(CGFloat.pi / 4)
+        let dy = 100 - dx
+        let tipFactor = hypot(dx, dy) / dx
+
+        let center = ShapeGeometry.strokeBounds(for: .star, in: rect, parameters: parameters, width: 20,
+                                                join: .miter, alignment: .center)
+        XCTAssertEqual(center.minY, -10 * tipFactor, accuracy: 0.01)
+        XCTAssertEqual(center.maxX, 200 + 10 * tipFactor, accuracy: 0.01)
+
+        let outside = ShapeGeometry.strokeBounds(for: .star, in: rect, parameters: parameters, width: 20,
+                                                 join: .miter, alignment: .outside)
+        XCTAssertEqual(outside.minY, -20 * tipFactor, accuracy: 0.01)
+        XCTAssertEqual(outside.minX, -20 * tipFactor, accuracy: 0.01)
+
+        let inside = ShapeGeometry.strokeBounds(for: .star, in: rect, parameters: parameters, width: 20,
+                                                join: .miter, alignment: .inside)
+        XCTAssertEqual(inside.minY, 0, accuracy: 0.01)
+
+        let round = ShapeGeometry.strokeBounds(for: .star, in: rect, parameters: parameters, width: 20,
+                                               join: .round, alignment: .center)
+        XCTAssertEqual(round.minX, -10, accuracy: 0.01)
+        XCTAssertEqual(round.minY, -10, accuracy: 0.01)
+        XCTAssertEqual(round.maxX, 210, accuracy: 0.01)
+        XCTAssertEqual(round.maxY, 210, accuracy: 0.01)
+    }
+
     func testShapeKindsMapToTheirTools() {
         XCTAssertEqual(ShapeKind.rectangle.editTool, .rectangle)
         XCTAssertEqual(ShapeKind.ellipse.editTool, .circle)

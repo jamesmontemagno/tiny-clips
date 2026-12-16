@@ -464,6 +464,100 @@ enum ShapeGeometry {
         return path
     }
 
+    /// The miter limit every shape stroke uses, in half-widths past the corner.
+    static let miterLimit: CGFloat = 10
+
+    /// How far a stroke reaches past the outline: half the width when centered, the full width
+    /// outside, and nothing inside, where it is clipped to the shape. Open shapes always center.
+    static func strokeReach(width: CGFloat, alignment: StrokeAlignment, isClosed: Bool) -> CGFloat {
+        let halfWidth = max(width, 0) / 2
+        guard isClosed else { return halfWidth }
+        switch alignment {
+        case .center: return halfWidth
+        case .outside: return halfWidth * 2
+        case .inside: return 0
+        }
+    }
+
+    /// The stroked outline's bounds in `rect` (y-down), including the tips a miter join leaves
+    /// at sharp corners: `reach / sin(angle / 2)`, capped at `miterLimit` reaches.
+    static func strokeBounds(for kind: ShapeKind, in rect: CGRect, parameters: ShapeParameters, width: CGFloat,
+                             join: StrokeJoin, alignment: StrokeAlignment, cap: StrokeCap = .round) -> CGRect {
+        let bounds = rect.standardized
+        let outline = path(for: kind, in: bounds, parameters: parameters).boundingBoxOfPath
+        let miterReach = strokeReach(width: width, alignment: alignment, isClosed: kind.isClosed)
+        let reach = !kind.isClosed && cap == .square ? miterReach * CGFloat(2).squareRoot() : miterReach
+        var result = outline.insetBy(dx: -reach, dy: -reach)
+        guard join == .miter, kind.usesJoin, miterReach > 0 else { return result }
+        for corner in corners(for: kind, in: bounds, parameters: parameters) {
+            guard let tip = miterTip(corner, reach: miterReach) else { continue }
+            result = result.union(CGRect(origin: tip, size: .zero))
+        }
+        return result
+    }
+
+    /// A vertex and the points its incoming and outgoing edges head from and toward.
+    struct Corner {
+        let point: CGPoint
+        let previous: CGPoint
+        let next: CGPoint
+    }
+
+    static func corners(for kind: ShapeKind, in rect: CGRect, parameters: ShapeParameters) -> [Corner] {
+        switch kind {
+        case .ellipse:
+            return []
+        case .rectangle:
+            guard clampedCornerRadius(parameters.cornerRadius, in: rect) <= 0 else { return [] }
+            return polygonCorners([
+                CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
+                CGPoint(x: rect.maxX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.maxY),
+            ], closed: true)
+        case .heart:
+            return heartCurves.indices.map { index in
+                let following = heartCurves[(index + 1) % heartCurves.count]
+                return Corner(
+                    point: map(heartCurves[index].end, to: rect, flipped: false),
+                    previous: map(heartCurves[index].control2, to: rect, flipped: false),
+                    next: map(following.control1, to: rect, flipped: false)
+                )
+            }
+        case .star, .triangle, .diamond, .polygon, .checkmark, .xmark:
+            return (subpaths(for: kind, in: rect, parameters: parameters) ?? []).flatMap {
+                polygonCorners($0, closed: kind.isClosed)
+            }
+        }
+    }
+
+    private static func polygonCorners(_ points: [CGPoint], closed: Bool) -> [Corner] {
+        guard points.count >= 3 else { return [] }
+        let indices = closed ? Array(points.indices) : Array(1..<(points.count - 1))
+        return indices.map { index in
+            Corner(point: points[index],
+                   previous: points[(index + points.count - 1) % points.count],
+                   next: points[(index + 1) % points.count])
+        }
+    }
+
+    /// Where a miter join's tip lands, or nil when the corner has no turn to miter.
+    static func miterTip(_ corner: Corner, reach: CGFloat) -> CGPoint? {
+        let toPrevious = CGVector(dx: corner.previous.x - corner.point.x, dy: corner.previous.y - corner.point.y)
+        let toNext = CGVector(dx: corner.next.x - corner.point.x, dy: corner.next.y - corner.point.y)
+        let previousLength = hypot(toPrevious.dx, toPrevious.dy)
+        let nextLength = hypot(toNext.dx, toNext.dy)
+        guard previousLength > 0, nextLength > 0, reach > 0 else { return nil }
+        let a = CGVector(dx: toPrevious.dx / previousLength, dy: toPrevious.dy / previousLength)
+        let b = CGVector(dx: toNext.dx / nextLength, dy: toNext.dy / nextLength)
+        let cosine = min(max(a.dx * b.dx + a.dy * b.dy, -1), 1)
+        let halfAngleSine = sin(acos(cosine) / 2)
+        let bisector = CGVector(dx: -(a.dx + b.dx), dy: -(a.dy + b.dy))
+        let bisectorLength = hypot(bisector.dx, bisector.dy)
+        guard halfAngleSine > 0, bisectorLength > 1e-9 else { return nil }
+        let length = min(reach / halfAngleSine, reach * miterLimit)
+        return CGPoint(x: corner.point.x + bisector.dx / bisectorLength * length,
+                       y: corner.point.y + bisector.dy / bisectorLength * length)
+    }
+
     private static func regularPoints(count: Int, radius: (Int) -> CGFloat) -> [CGPoint] {
         (0..<count).map { index in
             let angle = -CGFloat.pi / 2 + 2 * CGFloat.pi * CGFloat(index) / CGFloat(count)

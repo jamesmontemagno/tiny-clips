@@ -2684,11 +2684,11 @@ class ScreenshotEditorViewModel: ObservableObject {
             return bounds(of: corners)
         case .shape:
             let rect = RotatableAnnotationGeometry.scaledRect(annotation.rect.standardized, in: size)
-            // Twice the width covers an outside stroke; miter joins reach past it at sharp points.
-            let stroked = ShapeGeometry.path(for: annotation.shapeKind, in: rect, parameters: annotation.shapeParameters)
-                .copy(strokingWithWidth: max(annotation.lineWidth, 1) * 2, lineCap: .round,
-                      lineJoin: annotation.lineJoin.cgLineJoin, miterLimit: 10)
-            let shape = stroked.boundingBoxOfPath.union(rect)
+            let shape = ShapeGeometry.strokeBounds(
+                for: annotation.shapeKind, in: rect, parameters: annotation.shapeParameters,
+                width: annotation.lineWidth, join: annotation.lineJoin,
+                alignment: annotation.strokeAlignment, cap: annotation.startCap
+            ).union(rect)
             let center = CGPoint(x: rect.midX, y: rect.midY)
             let corners = [
                 CGPoint(x: shape.minX, y: shape.minY), CGPoint(x: shape.maxX, y: shape.minY),
@@ -3742,6 +3742,7 @@ class ScreenshotEditorViewModel: ObservableObject {
                     strokeAlignedCG(path, alignment: annotation.strokeAlignment, width: strokeWidth, in: ctx)
                 } else {
                     ctx.setLineCap(annotation.startCap.cgLineCap)
+                    ctx.setMiterLimit(ShapeGeometry.miterLimit)
                     ctx.addPath(path)
                     ctx.strokePath()
                 }
@@ -4005,6 +4006,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.setLineWidth(width)
+        ctx.setMiterLimit(ShapeGeometry.miterLimit)
         guard alignment != .center else {
             ctx.addPath(shape)
             ctx.strokePath()
