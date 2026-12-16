@@ -907,6 +907,29 @@ final class StudioProjectFolderTests: XCTestCase {
     }
 
     @MainActor
+    func testDeselectAnnotationLetsGoOfItWithoutAnEdit() async throws {
+        let url = outsideURL.appendingPathComponent("Clip.mp4")
+        try copyMovieFixture("native.mp4", to: url)
+        var project = try store.getOrCreateFlatProject(request: StudioFlatProjectRequest(
+            videoURL: url, width: 64, height: 48, duration: 1, appVersion: "test"
+        ))
+        project.overlays.annotations = [StudioAnnotation(id: "a", end: 1)]
+        project = try store.save(project)
+        let vm = StudioViewModel(projectID: project.id, store: store)
+        await vm.load()
+        defer { vm.tearDown() }
+        XCTAssertFalse(vm.deselectAnnotation())
+        vm.selectAnnotation(0)
+        XCTAssertEqual(vm.selectedAnnotationIndex, 0)
+
+        XCTAssertTrue(vm.deselectAnnotation())
+        XCTAssertNil(vm.selectedAnnotationIndex)
+        XCTAssertEqual(vm.annotations.map(\.id), ["a"])
+        XCTAssertFalse(vm.canUndo)
+        XCTAssertFalse(vm.deselectAnnotation())
+    }
+
+    @MainActor
     func testDetailHeightFollowsTimelineEditsAndUndoButNotClipSelection() async throws {
         let url = outsideURL.appendingPathComponent("Clip.mp4")
         let second = outsideURL.appendingPathComponent("Second.mp4")

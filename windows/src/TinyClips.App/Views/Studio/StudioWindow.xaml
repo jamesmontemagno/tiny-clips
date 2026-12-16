@@ -463,10 +463,17 @@
                         </Grid>
                     </Border>
 
+                    <!--
+                        Transparent, so a press anywhere on the preview that no annotation or
+                        handle takes, around the picture included, comes here and lets go of
+                        the selected annotation.
+                    -->
                     <Border
                         x:Name="CanvasBorder"
                         Grid.Column="1"
-                        Padding="16">
+                        Padding="16"
+                        Background="Transparent"
+                        PointerPressed="OnCanvasPointerPressed">
                         <studio:StudioCanvasHost
                             x:Name="CanvasHost"
                             AutomationProperties.AutomationId="StudioPreview"

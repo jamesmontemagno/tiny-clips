@@ -99,7 +99,9 @@ public sealed partial class StudioWindow : Window
         InspectorHost.Child = _inspector;
         _timeline = new StudioTimelineControl(viewModel);
         TimelineHost.Child = _timeline;
-        CanvasHost.Children.Add(new StudioPreviewOverlay(viewModel));
+        var overlay = new StudioPreviewOverlay(viewModel);
+        overlay.CameraPressed += (_, _) => DeselectAnnotationFromPreview();
+        CanvasHost.Children.Add(overlay);
         ConnectClipStrip();
         _planPane = new StudioPlanPane(viewModel);
         ConnectPlanPane();
@@ -679,6 +681,45 @@ public sealed partial class StudioWindow : Window
         }
 
         return action;
+    }
+
+    /// <summary>
+    /// A press on the preview that nothing on it took: the picture away from every annotation,
+    /// or the space around the picture. A left click, a touch or a pen lets go of the selected
+    /// annotation, as Esc does.
+    /// </summary>
+    private void OnCanvasPointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (e.Pointer.PointerDeviceType == PointerDeviceType.Mouse
+            && !e.GetCurrentPoint(CanvasBorder).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        if (DeselectAnnotationFromPreview())
+        {
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>
+    /// Lets go of the selected annotation for a press on the preview away from it, and returns
+    /// whether there was one. Nothing changes while the project cannot be edited, as during an
+    /// export. The keyboard focus stays where it is, unless it was on a control of the
+    /// annotation that went away with it: then it goes to the rail, as after a key.
+    /// </summary>
+    internal bool DeselectAnnotationFromPreview()
+    {
+        if (!ViewModel.IsEditable || !ViewModel.HasSelectedAnnotation)
+        {
+            return false;
+        }
+
+        var focused = RootGrid.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) : null;
+        var held = _inspector.AsPanelControl(focused);
+        ViewModel.DeselectAnnotation();
+        _inspector.KeepFocusAfterKey(held);
+        return true;
     }
 
     internal static StudioShortcutKey MapKey(VirtualKey key) => key switch

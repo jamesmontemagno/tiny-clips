@@ -497,6 +497,9 @@ private struct StudioPreviewView: View {
 
                 StudioPlayerView(player: viewModel.narrationPlayer ?? viewModel.player)
                     .frame(width: CGFloat(canvasRect.width), height: CGFloat(canvasRect.height))
+                    // The picture takes no clicks: they go on to the preview, which lets go of the
+                    // selected annotation.
+                    .allowsHitTesting(false)
                     .accessibilityElement()
                     .accessibilityLabel("Preview")
                     .accessibilityValue(previewDescription)
@@ -511,6 +514,11 @@ private struct StudioPreviewView: View {
             .coordinateSpace(.named(Self.space))
         }
         .padding(16)
+        // A click that nothing on the preview takes, on the picture away from every annotation or
+        // around it, lets go of the selected annotation, as Esc does. The annotations and the
+        // camera handle have their own gestures, which come first.
+        .contentShape(Rectangle())
+        .onTapGesture { viewModel.deselectAnnotation() }
         .background(Color(nsColor: .underPageBackgroundColor))
     }
 
@@ -555,6 +563,8 @@ private struct StudioPreviewView: View {
                         } else {
                             start = bubble
                             dragStartBubble = bubble
+                            // Taking hold of the camera is a press away from the annotation.
+                            viewModel.deselectAnnotation()
                             viewModel.showInspectorPanel(.camera)
                             viewModel.beginGesture()
                         }
@@ -612,6 +622,9 @@ final class StudioPlayerHostView: NSView {
     var playerLayer: AVPlayerLayer? {
         layer as? AVPlayerLayer
     }
+
+    /// Clicks go through to the SwiftUI preview around the picture, whose gestures act on them.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 // MARK: - Inspector

@@ -716,6 +716,21 @@ public sealed partial class StudioViewModel
     public void SelectAnnotation(int? index) => _session.SelectAnnotation(index);
 
     /// <summary>
+    /// Lets go of the selected annotation, as Esc and a click on the picture away from it do.
+    /// Nothing else is selected in its place. False when no annotation was selected.
+    /// </summary>
+    public bool DeselectAnnotation()
+    {
+        if (!HasSelectedAnnotation)
+        {
+            return false;
+        }
+
+        SelectAnnotation(null);
+        return true;
+    }
+
+    /// <summary>
     /// Selects an annotation from the panel's list, and moves the playhead to where it starts when
     /// it would not be on the picture otherwise.
     /// </summary>

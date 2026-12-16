@@ -106,6 +106,12 @@ public enum StudioShortcutAction
     CancelProjectSave,
 
     /// <summary>
+    /// Lets go of the selected annotation, so the preview shows the picture without its handles.
+    /// Esc with an annotation selected.
+    /// </summary>
+    DeselectAnnotation,
+
+    /// <summary>
     /// Asks the window to close, as its close button does. The window acts on this one itself,
     /// with whatever closing asks first: an editor cannot close its window.
     /// </summary>
@@ -167,7 +173,10 @@ public readonly record struct StudioShortcutInput(
     /// </summary>
     public bool HasSelectedSpeed { get; init; }
 
-    /// <summary>Whether an annotation is selected. Delete removes it.</summary>
+    /// <summary>
+    /// Whether an annotation is selected. Delete removes it, and Esc lets go of it before it
+    /// asks the window to close.
+    /// </summary>
     public bool HasSelectedAnnotation { get; init; }
     public bool HasSelectedSound { get; init; }
 
@@ -215,8 +224,9 @@ public readonly record struct StudioShortcutInput(
 /// <item>Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z, and Ctrl+E undo, redo and export. Ctrl+O opens a project
 /// that was saved as a folder and Ctrl+S saves this one as a folder (Ctrl+Shift+S somewhere
 /// else), where the Mac has Command-O and Shift-Command-S.</item>
-/// <item>Esc stops a running export or a save of the project that is under way, and otherwise
-/// asks the window to close; held down, it does none of them.</item>
+/// <item>Esc stops a running export or a save of the project that is under way, lets go of the
+/// selected annotation, and otherwise asks the window to close; held down, it does none of
+/// them.</item>
 /// </list>
 /// While something is being dragged, only the keys that move the playhead act.
 /// </summary>
@@ -265,13 +275,16 @@ public static class StudioShortcuts
     /// while the project is being saved as a folder it stops that save, and that is all.
     /// In text that is being edited, and while the list of a drop-down is open, the key belongs
     /// to that control. In the middle of a drag it waits, like every key that does more than
-    /// move the playhead. Otherwise it asks the window to close.
+    /// move the playhead. With an annotation selected it lets go of the annotation, as clicking
+    /// the picture away from it does, and the next press closes. Otherwise it asks the window to
+    /// close.
     /// </summary>
     /// <remarks>
     /// Whether the project is open does not come into it: an editor that cannot show its
-    /// project closes on Esc as it does by its close button. What is selected does not either:
-    /// Esc lets go of nothing first. Nor does a drop-down that has the focus while its list is
-    /// closed (<see cref="StudioShortcutInput.IsTypeToSearchFocused"/>), as in the other editors.
+    /// project closes on Esc as it does by its close button. A selected zoom, cut, speed change
+    /// or sound does not either: those stay selected and Esc closes. Nor does a drop-down that
+    /// has the focus while its list is closed
+    /// (<see cref="StudioShortcutInput.IsTypeToSearchFocused"/>), as in the other editors.
     /// </remarks>
     private static StudioShortcutAction ResolveEscape(StudioShortcutInput input)
     {
@@ -290,8 +303,13 @@ public static class StudioShortcuts
             return StudioShortcutAction.CancelProjectSave;
         }
 
-        return input.IsTextInputFocused || input.IsDropDownOpen || input.IsDragging
-            ? StudioShortcutAction.None
+        if (input.IsTextInputFocused || input.IsDropDownOpen || input.IsDragging)
+        {
+            return StudioShortcutAction.None;
+        }
+
+        return input.HasSelectedAnnotation
+            ? StudioShortcutAction.DeselectAnnotation
             : StudioShortcutAction.RequestClose;
     }
 

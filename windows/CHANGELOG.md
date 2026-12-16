@@ -12,6 +12,7 @@ own `CHANGELOG.md` at the repository root.
 
 ### Changed
 - **Tiny Clips - Nightly** now uses that name in Windows and in the app, with green icons in Start, the system tray, and the app so you can tell it apart from the release build.
+- In Studio, clicking the preview away from the selected annotation, including the camera or the space around the picture, deselects it. Esc now deselects a selected annotation first, then closes the editor on the next press, as in the screenshot editor. A selected zoom, cut, or speed change doesn't change what Esc does.
 
 ### Fixed
 - Dragging Studio annotation sliders such as **Outline width** and **Fill opacity** now updates the preview and slider values without refreshing the entire editor on every move.

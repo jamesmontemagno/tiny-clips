@@ -1,11 +1,14 @@
 using System.Diagnostics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using TinyClips.App.Controls.Studio;
 using TinyClips.App.Views.Studio;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 using TinyClips.Tools.StudioWindowCheck.Automation;
 using TinyClips.Tools.StudioWindowCheck.Host;
+using Windows.Foundation;
 using Windows.System;
 
 namespace TinyClips.Tools.StudioWindowCheck.Checks;
@@ -45,6 +48,82 @@ internal sealed partial class WindowChecks
         AnnotationTransformControls();
         AnnotationsAProjectAlreadyHolds();
         AnnotationClipboardActions();
+        LettingGoOfTheSelectedAnnotation();
+    }
+
+    /// <summary>
+    /// Esc, and a press on the preview away from the annotation, let go of the selected
+    /// annotation and change nothing else. No pointer is pressed: what is checked is that the
+    /// preview's border is what such a press lands on, on the picture and around it, and what
+    /// the window does with that press.
+    /// </summary>
+    private void LettingGoOfTheSelectedAnnotation()
+    {
+        const string label = "Letting go of an annotation";
+        if (OpenReady(NewScreenProject(label), label) is not { } editor) return;
+        try
+        {
+            OnUi(() => editor.Window.ViewModel.AddArrowAtPlayhead());
+            var selected = SelectedAnnotationOf(editor);
+            var escape = Escape(editor);
+            var afterEscape = SelectedAnnotationOf(editor);
+            var questions = Questions(editor).Count;
+            _report.Check(
+                "Esc with an annotation selected lets go of it, keeps it, and leaves the editor open",
+                selected == 0 && escape == StudioShortcutAction.DeselectAnnotation && afterEscape is null
+                    && AnnotationsOf(editor).Length == 1 && questions == 0 && Native.Exists(editor.Handle),
+                $"selected: {selected}; Esc: {escape}; then selected: {afterEscape}; annotations: {AnnotationsOf(editor).Length}; questions: {questions}");
+
+            var (landings, letGo, again, afterPress) = OnUi(() =>
+            {
+                var window = editor.Window;
+                var content = (FrameworkElement)window.Content;
+                window.ViewModel.SelectAnnotation(0);
+                content.UpdateLayout();
+                var border = (Border)content.FindName("CanvasBorder");
+                var host = (StudioCanvasHost)content.FindName("CanvasHost");
+                var overlay = host.Children.OfType<StudioPreviewOverlay>().Single();
+                var layer = (UIElement)overlay.FindName("AnnotationLayer");
+                var rect = host.CanvasRect;
+
+                // Each corner of the picture, and the margin around it.
+                (string Where, UIElement From, Point At)[] points =
+                [
+                    ("top left of the picture", host, new Point(rect.X + 6, rect.Y + 6)),
+                    ("top right of the picture", host, new Point(rect.Right - 6, rect.Y + 6)),
+                    ("bottom left of the picture", host, new Point(rect.X + 6, rect.Bottom - 6)),
+                    ("bottom right of the picture", host, new Point(rect.Right - 6, rect.Bottom - 6)),
+                    ("margin", border, new Point(8, 8)),
+                ];
+                var landings = points.Select(point =>
+                {
+                    var at = point.From.TransformToVisual(content).TransformPoint(point.At);
+                    var hits = VisualTreeHelper.FindElementsInHostCoordinates(at, content).ToList();
+                    var onAnnotation = hits.Count > 0 && IsInside(hits[0], layer);
+                    return (point.Where, Lands: hits.Contains(border) && !onAnnotation, Top: hits.Count > 0 ? hits[0].GetType().Name : "nothing");
+                }).ToArray();
+                var letGo = window.DeselectAnnotationFromPreview();
+                var again = window.DeselectAnnotationFromPreview();
+                return (landings, letGo, again, window.ViewModel.SelectedAnnotationIndex);
+            });
+            _report.Check(
+                "a press on the preview away from the annotation lands on its border, which lets go of the annotation",
+                landings.Count(landing => landing.Lands) >= 4 && landings[^1].Lands && letGo && !again && afterPress is null && AnnotationsOf(editor).Length == 1,
+                $"{string.Join("; ", landings.Select(landing => $"{landing.Where}: {(landing.Lands ? "border" : "not the border")}, top {landing.Top}"))}; let go: {letGo}, then again: {again}; selected: {afterPress}");
+        }
+        finally
+        {
+            CloseQuietly(editor);
+        }
+
+        static bool IsInside(DependencyObject element, DependencyObject ancestor)
+        {
+            for (var at = element; at is not null; at = VisualTreeHelper.GetParent(at))
+            {
+                if (ReferenceEquals(at, ancestor)) return true;
+            }
+            return false;
+        }
     }
 
     private void AnnotationDrag()

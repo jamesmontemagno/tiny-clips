@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 - macOS Studio's Annotate panel now has one **Shapes** tile in place of separate Rectangle and Ellipse tiles. Its popover lists all nine shapes, and H and E still add a rectangle and an ellipse.
+- In macOS Studio, clicking the preview away from the selected annotation, including the camera or the space around the picture, deselects it. Esc now deselects a selected annotation first, then closes the editor on the next press, as in the screenshot editor.
 - **Tiny Clips - Nightly** now uses that name in macOS and in the app, with a green app icon including in the menu bar when idle. The recording indicator stays red.
 
 ### Fixed

@@ -460,7 +460,8 @@ not the package version, when replacing the highlights.
   even with an empty annotation list), `1`–`4` layout of the scene the playhead is in,
   `Ctrl+Z`/`Ctrl+Y` (or `Ctrl+Shift+Z`) undo and redo, `Ctrl+E` export, `Ctrl+O` open a saved project, `Ctrl+S` save
   this project, `Ctrl+Shift+S` save the project as a new name/location (if assigned to Stop recording,
-  that global shortcut takes priority only while recording), `Esc` stop an export or a save, and otherwise close
+  that global shortcut takes priority only while recording), `Esc` stop an export or a save, let
+  go of the selected annotation (as clicking the preview away from it does), and otherwise close
   the editor as its close button does: a recording that was never exported asks what to do with
   it, and a project that was exported asks first unless **Confirm before closing editors with
   Esc** is turned off in General settings. While a lane has the keyboard focus, `Left`/`Right`

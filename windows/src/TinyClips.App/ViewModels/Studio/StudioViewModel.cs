@@ -564,6 +564,9 @@ public sealed partial class StudioViewModel : ObservableObject
             case StudioShortcutAction.RemoveSelectedAnnotation:
                 RemoveSelectedAnnotation();
                 break;
+            case StudioShortcutAction.DeselectAnnotation:
+                DeselectAnnotation();
+                break;
             case StudioShortcutAction.Undo:
                 Undo();
                 break;

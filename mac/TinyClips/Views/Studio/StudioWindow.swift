@@ -900,11 +900,12 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
     }
 
     /// Esc, or Command-Period. It reaches the window because no control in Studio uses it as a key
-    /// equivalent. It stops a running export; otherwise it closes the editor like the other Tiny
-    /// Clips editors, asking first when that setting is on. A key that is being held does
-    /// nothing: the press it belongs to has done what there was to do, perhaps in another window.
-    /// Held a little too long, the Esc that closed a window in front would otherwise stop an
-    /// export here, and the Esc that answered "Close Studio?" with Cancel would ask it again.
+    /// equivalent. It stops a running export; with an annotation selected it lets go of the
+    /// annotation, as clicking the picture away from it does; otherwise it closes the editor like
+    /// the other Tiny Clips editors, asking first when that setting is on. A key that is being held
+    /// does nothing: the press it belongs to has done what there was to do, perhaps in another
+    /// window. Held a little too long, the Esc that closed a window in front would otherwise stop
+    /// an export here, and the Esc that answered "Close Studio?" with Cancel would ask it again.
     override func cancelOperation(_ sender: Any?) {
         guard attachedSheet == nil else { return }
         if viewModel.isChoosingExportOptions {
@@ -916,6 +917,13 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
         }
         if viewModel.isExporting {
             viewModel.cancelExport()
+            return
+        }
+        if viewModel.selectedAnnotationIndex != nil {
+            // Not in the middle of a drag of it, or while its text is being typed.
+            if !isMouseButtonHeld, !(firstResponder is NSText) {
+                viewModel.deselectAnnotation()
+            }
             return
         }
         guard viewModel.confirmEscapeClose() else { return }

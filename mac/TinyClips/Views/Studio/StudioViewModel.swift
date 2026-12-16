@@ -2908,6 +2908,16 @@ final class StudioViewModel: ObservableObject {
         }
     }
 
+    /// Lets go of the selected annotation, as Esc and a click on the picture away from it do.
+    /// Nothing else is selected in its place, and the project is not edited. False when no
+    /// annotation was selected, or while the project cannot be edited, as during an export.
+    @discardableResult
+    func deselectAnnotation() -> Bool {
+        guard isEditable, selectedAnnotationIndex != nil else { return false }
+        selectAnnotation(nil)
+        return true
+    }
+
     /// Selects an annotation and moves the playhead to where it starts.
     @discardableResult
     func selectAndShowAnnotation(_ index: Int?) -> Bool {

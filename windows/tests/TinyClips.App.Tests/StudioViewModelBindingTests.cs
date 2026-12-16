@@ -857,6 +857,29 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         Assert.Empty(_controls.OutOfStep());
     }
 
+    [Fact]
+    public async Task Esc_WithAnAnnotationSelected_LetsGoOfIt_AndChangesNoProject()
+    {
+        var viewModel = await OpenAsync(CreateProject(camera: false), _controls);
+        viewModel.AddArrowAtPlayhead();
+        Pump();
+        Assert.Equal(0, viewModel.SelectedAnnotationIndex);
+        var updates = Preview.Updates.Count;
+        var canUndo = viewModel.CanUndo;
+
+        viewModel.Run(StudioShortcutAction.DeselectAnnotation);
+        Pump();
+
+        Assert.Null(viewModel.SelectedAnnotationIndex);
+        Assert.Single(viewModel.Annotations);
+        Assert.Equal(updates, Preview.Updates.Count);
+        Assert.Equal(canUndo, viewModel.CanUndo);
+
+        // A second press away from it finds nothing to let go of.
+        Assert.False(viewModel.DeselectAnnotation());
+        Assert.Empty(_controls.OutOfStep());
+    }
+
     // ---- One thing done, one step to undo
 
     [Fact]
