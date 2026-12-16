@@ -101,6 +101,55 @@
                     </studio:StudioSegmented>
                 </StackPanel>
 
+                <!--  Shape outline and its options  -->
+                <StackPanel x:Name="ShapeSection" Spacing="4">
+                    <ComboBox
+                        x:Name="ShapeKindCombo"
+                        HorizontalAlignment="Stretch"
+                        AutomationProperties.AutomationId="EditorInspectorShapeKind"
+                        AutomationProperties.Name="Shape"
+                        Header="Shape"
+                        SelectionChanged="OnShapeKindChanged" />
+                    <Slider
+                        x:Name="ShapeCornerRadiusSlider"
+                        AutomationProperties.AutomationId="EditorInspectorCornerRadius"
+                        AutomationProperties.Name="Corner radius"
+                        Header="Corner radius"
+                        Maximum="100"
+                        Minimum="0"
+                        StepFrequency="1"
+                        ValueChanged="OnShapeCornerRadiusChanged" />
+                    <Slider
+                        x:Name="StarPointsSlider"
+                        AutomationProperties.AutomationId="EditorInspectorStarPoints"
+                        AutomationProperties.Name="Points"
+                        Header="Points"
+                        Maximum="12"
+                        Minimum="4"
+                        SnapsTo="StepValues"
+                        StepFrequency="1"
+                        ValueChanged="OnShapeOptionsChanged" />
+                    <Slider
+                        x:Name="StarPointinessSlider"
+                        AutomationProperties.AutomationId="EditorInspectorStarPointiness"
+                        AutomationProperties.Name="Pointiness"
+                        Header="Pointiness"
+                        Maximum="80"
+                        Minimum="10"
+                        StepFrequency="1"
+                        ValueChanged="OnShapeOptionsChanged" />
+                    <Slider
+                        x:Name="PolygonSidesSlider"
+                        AutomationProperties.AutomationId="EditorInspectorPolygonSides"
+                        AutomationProperties.Name="Sides"
+                        Header="Sides"
+                        Maximum="12"
+                        Minimum="5"
+                        SnapsTo="StepValues"
+                        StepFrequency="1"
+                        ValueChanged="OnShapeOptionsChanged" />
+                </StackPanel>
+
                 <!--  Color  -->
                 <StackPanel x:Name="ColorSection" Spacing="6">
                     <TextBlock

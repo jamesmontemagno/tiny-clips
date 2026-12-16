@@ -83,6 +83,13 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   lenses and arrows nudge the selected lens (hold `Shift` for ten pixels). Unlike view zoom,
   the lens is part of the saved or copied image. **Expand canvas to fit annotations** controls
   whether it can extend past the screenshot. Lenses mask redacted pixels and sit below other markup.
+  **Shape** (`S`) draws the last shape you used; its flyout offers **Rectangle** (`R`), **Ellipse**
+  (`O`), **Star**, **Triangle**, **Diamond**, **Polygon**, **Heart**, **Checkmark**, and **X mark**.
+  Hold `Shift` for even sides. The inspector rounds a rectangle's corners (0–100 px), sets a star's
+  points (4–12) and pointiness, or a polygon's sides (5–12), and can switch a selected shape to
+  another kind. Closed shapes can be filled; checkmarks and X marks are strokes only.
+  `editor.annotate` accepts the same kinds as `type`, with `cornerRadius`, `starPoints`,
+  `starInnerRatio`, and `polygonSides`; a `screenshotEditorDefaultTool` of `shape` opens the last kind.
   In **Text** (`T`), click the image or choose **Add text at center**. Type above the live preview:
   `Enter` starts a line; `Ctrl+Enter` applies. **Callout** offers **None** (ordinary text),
   **Rectangle**, **Oval**, and **Thought bubble**. The inspector and dialog have the same shape
@@ -445,7 +452,8 @@ not the package version, when replacing the highlights.
   second, `Home`/`End` go to the start and the end of the trimmed video, `I`/`O` start and end the
   video at the playhead, `S` split the scene at the playhead, `Z` add a zoom at the playhead, `X`
   start a cut at the playhead, `R` play the two seconds from the playhead twice as fast, `A` arrow,
-  `C` callout, `T` text, `H` rectangle, `E` ellipse, `B` redaction, `M` emoji at the playhead,
+  `C` callout, `T` text, `H` rectangle, `E` ellipse, `B` redaction, `M` emoji at the playhead
+  (**Shapes** in **Annotate** adds a star, triangle, diamond, polygon, heart, checkmark, or X mark),
   `Delete` or `Backspace` remove the selected zoom, cut, speed change, or annotation, `Ctrl+D`
   duplicate the selected annotation, `Ctrl+C` copy one selected annotation, `Ctrl+V` paste an
   annotation at the displayed playhead (also available as **Copy** / **Paste** in **Annotate**,

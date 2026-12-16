@@ -46,6 +46,7 @@ public sealed partial class StudioAnnotationBlock : StudioRangeBlock
             StudioAnnotationKinds.Redact => StudioGlyphs.AddRedaction,
             StudioAnnotationKinds.Emoji => StudioGlyphs.AddEmoji,
             StudioAnnotationKinds.Magnify => StudioGlyphs.AddMagnify,
+            { } kind when StudioAnnotationKinds.IsShape(kind) => StudioGlyphs.AddShape,
             _ => StudioInspectorPanels.GetGlyph(StudioInspectorPanel.Annotate),
         };
         Label.Text = StudioEditorText.GetAnnotationLabel(annotation);

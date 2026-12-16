@@ -149,6 +149,8 @@ public interface ICaptureSettings
     /// <summary>The tool selected when a new screenshot editor opens. Default Background; installs that
     /// finished onboarding before it existed keep Select (Move / select).</summary>
     EditTool ScreenshotEditorDefaultTool { get; set; }
+    /// <summary>The screenshot editor's last shape kind, star and polygon options, and rectangle corner radius.</summary>
+    ScreenshotShapeDefaults ScreenshotEditorShapeDefaults { get; set; }
 
     /// <summary>
     /// Ask before Esc closes the screenshot editor, video trimmer, or GIF trimmer. When false, Esc

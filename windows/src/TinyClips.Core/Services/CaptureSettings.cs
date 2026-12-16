@@ -529,6 +529,29 @@ public sealed class CaptureSettings : ICaptureSettings
             Enum.IsDefined(value) ? value.ToString() : EditTool.Background.ToString());
     }
 
+    public ScreenshotShapeDefaults ScreenshotEditorShapeDefaults
+    {
+        get
+        {
+            ShapeGeometry.TryParseSettingId(_settings.Get("screenshotEditorShapeKind", ShapeKind.Rectangle.SettingId()), out var kind);
+            var options = ShapeOptions.Resolve(
+                _settings.Get("screenshotEditorStarPoints", ShapeOptions.DefaultStarPoints),
+                _settings.Get("screenshotEditorStarInnerRatio", ShapeOptions.DefaultStarInnerRatio),
+                _settings.Get("screenshotEditorPolygonSides", ShapeOptions.DefaultPolygonSides));
+            var radius = _settings.Get("screenshotEditorRectangleCornerRadius", 0.0);
+            return new ScreenshotShapeDefaults(kind, options,
+                double.IsFinite(radius) ? Math.Clamp(radius, 0, ShapeGeometry.MaximumCornerRadius) : 0);
+        }
+        set
+        {
+            _settings.Set("screenshotEditorShapeKind", value.Kind.SettingId());
+            _settings.Set("screenshotEditorStarPoints", value.Options.StarPoints);
+            _settings.Set("screenshotEditorStarInnerRatio", value.Options.StarInnerRatio);
+            _settings.Set("screenshotEditorPolygonSides", value.Options.PolygonSides);
+            _settings.Set("screenshotEditorRectangleCornerRadius", value.CornerRadius);
+        }
+    }
+
     public bool ConfirmEditorEscape
     {
         get => _settings.Get("confirmEditorEscape", true);
@@ -1073,6 +1096,7 @@ public sealed class CaptureSettings : ICaptureSettings
         ScreenshotEditorExpandCanvasForAnnotations = true;
         // Stored, so finishing onboarding again can't make the migration treat this as an upgrade.
         ScreenshotEditorDefaultTool = EditTool.Background;
+        ScreenshotEditorShapeDefaults = ScreenshotShapeDefaults.Default;
         ConfirmEditorEscape = true;
         ScreenshotUsesLiveCapture = false;
         ShowGifTrimmer = true;

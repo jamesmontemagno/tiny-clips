@@ -256,7 +256,14 @@ Test-UI "Crop starts beyond the overlay at Fit and in the zoomed-out viewport" {
 Test-UI "Rectangle gestures edit only their starting target and keep the drawing defaults" {
     Invoke-UI invoke "Fit screenshot to viewport" @firstTarget
     try {
-        Invoke-UI invoke "EditorToolRectangle" @firstTarget
+        function Select-RectangleTool {
+            # The first press picks the last shape; pressing the active Shape tool opens its kinds.
+            Invoke-UI invoke "EditorToolShape" @firstTarget
+            Invoke-UI invoke "EditorToolShape" @firstTarget
+            Invoke-UI invoke "EditorShapeRectangle" @firstTarget
+            Invoke-UI wait-for "Shape: Rectangle" @firstTarget -t 3000
+        }
+        Select-RectangleTool
         Invoke-UI set-value "EditorStrokeSlider" 4 @firstTarget
         $canvas = @((Invoke-UI search "OverlayCanvas" @firstTarget --json | ConvertFrom-Json).matches |
             Where-Object automationId -eq "OverlayCanvas")
@@ -271,7 +278,7 @@ Test-UI "Rectangle gestures edit only their starting target and keep the drawing
 
         Invoke-UI drag (PointAt .20 .25) (PointAt .40 .45) @firstTarget # A
         Invoke-UI wait-for "EditorDeleteButton" @firstTarget -p IsEnabled --value True -t 3000
-        Invoke-UI wait-for "EditorToolRectangle" @firstTarget --value On -t 3000
+        Invoke-UI wait-for "EditorToolShape" @firstTarget --value On -t 3000
         Invoke-UI set-value "EditorStrokeSlider" 15 @firstTarget
         Invoke-UI drag (PointAt .40 .45) (PointAt .52 .63) @firstTarget # resize A
         Invoke-UI drag (PointAt .48 .56) (PointAt .64 .56) @firstTarget # move from the expanded body
@@ -280,7 +287,7 @@ Test-UI "Rectangle gestures edit only their starting target and keep the drawing
         Invoke-UI click --at (PointAt .12 .52) @firstTarget
         Invoke-UI wait-for "EditorDeleteButton" @firstTarget -p IsEnabled --value False -t 3000
         Assert-StrokeWidth 4
-        Invoke-UI wait-for "EditorToolRectangle" @firstTarget --value On -t 3000
+        Invoke-UI wait-for "EditorToolShape" @firstTarget --value On -t 3000
 
         Invoke-UI invoke "EditorToolSelect" @firstTarget
         Invoke-UI click --at (PointAt .64 .49) @firstTarget
@@ -288,7 +295,7 @@ Test-UI "Rectangle gestures edit only their starting target and keep the drawing
         Invoke-UI send-keys "escape" @firstTarget --via send-input
         Invoke-UI wait-for "EditorDeleteButton" @firstTarget -p IsEnabled --value False -t 3000
         Invoke-UI wait-for "ScreenshotEditorTitleBar" @firstTarget -t 3000
-        Invoke-UI invoke "EditorToolRectangle" @firstTarget
+        Select-RectangleTool
         Assert-StrokeWidth 4
         Invoke-UI set-value "EditorStrokeSlider" 9 @firstTarget
         Invoke-UI drag (PointAt .12 .52) (PointAt .60 .67) @firstTarget

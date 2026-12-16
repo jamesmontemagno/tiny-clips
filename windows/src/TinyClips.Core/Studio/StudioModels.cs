@@ -659,11 +659,26 @@ public sealed record StudioAnnotation
     /// <summary>For a rectangle: the rounding of its corners as a share of the canvas's short side.</summary>
     public double CornerRadius { get; init; }
 
-    /// <summary>For a rectangle or an ellipse: <c>#RRGGBB</c> to fill the inside with. Anything else leaves it empty.</summary>
+    /// <summary>For a closed shape: <c>#RRGGBB</c> to fill the inside with. Anything else leaves it empty.</summary>
     public string ShapeFill { get; init; } = string.Empty;
 
     /// <summary>How opaque <see cref="ShapeFill"/> is.</summary>
     public double ShapeFillOpacity { get; init; } = 0.35;
+
+    /// <summary>For a star: how many points it has. Null leaves the default and is not written.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? StarPoints { get; init; }
+
+    /// <summary>For a star: the radius of its inner corners as a share of its outer radius.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? StarInnerRatio { get; init; }
+
+    /// <summary>For a polygon: how many sides it has.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? PolygonSides { get; init; }
+
+    [JsonIgnore]
+    public ShapeOptions ShapeOptions => ShapeOptions.Resolve(StarPoints, StarInnerRatio, PolygonSides);
 
     /// <summary>For a redaction: how what is under it is hidden.</summary>
     public StudioRedactStyle RedactStyle { get; init; } = StudioRedactStyle.Blur;

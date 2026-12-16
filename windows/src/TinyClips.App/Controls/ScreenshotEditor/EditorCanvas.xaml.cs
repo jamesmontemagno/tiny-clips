@@ -414,7 +414,7 @@ public sealed partial class EditorCanvas : UserControl
             EditTool.Magnify => "Click a detail or focus the canvas and press Enter to place a lens. Ctrl+Tab selects the next lens.",
             EditTool.Pen => "Drag to draw freehand.",
             EditTool.Redact => "Drag over content to redact it.",
-            EditTool.Rectangle or EditTool.Ellipse => "Drag to draw. Hold Shift for a perfect shape.",
+            EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape => "Drag to draw. Hold Shift for a perfect shape.",
             EditTool.Line or EditTool.Arrow => "Drag in any direction. Hold Shift to snap.",
             _ => "Drag on the image to draw.",
         };
@@ -865,6 +865,14 @@ public sealed partial class EditorCanvas : UserControl
                 AnnotationLayer.Children.Add(ring);
                 return new AnnotationVisual { Primary = rect, Secondary = ring, StrokeBrush = stroke, FillBrush = fill };
             }
+            case EditTool.Shape:
+            {
+                var stroke = new SolidColorBrush();
+                var fill = new SolidColorBrush();
+                var shape = new ShapesPath { Stroke = stroke, Fill = fill, RenderTransform = new RotateTransform() };
+                AnnotationLayer.Children.Add(shape);
+                return new AnnotationVisual { Primary = shape, StrokeBrush = stroke, FillBrush = fill };
+            }
             case EditTool.Ellipse:
             {
                 var stroke = new SolidColorBrush();
@@ -1033,6 +1041,78 @@ public sealed partial class EditorCanvas : UserControl
         return geometry;
     }
 
+    /// <summary>A rounded rectangle's ring: both edges keep the corner radius, offset by the alignment.</summary>
+    private static PathGeometry CreateRoundedRingGeometry(RectD bounds, double radius, RectStrokeRing ring)
+    {
+        var geometry = new PathGeometry { FillRule = FillRule.EvenOdd };
+        geometry.Figures.Add(OuterRingFigure(ring.Outer, StrokeJoin.Round, radius + (bounds.X - ring.Outer.X)));
+        geometry.Figures.Add(OuterRingFigure(ring.Inner, StrokeJoin.Round, Math.Max(0, radius - (ring.Inner.X - bounds.X))));
+        return geometry;
+    }
+
+    /// <summary>The XAML twin of a Shape-tool outline. Inside and outside strokes are approximated by
+    /// stroking a smaller or larger outline; the export clips exactly.</summary>
+    private void PositionShape(Annotation ann, AnnotationVisual visual, double scale, double offX, double offY, double thickness)
+    {
+        var b = EditorController.NormalizedBounds(ann);
+        var tl = ToCanvas(new Point(b.X, b.Y), scale, offX, offY);
+        var bounds = new RectD(tl.X, tl.Y, b.Width * scale, b.Height * scale);
+        var closed = ann.Shape.IsClosed();
+        var centerline = closed ? StrokeAlignmentGeometry.EllipseCenterline(bounds, thickness, ann.StrokeAlignment) : bounds;
+        var outline = ShapeGeometry.Outline(ann.Shape, centerline, ann.ShapeOptions);
+        var geometry = new PathGeometry { FillRule = FillRule.Nonzero };
+        if (outline.Curves.Count > 0)
+        {
+            var figure = new PathFigure { StartPoint = ToXamlPoint(outline.Start), IsClosed = true, IsFilled = true };
+            foreach (var curve in outline.Curves)
+            {
+                figure.Segments.Add(new BezierSegment
+                {
+                    Point1 = ToXamlPoint(curve.Control1),
+                    Point2 = ToXamlPoint(curve.Control2),
+                    Point3 = ToXamlPoint(curve.End),
+                });
+            }
+            geometry.Figures.Add(figure);
+        }
+        foreach (var subpath in outline.Subpaths)
+        {
+            var figure = PolygonFigure(subpath.Select(ToXamlPoint).ToArray());
+            figure.IsClosed = closed;
+            figure.IsFilled = closed;
+            geometry.Figures.Add(figure);
+        }
+
+        var path = (ShapesPath)visual.Primary;
+        path.Data = geometry;
+        path.StrokeThickness = thickness;
+        path.StrokeLineJoin = ann.LineJoin switch
+        {
+            StrokeJoin.Miter => PenLineJoin.Miter,
+            StrokeJoin.Bevel => PenLineJoin.Bevel,
+            _ => PenLineJoin.Round,
+        };
+        path.StrokeStartLineCap = ToPenLineCap(ann.StartCap);
+        path.StrokeEndLineCap = ToPenLineCap(ann.EndCap);
+        visual.StrokeBrush!.Color = ann.Color;
+        visual.FillBrush!.Color = closed ? ann.FillColor :         Microsoft.UI.Colors.Transparent;
+        if (path.RenderTransform is RotateTransform rotation)
+        {
+            rotation.CenterX = bounds.Center.X;
+            rotation.CenterY = bounds.Center.Y;
+            rotation.Angle = ann.Rotation;
+        }
+    }
+
+    private static PenLineCap ToPenLineCap(StrokeCap cap) => cap switch
+    {
+        StrokeCap.Butt => PenLineCap.Flat,
+        StrokeCap.Square => PenLineCap.Square,
+        _ => PenLineCap.Round,
+    };
+
+    private static Point ToXamlPoint(PointD point) => new(point.X, point.Y);
+
     private static PathFigure OuterRingFigure(RectD o, StrokeJoin join, double c)
     {
         if (c <= 0 || join == StrokeJoin.Miter)
@@ -1116,9 +1196,12 @@ public sealed partial class EditorCanvas : UserControl
                 ApplyRotation(rect, ann.Rotation);
 
                 var bounds = new RectD(tl.X, tl.Y, b.Width * scale, b.Height * scale);
+                var radius = ShapeGeometry.ClampCornerRadius(ann.CornerRadius, b.Width, b.Height) * scale;
+                rect.RadiusX = radius;
+                rect.RadiusY = radius;
                 var ring = (ShapesPath)visual.Secondary!;
-                ring.Data = CreateRingGeometry(
-                    StrokeAlignmentGeometry.RectangleRing(bounds, thickness, ann.StrokeAlignment, ann.LineJoin));
+                var strokeRing = StrokeAlignmentGeometry.RectangleRing(bounds, thickness, ann.StrokeAlignment, ann.LineJoin);
+                ring.Data = radius > 0 ? CreateRoundedRingGeometry(bounds, radius, strokeRing) : CreateRingGeometry(strokeRing);
                 if (ring.RenderTransform is RotateTransform ringRotation)
                 {
                     ringRotation.CenterX = bounds.Center.X;
@@ -1127,6 +1210,9 @@ public sealed partial class EditorCanvas : UserControl
                 }
                 break;
             }
+            case EditTool.Shape:
+                PositionShape(ann, visual, scale, offX, offY, thickness);
+                break;
             case EditTool.Ellipse:
             {
                 var b = EditorController.NormalizedBounds(ann);

@@ -170,6 +170,15 @@ public sealed class StudioAnnotationTests
                     Near(label, "radius", entry["radius"], item.Radius);
                     Assert.True(entry["shapeFill"]!.GetValue<string>() == item.ShapeFill, $"{label} shapeFill");
                     Near(label, "shapeFillOpacity", entry["shapeFillOpacity"], item.ShapeFillOpacity);
+                    if (item.Kind == StudioAnnotationKinds.Star)
+                    {
+                        Assert.True(entry["starPoints"]!.GetValue<int>() == item.ShapeOptions.StarPoints, $"{label} starPoints");
+                        Near(label, "starInnerRatio", entry["starInnerRatio"], item.ShapeOptions.StarInnerRatio);
+                    }
+                    else if (item.Kind == StudioAnnotationKinds.Polygon)
+                    {
+                        Assert.True(entry["polygonSides"]!.GetValue<int>() == item.ShapeOptions.PolygonSides, $"{label} polygonSides");
+                    }
                 }
 
                 continue;
@@ -334,11 +343,26 @@ public sealed class StudioAnnotationTests
     [InlineData("""{"kind":"magnify","diameter":0.01}""")]
     [InlineData("""{"kind":"magnify","glassOptics":1}""")]
     [InlineData("""{"kind":"emoji","zoom":2}""")]
+    [InlineData("""{"kind":"polygon","starPoints":6}""")]
+    [InlineData("""{"kind":"rectangle","starInnerRatio":0.5}""")]
+    [InlineData("""{"kind":"star","polygonSides":7}""")]
+    [InlineData("""{"kind":"star","starPoints":"five"}""")]
     public void AgentRejectsInvalidLensValues(string json)
     {
         var patch = new JsonObject { ["overlays"] = new JsonObject { ["annotations"] = new JsonArray(JsonNode.Parse(json)) } };
         var error = Assert.Throws<AutomationException>(() => AutomationStudioTimeline.ValidateAnnotationLenses(patch));
         Assert.Equal(AutomationErrorCodes.InvalidParams, error.Code);
+    }
+
+    [Theory]
+    [InlineData("""{"kind":"star","starPoints":20,"starInnerRatio":0.05}""")]
+    [InlineData("""{"kind":"polygon","polygonSides":3}""")]
+    [InlineData("""{"kind":"heart"}""")]
+    [InlineData("""{"kind":"hexagram","starPoints":6}""")]
+    public void AgentShapeOptions_OutOfRangeAreKeptToBeClamped(string json)
+    {
+        var patch = new JsonObject { ["overlays"] = new JsonObject { ["annotations"] = new JsonArray(JsonNode.Parse(json)) } };
+        AutomationStudioTimeline.ValidateAnnotationLenses(patch);
     }
 
     [Fact]

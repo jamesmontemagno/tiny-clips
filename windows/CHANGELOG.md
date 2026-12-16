@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- **More shapes in the screenshot editor and Studio.** The screenshot editor's Rectangle and Ellipse tools are now one **Shape** button (`S`) with a flyout of rectangle, ellipse, star, triangle, diamond, polygon, heart, checkmark, and X mark. Rectangles can have rounded corners, stars have adjustable points and pointiness, and polygons have adjustable sides; closed shapes can be filled, and you can switch a selected shape to another kind. `R` and `O` still pick rectangle and ellipse. Studio's **Annotate** panel has a new **Shapes** menu with the same new shapes, with points, pointiness, and sides in the inspector. Agents can draw them with `editor.annotate` and add them with `studio.project.edit` (`starPoints`, `starInnerRatio`, `polygonSides`, and `cornerRadius` on rectangles), and `screenshotEditorDefaultTool` accepts `shape`.
 - Windows Nightly can check for updates on demand in **Settings → About** and links to the Nightly installer. Automatic updates through App Installer are unchanged. This check is UI-only.
 
 ### Changed

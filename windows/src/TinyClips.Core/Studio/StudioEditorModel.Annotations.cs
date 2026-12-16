@@ -133,6 +133,20 @@ public sealed partial class StudioEditorModel
         var (viewWidth, viewHeight) = attach == StudioAnnotationAttach.Screen && frame.Screen is { } screen
             ? (screen.Source.Width, screen.Source.Height)
             : (1.0, 1.0);
+        var width = NewAreaWidth * viewWidth;
+        if (kind is not (StudioAnnotationKinds.Rectangle or StudioAnnotationKinds.Ellipse) && StudioAnnotationKinds.IsShape(kind))
+        {
+            // A star, a heart and the rest are added square on the picture, so they are not stretched.
+            var (pixelsWide, pixelsHigh) = attach == StudioAnnotationAttach.Screen && frame.Screen is { } shown
+                && shown.Source.Width > 0 && shown.Source.Height > 0
+                ? (shown.Rect.Width / shown.Source.Width, shown.Rect.Height / shown.Source.Height)
+                : (canvas.Width, canvas.Height);
+            if (pixelsWide > 0 && pixelsHigh > 0)
+            {
+                width = Math.Min(1, NewAreaHeight * viewHeight * pixelsHigh / pixelsWide);
+            }
+        }
+
         var annotation = new StudioAnnotation
         {
             Id = Guid.NewGuid().ToString("D"),
@@ -144,7 +158,7 @@ public sealed partial class StudioEditorModel
             Y = point.Y,
             Text = kind == StudioAnnotationKinds.Emoji ? NewAnnotationEmoji
                 : kind is StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Magnify || isArea ? string.Empty : NewAnnotationText,
-            Width = NewAreaWidth * viewWidth,
+            Width = width,
             Height = NewAreaHeight * viewHeight,
             Style = kind switch
             {
@@ -304,6 +318,28 @@ public sealed partial class StudioEditorModel
         !double.IsFinite(radius) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation with
         {
             CornerRadius = Math.Clamp(radius, 0, 0.5),
+        });
+
+    /// <summary>A star's points and pointiness, or a polygon's sides, kept in range. Points and sides are rounded where they are drawn.</summary>
+    public StudioAnnotationEditResult SetAnnotationShapeOptions(int index, double? starPoints, double? starInnerRatio, double? polygonSides) =>
+        EditAnnotation(index, annotation => annotation.Kind switch
+        {
+            StudioAnnotationKinds.Star => annotation with
+            {
+                StarPoints = starPoints is { } points && double.IsFinite(points)
+                    ? Math.Clamp(points, ShapeOptions.MinimumStarPoints, ShapeOptions.MaximumStarPoints)
+                    : annotation.StarPoints,
+                StarInnerRatio = starInnerRatio is { } ratio && double.IsFinite(ratio)
+                    ? ShapeOptions.ClampStarInnerRatio(ratio)
+                    : annotation.StarInnerRatio,
+            },
+            StudioAnnotationKinds.Polygon => annotation with
+            {
+                PolygonSides = polygonSides is { } sides && double.IsFinite(sides)
+                    ? Math.Clamp(sides, ShapeOptions.MinimumPolygonSides, ShapeOptions.MaximumPolygonSides)
+                    : annotation.PolygonSides,
+            },
+            _ => annotation,
         });
 
     /// <summary>The size of a rectangle, an ellipse or a redaction, as shares of the picture, around its middle.</summary>

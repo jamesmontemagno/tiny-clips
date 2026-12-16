@@ -133,6 +133,31 @@ public sealed class StudioEditorModelAnnotationTests
     }
 
     [Fact]
+    public void AStarsPointsAndAPolygonsSides_AreClamped_AndOnlyTheirOwn()
+    {
+        var model = Model([
+            new StudioAnnotation { Kind = StudioAnnotationKinds.Star, End = 20 },
+            new StudioAnnotation { Kind = StudioAnnotationKinds.Polygon, End = 20 },
+        ]);
+
+        Assert.True(model.SetAnnotationShapeOptions(0, 20, 0.05, 7).Changed);
+        Assert.Equal((12.0, 0.2, (double?)null), (List(model)[0].StarPoints, List(model)[0].StarInnerRatio, List(model)[0].PolygonSides));
+        Assert.True(model.SetAnnotationShapeOptions(1, 6, null, 3).Changed);
+        Assert.Equal(((double?)null, 5.0), (List(model)[1].StarPoints, List(model)[1].PolygonSides));
+        Assert.False(model.SetAnnotationShapeOptions(1, null, null, 5).Changed);
+    }
+
+    [Fact]
+    public void AStar_IsAddedSquareOnThePicture()
+    {
+        var model = Model([]);
+        model.AddAnnotation(StudioAnnotationKinds.Star, 1, null);
+        var star = List(model)[0];
+        var canvas = StudioCanvasMath.NaturalSize(model.Project);
+        Assert.Equal(star.Height * canvas.Height, star.Width * canvas.Width, 6);
+    }
+
+    [Fact]
     public void AnAreasSettings_StayInRange_AndEachIsOneUndoStep()
     {
         var model = Model([new StudioAnnotation { Kind = StudioAnnotationKinds.Rectangle, End = 20, Style = StudioAnnotationStyle.Blue }]);

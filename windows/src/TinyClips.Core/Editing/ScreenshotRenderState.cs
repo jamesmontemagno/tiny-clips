@@ -22,6 +22,7 @@ public enum EditTool
     Pointer,
     Callout,
     Magnify,
+    Shape,
 }
 
 public enum RedactionLevel
@@ -223,7 +224,7 @@ public static class EditToolExtensions
     public static EditTool ToolbarTool(this EditTool tool) => tool == EditTool.Callout ? EditTool.Text : tool;
 
     public static bool SupportsRotation(this EditTool tool) =>
-        tool is EditTool.Emoji or EditTool.Text or EditTool.Callout or EditTool.Rectangle or EditTool.Ellipse or EditTool.Pen or EditTool.Pointer;
+        tool is EditTool.Emoji or EditTool.Text or EditTool.Callout or EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape or EditTool.Pen or EditTool.Pointer;
 
     public static bool StoresRotation(this EditTool tool) => tool.SupportsRotation() && tool != EditTool.Pen;
 
@@ -232,7 +233,7 @@ public static class EditToolExtensions
     /// Redactions stay clipped to the image.
     /// </summary>
     public static bool CanOverflowImage(this EditTool tool) =>
-        tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Arrow or EditTool.Line or EditTool.Pen
+        tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape or EditTool.Arrow or EditTool.Line or EditTool.Pen
             or EditTool.Text or EditTool.Counter or EditTool.Emoji or EditTool.Pointer or EditTool.Callout or EditTool.Magnify;
 
     /// <summary>The tool's name in Agent Control settings, shared with the Mac app.</summary>
@@ -307,6 +308,21 @@ public class ScreenshotAnnotation
     public bool UsesCalloutSoftWrap { get; set; }
     public CalloutShape? TextShape => Tool == EditTool.Callout ? CalloutShape : null;
 
+    /// <summary>The outline the Shape tool draws; rectangles and ellipses keep their own tools.</summary>
+    public ShapeKind Shape { get; set; } = ShapeKind.Star;
+    public ShapeOptions ShapeOptions { get; set; } = ShapeOptions.Default;
+    /// <summary>A rectangle's corner radius in source-image pixels, clamped to half its shorter side when drawn.</summary>
+    public double CornerRadius { get; set; }
+
+    /// <summary>The outline this annotation draws, for rectangles, ellipses and the Shape tool.</summary>
+    public ShapeKind? ShapeOutlineKind => Tool switch
+    {
+        EditTool.Rectangle => ShapeKind.Rectangle,
+        EditTool.Ellipse => ShapeKind.Ellipse,
+        EditTool.Shape => Shape,
+        _ => null,
+    };
+
     public bool IsRotated => Tool.StoresRotation() && Math.Abs(Rotation) > 0.001;
 
     public AnnotationSnapshot CaptureSnapshot() => new(
@@ -315,7 +331,13 @@ public class ScreenshotAnnotation
         FontSize, FontFamily, Bold, Italic, Underline, Strikethrough, TextBoxStyle, Rotation,
         StartCap, EndCap, LineJoin, StrokeAlignment, OutlineColor, OutlineWidth,
         Tool == EditTool.Pointer ? Pointer : null, PointerWidth, CalloutMinimumHeight, CalloutShape, CalloutInk,
-        IsCalloutAutoWidth, UsesCalloutSoftWrap, HasExplicitCalloutPointerWidth) { Lens = Lens };
+        IsCalloutAutoWidth, UsesCalloutSoftWrap, HasExplicitCalloutPointerWidth)
+    {
+        Lens = Lens,
+        Shape = Shape,
+        ShapeOptions = ShapeOptions,
+        CornerRadius = CornerRadius,
+    };
 
     public void RestoreSnapshot(AnnotationSnapshot snapshot)
     {
@@ -349,6 +371,9 @@ public class ScreenshotAnnotation
         OutlineWidth = snapshot.OutlineWidth;
         Pointer = snapshot.Pointer ?? PointerAppearance.Default;
         Lens = snapshot.Lens;
+        Shape = snapshot.Shape;
+        ShapeOptions = snapshot.ShapeOptions;
+        CornerRadius = snapshot.CornerRadius;
         PointerWidth = snapshot.PointerWidth;
         HasExplicitCalloutPointerWidth = snapshot.HasExplicitCalloutPointerWidth;
         CalloutMinimumHeight = snapshot.CalloutMinimumHeight;
@@ -398,6 +423,9 @@ public sealed record AnnotationSnapshot(
     bool HasExplicitCalloutPointerWidth = false)
 {
     public MagnifyLens Lens { get; init; } = MagnifyLens.Default;
+    public ShapeKind Shape { get; init; } = ShapeKind.Star;
+    public ShapeOptions ShapeOptions { get; init; } = ShapeOptions.Default;
+    public double CornerRadius { get; init; }
     public bool IsRotated => Tool.StoresRotation() && Math.Abs(Rotation) > 0.001;
 }
 

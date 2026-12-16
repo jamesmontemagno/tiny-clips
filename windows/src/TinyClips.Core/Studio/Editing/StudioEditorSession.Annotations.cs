@@ -198,6 +198,9 @@ public sealed partial class StudioEditorSession
     public StudioAnnotationEditResult SetAnnotationCornerRadius(int index, double radius) =>
         EditAnnotation(index, model => model.SetAnnotationCornerRadius(index, radius));
 
+    public StudioAnnotationEditResult SetAnnotationShapeOptions(int index, double? starPoints, double? starInnerRatio, double? polygonSides) =>
+        EditAnnotation(index, model => model.SetAnnotationShapeOptions(index, starPoints, starInnerRatio, polygonSides));
+
     public StudioAnnotationEditResult SetAnnotationSize(int index, double width, double height) =>
         EditAnnotation(index, model => model.SetAnnotationSize(index, width, height));
 

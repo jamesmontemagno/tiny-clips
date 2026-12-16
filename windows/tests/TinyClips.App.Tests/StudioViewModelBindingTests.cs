@@ -1232,8 +1232,13 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         }
         else if (property.StartsWith("Annotation", StringComparison.Ordinal))
         {
-            viewModel.SelectAnnotation(property is nameof(StudioViewModel.AnnotationLensZoom)
-                or nameof(StudioViewModel.AnnotationLensDiameter) or nameof(StudioViewModel.AnnotationGlassOptics) ? 1 : 0);
+            viewModel.SelectAnnotation(property switch
+            {
+                nameof(StudioViewModel.AnnotationLensZoom) or nameof(StudioViewModel.AnnotationLensDiameter) or nameof(StudioViewModel.AnnotationGlassOptics) => 1,
+                nameof(StudioViewModel.AnnotationStarPoints) or nameof(StudioViewModel.AnnotationStarInnerRatio) => 2,
+                nameof(StudioViewModel.AnnotationPolygonSides) => 3,
+                _ => 0,
+            });
         }
         else if (property.StartsWith("Scene", StringComparison.Ordinal) && viewModel.CurrentSceneIndex != 1)
         {
@@ -1285,6 +1290,8 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
             [
                 new StudioAnnotation { Id = "a", Kind = StudioAnnotationKinds.Callout, Start = 2, End = 4, X = 0.4, Y = 0.4, OffsetX = 0.1, OffsetY = 0.1, Text = "Note" },
                 new StudioAnnotation { Id = "lens", Kind = StudioAnnotationKinds.Magnify, Start = 2, End = 4 },
+                new StudioAnnotation { Id = "star", Kind = StudioAnnotationKinds.Star, Start = 2, End = 4 },
+                new StudioAnnotation { Id = "polygon", Kind = StudioAnnotationKinds.Polygon, Start = 2, End = 4 },
             ],
         },
     });

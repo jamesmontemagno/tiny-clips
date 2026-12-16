@@ -159,6 +159,7 @@ public sealed class StudioInspectorPanelTests
     [InlineData(nameof(StudioGlyphs.AddText), '\uE8D2')]
     [InlineData(nameof(StudioGlyphs.AddRectangle), '\uE71A')]
     [InlineData(nameof(StudioGlyphs.AddEllipse), '\uEA3A')]
+    [InlineData(nameof(StudioGlyphs.AddShape), '\uE734')]
     [InlineData(nameof(StudioGlyphs.AddRedaction), '\uED1A')]
     [InlineData(nameof(StudioGlyphs.AddEmoji), '\uE76E')]
     [InlineData(nameof(StudioGlyphs.BringForward), '\uE74A')]
@@ -187,7 +188,7 @@ public sealed class StudioInspectorPanelTests
             .ToDictionary(property => property.Name, property => (string)property.GetValue(null)!);
 
         // Every glyph there is a name for is in the list of all of them, after the rail's eleven.
-        Assert.Equal(30, named.Count);
+        Assert.Equal(31, named.Count);
         Assert.Equal(EveryPanel.Select(StudioInspectorPanels.GetGlyph), StudioGlyphs.All.Take(EveryPanel.Length));
         Assert.Equal(named.Values.Order(StringComparer.Ordinal), StudioGlyphs.All.Skip(EveryPanel.Length).Order(StringComparer.Ordinal));
 

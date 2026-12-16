@@ -89,11 +89,19 @@ public static class AnnotationStroke
     public static bool UsesEndCap(this EditTool tool) => tool is EditTool.Line;
 
     /// <summary>Rectangles and arrowheads have corners; ellipses have none and pen strokes always round.</summary>
-    public static bool UsesJoin(this EditTool tool) => tool is EditTool.Rectangle or EditTool.Arrow;
+    public static bool UsesJoin(this EditTool tool) => tool is EditTool.Rectangle or EditTool.Shape or EditTool.Arrow;
 
     /// <summary>Closed shapes align their stroke; arrows and lines align their outline.</summary>
     public static bool UsesAlignment(this EditTool tool) =>
-        tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Arrow or EditTool.Line;
+        tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape or EditTool.Arrow or EditTool.Line;
+
+    /// <summary>Open shapes (checkmarks and X marks) have no inside or outside to align to.</summary>
+    public static bool UsesAlignment(this EditTool tool, ShapeKind shape) =>
+        tool.UsesAlignment() && (tool != EditTool.Shape || shape.IsClosed());
+
+    /// <summary>Only closed outlines take a fill.</summary>
+    public static bool UsesFill(this EditTool tool, ShapeKind shape) =>
+        tool is EditTool.Rectangle or EditTool.Ellipse || (tool == EditTool.Shape && shape.IsFillable());
 
     /// <summary>Arrows and lines are filled bodies (in the annotation's color, at its thickness)
     /// that can carry a separate outline.</summary>

@@ -1,4 +1,5 @@
 using System.Globalization;
+using TinyClips.Core.Editing;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 using Windows.UI;
@@ -69,6 +70,15 @@ public sealed partial class StudioViewModel
         nameof(HasAnnotationScale),
         nameof(AnnotationScaleTitle),
         nameof(HasAnnotationShape),
+        nameof(HasAnnotationShapeFill),
+        nameof(HasAnnotationStar),
+        nameof(HasAnnotationPolygon),
+        nameof(AnnotationStarPoints),
+        nameof(AnnotationStarPointsText),
+        nameof(AnnotationStarInnerRatio),
+        nameof(AnnotationStarInnerRatioText),
+        nameof(AnnotationPolygonSides),
+        nameof(AnnotationPolygonSidesText),
         nameof(HasAnnotationArea),
         nameof(HasAnnotationCornerRadius),
         nameof(HasAnnotationRedaction),
@@ -162,8 +172,15 @@ public sealed partial class StudioViewModel
 
     public bool HasAnnotationOffset => SelectedAnnotation?.Kind is StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Callout;
 
-    /// <summary>A rectangle or an ellipse: an outline, with an inside that can be filled.</summary>
-    public bool HasAnnotationShape => SelectedAnnotation?.Kind is StudioAnnotationKinds.Rectangle or StudioAnnotationKinds.Ellipse;
+    /// <summary>A rectangle, an ellipse, a star or another shape: an outline, drawn at a width.</summary>
+    public bool HasAnnotationShape => StudioAnnotationKinds.IsShape(SelectedAnnotation?.Kind);
+
+    /// <summary>A shape with an inside that can be filled. A checkmark and an X mark are only lines.</summary>
+    public bool HasAnnotationShapeFill => StudioAnnotationKinds.IsFillable(SelectedAnnotation?.Kind);
+
+    public bool HasAnnotationStar => SelectedAnnotation?.Kind == StudioAnnotationKinds.Star;
+
+    public bool HasAnnotationPolygon => SelectedAnnotation?.Kind == StudioAnnotationKinds.Polygon;
 
     /// <summary>A rectangle, an ellipse or a redaction: it covers an area, which has a width and a height.</summary>
     public bool HasAnnotationArea => StudioAnnotationKinds.IsArea(SelectedAnnotation?.Kind);
@@ -195,6 +212,7 @@ public sealed partial class StudioViewModel
         StudioAnnotationKinds.Rectangle => StudioGlyphs.AddRectangle,
         StudioAnnotationKinds.Ellipse => StudioGlyphs.AddEllipse,
         StudioAnnotationKinds.Redact => StudioGlyphs.AddRedaction,
+        { } kind when StudioAnnotationKinds.IsShape(kind) => StudioGlyphs.AddShape,
         _ => null,
     };
 
@@ -350,7 +368,7 @@ public sealed partial class StudioViewModel
     public string AnnotationFillTitle => SelectedAnnotation?.Kind switch
     {
         StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Redact => "Color",
-        StudioAnnotationKinds.Rectangle or StudioAnnotationKinds.Ellipse => "Outline",
+        { } kind when StudioAnnotationKinds.IsShape(kind) => "Outline",
         _ => "Fill",
     };
 
@@ -440,6 +458,55 @@ public sealed partial class StudioViewModel
     }
 
     public string AnnotationCornerRadiusText => PercentText(AnnotationCornerRadius);
+
+    /// <summary>How many points the selected star has.</summary>
+    public double AnnotationStarPoints
+    {
+        get => SelectedAnnotation?.StarPoints is { } points && double.IsFinite(points)
+            ? Math.Clamp(points, ShapeOptions.MinimumStarPoints, ShapeOptions.MaximumStarPoints)
+            : ShapeOptions.DefaultStarPoints;
+        set
+        {
+            if (HasAnnotationStar && SelectedAnnotationIndex is { } index && IsRequest(value, AnnotationStarPoints))
+            {
+                _session.SetAnnotationShapeOptions(index, value, null, null);
+            }
+        }
+    }
+
+    public string AnnotationStarPointsText => (SelectedAnnotation?.ShapeOptions.StarPoints ?? ShapeOptions.DefaultStarPoints).ToString(CultureInfo.CurrentCulture);
+
+    /// <summary>How far in a star's inner corners are, as a share of its points: low is spiky, high is round.</summary>
+    public double AnnotationStarInnerRatio
+    {
+        get => SelectedAnnotation?.ShapeOptions.StarInnerRatio ?? ShapeOptions.DefaultStarInnerRatio;
+        set
+        {
+            if (HasAnnotationStar && SelectedAnnotationIndex is { } index && IsRequest(value, AnnotationStarInnerRatio))
+            {
+                _session.SetAnnotationShapeOptions(index, null, value, null);
+            }
+        }
+    }
+
+    public string AnnotationStarInnerRatioText => PercentText(AnnotationStarInnerRatio);
+
+    /// <summary>How many sides the selected polygon has.</summary>
+    public double AnnotationPolygonSides
+    {
+        get => SelectedAnnotation?.PolygonSides is { } sides && double.IsFinite(sides)
+            ? Math.Clamp(sides, ShapeOptions.MinimumPolygonSides, ShapeOptions.MaximumPolygonSides)
+            : ShapeOptions.DefaultPolygonSides;
+        set
+        {
+            if (HasAnnotationPolygon && SelectedAnnotationIndex is { } index && IsRequest(value, AnnotationPolygonSides))
+            {
+                _session.SetAnnotationShapeOptions(index, null, null, value);
+            }
+        }
+    }
+
+    public string AnnotationPolygonSidesText => (SelectedAnnotation?.ShapeOptions.PolygonSides ?? ShapeOptions.DefaultPolygonSides).ToString(CultureInfo.CurrentCulture);
 
     /// <summary>An area's width, as a share of the picture, or of the screen for one attached to the screen.</summary>
     public double AnnotationWidth
@@ -672,6 +739,15 @@ public sealed partial class StudioViewModel
     public void AddRectangleAtPlayhead() => AddAnnotationAtPlayhead(StudioAnnotationKinds.Rectangle);
 
     public void AddEllipseAtPlayhead() => AddAnnotationAtPlayhead(StudioAnnotationKinds.Ellipse);
+
+    /// <summary>Adds a star, a triangle or another of <see cref="StudioAnnotationKinds.Shapes"/>.</summary>
+    public void AddShapeAtPlayhead(string kind)
+    {
+        if (StudioAnnotationKinds.IsShape(kind))
+        {
+            AddAnnotationAtPlayhead(kind);
+        }
+    }
 
     public void AddRedactionAtPlayhead() => AddAnnotationAtPlayhead(StudioAnnotationKinds.Redact);
 

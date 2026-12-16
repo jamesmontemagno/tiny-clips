@@ -44,6 +44,9 @@ public static class StudioGlyphs
     /// <summary>Ellipse, in the Annotate panel: a ring, as in the screenshot editor (CircleRing).</summary>
     public static string AddEllipse => "\uEA3A";
 
+    /// <summary>Shapes, in the Annotate panel: a star, a triangle, a heart and the rest (FavoriteStar).</summary>
+    public static string AddShape => "\uE734";
+
     /// <summary>Redaction, in the Annotate panel: a crossed-out eye, as in the screenshot editor (Hide).</summary>
     public static string AddRedaction => "\uED1A";
 
@@ -104,7 +107,7 @@ public static class StudioGlyphs
     public static IReadOnlyList<string> All =>
     [
         .. StudioInspectorPanels.All.Select(StudioInspectorPanels.GetGlyph),
-        SplitScene, AddZoom, AddCut, AddSpeed, AddArrow, AddCallout, AddText, AddRectangle, AddEllipse, AddRedaction, AddEmoji, AddMagnify, BringForward, SendBack, SuggestZooms, RemoveSuggestions, Delete, MergeCaptions,
+        SplitScene, AddZoom, AddCut, AddSpeed, AddArrow, AddCallout, AddText, AddRectangle, AddEllipse, AddShape, AddRedaction, AddEmoji, AddMagnify, BringForward, SendBack, SuggestZooms, RemoveSuggestions, Delete, MergeCaptions,
         TrimStart, TrimEnd, ResetCrop, ShowScene, SaveDefaultLook, SaveRecording, AddSilence, AddNarration,
         OpenProject, OpenRecentProject, SaveProject, DeleteProject,
     ];

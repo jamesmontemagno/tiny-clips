@@ -435,16 +435,18 @@ public sealed class SettingsViewModelTests
         Assert.Equal(EditTool.Background, fixture.Settings.ScreenshotEditorDefaultTool);
 
         vm.ScreenshotEditorDefaultToolIndex = 5;
+        Assert.Equal(EditTool.Shape, fixture.Settings.ScreenshotEditorDefaultTool);
+        vm.ScreenshotEditorDefaultToolIndex = 6;
         Assert.Equal(EditTool.Arrow, fixture.Settings.ScreenshotEditorDefaultTool);
 
         var reopened = fixture.CreateViewModel();
         Realize(reopened, SettingsSectionKind.Screenshot);
-        Assert.Equal(5, reopened.ScreenshotEditorDefaultToolIndex);
+        Assert.Equal(6, reopened.ScreenshotEditorDefaultToolIndex);
         // Legacy stored and agent-set values still open Text with its Rectangle preset.
         fixture.Settings.ScreenshotEditorDefaultTool = EditTool.Callout;
         var reopenedCallout = fixture.CreateViewModel();
         Realize(reopenedCallout, SettingsSectionKind.Screenshot);
-        Assert.Equal(8, reopenedCallout.ScreenshotEditorDefaultToolIndex);
+        Assert.Equal(9, reopenedCallout.ScreenshotEditorDefaultToolIndex);
         Assert.Equal(EditTool.Callout, fixture.Settings.ScreenshotEditorDefaultTool); // Display only; no migration write.
     }
 
@@ -460,7 +462,7 @@ public sealed class SettingsViewModelTests
             "{x:Bind ViewModel.ScreenshotEditorDefaultToolIndex, Mode=TwoWay}",
             combo.Attr("SelectedIndex"));
         Assert.Equal(
-            new[] { "Move / select", "Background", "Crop", "Rectangle", "Ellipse", "Arrow", "Line", "Pen", "Text", "Counter", "Emoji", "Pointer", "Magnify", "Redact" },
+            new[] { "Move / select", "Background", "Crop", "Rectangle", "Ellipse", "Last shape used", "Arrow", "Line", "Pen", "Text", "Counter", "Emoji", "Pointer", "Magnify", "Redact" },
             combo.Elements().Select(item => item.Attr("Content")));
     }
 

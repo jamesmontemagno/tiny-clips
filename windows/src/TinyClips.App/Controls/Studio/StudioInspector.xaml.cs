@@ -16,6 +16,8 @@ using TinyClips.Core.Studio.Editing;
 using Windows.Foundation;
 using Windows.System;
 using Windows.UI;
+using ShapeIcon = TinyClips.App.ScreenshotEditor.ShapeIcon;
+using ShapeOptions = TinyClips.Core.Editing.ShapeOptions;
 
 namespace TinyClips.App.Controls.Studio;
 
@@ -97,12 +99,35 @@ public sealed partial class StudioInspector : UserControl
         AddSwatches(SolidSwatches, StudioSwatch.Solid);
         AddSwatches(GradientSwatches, StudioSwatch.Gradient);
         AddCaptionLooks();
+        AddShapeChoices();
         CaptionsHeaderIcon.Glyph = StudioInspectorPanels.GetGlyph(StudioInspectorPanel.Captions);
         CaptionRetryButton.Content = StudioCaptionPanelText.TryAnotherModel;
         StudioGlyphRow.Attach(CaptionEditRow);
 
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
+    }
+
+    private void AddShapeChoices()
+    {
+        foreach (var kind in StudioAnnotationKinds.Shapes)
+        {
+            if (kind is StudioAnnotationKinds.Rectangle or StudioAnnotationKinds.Ellipse || StudioAnnotationKinds.ToShapeKind(kind) is not { } shape)
+            {
+                continue;
+            }
+
+            var name = StudioEditorText.GetAnnotationKindName(kind);
+            var item = new MenuFlyoutItem
+            {
+                Text = name,
+                Icon = ShapeIcon.Create(shape, ShapeOptions.Default, 16),
+            };
+            AutomationProperties.SetAutomationId(item, $"StudioAdd{shape}Button");
+            AutomationProperties.SetName(item, $"Add {name.ToLowerInvariant()}");
+            item.Click += (_, _) => ViewModel.AddShapeAtPlayhead(kind);
+            AddShapeMenu.Items.Add(item);
+        }
     }
 
     private static bool s_isAnnotationAdvancedExpanded;

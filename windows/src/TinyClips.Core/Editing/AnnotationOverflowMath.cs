@@ -97,6 +97,16 @@ public static class AnnotationOverflowMath
             case EditTool.Rectangle:
             case EditTool.Ellipse:
                 return Rotated(Grow(Rect(ann.Bounds), Math.Max(0, ann.Thickness)), ann.IsRotated ? ann.Rotation : 0);
+            case EditTool.Shape:
+            {
+                var body = Rect(ann.Bounds);
+                var outline = ShapeGeometry.Outline(ann.Shape, body, ann.ShapeOptions);
+                var stroked = ShapeGeometry.StrokedBounds(outline, ShapeHalfWidth(ann, outline.IsClosed), ann.LineJoin);
+                var grown = Grow(body, Math.Max(0, ann.Thickness));
+                var reach = Union([new PointD(grown.Left, grown.Top), new PointD(grown.Right, grown.Bottom),
+                    new PointD(stroked.Left, stroked.Top), new PointD(stroked.Right, stroked.Bottom)]);
+                return Rotated(reach, ann.IsRotated ? ann.Rotation : 0);
+            }
             case EditTool.Text:
             {
                 var decorated = Rect(ann.TextBoxStyle.DecoratedBounds(ann.Bounds));
@@ -153,6 +163,18 @@ public static class AnnotationOverflowMath
             StrokeAlignment.Inside => 0,
             StrokeAlignment.Outside => ann.OutlineWidth,
             _ => ann.OutlineWidth / 2,
+        };
+    }
+
+    // Aligned outlines are drawn at double width and clipped: outside ones reach the full width, inside ones stay in.
+    private static double ShapeHalfWidth(AnnotationSnapshot ann, bool isClosed)
+    {
+        var width = Math.Max(0, ann.Thickness);
+        return !isClosed ? width / 2 : ann.StrokeAlignment switch
+        {
+            StrokeAlignment.Inside => 0,
+            StrokeAlignment.Outside => width,
+            _ => width / 2,
         };
     }
 

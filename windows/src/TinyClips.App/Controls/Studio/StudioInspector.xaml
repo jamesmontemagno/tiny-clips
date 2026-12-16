@@ -1715,6 +1715,7 @@
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
                             <Button
                                 AutomationProperties.AutomationId="StudioAddArrowButton"
@@ -1820,6 +1821,21 @@
                                 <StackPanel Spacing="4">
                                     <FontIcon FontSize="16" Glyph="{x:Bind editing:StudioGlyphs.AddMagnify}" />
                                     <TextBlock FontSize="12" Text="Magnify" />
+                                </StackPanel>
+                            </Button>
+                            <Button
+                                Grid.Row="2"
+                                AutomationProperties.AutomationId="StudioAddShapeButton"
+                                AutomationProperties.Name="Add shape"
+                                IsEnabled="{x:Bind ViewModel.CanAddAnnotation, Mode=OneWay}"
+                                Style="{StaticResource StudioAnnotationToolTileStyle}"
+                                ToolTipService.ToolTip="Add a star, triangle, diamond, polygon, heart, checkmark, or X mark at the playhead">
+                                <Button.Flyout>
+                                    <MenuFlyout x:Name="AddShapeMenu" Placement="BottomEdgeAlignedLeft" />
+                                </Button.Flyout>
+                                <StackPanel Spacing="4">
+                                    <FontIcon FontSize="16" Glyph="{x:Bind editing:StudioGlyphs.AddShape}" />
+                                    <TextBlock FontSize="12" Text="Shapes" />
                                 </StackPanel>
                             </Button>
                         </Grid>
@@ -2098,8 +2114,8 @@
                                     ValueText="{x:Bind ViewModel.AnnotationRotationText, Mode=OneWay}"
                                     Value="{x:Bind ViewModel.AnnotationRotation, Mode=TwoWay}" />
 
-                                <!--  The inside of a rectangle or an ellipse, under its outline.  -->
-                                <StackPanel Spacing="4" Visibility="{x:Bind ViewModel.HasAnnotationShape, Mode=OneWay}">
+                                <!--  The inside of a closed shape, under its outline.  -->
+                                <StackPanel Spacing="4" Visibility="{x:Bind ViewModel.HasAnnotationShapeFill, Mode=OneWay}">
                                     <CheckBox
                                         AutomationProperties.AutomationId="StudioAnnotationShapeFillCheckBox"
                                         Content="Fill inside"
@@ -2137,6 +2153,39 @@
                                     ValueText="{x:Bind ViewModel.AnnotationCornerRadiusText, Mode=OneWay}"
                                     Value="{x:Bind ViewModel.AnnotationCornerRadius, Mode=TwoWay}"
                                     Visibility="{x:Bind ViewModel.HasAnnotationCornerRadius, Mode=OneWay}" />
+                                <local:StudioSliderRow
+                                    Title="Points"
+                                    GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                    GestureStarted="{x:Bind ViewModel.BeginGesture}"
+                                    Maximum="12"
+                                    Minimum="4"
+                                    SliderAutomationId="StudioAnnotationStarPointsSlider"
+                                    Step="1"
+                                    ValueText="{x:Bind ViewModel.AnnotationStarPointsText, Mode=OneWay}"
+                                    Value="{x:Bind ViewModel.AnnotationStarPoints, Mode=TwoWay}"
+                                    Visibility="{x:Bind ViewModel.HasAnnotationStar, Mode=OneWay}" />
+                                <local:StudioSliderRow
+                                    Title="Inner radius"
+                                    GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                    GestureStarted="{x:Bind ViewModel.BeginGesture}"
+                                    Maximum="0.9"
+                                    Minimum="0.2"
+                                    SliderAutomationId="StudioAnnotationStarInnerRatioSlider"
+                                    Step="0.05"
+                                    ValueText="{x:Bind ViewModel.AnnotationStarInnerRatioText, Mode=OneWay}"
+                                    Value="{x:Bind ViewModel.AnnotationStarInnerRatio, Mode=TwoWay}"
+                                    Visibility="{x:Bind ViewModel.HasAnnotationStar, Mode=OneWay}" />
+                                <local:StudioSliderRow
+                                    Title="Sides"
+                                    GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                    GestureStarted="{x:Bind ViewModel.BeginGesture}"
+                                    Maximum="12"
+                                    Minimum="5"
+                                    SliderAutomationId="StudioAnnotationPolygonSidesSlider"
+                                    Step="1"
+                                    ValueText="{x:Bind ViewModel.AnnotationPolygonSidesText, Mode=OneWay}"
+                                    Value="{x:Bind ViewModel.AnnotationPolygonSides, Mode=TwoWay}"
+                                    Visibility="{x:Bind ViewModel.HasAnnotationPolygon, Mode=OneWay}" />
 
                                 <!--  How big an area is, for the keyboard: on the preview its corners do the same.  -->
                                 <StackPanel Spacing="4" Visibility="{x:Bind ViewModel.HasAnnotationArea, Mode=OneWay}">

@@ -97,9 +97,10 @@ public static class AutomationStudioTimeline
         if (patch["overlays"] is not JsonObject overlays || overlays["annotations"] is not JsonArray items) return;
         foreach (var item in items.OfType<JsonObject>())
         {
-            if (!item.ContainsKey("zoom") && !item.ContainsKey("diameter") && !item.ContainsKey("glassOptics")) continue;
             var kind = item["kind"] is JsonValue value && value.TryGetValue<string>(out var name) ? name : StudioAnnotationKinds.Arrow;
             if (!StudioAnnotationKinds.IsKnown(kind)) continue;
+            ValidateShapeOptions(item, kind);
+            if (!item.ContainsKey("zoom") && !item.ContainsKey("diameter") && !item.ContainsKey("glassOptics")) continue;
             if (kind != StudioAnnotationKinds.Magnify) throw Invalid("zoom, diameter and glassOptics are only used by magnify.");
             if (item.ContainsKey("zoom") && Number(item, "zoom") is < Editing.MagnifyLens.MinimumZoom or > Editing.MagnifyLens.MaximumZoom)
                 throw Invalid("Lens zoom must be between 1 and 5.");
@@ -108,6 +109,16 @@ public static class AutomationStudioTimeline
             if (item.ContainsKey("glassOptics") && item["glassOptics"]?.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False))
                 throw Invalid("glassOptics must be true or false.");
         }
+    }
+
+    private static void ValidateShapeOptions(JsonObject item, string kind)
+    {
+        if ((item.ContainsKey("starPoints") || item.ContainsKey("starInnerRatio")) && kind != StudioAnnotationKinds.Star)
+            throw Invalid("starPoints and starInnerRatio are only used by star.");
+        if (item.ContainsKey("polygonSides") && kind != StudioAnnotationKinds.Polygon)
+            throw Invalid("polygonSides is only used by polygon.");
+        foreach (var field in new[] { "starPoints", "starInnerRatio", "polygonSides" })
+            if (item.ContainsKey(field)) _ = Number(item, field);
     }
 
     public static void CheckRevision(StudioProject project, JsonObject parameters)

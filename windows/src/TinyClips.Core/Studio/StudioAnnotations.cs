@@ -14,11 +14,30 @@ public static class StudioAnnotationKinds
     public const string Redact = "redact";
     public const string Emoji = "emoji";
     public const string Magnify = "magnify";
+    public const string Star = "star";
+    public const string Triangle = "triangle";
+    public const string Diamond = "diamond";
+    public const string Polygon = "polygon";
+    public const string Heart = "heart";
+    public const string Checkmark = "checkmark";
+    public const string XMark = "xmark";
 
-    public static bool IsKnown(string? kind) => kind is Arrow or Callout or Text or Rectangle or Ellipse or Redact or Emoji or Magnify;
+    /// <summary>Every outlined shape, in the order the add menu lists them.</summary>
+    public static readonly IReadOnlyList<string> Shapes = [Rectangle, Ellipse, Star, Triangle, Diamond, Polygon, Heart, Checkmark, XMark];
 
-    /// <summary>Whether a kind covers an area (a rectangle, an ellipse or a redaction) instead of pointing at a place.</summary>
-    public static bool IsArea(string? kind) => kind is Rectangle or Ellipse or Redact;
+    public static bool IsKnown(string? kind) => kind is Arrow or Callout or Text or Redact or Emoji or Magnify || IsShape(kind);
+
+    /// <summary>Whether a kind is an outlined shape stretched to its area: a rectangle, an ellipse, a star and the rest.</summary>
+    public static bool IsShape(string? kind) => kind is Rectangle or Ellipse or Star or Triangle or Diamond or Polygon or Heart or Checkmark or XMark;
+
+    /// <summary>Whether a shape can be filled. A checkmark and an X mark are open strokes and never are.</summary>
+    public static bool IsFillable(string? kind) => IsShape(kind) && kind is not (Checkmark or XMark);
+
+    /// <summary>Whether a kind covers an area (a shape or a redaction) instead of pointing at a place.</summary>
+    public static bool IsArea(string? kind) => IsShape(kind) || kind is Redact;
+
+    public static TinyClips.Core.Editing.ShapeKind? ToShapeKind(string? kind) =>
+        IsShape(kind) && TinyClips.Core.Editing.ShapeGeometry.TryParseSettingId(kind, out var shape) ? shape : null;
 }
 
 /// <summary>
@@ -60,6 +79,9 @@ public readonly record struct StudioResolvedAnnotation(
     public string ShapeFill { get; init; } = string.Empty;
 
     public double ShapeFillOpacity { get; init; }
+
+    /// <summary>A star's points and pointiness and a polygon's sides, clamped.</summary>
+    public TinyClips.Core.Editing.ShapeOptions ShapeOptions { get; init; } = TinyClips.Core.Editing.ShapeOptions.Default;
 
     public StudioRedactStyle RedactStyle { get; init; }
 
@@ -406,8 +428,9 @@ public static class StudioAnnotationGeometry
             index, annotation.Kind, opacity, fill, textColor, center, stroke, default, default, 0, false, default, 0, 0, radius, string.Empty)
         {
             Rect = rect,
-            ShapeFill = GetCustomColor(annotation.ShapeFill) ?? string.Empty,
+            ShapeFill = StudioAnnotationKinds.IsFillable(annotation.Kind) ? GetCustomColor(annotation.ShapeFill) ?? string.Empty : string.Empty,
             ShapeFillOpacity = Math.Clamp(annotation.ShapeFillOpacity, 0, 1),
+            ShapeOptions = annotation.ShapeOptions,
         };
         return true;
     }
