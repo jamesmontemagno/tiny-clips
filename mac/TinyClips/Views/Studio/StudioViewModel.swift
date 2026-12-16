@@ -2959,7 +2959,7 @@ final class StudioViewModel: ObservableObject {
     /// Adds an annotation at the playhead, on top of the others, and selects it. The playhead stays.
     func addAnnotationAtPlayhead(kind: String) {
         guard isEditable, let frameDuration = player?.currentItem?.videoComposition?.frameDuration else { return }
-        let time = StudioPlayback.frameTime(at: playhead, frameDuration: frameDuration)
+        let time = annotationStartAtPlayhead(frameDuration: frameDuration)
         let recordedEvents = events
         var result = StudioAnnotationEditResult(changed: false, index: nil)
         editAndSelect { model in
@@ -2970,6 +2970,18 @@ final class StudioViewModel: ObservableObject {
             return .follow
         }
         announce(result.changed ? StudioEditorModel.annotationAddedMessage(kind) : StudioEditorModel.noRoomForAnnotationMessage)
+    }
+
+    /// Where an annotation added or pasted at the playhead starts: where the frame in view does,
+    /// never after the playhead. A timeline's player shows frames of the project, not of the
+    /// selected clip's recording.
+    private func annotationStartAtPlayhead(frameDuration: CMTime) -> Double {
+        if let id = selectedClipID, let map = timelineMap, frameDuration.value > 0,
+           let start = map.shownFrameStart(clipID: id, sourceTime: playhead,
+                                           framesPerSecond: Double(frameDuration.timescale) / Double(frameDuration.value)) {
+            return start
+        }
+        return StudioPlayback.frameTime(at: playhead, frameDuration: frameDuration)
     }
 
     func removeSelectedAnnotation() {
@@ -3206,7 +3218,7 @@ final class StudioViewModel: ObservableObject {
             guard let editor else { return }
             let displayedTime: Double
             if let composition = player?.currentItem?.videoComposition {
-                displayedTime = StudioPlayback.frameTime(at: playhead, frameDuration: composition.frameDuration)
+                displayedTime = annotationStartAtPlayhead(frameDuration: composition.frameDuration)
             } else {
                 displayedTime = playhead
             }

@@ -79,18 +79,45 @@ public sealed partial class StudioEditorSession
         var result = new StudioAnnotationEditResult(false, null);
         EditAndSelect(model =>
         {
-            // A scrub may stop between frame boundaries. Start on the displayed frame, not
-            // after its render time, without moving the playhead.
-            var frameRate = StudioPreviewTimeMath.NormalizeFrameRate(model.Project.Sources.Screen.FrameRate);
-            var frame = StudioPreviewTimeMath.ClampFrame(
-                StudioPreviewTimeMath.FrameAt(time, frameRate),
-                StudioPreviewTimeMath.FrameCount(model.SourceDuration, frameRate));
-            var start = Math.Min(time, StudioPreviewTimeMath.FrameStart(frame, frameRate));
-            var sampleTime = StudioPreviewTimeMath.FrameMiddle(frame, frameRate);
+            var (start, sampleTime) = GetShownFrame(model, time);
             result = model.AddAnnotation(kind, start, _events, sampleTime);
             return result.Index is { } index ? EditSelection.Annotation(index) : null;
         });
         return result;
+    }
+
+    /// <summary>
+    /// The frame the preview shows with the playhead at <paramref name="time"/>, in the selected
+    /// clip's source time: when it starts, never after the playhead, and the instant its picture
+    /// is drawn at. A scrub may stop between frame boundaries, and an annotation added there
+    /// starts on the displayed frame, not after it, without moving the playhead.
+    /// <para>
+    /// A single recording's preview shows frames of the recording. A timeline's shows whole frames
+    /// of the project and draws each clip at the source time the middle of that frame maps to
+    /// (<see cref="StudioTimelinePreview"/>). Where a clip does not start on a frame of its
+    /// recording, after a split, a trim, a cut or a speed change, the two grids do not line up,
+    /// and a start on the recording's grid could come after the instant drawn.
+    /// </para>
+    /// </summary>
+    private static (double Start, double SampleTime) GetShownFrame(StudioEditorModel model, double time)
+    {
+        if (model.IsTimeline && model.TimelineMap is { } map
+            && map.Clips.FirstOrDefault(entry => string.Equals(entry.ClipId, model.SelectedClipId, StringComparison.Ordinal)) is { } clip)
+        {
+            var fps = StudioTimelinePreview.FramesPerSecond(model.Manifest);
+            var shown = StudioTimelinePreview.ShownFrameStart(model.GetProjectTime(time), fps, map.Duration);
+
+            // As StudioTimelineFrame.At gives each clip its source time.
+            double SourceAt(double projectTime) =>
+                clip.TimeMap.OutputToSource(Math.Clamp(projectTime - clip.ProjectStart, 0, clip.TimeMap.OutputDuration));
+            return (Math.Min(time, SourceAt(shown)), SourceAt(shown + StudioTimelinePreview.ShownFrameSampleOffset(fps)));
+        }
+
+        var frameRate = StudioPreviewTimeMath.NormalizeFrameRate(model.Project.Sources.Screen.FrameRate);
+        var frame = StudioPreviewTimeMath.ClampFrame(
+            StudioPreviewTimeMath.FrameAt(time, frameRate),
+            StudioPreviewTimeMath.FrameCount(model.SourceDuration, frameRate));
+        return (Math.Min(time, StudioPreviewTimeMath.FrameStart(frame, frameRate)), StudioPreviewTimeMath.FrameMiddle(frame, frameRate));
     }
 
     /// <summary>

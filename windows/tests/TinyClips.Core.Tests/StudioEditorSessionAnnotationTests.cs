@@ -82,6 +82,37 @@ public sealed class StudioEditorSessionAnnotationTests : StudioEditorSessionTest
     }
 
     [Fact]
+    public async Task AddingOnATimelineClipThatStartsBetweenFrames_IsVisibleOnTheShownProjectFrame()
+    {
+        // The clip starts 1.0125 s into its recording, 0.375 of a frame past a frame of it, so the
+        // recording's frames and the project's do not line up. The timeline preview shows whole
+        // project frames and draws each at its middle.
+        const double fps = 30, clipStart = 1.0125;
+        var id = CreateProject(frameRate: fps);
+        var root = StudioTimelineEditing.ToTimelineProject(Projects.Load(id));
+        Projects.Save(root with { Timeline = root.Timeline! with { Clips = [root.Timeline.Clips[0] with { SourceStart = clipStart }] } });
+        var session = await OpenAsync(id);
+
+        for (var playhead = 3.0; playhead < 3.1; playhead += 0.0037)
+        {
+            session.Scrub(playhead);
+            Assert.True(session.AddAnnotationAtPlayhead(StudioAnnotationKinds.Arrow).Changed);
+            var copy = StudioAnnotationClipboard.Decode(session.CopySelectedAnnotation()!);
+            var added = session.SelectedAnnotation!;
+            Assert.True(session.PasteAnnotation(session.CaptureAnnotationPasteIntent()!, copy).Changed);
+
+            var shown = Math.Floor(((playhead - clipStart) * fps) + 1e-9);
+            var drawnAt = clipStart + ((shown + 0.5) / fps);
+            foreach (var annotation in new[] { added, session.SelectedAnnotation! })
+            {
+                Assert.True(annotation.Start <= drawnAt && drawnAt < annotation.End, $"{annotation.Start} at {playhead}, drawn at {drawnAt}");
+                Assert.True(annotation.Start <= playhead);
+                Assert.True(annotation.Start >= clipStart + (shown / fps) - 1e-9, $"{annotation.Start} starts before the shown frame at {playhead}");
+            }
+        }
+    }
+
+    [Fact]
     public async Task Adding_SelectsIt_ShowsThePanel_AndLeavesThePlayhead()
     {
         var session = await OpenAsync(CreateProject());

@@ -16,6 +16,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 - In macOS Studio, dragging annotation sliders or preview handles now updates the annotation without recalculating the timeline on every move.
 - In macOS Studio, dragging a rotated text, emoji, arrow end, or callout box on the preview now follows the pointer instead of moving the wrong way. The other end of a rotated arrow or callout stays put, and center guides also appear for rotated annotations.
+- In macOS Studio, an annotation added or pasted at the playhead now appears on the frame in view instead of sometimes one frame later, including in clips that were split, trimmed, cut, or sped up. An annotation that starts or ends exactly on a frame now also starts or ends on that frame in the preview and in exports.
 - In the screenshot editor, clicking blank space with a drawing tool or pressing Esc deselects the annotation without closing the editor. New annotations are still selected automatically.
 - On macOS, if the screen recording or Studio project fails to save, Tiny Clips keeps the finished webcam video and tells you where to find it. Webcam videos saved to the video folder also appear in Recent Captures. (#796)
 - **Settings → Studio** now shows how much project storage counts toward the cleanup limit and how much is excluded. **Clean Up Now** explains why it can leave more than the limit on disk. This is a display change only; cleanup rules are unchanged. (#797)

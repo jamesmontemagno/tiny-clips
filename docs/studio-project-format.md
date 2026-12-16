@@ -628,6 +628,8 @@ A color with an alpha is not one of these and leaves the style's, so a box and i
 - for a `callout`, `text`, or `emoji`, `text` has a character in it other than white space (below);
 - it has an anchor (below), and its opacity is above 0.
 
+A frame is judged at an instant inside it, not exactly at its start: Windows uses the frame's middle, and macOS a tenth of a millisecond of output time after its start, so a clock rounded to ticks cannot put it a hair early. Either way an annotation whose `start` or `end` falls on a frame boundary starts or stops with that frame. Adding or pasting one at the playhead starts it where the frame in view starts, on the project's frames in a timeline, never after the playhead.
+
 White space here is exactly U+0009 to U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000 to U+200B, U+2028, U+2029, U+202F, U+205F, and U+3000. A reader goes by this list and not by its platform's own idea of white space, because those differ: one of them counts U+200B and the other does not.
 
 **Anchor and opacity.**

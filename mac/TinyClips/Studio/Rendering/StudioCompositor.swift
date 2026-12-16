@@ -33,6 +33,16 @@ struct StudioVideoLayer: Sendable {
         }
         return (map.outputToSource(elapsed), elapsed)
     }
+
+    /// The composition's clock is rounded to ticks, so a frame's source time can land a hair
+    /// before or after a time in seconds. Annotations are judged a moment into the frame, so one
+    /// that starts or ends on a frame boundary starts or ends there, not a frame later or sooner.
+    static let annotationClockMargin = CMTime(value: 1, timescale: 10_000)
+
+    /// The source time the frame at `time` draws annotations at.
+    func annotationTime(at time: CMTime, map: StudioTimeMap) -> Double {
+        position(at: time + Self.annotationClockMargin, map: map).source
+    }
 }
 
 /// Every property is set once. `NSValue`, required by AVFoundation, is not marked `Sendable`.
@@ -443,7 +453,7 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         let annotations = StudioAnnotationGeometry.resolveAll(
             project: snapshot.project,
             frame: frame,
-            time: sourceTime,
+            time: video.annotationTime(at: request.compositionTime, map: snapshot.timeMap),
             canvasWidth: Double(renderSize.width),
             canvasHeight: Double(renderSize.height)
         )
