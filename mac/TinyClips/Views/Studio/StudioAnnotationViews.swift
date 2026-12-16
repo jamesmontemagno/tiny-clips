@@ -431,12 +431,6 @@ struct StudioAnnotationInspectorSection: View {
             StudioAnnotationToolTile(title: "Text", name: "Add text", help: "Add text at the playhead (T)", symbol: StudioSymbol.addText) {
                 viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.text)
             }
-            StudioAnnotationToolTile(title: "Rectangle", name: "Add rectangle", help: "Add a rectangle at the playhead (H)", symbol: StudioSymbol.addRectangle) {
-                viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.rectangle)
-            }
-            StudioAnnotationToolTile(title: "Ellipse", name: "Add ellipse", help: "Add an ellipse at the playhead (E)", symbol: StudioSymbol.addEllipse) {
-                viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.ellipse)
-            }
             StudioAnnotationShapeTile { kind in
                 viewModel.addAnnotationAtPlayhead(kind: kind)
             }
@@ -1062,37 +1056,49 @@ private struct StudioAnnotationToolTile: View {
     }
 }
 
-/// A tile that offers the shapes other than a rectangle and an ellipse, each added at the playhead.
+/// The single tile for every shape, each added at the playhead. H and E still add a rectangle and an ellipse.
 private struct StudioAnnotationShapeTile: View {
     let add: (String) -> Void
 
     @State private var isChoosing = false
 
-    private static let kinds: [ShapeKind] = ShapeKind.allCases.filter { $0 != .rectangle && $0 != .ellipse }
-
     var body: some View {
-        StudioAnnotationToolTile(title: "Shapes", name: "Add shape", help: "Add a star, a heart, a checkmark, or another shape at the playhead", symbol: "star") {
+        StudioAnnotationToolTile(title: "Shapes", name: "Add shape", help: "Add a rectangle (H), an ellipse (E), a star, or another shape at the playhead", symbol: "star") {
             isChoosing.toggle()
         }
         .popover(isPresented: $isChoosing, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 2) {
-                ForEach(Self.kinds) { kind in
-                    Button {
-                        isChoosing = false
-                        add(kind.rawValue)
-                    } label: {
-                        Label(kind.label, systemImage: kind.symbolName)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .accessibilityLabel("Add \(kind.label.lowercased())")
+                ForEach(ShapeKind.allCases) { kind in
+                    shapeButton(kind)
                 }
             }
             .padding(8)
             .frame(minWidth: 160)
+        }
+    }
+
+    private func shapeButton(_ kind: ShapeKind) -> some View {
+        Button {
+            isChoosing = false
+            add(kind.rawValue)
+        } label: {
+            Label(kind.label, systemImage: kind.symbolName)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .help(shortcutHelp(for: kind))
+        .accessibilityLabel("Add \(kind.label.lowercased())")
+    }
+
+    private func shortcutHelp(for kind: ShapeKind) -> String {
+        switch kind {
+        case .rectangle: return "Add a rectangle at the playhead (H)"
+        case .ellipse: return "Add an ellipse at the playhead (E)"
+        case .star, .triangle, .diamond, .polygon, .heart, .checkmark, .xmark:
+            return "Add \(kind.label.lowercased()) at the playhead"
         }
     }
 }

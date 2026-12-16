@@ -1715,7 +1715,6 @@
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
                             <Button
                                 AutomationProperties.AutomationId="StudioAddArrowButton"
@@ -1756,34 +1755,7 @@
                                 </StackPanel>
                             </Button>
                             <Button
-                                Grid.Column="3"
-                                AutomationProperties.AutomationId="StudioAddRectangleButton"
-                                AutomationProperties.Name="Add rectangle"
-                                Click="{x:Bind ViewModel.AddRectangleAtPlayhead}"
-                                IsEnabled="{x:Bind ViewModel.CanAddAnnotation, Mode=OneWay}"
-                                Style="{StaticResource StudioAnnotationToolTileStyle}"
-                                ToolTipService.ToolTip="Add a rectangle at the playhead (H)">
-                                <StackPanel Spacing="4">
-                                    <FontIcon FontSize="16" Glyph="{x:Bind editing:StudioGlyphs.AddRectangle}" />
-                                    <TextBlock FontSize="12" Text="Rectangle" />
-                                </StackPanel>
-                            </Button>
-                            <Button
                                 Grid.Row="1"
-                                AutomationProperties.AutomationId="StudioAddEllipseButton"
-                                AutomationProperties.Name="Add ellipse"
-                                Click="{x:Bind ViewModel.AddEllipseAtPlayhead}"
-                                IsEnabled="{x:Bind ViewModel.CanAddAnnotation, Mode=OneWay}"
-                                Style="{StaticResource StudioAnnotationToolTileStyle}"
-                                ToolTipService.ToolTip="Add an ellipse at the playhead (E)">
-                                <StackPanel Spacing="4">
-                                    <FontIcon FontSize="16" Glyph="{x:Bind editing:StudioGlyphs.AddEllipse}" />
-                                    <TextBlock FontSize="12" Text="Ellipse" />
-                                </StackPanel>
-                            </Button>
-                            <Button
-                                Grid.Row="1"
-                                Grid.Column="1"
                                 AutomationProperties.AutomationId="StudioAddRedactionButton"
                                 AutomationProperties.Name="Add redaction"
                                 Click="{x:Bind ViewModel.AddRedactionAtPlayhead}"
@@ -1797,7 +1769,7 @@
                             </Button>
                             <Button
                                 Grid.Row="1"
-                                Grid.Column="2"
+                                Grid.Column="1"
                                 AutomationProperties.AutomationId="StudioAddEmojiButton"
                                 AutomationProperties.Name="Add emoji"
                                 Click="{x:Bind ViewModel.AddEmojiAtPlayhead}"
@@ -1811,7 +1783,7 @@
                             </Button>
                             <Button
                                 Grid.Row="1"
-                                Grid.Column="3"
+                                Grid.Column="2"
                                 AutomationProperties.AutomationId="StudioAddMagnifyButton"
                                 AutomationProperties.Name="Add magnifying lens"
                                 Click="{x:Bind ViewModel.AddMagnifyAtPlayhead}"
@@ -1824,12 +1796,12 @@
                                 </StackPanel>
                             </Button>
                             <Button
-                                Grid.Row="2"
+                                Grid.Column="3"
                                 AutomationProperties.AutomationId="StudioAddShapeButton"
                                 AutomationProperties.Name="Add shape"
                                 IsEnabled="{x:Bind ViewModel.CanAddAnnotation, Mode=OneWay}"
                                 Style="{StaticResource StudioAnnotationToolTileStyle}"
-                                ToolTipService.ToolTip="Add a star, triangle, diamond, polygon, heart, checkmark, or X mark at the playhead">
+                                ToolTipService.ToolTip="Add a shape at the playhead: rectangle (H), ellipse (E), star, triangle, diamond, polygon, heart, checkmark, or X mark">
                                 <Button.Flyout>
                                     <MenuFlyout x:Name="AddShapeMenu" Placement="BottomEdgeAlignedLeft" />
                                 </Button.Flyout>

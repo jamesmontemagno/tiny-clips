@@ -245,7 +245,7 @@ private struct GuideWindowView: View {
             sectionCard(title: "Tell the story on the timeline", icon: "timeline.selection") {
                 feature("Scenes and zooms", "Scenes change the layout partway through. Add zooms by hand or use Suggest Zooms to propose them from recorded clicks; adjust the ranges and focal points.")
                 feature("Cuts and speed", "Remove a range or speed it up/slow it down. Speed ranges run from 0.25× to 8×; changed-speed stretches play without sound. Select an edit to adjust or delete it.")
-                feature("Annotations", "Add arrows, callouts, text, shapes, emoji, or redactions. Attach them to the recording so they follow zooms, or to the frame so they stay in place.")
+                feature("Annotations", "Add arrows, callouts, text, emoji, or redactions, or choose Shapes for a rectangle, ellipse, star, heart, checkmark, and more. Attach them to the recording so they follow zooms, or to the frame so they stay in place.")
                 feature("Magnify a detail", "Choose Annotate → Magnify at the playhead. Drag the lens over a detail, resize it from the rim, and trim its duration on the timeline. Adjust Zoom, Size, and Glass optics. Under Advanced, choose Screen to follow a recorded point or Frame to stay put. Video plays inside the lens, below captions and other markup.")
             }
             sectionCard(title: "Captions and exports", icon: "captions.bubble") {

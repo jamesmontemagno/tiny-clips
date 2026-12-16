@@ -166,10 +166,10 @@ internal sealed partial class WindowChecks
         SetSlider(editor, "StudioPlayhead", 2.0);
 
         _report.Check(
-            "a recording without annotations has no annotation lane, the header offers the eight tools, and the Annotate panel says how to add one",
+            "a recording without annotations has no annotation lane, the header offers the seven tools, and the Annotate panel says how to add one",
             Absent(editor, AnnotationLane, 0.5) && Find(editor, "StudioAddArrowButton") is { IsEnabled: true, Name: "Add arrow" }
                 && Find(editor, "StudioAddCalloutButton") is { IsEnabled: true, Name: "Add callout" } && Find(editor, "StudioAddTextButton") is { IsEnabled: true, Name: "Add text" }
-                && Find(editor, "StudioAddRectangleButton") is { IsEnabled: true, Name: "Add rectangle" } && Find(editor, "StudioAddEllipseButton") is { IsEnabled: true, Name: "Add ellipse" }
+                && Find(editor, "StudioAddShapeButton") is { IsEnabled: true, Name: "Add shape" }
                 && Find(editor, "StudioAddRedactionButton") is { IsEnabled: true, Name: "Add redaction" } && Find(editor, "StudioAddEmojiButton") is { IsEnabled: true, Name: "Add emoji" }
                 && Find(editor, "StudioAddMagnifyButton") is { IsEnabled: true, Name: "Add magnifying lens" }
                 && NameOf(editor, "StudioAnnotationEmptyHint", 1) == StudioEditorText.AnnotationEmptyHint && Absent(editor, "StudioDeleteAnnotationButton", 0.3),

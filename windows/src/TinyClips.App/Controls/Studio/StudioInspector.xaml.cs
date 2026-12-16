@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml;
@@ -17,6 +17,7 @@ using Windows.Foundation;
 using Windows.System;
 using Windows.UI;
 using ShapeIcon = TinyClips.App.ScreenshotEditor.ShapeIcon;
+using ShapeKind = TinyClips.Core.Editing.ShapeKind;
 using ShapeOptions = TinyClips.Core.Editing.ShapeOptions;
 
 namespace TinyClips.App.Controls.Studio;
@@ -112,7 +113,7 @@ public sealed partial class StudioInspector : UserControl
     {
         foreach (var kind in StudioAnnotationKinds.Shapes)
         {
-            if (kind is StudioAnnotationKinds.Rectangle or StudioAnnotationKinds.Ellipse || StudioAnnotationKinds.ToShapeKind(kind) is not { } shape)
+            if (StudioAnnotationKinds.ToShapeKind(kind) is not { } shape)
             {
                 continue;
             }
@@ -122,6 +123,12 @@ public sealed partial class StudioInspector : UserControl
             {
                 Text = name,
                 Icon = ShapeIcon.Create(shape, ShapeOptions.Default, 16),
+                KeyboardAcceleratorTextOverride = shape switch
+                {
+                    ShapeKind.Rectangle => "H",
+                    ShapeKind.Ellipse => "E",
+                    _ => string.Empty,
+                },
             };
             AutomationProperties.SetAutomationId(item, $"StudioAdd{shape}Button");
             AutomationProperties.SetName(item, $"Add {name.ToLowerInvariant()}");

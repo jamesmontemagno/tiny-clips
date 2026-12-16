@@ -106,7 +106,7 @@ internal sealed partial class WindowChecks
             "StudioSpeedStartLaterButton", "StudioSpeedStartAtPlayheadButton", "StudioSpeedEndText", "StudioSpeedEndEarlierButton",
             "StudioSpeedEndLaterButton", "StudioSpeedEndAtPlayheadButton", "StudioSpeedLengthText", "StudioSpeedSilentNote", "StudioDeleteSpeedButton");
         Add(StudioInspectorPanel.Annotate, CropGroup.None,
-            "StudioAnnotationTools", "StudioAddArrowButton", "StudioAddCalloutButton", "StudioAddTextButton", "StudioAddRectangleButton", "StudioAddEllipseButton", "StudioAddRedactionButton", "StudioAddEmojiButton",
+            "StudioAnnotationTools", "StudioAddArrowButton", "StudioAddCalloutButton", "StudioAddTextButton", "StudioAddShapeButton", "StudioAddRedactionButton", "StudioAddEmojiButton",
             "StudioAddMagnifyButton", "StudioAnnotationLensZoomSlider", "StudioAnnotationLensSizeSlider", "StudioAnnotationLensOpticsToggle",
             "StudioPreviousAnnotationButton", "StudioAnnotationPositionText", "StudioAnnotationDetailText", "StudioNextAnnotationButton",
             "StudioAnnotationEmptyHint", "StudioAnnotationHint", "StudioAnnotationLayerList", "StudioAnnotationNotDrawnNote", "StudioAnnotationTextBox",
