@@ -657,9 +657,11 @@ class ScreenshotEditorViewModel: ObservableObject {
         return shapeParameters
     }
 
-    /// Selects the shape tools with the last kind used.
-    func selectShapeTool() {
-        chooseShapeKind(lastShapeKind)
+    /// The toolbar's Shape button and picker: selects the shape tools with `kind`, or the last kind
+    /// used, and never changes a selected shape. The inspector's picker converts a selection.
+    func selectShapeTool(_ kind: ShapeKind? = nil) {
+        selectedAnnotationIndex = nil
+        chooseShapeKind(kind ?? lastShapeKind)
     }
 
     /// Picks the kind new shapes draw, or turns the selected shape into it.

@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 ### Added
-- **More shapes in the screenshot editor and Studio.** The screenshot editor's Rectangle and Circle tools are now one **Shape** button. Its menu adds a star (adjustable points and pointiness), triangle, diamond, polygon (adjustable sides), heart, checkmark, and X mark. Rectangles can have rounded corners. Closed shapes support fill, opacity, and stroke position; checkmarks and X marks are open strokes and are never filled. Studio's annotation tools add the same shapes to videos. Agents can draw them with `editor.annotate` (`starPoints`, `starInnerRatio`, `polygonSides`, and `cornerRadius` on rectangles) and edit them in Studio projects with `studio.project.edit`.
+- **More shapes in the screenshot editor and Studio.** The screenshot editor's Rectangle and Circle tools are now one **Shape** button. Its menu adds a star (adjustable points and pointiness), triangle, diamond, polygon (adjustable sides), heart, checkmark, and X mark. Rectangles can have rounded corners. Closed shapes support fill, opacity, and stroke position; checkmarks and X marks are open strokes and are never filled. **Default editor tool** in Screenshot settings keeps Rectangle and Circle and adds **Last shape used**. Studio's annotation tools add the same shapes to videos. Agents can draw them with `editor.annotate` (`starPoints`, `starInnerRatio`, `polygonSides`, and `cornerRadius` on rectangles) and edit them in Studio projects with `studio.project.edit`.
 
 ### Changed
 - macOS Studio's Annotate panel now has one **Shapes** tile in place of separate Rectangle and Ellipse tiles. Its popover lists all nine shapes, and H and E still add a rectangle and an ellipse.

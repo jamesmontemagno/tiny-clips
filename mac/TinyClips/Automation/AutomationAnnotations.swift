@@ -262,8 +262,8 @@ enum AutomationAnnotations {
             throw fail("pointerWidth and padding are only used by callout.")
         } else if object["cornerRadius"] != nil {
             guard tool == .rectangle else { throw fail("cornerRadius is only used by callout and rectangle.") }
-            guard let radius = AutomationValue.double(object["cornerRadius"]), radius.isFinite else {
-                throw fail("cornerRadius must be a number.")
+            guard let radius = AutomationValue.double(object["cornerRadius"]), radius.isFinite, radius >= 0, radius <= 500 else {
+                throw fail("cornerRadius must be a number from 0 to 500.")
             }
             annotation.shapeParameters.cornerRadius = ShapeGeometry.clampedCornerRadius(CGFloat(radius), in: bounds)
         }

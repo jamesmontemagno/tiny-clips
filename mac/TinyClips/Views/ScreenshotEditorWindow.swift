@@ -1411,7 +1411,8 @@ struct ScreenshotEditorView: View {
         let value = isSelected ? "Selected" : "Not selected"
         let tile = Button {
             if isShape {
-                if !isSelected { viewModel.selectShapeTool() }
+                // The toolbar picks what to draw next; only the inspector changes a selected shape.
+                if isSelected { viewModel.clearAnnotationSelection() } else { viewModel.selectShapeTool() }
                 isShapePickerPresented = true
             } else {
                 viewModel.selectedTool = tool
@@ -1464,7 +1465,7 @@ struct ScreenshotEditorView: View {
     private func shapePickerButton(_ kind: ShapeKind) -> some View {
         let isCurrent = viewModel.toolbarShapeKind == kind
         return Button {
-            viewModel.chooseShapeKind(kind)
+            viewModel.selectShapeTool(kind)
             isShapePickerPresented = false
         } label: {
             VStack(spacing: 3) {

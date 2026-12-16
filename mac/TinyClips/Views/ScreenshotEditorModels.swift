@@ -206,6 +206,12 @@ enum EditTool: String, CaseIterable {
         }
     }
 
+    /// The tools Settings can open the editor with. As on Windows, Rectangle and Circle stay fixed
+    /// choices and Shape opens with the last kind used; Callout opens inside Text.
+    static let defaultToolChoices = allCases.filter { $0 != .callout }
+    var defaultToolChoice: EditTool { self == .callout ? .text : self }
+    var defaultToolLabel: String { self == .shape ? "Last shape used" : label }
+
     var label: String {
         switch self {
         case .move: return "Move"

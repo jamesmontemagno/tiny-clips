@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.InteropServices.WindowsRuntime;
+using Microsoft.Graphics.Canvas;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
@@ -870,11 +871,15 @@ public sealed partial class EditorCanvas : UserControl
             }
             case EditTool.Shape:
             {
+                // Closed shapes fill their outline and paint the export's stroke area above it;
+                // open ones stroke the primary path.
                 var stroke = new SolidColorBrush();
                 var fill = new SolidColorBrush();
                 var shape = new ShapesPath { Stroke = stroke, Fill = fill, RenderTransform = new RotateTransform() };
+                var ring = new ShapesPath { Fill = stroke, RenderTransform = new RotateTransform() };
                 AnnotationLayer.Children.Add(shape);
-                return new AnnotationVisual { Primary = shape, StrokeBrush = stroke, FillBrush = fill };
+                AnnotationLayer.Children.Add(ring);
+                return new AnnotationVisual { Primary = shape, Secondary = ring, StrokeBrush = stroke, FillBrush = fill };
             }
             case EditTool.Ellipse:
             {
@@ -1053,16 +1058,18 @@ public sealed partial class EditorCanvas : UserControl
         return geometry;
     }
 
-    /// <summary>The XAML twin of a Shape-tool outline. Inside and outside strokes are approximated by
-    /// stroking a smaller or larger outline; the export clips exactly.</summary>
+    // Fine enough that the curved and mitered edges stay smooth when the canvas is zoomed in.
+    private const float ShapeStrokeFlatteningTolerance = 0.05f;
+
+    /// <summary>The XAML twin of a Shape-tool outline. A closed shape fills its outline and paints the
+    /// stroke area the export draws, so inside and outside strokes match it exactly.</summary>
     private void PositionShape(Annotation ann, AnnotationVisual visual, double scale, double offX, double offY, double thickness)
     {
         var b = EditorController.NormalizedBounds(ann);
         var tl = ToCanvas(new Point(b.X, b.Y), scale, offX, offY);
         var bounds = new RectD(tl.X, tl.Y, b.Width * scale, b.Height * scale);
         var closed = ann.Shape.IsClosed();
-        var centerline = closed ? StrokeAlignmentGeometry.EllipseCenterline(bounds, thickness, ann.StrokeAlignment) : bounds;
-        var outline = ShapeGeometry.Outline(ann.Shape, centerline, ann.ShapeOptions);
+        var outline = ShapeGeometry.Outline(ann.Shape, bounds, ann.ShapeOptions);
         var geometry = new PathGeometry { FillRule = FillRule.Nonzero };
         if (outline.Curves.Count > 0)
         {
@@ -1088,31 +1095,41 @@ public sealed partial class EditorCanvas : UserControl
 
         var path = (ShapesPath)visual.Primary;
         path.Data = geometry;
-        path.StrokeThickness = thickness;
+        path.StrokeThickness = closed ? 0 : thickness;
         path.StrokeLineJoin = ann.LineJoin switch
         {
             StrokeJoin.Miter => PenLineJoin.Miter,
             StrokeJoin.Bevel => PenLineJoin.Bevel,
             _ => PenLineJoin.Round,
         };
-        path.StrokeStartLineCap = ToPenLineCap(ann.StartCap);
-        path.StrokeEndLineCap = ToPenLineCap(ann.EndCap);
+        path.StrokeStartLineCap = PenLineCap.Round;
+        path.StrokeEndLineCap = PenLineCap.Round;
         visual.StrokeBrush!.Color = ann.Color;
-        visual.FillBrush!.Color = closed ? ann.FillColor :         Microsoft.UI.Colors.Transparent;
-        if (path.RenderTransform is RotateTransform rotation)
+        visual.FillBrush!.Color = closed ? ann.FillColor : Microsoft.UI.Colors.Transparent;
+
+        var ring = (ShapesPath)visual.Secondary!;
+        if (closed)
         {
-            rotation.CenterX = bounds.Center.X;
-            rotation.CenterY = bounds.Center.Y;
-            rotation.Angle = ann.Rotation;
+            using var shape = EditorController.CreateShapeGeometry(CanvasDevice.GetSharedDevice(), outline);
+            using var area = EditorController.CreateAlignedStrokeArea(
+                shape, (float)thickness, ann.StrokeAlignment, ann.LineJoin, ShapeStrokeFlatteningTolerance);
+            ring.Data = Win2DXamlGeometry.From(area);
+        }
+        else
+        {
+            ring.Data = null;
+        }
+
+        foreach (var element in new[] { path, ring })
+        {
+            if (element.RenderTransform is RotateTransform rotation)
+            {
+                rotation.CenterX = bounds.Center.X;
+                rotation.CenterY = bounds.Center.Y;
+                rotation.Angle = ann.Rotation;
+            }
         }
     }
-
-    private static PenLineCap ToPenLineCap(StrokeCap cap) => cap switch
-    {
-        StrokeCap.Butt => PenLineCap.Flat,
-        StrokeCap.Square => PenLineCap.Square,
-        _ => PenLineCap.Round,
-    };
 
     private static Point ToXamlPoint(PointD point) => new(point.X, point.Y);
 

@@ -105,7 +105,8 @@ public static class AnnotationOverflowMath
                 var grown = Grow(body, Math.Max(0, ann.Thickness));
                 var reach = Union([new PointD(grown.Left, grown.Top), new PointD(grown.Right, grown.Bottom),
                     new PointD(stroked.Left, stroked.Top), new PointD(stroked.Right, stroked.Bottom)]);
-                return Rotated(reach, ann.IsRotated ? ann.Rotation : 0);
+                // A miter can reach farther on one side, so turn the reach about the shape's own center as rendering does.
+                return RotatedAbout(reach, body.Center, ann.IsRotated ? ann.Rotation : 0);
             }
             case EditTool.Text:
             {
@@ -201,6 +202,15 @@ public static class AnnotationOverflowMath
 
     private static RectD Rotated(RectD rect, double degrees) =>
         Math.Abs(degrees) > 0.001 ? Union(RotatableAnnotationGeometry.Corners(rect, degrees)) : rect;
+
+    private static RectD RotatedAbout(RectD rect, PointD center, double degrees) =>
+        Math.Abs(degrees) > 0.001
+            ? Union(new[]
+            {
+                new PointD(rect.Left, rect.Top), new PointD(rect.Right, rect.Top),
+                new PointD(rect.Left, rect.Bottom), new PointD(rect.Right, rect.Bottom),
+            }.Select(corner => RotatableAnnotationGeometry.Rotate(corner, center, degrees)))
+            : rect;
 
     private static RectD Union(IEnumerable<PointD> points)
     {

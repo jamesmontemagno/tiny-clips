@@ -656,12 +656,12 @@ internal sealed class EditorController : IDisposable
             return;
         }
         if (current == kind) return;
+        // Open shapes never draw their fill, so it stays for turning the shape back into a closed one.
         ann.Tool = ToolForShape(kind);
-        if (ann.Tool == EditTool.Shape) ann.Shape = kind;
-        if (!ann.Tool.UsesFill(kind) && ann.FillColor.A > 0)
+        if (ann.Tool == EditTool.Shape)
         {
-            ann.LastVisibleFill = ann.FillColor;
-            ann.FillColor = Colors.Transparent;
+            ann.Shape = kind;
+            ShapeToolKind = kind;
         }
         ann.Rotation = ann.Tool.StoresRotation() ? ann.Rotation : 0;
         RememberShapeKind(kind);
@@ -679,6 +679,7 @@ internal sealed class EditorController : IDisposable
             ann.CornerRadius = radius;
             MarkDirty();
             AnnotationVisualInvalidated?.Invoke(this, ann);
+            return;
         }
         if (CornerRadiusDefault == radius) return;
         CornerRadiusDefault = radius;
@@ -694,6 +695,7 @@ internal sealed class EditorController : IDisposable
             ann.ShapeOptions = options;
             MarkDirty();
             AnnotationVisualInvalidated?.Invoke(this, ann);
+            return;
         }
         if (ShapeOptionsDefault == options) return;
         ShapeOptionsDefault = options;
@@ -3254,10 +3256,11 @@ internal sealed class EditorController : IDisposable
                 using var geometry = CreateShapeGeometry(ds, outline);
                 if (!outline.IsClosed)
                 {
+                    // Open shapes have no cap choice: both ends are round, as in Studio.
                     using var openStyle = new CanvasStrokeStyle
                     {
-                        StartCap = ToCanvasCap(ann.StartCap),
-                        EndCap = ToCanvasCap(ann.EndCap),
+                        StartCap = CanvasCapStyle.Round,
+                        EndCap = CanvasCapStyle.Round,
                         LineJoin = ToCanvasJoin(ann.LineJoin),
                         MiterLimit = (float)ShapeGeometry.MiterLimit,
                     };
@@ -3541,6 +3544,25 @@ internal sealed class EditorController : IDisposable
             pb.EndFigure(outline.IsClosed ? CanvasFigureLoop.Closed : CanvasFigureLoop.Open);
         }
         return CanvasGeometry.CreatePath(pb);
+    }
+
+    /// <summary>
+    /// The area <see cref="DrawAlignedGeometryStroke"/> paints for <paramref name="shape"/>: the stroke,
+    /// or for an inside or outside one the doubled stroke kept within (or outside) the shape.
+    /// </summary>
+    internal static CanvasGeometry CreateAlignedStrokeArea(CanvasGeometry shape, float thickness,
+        StrokeAlignment alignment, StrokeJoin join, float flatteningTolerance)
+    {
+        using var style = new CanvasStrokeStyle { LineJoin = ToCanvasJoin(join), MiterLimit = (float)ShapeGeometry.MiterLimit };
+        if (alignment == StrokeAlignment.Center)
+        {
+            return shape.Stroke(thickness, style, Matrix3x2.Identity, flatteningTolerance);
+        }
+
+        using var doubled = shape.Stroke(thickness * 2, style, Matrix3x2.Identity, flatteningTolerance);
+        return doubled.CombineWith(shape, Matrix3x2.Identity,
+            alignment == StrokeAlignment.Inside ? CanvasGeometryCombine.Intersect : CanvasGeometryCombine.Exclude,
+            flatteningTolerance);
     }
 
     /// <summary>Strokes a closed outline; inside and outside strokes are doubled and clipped to (or outside) it.</summary>

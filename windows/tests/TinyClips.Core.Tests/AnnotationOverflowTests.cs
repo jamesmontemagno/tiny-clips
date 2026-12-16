@@ -200,6 +200,27 @@ public sealed class AnnotationOverflowTests
         Assert.Equal(ShapeGeometry.MiterLimit * 10, ShapeGeometry.MiterReach(tip, new PointD(0.001, 100), new PointD(-0.001, 100), 10), 9);
     }
 
+    [Fact]
+    public void VisualBounds_RotatedMiteredTriangle_TurnsItsTipAboutTheShapesCenter()
+    {
+        var triangle = new ScreenshotAnnotation
+        {
+            Tool = EditTool.Shape,
+            Shape = ShapeKind.Triangle,
+            Bounds = new Rect(0, 0, 100, 200),
+            Thickness = 20,
+            LineJoin = StrokeJoin.Miter,
+            StrokeAlignment = StrokeAlignment.Center,
+            Rotation = 180,
+        }.CaptureSnapshot();
+        var tip = ShapeGeometry.MiterReach(new PointD(50, 0), new PointD(0, 200), new PointD(100, 200), 10);
+
+        var bounds = AnnotationOverflowMath.VisualBounds(triangle)!.Value;
+
+        // Rendering turns the triangle about (50, 100), so the tip mitered to y = -tip ends up at 200 + tip.
+        Assert.Equal(200 + tip, bounds.Bottom, 6);
+    }
+
     private static AnnotationSnapshot Star(StrokeJoin join, StrokeAlignment alignment) => new ScreenshotAnnotation
     {
         Tool = EditTool.Shape,

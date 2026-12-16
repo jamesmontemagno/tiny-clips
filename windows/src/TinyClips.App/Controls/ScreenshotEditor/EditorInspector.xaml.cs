@@ -114,6 +114,12 @@ public sealed partial class EditorInspector : UserControl
             slider.GestureCompleted += (_, _) => controller.EndAnnotationEdit();
             slider.RegisterPropertyChangedCallback(Controls.Studio.StudioSliderRow.ValueProperty, OnLensSliderChanged);
         }
+        // A drag of a shape slider is one undo step.
+        foreach (var slider in new[] { ShapeCornerRadiusSlider, StarPointsSlider, StarPointinessSlider, PolygonSidesSlider })
+        {
+            slider.GestureStarted += (_, _) => controller.BeginAnnotationEdit();
+            slider.GestureCompleted += (_, _) => controller.EndAnnotationEdit();
+        }
         controller.ToolChanged += (_, tool) => ShowForTool(tool);
         controller.EmojiChanged += (_, emoji) => SyncEmojiSelection(emoji);
         controller.PointerAppearanceChanged += (_, _) => SyncPointerControls();
@@ -268,10 +274,14 @@ public sealed partial class EditorInspector : UserControl
 
     private void UpdateShapeHeaders()
     {
-        ShapeCornerRadiusSlider.Header = $"Corner radius — {(int)ShapeCornerRadiusSlider.Value} px";
-        StarPointsSlider.Header = $"Points — {(int)StarPointsSlider.Value}";
-        StarPointinessSlider.Header = $"Pointiness — {(int)StarPointinessSlider.Value}%";
-        PolygonSidesSlider.Header = $"Sides — {(int)PolygonSidesSlider.Value}";
+        ShapeCornerRadiusSlider.ValueText = $"{(int)ShapeCornerRadiusSlider.Value} px";
+        StarPointsSlider.ValueText = $"{(int)StarPointsSlider.Value}";
+        StarPointinessSlider.ValueText = $"{(int)StarPointinessSlider.Value}%";
+        PolygonSidesSlider.ValueText = $"{(int)PolygonSidesSlider.Value}";
+        ShapeCornerRadiusSlider.Header = $"Corner radius — {ShapeCornerRadiusSlider.ValueText}";
+        StarPointsSlider.Header = $"Points — {StarPointsSlider.ValueText}";
+        StarPointinessSlider.Header = $"Pointiness — {StarPointinessSlider.ValueText}";
+        PolygonSidesSlider.Header = $"Sides — {PolygonSidesSlider.ValueText}";
     }
 
     private void OnShapeKindChanged(object sender, SelectionChangedEventArgs e)

@@ -350,6 +350,11 @@ final class ScreenshotFixtureTests: XCTestCase {
         XCTAssertEqual(EditTool.circle.toolbarTool, .shape)
         XCTAssertFalse(EditTool.toolbarTools.contains(.rectangle))
         XCTAssertTrue(EditTool.toolbarTools.contains(.shape))
+        // Settings keeps Rectangle and Circle as defaults of their own beside the last shape used.
+        XCTAssertEqual(EditTool.defaultToolChoices.filter { $0.toolbarTool == .shape }, [.rectangle, .circle, .shape])
+        XCTAssertEqual(EditTool.rectangle.defaultToolChoice, .rectangle)
+        XCTAssertEqual(EditTool.callout.defaultToolChoice, .text)
+        XCTAssertFalse(EditTool.defaultToolChoices.contains(.callout))
         var check = ScreenshotAnnotation(tool: .shape, rect: .zero, color: .red, textColor: .white, fillColor: .clear,
                                          lineWidth: 4, text: "", points: [])
         check.shapeKind = .checkmark

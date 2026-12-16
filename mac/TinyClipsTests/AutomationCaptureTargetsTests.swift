@@ -576,6 +576,8 @@ final class AutomationCaptureTargetsTests: XCTestCase {
             [["type": "ellipse", "bounds": bounds, "cornerRadius": 2]],
             [["type": "heart", "bounds": bounds, "cornerRadius": 2]],
             [["type": "rectangle", "bounds": bounds, "cornerRadius": Double.nan]],
+            [["type": "rectangle", "bounds": bounds, "cornerRadius": -4]],
+            [["type": "rectangle", "bounds": bounds, "cornerRadius": 600]],
             [["type": "rectangle"]],
             [["type": "rectangle", "bounds": ["x": 395, "y": 0, "width": 10, "height": 10]]],
             [["type": "rectangle", "bounds": ["x": -1, "y": 0, "width": 10, "height": 10]]],

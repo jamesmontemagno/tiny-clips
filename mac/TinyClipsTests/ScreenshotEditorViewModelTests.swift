@@ -1017,6 +1017,39 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testToolbarShapePickerChoosesTheNextShapeWithoutChangingTheSelection() throws {
+        let keys = ["screenshotEditor.shapeKind", "screenshotEditor.shapeToolKind"]
+        let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
+        let (editor, cleanup) = try makeEditor()
+        defer {
+            cleanup()
+            for (key, value) in zip(keys, saved) { UserDefaults.standard.set(value, forKey: key) }
+        }
+        editor.chooseShapeKind(.heart)
+        editor.selectedTool = .move
+        var star = ScreenshotAnnotation(tool: .shape, rect: CGRect(x: 0.2, y: 0.2, width: 0.3, height: 0.3),
+                                        color: .blue, lineWidth: 2, text: "", points: [])
+        star.shapeKind = .star
+        editor.annotations = [star]
+        editor.selectedAnnotationIndex = 0
+
+        editor.selectShapeTool()
+        XCTAssertEqual(editor.annotations[0].shapeKind, .star, "The Shape button leaves the selected star alone")
+        XCTAssertEqual(editor.selectedTool, .shape)
+        XCTAssertNil(editor.selectedAnnotationIndex)
+
+        editor.selectedAnnotationIndex = 0
+        editor.selectShapeTool(.triangle)
+        XCTAssertEqual(editor.annotations[0].shapeKind, .star)
+        XCTAssertEqual(editor.toolbarShapeKind, .triangle)
+
+        // The inspector's picker still converts the selected shape.
+        editor.selectedAnnotationIndex = 0
+        editor.chooseShapeKind(.diamond)
+        XCTAssertEqual(editor.annotations[0].shapeKind, .diamond)
+    }
+
+    @MainActor
     func testPointerExportCompositesOpacityAndShadow() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }
