@@ -1210,6 +1210,29 @@ final class CaptureMathTests: XCTestCase {
         XCTAssertTrue(webcam.note(includingPath: false).contains("video save folder"))
     }
 
+    @MainActor
+    func testDeferredVideoRecoverySavesWebcamWithoutOverwritingAndAddsItToRecent() async throws {
+        let root = try makeUnfinishedRecordingFolder()
+        let camera = TinyClipsTemporaryFiles.makeURL(fileExtension: "mp4")
+        let screen = root.appendingPathComponent("Saved/Take.mp4")
+        let existing = root.appendingPathComponent("Saved/Take-webcam.mp4")
+        let expected = root.appendingPathComponent("Saved/Take-webcam 2.mp4")
+        defer {
+            RecentCaptureStore.shared.remove(url: expected)
+            try? FileManager.default.removeItem(at: camera)
+            try? FileManager.default.removeItem(at: root)
+        }
+        try Data([1]).write(to: existing)
+        try Data([2]).write(to: camera)
+
+        let webcam = await CaptureManager().recoverWebcam(at: camera, fromStudio: false, beside: screen)
+
+        XCTAssertEqual(webcam?.url, expected)
+        XCTAssertEqual(try Data(contentsOf: existing), Data([1]))
+        XCTAssertEqual(try Data(contentsOf: expected), Data([2]))
+        XCTAssertTrue(RecentCaptureStore.shared.items.contains { $0.path == expected.standardizedFileURL.path && $0.type == .video })
+    }
+
     func testMissingOrEmptyWebcamIsNotReportedAsRecovered() throws {
         let root = try makeUnfinishedRecordingFolder()
         defer { try? FileManager.default.removeItem(at: root) }

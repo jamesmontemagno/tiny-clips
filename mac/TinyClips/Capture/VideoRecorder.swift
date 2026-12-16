@@ -384,7 +384,9 @@ struct RecoveredWebcam: Equatable {
         if isInSaveFolder {
             return "The webcam recording was saved \(includingPath ? "at \(url.path)" : "in the video save folder")."
         }
-        return "The webcam recording was kept for a day \(includingPath ? "at \(url.path)" : "in temporary storage")."
+        return includingPath
+            ? "The webcam recording is temporarily available at \(url.path). Copy it now to keep it."
+            : "The webcam recording was kept in temporary storage."
     }
 }
 

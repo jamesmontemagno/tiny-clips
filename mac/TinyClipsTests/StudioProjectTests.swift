@@ -695,7 +695,7 @@ final class StudioProjectTests: XCTestCase {
             if !canMoveCamera {
                 XCTAssertEqual(try Data(contentsOf: destination), Data([9]))
                 XCTAssertTrue(webcam.note(includingPath: true).contains(camera.path))
-                XCTAssertTrue(webcam.note(includingPath: true).contains("for a day"))
+                XCTAssertTrue(webcam.note(includingPath: true).contains("Copy it now"))
                 XCTAssertFalse(webcam.note(includingPath: false).contains(camera.path))
             }
         }
