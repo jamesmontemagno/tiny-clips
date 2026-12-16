@@ -463,9 +463,11 @@ Someone may be working on the machine while the tool runs, so:
   layout of a picture is worked out from, with `StudioLayoutResolver`, independently of the
   window.
 - `open`: a project with screen and camera, with a screen only, and with its recording missing.
-  The camera's place is also found from pixels alone, as what changes in the picture when the
-  camera is hidden, and compared with the overlay's handle. Then a project whose file cannot
-  be read (`Checks\CannotBeShown.cs`): see "A project that cannot be shown".
+  The header's commands (Project, Undo, Redo, Canvas size, the aspect ratio and Export, and Plan
+  when it is shown) have to be laid out as tall as each other and level, a combo box measured by
+  its drawn field (#811). The camera's place is also found from pixels alone, as what changes in
+  the picture when the camera is hidden, and compared with the overlay's handle. Then a project
+  whose file cannot be read (`Checks\CannotBeShown.cs`): see "A project that cannot be shown".
 - `transport`: Play, Pause, the frame steps and the playhead as a slider, the end of the kept
   range, and Play again from there.
 - `inspector`: every control. For each edit the picture has to show the edit, Undo has to give

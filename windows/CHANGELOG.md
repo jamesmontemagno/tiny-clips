@@ -20,6 +20,7 @@ own `CHANGELOG.md` at the repository root.
 - Dragging Studio annotation sliders such as **Outline width** and **Fill opacity** now updates the preview and slider values without refreshing the entire editor on every move.
 - Dragging a rotated Studio text, emoji, arrow end, or callout box on the preview now follows the pointer instead of moving the wrong way. The other end of a rotated arrow or callout stays put, and center guides also appear for rotated annotations.
 - In Studio, an annotation added or pasted at the playhead now appears on the frame in view instead of sometimes one frame later, including in clips that were split, trimmed, cut, or sped up.
+- Studio's header buttons now line up: Undo and Redo are as tall as **Project**, **Canvas size**, and **Export**, and the aspect ratio box sits level with them. (#811)
 - Region capture no longer silently cancels at 150% and other fractional display scales because of the selection overlay's border. (#804)
 - In the screenshot editor, clicking blank space with a drawing tool or pressing Esc deselects the annotation without closing the editor. New annotations are still selected automatically.
 - The live webcam preview no longer grows or gets clipped when recording a display with a different scale, such as a 150% secondary monitor. Saved video is unchanged.

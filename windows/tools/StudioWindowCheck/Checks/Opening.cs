@@ -56,6 +56,7 @@ internal sealed partial class WindowChecks
             name == "Camera and screen" && sizeText == StudioEditorText.GetExportSizeText(ExportedSize(editor.Expected)),
             $"\"{name}\", \"{sizeText}\"");
 
+        HeaderControlsLineUp(editor);
         CanvasIsWhereItShouldBe(editor, sight);
         HandleIsOnTheCamera(editor, sight, want.Camera);
 
@@ -65,6 +66,61 @@ internal sealed partial class WindowChecks
 
         CameraIsUnderTheHandle(editor, first);
         CloseQuietly(editor);
+    }
+
+    /// <summary>
+    /// The header's commands are one row, whatever kind of control each is: as tall as each other
+    /// and level, and Undo and Redo the same size. A combo box is measured by its field, the
+    /// part that is drawn. The plan's button is only shown in a planned project and is held to
+    /// the same when it is. Laid out boxes in effective pixels, read on the UI thread.
+    /// </summary>
+    private void HeaderControlsLineUp(Editor editor)
+    {
+        string[] ids = ["StudioPlanToggleButton", "StudioProjectMenuButton", "StudioUndoButton", "StudioRedoButton", "StudioCanvasSizeButton", "StudioCanvasComboBox", "StudioExportButton"];
+        var placed = OnUi(() =>
+        {
+            var root = editor.Window.Content;
+            root.UpdateLayout();
+            return ids
+                .Select(id => (Id: id, Control: DescendantIn<Microsoft.UI.Xaml.Controls.Control>(root, id)))
+                .Where(found => found.Control is { Visibility: Microsoft.UI.Xaml.Visibility.Visible })
+                .Select(found => (found.Id, Box: DrawnBox(found.Control!, root)))
+                .ToArray();
+        });
+        var first = placed.FirstOrDefault().Box;
+        var level = placed.All(item => Math.Abs(item.Box.Height - first.Height) <= 0.5
+            && Math.Abs((item.Box.Y + (item.Box.Height / 2)) - (first.Y + (first.Height / 2))) <= 0.5);
+        var undo = placed.FirstOrDefault(item => item.Id == "StudioUndoButton").Box;
+        var redo = placed.FirstOrDefault(item => item.Id == "StudioRedoButton").Box;
+        _report.Check(
+            "the header's Project, Undo, Redo, Canvas size, aspect ratio and Export controls are as tall as each other and level, and Undo and Redo are the same size",
+            placed.Length >= ids.Length - 1 && level && undo.Width > 0 && Math.Abs(undo.Width - redo.Width) <= 0.5 && Math.Abs(undo.Height - redo.Height) <= 0.5,
+            string.Join("; ", placed.Select(item => $"{item.Id} {F(item.Box.Width, "0.#")}x{F(item.Box.Height, "0.#")} at y {F(item.Box.Y, "0.#")}")));
+
+        static Windows.Foundation.Rect DrawnBox(Microsoft.UI.Xaml.Controls.Control control, Microsoft.UI.Xaml.UIElement root)
+        {
+            var drawn = control is Microsoft.UI.Xaml.Controls.ComboBox && Named(control, "Background") is { } field ? field : control;
+            return drawn.TransformToVisual(root).TransformBounds(new Windows.Foundation.Rect(0, 0, drawn.ActualWidth, drawn.ActualHeight));
+        }
+
+        static Microsoft.UI.Xaml.FrameworkElement? Named(Microsoft.UI.Xaml.DependencyObject parent, string name)
+        {
+            for (var index = 0; index < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(parent); index++)
+            {
+                var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(parent, index);
+                if (child is Microsoft.UI.Xaml.FrameworkElement { Name: var childName } element && childName == name)
+                {
+                    return element;
+                }
+
+                if (Named(child, name) is { } found)
+                {
+                    return found;
+                }
+            }
+
+            return null;
+        }
     }
 
     /// <summary>The picture ends at the canvas rectangle, and its corners are the two colours of the default background.</summary>
