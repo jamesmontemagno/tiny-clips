@@ -3137,7 +3137,7 @@ public partial class App : Application
         var video = Services.GetRequiredService<IVideoRecordingService>();
         var gif = Services.GetRequiredService<IGifRecordingService>();
         video.RecordingCompleted += OnRecordingCompleted;
-        video.RecordingFailed += (sender, failure) => OnRecordingEnded(sender, null, failure);
+        video.RecordingFailed += (sender, failure) => OnRecordingEnded(sender, failure.FallbackScreenPath, failure);
         video.StudioRecordingCompleted += OnStudioRecordingCompleted;
         gif.RecordingCompleted += OnRecordingCompleted;
         gif.RecordingStopped += OnGifRecordingStopped;
@@ -3280,14 +3280,23 @@ public partial class App : Application
                 AbandonStudioTake();
                 if (wasStartedByAutomation)
                 {
-                    _timelineRecordingError = new AutomationException(AutomationErrorCodes.Internal, failure.Reason);
+                    _timelineRecordingError = new AutomationException(AutomationErrorCodes.Internal, failure.AutomationMessage);
                     _timelineRecordingTake = null;
                 }
 
                 Announce(AutomationNotificationKind.ActionAborted, AutomationNotificationProcessing.ImportantMostRecent,
                     $"{failure.Reason} {failure.Details}", "VideoRecordingFailed");
                 ShowRecordingFailureNotification(failure.Reason, failure.Details);
-                return;
+                if (failure.SavedCameraPath is { } camera)
+                {
+                    Services.GetRequiredService<IRecentCaptureService>().Record(camera, CaptureType.Video);
+                }
+
+                // A failed Studio project can still have a regular screen video for the trimmer.
+                if (path is null)
+                {
+                    return;
+                }
             }
 
             if (string.IsNullOrEmpty(path))
@@ -3300,17 +3309,6 @@ public partial class App : Application
                 }
 
                 return;
-            }
-
-            if (type == CaptureType.Video && _activeVideoRecordingOptions.RecordForStudio)
-            {
-                // A recording made for Studio comes back with a path only when no project
-                // could be made of it: what is kept is the screen recording, as an ordinary
-                // video, without the camera. Nothing else says so. No editor opens, and the
-                // video goes the way any video does below: to the trimmer, or to the save
-                // folder, as the trimmer switch says.
-                ShowMessageNotification(StudioFallbackNotice(path));
-                AbandonStudioTake();
             }
 
             Services.GetRequiredService<IRecentCaptureService>().Record(path, type);
@@ -3327,32 +3325,6 @@ public partial class App : Application
                 ReopenPickerAfterCaptureIfNeeded(type, wasPickerInitiated);
             }
         });
-    }
-
-    /// <summary>
-    /// What to say when a recording made for Studio was kept as an ordinary video. The recorder
-    /// moves the screen recording to the save folder. Where it cannot be moved either, it stays
-    /// where it was written, in the folder of the project that could not be made, and the
-    /// storage cleanup removes that folder a day later.
-    /// </summary>
-    private static string StudioFallbackNotice(string path)
-    {
-        var staysInItsProject = false;
-        try
-        {
-            var projects = Path.GetFullPath(Services.GetRequiredService<IStudioProjectStore>().RootDirectory);
-            staysInItsProject = Path.GetFullPath(path).StartsWith(
-                projects.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar,
-                StringComparison.OrdinalIgnoreCase);
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Could not tell where the recording {path} was kept: {ex}");
-        }
-
-        return staysInItsProject
-            ? "The Studio project could not be saved. The screen recording is listed under Recent captures and is kept for one day."
-            : "The Studio project could not be saved, so the recording was kept as a regular video.";
     }
 
     private void OnStudioRecordingCompleted(object? sender, string projectId)

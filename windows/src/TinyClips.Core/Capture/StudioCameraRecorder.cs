@@ -51,6 +51,8 @@ internal sealed class StudioCameraRecorder : IDisposable
 
     public bool HasFrames => FramesWritten > 0;
 
+    public bool HasFinalizedVideo { get; private set; }
+
     /// <summary>For StudioRenderCheck: go straight to the software encoder.</summary>
     internal bool ForceSoftwareEncoder { get; init; }
 
@@ -158,6 +160,7 @@ internal sealed class StudioCameraRecorder : IDisposable
             try
             {
                 encoder.Finish();
+                HasFinalizedVideo = HasFrames;
             }
             catch (Exception ex)
             {

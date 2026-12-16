@@ -5,6 +5,23 @@ namespace TinyClips.Core.Capture;
 
 internal static class UnfinishedRecording
 {
+    /// <summary>An unreadable size is not proof that the file is empty.</summary>
+    public static bool MayHaveData(string path)
+    {
+        try
+        {
+            return new FileInfo(path).Length > 0;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
     /// <summary>Returns the actual location of the only copy, or null if there was nothing to keep.</summary>
     public static string? Keep(string? path, IClipStorageService storage)
     {
@@ -13,26 +30,10 @@ internal static class UnfinishedRecording
             return null;
         }
 
-        var empty = false;
-        try
+        if (!MayHaveData(path))
         {
-            empty = new FileInfo(path).Length == 0;
-            if (empty)
-            {
-                File.Delete(path);
-            }
-        }
-        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // An unreadable size is not proof that the file is empty.
-        }
-
-        if (empty)
-        {
+            try { File.Delete(path); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             return null;
         }
 

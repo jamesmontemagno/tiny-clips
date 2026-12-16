@@ -2274,38 +2274,46 @@ public sealed class VideoRecordingService : IVideoRecordingService
             var wasStudioRecording = _activeOptions.RecordForStudio;
             VideoRecordingFailure? failure = null;
             string? studioProjectId = null;
-            if (!shouldDiscard && (!finalized || _encoderWrites.Failed))
+            if (!shouldDiscard && (!finalized || _encoderWrites.Failed || (wasStudioRecording && !HasNonEmptyOutputFile(path))))
             {
                 var kept = UnfinishedRecording.Keep(path, _storage);
-                var inProject = _studioPaths is { } project && kept is not null &&
-                    kept.StartsWith(project.ProjectDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
-                var camera = _studioPaths?.CameraPath;
-                failure = new VideoRecordingFailure(_encoderWrites.Failed, kept, inProject,
-                    HasNonEmptyOutputFile(camera) ? camera : null);
-                // Even when the screen track moved, the camera track may be the only usable
-                // footage. Leave the unfinished project to the normal one-day cleanup.
-                CleanupStudioRecording(deleteProject: false);
+                failure = new VideoRecordingFailure(_encoderWrites.Failed, kept, IsInActiveStudioProject(kept), null);
+                path = null;
             }
 
             IsRecording = false;
-            if (failure is null && wasStudioRecording)
+            if (wasStudioRecording && _studioPaths is { } paths)
             {
-                // A finished project replaces the output path. If the project cannot be saved, the
-                // path becomes the screen track kept as an ordinary recording, or null.
-                studioProjectId = FinishStudioRecording(path, shouldDiscard, studioTimeline, studioCameraCorners, out path);
+                if (!shouldDiscard && failure is null)
+                {
+                    studioProjectId = FinishStudioRecording(paths, studioTimeline, studioCameraCorners, out path);
+                    if (studioProjectId is null)
+                    {
+                        failure = new VideoRecordingFailure(false, null, path == paths.ScreenPath, null)
+                        {
+                            FallbackScreenPath = path,
+                        };
+                    }
+                }
+
+                if (failure is not null && paths.CameraPath is { } camera && UnfinishedRecording.MayHaveData(camera))
+                {
+                    // An encoder can leave bytes behind even if it failed to finalize its MP4.
+                    // Preserve those too, but only publish a finished video to the save folder.
+                    var saved = studioCamera?.HasFinalizedVideo == true
+                        ? TryKeepStudioTrackAsRecording(camera, "(webcam)")
+                        : null;
+                    failure = failure with { SavedCameraPath = saved, TemporaryCameraPath = saved is null ? camera : null };
+                }
+
+                CleanupStudioRecording(deleteProject: shouldDiscard ||
+                    failure is { IsTemporary: false, TemporaryCameraPath: null });
                 CaptureFlowTrace.Mark(studioProjectId is null ? "video stop: studio project not made" : "video stop: studio project saved");
             }
 
             _activeOptions = VideoRecordingOptions.Default;
             _activeTarget = null;
             _activeRegion = null;
-
-            if (failure is not null)
-            {
-                _outputPath = null;
-                RecordingFailed?.Invoke(this, failure);
-                return null;
-            }
 
             if (studioProjectId is not null)
             {
@@ -2328,7 +2336,14 @@ public sealed class VideoRecordingService : IVideoRecordingService
                     _analytics.RecordCapture(CaptureType.Video);
                 }
 
-                RecordingCompleted?.Invoke(this, path);
+                if (failure is not null)
+                {
+                    RecordingFailed?.Invoke(this, failure);
+                }
+                else
+                {
+                    RecordingCompleted?.Invoke(this, path);
+                }
             }
 
             _outputPath = path;
@@ -2441,33 +2456,19 @@ public sealed class VideoRecordingService : IVideoRecordingService
 
     /// <summary>
     /// Turns the finished screen and camera tracks into a Studio project and returns its id. Returns
-    /// null when the recording was discarded or the project could not be saved; in the second case
+    /// null when the project could not be saved; in that case
     /// <paramref name="fallbackPath"/> is the screen track moved into the normal save folder, so
     /// the capture is kept as an ordinary recording. When it cannot be moved there either, it is
     /// the screen track where it lies, in its project folder, which is then left alone: it holds
     /// the only copy of the recording. Storage cleanup removes such a folder after a day.
     /// </summary>
     private string? FinishStudioRecording(
-        string? screenPath,
-        bool discard,
+        StudioProjectPaths paths,
         RecordingTimeline? timeline,
         StudioCameraCornerEvent[] cameraCorners,
         out string? fallbackPath)
     {
         fallbackPath = null;
-        var paths = _studioPaths;
-        if (paths is null)
-        {
-            CleanupStudioRecording(deleteProject: false);
-            return null;
-        }
-
-        if (discard || !HasNonEmptyOutputFile(screenPath))
-        {
-            CleanupStudioRecording(deleteProject: true);
-            return null;
-        }
-
         try
         {
             // The project gets the frame rate the recording was made at. The file's own figure is
@@ -2493,25 +2494,27 @@ public sealed class VideoRecordingService : IVideoRecordingService
                 cameraCorners);
 
             _studioProjects.CompleteRecording(paths.ProjectId, request);
+            if (camera is null)
+            {
+                // Until the project is saved, an unrecognized track may still need recovery.
+                DeleteOutputFileIfPresent(paths.CameraPath);
+            }
             CaptureFlowTrace.Mark("studio save: project file written");
             SaveStudioEvents(paths.ProjectId, screen, timeline, cameraCorners);
             CaptureFlowTrace.Mark("studio save: events written");
-            CleanupStudioRecording(deleteProject: false);
             return paths.ProjectId;
         }
         catch (Exception ex)
         {
             WebcamDiagnostics.Log($"Studio project could not be saved; keeping the screen track as a regular recording (0x{(uint)ex.HResult:X8} {ex.GetType().Name}: {ex.Message}).");
-            fallbackPath = TryKeepScreenTrackAsRecording(paths.ScreenPath);
-            var isOnlyCopy = fallbackPath is null && HasNonEmptyOutputFile(paths.ScreenPath);
-            if (isOnlyCopy)
+            fallbackPath = TryKeepStudioTrackAsRecording(paths.ScreenPath);
+            if (fallbackPath is null && UnfinishedRecording.MayHaveData(paths.ScreenPath))
             {
                 // Deleting the project now would delete the recording with it.
                 fallbackPath = paths.ScreenPath;
-                WebcamDiagnostics.Log($"The screen recording stays in its Studio project folder, for a day: {paths.ScreenPath}");
+                WebcamDiagnostics.Log($"The screen recording stays temporarily in its Studio project folder: {paths.ScreenPath}");
             }
 
-            CleanupStudioRecording(deleteProject: !isOnlyCopy);
             return null;
         }
     }
@@ -2538,22 +2541,32 @@ public sealed class VideoRecordingService : IVideoRecordingService
         }
     }
 
-    private string? TryKeepScreenTrackAsRecording(string screenPath)
+    private bool IsInActiveStudioProject(string? path) =>
+        _studioPaths is { } project && path is not null &&
+        Path.GetFullPath(path).StartsWith(project.ProjectDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+    private string? TryKeepStudioTrackAsRecording(string path, string? stemSuffix = null)
     {
         try
         {
-            if (!HasNonEmptyOutputFile(screenPath))
+            if (!HasNonEmptyOutputFile(path))
             {
                 return null;
             }
 
-            var destination = _storage.GenerateFilePath(CaptureType.Video);
-            File.Move(screenPath, destination);
+            var destination = _storage.GenerateFilePath(CaptureType.Video, stemSuffix: stemSuffix);
+            if (IsInActiveStudioProject(destination))
+            {
+                // A custom save folder inside this project would be deleted with it.
+                return null;
+            }
+
+            File.Move(path, destination);
             return destination;
         }
         catch (Exception ex)
         {
-            WebcamDiagnostics.Log($"Studio screen track could not be kept as a recording: 0x{(uint)ex.HResult:X8} {ex.GetType().Name}: {ex.Message}");
+            WebcamDiagnostics.Log($"Studio {Path.GetFileName(path)} could not be kept as a recording: 0x{(uint)ex.HResult:X8} {ex.GetType().Name}: {ex.Message}");
             return null;
         }
     }
@@ -2578,7 +2591,6 @@ public sealed class VideoRecordingService : IVideoRecordingService
                 }
             }
 
-            DeleteOutputFileIfPresent(paths.CameraPath);
             return null;
         }
 
@@ -2595,7 +2607,6 @@ public sealed class VideoRecordingService : IVideoRecordingService
         {
             // A camera track that cannot be read is left out; the project is still a screen recording.
             WebcamDiagnostics.Log($"Studio camera track is unreadable and was left out of the project: 0x{(uint)ex.HResult:X8} {ex.GetType().Name}: {ex.Message}");
-            DeleteOutputFileIfPresent(paths.CameraPath);
             return null;
         }
     }
