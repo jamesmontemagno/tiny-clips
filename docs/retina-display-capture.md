@@ -127,7 +127,7 @@ boundary heuristic, which maps the last pointer pixel to the outer display edge.
 moving the pointer preserves any arrow-key adjustments to the crosshair.
 
 Keyboard selections, mouse drags, and snapped regions complete immediately by default. Turn on
-**Confirm region selection** in Settings → General → Capture to review the region and press
+**Confirm region selection** in Settings → Capture Behavior to review the region and press
 Return to confirm. The setting does not affect capture output preferences, countdowns, or Agent
 Control, whose region commands already accept exact physical-pixel rectangles.
 

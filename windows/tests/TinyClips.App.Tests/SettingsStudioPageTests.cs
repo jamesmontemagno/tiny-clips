@@ -6,14 +6,14 @@ namespace TinyClips.App.Tests;
 
 /// <summary>
 /// The Studio page of Settings, read from its markup and its code: what is on it, where it is
-/// in the navigation, and that the General page, where some of it used to be, has
-/// nothing of Studio left. What the page's values do is in <see cref="SettingsViewModelStudioTests"/>.
+/// in the navigation, and that no other page owns Studio controls except the save folder.
+/// What the page's values do is in <see cref="SettingsViewModelStudioTests"/>.
 /// None of this shows that the page looks right or can be used: nobody has opened it.
 /// </summary>
 public sealed partial class SettingsStudioPageTests
 {
     private const string StudioPage = "StudioSettingsSection.xaml";
-    private const string GeneralPage = "GeneralSettingsSection.xaml";
+    private const string FilesPage = "FilesAndSavingSettingsSection.xaml";
     private const string Id = "AutomationProperties.AutomationId";
 
     // What the General page's Studio card held, in its order. The last three are one a row.
@@ -75,24 +75,22 @@ public sealed partial class SettingsStudioPageTests
         Assert.Equal(MovedIds, ids.Where(id => MovedIds.Contains(id)));
 
         // Moved, not copied.
-        Assert.Contains(GeneralPage, SettingsMarkup.Pages);
+        Assert.Contains(FilesPage, SettingsMarkup.Pages);
         foreach (var page in SettingsMarkup.Pages.Where(page => page != StudioPage))
         {
             var markup = SettingsMarkup.Read(page);
             Assert.All(MovedIds, id => Assert.DoesNotContain(id, markup, StringComparison.Ordinal));
         }
 
-        // General holds only the Studio projects folder, with the other save folders; it reads
-        // nothing of Studio's projects, because it is made whenever Settings opens.
-        var general = SettingsMarkup.Elements(GeneralPage);
-        var folderCard = Assert.Single(general, element => element.Attr(Id) == "StudioProjectFolderCard");
+        var files = SettingsMarkup.Elements(FilesPage);
+        var folderCard = Assert.Single(files, element => element.Attr(Id) == "StudioProjectFolderCard");
         Assert.Equal("SettingsExpander.Items", folderCard.Parent?.Name.LocalName);
         Assert.Equal("{x:Bind ViewModel.CustomSaveLocationsVisibility, Mode=OneWay}", folderCard.Attr("Visibility"));
         Assert.Equal(
             ["StudioProjectFolderCard", "StudioProjectFolderText", "StudioProjectFolderDefaultButton", "StudioProjectFolderChooseButton"],
-            SettingsMarkup.AutomationIds(GeneralPage).Where(id => id.StartsWith("Studio", StringComparison.Ordinal)));
+            SettingsMarkup.AutomationIds(FilesPage).Where(id => id.StartsWith("Studio", StringComparison.Ordinal)));
         Assert.DoesNotContain("StudioProjectFolder", SettingsMarkup.Read(StudioPage), StringComparison.Ordinal);
-        Assert.DoesNotContain("EnsureStudioStorageInitializedAsync", SettingsMarkup.Read(GeneralPage + ".cs"), StringComparison.Ordinal);
+        Assert.DoesNotContain("EnsureStudioStorageInitializedAsync", SettingsMarkup.Read("GeneralSettingsSection.xaml.cs"), StringComparison.Ordinal);
     }
 
     [Fact]

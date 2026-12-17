@@ -27,7 +27,7 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   coordinates and W × H stay visible in capture pixels.
   **Show region capture instructions** in General is on by default; turn it off to hide hints,
   coordinates, dimensions, and snap labels without hiding the crosshair, selection border, or magnifier.
-  In **Settings → General → Capture behavior**, **Confirm region selection** makes keyboard
+  In **Settings → Capture Behavior**, **Confirm region selection** makes keyboard
   selections, mouse drags, and snapped regions wait in a fixed review state for Enter; it is off
   by default, so finishing any of them captures immediately. Press **Esc** to cancel either flow. Press **M**
   before or during a region drag to show the pixel-grid magnifier; press it again to hide it.
@@ -174,7 +174,7 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
 - **Launch at login** — optionally start TinyClips when you sign in to Windows, from the welcome
   wizard or Settings.
 - **Pre-capture countdown** and **save toast notifications** (both opt-in via Settings).
-- **Include Tiny Clips in captures** (Settings → General → Capture behavior) lets app windows
+- **Include Tiny Clips in captures** (Settings → Capture Behavior) lets app windows
   and capture controls appear in screenshots and recordings for demos, and makes eligible
   app windows available in window selection. Off by default. The saved setting applies at startup,
   and changes apply immediately unless a recording is active. During a recording, captures share

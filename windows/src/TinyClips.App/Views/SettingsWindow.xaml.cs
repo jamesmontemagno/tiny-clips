@@ -231,7 +231,9 @@ public sealed partial class SettingsWindow : Window
         using var realization = _openTrace?.Measure(WindowOpenPhase.SettingsSection);
         UserControl section = kind switch
         {
-            SettingsSectionKind.General => CreateGeneralSection(),
+            SettingsSectionKind.General => new GeneralSettingsSection(ViewModel),
+            SettingsSectionKind.CaptureBehavior => new CaptureBehaviorSettingsSection(ViewModel),
+            SettingsSectionKind.FilesAndSaving => CreateFilesAndSavingSection(),
             SettingsSectionKind.AgentControl => new AgentControlSettingsSection(
                 new AgentControlSettingsViewModel(((App)Application.Current).AgentControl)),
             SettingsSectionKind.Analytics => new AnalyticsSettingsSection(
@@ -256,9 +258,9 @@ public sealed partial class SettingsWindow : Window
         return section;
     }
 
-    private GeneralSettingsSection CreateGeneralSection()
+    private FilesAndSavingSettingsSection CreateFilesAndSavingSection()
     {
-        var section = new GeneralSettingsSection(ViewModel);
+        var section = new FilesAndSavingSettingsSection(ViewModel);
         section.BrowseSaveDirectoryRequested += OnBrowseSaveDirectoryRequested;
         section.ChooseStudioProjectFolderRequested += OnChooseStudioProjectFolderRequested;
         return section;
@@ -328,7 +330,7 @@ public sealed partial class SettingsWindow : Window
     }
 
     // The folder picker must be owned by this window (it needs an HWND via
-    // WinRT.Interop.WindowNative), so GeneralSettingsSection only raises a request event and this
+    // WinRT.Interop.WindowNative), so FilesAndSavingSettingsSection only raises a request event and this
     // shell shows the picker on its behalf.
     private async void OnBrowseSaveDirectoryRequested(CaptureType type)
     {

@@ -21,4 +21,6 @@ public enum SettingsSectionKind
     ClipsLibrary,
     Support,
     About,
+    CaptureBehavior,
+    FilesAndSaving,
 }

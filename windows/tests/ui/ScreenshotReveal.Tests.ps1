@@ -158,11 +158,11 @@ if ($settingsWindows.Count -ne 1) { throw 'Open Settings in the target Tiny Clip
 $settingsTarget = @('-w', "$($settingsWindows[0].hwnd)")
 Invoke-UI wait-for 'ScreenshotEditorTitleBar' -a $AppPid --gone -t 1000 | Out-Null
 $originalExplorerWindows = @(Get-ExplorerState | ForEach-Object { $_.Hwnd })
-$revealSetting = @{ Section = 'GeneralNavigationItem'; Id = 'ShowInExplorerToggle'; Kind = 'Toggle' }
+$revealSetting = @{ Section = 'FilesAndSavingNavigationItem'; Id = 'ShowInExplorerToggle'; Kind = 'Toggle' }
 $configuration = @(
-    @{ Section = 'GeneralNavigationItem'; Id = 'ShowInExplorerToggle'; Kind = 'Toggle'; Value = 'Off' }
-    @{ Section = 'GeneralNavigationItem'; Id = 'FileNameTemplateTextBox'; Kind = 'Text'; Value = "$prefix {date} {time}" }
-    @{ Section = 'GeneralNavigationItem'; Id = 'MultiMonitorCaptureModeComboBox'; Kind = 'Combo'; Value = 'Always use main display' }
+    @{ Section = 'FilesAndSavingNavigationItem'; Id = 'ShowInExplorerToggle'; Kind = 'Toggle'; Value = 'Off' }
+    @{ Section = 'FilesAndSavingNavigationItem'; Id = 'FileNameTemplateTextBox'; Kind = 'Text'; Value = "$prefix {date} {time}" }
+    @{ Section = 'CaptureBehaviorNavigationItem'; Id = 'MultiMonitorCaptureModeComboBox'; Kind = 'Combo'; Value = 'Always use main display' }
     @{ Section = 'ScreenshotNavigationItem'; Id = 'ScreenshotFormatComboBox'; Kind = 'Combo'; Value = 'PNG' }
     @{ Section = 'ScreenshotNavigationItem'; Id = 'ShowScreenshotEditorToggle'; Kind = 'Toggle'; Value = 'Off' }
     @{ Section = 'ScreenshotNavigationItem'; Id = 'CopyScreenshotToggle'; Kind = 'Toggle'; Value = 'On' }

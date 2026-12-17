@@ -4,10 +4,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
-    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    xmlns:ui="using:CommunityToolkit.WinUI"
-    mc:Ignorable="d">
+    xmlns:ui="using:CommunityToolkit.WinUI">
 
     <Border HorizontalAlignment="Stretch">
         <StackPanel
@@ -16,11 +13,13 @@
             Spacing="4">
             <TextBlock
                 Margin="4,8,0,4"
+                AutomationProperties.HeadingLevel="Level1"
                 Style="{StaticResource SubtitleTextBlockStyle}"
                 Text="General" />
 
             <TextBlock
                 Margin="4,4,0,0"
+                AutomationProperties.HeadingLevel="Level2"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
                 Text="Appearance" />
 
@@ -56,126 +55,7 @@
 
             <TextBlock
                 Margin="4,16,0,0"
-                Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Files &amp; saving" />
-
-            <StackPanel Spacing="2">
-                <controls:SettingsExpander
-                    Header="Save locations"
-                    HeaderIcon="{ui:FontIcon Glyph=&#xE8B7;}"
-                    IsExpanded="True">
-                    <controls:SettingsExpander.Items>
-                        <controls:SettingsCard ContentAlignment="Left">
-                            <CheckBox
-                                AutomationProperties.AutomationId="UseDefaultSaveDirectoriesToggle"
-                                AutomationProperties.Name="Use default save locations"
-                                Content="Use default save locations"
-                                IsChecked="{x:Bind ViewModel.UseDefaultSaveDirectories, Mode=TwoWay}" />
-                        </controls:SettingsCard>
-                        <controls:SettingsCard
-                            Description="{x:Bind ViewModel.ScreenshotSaveLocationDisplay, Mode=OneWay}"
-                            Header="Screenshots"
-                            Visibility="{x:Bind ViewModel.CustomSaveLocationsVisibility, Mode=OneWay}">
-                            <Button
-                                AutomationProperties.AutomationId="BrowseScreenshotSaveDirectoryButton"
-                                AutomationProperties.Name="Choose screenshots folder"
-                                Click="OnBrowseScreenshotSaveDirectory"
-                                Content="Choose&#x2026;" />
-                        </controls:SettingsCard>
-                        <controls:SettingsCard
-                            Description="{x:Bind ViewModel.VideoSaveLocationDisplay, Mode=OneWay}"
-                            Header="Videos"
-                            Visibility="{x:Bind ViewModel.CustomSaveLocationsVisibility, Mode=OneWay}">
-                            <Button
-                                AutomationProperties.AutomationId="BrowseVideoSaveDirectoryButton"
-                                AutomationProperties.Name="Choose videos folder"
-                                Click="OnBrowseVideoSaveDirectory"
-                                Content="Choose&#x2026;" />
-                        </controls:SettingsCard>
-                        <controls:SettingsCard
-                            Description="{x:Bind ViewModel.GifSaveLocationDisplay, Mode=OneWay}"
-                            Header="GIFs"
-                            Visibility="{x:Bind ViewModel.CustomSaveLocationsVisibility, Mode=OneWay}">
-                            <Button
-                                AutomationProperties.AutomationId="BrowseGifSaveDirectoryButton"
-                                AutomationProperties.Name="Choose GIFs folder"
-                                Click="OnBrowseGifSaveDirectory"
-                                Content="Choose&#x2026;" />
-                        </controls:SettingsCard>
-                        <controls:SettingsCard
-                            AutomationProperties.AutomationId="StudioProjectFolderCard"
-                            Header="Studio projects"
-                            Visibility="{x:Bind ViewModel.CustomSaveLocationsVisibility, Mode=OneWay}">
-                            <controls:SettingsCard.Description>
-                                <StackPanel>
-                                    <TextBlock
-                                        AutomationProperties.AutomationId="StudioProjectFolderText"
-                                        IsTextSelectionEnabled="True"
-                                        Text="{x:Bind ViewModel.StudioProjectFolderDisplay, Mode=OneWay}"
-                                        TextWrapping="Wrap" />
-                                    <TextBlock Text="Where Save project and Save project as start. A project already saved to a folder keeps saving there." TextWrapping="Wrap" />
-                                </StackPanel>
-                            </controls:SettingsCard.Description>
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button
-                                    AutomationProperties.AutomationId="StudioProjectFolderDefaultButton"
-                                    AutomationProperties.Name="Use the default Studio projects folder"
-                                    Click="OnUseDefaultStudioProjectFolder"
-                                    Content="Use default"
-                                    ToolTipService.ToolTip="Start Save project in the Studio folder inside your videos folder"
-                                    Visibility="{x:Bind ViewModel.IsStudioProjectFolderCustom, Mode=OneWay}" />
-                                <Button
-                                    AutomationProperties.AutomationId="StudioProjectFolderChooseButton"
-                                    AutomationProperties.Name="Choose Studio projects folder"
-                                    Click="OnChooseStudioProjectFolder"
-                                    Content="Choose&#x2026;" />
-                            </StackPanel>
-                        </controls:SettingsCard>
-                    </controls:SettingsExpander.Items>
-                </controls:SettingsExpander>
-
-                <controls:SettingsCard
-                    Description="Tokens: {date} {time}"
-                    Header="File name template"
-                    HeaderIcon="{ui:FontIcon Glyph=&#xE8AC;}">
-                    <TextBox
-                        Width="240"
-                        AutomationProperties.AutomationId="FileNameTemplateTextBox"
-                        AutomationProperties.Name="File name template"
-                        Text="{x:Bind ViewModel.FileNameTemplate, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                </controls:SettingsCard>
-
-                <controls:SettingsCard
-                    Header="Reveal in File Explorer after capture"
-                    HeaderIcon="{ui:FontIcon Glyph=&#xE838;}">
-                    <ToggleSwitch
-                        AutomationProperties.AutomationId="ShowInExplorerToggle"
-                        AutomationProperties.Name="Reveal in File Explorer after capture"
-                        IsOn="{x:Bind ViewModel.ShowInExplorer, Mode=TwoWay}" />
-                </controls:SettingsCard>
-
-                <controls:SettingsCard
-                    Header="Show a notification after saving"
-                    HeaderIcon="{ui:FontIcon Glyph=&#xE7F4;}">
-                    <ToggleSwitch
-                        AutomationProperties.AutomationId="ShowSaveNotificationsToggle"
-                        AutomationProperties.Name="Show a notification after saving"
-                        IsOn="{x:Bind ViewModel.ShowSaveNotifications, Mode=TwoWay}" />
-                </controls:SettingsCard>
-
-                <controls:SettingsCard
-                    Description="Ask before saving to a OneDrive, Dropbox, Google Drive, or other cloud-synced folder. Syncing can lock files while Tiny Clips writes them and cause saves and exports to fail."
-                    Header="Warn when saving to cloud-synced folders"
-                    HeaderIcon="{ui:FontIcon Glyph=&#xE753;}">
-                    <ToggleSwitch
-                        AutomationProperties.AutomationId="WarnAboutCloudSyncedFoldersToggle"
-                        AutomationProperties.Name="Warn when saving to cloud-synced folders"
-                        IsOn="{x:Bind ViewModel.WarnAboutCloudSyncedFolders, Mode=TwoWay}" />
-                </controls:SettingsCard>
-            </StackPanel>
-
-            <TextBlock
-                Margin="4,16,0,0"
+                AutomationProperties.HeadingLevel="Level2"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
                 Text="Startup" />
 
@@ -202,117 +82,27 @@
 
             <TextBlock
                 Margin="4,16,0,0"
+                AutomationProperties.HeadingLevel="Level2"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Capture behavior" />
+                Text="Editors" />
 
-            <StackPanel Spacing="2">
-                <controls:SettingsCard
-                    Description="For demos, let Tiny Clips windows and controls appear in screenshots and recordings. Applies to the next capture after any active recording ends. The teleprompter and live webcam preview stay hidden; the recorded camera is unchanged."
-                    Header="Include Tiny Clips in captures"
-                    HeaderIcon="{ui:FontIcon Glyph=&#xE714;}">
-                    <ToggleSwitch
-                        AutomationProperties.AutomationId="IncludeTinyClipsInCaptureToggle"
-                        AutomationProperties.Name="Include Tiny Clips in captures"
-                        IsOn="{x:Bind ViewModel.IncludeTinyClipsInCapture, Mode=TwoWay}" />
-                </controls:SettingsCard>
+            <controls:SettingsCard
+                Description="Ask before Esc closes the screenshot editor, video trimmer, or GIF trimmer. Turn off to close them right away, discarding anything unsaved."
+                Header="Confirm before closing editors with Esc"
+                HeaderIcon="{ui:FontIcon Glyph=&#xE711;}">
+                <ToggleSwitch
+                    AutomationProperties.AutomationId="ConfirmEditorEscapeToggle"
+                    AutomationProperties.Name="Confirm before closing editors with Esc"
+                    IsOn="{x:Bind ViewModel.ConfirmEditorEscape, Mode=TwoWay}" />
+            </controls:SettingsCard>
 
-                <controls:SettingsCard
-                    Description="Add a small Tiny Clips watermark to the corner of captures."
-                    Header="Branding overlay"
-                    HeaderIcon="{ui:FontIcon Glyph=&#xE7C1;}">
-                    <ToggleSwitch
-                        AutomationProperties.AutomationId="ShowBrandingOverlayToggle"
-                        AutomationProperties.Name="Show branding overlay"
-                        IsOn="{x:Bind ViewModel.ShowBrandingOverlay, Mode=TwoWay}" />
-                </controls:SettingsCard>
-
-                <controls:SettingsCard
-                    Description="Choose how Screen and Region decide which display to target."
-                    Header="Multi-monitor capture mode"
-                    HeaderIcon="{ui:FontIcon Glyph=&#xE7F8;}">
-                    <ComboBox
-                        Width="240"
-                        AutomationProperties.AutomationId="MultiMonitorCaptureModeComboBox"
-                        AutomationProperties.Name="Multi-monitor capture mode"
-                        SelectedIndex="{x:Bind ViewModel.MultiMonitorCaptureModeIndex, Mode=TwoWay}">
-                        <ComboBoxItem Content="Show picker" />
-                        <ComboBoxItem Content="Capture monitor under cursor" />
-                        <ComboBoxItem Content="Always use main display" />
-                    </ComboBox>
-                </controls:SettingsCard>
-
-                <controls:SettingsCard
-                    Description="Ask before Esc closes the screenshot editor, video trimmer, or GIF trimmer. Turn off to close them right away, discarding anything unsaved."
-                    Header="Confirm before closing editors with Esc"
-                    HeaderIcon="{ui:FontIcon Glyph=&#xE711;}">
-                    <ToggleSwitch
-                        AutomationProperties.AutomationId="ConfirmEditorEscapeToggle"
-                        AutomationProperties.Name="Confirm before closing editors with Esc"
-                        IsOn="{x:Bind ViewModel.ConfirmEditorEscape, Mode=TwoWay}" />
-                </controls:SettingsCard>
-
-                <controls:SettingsCard
-                    Description="Show keyboard hints, coordinates, and dimensions while selecting a region. Turn off to keep only the crosshair, selection border, and magnifier."
-                    Header="Show region capture instructions"
-                    HeaderIcon="{ui:FontIcon Glyph=&#xE946;}">
-                    <ToggleSwitch
-                        AutomationProperties.AutomationId="ShowRegionCaptureInstructionsToggle"
-                        AutomationProperties.Name="Show region capture instructions"
-                        IsOn="{x:Bind ViewModel.ShowRegionCaptureInstructions, Mode=TwoWay}" />
-                </controls:SettingsCard>
-
-                <controls:SettingsCard
-                    Description="When on, ask for Enter confirmation after finishing a keyboard selection, mouse drag, or snapped region; off (the default) captures immediately."
-                    Header="Confirm region selection"
-                    HeaderIcon="{ui:FontIcon Glyph=&#xE8A7;}">
-                    <ToggleSwitch
-                        AutomationProperties.AutomationId="ConfirmRegionSelectionToggle"
-                        AutomationProperties.Name="Confirm region selection"
-                        IsOn="{x:Bind ViewModel.ConfirmRegionSelectionAfterDragging, Mode=TwoWay}" />
-                </controls:SettingsCard>
-            </StackPanel>
-
-            <TextBlock
-                Margin="4,16,0,0"
-                Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Advanced" />
-
-            <StackPanel Spacing="2">
-                <controls:SettingsCard
-                    Header="Temporary files"
-                    HeaderIcon="{ui:FontIcon Glyph=&#xE74D;}">
-                    <controls:SettingsCard.Description>
-                        <StackPanel>
-                            <TextBlock
-                                Text="Temporary diagnostics are stored separately from your saved captures."
-                                TextWrapping="Wrap" />
-                            <TextBlock
-                                Text="{x:Bind ViewModel.TempFolderSummary, Mode=OneWay}"
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                    </controls:SettingsCard.Description>
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button
-                            AutomationProperties.AutomationId="OpenTempFolderButton"
-                            AutomationProperties.Name="Open Tiny Clips temporary files folder"
-                            Click="OnOpenTempFolder"
-                            Content="Open folder" />
-                        <Button
-                            AutomationProperties.AutomationId="PurgeTempFilesButton"
-                            AutomationProperties.Name="Purge Tiny Clips temporary files"
-                            Click="OnPurgeTempFiles"
-                            Content="Purge now&#x2026;" />
-                    </StackPanel>
-                </controls:SettingsCard>
-
-                <HyperlinkButton
-                    Margin="0,8,4,0"
-                    HorizontalAlignment="Left"
-                    AutomationProperties.AutomationId="ResetAllSettingsButton"
-                    AutomationProperties.Name="Reset all settings to defaults"
-                    Click="OnResetAllSettings"
-                    Content="Reset all settings to defaults&#x2026;" />
-            </StackPanel>
+            <HyperlinkButton
+                Margin="0,12,4,0"
+                HorizontalAlignment="Left"
+                AutomationProperties.AutomationId="ResetAllSettingsButton"
+                AutomationProperties.Name="Reset all settings to defaults"
+                Click="OnResetAllSettings"
+                Content="Reset all settings to defaults&#x2026;" />
         </StackPanel>
     </Border>
 </UserControl>
