@@ -2327,7 +2327,8 @@ What the checks expected that the window no longer is, and is mended in the chec
 
 - The audits count the timeline's zoom slider (#759): 9 while exporting, 21 with the bubble,
   19 side by side, 12 with the screen only, 21 with a message, 12 without a camera, 20 with
-  scenes, 12 with a cut selected and 13 with a speed change selected.
+  scenes, 17 with a zoom selected or suggested, 12 with a cut selected and 13 with a speed
+  change selected.
 - The Background and Camera panel pictures look for a control the panel shows at its top: the
   background's style choice (the check box they looked for is gone) and the camera's size
   slider (Mirror is below the fold since the shape picker is a grid).
@@ -2375,4 +2376,11 @@ the blocks' looks failed in both themes as they had before, and passed with the 
 
 Not mended: while it plays into the second scene, the preview's picture of one frame is now
 and then read as drawn differently from the paused preview (frame 138, 1.4 pixels); it passed
-and failed in two runs of the same build.
+and failed in two runs of the same build. A run of every group (781 checks) then failed four
+more that were not among these and were not looked into: a late collision at the export's
+file name (`export`; the export had finished before the collision was made); a zoom that
+changes the canvas around the screen's card as well as inside it (`zoom`; 45641 of 116052
+pixels, the same in two runs); a decoded frame of the cut export 1.27 px from its place where
+1.25 is allowed (`cut`; it passed before #813 changed the encoder's rate control); and the view
+model of the `audio` group's narration window, still in memory after its window and inspector
+are gone, the same with and without the lanes' new listening to the window's scale.

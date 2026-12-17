@@ -411,12 +411,7 @@ public abstract partial class StudioLane : UserControl
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
-        _xamlRoot = XamlRoot;
-        if (_xamlRoot is not null)
-        {
-            _rasterizationScale = _xamlRoot.RasterizationScale;
-            _xamlRoot.Changed += OnXamlRootChanged;
-        }
+        ListenToXamlRoot(XamlRoot);
 
         // Whatever changed while the lane was not listening.
         _items = null;
@@ -426,13 +421,17 @@ public abstract partial class StudioLane : UserControl
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
-        if (_xamlRoot is not null)
-        {
-            _xamlRoot.Changed -= OnXamlRootChanged;
-            _xamlRoot = null;
-        }
-
+        ListenToXamlRoot(null);
         ReleasePointer();
+    }
+
+    private void ListenToXamlRoot(XamlRoot? root)
+    {
+        if (_xamlRoot is not null) _xamlRoot.Changed -= OnXamlRootChanged;
+        _xamlRoot = root;
+        if (root is null) return;
+        _rasterizationScale = root.RasterizationScale;
+        root.Changed += OnXamlRootChanged;
     }
 
     // A screen with another scale has other whole pixels for the blocks to stand on.
