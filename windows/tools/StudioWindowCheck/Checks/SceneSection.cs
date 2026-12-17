@@ -417,7 +417,8 @@ internal sealed partial class WindowChecks
         SetSlider(editor, "StudioPlayhead", 6.0);
         WaitForLane(editor, SceneLaneWanted(editor, 1), 2, SceneLane);
 
-        // The eighteen sliders of the side-by-side layout, and the transition's Duration.
+        // The eighteen sliders of the side-by-side layout, the transition's Duration and the
+        // timeline's zoom (#759).
         (string Id, string Name)[] names =
         [
             ("StudioSplitSceneButton", "Split scene"), (SceneLane, "Scenes"), ("StudioScene_0", SceneName(editor, 0)), ("StudioScene_1", SceneName(editor, 1)), ("StudioScene_2", SceneName(editor, 2)),
@@ -426,7 +427,7 @@ internal sealed partial class WindowChecks
             ("StudioSceneStartEarlierButton", "Scene start 0.1 seconds earlier"), ("StudioSceneStartLaterButton", "Scene start 0.1 seconds later"), ("StudioSceneStartAtPlayheadButton", "Start scene at playhead"),
             ("StudioSceneEntryChoice", "Transition"), ("StudioSceneEntryCut", "Instant"), ("StudioSceneEntryMove", "Animated"), ("StudioSceneMoveSlider", "Transition duration"), ("StudioDeleteSceneButton", "Delete scene"),
         ];
-        AuditState(editor, "the editor with three scenes, in one whose transition is animated", "tree-scenes.txt", 19, tree => Named(tree, names));
+        AuditState(editor, "the editor with three scenes, in one whose transition is animated", "tree-scenes.txt", 20, tree => Named(tree, names));
         var delete = Find(editor, "StudioDeleteSceneButton");
         _report.Check(
             "Delete scene tells a screen reader what becomes of the scene's time",
@@ -439,7 +440,7 @@ internal sealed partial class WindowChecks
         // The rail, which is one stop and comes before the panels. Then the Scene panel from
         // top to bottom: the two buttons that step, Layout, Split scene, Transition and its
         // Duration, the three Start buttons, and Delete scene. Then the first stops of the
-        // panels after it, in the order of the rail: Show background, Click highlights, the
+        // panels after it, in the order of the rail: the background's style, Click highlights, the
         // three buttons that add a zoom, a cut and a speed change, and Mute with the volume
         // after it. And the timeline:
         // its row from left to right, then the lanes that show from top to bottom, each one stop,
@@ -449,7 +450,7 @@ internal sealed partial class WindowChecks
         [
             InspectorRailId, "StudioPreviousSceneButton", "StudioNextSceneButton", "StudioLayoutChoice", "StudioSceneSectionSplitButton", "StudioSceneEntryChoice", "StudioSceneMoveSlider",
             "StudioSceneStartEarlierButton", "StudioSceneStartLaterButton", "StudioSceneStartAtPlayheadButton", "StudioDeleteSceneButton",
-            "StudioShowBackgroundCheckBox", "StudioClickRingsCheckBox", "StudioZoomSectionAddButton", "StudioCutSectionAddButton", "StudioSpeedSectionAddButton", "StudioMuteCheckBox", "StudioVolumeSlider",
+            "StudioBackgroundStyleChoice", "StudioClickRingsCheckBox", "StudioZoomSectionAddButton", "StudioCutSectionAddButton", "StudioSpeedSectionAddButton", "StudioMuteCheckBox", "StudioVolumeSlider",
             .. timeline,
         ];
         var places = wanted.Select(id => order.IndexOf(id)).ToArray();

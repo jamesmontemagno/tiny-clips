@@ -70,7 +70,7 @@ internal sealed partial class WindowChecks
             "StudioSceneEntryMove", "StudioSceneMoveSlider", "StudioSceneMoveLimitedNote", "StudioSceneStartText", "StudioSceneStartEarlierButton",
             "StudioSceneStartLaterButton", "StudioSceneStartAtPlayheadButton", "StudioDeleteSceneButton");
         Add(StudioInspectorPanel.Background, CropGroup.None,
-            "StudioShowBackgroundCheckBox", "StudioSolidSwatches", "StudioGradientSwatches", "StudioPaddingSlider",
+            "StudioSolidSwatches", "StudioGradientSwatches", "StudioPaddingSlider",
             "StudioBackgroundStyleChoice", "StudioBackgroundStyleSolid", "StudioBackgroundStyleGradient", "StudioBackgroundPrimaryColorPicker", "StudioBackgroundSecondaryColorPicker",
             "StudioGradientDirectionSlider");
         Add(StudioInspectorPanel.Screen, CropGroup.None,

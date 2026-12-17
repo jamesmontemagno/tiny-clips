@@ -1432,7 +1432,7 @@ walked as it is.
   `CameraBackground.cs`.
 - The order of the tab stops. With three scenes (`SceneSection.cs`): the rail once and
   before any panel; the Scene panel as Previous and Next scene, Layout, Split scene,
-  Transition, Duration, the three Start buttons, Delete scene; then Show background, Click
+  Transition, Duration, the three Start buttons, Delete scene; then the background's style, Click
   highlights, the three buttons that add, and Mute; and no item of the rail a stop of its
   own. With a zoom selected (`ZoomSection.cs`): Click highlights and the Crop group's header
   come after the screen's shadow and before the crop sliders, and Mute after Delete zoom.
@@ -2300,7 +2300,9 @@ app.
 ## Checks brought up to date (16 December 2026)
 
 On 16 December, `--only open,themes,accessibility,project` failed 17 checks and `--only close`
-9, on a window at 125%. Each was read for whether the window or the check was wrong.
+9, on a window at 125%. Each was read for whether the window or the check was wrong. The same
+causes then turned up in groups that were not among those failures: `inspector` failed 2,
+`scene` 6, and `cut` and `speed` 9 between them.
 
 What was wrong in the window, and is mended in the app:
 
@@ -2313,14 +2315,31 @@ What was wrong in the window, and is mended in the app:
   than it has is drawn as wide as they ask, so `StudioGlyphRow`, which took the row's own width
   for its room, kept the glyphs, and Suggest zooms was cut at the panel's edge. A row's room is
   now the layout slot it is given, and what holds the row is watched for a change of size too.
+- A lane put its blocks 2 below its top on a canvas, and a canvas does not round where it puts
+  what it holds: at 125% that is 2.5 pixels of the screen, so the outline along the top and the
+  bottom of every block was spread over two rows of half strength. The checks of what a scene's,
+  a cut's and a speed change's block looks like read the outline's row and the row under it,
+  and found the selected block's two rows of outline as one row and a half (scenes, speed
+  changes) and a cut's dashes in the row of its hatching. The inset is now put on a whole pixel
+  of the screen (3 at 125%), and again when the window goes to a screen of another scale.
 
 What the checks expected that the window no longer is, and is mended in the checks:
 
 - The audits count the timeline's zoom slider (#759): 9 while exporting, 21 with the bubble,
-  19 side by side, 12 with the screen only, 21 with a message, 12 without a camera.
+  19 side by side, 12 with the screen only, 21 with a message, 12 without a camera, 20 with
+  scenes, 12 with a cut selected and 13 with a speed change selected.
 - The Background and Camera panel pictures look for a control the panel shows at its top: the
   background's style choice (the check box they looked for is gone) and the camera's size
   slider (Mirror is below the fold since the shape picker is a grid).
+- Show background is a choice of style now (None, Solid, Gradient, Image), not a check box.
+  The two steps that turned it off and on again choose None, which leaves the colours as they
+  were and shows no swatches, and then Solid, which brings back the colour that was chosen; the
+  style is chosen as the choice's own selection would choose it, because a closed drop-down's
+  items are not in the tree UI Automation reads. The Background panel's controls and the Tab
+  order with scenes name the choice.
+- The timeline's stops (`TimelineStops`) take in the navigation buttons that are enabled and
+  the zoom slider, after the clip strip's stops: the Tab order with scenes, a cut or a speed
+  change failed on them.
 - The smallest window's timeline picture: see the level edges above. At 980 × 640 the clip is
   drawn at 0.3, its patches 21.6 high, so no two level edges could be 24 apart.
 - The header's Tab order has Canvas size between Project (or Redo) and the canvas. The Project
@@ -2338,11 +2357,22 @@ What the checks expected that the window no longer is, and is mended in the chec
   away. A row's room is read as the app now reads it, from its layout slot. The Zoom pair is
   first checked to fit as the window has it, and then the inspector is made wider by what
   its glyphs take, for the rest of the check to run as it did with a wider inspector.
+- A lane shows only with something on it (since 5 November), and a lane that does not show is
+  never laid out. Playing into the second scene asked that all four lanes had been laid out,
+  in a project with scenes and nothing else; it asks that of the lanes that show, and that the
+  scene lane is one of them.
+- The lanes scroll (#755). With a speed change selected the speed lane is brought into view
+  and the scene lane can be out of it, where UI Automation gives it a rectangle of nothing; a
+  press on the scene lane was then made at its very start. The press is placed by the lane's
+  own width.
 
 Every notification is heard twice by the tool's listener, in passing checks too; the window
 raises each once, from its title bar. A check that waits for one asks that it was heard.
 
 With the window's code as it was, the changed glyph check failed on the Zoom pair ("108.8 +
-139.2 wide in 247.2, needing 256 and ending at 256"), and passed with it mended. Not looked
-at: `Inspector.cs`, `InspectorPanels.cs` and `SceneSection.cs` still name
-`StudioShowBackgroundCheckBox`, in checks of groups that were not among these failures.
+139.2 wide in 247.2, needing 256 and ending at 256"), and passed with it mended; the checks of
+the blocks' looks failed in both themes as they had before, and passed with the inset mended.
+
+Not mended: while it plays into the second scene, the preview's picture of one frame is now
+and then read as drawn differently from the paused preview (frame 138, 1.4 pixels); it passed
+and failed in two runs of the same build.

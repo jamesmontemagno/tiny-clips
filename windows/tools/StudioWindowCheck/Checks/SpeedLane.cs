@@ -295,18 +295,15 @@ internal sealed partial class WindowChecks
             return;
         }
 
-        // A press and a release at a time along a lane, in the lane's own effective pixels.
-        void Press(string lane, double time)
+        // A press and a release at a time along a lane, in the lane's own effective pixels. The
+        // lanes scroll, and with the speed lane brought into view the scene lane can be out of it,
+        // where UI Automation gives it no width: the lane's own is taken.
+        void Press(string lane, double time) => OnUi(() =>
         {
-            var width = (Find(editor, lane)?.Bounds.Width ?? 0) / editor.Scale;
-            var x = 12 + (time / RecordingLength * (width - 24));
-            OnUi(() =>
-            {
-                var pressed = LaneOf(editor, lane)!;
-                pressed.PressAt(x);
-                pressed.EndPress();
-            });
-        }
+            var pressed = LaneOf(editor, lane)!;
+            pressed.PressAt(12 + (time / RecordingLength * (pressed.ActualWidth - 24)));
+            pressed.EndPress();
+        });
 
         bool SelectItem(string id, string wanted) => (Find(editor, id)?.Select() ?? false) && Until(() => OfThreeSelected(editor), now => now == wanted, 1) == wanted;
         bool CanUndo() => Find(editor, "StudioUndoButton", 0.5)?.IsEnabled == true;
