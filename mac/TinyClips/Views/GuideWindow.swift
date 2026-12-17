@@ -188,7 +188,7 @@ private struct GuideWindowView: View {
             sectionCard(title: "From capture to explanation", icon: "pencil.tip.crop.circle") {
                 steps([
                     "Enable the screenshot editor in Settings, or reopen an image from Recent Captures or Clips Library. You can also open a PNG, JPEG, or WebP file with Tiny Clips.",
-                    "Add an arrow, shape, line, freehand stroke, text, callout, numbered badge, or emoji. Drag the new annotation or its handles to adjust it. Click or drag elsewhere to add another with the same tool. Right-click the canvas to deselect and change tool defaults. Use Move to select an older annotation.",
+                    "Add an arrow, shape, line, freehand stroke, text, callout, numbered badge, or emoji. Drag the new annotation or its handles to adjust it. Hold Shift while drawing a shape or dragging its corner for a perfect square, circle, or star. Click or drag elsewhere to add another with the same tool. Right-click the canvas to deselect and change tool defaults. Use Move to select an older annotation.",
                     "Crop away distractions. Use Undo to step back, and zoom or pan to work on small details.",
                     "Review the finished image, then copy or save it. Save a separate copy when you want to keep the original."
                 ])
@@ -245,7 +245,7 @@ private struct GuideWindowView: View {
             sectionCard(title: "Tell the story on the timeline", icon: "timeline.selection") {
                 feature("Scenes and zooms", "Scenes change the layout partway through. Add zooms by hand or use Suggest Zooms to propose them from recorded clicks; adjust the ranges and focal points.")
                 feature("Cuts and speed", "Remove a range or speed it up/slow it down. Speed ranges run from 0.25× to 8×; changed-speed stretches play without sound. Select an edit to adjust or delete it.")
-                feature("Annotations", "Add arrows, callouts, text, shapes, emoji, or redactions. Attach them to the recording so they follow zooms, or to the frame so they stay in place.")
+                feature("Annotations", "Add arrows, callouts, text, emoji, or redactions, or choose Shapes for a rectangle, ellipse, star, heart, checkmark, and more. Attach them to the recording so they follow zooms, or to the frame so they stay in place.")
                 feature("Magnify a detail", "Choose Annotate → Magnify at the playhead. Drag the lens over a detail, resize it from the rim, and trim its duration on the timeline. Adjust Zoom, Size, and Glass optics. Under Advanced, choose Screen to follow a recorded point or Frame to stay put. Video plays inside the lens, below captions and other markup.")
             }
             sectionCard(title: "Captions and exports", icon: "captions.bubble") {

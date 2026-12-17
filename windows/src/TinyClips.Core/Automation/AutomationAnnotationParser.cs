@@ -10,8 +10,8 @@ namespace TinyClips.Core.Automation;
 
 /// <summary>
 /// Converts <c>editor.annotate</c> annotation objects into editor annotations in source-image
-/// pixels. Every malformed or out-of-bounds input is rejected with <c>invalid_params</c>; nothing
-/// is clamped silently.
+/// pixels. Every malformed or out-of-bounds input is rejected with <c>invalid_params</c>; only shape
+/// options (star points and pointiness, polygon sides, rectangle corner radius) clamp to their shared ranges.
 /// </summary>
 public static class AutomationAnnotationParser
 {
@@ -31,6 +31,8 @@ public static class AutomationAnnotationParser
         "type", "bounds", "points", "text", "color", "textColor", "fillColor", "lineWidth",
         "fontSize", "redactionLevel", "redactionStyle", "emoji", "pointerStyle", "opacity", "shadow",
         "pointerWidth", "cornerRadius", "padding", "calloutShape", "zoom", "glassOptics",
+        "starPoints", "starInnerRatio", "polygonSides",
+        "starPoints", "starInnerRatio", "polygonSides",
     };
 
     private static readonly string[] RectKeys = ["x", "y", "width", "height"];
@@ -132,8 +134,20 @@ public static class AutomationAnnotationParser
             "redact" => EditTool.Redact,
             "pointer" => EditTool.Pointer,
             "magnify" => EditTool.Magnify,
-            _ => throw Invalid($"{path}.type must be one of rectangle, ellipse, arrow, line, pen, text, callout, number, emoji, redact, pointer, magnify."),
+            "star" or "triangle" or "diamond" or "polygon" or "heart" or "checkmark" or "xmark" => EditTool.Shape,
+            _ => throw Invalid($"{path}.type must be one of rectangle, ellipse, star, triangle, diamond, polygon, heart, checkmark, xmark, arrow, line, pen, text, callout, number, emoji, redact, pointer, magnify."),
         };
+        ShapeGeometry.TryParseSettingId(typeName, out var shapeKind);
+        var isStar = tool == EditTool.Shape && shapeKind == ShapeKind.Star;
+        var isPolygon = tool == EditTool.Shape && shapeKind == ShapeKind.Polygon;
+        if (!isStar && (obj.ContainsKey("starPoints") || obj.ContainsKey("starInnerRatio")))
+            throw Invalid($"{path}.starPoints and starInnerRatio are only used by star.");
+        if (!isPolygon && obj.ContainsKey("polygonSides"))
+            throw Invalid($"{path}.polygonSides is only used by polygon.");
+        var shapeOptions = ShapeOptions.Resolve(
+            OptionalNumber(obj, "starPoints", path, double.NegativeInfinity, double.PositiveInfinity),
+            OptionalNumber(obj, "starInnerRatio", path, double.NegativeInfinity, double.PositiveInfinity),
+            OptionalNumber(obj, "polygonSides", path, double.NegativeInfinity, double.PositiveInfinity));
         if (tool != EditTool.Magnify && (obj.ContainsKey("zoom") || obj.ContainsKey("glassOptics")))
             throw Invalid($"{path}.zoom and glassOptics are only used by magnify.");
 
@@ -159,9 +173,13 @@ public static class AutomationAnnotationParser
                 _ => throw Invalid($"{path}.calloutShape must be rectangle, oval, or thought."),
             };
         }
-        if (tool != EditTool.Callout && (obj["pointerWidth"] is not null || obj["cornerRadius"] is not null || obj["padding"] is not null))
+        if (tool is not (EditTool.Callout or EditTool.Rectangle) && obj["cornerRadius"] is not null)
         {
-            throw Invalid($"{path}.pointerWidth, cornerRadius, and padding are only used by callout.");
+            throw Invalid($"{path}.cornerRadius is only used by rectangle and callout.");
+        }
+        if (tool != EditTool.Callout && (obj["pointerWidth"] is not null || obj["padding"] is not null))
+        {
+            throw Invalid($"{path}.pointerWidth and padding are only used by callout.");
         }
         var text = OptionalString(obj, "text", path);
         var emoji = OptionalString(obj, "emoji", path);
@@ -226,6 +244,21 @@ public static class AutomationAnnotationParser
                 if (fillColor is { } fill)
                 {
                     annotation.FillColor = fill;
+                }
+                if (tool == EditTool.Rectangle)
+                {
+                    annotation.CornerRadius = ShapeGeometry.ClampCornerRadius(cornerRadius ?? 0, bounds.Width, bounds.Height);
+                }
+
+                break;
+
+            case EditTool.Shape:
+                RequireArea(bounds, path);
+                annotation.Shape = shapeKind;
+                annotation.ShapeOptions = shapeOptions;
+                if (fillColor is { } shapeFill && shapeKind.IsFillable())
+                {
+                    annotation.FillColor = shapeFill;
                 }
 
                 break;

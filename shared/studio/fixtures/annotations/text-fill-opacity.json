@@ -1,0 +1,197 @@
+{
+  "description": "A text box's fillOpacity is clamped to 0 to 1, and without one its fill is opaque",
+  "project": {
+    "schemaVersion": 1,
+    "id": "00000000-0000-0000-0000-000000000001",
+    "sources": {
+      "screen": {
+        "width": 1920,
+        "height": 1080,
+        "duration": 20
+      }
+    },
+    "canvas": {
+      "padding": 0
+    },
+    "screen": {
+      "cornerRadius": 0,
+      "shadow": 0
+    },
+    "scenes": [
+      {
+        "start": 0,
+        "layout": "screen"
+      }
+    ],
+    "overlays": {
+      "annotations": [
+        {
+          "kind": "text",
+          "attach": "frame",
+          "start": 0,
+          "end": 9,
+          "x": 0.5,
+          "y": 0.2,
+          "text": "See-through",
+          "fillOpacity": 0.4
+        },
+        {
+          "kind": "text",
+          "attach": "frame",
+          "start": 0,
+          "end": 9,
+          "x": 0.5,
+          "y": 0.4,
+          "text": "Too opaque",
+          "fillOpacity": 3
+        },
+        {
+          "kind": "text",
+          "attach": "frame",
+          "start": 0,
+          "end": 9,
+          "x": 0.5,
+          "y": 0.6,
+          "text": "No fill",
+          "fillOpacity": -1
+        },
+        {
+          "kind": "text",
+          "attach": "frame",
+          "start": 0,
+          "end": 9,
+          "x": 0.5,
+          "y": 0.8,
+          "text": "Opaque"
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "time": 1,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "textSize": {
+        "width": 300,
+        "height": 40
+      },
+      "expected": [
+        {
+          "index": 0,
+          "kind": "text",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "fillOpacity": 0.4,
+          "anchor": {
+            "x": 960.0,
+            "y": 216.0
+          },
+          "font": 38.88,
+          "maxTextWidth": 1289.568,
+          "radius": 15.552,
+          "box": {
+            "x": 782.784,
+            "y": 178.504,
+            "width": 354.432,
+            "height": 74.992
+          },
+          "textRect": {
+            "x": 810.0,
+            "y": 196.0,
+            "width": 300,
+            "height": 40
+          },
+          "pointer": null
+        },
+        {
+          "index": 1,
+          "kind": "text",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "fillOpacity": 1,
+          "anchor": {
+            "x": 960.0,
+            "y": 432.0
+          },
+          "font": 38.88,
+          "maxTextWidth": 1289.568,
+          "radius": 15.552,
+          "box": {
+            "x": 782.784,
+            "y": 394.504,
+            "width": 354.432,
+            "height": 74.992
+          },
+          "textRect": {
+            "x": 810.0,
+            "y": 412.0,
+            "width": 300,
+            "height": 40
+          },
+          "pointer": null
+        },
+        {
+          "index": 2,
+          "kind": "text",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "fillOpacity": 0,
+          "anchor": {
+            "x": 960.0,
+            "y": 648.0
+          },
+          "font": 38.88,
+          "maxTextWidth": 1289.568,
+          "radius": 15.552,
+          "box": {
+            "x": 782.784,
+            "y": 610.504,
+            "width": 354.432,
+            "height": 74.992
+          },
+          "textRect": {
+            "x": 810.0,
+            "y": 628.0,
+            "width": 300,
+            "height": 40
+          },
+          "pointer": null
+        },
+        {
+          "index": 3,
+          "kind": "text",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "fillOpacity": 1,
+          "anchor": {
+            "x": 960.0,
+            "y": 864.0
+          },
+          "font": 38.88,
+          "maxTextWidth": 1289.568,
+          "radius": 15.552,
+          "box": {
+            "x": 782.784,
+            "y": 826.504,
+            "width": 354.432,
+            "height": 74.992
+          },
+          "textRect": {
+            "x": 810.0,
+            "y": 844.0,
+            "width": 300,
+            "height": 40
+          },
+          "pointer": null
+        }
+      ]
+    }
+  ]
+}

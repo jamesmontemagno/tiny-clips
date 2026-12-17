@@ -583,6 +583,7 @@ struct ScreenshotEditorView: View {
     @State private var backingScaleFactor: CGFloat = 1
     @State private var isEmojiTextEntryFocused = false
     @State private var isScalePopoverPresented = false
+    @State private var isShapePickerPresented = false
     @State private var selectedTextDraft = ""
     @State private var isTextBoxDetailsExpanded = false
     @FocusState private var isAnnotationTextFocused: Bool
@@ -617,7 +618,7 @@ struct ScreenshotEditorView: View {
         case .arrow, .line:
             // Arrows and lines are filled bodies; their stroke is a separate outline.
             return "Fill"
-        case .rectangle, .circle, .pencil:
+        case .rectangle, .circle, .shape, .pencil:
             return "Stroke color"
         case .text, .callout:
             return "Text color"
@@ -629,7 +630,7 @@ struct ScreenshotEditorView: View {
     }
 
     private var showsFillColorPicker: Bool {
-        inspectorTool == .rectangle || inspectorTool == .circle
+        viewModel.showsShapeFillControl
     }
 
     private var showsNumberTextColorPicker: Bool {
@@ -1398,29 +1399,93 @@ struct ScreenshotEditorView: View {
     private var toolGrid: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 3), spacing: 4) {
             ForEach(EditTool.toolbarTools, id: \.self) { tool in
-                Button {
-                    viewModel.selectedTool = tool
-                } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: tool.rawValue)
-                            .font(.system(size: 16))
-                            .frame(height: 20)
-                        Text(tool.label)
-                            .font(.system(size: 10))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                    }
-                    .padding(.horizontal, 2)
-                    .frame(maxWidth: .infinity, minHeight: 46)
-                    .background(viewModel.selectedTool == tool ? Color.accentColor.opacity(0.2) : Color.clear)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .contentShape(RoundedRectangle(cornerRadius: 6))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(tool.label) tool")
-                .accessibilityValue(viewModel.selectedTool == tool ? "Selected" : "Not selected")
+                toolButton(tool)
             }
         }
+    }
+
+    private func toolButton(_ tool: EditTool) -> some View {
+        let isSelected = viewModel.selectedTool.toolbarTool == tool
+        let isShape = tool == .shape
+        let label = isShape ? "Shape: \(viewModel.toolbarShapeKind.label)" : "\(tool.label) tool"
+        let value = isSelected ? "Selected" : "Not selected"
+        let tile = Button {
+            if isShape {
+                // The toolbar picks what to draw next; only the inspector changes a selected shape.
+                if isSelected { viewModel.clearAnnotationSelection() } else { viewModel.selectShapeTool() }
+                isShapePickerPresented = true
+            } else {
+                viewModel.selectedTool = tool
+            }
+        } label: {
+            toolTileLabel(tool, isSelected: isSelected)
+        }
+        .buttonStyle(.plain)
+        .help(isShape ? "Draw a shape. Click to choose rectangle, ellipse, star, and more." : tool.label)
+        .accessibilityLabel(label)
+        .accessibilityValue(value)
+        .accessibilityHint(isShape ? "Opens a list of shapes to choose from" : "")
+        return tile.popover(isPresented: shapePickerBinding(for: tool), arrowEdge: .trailing) {
+            shapePicker
+        }
+    }
+
+    private func shapePickerBinding(for tool: EditTool) -> Binding<Bool> {
+        guard tool == .shape else { return Binding<Bool>.constant(false) }
+        return $isShapePickerPresented
+    }
+
+    private func toolTileLabel(_ tool: EditTool, isSelected: Bool) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: tool == .shape ? viewModel.toolbarShapeKind.symbolName : tool.rawValue)
+                .font(.system(size: 16))
+                .frame(height: 20)
+            Text(tool.label)
+                .font(.system(size: 10))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .padding(.horizontal, 2)
+        .frame(maxWidth: .infinity, minHeight: 46)
+        .background(isSelected ? Color.accentColor.opacity(0.2) : Color.clear)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .contentShape(RoundedRectangle(cornerRadius: 6))
+    }
+
+    /// The nine shapes the Shape tool draws, with the current one highlighted.
+    private var shapePicker: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(72), spacing: 4), count: 3), spacing: 4) {
+            ForEach(ShapeKind.allCases) { kind in
+                shapePickerButton(kind)
+            }
+        }
+        .padding(10)
+    }
+
+    private func shapePickerButton(_ kind: ShapeKind) -> some View {
+        let isCurrent = viewModel.toolbarShapeKind == kind
+        return Button {
+            viewModel.selectShapeTool(kind)
+            isShapePickerPresented = false
+        } label: {
+            VStack(spacing: 3) {
+                Image(systemName: kind.symbolName)
+                    .font(.system(size: 16))
+                    .frame(height: 20)
+                Text(kind.label)
+                    .font(.system(size: 10))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .background(isCurrent ? Color.accentColor.opacity(0.2) : Color.clear)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .contentShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .help(kind.label)
+        .accessibilityLabel("Shape: \(kind.label)")
+        .accessibilityValue(isCurrent ? "Selected" : "Not selected")
     }
 
     private var cropControls: some View {
@@ -1569,6 +1634,105 @@ struct ScreenshotEditorView: View {
         }
     }
 
+    private var startCapTitle: String {
+        viewModel.inspectorShapeKind != nil ? "Ends" : "Start"
+    }
+
+    private var startCapAccessibilityLabel: String {
+        viewModel.inspectorShapeKind != nil ? "Line ends" : "Line start"
+    }
+
+    private func shapeControls(for kind: ShapeKind) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Shape")
+                    .accessibilityHidden(true)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 5), spacing: 4) {
+                    ForEach(ShapeKind.allCases) { option in
+                        Button {
+                            viewModel.chooseShapeKind(option)
+                        } label: {
+                            Image(systemName: option.symbolName)
+                                .font(.system(size: 14))
+                                .frame(maxWidth: .infinity, minHeight: 28)
+                                .background(option == kind ? Color.accentColor.opacity(0.2) : Color.clear)
+                                .clipShape(RoundedRectangle(cornerRadius: 5))
+                                .contentShape(RoundedRectangle(cornerRadius: 5))
+                        }
+                        .buttonStyle(.plain)
+                        .help(option.label)
+                        .accessibilityLabel("Shape: \(option.label)")
+                        .accessibilityValue(option == kind ? "Selected" : "Not selected")
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Shape")
+
+            if kind == .rectangle {
+                annotationSlider(
+                    "Corner radius",
+                    value: Binding(
+                        get: { viewModel.inspectorShapeParameters.cornerRadius },
+                        set: { value in viewModel.updateShapeParameters { $0.cornerRadius = value.rounded() } }
+                    ),
+                    range: ShapeGeometry.cornerRadiusRange,
+                    step: 1,
+                    displayValue: "\(Int(viewModel.inspectorShapeParameters.cornerRadius)) px",
+                    onEditingChanged: viewModel.setAdjustingSelectedLineWidth
+                )
+            }
+            if kind == .star {
+                annotationSlider(
+                    "Points",
+                    value: Binding(
+                        get: { CGFloat(viewModel.inspectorShapeParameters.starPoints) },
+                        set: { value in viewModel.updateShapeParameters { $0.starPoints = ShapeGeometry.clampedStarPoints(Double(value)) } }
+                    ),
+                    range: CGFloat(ShapeGeometry.starPointsRange.lowerBound)...CGFloat(ShapeGeometry.starPointsRange.upperBound),
+                    step: 1,
+                    displayValue: "\(viewModel.inspectorShapeParameters.starPoints)",
+                    onEditingChanged: viewModel.setAdjustingSelectedLineWidth
+                )
+                annotationSlider(
+                    "Pointiness",
+                    value: starPointinessBinding,
+                    range: 0...1,
+                    step: 0.01,
+                    displayValue: "\(Int((starPointinessBinding.wrappedValue * 100).rounded()))%",
+                    onEditingChanged: viewModel.setAdjustingSelectedLineWidth
+                )
+            }
+            if kind == .polygon {
+                annotationSlider(
+                    "Sides",
+                    value: Binding(
+                        get: { CGFloat(viewModel.inspectorShapeParameters.polygonSides) },
+                        set: { value in viewModel.updateShapeParameters { $0.polygonSides = ShapeGeometry.clampedPolygonSides(Double(value)) } }
+                    ),
+                    range: CGFloat(ShapeGeometry.polygonSidesRange.lowerBound)...CGFloat(ShapeGeometry.polygonSidesRange.upperBound),
+                    step: 1,
+                    displayValue: "\(viewModel.inspectorShapeParameters.polygonSides)",
+                    onEditingChanged: viewModel.setAdjustingSelectedLineWidth
+                )
+            }
+        }
+    }
+
+    /// A star's pointiness: 0% at the widest inner radius, 100% at the narrowest.
+    private var starPointinessBinding: Binding<CGFloat> {
+        let range = ShapeGeometry.starInnerRatioRange
+        let span = range.upperBound - range.lowerBound
+        return Binding(
+            get: { (range.upperBound - viewModel.inspectorShapeParameters.starInnerRatio) / span },
+            set: { value in
+                viewModel.updateShapeParameters {
+                    $0.starInnerRatio = ShapeGeometry.clampedStarInnerRatio(Double(range.upperBound - value * span))
+                }
+            }
+        )
+    }
+
     private var styleControls: some View {
         VStack(alignment: .leading, spacing: 10) {
             if inspectorTool == .magnify { lensControls }
@@ -1595,6 +1759,10 @@ struct ScreenshotEditorView: View {
             }
             if viewModel.showsArrowStyleControl {
                 segmentedPicker("Arrow", selection: arrowPresetBinding, options: ArrowPreset.allCases, label: \.label)
+            }
+
+            if let shapeKind = viewModel.inspectorShapeKind {
+                shapeControls(for: shapeKind)
             }
 
             // Stroked shapes show their color beside the stroke width below; text shows it with its font.
@@ -1841,8 +2009,8 @@ struct ScreenshotEditorView: View {
 
             if viewModel.showsStartCapControl {
                 segmentedPicker(
-                    "Start",
-                    accessibilityLabel: "Line start",
+                    startCapTitle,
+                    accessibilityLabel: startCapAccessibilityLabel,
                     selection: startCapBinding,
                     options: StrokeCap.allCases,
                     label: \.label

@@ -88,10 +88,10 @@ struct ScreenshotSettingsSection: View {
                 accessibilityHint: "Save screenshots to the selected folder. At least one screenshot output must stay on."
             )
 
-            Picker("Default editor tool", selection: Binding(get: { settings.screenshotEditorDefaultEditTool.toolbarTool },
+            Picker("Default editor tool", selection: Binding(get: { settings.screenshotEditorDefaultEditTool.defaultToolChoice },
                                                              set: { settings.screenshotEditorDefaultEditTool = $0 })) {
-                ForEach(EditTool.toolbarTools, id: \.self) { tool in
-                    Text(tool.label).tag(tool)
+                ForEach(EditTool.defaultToolChoices, id: \.self) { tool in
+                    Text(tool.defaultToolLabel).tag(tool)
                 }
             }
             .help("Choose the tool selected when the screenshot editor opens.")

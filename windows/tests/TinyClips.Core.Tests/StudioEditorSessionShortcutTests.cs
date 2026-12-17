@@ -292,10 +292,32 @@ public sealed class StudioEditorSessionShortcutTests
         // Also where the project is not open: a window that cannot show its project closes on Esc too.
         Assert.Equal(StudioShortcutAction.RequestClose, StudioShortcuts.Resolve(escape with { IsReady = false }));
 
-        // Esc lets go of nothing first: what is selected, and a scene that has the focus, change nothing.
+        // A selected zoom, cut or speed change, and a scene that has the focus, change nothing.
         Assert.Equal(
             StudioShortcutAction.RequestClose,
-            StudioShortcuts.Resolve(escape with { HasSelectedZoom = true, HasSelectedCut = true, HasSelectedSpeed = true, IsSceneFocused = true }));
+            StudioShortcuts.Resolve(escape with { HasSelectedZoom = true, HasSelectedCut = true, HasSelectedSpeed = true, HasSelectedSound = true, IsSceneFocused = true }));
+    }
+
+    [Fact]
+    public void Escape_WithAnAnnotationSelected_LetsGoOfIt_BeforeTheWindowCloses()
+    {
+        var escape = Press(StudioShortcutKey.Escape) with { HasSelectedAnnotation = true };
+
+        Assert.Equal(StudioShortcutAction.DeselectAnnotation, StudioShortcuts.Resolve(escape));
+
+        // Held down, it does not go on to let go of the next thing, or to close.
+        Assert.Equal(StudioShortcutAction.None, StudioShortcuts.Resolve(escape with { IsRepeat = true }));
+
+        // An export, or a save, is stopped first; the annotation stays selected.
+        Assert.Equal(StudioShortcutAction.CancelExport, StudioShortcuts.Resolve(escape with { IsExporting = true }));
+        Assert.Equal(StudioShortcutAction.CancelProjectSave, StudioShortcuts.Resolve(escape with { IsSavingProject = true }));
+
+        // Text being edited, such as the annotation's own text, keeps Esc, and so does a drag of it.
+        Assert.Equal(StudioShortcutAction.None, StudioShortcuts.Resolve(escape with { IsTextInputFocused = true }));
+        Assert.Equal(StudioShortcutAction.None, StudioShortcuts.Resolve(escape with { IsDragging = true }));
+
+        // Once nothing is selected, the next press closes.
+        Assert.Equal(StudioShortcutAction.RequestClose, StudioShortcuts.Resolve(escape with { HasSelectedAnnotation = false }));
     }
 
     [Fact]
@@ -412,9 +434,9 @@ public sealed class StudioEditorSessionShortcutTests
         // Every state an Esc press can arrive in. In this order: a modifier leaves the key to
         // the system; a held key does nothing at all; an export that runs is stopped, and so
         // is a save of the project as a folder; text being edited, an open drop-down list and
-        // a drag keep the window open; otherwise it is
-        // asked to close. A drop-down that has the focus, and whether the project is open,
-        // change nothing.
+        // a drag keep the window open; a selected annotation is let go of; otherwise the
+        // window is asked to close. A drop-down that has the focus, and whether the project is
+        // open, change nothing.
         bool[] either = [false, true];
         var presses =
             from control in either
@@ -428,6 +450,7 @@ public sealed class StudioEditorSessionShortcutTests
             from open in either
             from dragging in either
             from ready in either
+            from selected in either
             select Press(StudioShortcutKey.Escape) with
             {
                 IsControlDown = control,
@@ -441,6 +464,7 @@ public sealed class StudioEditorSessionShortcutTests
                 IsDropDownOpen = open,
                 IsDragging = dragging,
                 IsReady = ready,
+                HasSelectedAnnotation = selected,
             };
 
         foreach (var press in presses)
@@ -451,6 +475,7 @@ public sealed class StudioEditorSessionShortcutTests
                 : press.IsExporting ? StudioShortcutAction.CancelExport
                 : press.IsSavingProject ? StudioShortcutAction.CancelProjectSave
                 : press.IsTextInputFocused || press.IsDropDownOpen || press.IsDragging ? StudioShortcutAction.None
+                : press.HasSelectedAnnotation ? StudioShortcutAction.DeselectAnnotation
                 : StudioShortcutAction.RequestClose;
             var actual = StudioShortcuts.Resolve(press);
 
@@ -481,11 +506,13 @@ public sealed class StudioEditorSessionShortcutTests
                 HasSelectedZoom = true,
                 HasSelectedCut = true,
                 HasSelectedSpeed = true,
+                HasSelectedAnnotation = true,
             };
 
         foreach (var press in presses)
         {
             Assert.NotEqual(StudioShortcutAction.RequestClose, StudioShortcuts.Resolve(press));
+            Assert.NotEqual(StudioShortcutAction.DeselectAnnotation, StudioShortcuts.Resolve(press));
         }
     }
 

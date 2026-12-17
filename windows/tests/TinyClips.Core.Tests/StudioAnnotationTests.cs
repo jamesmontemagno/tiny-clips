@@ -170,6 +170,15 @@ public sealed class StudioAnnotationTests
                     Near(label, "radius", entry["radius"], item.Radius);
                     Assert.True(entry["shapeFill"]!.GetValue<string>() == item.ShapeFill, $"{label} shapeFill");
                     Near(label, "shapeFillOpacity", entry["shapeFillOpacity"], item.ShapeFillOpacity);
+                    if (item.Kind == StudioAnnotationKinds.Star)
+                    {
+                        Assert.True(entry["starPoints"]!.GetValue<int>() == item.ShapeOptions.StarPoints, $"{label} starPoints");
+                        Near(label, "starInnerRatio", entry["starInnerRatio"], item.ShapeOptions.StarInnerRatio);
+                    }
+                    else if (item.Kind == StudioAnnotationKinds.Polygon)
+                    {
+                        Assert.True(entry["polygonSides"]!.GetValue<int>() == item.ShapeOptions.PolygonSides, $"{label} polygonSides");
+                    }
                 }
 
                 continue;
@@ -195,6 +204,7 @@ public sealed class StudioAnnotationTests
 
             Near(label, "maxTextWidth", entry["maxTextWidth"], item.MaxTextWidth);
             Near(label, "radius", entry["radius"], item.Radius);
+            Near(label, "fillOpacity", entry["fillOpacity"] ?? JsonValue.Create(1.0), item.FillOpacity);
             var placed = StudioAnnotationGeometry.LayoutBox(item, textWidth, textHeight, width, height);
             NearRect(label, "box", entry["box"], placed.Box);
             NearRect(label, "textRect", entry["textRect"], placed.TextRect);
@@ -288,6 +298,35 @@ public sealed class StudioAnnotationTests
     }
 
     [Fact]
+    public void ATextBoxsFillOpacity_IsWrittenOnlyWhenSet_AndOnlyTextUsesIt()
+    {
+        var project = StudioProjectJson.ReadProject(MinimalProject.Replace("OVERLAYS", """
+            { "annotations": [
+              { "id": "t", "kind": "text", "start": 0, "end": 2, "text": "Hi", "fillOpacity": 0.25 },
+              { "id": "c", "kind": "callout", "start": 0, "end": 2, "text": "Hi", "fillOpacity": 0.25 },
+              { "id": "p", "kind": "text", "start": 0, "end": 2, "text": "Hi" }
+            ] }
+            """));
+
+        var written = JsonNode.Parse(StudioProjectJson.WriteProject(project))!["overlays"]!["annotations"]!;
+        Assert.Equal(0.25, written[0]!["fillOpacity"]!.GetValue<double>());
+        Assert.Equal(0.25, written[1]!["fillOpacity"]!.GetValue<double>());
+        Assert.Null(written[2]!.AsObject()["fillOpacity"]);
+        var annotations = project.Overlays.Annotations;
+        Assert.Equal((0.25, 1.0, 1.0), (annotations[0].ResolvedFillOpacity, annotations[1].ResolvedFillOpacity, annotations[2].ResolvedFillOpacity));
+
+        var frame = StudioLayoutResolver.Resolve(project, 1, 1920, 1080);
+        Assert.True(StudioAnnotationGeometry.TryResolve(annotations[1], 1, frame, 1, 1920, 1080, out var callout));
+        Assert.Equal(1, callout.FillOpacity);
+
+        var model = new StudioEditorModel(project);
+        model.SetAnnotationFillOpacity(2, 1.5);
+        model.SetAnnotationFillOpacity(1, 0.5);
+        model.SetAnnotationFillOpacity(0, double.NaN);
+        Assert.Equal((0.25, 0.25, 1.0), (model.Project.Overlays.Annotations[0].FillOpacity, model.Project.Overlays.Annotations[1].FillOpacity, model.Project.Overlays.Annotations[2].FillOpacity));
+    }
+
+    [Fact]
     public void Areas_RoundTripTheirProperties_AndReadUnknownRedactionsAsTheDefault()
     {
         var project = StudioProjectJson.ReadProject(MinimalProject.Replace("OVERLAYS", """
@@ -334,11 +373,29 @@ public sealed class StudioAnnotationTests
     [InlineData("""{"kind":"magnify","diameter":0.01}""")]
     [InlineData("""{"kind":"magnify","glassOptics":1}""")]
     [InlineData("""{"kind":"emoji","zoom":2}""")]
+    [InlineData("""{"kind":"polygon","starPoints":6}""")]
+    [InlineData("""{"kind":"rectangle","starInnerRatio":0.5}""")]
+    [InlineData("""{"kind":"star","polygonSides":7}""")]
+    [InlineData("""{"kind":"star","starPoints":"five"}""")]
+    [InlineData("""{"kind":"callout","fillOpacity":0.5}""")]
+    [InlineData("""{"kind":"text","fillOpacity":"half"}""")]
     public void AgentRejectsInvalidLensValues(string json)
     {
         var patch = new JsonObject { ["overlays"] = new JsonObject { ["annotations"] = new JsonArray(JsonNode.Parse(json)) } };
         var error = Assert.Throws<AutomationException>(() => AutomationStudioTimeline.ValidateAnnotationLenses(patch));
         Assert.Equal(AutomationErrorCodes.InvalidParams, error.Code);
+    }
+
+    [Theory]
+    [InlineData("""{"kind":"star","starPoints":20,"starInnerRatio":0.05}""")]
+    [InlineData("""{"kind":"polygon","polygonSides":3}""")]
+    [InlineData("""{"kind":"heart"}""")]
+    [InlineData("""{"kind":"hexagram","starPoints":6}""")]
+    [InlineData("""{"kind":"text","fillOpacity":2}""")]
+    public void AgentShapeOptions_OutOfRangeAreKeptToBeClamped(string json)
+    {
+        var patch = new JsonObject { ["overlays"] = new JsonObject { ["annotations"] = new JsonArray(JsonNode.Parse(json)) } };
+        AutomationStudioTimeline.ValidateAnnotationLenses(patch);
     }
 
     [Fact]
@@ -381,6 +438,73 @@ public sealed class StudioAnnotationTests
         var smallest = StudioAnnotationGeometry.GetAreaMoved(area, StudioAnnotationPart.TopLeft, 900, 900, frame, 1000, 500)!.Value;
         Assert.True(smallest.Width > 0 && smallest.Height > 0);
         Assert.Equal(0.35, smallest.X + (smallest.Width!.Value / 2), 6);
+    }
+
+    [Fact]
+    public void ShiftOnAShapesCorner_KeepsItsSidesEqualInThePicture_WhileTheOppositeCornerStays()
+    {
+        // 200 by 100 pixels on a 1000 by 500 canvas, its top left corner at (150, 75).
+        var star = new StudioAnnotation { Kind = StudioAnnotationKinds.Star, Attach = StudioAnnotationAttach.Frame, End = 5, X = 0.25, Y = 0.25, Width = 0.2, Height = 0.2 };
+        var frame = default(StudioResolvedFrame);
+
+        // The pointer goes 100 pixels right, so the corner goes to (450, 375): 300 pixels a side.
+        var even = StudioAnnotationGeometry.GetAreaMoved(star, StudioAnnotationPart.BottomRight, 100, 0, frame, 1000, 500, keepsSidesEqual: true)!.Value;
+        Assert.Equal((0.3, 0.45, 0.3, 0.6), (even.X, even.Y, even.Width!.Value, even.Height!.Value), new TupleComparer());
+
+        // Without Shift the corner settles on the middle of the canvas; with it, the sides stay equal.
+        Assert.True(StudioAnnotationGeometry.GetAreaMoved(star, StudioAnnotationPart.BottomRight, 148, 0, frame, 1000, 500)!.Value.IsOnVerticalCenter);
+        var near = StudioAnnotationGeometry.GetAreaMoved(star, StudioAnnotationPart.BottomRight, 148, 0, frame, 1000, 500, keepsSidesEqual: true)!.Value;
+        Assert.False(near.IsOnVerticalCenter || near.IsOnHorizontalCenter);
+        Assert.Equal(near.Width!.Value * 1000, near.Height!.Value * 500, 6);
+
+        // Past the corner that stays, it keeps the smallest square that can be taken hold of again.
+        var smallest = StudioAnnotationGeometry.GetAreaMoved(star, StudioAnnotationPart.TopLeft, 900, 900, frame, 1000, 500, keepsSidesEqual: true)!.Value;
+        Assert.Equal(smallest.Width!.Value * 1000, smallest.Height!.Value * 500, 6);
+        Assert.Equal(0.35, smallest.X + (smallest.Width.Value / 2), 6);
+        Assert.Equal(0.35, smallest.Y + (smallest.Height.Value / 2), 6);
+
+        // Far out, it stops where the height would go past the whole canvas.
+        var largest = StudioAnnotationGeometry.GetAreaMoved(star, StudioAnnotationPart.BottomRight, 2000, 0, frame, 1000, 500, keepsSidesEqual: true)!.Value;
+        Assert.Equal(0.5, largest.Width!.Value, 6);
+        Assert.Equal(1.0, largest.Height!.Value, 6);
+    }
+
+    [Fact]
+    public void ShiftLeavesARedactionAndAMoveOfTheWholeShapeAsTheyWere()
+    {
+        var area = new StudioAnnotation { Kind = StudioAnnotationKinds.Redact, Attach = StudioAnnotationAttach.Frame, End = 5, X = 0.25, Y = 0.25, Width = 0.2, Height = 0.2 };
+        var redaction = StudioAnnotationGeometry.GetAreaMoved(area, StudioAnnotationPart.BottomRight, 100, 0, default, 1000, 500, keepsSidesEqual: true)!.Value;
+        Assert.Equal((0.3, 0.25, 0.3, 0.2), (redaction.X, redaction.Y, redaction.Width!.Value, redaction.Height!.Value), new TupleComparer());
+
+        var shape = area with { Kind = StudioAnnotationKinds.Rectangle };
+        var moved = StudioAnnotationGeometry.GetAreaMoved(shape, StudioAnnotationPart.Box, 100, 50, default, 1000, 500, keepsSidesEqual: true)!.Value;
+        Assert.Equal((0.35, 0.35, 0.2, 0.2), (moved.X, moved.Y, moved.Width!.Value, moved.Height!.Value), new TupleComparer());
+    }
+
+    [Fact]
+    public void ShiftOnARotatedShapesCorner_KeepsItsSidesEqual_AndTheOppositeCornerWhereItWas()
+    {
+        var start = new StudioAnnotation { Kind = StudioAnnotationKinds.Ellipse, Attach = StudioAnnotationAttach.Frame, End = 5, Width = 0.2, Height = 0.2, Rotation = 90 };
+        var move = StudioAnnotationGeometry.GetAreaMoved(start, StudioAnnotationPart.BottomRight, 0, 100, default, 1000, 500, keepsSidesEqual: true)!.Value;
+        Assert.Equal(300, move.Width!.Value * 1000, 6);
+        Assert.Equal(300, move.Height!.Value * 500, 6);
+        var fixedCorner = StudioAnnotationGeometry.Rotate(new(400, 200), new(500, 250), 90);
+        var center = new StudioPoint(move.X * 1000, move.Y * 500);
+        var after = StudioAnnotationGeometry.Rotate(new(center.X - move.Width.Value * 500, center.Y - move.Height.Value * 250), center, 90);
+        Assert.Equal(fixedCorner.X, after.X, 6);
+        Assert.Equal(fixedCorner.Y, after.Y, 6);
+    }
+
+    [Fact]
+    public void ShiftOnAScreenShapesCorner_StopsWhereTheRecordingCanStillHoldEqualSides()
+    {
+        // The frame shows the top left quarter of the recording, so a share of it is 2000 pixels across and 1000 down.
+        var frame = new StudioResolvedFrame(0, StudioLayout.Screen,
+            new StudioResolvedScreen(new(0, 0, 1000, 500), new(0, 0, 0.5, 0.5), 0, default), null);
+        var start = new StudioAnnotation { Kind = StudioAnnotationKinds.Rectangle, Attach = StudioAnnotationAttach.Screen, End = 5, X = 0.25, Y = 0.25, Width = 0.1, Height = 0.1 };
+        var move = StudioAnnotationGeometry.GetAreaMoved(start, StudioAnnotationPart.BottomRight, 5000, 0, frame, 1000, 500, keepsSidesEqual: true)!.Value;
+        Assert.Equal(1.0, move.Height!.Value, 6);
+        Assert.Equal(move.Width!.Value * 2000, move.Height.Value * 1000, 6);
     }
 
     private sealed class TupleComparer : IEqualityComparer<(double, double, double, double)>

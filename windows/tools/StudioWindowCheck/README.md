@@ -152,7 +152,10 @@ The region selector's magnifier must also detach its Win2D `Draw` handler on clo
 `RemoveFromVisualTree` alone releases rendering resources but left these windows retained.
 
 `--only annotation-drag` measures 60 annotation moves on the preview, checks that
-the selection handle follows without being replaced, and checks one-step undo. It does not use the clipboard.
+the selection handle follows without being replaced, and checks one-step undo. It also drives
+Outline width and Fill opacity through the bound sliders, and a text box's Fill opacity, in single
+recordings and two-clip timelines, measuring layout and checking for full binding refreshes during a gesture.
+It does not use the clipboard.
 
 `--only audio` checks the clip controls and single-clip width at both window sizes, then splits
 from the Clip menu and undoes it. It simulates 200% text in the test window's toolbar to check
@@ -460,9 +463,11 @@ Someone may be working on the machine while the tool runs, so:
   layout of a picture is worked out from, with `StudioLayoutResolver`, independently of the
   window.
 - `open`: a project with screen and camera, with a screen only, and with its recording missing.
-  The camera's place is also found from pixels alone, as what changes in the picture when the
-  camera is hidden, and compared with the overlay's handle. Then a project whose file cannot
-  be read (`Checks\CannotBeShown.cs`): see "A project that cannot be shown".
+  The header's commands (Project, Undo, Redo, Canvas size, the aspect ratio and Export, and Plan
+  when it is shown) have to be laid out as tall as each other and level, a combo box measured by
+  its drawn field (#811). The camera's place is also found from pixels alone, as what changes in
+  the picture when the camera is hidden, and compared with the overlay's handle. Then a project
+  whose file cannot be read (`Checks\CannotBeShown.cs`): see "A project that cannot be shown".
 - `transport`: Play, Pause, the frame steps and the playhead as a slider, the end of the kept
   range, and Play again from there.
 - `inspector`: every control. For each edit the picture has to show the edit, Undo has to give

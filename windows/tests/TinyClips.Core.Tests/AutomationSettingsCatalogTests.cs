@@ -81,7 +81,7 @@ public sealed class AutomationSettingsCatalogTests
 
         Assert.Equal("background", catalog.Get("screenshotEditorDefaultTool")["value"]!.GetValue<string>());
         Assert.Equal(
-            ["move", "background", "crop", "rectangle", "ellipse", "arrow", "line", "pen", "text", "number", "emoji", "redact", "pointer", "callout", "magnify"],
+            ["move", "background", "crop", "rectangle", "ellipse", "arrow", "line", "pen", "text", "number", "emoji", "redact", "pointer", "callout", "magnify", "shape"],
             EditToolExtensions.SettingIds);
 
         catalog.Set("screenshotEditorDefaultTool", JsonValue.Create("number"));

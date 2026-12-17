@@ -131,7 +131,9 @@ public sealed partial class ScreenshotEditorWindow : Window
         using (_openTrace?.Measure(WindowOpenPhase.ControllerAndBindings))
         {
             settings = App.Services.GetRequiredService<ICaptureSettings>();
-            _controller = new EditorController(DispatcherQueue, settings.ScreenshotEditorDefaultTool);
+            _controller = new EditorController(
+                DispatcherQueue, settings.ScreenshotEditorDefaultTool, settings.ScreenshotEditorShapeDefaults);
+            _controller.ShapeDefaultsChanged += (_, _) => settings.ScreenshotEditorShapeDefaults = _controller.ShapeDefaults;
             Toolbar.Attach(_controller);
             Inspector.Attach(_controller);
             Inspector.ApplyCropRequested += OnApplyCrop;
@@ -662,6 +664,16 @@ public sealed partial class ScreenshotEditorWindow : Window
         if (e.Key is Windows.System.VirtualKey.Delete or Windows.System.VirtualKey.Back && _controller.SelectedAnnotation is not null)
         {
             OnDeleteSelected(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Windows.System.VirtualKey.S && !ctrl && !alt)
+        {
+            if (_controller.Tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape)
+                Toolbar.ShowShapeFlyout();
+            else
+                _controller.SelectShapeTool(_controller.LastShapeKind);
             e.Handled = true;
             return;
         }

@@ -43,6 +43,12 @@ public sealed partial class StudioPreviewOverlay : UserControl
     private double CanvasPixelsPerDip =>
         ActualWidth > 0 && _viewModel.CanvasWidth > 0 ? _viewModel.CanvasWidth / ActualWidth : 0;
 
+    /// <summary>
+    /// The camera handle took a press. The press is the handle's, so it goes no further, but it
+    /// is still a press away from the selected annotation, which the window lets go of.
+    /// </summary>
+    public event EventHandler? CameraPressed;
+
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
@@ -132,6 +138,7 @@ public sealed partial class StudioPreviewOverlay : UserControl
         _dragStartBubble = bubble;
         UpdateOutline();
         e.Handled = true;
+        CameraPressed?.Invoke(this, EventArgs.Empty);
     }
 
     private void OnHandlePointerMoved(object sender, PointerRoutedEventArgs e)

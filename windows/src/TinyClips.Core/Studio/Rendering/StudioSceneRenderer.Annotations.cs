@@ -31,6 +31,7 @@ public sealed partial class StudioSceneRenderer
     private readonly Dictionary<(string Text, float Font), (ID2D1Bitmap1 Picture, float Margin)> _emojiPictures = new();
     private IDWriteFactory? _annotationWriteFactory;
     private ID2D1StrokeStyle? _arrowStroke;
+    private ID2D1StrokeStyle? _openShapeStroke;
 
     // What is under a redaction is copied here, and then blurred or pixelated back over it.
     private ID2D1Bitmap1? _redactPicture;
@@ -186,9 +187,13 @@ public sealed partial class StudioSceneRenderer
             }
 
             var radius = (float)annotation.Radius;
-            _context.FillRoundedRectangle(
-                new RoundedRectangle(new RawRectF((float)box.X, (float)box.Y, (float)(box.X + box.Width), (float)(box.Y + box.Height)), radius, radius),
-                _brush);
+            if (annotation.FillOpacity > 0)
+            {
+                _brush.Color = annotation.FillOpacity < 1 ? new Color4(fill.R, fill.G, fill.B, fill.A * (float)annotation.FillOpacity) : fill;
+                _context.FillRoundedRectangle(
+                    new RoundedRectangle(new RawRectF((float)box.X, (float)box.Y, (float)(box.X + box.Width), (float)(box.Y + box.Height)), radius, radius),
+                    _brush);
+            }
 
             // The layout is as wide as the most text can be and centers its lines in that, so
             // its middle goes on the middle of the box.
@@ -321,9 +326,15 @@ public sealed partial class StudioSceneRenderer
         _emojiPictures.Clear();
     }
 
-    /// <summary>A rectangle or an ellipse: its inside, if it has one, and then its outline over it, centered on its edge.</summary>
+    /// <summary>A shape: its inside, if it has one, and then its outline over it, centered on its edge.</summary>
     private void DrawShape(in StudioResolvedAnnotation shape)
     {
+        if (shape.Kind is not (StudioAnnotationKinds.Rectangle or StudioAnnotationKinds.Ellipse))
+        {
+            DrawOutlinedShape(shape);
+            return;
+        }
+
         var rect = shape.Rect;
         var stroke = (float)shape.Stroke;
         var reach = (stroke / 2) + 1;
@@ -372,6 +383,95 @@ public sealed partial class StudioSceneRenderer
             EndFade(fades);
         }
     }
+
+    /// <summary>
+    /// A star, a triangle, a diamond, a polygon or a heart, with its outline centered on its edge, or a
+    /// checkmark or an X mark, which are open strokes with round ends and corners and are never filled.
+    /// </summary>
+    private void DrawOutlinedShape(in StudioResolvedAnnotation shape)
+    {
+        if (StudioAnnotationKinds.ToShapeKind(shape.Kind) is not { } kind)
+        {
+            return;
+        }
+
+        var rect = shape.Rect;
+        var outline = TinyClips.Core.Editing.ShapeGeometry.Outline(
+            kind, new TinyClips.Core.Editing.RectD(rect.X, rect.Y, rect.Width, rect.Height), shape.ShapeOptions);
+        var stroke = (float)shape.Stroke;
+        // Sharp star tips can reach past the stroke's half width, up to its miter limit.
+        var reach = (outline.IsClosed ? stroke * 5 : stroke / 2) + 1;
+        var bounds = new StudioFrameRect(rect.X - reach, rect.Y - reach, rect.Width + (2 * reach), rect.Height + (2 * reach));
+        using var geometry = _factory.CreatePathGeometry();
+        using (var sink = geometry.Open())
+        {
+            var begin = outline.IsClosed ? FigureBegin.Filled : FigureBegin.Hollow;
+            var end = outline.IsClosed ? FigureEnd.Closed : FigureEnd.Open;
+            if (outline.Curves.Count > 0)
+            {
+                sink.BeginFigure(ToVector(outline.Start), begin);
+                foreach (var curve in outline.Curves)
+                {
+                    sink.AddBezier(new BezierSegment(ToVector(curve.Control1), ToVector(curve.Control2), ToVector(curve.End)));
+                }
+
+                sink.EndFigure(end);
+            }
+
+            foreach (var path in outline.Subpaths)
+            {
+                if (path.Count < 2) continue;
+                sink.BeginFigure(ToVector(path[0]), begin);
+                for (var i = 1; i < path.Count; i++)
+                {
+                    sink.AddLine(ToVector(path[i]));
+                }
+
+                sink.EndFigure(end);
+            }
+
+            sink.Close();
+        }
+
+        var fades = BeginFade((float)shape.Opacity, bounds, null);
+        try
+        {
+            if (outline.IsClosed && shape.ShapeFill.Length > 0 && shape.ShapeFillOpacity > 0)
+            {
+                var inside = ParseColor(shape.ShapeFill, White);
+                _brush.Color = new Color4(inside.R, inside.G, inside.B, (float)shape.ShapeFillOpacity);
+                _context.FillGeometry(geometry, _brush);
+            }
+
+            if (stroke > 0)
+            {
+                _brush.Color = ParseColor(shape.Fill, White);
+                if (outline.IsClosed)
+                {
+                    _context.DrawGeometry(geometry, _brush, stroke);
+                }
+                else
+                {
+                    _openShapeStroke ??= _factory.CreateStrokeStyle(new StrokeStyleProperties
+                    {
+                        StartCap = CapStyle.Round,
+                        EndCap = CapStyle.Round,
+                        DashCap = CapStyle.Round,
+                        LineJoin = LineJoin.Round,
+                        MiterLimit = 10,
+                        DashStyle = DashStyle.Solid,
+                    });
+                    _context.DrawGeometry(geometry, _brush, stroke, _openShapeStroke);
+                }
+            }
+        }
+        finally
+        {
+            EndFade(fades);
+        }
+    }
+
+    private static Vector2 ToVector(TinyClips.Core.Editing.PointD point) => new((float)point.X, (float)point.Y);
 
     /// <summary>
     /// A redaction. A solid one fills its area. A blurred or pixelated one copies what has been
@@ -619,6 +719,7 @@ public sealed partial class StudioSceneRenderer
         ForgetTextLayouts();
         ForgetEmojiPictures();
         _arrowStroke?.Dispose();
+        _openShapeStroke?.Dispose();
         DisposeRedaction();
         DisposeLenses();
         _annotationWriteFactory?.Dispose();

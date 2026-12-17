@@ -260,6 +260,23 @@ final class StudioTimelineRenderingTests: XCTestCase {
         }
         XCTAssertEqual(build.composition.duration, CMTime(seconds: Double(clips.count) * 0.5 / 3.7, preferredTimescale: 48_000))
         XCTAssertEqual(build.composition.tracks(withMediaType: .video).count, 1)
+
+        // Each clip's range is rounded to ticks. An annotation starting on any frame is still drawn from it.
+        let map = try XCTUnwrap(StudioTimelineMap(project: project))
+        let frameDuration = build.videoComposition.frameDuration
+        var frame = CMTime.zero
+        var checked = 0
+        while frame < build.composition.duration {
+            let instruction = try XCTUnwrap(instructions.first { $0.timeRange.containsTime(frame) })
+            let exact = try XCTUnwrap(map.sourcePosition(atProjectTime: frame.seconds)).sourceTime
+            let layer = instruction.primary
+            let drawn = layer.annotationTime(at: frame, map: layer.renderState.read().timeMap)
+            XCTAssertGreaterThanOrEqual(drawn, exact, "Frame at \(frame.seconds)")
+            XCTAssertEqual(drawn, exact, accuracy: 0.001, "Frame at \(frame.seconds)")
+            frame = frame + frameDuration
+            checked += 1
+        }
+        XCTAssertGreaterThan(checked, 30)
     }
 
     @MainActor

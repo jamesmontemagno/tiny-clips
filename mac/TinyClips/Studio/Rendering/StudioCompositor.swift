@@ -33,6 +33,16 @@ struct StudioVideoLayer: Sendable {
         }
         return (map.outputToSource(elapsed), elapsed)
     }
+
+    /// The composition's clock is rounded to ticks, so a frame's source time can land a hair
+    /// before or after a time in seconds. Annotations are judged a moment into the frame, so one
+    /// that starts or ends on a frame boundary starts or ends there, not a frame later or sooner.
+    static let annotationClockMargin = CMTime(value: 1, timescale: 10_000)
+
+    /// The source time the frame at `time` draws annotations at.
+    func annotationTime(at time: CMTime, map: StudioTimeMap) -> Double {
+        position(at: time + Self.annotationClockMargin, map: map).source
+    }
 }
 
 /// Every property is set once. `NSValue`, required by AVFoundation, is not marked `Sendable`.
@@ -443,7 +453,7 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         let annotations = StudioAnnotationGeometry.resolveAll(
             project: snapshot.project,
             frame: frame,
-            time: sourceTime,
+            time: video.annotationTime(at: request.compositionTime, map: snapshot.timeMap),
             canvasWidth: Double(renderSize.width),
             canvasHeight: Double(renderSize.height)
         )
@@ -816,10 +826,14 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         ])
     }
 
-    /// A rectangle or an ellipse, its inside fill under its outline, or a solid redaction.
+    /// A rectangle, an ellipse, or another shape, its inside fill under its outline, or a solid redaction.
     private func areaImage(_ area: StudioResolvedAnnotation, renderSize: CGSize) -> CIImage? {
         let isRedaction = area.kind == StudioAnnotationKind.redact
-        let reach = isRedaction ? 0 : area.stroke / 2
+        let shapeKind = StudioAnnotationKind.shapeKind(area.kind)
+        let isOpenShape = shapeKind.map { !$0.isClosed } ?? false
+        let hasSharpCorners = shapeKind.map { $0 != .rectangle && $0 != .ellipse && $0.isClosed } ?? false
+        // A mitered point reaches up to the miter limit's half widths past its corner.
+        let reach = isRedaction ? 0 : hasSharpCorners ? area.stroke * 5 : area.stroke / 2
         guard area.rect.width > 0, area.rect.height > 0, let bitmap = AnnotationBitmap(
             minX: area.rect.x - reach,
             minY: area.rect.y - reach,
@@ -837,6 +851,7 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             "\(Int(bitmap.width))x\(Int(bitmap.height))",
             bitmap.key(Double(rect.minX)), bitmap.key(Double(rect.minY)), bitmap.key(Double(rect.width)), bitmap.key(Double(rect.height)),
             bitmap.key(area.stroke), bitmap.key(area.radius),
+            "\(area.starPoints)", bitmap.key(area.starInnerRatio), "\(area.polygonSides)",
         ].joined(separator: "|")
         let image = StudioCompositorImageCache.shared.image(for: key, in: .annotation) {
             guard let context = bitmap.makeContext() else { return nil }
@@ -850,12 +865,18 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             let path: CGPath
             if area.kind == StudioAnnotationKind.ellipse {
                 path = CGPath(ellipseIn: rect, transform: nil)
+            } else if let kind = shapeKind, kind != .rectangle {
+                var parameters = ShapeParameters()
+                if area.starPoints > 0 { parameters.starPoints = area.starPoints }
+                if area.starInnerRatio > 0 { parameters.starInnerRatio = CGFloat(area.starInnerRatio) }
+                if area.polygonSides > 0 { parameters.polygonSides = area.polygonSides }
+                path = ShapeGeometry.path(for: kind, in: rect, parameters: parameters, flipped: true)
             } else {
                 // Core Graphics will not take a corner rounder than half a side.
                 let radius = max(0, min(CGFloat(area.radius), rect.width / 2, rect.height / 2))
                 path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
             }
-            if !area.shapeFill.isEmpty, area.shapeFillOpacity > 0,
+            if !isOpenShape, !area.shapeFill.isEmpty, area.shapeFillOpacity > 0,
                let inside = Self.annotationColor(area.shapeFill).copy(alpha: CGFloat(area.shapeFillOpacity)) {
                 context.setFillColor(inside)
                 context.addPath(path)
@@ -864,6 +885,10 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             if area.stroke > 0 {
                 context.setStrokeColor(color)
                 context.setLineWidth(CGFloat(area.stroke))
+                if isOpenShape {
+                    context.setLineCap(.round)
+                    context.setLineJoin(.round)
+                }
                 context.addPath(path)
                 context.strokePath()
             }
@@ -1046,6 +1071,7 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         let textRect = bitmap.rect(placed.textRect)
         var key = [
             "box", annotation.fill, annotation.textColor, annotation.text, bitmap.key(annotation.font), bitmap.key(annotation.radius),
+            bitmap.key(annotation.fillOpacity),
             "\(Int(bitmap.width))x\(Int(bitmap.height))",
             bitmap.key(Double(boxRect.minX)), bitmap.key(Double(boxRect.minY)),
             bitmap.key(Double(boxRect.width)), bitmap.key(Double(boxRect.height)),
@@ -1075,8 +1101,15 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
                 context.closePath()
                 context.fillPath()
             }
-            context.addPath(cgPath(for: boxRect, radius: annotation.radius, shape: .roundedRectangle))
-            context.fillPath()
+            // Only a text box can be see-through, and it has no pointer to show through it.
+            if annotation.fillOpacity > 0 {
+                let fill = Self.annotationColor(annotation.fill)
+                context.setFillColor(annotation.fillOpacity < 1
+                    ? fill.copy(alpha: fill.alpha * CGFloat(annotation.fillOpacity)) ?? fill
+                    : fill)
+                context.addPath(cgPath(for: boxRect, radius: annotation.radius, shape: .roundedRectangle))
+                context.fillPath()
+            }
 
             context.textMatrix = .identity
             let frame = CTFramesetterCreateFrame(

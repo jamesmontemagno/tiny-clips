@@ -150,9 +150,18 @@ internal sealed class EditorController : IDisposable
         new("prism", "Prism", ExportBackgroundStyle.Gradient, Color.FromArgb(255, 250, 41, 97), Color.FromArgb(255, 46, 219, 237)),
     };
 
-    public EditorController(DispatcherQueue dispatcherQueue, EditTool initialTool = EditTool.Background)
+    public EditorController(DispatcherQueue dispatcherQueue, EditTool initialTool = EditTool.Background,
+        ScreenshotShapeDefaults? shapeDefaults = null)
     {
         _dispatcherQueue = dispatcherQueue;
+        if (shapeDefaults is { } shapes)
+        {
+            LastShapeKind = shapes.Kind;
+            if (shapes.Kind is not (ShapeKind.Rectangle or ShapeKind.Ellipse)) ShapeToolKind = shapes.Kind;
+            ShapeOptionsDefault = shapes.Options;
+            CornerRadiusDefault = Math.Clamp(shapes.CornerRadius, 0, ShapeGeometry.MaximumCornerRadius);
+        }
+        if (initialTool == EditTool.Shape) initialTool = ToolForShape(LastShapeKind);
         Tool = Enum.IsDefined(initialTool) ? initialTool.ToolbarTool() : EditTool.Background;
         if (initialTool == EditTool.Callout) SetTextShapeDefault(CalloutShape.Rectangle);
     }
@@ -318,6 +327,28 @@ internal sealed class EditorController : IDisposable
 
     public Color FillColor { get; private set; } = Color.FromArgb(96, 255, 213, 0);
 
+    /// <summary>The shape the toolbar's Shape button shows and re-selects, including rectangle and ellipse.</summary>
+    public ShapeKind LastShapeKind { get; private set; } = ShapeKind.Rectangle;
+
+    /// <summary>The outline new <see cref="EditTool.Shape"/> annotations draw; never rectangle or ellipse.</summary>
+    public ShapeKind ShapeToolKind { get; private set; } = ShapeKind.Star;
+
+    public ShapeOptions ShapeOptionsDefault { get; private set; } = ShapeOptions.Default;
+
+    /// <summary>Corner radius for new rectangles, in source-image pixels.</summary>
+    public double CornerRadiusDefault { get; private set; }
+
+    public ScreenshotShapeDefaults ShapeDefaults => new(LastShapeKind, ShapeOptionsDefault, CornerRadiusDefault);
+
+    /// <summary>The shape kind of the active tool, or the last shape used when another tool is active.</summary>
+    public ShapeKind CurrentShapeKind => Tool switch
+    {
+        EditTool.Rectangle => ShapeKind.Rectangle,
+        EditTool.Ellipse => ShapeKind.Ellipse,
+        EditTool.Shape => ShapeToolKind,
+        _ => LastShapeKind,
+    };
+
     public double NumberScale { get; private set; } = 1.0;
 
     public Color NumberTextColor { get; private set; } = Colors.White;
@@ -420,6 +451,9 @@ internal sealed class EditorController : IDisposable
     public event EventHandler<Annotation?>? SelectionChanged;
 
     public event EventHandler? TextDefaultsChanged;
+
+    /// <summary>The remembered shape kind, star/polygon options or rectangle corner radius changed.</summary>
+    public event EventHandler? ShapeDefaultsChanged;
 
     /// <summary>The default emoji (or the selected sticker's emoji) changed via <see cref="SetEmoji"/>.</summary>
     public event EventHandler<string>? EmojiChanged;
@@ -587,8 +621,85 @@ internal sealed class EditorController : IDisposable
         Tool = tool.ToolbarTool();
         SelectedAnnotation = null;
         if (tool == EditTool.Callout) SetTextShapeDefault(CalloutShape.Rectangle);
+        RememberShapeKind(CurrentShapeKind);
         ToolChanged?.Invoke(this, Tool);
         SelectionChanged?.Invoke(this, null);
+    }
+
+    private static EditTool ToolForShape(ShapeKind kind) => kind switch
+    {
+        ShapeKind.Rectangle => EditTool.Rectangle,
+        ShapeKind.Ellipse => EditTool.Ellipse,
+        _ => EditTool.Shape,
+    };
+
+    private void RememberShapeKind(ShapeKind kind)
+    {
+        if (LastShapeKind == kind) return;
+        LastShapeKind = kind;
+        ShapeDefaultsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Activates the drawing tool for <paramref name="kind"/>: rectangles and ellipses keep their own tools.</summary>
+    public void SelectShapeTool(ShapeKind kind)
+    {
+        if (ToolForShape(kind) == EditTool.Shape) ShapeToolKind = kind;
+        SetTool(ToolForShape(kind));
+    }
+
+    /// <summary>Changes the selected shape's outline, or picks the tool's shape when nothing is selected.</summary>
+    public void SetShapeKind(ShapeKind kind)
+    {
+        if (SelectedAnnotation is not { ShapeOutlineKind: { } current } ann)
+        {
+            if (CurrentShapeKind != kind) SelectShapeTool(kind);
+            return;
+        }
+        if (current == kind) return;
+        // Open shapes never draw their fill, so it stays for turning the shape back into a closed one.
+        ann.Tool = ToolForShape(kind);
+        if (ann.Tool == EditTool.Shape)
+        {
+            ann.Shape = kind;
+            ShapeToolKind = kind;
+        }
+        ann.Rotation = ann.Tool.StoresRotation() ? ann.Rotation : 0;
+        RememberShapeKind(kind);
+        MarkDirty();
+        AnnotationsStructureChanged?.Invoke(this, EventArgs.Empty);
+        Select(ann);
+    }
+
+    public void SetRectangleCornerRadius(double radius)
+    {
+        radius = Math.Clamp(radius, 0, ShapeGeometry.MaximumCornerRadius);
+        if (SelectedAnnotation is { Tool: EditTool.Rectangle } ann)
+        {
+            if (ann.CornerRadius == radius) return;
+            ann.CornerRadius = radius;
+            MarkDirty();
+            AnnotationVisualInvalidated?.Invoke(this, ann);
+            return;
+        }
+        if (CornerRadiusDefault == radius) return;
+        CornerRadiusDefault = radius;
+        ShapeDefaultsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void SetShapeOptions(ShapeOptions options)
+    {
+        options = new ShapeOptions(options.StarPoints, options.StarInnerRatio, options.PolygonSides);
+        if (SelectedAnnotation is { Tool: EditTool.Shape } ann)
+        {
+            if (ann.ShapeOptions == options) return;
+            ann.ShapeOptions = options;
+            MarkDirty();
+            AnnotationVisualInvalidated?.Invoke(this, ann);
+            return;
+        }
+        if (ShapeOptionsDefault == options) return;
+        ShapeOptionsDefault = options;
+        ShapeDefaultsChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public void Select(Annotation? annotation)
@@ -796,7 +907,7 @@ internal sealed class EditorController : IDisposable
 
     public void SetStrokeAlignment(StrokeAlignment alignment)
     {
-        if (SelectedAnnotation is { } ann && ann.Tool.UsesAlignment())
+        if (SelectedAnnotation is { } ann && ann.Tool.UsesAlignment(ann.Shape))
         {
             ann.StrokeAlignment = alignment;
             MarkDirty();
@@ -814,20 +925,20 @@ internal sealed class EditorController : IDisposable
 
     public void SetFillEnabled(bool enabled)
     {
-        if (SelectedAnnotation is { Tool: EditTool.Rectangle or EditTool.Ellipse })
+        if (SelectedAnnotation is { } fillable && fillable.Tool.UsesFill(fillable.Shape))
             SetFillColor(enabled ? CurrentFillColor() : Colors.Transparent);
         else
             FillEnabled = enabled;
     }
 
     private Color CurrentFillColor() =>
-        SelectedAnnotation is { Tool: EditTool.Rectangle or EditTool.Ellipse } ann
+        SelectedAnnotation is { } ann && ann.Tool.UsesFill(ann.Shape)
             ? ann.FillColor.A > 0 ? ann.FillColor : ann.LastVisibleFill ?? FillColor
             : FillColor;
 
     public void SetFillColor(Color color)
     {
-        if (SelectedAnnotation is { Tool: EditTool.Rectangle or EditTool.Ellipse } ann)
+        if (SelectedAnnotation is { } ann && ann.Tool.UsesFill(ann.Shape))
         {
             if (ann.FillColor.A > 0) ann.LastVisibleFill = ann.FillColor;
             ann.FillColor = color.A > 0 ? color : Colors.Transparent;
@@ -1667,7 +1778,10 @@ internal sealed class EditorController : IDisposable
         {
             Tool = tool,
             Color = StrokeColor,
-            FillColor = (tool is EditTool.Rectangle or EditTool.Ellipse && FillEnabled) ? FillColor : Colors.Transparent,
+            FillColor = (tool.UsesFill(ShapeToolKind) && FillEnabled) ? FillColor : Colors.Transparent,
+            Shape = ShapeToolKind,
+            ShapeOptions = ShapeOptionsDefault,
+            CornerRadius = tool == EditTool.Rectangle ? CornerRadiusDefault : 0,
             Thickness = StrokeThickness,
             Redaction = RedactionLevelDefault,
             RedactStyle = RedactionStyleDefault,
@@ -1736,11 +1850,11 @@ internal sealed class EditorController : IDisposable
             var endX = currentPixel.X;
             var endY = currentPixel.Y;
             // Shift constrains rectangles/ellipses to a perfect square/circle.
-            if (shiftDown && ann.Tool is EditTool.Rectangle or EditTool.Ellipse)
+            if (shiftDown && ann.Tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape)
             {
-                var side = Math.Max(Math.Abs(currentPixel.X - startPixel.X), Math.Abs(currentPixel.Y - startPixel.Y));
-                endX = startPixel.X + Math.Sign(currentPixel.X - startPixel.X) * side;
-                endY = startPixel.Y + Math.Sign(currentPixel.Y - startPixel.Y) * side;
+                var corner = ShapeGeometry.EvenSidedCorner(new(startPixel.X, startPixel.Y), new(currentPixel.X, currentPixel.Y));
+                endX = corner.X;
+                endY = corner.Y;
             }
             var x = Math.Min(endX, startPixel.X);
             var y = Math.Min(endY, startPixel.Y);
@@ -1955,6 +2069,11 @@ internal sealed class EditorController : IDisposable
         AnnotationVisualInvalidated?.Invoke(this, ann);
     }
 
+    /// <summary>
+    /// Drags <paramref name="handle"/> to <paramref name="pixelPoint"/>, keeping the opposite corner
+    /// where it was. With <paramref name="keepsSidesEqual"/> (Shift), a rectangle, ellipse or shape
+    /// keeps its sides equal, as when drawing it.
+    /// </summary>
     public void ResizeAnnotation(
         Annotation ann,
         Rect originalBounds,
@@ -1963,7 +2082,8 @@ internal sealed class EditorController : IDisposable
         double originalSizeScale,
         TextBoxStyle originalTextBoxStyle,
         AnnotationResizeHandle handle,
-        Point pixelPoint)
+        Point pixelPoint,
+        bool keepsSidesEqual = false)
     {
         if (ann.Tool == EditTool.Magnify && _bitmap is not null)
         {
@@ -1988,6 +2108,7 @@ internal sealed class EditorController : IDisposable
             AnnotationVisualInvalidated?.Invoke(this, ann);
             return;
         }
+        var keepsShapeSidesEqual = keepsSidesEqual && ann.Tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape;
         if (ann.Tool is EditTool.Emoji or EditTool.Pointer || ann.IsRotated)
         {
             ResizeRotatedAboutCenter(
@@ -1996,7 +2117,8 @@ internal sealed class EditorController : IDisposable
                 originalFontSize,
                 originalTextBoxStyle,
                 handle,
-                pixelPoint);
+                pixelPoint,
+                keepsShapeSidesEqual);
             return;
         }
 
@@ -2006,6 +2128,15 @@ internal sealed class EditorController : IDisposable
         var oppositeY = handle is AnnotationResizeHandle.TopLeft or AnnotationResizeHandle.TopRight
             ? originalBounds.Bottom
             : originalBounds.Top;
+        if (keepsShapeSidesEqual)
+        {
+            var corner = ShapeGeometry.EvenSidedCorner(
+                new(oppositeX, oppositeY),
+                new(pixelPoint.X, pixelPoint.Y),
+                handle is AnnotationResizeHandle.TopLeft or AnnotationResizeHandle.BottomLeft ? -1 : 1,
+                handle is AnnotationResizeHandle.TopLeft or AnnotationResizeHandle.TopRight ? -1 : 1);
+            pixelPoint = new Point(corner.X, corner.Y);
+        }
         var resized = new Rect(
             Math.Min(pixelPoint.X, oppositeX),
             Math.Min(pixelPoint.Y, oppositeY),
@@ -2095,9 +2226,12 @@ internal sealed class EditorController : IDisposable
     }
 
     /// <summary>
-    /// Scales a rotated annotation uniformly about its center by comparing the dragged corner's
-    /// distance from the center with the original corner's, so the gesture works identically at
-    /// any rotation.
+    /// Resizes a rotated annotation about its center, so the gesture works identically at any
+    /// rotation. Most annotations scale uniformly, comparing the dragged corner's distance from
+    /// the center with the original corner's. A rectangle, ellipse or shape instead puts its
+    /// dragged corner under the pointer in its own frame, so its proportions can change, also
+    /// after Shift made it even. With <paramref name="keepsSidesEqual"/>, a shape becomes
+    /// even-sided, its corners as far from the center as the pointer.
     /// </summary>
     private void ResizeRotatedAboutCenter(
         Annotation ann,
@@ -2105,7 +2239,8 @@ internal sealed class EditorController : IDisposable
         double originalFontSize,
         TextBoxStyle originalTextBoxStyle,
         AnnotationResizeHandle handle,
-        Point pixelPoint)
+        Point pixelPoint,
+        bool keepsSidesEqual = false)
     {
         var original = ToRectD(originalBounds);
         var center = original.Center;
@@ -2155,6 +2290,17 @@ internal sealed class EditorController : IDisposable
             }
             default:
             {
+                if (keepsSidesEqual)
+                {
+                    var side = Math.Max(ShapeGeometry.EvenSideForCornerDistance(draggedDistance), 2);
+                    resized = new RectD(center.X - side / 2, center.Y - side / 2, side, side);
+                    break;
+                }
+                if (ann.Tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape)
+                {
+                    resized = ShapeGeometry.RotatedBoundsReaching(original, ann.Rotation, new PointD(pixelPoint.X, pixelPoint.Y));
+                    break;
+                }
                 var minimumScale = Math.Max(2 / Math.Max(original.Width, 1), 2 / Math.Max(original.Height, 1));
                 scale = Math.Max(scale, minimumScale);
                 var width = original.Width * scale;
@@ -3094,16 +3240,45 @@ internal sealed class EditorController : IDisposable
             case EditTool.Rectangle:
             {
                 var b = NormalizedBounds(ann);
+                var radius = (float)ShapeGeometry.ClampCornerRadius(ann.CornerRadius, b.Width, b.Height);
                 if (ann.FillColor.A > 0)
                 {
-                    ds.FillRectangle((float)b.X, (float)b.Y, (float)b.Width, (float)b.Height, ann.FillColor);
+                    if (radius > 0) ds.FillRoundedRectangle(b, radius, radius, ann.FillColor);
+                    else ds.FillRectangle((float)b.X, (float)b.Y, (float)b.Width, (float)b.Height, ann.FillColor);
                 }
                 var ring = StrokeAlignmentGeometry.RectangleRing(
                     new RectD(b.X, b.Y, b.Width, b.Height), thickness, ann.StrokeAlignment, ann.LineJoin);
-                using (var ringGeometry = CreateRingGeometry(ds, ring))
+                using (var ringGeometry = radius > 0
+                    ? CreateRoundedRingGeometry(ds, new RectD(b.X, b.Y, b.Width, b.Height), radius, ring)
+                    : CreateRingGeometry(ds, ring))
                 {
                     ds.FillGeometry(ringGeometry, color);
                 }
+                break;
+            }
+            case EditTool.Shape:
+            {
+                var b = NormalizedBounds(ann);
+                var outline = ShapeGeometry.Outline(ann.Shape, new RectD(b.X, b.Y, b.Width, b.Height), ann.ShapeOptions);
+                using var geometry = CreateShapeGeometry(ds, outline);
+                if (!outline.IsClosed)
+                {
+                    // Open shapes have no cap choice: both ends are round, as in Studio.
+                    using var openStyle = new CanvasStrokeStyle
+                    {
+                        StartCap = CanvasCapStyle.Round,
+                        EndCap = CanvasCapStyle.Round,
+                        LineJoin = ToCanvasJoin(ann.LineJoin),
+                        MiterLimit = (float)ShapeGeometry.MiterLimit,
+                    };
+                    ds.DrawGeometry(geometry, color, thickness, openStyle);
+                    break;
+                }
+                if (ann.FillColor.A > 0)
+                {
+                    ds.FillGeometry(geometry, ann.FillColor);
+                }
+                DrawAlignedGeometryStroke(ds, geometry, color, thickness, ann.StrokeAlignment, ann.LineJoin);
                 break;
             }
             case EditTool.Ellipse:
@@ -3336,6 +3511,99 @@ internal sealed class EditorController : IDisposable
         var i = ring.Inner;
         using var inner = CanvasGeometry.CreateRectangle(resources, (float)i.X, (float)i.Y, (float)i.Width, (float)i.Height);
         return outer.CombineWith(inner, Matrix3x2.Identity, CanvasGeometryCombine.Exclude);
+    }
+
+    /// <summary>A rounded rectangle's stroke ring: both edges follow the corner radius, offset by the alignment.</summary>
+    private static CanvasGeometry CreateRoundedRingGeometry(ICanvasResourceCreator resources, RectD bounds, double radius, RectStrokeRing ring)
+    {
+        var o = ring.Outer;
+        var i = ring.Inner;
+        var outerRadius = (float)(radius + (bounds.X - o.X));
+        var innerRadius = (float)Math.Max(0, radius - (i.X - bounds.X));
+        using var outer = CanvasGeometry.CreateRoundedRectangle(
+            resources, (float)o.X, (float)o.Y, (float)o.Width, (float)o.Height, outerRadius, outerRadius);
+        using var inner = CanvasGeometry.CreateRoundedRectangle(
+            resources, (float)i.X, (float)i.Y, (float)i.Width, (float)i.Height, innerRadius, innerRadius);
+        return outer.CombineWith(inner, Matrix3x2.Identity, CanvasGeometryCombine.Exclude);
+    }
+
+    /// <summary>Builds a Shape-tool outline: polygon figures, open strokes, or the heart's cubic curves.</summary>
+    internal static CanvasGeometry CreateShapeGeometry(ICanvasResourceCreator resources, ShapeOutline outline)
+    {
+        using var pb = new CanvasPathBuilder(resources);
+        if (outline.Curves.Count > 0)
+        {
+            pb.BeginFigure(ToVector2(outline.Start));
+            foreach (var curve in outline.Curves)
+            {
+                pb.AddCubicBezier(ToVector2(curve.Control1), ToVector2(curve.Control2), ToVector2(curve.End));
+            }
+            pb.EndFigure(CanvasFigureLoop.Closed);
+        }
+        foreach (var path in outline.Subpaths)
+        {
+            if (path.Count < 2) continue;
+            pb.BeginFigure(ToVector2(path[0]));
+            for (var p = 1; p < path.Count; p++)
+            {
+                pb.AddLine(ToVector2(path[p]));
+            }
+            pb.EndFigure(outline.IsClosed ? CanvasFigureLoop.Closed : CanvasFigureLoop.Open);
+        }
+        return CanvasGeometry.CreatePath(pb);
+    }
+
+    /// <summary>
+    /// The area <see cref="DrawAlignedGeometryStroke"/> paints for <paramref name="shape"/>: the stroke,
+    /// or for an inside or outside one the doubled stroke kept within (or outside) the shape.
+    /// </summary>
+    internal static CanvasGeometry CreateAlignedStrokeArea(CanvasGeometry shape, float thickness,
+        StrokeAlignment alignment, StrokeJoin join, float flatteningTolerance)
+    {
+        using var style = new CanvasStrokeStyle { LineJoin = ToCanvasJoin(join), MiterLimit = (float)ShapeGeometry.MiterLimit };
+        if (alignment == StrokeAlignment.Center)
+        {
+            return shape.Stroke(thickness, style, Matrix3x2.Identity, flatteningTolerance);
+        }
+
+        using var doubled = shape.Stroke(thickness * 2, style, Matrix3x2.Identity, flatteningTolerance);
+        return doubled.CombineWith(shape, Matrix3x2.Identity,
+            alignment == StrokeAlignment.Inside ? CanvasGeometryCombine.Intersect : CanvasGeometryCombine.Exclude,
+            flatteningTolerance);
+    }
+
+    /// <summary>Strokes a closed outline; inside and outside strokes are doubled and clipped to (or outside) it.</summary>
+    private static void DrawAlignedGeometryStroke(CanvasDrawingSession ds, CanvasGeometry shape, Color color, float thickness,
+        StrokeAlignment alignment, StrokeJoin join)
+    {
+        using var style = new CanvasStrokeStyle { LineJoin = ToCanvasJoin(join), MiterLimit = (float)ShapeGeometry.MiterLimit };
+        if (alignment == StrokeAlignment.Center)
+        {
+            ds.DrawGeometry(shape, color, thickness, style);
+            return;
+        }
+
+        CanvasGeometry? outside = null;
+        try
+        {
+            var clip = shape;
+            if (alignment == StrokeAlignment.Outside)
+            {
+                var bounds = shape.ComputeStrokeBounds(thickness * 2, style);
+                using var around = CanvasGeometry.CreateRectangle(
+                    ds, (float)bounds.X - 1, (float)bounds.Y - 1, (float)bounds.Width + 2, (float)bounds.Height + 2);
+                outside = around.CombineWith(shape, Matrix3x2.Identity, CanvasGeometryCombine.Exclude);
+                clip = outside;
+            }
+            using (ds.CreateLayer(1f, clip))
+            {
+                ds.DrawGeometry(shape, color, thickness * 2, style);
+            }
+        }
+        finally
+        {
+            outside?.Dispose();
+        }
     }
 
     /// <summary>

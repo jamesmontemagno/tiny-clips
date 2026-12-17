@@ -1,11 +1,14 @@
 using System.Diagnostics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using TinyClips.App.Controls.Studio;
 using TinyClips.App.Views.Studio;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 using TinyClips.Tools.StudioWindowCheck.Automation;
 using TinyClips.Tools.StudioWindowCheck.Host;
+using Windows.Foundation;
 using Windows.System;
 
 namespace TinyClips.Tools.StudioWindowCheck.Checks;
@@ -45,6 +48,82 @@ internal sealed partial class WindowChecks
         AnnotationTransformControls();
         AnnotationsAProjectAlreadyHolds();
         AnnotationClipboardActions();
+        LettingGoOfTheSelectedAnnotation();
+    }
+
+    /// <summary>
+    /// Esc, and a press on the preview away from the annotation, let go of the selected
+    /// annotation and change nothing else. No pointer is pressed: what is checked is that the
+    /// preview's border is what such a press lands on, on the picture and around it, and what
+    /// the window does with that press.
+    /// </summary>
+    private void LettingGoOfTheSelectedAnnotation()
+    {
+        const string label = "Letting go of an annotation";
+        if (OpenReady(NewScreenProject(label), label) is not { } editor) return;
+        try
+        {
+            OnUi(() => editor.Window.ViewModel.AddArrowAtPlayhead());
+            var selected = SelectedAnnotationOf(editor);
+            var escape = Escape(editor);
+            var afterEscape = SelectedAnnotationOf(editor);
+            var questions = Questions(editor).Count;
+            _report.Check(
+                "Esc with an annotation selected lets go of it, keeps it, and leaves the editor open",
+                selected == 0 && escape == StudioShortcutAction.DeselectAnnotation && afterEscape is null
+                    && AnnotationsOf(editor).Length == 1 && questions == 0 && Native.Exists(editor.Handle),
+                $"selected: {selected}; Esc: {escape}; then selected: {afterEscape}; annotations: {AnnotationsOf(editor).Length}; questions: {questions}");
+
+            var (landings, letGo, again, afterPress) = OnUi(() =>
+            {
+                var window = editor.Window;
+                var content = (FrameworkElement)window.Content;
+                window.ViewModel.SelectAnnotation(0);
+                content.UpdateLayout();
+                var border = (Border)content.FindName("CanvasBorder");
+                var host = (StudioCanvasHost)content.FindName("CanvasHost");
+                var overlay = host.Children.OfType<StudioPreviewOverlay>().Single();
+                var layer = (UIElement)overlay.FindName("AnnotationLayer");
+                var rect = host.CanvasRect;
+
+                // Each corner of the picture, and the margin around it.
+                (string Where, UIElement From, Point At)[] points =
+                [
+                    ("top left of the picture", host, new Point(rect.X + 6, rect.Y + 6)),
+                    ("top right of the picture", host, new Point(rect.Right - 6, rect.Y + 6)),
+                    ("bottom left of the picture", host, new Point(rect.X + 6, rect.Bottom - 6)),
+                    ("bottom right of the picture", host, new Point(rect.Right - 6, rect.Bottom - 6)),
+                    ("margin", border, new Point(8, 8)),
+                ];
+                var landings = points.Select(point =>
+                {
+                    var at = point.From.TransformToVisual(content).TransformPoint(point.At);
+                    var hits = VisualTreeHelper.FindElementsInHostCoordinates(at, content).ToList();
+                    var onAnnotation = hits.Count > 0 && IsInside(hits[0], layer);
+                    return (point.Where, Lands: hits.Contains(border) && !onAnnotation, Top: hits.Count > 0 ? hits[0].GetType().Name : "nothing");
+                }).ToArray();
+                var letGo = window.DeselectAnnotationFromPreview();
+                var again = window.DeselectAnnotationFromPreview();
+                return (landings, letGo, again, window.ViewModel.SelectedAnnotationIndex);
+            });
+            _report.Check(
+                "a press on the preview away from the annotation lands on its border, which lets go of the annotation",
+                landings.Count(landing => landing.Lands) >= 4 && landings[^1].Lands && letGo && !again && afterPress is null && AnnotationsOf(editor).Length == 1,
+                $"{string.Join("; ", landings.Select(landing => $"{landing.Where}: {(landing.Lands ? "border" : "not the border")}, top {landing.Top}"))}; let go: {letGo}, then again: {again}; selected: {afterPress}");
+        }
+        finally
+        {
+            CloseQuietly(editor);
+        }
+
+        static bool IsInside(DependencyObject element, DependencyObject ancestor)
+        {
+            for (var at = element; at is not null; at = VisualTreeHelper.GetParent(at))
+            {
+                if (ReferenceEquals(at, ancestor)) return true;
+            }
+            return false;
+        }
     }
 
     private void AnnotationDrag()
@@ -90,11 +169,64 @@ internal sealed partial class WindowChecks
                 _report.Check("one undo returns the annotation to its original position", vm.Annotations[0] == start, "60 drag samples");
             });
             CheckLensControls(editor);
+            CheckAnnotationSliders(editor, label);
         }
         finally
         {
             CloseQuietly(editor);
         }
+    }
+
+    private void CheckAnnotationSliders(Editor editor, string label)
+    {
+        OnUi(() =>
+        {
+            var vm = editor.Window.ViewModel;
+            vm.AddRectangleAtPlayhead();
+            vm.AnnotationShapeFilled = true;
+            var root = editor.Window.Content;
+            root.UpdateLayout();
+            CheckSlider("StudioAnnotationScaleSlider", "Outline width", 0.5, 0.05, 50, () => vm.AnnotationScale);
+            CheckSlider("StudioAnnotationShapeFillOpacitySlider", "Fill opacity", 0, 0.05, 20, () => vm.AnnotationShapeFillOpacity);
+            vm.AddTextAtPlayhead();
+            root.UpdateLayout();
+            CheckSlider("StudioAnnotationFillOpacitySlider", "Text fill opacity", 0, 0.05, 20, () => vm.AnnotationFillOpacity);
+
+            void CheckSlider(string id, string name, double minimum, double step, int count, Func<double> read)
+            {
+                if (Descendant<Slider>(root, id) is not { } slider)
+                {
+                    _report.Check($"{name} slider is present", false, label);
+                    return;
+                }
+
+                var before = read();
+                var refreshes = 0;
+                var live = true;
+                var samples = new List<double>();
+                void Count(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+                {
+                    if (string.IsNullOrEmpty(e.PropertyName)) refreshes++;
+                }
+                vm.BeginGesture();
+                vm.PropertyChanged += Count;
+                for (var i = 1; i <= count; i++)
+                {
+                    var tick = Stopwatch.GetTimestamp();
+                    slider.Value = minimum + i * step;
+                    root.UpdateLayout();
+                    samples.Add(Stopwatch.GetElapsedTime(tick).TotalMilliseconds);
+                    live &= Same(read(), minimum + i * step);
+                }
+                vm.PropertyChanged -= Count;
+                vm.EndGesture();
+                var final = read();
+                vm.Undo();
+                _report.Check($"{name} updates live without refreshing all bindings and undoes in one step",
+                    live && refreshes == 0 && Same(final, minimum + count * step) && Same(read(), before),
+                    $"{label}; live: {live}; {refreshes} full refreshes in {count} samples; median {samples.Order().ElementAt(count / 2):F2} ms, p95 {samples.Order().ElementAt((int)Math.Ceiling(count * 0.95) - 1):F2} ms");
+            }
+        });
     }
 
     private void CheckLensControls(Editor editor)
@@ -166,10 +298,10 @@ internal sealed partial class WindowChecks
         SetSlider(editor, "StudioPlayhead", 2.0);
 
         _report.Check(
-            "a recording without annotations has no annotation lane, the header offers the eight tools, and the Annotate panel says how to add one",
+            "a recording without annotations has no annotation lane, the header offers the seven tools, and the Annotate panel says how to add one",
             Absent(editor, AnnotationLane, 0.5) && Find(editor, "StudioAddArrowButton") is { IsEnabled: true, Name: "Add arrow" }
                 && Find(editor, "StudioAddCalloutButton") is { IsEnabled: true, Name: "Add callout" } && Find(editor, "StudioAddTextButton") is { IsEnabled: true, Name: "Add text" }
-                && Find(editor, "StudioAddRectangleButton") is { IsEnabled: true, Name: "Add rectangle" } && Find(editor, "StudioAddEllipseButton") is { IsEnabled: true, Name: "Add ellipse" }
+                && Find(editor, "StudioAddShapeButton") is { IsEnabled: true, Name: "Add shape" }
                 && Find(editor, "StudioAddRedactionButton") is { IsEnabled: true, Name: "Add redaction" } && Find(editor, "StudioAddEmojiButton") is { IsEnabled: true, Name: "Add emoji" }
                 && Find(editor, "StudioAddMagnifyButton") is { IsEnabled: true, Name: "Add magnifying lens" }
                 && NameOf(editor, "StudioAnnotationEmptyHint", 1) == StudioEditorText.AnnotationEmptyHint && Absent(editor, "StudioDeleteAnnotationButton", 0.3),
@@ -179,10 +311,12 @@ internal sealed partial class WindowChecks
         {
             if (Descendant<Grid>(editor.Window.Content, "StudioAnnotationTools") is not { } grid)
             {
-                return (Width: 0.0, Buttons: Array.Empty<(double X, double Y, double Width, double Height, bool LabelFits)>());
+                return (Width: 0.0, Buttons: Array.Empty<(string Label, double X, double Y, double Width, double Height, double LabelWidth, double LabelWants, bool LabelFits)>());
             }
 
             grid.UpdateLayout();
+            // Layout rounds a label's wanted width up to whole device pixels, so allow one of them.
+            var pixel = 1 / (grid.XamlRoot?.RasterizationScale is > 0 and var scale ? scale : 1);
             var buttons = grid.Children.OfType<Button>().Select(button =>
             {
                 var place = button.TransformToVisual(grid).TransformPoint(default);
@@ -190,23 +324,25 @@ internal sealed partial class WindowChecks
                 var labelLeft = label?.TransformToVisual(button).TransformPoint(default).X ?? -1;
                 var labelFits = label is not null && labelLeft >= -0.5
                     && labelLeft + label.ActualWidth <= button.ActualWidth + 0.5
-                    && label.DesiredSize.Width <= label.ActualWidth + 0.5;
-                return (X: place.X, Y: place.Y, Width: button.ActualWidth, Height: button.ActualHeight, LabelFits: labelFits);
-            }).ToArray();
+                    && label.DesiredSize.Width <= label.ActualWidth + pixel + 0.01;
+                return (Label: label?.Text ?? "", X: place.X, Y: place.Y, Width: button.ActualWidth, Height: button.ActualHeight,
+                    LabelWidth: label?.ActualWidth ?? 0, LabelWants: label?.DesiredSize.Width ?? 0, LabelFits: labelFits);
+            }).OrderBy(tool => Math.Round(tool.Y)).ThenBy(tool => tool.X).ToArray();
             return (Width: grid.ActualWidth, Buttons: buttons);
         });
         var tools = toolLayout.Buttons;
-        var toolsFit = tools.Length == 8
+        var toolsFit = tools.Length == 7
             && tools.All(tool => tool.Width > 0 && tool.Height > 0 && tool.X >= -0.5 && tool.X + tool.Width <= toolLayout.Width + 0.5 && tool.LabelFits)
             && tools.Take(4).All(tool => Same(tool.Y, tools[0].Y, 0.5))
             && tools.Skip(4).All(tool => Same(tool.Y, tools[4].Y, 0.5))
             && tools[4].Y >= tools[0].Y + tools[0].Height
             && Enumerable.Range(1, 3).All(index => tools[index].X >= tools[index - 1].X + tools[index - 1].Width - 0.5)
-            && Enumerable.Range(0, 4).All(index => Same(tools[index].X, tools[index + 4].X, 0.5));
+            && Enumerable.Range(0, 3).All(index => Same(tools[index].X, tools[index + 4].X, 0.5));
         _report.Check(
-            "the eight annotation tools fit in four columns and two rows with their labels visible",
+            "the seven annotation tools fit in four columns and two rows with their labels visible",
             toolsFit,
-            $"grid width {toolLayout.Width:0.#}; " + string.Join("; ", tools.Select(tool => $"{tool.Width:0.#}x{tool.Height:0.#} at ({tool.X:0.#},{tool.Y:0.#}), label fits {tool.LabelFits}")));
+            $"grid width {toolLayout.Width:0.#}; " + string.Join("; ", tools.Select(tool =>
+                $"{tool.Label} {tool.Width:0.#}x{tool.Height:0.#} at ({tool.X:0.#},{tool.Y:0.#}), label {tool.LabelWidth:0.#} of {tool.LabelWants:0.#} wanted, fits {tool.LabelFits}")));
 
         // A brings the lane, with the arrow selected and its panel on show.
         Timeline.Mark("16: A adds an arrow at the playhead");

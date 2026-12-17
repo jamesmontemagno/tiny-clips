@@ -40,7 +40,7 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
         _paths = paths;
         _options = options;
         _duration = StudioTimelineProjection.Duration(project);
-        _fps = StudioRenderingMath.FrameRate(project.Sources.Screen.FrameRate).FramesPerSecond;
+        _fps = FramesPerSecond(project);
         _position = Clamp(initialPosition);
         _worker = StudioWorker.Run("Tiny Clips Studio timeline", Run, _close.Token);
     }
@@ -187,7 +187,22 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
         _configured = false;
     }
 
-    private double Clamp(double time) => Math.Clamp(Math.Floor(time * _fps + 1e-9) / _fps, 0, Math.Max(0, (Math.Ceiling(_duration * _fps) - 1) / _fps));
+    private double Clamp(double time) => ShownFrameStart(time, _fps, _duration);
+
+    /// <summary>The frames a second the timeline preview shows <paramref name="project"/> at: the project's own rate.</summary>
+    internal static double FramesPerSecond(StudioProject project) =>
+        StudioRenderingMath.FrameRate(project.Sources.Screen.FrameRate).FramesPerSecond;
+
+    /// <summary>
+    /// Where the frame the timeline preview shows at project time <paramref name="time"/> starts:
+    /// whole frames of the project, clamped to its last frame. The picture is drawn
+    /// <see cref="ShownFrameSampleOffset"/> later, at the middle of that frame.
+    /// </summary>
+    internal static double ShownFrameStart(double time, double fps, double duration) =>
+        Math.Clamp(Math.Floor(time * fps + 1e-9) / fps, 0, Math.Max(0, (Math.Ceiling(duration * fps) - 1) / fps));
+
+    /// <summary>How far into a shown frame its picture is drawn, as the exporter samples it.</summary>
+    internal static double ShownFrameSampleOffset(double fps) => 0.5 / fps;
 
     private bool Run()
     {
@@ -259,7 +274,7 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
                 var frame = (long)(Clamp(time) * _fps + 1e-6);
                 var changed = frame != lastFrame;
                 var shown = frame / _fps;
-                var sampleTime = shown + 0.5 / _fps;
+                var sampleTime = shown + ShownFrameSampleOffset(_fps);
                 var ownsClock = playing && _narrationClock is null;
                 StudioTimelineMapClip? pendingFade;
                 lock (graphics.Gate)

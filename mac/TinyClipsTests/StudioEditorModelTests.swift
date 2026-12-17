@@ -3550,6 +3550,38 @@ final class StudioEditorModelTests: XCTestCase {
         XCTAssertNil(StudioTimelineEditing.setTransition(.fadeThroughWhite, before: "b", in: moved))
     }
 
+    func testAnAnnotationAtThePlayheadStartsWithTheProjectFrameInViewNotTheRecordingFrame() throws {
+        var project = StudioTimelineEditing.timelineProject(from: makeProject())
+        let source = try XCTUnwrap(project.mediaSources?.first?.id)
+        project.timeline = StudioTimeline(clips: [
+            StudioTimelineClip(id: "a", sourceId: source, sourceStart: 0, sourceEnd: 2.01),
+            StudioTimelineClip(id: "b", sourceId: source, sourceStart: 1.0125, sourceEnd: 6,
+                               edits: StudioEdits(speed: [.init(start: 3, end: 4, rate: 1.5)]))
+        ])
+        let map = try XCTUnwrap(StudioTimelineMap(project: project))
+        let clip = try XCTUnwrap(map.clips.last)
+        let fps = 30.0
+        // The player draws each project frame at its start, at the source time the clip has then.
+        func sourceTime(atFrame frame: Double) -> Double {
+            clip.timeMap.outputToSource(min(max(0, frame / fps - clip.projectStart), clip.timeMap.outputDuration))
+        }
+        var recordingGridWasLate = false
+        var playhead = clip.sourceStart
+        while playhead < 5.5 {
+            let start = try XCTUnwrap(map.shownFrameStart(clipID: clip.id, sourceTime: playhead, framesPerSecond: fps))
+            let frame = (try XCTUnwrap(map.projectTime(clipID: clip.id, sourceTime: playhead)) * fps + 1e-6).rounded(.down)
+            XCTAssertLessThanOrEqual(start, playhead)
+            XCTAssertLessThanOrEqual(start, sourceTime(atFrame: frame) + 1e-9, "Drawn on the frame in view at \(playhead)")
+            if (frame - 1) / fps >= clip.projectStart {
+                XCTAssertGreaterThan(start, sourceTime(atFrame: frame - 1), "Not drawn on the frame before at \(playhead)")
+            }
+            if (playhead * fps).rounded(.down) / fps > sourceTime(atFrame: frame) + 1e-9 { recordingGridWasLate = true }
+            playhead += 0.0037
+        }
+        XCTAssertTrue(recordingGridWasLate, "A start on the recording's frames would sometimes come a frame late")
+        XCTAssertNil(map.shownFrameStart(clipID: "missing", sourceTime: 2, framesPerSecond: fps))
+    }
+
     private func makeProject(duration: Double = 10, camera: Bool = true) -> StudioProject {
         StudioProject(
             id: "3f0013cf-ba10-4453-af91-792b7882dae6",

@@ -162,6 +162,76 @@ public sealed class AnnotationOverflowTests
     private static AnnotationSnapshot Shape(EditTool tool, Rect bounds, double thickness, double rotation = 0) =>
         new ScreenshotAnnotation { Tool = tool, Bounds = bounds, Thickness = thickness, Rotation = rotation }.CaptureSnapshot();
 
+    [Theory]
+    [InlineData(StrokeAlignment.Center, 10)]
+    [InlineData(StrokeAlignment.Outside, 20)]
+    public void VisualBounds_MiteredStar_ReachesPastItsSharpTips(StrokeAlignment alignment, double halfWidth)
+    {
+        var star = Star(StrokeJoin.Miter, alignment);
+
+        var bounds = AnnotationOverflowMath.VisualBounds(star)!.Value;
+
+        // The top tip's edges run to the inner vertices at radius 10, 45 degrees either side of it.
+        var inner = 10 * Math.Sqrt(0.5);
+        var reach = halfWidth / Math.Sin(Math.Atan(inner / (50 - inner)));
+        Assert.Equal(-reach, bounds.Top, 6);
+        Assert.Equal(-reach, bounds.Left, 6);
+        Assert.Equal(100 + reach, bounds.Bottom, 6);
+        Assert.True(reach > 2 * halfWidth + 20);
+
+        var overflow = AnnotationOverflowMath.Compute([star], 100, 100);
+        Assert.Equal(Math.Min(100, Math.Ceiling(reach + AnnotationOverflowMath.DefaultMargin)), overflow.Top);
+    }
+
+    [Fact]
+    public void VisualBounds_RoundJoinedStar_KeepsTheStrokeWidthReach()
+    {
+        var bounds = AnnotationOverflowMath.VisualBounds(Star(StrokeJoin.Round, StrokeAlignment.Center))!.Value;
+
+        Assert.Equal(new RectD(-20, -20, 140, 140), bounds);
+    }
+
+    [Fact]
+    public void MiterReach_IsCappedAtTheMiterLimit()
+    {
+        var tip = new PointD(0, 0);
+
+        Assert.Equal(10 * Math.Sqrt(2), ShapeGeometry.MiterReach(tip, new PointD(0, 10), new PointD(10, 0), 10), 9);
+        Assert.Equal(ShapeGeometry.MiterLimit * 10, ShapeGeometry.MiterReach(tip, new PointD(0.001, 100), new PointD(-0.001, 100), 10), 9);
+    }
+
+    [Fact]
+    public void VisualBounds_RotatedMiteredTriangle_TurnsItsTipAboutTheShapesCenter()
+    {
+        var triangle = new ScreenshotAnnotation
+        {
+            Tool = EditTool.Shape,
+            Shape = ShapeKind.Triangle,
+            Bounds = new Rect(0, 0, 100, 200),
+            Thickness = 20,
+            LineJoin = StrokeJoin.Miter,
+            StrokeAlignment = StrokeAlignment.Center,
+            Rotation = 180,
+        }.CaptureSnapshot();
+        var tip = ShapeGeometry.MiterReach(new PointD(50, 0), new PointD(0, 200), new PointD(100, 200), 10);
+
+        var bounds = AnnotationOverflowMath.VisualBounds(triangle)!.Value;
+
+        // Rendering turns the triangle about (50, 100), so the tip mitered to y = -tip ends up at 200 + tip.
+        Assert.Equal(200 + tip, bounds.Bottom, 6);
+    }
+
+    private static AnnotationSnapshot Star(StrokeJoin join, StrokeAlignment alignment) => new ScreenshotAnnotation
+    {
+        Tool = EditTool.Shape,
+        Shape = ShapeKind.Star,
+        ShapeOptions = new ShapeOptions(4, 0.2, ShapeOptions.DefaultPolygonSides),
+        Bounds = new Rect(0, 0, 100, 100),
+        Thickness = 20,
+        LineJoin = join,
+        StrokeAlignment = alignment,
+    }.CaptureSnapshot();
+
     private static AnnotationSnapshot Segment(EditTool tool, Vector2 start, Vector2 end, double thickness)
     {
         var annotation = new ScreenshotAnnotation

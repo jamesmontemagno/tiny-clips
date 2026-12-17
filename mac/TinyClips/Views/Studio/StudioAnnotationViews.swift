@@ -269,7 +269,7 @@ struct StudioAnnotationLane: View {
         case StudioAnnotationKind.redact: return StudioSymbol.addRedaction
         case StudioAnnotationKind.emoji: return StudioSymbol.addEmoji
         case StudioAnnotationKind.magnify: return StudioSymbol.addMagnify
-        default: return StudioInspectorPanel.annotate.symbolName
+        default: return StudioAnnotationKind.shapeKind(kind)?.symbolName ?? StudioInspectorPanel.annotate.symbolName
         }
     }
 
@@ -387,6 +387,7 @@ struct StudioAnnotationOverlapList: View {
 /// in, and the selected one's look. What is rarely changed is under Advanced.
 struct StudioAnnotationInspectorSection: View {
     @ObservedObject var viewModel: StudioViewModel
+    @ObservedObject var editorState: StudioEditorState
     @FocusState private var isTextFocused: Bool
     @FocusState private var isEmojiFocused: Bool
     @AppStorage("studioAnnotationAdvancedExpanded") private var isAdvancedExpanded = false
@@ -431,11 +432,8 @@ struct StudioAnnotationInspectorSection: View {
             StudioAnnotationToolTile(title: "Text", name: "Add text", help: "Add text at the playhead (T)", symbol: StudioSymbol.addText) {
                 viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.text)
             }
-            StudioAnnotationToolTile(title: "Rectangle", name: "Add rectangle", help: "Add a rectangle at the playhead (H)", symbol: StudioSymbol.addRectangle) {
-                viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.rectangle)
-            }
-            StudioAnnotationToolTile(title: "Ellipse", name: "Add ellipse", help: "Add an ellipse at the playhead (E)", symbol: StudioSymbol.addEllipse) {
-                viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.ellipse)
+            StudioAnnotationShapeTile { kind in
+                viewModel.addAnnotationAtPlayhead(kind: kind)
             }
             StudioAnnotationToolTile(title: "Redact", name: "Add redaction", help: "Hide part of the picture at the playhead (B)", symbol: StudioSymbol.addRedaction) {
                 viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.redact)
@@ -636,6 +634,12 @@ struct StudioAnnotationInspectorSection: View {
                 colorName: Self.styleName(colors.fill),
                 onClosed: { viewModel.endAnnotationColorChoice() }
             )
+            if annotation.kind == StudioAnnotationKind.text {
+                slider("Fill opacity", annotation.resolvedFillOpacity, 0...1) {
+                    viewModel.setSelectedAnnotationFillOpacity($0)
+                }
+                .help("How see-through the box behind the text is. The text stays solid.")
+            }
             if annotation.kind != StudioAnnotationKind.arrow {
                 SwatchColorPicker(
                     label: "Text color",
@@ -651,14 +655,21 @@ struct StudioAnnotationInspectorSection: View {
         }
     }
 
-    /// A rectangle or an ellipse: its outline, and what fills its inside.
+    /// A rectangle, an ellipse, or another shape: its outline, its own options, and what fills its inside.
     private func shapeAppearance(_ annotation: StudioAnnotation) -> some View {
         let colors = StudioAnnotationGeometry.effectiveColors(annotation)
         let insideFill = StudioAnnotationGeometry.customColor(annotation.shapeFill)
+        let isFillable = StudioAnnotationKind.isFillable(annotation.kind)
+        let starPoints = Double(ShapeGeometry.clampedStarPoints(annotation.starPoints))
+        let starInnerRatio = Double(ShapeGeometry.clampedStarInnerRatio(annotation.starInnerRatio))
+        let polygonSides = Double(ShapeGeometry.clampedPolygonSides(annotation.polygonSides))
+        let starPointsRange = Double(ShapeGeometry.starPointsRange.lowerBound)...Double(ShapeGeometry.starPointsRange.upperBound)
+        let pointinessRange = (1 - Double(ShapeGeometry.starInnerRatioRange.upperBound))...(1 - Double(ShapeGeometry.starInnerRatioRange.lowerBound))
+        let polygonSidesRange = Double(ShapeGeometry.polygonSidesRange.lowerBound)...Double(ShapeGeometry.polygonSidesRange.upperBound)
         return VStack(alignment: .leading, spacing: 10) {
             styleChips(annotation)
             SwatchColorPicker(
-                label: "Outline",
+                label: isFillable ? "Outline" : "Color",
                 color: Binding(get: { Self.color(colors.fill) }, set: { viewModel.setSelectedAnnotationFill($0) }),
                 supportsOpacity: false,
                 colorName: Self.styleName(colors.fill),
@@ -667,16 +678,31 @@ struct StudioAnnotationInspectorSection: View {
             slider("Thickness", annotation.scale, StudioAnnotationGeometry.minimumScale...StudioAnnotationGeometry.maximumScale, step: 0.05, accessibilityTitle: "Outline thickness") {
                 viewModel.setSelectedAnnotationScale($0)
             }
-            Toggle("Fill", isOn: Binding(
-                get: { insideFill != nil },
-                set: { isOn in
-                    viewModel.setSelectedAnnotationShapeFill(isOn ? Self.color(colors.fill) : nil)
-                    viewModel.endAnnotationColorChoice()
+            if annotation.kind == StudioAnnotationKind.star {
+                slider("Points", starPoints, starPointsRange, step: 1, accessibilityTitle: "Star points", valueText: "\(Int(starPoints))") {
+                    viewModel.setSelectedAnnotationStarPoints($0)
                 }
-            ))
-            .help("Fill the inside of this shape with a see-through color")
-            .accessibilityLabel("Fill inside")
-            if let insideFill {
+                slider("Pointiness", 1 - starInnerRatio, pointinessRange, step: 0.05, accessibilityTitle: "Star pointiness") {
+                    viewModel.setSelectedAnnotationStarInnerRatio(1 - $0)
+                }
+            }
+            if annotation.kind == StudioAnnotationKind.polygon {
+                slider("Sides", polygonSides, polygonSidesRange, step: 1, accessibilityTitle: "Polygon sides", valueText: "\(Int(polygonSides))") {
+                    viewModel.setSelectedAnnotationPolygonSides($0)
+                }
+            }
+            if isFillable {
+                Toggle("Fill", isOn: Binding(
+                    get: { insideFill != nil },
+                    set: { isOn in
+                        viewModel.setSelectedAnnotationShapeFill(isOn ? Self.color(colors.fill) : nil)
+                        viewModel.endAnnotationColorChoice()
+                    }
+                ))
+                .help("Fill the inside of this shape with a see-through color")
+                .accessibilityLabel("Fill inside")
+            }
+            if isFillable, let insideFill {
                 SwatchColorPicker(
                     label: "Fill color",
                     color: Binding(get: { Self.color(insideFill) }, set: { viewModel.setSelectedAnnotationShapeFill($0) }),
@@ -1037,6 +1063,53 @@ private struct StudioAnnotationToolTile: View {
     }
 }
 
+/// The single tile for every shape, each added at the playhead. H and E still add a rectangle and an ellipse.
+private struct StudioAnnotationShapeTile: View {
+    let add: (String) -> Void
+
+    @State private var isChoosing = false
+
+    var body: some View {
+        StudioAnnotationToolTile(title: "Shapes", name: "Add shape", help: "Add a rectangle (H), an ellipse (E), a star, or another shape at the playhead", symbol: "star") {
+            isChoosing.toggle()
+        }
+        .popover(isPresented: $isChoosing, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(ShapeKind.allCases) { kind in
+                    shapeButton(kind)
+                }
+            }
+            .padding(8)
+            .frame(minWidth: 160)
+        }
+    }
+
+    private func shapeButton(_ kind: ShapeKind) -> some View {
+        Button {
+            isChoosing = false
+            add(kind.rawValue)
+        } label: {
+            Label(kind.label, systemImage: kind.symbolName)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .help(shortcutHelp(for: kind))
+        .accessibilityLabel("Add \(kind.label.lowercased())")
+    }
+
+    private func shortcutHelp(for kind: ShapeKind) -> String {
+        switch kind {
+        case .rectangle: return "Add a rectangle at the playhead (H)"
+        case .ellipse: return "Add an ellipse at the playhead (E)"
+        case .star, .triangle, .diamond, .polygon, .heart, .checkmark, .xmark:
+            return "Add \(kind.label.lowercased()) at the playhead"
+        }
+    }
+}
+
 // MARK: - Annotations on the preview
 
 /// One annotation on the picture, in canvas pixels, for a pointer to take hold of.
@@ -1074,6 +1147,7 @@ struct StudioAnnotationHandle: Equatable, Identifiable {
 /// shown any of this, as it isn't shown the handle over the camera.
 struct StudioAnnotationPreviewLayer: View {
     @ObservedObject var viewModel: StudioViewModel
+    @ObservedObject var editorState: StudioEditorState
     let geometry: StudioEditorCanvasGeometry
     let canvasSize: CGSize
     let space: String
@@ -1223,6 +1297,7 @@ struct StudioAnnotationPreviewLayer: View {
             .contentShape(Rectangle())
             .offset(x: center.x - target / 2, y: center.y - target / 2)
             .pointerStyle(.frameResize(position: position))
+            .help(StudioAnnotationKind.isShape(handle.kind) ? "Drag to resize. Hold Shift for a perfect shape." : "Drag to resize")
             .gesture(dragGesture(handle, part: part, gripPoint: point))
     }
 
@@ -1291,20 +1366,18 @@ struct StudioAnnotationPreviewLayer: View {
                     guides = Guides()
                     return
                 }
-                var delta = StudioAnnotationPoint(x: Double(value.translation.width) * scale, y: Double(value.translation.height) * scale)
-                if part == .tail || (part == .box && handle.area == nil) {
-                    delta = StudioAnnotationGeometry.rotate(delta, around: StudioAnnotationPoint(x: 0, y: 0), degrees: -current.start.rotation)
-                }
+                // The geometry turns the pointer's move into the annotation's own frame where it needs to.
                 if let move = viewModel.moveAnnotation(
                     at: current.index,
                     from: current.start,
                     part: part,
-                    byX: delta.x,
-                    byY: delta.y,
+                    byX: Double(value.translation.width) * scale,
+                    byY: Double(value.translation.height) * scale,
                     drawnBoxCenter: current.drawnBoxCenter,
+                    keepsSidesEqual: part.isCorner && NSEvent.modifierFlags.contains(.shift),
                     canvasSize: canvasSize
                 ) {
-                    guides = Guides(vertical: current.start.rotation == 0 && move.isOnVerticalCenter, horizontal: current.start.rotation == 0 && move.isOnHorizontalCenter)
+                    guides = Guides(vertical: move.isOnVerticalCenter, horizontal: move.isOnHorizontalCenter)
                 }
             }
             .onEnded { _ in endDrag() }

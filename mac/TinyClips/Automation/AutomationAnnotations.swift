@@ -14,6 +14,7 @@ enum AutomationAnnotations {
         "type", "bounds", "points", "text", "color", "textColor", "fillColor",
         "lineWidth", "fontSize", "redactionLevel", "redactionStyle", "emoji",
         "pointerStyle", "opacity", "shadow", "calloutShape", "pointerWidth", "cornerRadius", "padding", "zoom", "glassOptics",
+        "starPoints", "starInnerRatio", "polygonSides",
     ]
 
     /// Validates every annotation against `imagePixelSize` and returns editor annotations in
@@ -66,8 +67,9 @@ enum AutomationAnnotations {
         case "redact": tool = .blur
         case "pointer": tool = .pointer
         case "magnify": tool = .magnify
+        case "star", "triangle", "diamond", "polygon", "heart", "checkmark", "xmark": tool = .shape
         default:
-            throw fail("type must be rectangle, ellipse, arrow, line, pen, text, callout, number, emoji, redact, pointer, or magnify.")
+            throw fail("type must be rectangle, ellipse, star, triangle, diamond, polygon, heart, checkmark, xmark, arrow, line, pen, text, callout, number, emoji, redact, pointer, or magnify.")
         }
 
         let bounds = try parseBounds(object["bounds"], imagePixelSize: size, label: label)
@@ -138,6 +140,28 @@ enum AutomationAnnotations {
             points: points.map { CGPoint(x: $0.x / size.width, y: $0.y / size.height) }
         )
 
+        if tool == .shape, let kind = ShapeKind(rawValue: type) {
+            annotation.shapeKind = kind
+            // Checkmarks and X marks are open strokes and are never filled.
+            if !kind.isClosed { annotation.fillColor = .clear }
+        }
+        func shapeNumber(_ key: String) throws -> Double? {
+            guard let value = object[key] else { return nil }
+            guard let number = AutomationValue.double(value), number.isFinite else { throw fail("\(key) must be a number.") }
+            return number
+        }
+        if let value = try shapeNumber("starPoints") {
+            guard type == "star" else { throw fail("starPoints is only used by star.") }
+            annotation.shapeParameters.starPoints = ShapeGeometry.clampedStarPoints(value)
+        }
+        if let value = try shapeNumber("starInnerRatio") {
+            guard type == "star" else { throw fail("starInnerRatio is only used by star.") }
+            annotation.shapeParameters.starInnerRatio = ShapeGeometry.clampedStarInnerRatio(value)
+        }
+        if let value = try shapeNumber("polygonSides") {
+            guard type == "polygon" else { throw fail("polygonSides is only used by polygon.") }
+            annotation.shapeParameters.polygonSides = ShapeGeometry.clampedPolygonSides(value)
+        }
         if tool == .magnify {
             guard bounds.size.width >= 1, bounds.size.width == bounds.size.height else {
                 throw fail("bounds must be square and at least one pixel wide for magnify.")
@@ -234,8 +258,14 @@ enum AutomationAnnotations {
                   outline.maxX <= size.width + 0.001, outline.maxY <= size.height + 0.001 else {
                 throw fail("callout outline must fit inside the image.")
             }
-        } else if object["pointerWidth"] != nil || object["cornerRadius"] != nil || object["padding"] != nil {
-            throw fail("pointerWidth, cornerRadius, and padding are only used by callout.")
+        } else if object["pointerWidth"] != nil || object["padding"] != nil {
+            throw fail("pointerWidth and padding are only used by callout.")
+        } else if object["cornerRadius"] != nil {
+            guard tool == .rectangle else { throw fail("cornerRadius is only used by callout and rectangle.") }
+            guard let radius = AutomationValue.double(object["cornerRadius"]), radius.isFinite, radius >= 0, radius <= 500 else {
+                throw fail("cornerRadius must be a number from 0 to 500.")
+            }
+            annotation.shapeParameters.cornerRadius = ShapeGeometry.clampedCornerRadius(CGFloat(radius), in: bounds)
         }
 
         let level = try optionalString(object["redactionLevel"], key: "redactionLevel", label: label)

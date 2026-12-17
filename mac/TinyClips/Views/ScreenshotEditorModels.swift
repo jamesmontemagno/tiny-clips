@@ -183,6 +183,7 @@ enum EditTool: String, CaseIterable {
     case crop = "crop"
     case rectangle = "rectangle"
     case circle = "circle"
+    case shape = "star"
     case arrow = "arrowshape.right"
     case line = "line.diagonal"
     case pencil = "pencil.tip"
@@ -194,9 +195,22 @@ enum EditTool: String, CaseIterable {
     case pointer = "cursorarrow"
     case magnify = "magnifyingglass"
 
-    // Callout remains an annotation and a persisted setting, but is a choice inside Text.
-    static let toolbarTools = allCases.filter { $0 != .callout }
-    var toolbarTool: EditTool { self == .callout ? .text : self }
+    // Callout remains an annotation and a persisted setting, but is a choice inside Text. Rectangle
+    // and circle stay their own tools and settings, but are kinds chosen inside Shape.
+    static let toolbarTools = allCases.filter { $0 != .callout && $0 != .rectangle && $0 != .circle }
+    var toolbarTool: EditTool {
+        switch self {
+        case .callout: return .text
+        case .rectangle, .circle: return .shape
+        default: return self
+        }
+    }
+
+    /// The tools Settings can open the editor with. As on Windows, Rectangle and Circle stay fixed
+    /// choices and Shape opens with the last kind used; Callout opens inside Text.
+    static let defaultToolChoices = allCases.filter { $0 != .callout }
+    var defaultToolChoice: EditTool { self == .callout ? .text : self }
+    var defaultToolLabel: String { self == .shape ? "Last shape used" : label }
 
     var label: String {
         switch self {
@@ -205,6 +219,7 @@ enum EditTool: String, CaseIterable {
         case .crop: return "Crop"
         case .rectangle: return "Rectangle"
         case .circle: return "Circle"
+        case .shape: return "Shape"
         case .arrow: return "Arrow"
         case .line: return "Line"
         case .pencil: return "Draw"
@@ -222,7 +237,7 @@ enum EditTool: String, CaseIterable {
     /// Redactions only cover image pixels, and crop selects part of the image.
     var canOverflowImage: Bool {
         switch self {
-        case .rectangle, .circle, .arrow, .line, .pencil, .text, .callout, .number, .emoji, .pointer, .magnify: return true
+        case .rectangle, .circle, .shape, .arrow, .line, .pencil, .text, .callout, .number, .emoji, .pointer, .magnify: return true
         case .move, .background, .crop, .blur: return false
         }
     }
@@ -231,7 +246,7 @@ enum EditTool: String, CaseIterable {
     /// points in place, so they don't store an angle; see `storesRotation`.
     var supportsRotation: Bool {
         switch self {
-        case .emoji, .text, .callout, .rectangle, .circle, .pencil, .pointer: return true
+        case .emoji, .text, .callout, .rectangle, .circle, .shape, .pencil, .pointer: return true
         case .move, .background, .crop, .arrow, .line, .number, .blur, .magnify: return false
         }
     }
@@ -245,6 +260,7 @@ enum EditTool: String, CaseIterable {
         case .crop: return "crop"
         case .rectangle: return "rectangle"
         case .circle: return "ellipse"
+        case .shape: return "shape"
         case .arrow: return "arrow"
         case .line: return "line"
         case .pencil: return "pen"
@@ -274,14 +290,296 @@ enum EditTool: String, CaseIterable {
     var usesEndCap: Bool { self == .line }
 
     /// Rectangles and arrowheads have corners; circles have none and pencil strokes always round.
-    var usesJoin: Bool { self == .rectangle || self == .arrow }
+    /// A shape's own kind refines these; see `ScreenshotAnnotation.usesJoin`.
+    var usesJoin: Bool { self == .rectangle || self == .shape || self == .arrow }
 
     /// Closed shapes align their stroke; arrows and lines align their outline.
-    var usesAlignment: Bool { self == .rectangle || self == .circle || self == .arrow || self == .line }
+    var usesAlignment: Bool { self == .rectangle || self == .circle || self == .shape || self == .arrow || self == .line }
+
+    /// Shapes whose sides Shift keeps equal, drawing or dragging a corner: a square, a circle, a
+    /// regular star. Redactions and the rest keep their free proportions.
+    var keepsSidesEqualWithShift: Bool { self == .rectangle || self == .circle || self == .shape }
 
     /// Arrows and lines are filled bodies (in the annotation's color, at its line width) that can
     /// carry a separate outline.
     var usesOutline: Bool { self == .arrow || self == .line }
+}
+
+/// The outlines drawn by the rectangle, circle, and shape tools. Raw values are shared with
+/// Windows, Studio, and Agent Control through `shared/screenshot/fixtures/shapes`.
+enum ShapeKind: String, CaseIterable, Identifiable {
+    case rectangle, ellipse, star, triangle, diamond, polygon, heart, checkmark, xmark
+
+    var id: Self { self }
+
+    var label: String {
+        switch self {
+        case .rectangle: return "Rectangle"
+        case .ellipse: return "Ellipse"
+        case .star: return "Star"
+        case .triangle: return "Triangle"
+        case .diamond: return "Diamond"
+        case .polygon: return "Polygon"
+        case .heart: return "Heart"
+        case .checkmark: return "Checkmark"
+        case .xmark: return "X mark"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .rectangle: return "rectangle"
+        case .ellipse: return "circle"
+        case .star: return "star"
+        case .triangle: return "triangle"
+        case .diamond: return "diamond"
+        case .polygon: return "hexagon"
+        case .heart: return "heart"
+        case .checkmark: return "checkmark"
+        case .xmark: return "xmark"
+        }
+    }
+
+    /// Checkmarks and X marks are open strokes: never filled and without a stroke position.
+    var isClosed: Bool { self != .checkmark && self != .xmark }
+
+    /// Whether the outline has corners for a join to shape.
+    var usesJoin: Bool { self != .ellipse && self != .xmark }
+
+    /// Rectangles and ellipses keep their own tools; every other kind is drawn by the Shape tool.
+    var editTool: EditTool {
+        switch self {
+        case .rectangle: return .rectangle
+        case .ellipse: return .circle
+        case .star, .triangle, .diamond, .polygon, .heart, .checkmark, .xmark: return .shape
+        }
+    }
+}
+
+struct ShapeParameters: Equatable {
+    var starPoints = ShapeGeometry.defaultStarPoints
+    var starInnerRatio = ShapeGeometry.defaultStarInnerRatio
+    var polygonSides = ShapeGeometry.defaultPolygonSides
+    /// Rectangles only, in image pixels; drawn at no more than half the shorter side.
+    var cornerRadius: CGFloat = 0
+}
+
+/// Unit-box outlines (y-down) stretched to an annotation's bounds. Shared with Windows and Studio
+/// through `shared/screenshot/fixtures/shapes`.
+enum ShapeGeometry {
+    static let starPointsRange = 4...12
+    static let defaultStarPoints = 5
+    static let starInnerRatioRange: ClosedRange<CGFloat> = 0.2...0.9
+    static let defaultStarInnerRatio: CGFloat = 0.45
+    static let polygonSidesRange = 5...12
+    static let defaultPolygonSides = 6
+    /// The editor's corner radius slider, in image pixels.
+    static let cornerRadiusRange: ClosedRange<CGFloat> = 0...100
+
+    struct HeartCurve {
+        let control1: CGPoint
+        let control2: CGPoint
+        let end: CGPoint
+    }
+
+    static let heartStart = CGPoint(x: 0.5, y: 0.22)
+    static let heartCurves: [HeartCurve] = [
+        HeartCurve(control1: CGPoint(x: 0.38, y: 0.02), control2: CGPoint(x: 0, y: 0.04), end: CGPoint(x: 0, y: 0.36)),
+        HeartCurve(control1: CGPoint(x: 0, y: 0.62), control2: CGPoint(x: 0.3, y: 0.8), end: CGPoint(x: 0.5, y: 1)),
+        HeartCurve(control1: CGPoint(x: 0.7, y: 0.8), control2: CGPoint(x: 1, y: 0.62), end: CGPoint(x: 1, y: 0.36)),
+        HeartCurve(control1: CGPoint(x: 1, y: 0.04), control2: CGPoint(x: 0.62, y: 0.02), end: CGPoint(x: 0.5, y: 0.22)),
+    ]
+
+    static func clampedStarPoints(_ value: Double?) -> Int {
+        clampedInteger(value, in: starPointsRange, fallback: defaultStarPoints)
+    }
+
+    static func clampedPolygonSides(_ value: Double?) -> Int {
+        clampedInteger(value, in: polygonSidesRange, fallback: defaultPolygonSides)
+    }
+
+    static func clampedStarInnerRatio(_ value: Double?) -> CGFloat {
+        guard let value, value.isFinite else { return defaultStarInnerRatio }
+        return min(max(CGFloat(value), starInnerRatioRange.lowerBound), starInnerRatioRange.upperBound)
+    }
+
+    static func clampedCornerRadius(_ radius: CGFloat, in rect: CGRect) -> CGFloat {
+        guard radius.isFinite else { return 0 }
+        return min(max(radius, 0), min(abs(rect.width), abs(rect.height)) / 2)
+    }
+
+    private static func clampedInteger(_ value: Double?, in range: ClosedRange<Int>, fallback: Int) -> Int {
+        guard let value, value.isFinite else { return fallback }
+        return Int(min(max(value.rounded(), Double(range.lowerBound)), Double(range.upperBound)))
+    }
+
+    /// The straight-edged outlines in the unit box; nil for rectangles, ellipses, and hearts.
+    static func unitSubpaths(for kind: ShapeKind, parameters: ShapeParameters) -> [[CGPoint]]? {
+        switch kind {
+        case .rectangle, .ellipse, .heart:
+            return nil
+        case .triangle:
+            return [[CGPoint(x: 0.5, y: 0), CGPoint(x: 1, y: 1), CGPoint(x: 0, y: 1)]]
+        case .diamond:
+            return [[CGPoint(x: 0.5, y: 0), CGPoint(x: 1, y: 0.5), CGPoint(x: 0.5, y: 1), CGPoint(x: 0, y: 0.5)]]
+        case .polygon:
+            let sides = clampedPolygonSides(Double(parameters.polygonSides))
+            return [regularPoints(count: sides) { _ in 0.5 }]
+        case .star:
+            let points = clampedStarPoints(Double(parameters.starPoints))
+            let ratio = clampedStarInnerRatio(Double(parameters.starInnerRatio))
+            return [regularPoints(count: points * 2) { $0 % 2 == 0 ? 0.5 : 0.5 * ratio }]
+        case .checkmark:
+            return [[CGPoint(x: 0, y: 0.55), CGPoint(x: 0.36, y: 0.9), CGPoint(x: 1, y: 0.1)]]
+        case .xmark:
+            return [[CGPoint(x: 0, y: 0), CGPoint(x: 1, y: 1)], [CGPoint(x: 1, y: 0), CGPoint(x: 0, y: 1)]]
+        }
+    }
+
+    /// The straight-edged outlines stretched to `rect`, y-down.
+    static func subpaths(for kind: ShapeKind, in rect: CGRect, parameters: ShapeParameters) -> [[CGPoint]]? {
+        unitSubpaths(for: kind, parameters: parameters)?.map { $0.map { map($0, to: rect, flipped: false) } }
+    }
+
+    /// The outline stretched to `rect`: y-down, or upside down in `rect` for a y-up context.
+    static func path(for kind: ShapeKind, in rect: CGRect, parameters: ShapeParameters = ShapeParameters(), flipped: Bool = false) -> CGPath {
+        let path = CGMutablePath()
+        switch kind {
+        case .rectangle:
+            let bounds = rect.standardized
+            let radius = clampedCornerRadius(parameters.cornerRadius, in: bounds)
+            if radius > 0 {
+                path.addRoundedRect(in: bounds, cornerWidth: radius, cornerHeight: radius)
+            } else {
+                path.addRect(bounds)
+            }
+        case .ellipse:
+            path.addEllipse(in: rect.standardized)
+        case .heart:
+            path.move(to: map(heartStart, to: rect, flipped: flipped))
+            for curve in heartCurves {
+                path.addCurve(
+                    to: map(curve.end, to: rect, flipped: flipped),
+                    control1: map(curve.control1, to: rect, flipped: flipped),
+                    control2: map(curve.control2, to: rect, flipped: flipped)
+                )
+            }
+            path.closeSubpath()
+        case .star, .triangle, .diamond, .polygon, .checkmark, .xmark:
+            for subpath in unitSubpaths(for: kind, parameters: parameters) ?? [] {
+                path.addLines(between: subpath.map { map($0, to: rect, flipped: flipped) })
+                if kind.isClosed { path.closeSubpath() }
+            }
+        }
+        return path
+    }
+
+    /// The miter limit every shape stroke uses, in half-widths past the corner.
+    static let miterLimit: CGFloat = 10
+
+    /// How far a stroke reaches past the outline: half the width when centered, the full width
+    /// outside, and nothing inside, where it is clipped to the shape. Open shapes always center.
+    static func strokeReach(width: CGFloat, alignment: StrokeAlignment, isClosed: Bool) -> CGFloat {
+        let halfWidth = max(width, 0) / 2
+        guard isClosed else { return halfWidth }
+        switch alignment {
+        case .center: return halfWidth
+        case .outside: return halfWidth * 2
+        case .inside: return 0
+        }
+    }
+
+    /// The stroked outline's bounds in `rect` (y-down), including the tips a miter join leaves
+    /// at sharp corners: `reach / sin(angle / 2)`, capped at `miterLimit` reaches.
+    static func strokeBounds(for kind: ShapeKind, in rect: CGRect, parameters: ShapeParameters, width: CGFloat,
+                             join: StrokeJoin, alignment: StrokeAlignment, cap: StrokeCap = .round) -> CGRect {
+        let bounds = rect.standardized
+        let outline = path(for: kind, in: bounds, parameters: parameters).boundingBoxOfPath
+        let miterReach = strokeReach(width: width, alignment: alignment, isClosed: kind.isClosed)
+        let reach = !kind.isClosed && cap == .square ? miterReach * CGFloat(2).squareRoot() : miterReach
+        var result = outline.insetBy(dx: -reach, dy: -reach)
+        guard join == .miter, kind.usesJoin, miterReach > 0 else { return result }
+        for corner in corners(for: kind, in: bounds, parameters: parameters) {
+            guard let tip = miterTip(corner, reach: miterReach) else { continue }
+            result = result.union(CGRect(origin: tip, size: .zero))
+        }
+        return result
+    }
+
+    /// A vertex and the points its incoming and outgoing edges head from and toward.
+    struct Corner {
+        let point: CGPoint
+        let previous: CGPoint
+        let next: CGPoint
+    }
+
+    static func corners(for kind: ShapeKind, in rect: CGRect, parameters: ShapeParameters) -> [Corner] {
+        switch kind {
+        case .ellipse:
+            return []
+        case .rectangle:
+            guard clampedCornerRadius(parameters.cornerRadius, in: rect) <= 0 else { return [] }
+            return polygonCorners([
+                CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
+                CGPoint(x: rect.maxX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.maxY),
+            ], closed: true)
+        case .heart:
+            return heartCurves.indices.map { index in
+                let following = heartCurves[(index + 1) % heartCurves.count]
+                return Corner(
+                    point: map(heartCurves[index].end, to: rect, flipped: false),
+                    previous: map(heartCurves[index].control2, to: rect, flipped: false),
+                    next: map(following.control1, to: rect, flipped: false)
+                )
+            }
+        case .star, .triangle, .diamond, .polygon, .checkmark, .xmark:
+            return (subpaths(for: kind, in: rect, parameters: parameters) ?? []).flatMap {
+                polygonCorners($0, closed: kind.isClosed)
+            }
+        }
+    }
+
+    private static func polygonCorners(_ points: [CGPoint], closed: Bool) -> [Corner] {
+        guard points.count >= 3 else { return [] }
+        let indices = closed ? Array(points.indices) : Array(1..<(points.count - 1))
+        return indices.map { index in
+            Corner(point: points[index],
+                   previous: points[(index + points.count - 1) % points.count],
+                   next: points[(index + 1) % points.count])
+        }
+    }
+
+    /// Where a miter join's tip lands, or nil when the corner has no turn to miter.
+    static func miterTip(_ corner: Corner, reach: CGFloat) -> CGPoint? {
+        let toPrevious = CGVector(dx: corner.previous.x - corner.point.x, dy: corner.previous.y - corner.point.y)
+        let toNext = CGVector(dx: corner.next.x - corner.point.x, dy: corner.next.y - corner.point.y)
+        let previousLength = hypot(toPrevious.dx, toPrevious.dy)
+        let nextLength = hypot(toNext.dx, toNext.dy)
+        guard previousLength > 0, nextLength > 0, reach > 0 else { return nil }
+        let a = CGVector(dx: toPrevious.dx / previousLength, dy: toPrevious.dy / previousLength)
+        let b = CGVector(dx: toNext.dx / nextLength, dy: toNext.dy / nextLength)
+        let cosine = min(max(a.dx * b.dx + a.dy * b.dy, -1), 1)
+        let halfAngleSine = sin(acos(cosine) / 2)
+        let bisector = CGVector(dx: -(a.dx + b.dx), dy: -(a.dy + b.dy))
+        let bisectorLength = hypot(bisector.dx, bisector.dy)
+        guard halfAngleSine > 0, bisectorLength > 1e-9 else { return nil }
+        let length = min(reach / halfAngleSine, reach * miterLimit)
+        return CGPoint(x: corner.point.x + bisector.dx / bisectorLength * length,
+                       y: corner.point.y + bisector.dy / bisectorLength * length)
+    }
+
+    private static func regularPoints(count: Int, radius: (Int) -> CGFloat) -> [CGPoint] {
+        (0..<count).map { index in
+            let angle = -CGFloat.pi / 2 + 2 * CGFloat.pi * CGFloat(index) / CGFloat(count)
+            let length = radius(index)
+            return CGPoint(x: 0.5 + length * cos(angle), y: 0.5 + length * sin(angle))
+        }
+    }
+
+    private static func map(_ point: CGPoint, to rect: CGRect, flipped: Bool) -> CGPoint {
+        CGPoint(x: rect.minX + point.x * rect.width,
+                y: rect.minY + (flipped ? 1 - point.y : point.y) * rect.height)
+    }
 }
 
 /// Where a closed shape's stroke sits relative to its outline. Raw values match the Windows names.
@@ -814,6 +1112,9 @@ struct ScreenshotAnnotation: Identifiable {
     var outlineWidth: CGFloat = 0
     var pointer = PointerAppearance()
     var lens = MagnifyLens()
+    /// The Shape tool's outline; rectangles and circles keep their own tools.
+    var shapeKind: ShapeKind = .star
+    var shapeParameters = ShapeParameters()
     /// Clockwise rotation in radians around the center of `rect` for tools where `tool.storesRotation`.
     var rotation: CGFloat = 0
 
@@ -821,6 +1122,23 @@ struct ScreenshotAnnotation: Identifiable {
     var isRotated: Bool {
         tool.storesRotation && abs(rotation) > 0.0001
     }
+
+    /// The outline a rectangle, circle, or shape annotation draws.
+    var drawnShapeKind: ShapeKind? {
+        switch tool {
+        case .rectangle: return .rectangle
+        case .circle: return .ellipse
+        case .shape: return shapeKind
+        default: return nil
+        }
+    }
+
+    /// Open shapes use one cap for both ends, kept in `startCap`.
+    var usesStartCap: Bool { drawnShapeKind.map { !$0.isClosed } ?? tool.usesStartCap }
+    var usesEndCap: Bool { drawnShapeKind == nil && tool.usesEndCap }
+    var usesJoin: Bool { drawnShapeKind?.usesJoin ?? tool.usesJoin }
+    var usesAlignment: Bool { drawnShapeKind?.isClosed ?? tool.usesAlignment }
+    var isFillableShape: Bool { drawnShapeKind?.isClosed ?? false }
 
     var redactionStrength: RedactionStrength {
         get { isOpaqueRedaction ? .solid : RedactionStrength(blurPreset: redactionBlurPreset) }

@@ -436,6 +436,33 @@ final class AutomationCaptureTargetsTests: XCTestCase {
         XCTAssertEqual(annotations[1].lens, MagnifyLens(zoom: 3.5, glassOptics: false))
     }
 
+    func testParsesShapesWithClampedParameters() throws {
+        let bounds: [String: Any] = ["x": 40, "y": 20, "width": 100, "height": 60]
+        let annotations = try AutomationAnnotations.parse([
+            ["type": "star", "bounds": bounds, "starPoints": 20, "starInnerRatio": 0.1, "fillColor": "#FF0000"],
+            ["type": "triangle", "bounds": bounds],
+            ["type": "diamond", "bounds": bounds],
+            ["type": "polygon", "bounds": bounds, "polygonSides": 8.4],
+            ["type": "heart", "bounds": bounds],
+            ["type": "checkmark", "bounds": bounds, "fillColor": "#FF0000"],
+            ["type": "xmark", "bounds": bounds],
+            ["type": "rectangle", "bounds": bounds, "cornerRadius": 500],
+            ["type": "star", "bounds": bounds, "starPoints": 6.5],
+        ] as [Any], imagePixelSize: imageSize)
+
+        XCTAssertEqual(annotations.map(\.tool), [.shape, .shape, .shape, .shape, .shape, .shape, .shape, .rectangle, .shape])
+        XCTAssertEqual(annotations.prefix(7).map(\.shapeKind), [.star, .triangle, .diamond, .polygon, .heart, .checkmark, .xmark])
+        XCTAssertEqual(annotations[0].rect, CGRect(x: 0.1, y: 0.1, width: 0.25, height: 0.3))
+        XCTAssertEqual(annotations[0].shapeParameters.starPoints, 12)
+        XCTAssertEqual(annotations[0].shapeParameters.starInnerRatio, 0.2, accuracy: 0.0001)
+        XCTAssertNotEqual(annotations[0].fillColor, .clear)
+        XCTAssertEqual(annotations[3].shapeParameters.polygonSides, 8)
+        XCTAssertEqual(annotations[5].fillColor, .clear)
+        XCTAssertFalse(annotations[5].isFillableShape)
+        XCTAssertEqual(annotations[7].shapeParameters.cornerRadius, 30)
+        XCTAssertEqual(annotations[8].shapeParameters.starPoints, 7)
+    }
+
     func testParsesPointerDefaultsAndOverrides() throws {
         let annotations = try AutomationAnnotations.parse([
             ["type": "pointer", "bounds": ["x": 40, "y": 20, "width": 24, "height": 36]],
@@ -541,7 +568,16 @@ final class AutomationCaptureTargetsTests: XCTestCase {
         let bounds: [String: Any] = ["x": 0, "y": 0, "width": 10, "height": 10]
         let invalid: [Any] = [
             [],
-            [["type": "star", "bounds": bounds]],
+            [["type": "hexagon", "bounds": bounds]],
+            [["type": "rectangle", "bounds": bounds, "starPoints": 5]],
+            [["type": "polygon", "bounds": bounds, "starInnerRatio": 0.5]],
+            [["type": "star", "bounds": bounds, "polygonSides": 6]],
+            [["type": "star", "bounds": bounds, "starPoints": "five"]],
+            [["type": "ellipse", "bounds": bounds, "cornerRadius": 2]],
+            [["type": "heart", "bounds": bounds, "cornerRadius": 2]],
+            [["type": "rectangle", "bounds": bounds, "cornerRadius": Double.nan]],
+            [["type": "rectangle", "bounds": bounds, "cornerRadius": -4]],
+            [["type": "rectangle", "bounds": bounds, "cornerRadius": 600]],
             [["type": "rectangle"]],
             [["type": "rectangle", "bounds": ["x": 395, "y": 0, "width": 10, "height": 10]]],
             [["type": "rectangle", "bounds": ["x": -1, "y": 0, "width": 10, "height": 10]]],

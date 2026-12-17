@@ -104,6 +104,7 @@ public sealed partial class EditorInspector : UserControl
         RedactStyleChoice.SelectedIndex = (int)controller.RedactionStyleDefault;
 
         InitializeInspectorControls();
+        InitializeShapeControls();
         InitializeBackgroundControls();
         InitializeEmojiControls();
 
@@ -112,6 +113,12 @@ public sealed partial class EditorInspector : UserControl
             slider.GestureStarted += (_, _) => controller.BeginAnnotationEdit();
             slider.GestureCompleted += (_, _) => controller.EndAnnotationEdit();
             slider.RegisterPropertyChangedCallback(Controls.Studio.StudioSliderRow.ValueProperty, OnLensSliderChanged);
+        }
+        // A drag of a shape slider is one undo step.
+        foreach (var slider in new[] { ShapeCornerRadiusSlider, StarPointsSlider, StarPointinessSlider, PolygonSidesSlider })
+        {
+            slider.GestureStarted += (_, _) => controller.BeginAnnotationEdit();
+            slider.GestureCompleted += (_, _) => controller.EndAnnotationEdit();
         }
         controller.ToolChanged += (_, tool) => ShowForTool(tool);
         controller.EmojiChanged += (_, emoji) => SyncEmojiSelection(emoji);
@@ -211,6 +218,107 @@ public sealed partial class EditorInspector : UserControl
         _inspectorInitializing = false;
     }
 
+    private void InitializeShapeControls()
+    {
+        _inspectorInitializing = true;
+        foreach (var kind in Enum.GetValues<ShapeKind>())
+        {
+            var item = new ComboBoxItem
+            {
+                Tag = kind,
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children =
+                    {
+                        ShapeIcon.Create(kind, ShapeOptions.Default, 16),
+                        new TextBlock { Text = kind.DisplayName(), VerticalAlignment = VerticalAlignment.Center },
+                    },
+                },
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, kind.DisplayName());
+            ShapeKindCombo.Items.Add(item);
+        }
+        _controller.ShapeDefaultsChanged += (_, _) =>
+        {
+            if (_controller.SelectedAnnotation is null && _controller.Tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape)
+            {
+                ShowShape(_controller.CurrentShapeKind, _controller.ShapeOptionsDefault, _controller.CornerRadiusDefault);
+            }
+        };
+        _inspectorInitializing = false;
+    }
+
+    // Callers hold _inspectorInitializing, so loading the controls doesn't write back.
+    private void ShowShape(ShapeKind? kind, ShapeOptions options, double cornerRadius)
+    {
+        var wasInitializing = _inspectorInitializing;
+        _inspectorInitializing = true;
+        ShapeSection.Visibility = kind is null ? Visibility.Collapsed : Visibility.Visible;
+        if (kind is { } shown)
+        {
+            ShapeKindCombo.SelectedIndex = (int)shown;
+            ShapeCornerRadiusSlider.Visibility = shown == ShapeKind.Rectangle ? Visibility.Visible : Visibility.Collapsed;
+            StarPointsSlider.Visibility = StarPointinessSlider.Visibility =
+                shown == ShapeKind.Star ? Visibility.Visible : Visibility.Collapsed;
+            PolygonSidesSlider.Visibility = shown == ShapeKind.Polygon ? Visibility.Visible : Visibility.Collapsed;
+            ShapeCornerRadiusSlider.Value = cornerRadius;
+            StarPointsSlider.Value = options.StarPoints;
+            StarPointinessSlider.Value = Math.Round((1 - options.StarInnerRatio) * 100);
+            PolygonSidesSlider.Value = options.PolygonSides;
+            UpdateShapeHeaders();
+        }
+        _inspectorInitializing = wasInitializing;
+    }
+
+    private void UpdateShapeHeaders()
+    {
+        ShapeCornerRadiusSlider.ValueText = $"{(int)ShapeCornerRadiusSlider.Value} px";
+        StarPointsSlider.ValueText = $"{(int)StarPointsSlider.Value}";
+        StarPointinessSlider.ValueText = $"{(int)StarPointinessSlider.Value}%";
+        PolygonSidesSlider.ValueText = $"{(int)PolygonSidesSlider.Value}";
+        ShapeCornerRadiusSlider.Header = $"Corner radius — {ShapeCornerRadiusSlider.ValueText}";
+        StarPointsSlider.Header = $"Points — {StarPointsSlider.ValueText}";
+        StarPointinessSlider.Header = $"Pointiness — {StarPointinessSlider.ValueText}";
+        PolygonSidesSlider.Header = $"Sides — {PolygonSidesSlider.ValueText}";
+    }
+
+    private void OnShapeKindChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_inspectorInitializing || ShapeKindCombo.SelectedItem is not ComboBoxItem { Tag: ShapeKind kind })
+        {
+            return;
+        }
+
+        _controller.SetShapeKind(kind);
+    }
+
+    private void OnShapeCornerRadiusChanged(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (_inspectorInitializing)
+        {
+            return;
+        }
+
+        _controller.SetRectangleCornerRadius(e.NewValue);
+        UpdateShapeHeaders();
+    }
+
+    private void OnShapeOptionsChanged(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (_inspectorInitializing)
+        {
+            return;
+        }
+
+        _controller.SetShapeOptions(new ShapeOptions(
+            (int)Math.Round(StarPointsSlider.Value),
+            1 - StarPointinessSlider.Value / 100,
+            (int)Math.Round(PolygonSidesSlider.Value)));
+        UpdateShapeHeaders();
+    }
+
     private void UpdateInspectorHeaders()
     {
         // Read the sliders, which hold the selection's values while one is shown.
@@ -247,7 +355,7 @@ public sealed partial class EditorInspector : UserControl
         BadgeOpacitySlider.Value = AnnotationColorMath.Opacity(primaryColor) * 100;
         StrokeOpacitySlider.Value = AnnotationColorMath.Opacity(primaryColor) * 100;
 
-        var fillColor = _controller.SelectedAnnotation is { Tool: EditTool.Rectangle or EditTool.Ellipse } fillable
+        var fillColor = _controller.SelectedAnnotation is { } fillable && fillable.Tool.UsesFill(fillable.Shape)
             ? fillable.FillColor
             : _controller.FillEnabled ? _controller.FillColor : Colors.Transparent;
         FillColorPicker.Color = fillColor.A > 0 ? fillColor : Colors.Transparent;
@@ -351,10 +459,13 @@ public sealed partial class EditorInspector : UserControl
         _inspectorInitializing = true;
         Visibility = Visibility.Visible;
 
-        var showsStroke = tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Arrow
+        var shapeKind = tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape
+            ? _controller.CurrentShapeKind
+            : (ShapeKind?)null;
+        var showsStroke = tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape or EditTool.Arrow
             or EditTool.Line or EditTool.Pen;
-        var showsFill = tool is EditTool.Rectangle or EditTool.Ellipse;
-        var showsColor = tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Arrow
+        var showsFill = shapeKind is { } fillKind && tool.UsesFill(fillKind);
+        var showsColor = tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape or EditTool.Arrow
             or EditTool.Line or EditTool.Pen or EditTool.Counter;
         var showsText = tool is EditTool.Text;
         var showsNumber = tool is EditTool.Counter;
@@ -379,7 +490,9 @@ public sealed partial class EditorInspector : UserControl
             _controller.StartCapDefault,
             _controller.EndCapDefault,
             _controller.LineJoinDefault,
-            tool.UsesOutline() ? _controller.OutlineAlignmentDefault : _controller.StrokeAlignmentDefault);
+            tool.UsesOutline() ? _controller.OutlineAlignmentDefault : _controller.StrokeAlignmentDefault,
+            shapeKind ?? ShapeKind.Rectangle);
+        ShowShape(shapeKind, _controller.ShapeOptionsDefault, _controller.CornerRadiusDefault);
         FillSection.Visibility = showsFill ? Visibility.Visible : Visibility.Collapsed;
         TextSection.Visibility = showsText ? Visibility.Visible : Visibility.Collapsed;
         CounterSection.Visibility = showsNumber ? Visibility.Visible : Visibility.Collapsed;
@@ -442,8 +555,7 @@ public sealed partial class EditorInspector : UserControl
             EditTool.Select => "Select & move",
             EditTool.Background => "Background",
             EditTool.Crop => "Crop",
-            EditTool.Rectangle => "Rectangle",
-            EditTool.Ellipse => "Ellipse",
+            EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape => _controller.CurrentShapeKind.DisplayName(),
             EditTool.Arrow => "Arrow",
             EditTool.Line => "Line",
             EditTool.Pen => "Draw",
@@ -466,9 +578,9 @@ public sealed partial class EditorInspector : UserControl
         _inspectorInitializing = true;
         Visibility = Visibility.Visible;
 
-        var isShape = ann.Tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Arrow
+        var isShape = ann.Tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape or EditTool.Arrow
             or EditTool.Line or EditTool.Pen;
-        var isFillable = ann.Tool is EditTool.Rectangle or EditTool.Ellipse;
+        var isFillable = ann.Tool.UsesFill(ann.Shape);
         var isText = ann.Tool is EditTool.Text or EditTool.Callout;
         var isCounter = ann.Tool is EditTool.Counter;
         var isRedact = ann.Tool is EditTool.Redact;
@@ -484,7 +596,8 @@ public sealed partial class EditorInspector : UserControl
         ShowOutline(ann.Tool, ann.OutlineColor, ann.OutlineWidth);
         StrokeSection.Visibility = isShape ? Visibility.Visible : Visibility.Collapsed;
         ArrowStyleSection.Visibility = isArrow ? Visibility.Visible : Visibility.Collapsed;
-        ShowStrokeEnds(ann.Tool, ann.StartCap, ann.EndCap, ann.LineJoin, ann.StrokeAlignment);
+        ShowStrokeEnds(ann.Tool, ann.StartCap, ann.EndCap, ann.LineJoin, ann.StrokeAlignment, ann.Shape);
+        ShowShape(ann.ShapeOutlineKind, ann.ShapeOptions, ann.CornerRadius);
         FillSection.Visibility = isFillable ? Visibility.Visible : Visibility.Collapsed;
         TextSection.Visibility = isText ? Visibility.Visible : Visibility.Collapsed;
         CounterSection.Visibility = isCounter ? Visibility.Visible : Visibility.Collapsed;
@@ -502,7 +615,9 @@ public sealed partial class EditorInspector : UserControl
         BackgroundSection.Visibility = Visibility.Collapsed;
         var isRotatable = ann.Tool.StoresRotation();
         RotationSection.Visibility = isRotatable ? Visibility.Visible : Visibility.Collapsed;
-        InspectorTitle.Text = $"{ann.Tool.ToolbarTool()} (selected)";
+        InspectorTitle.Text = ann.ShapeOutlineKind is { } selectedShape
+            ? $"{selectedShape.DisplayName()} (selected)"
+            : $"{ann.Tool.ToolbarTool()} (selected)";
 
         if (isRotatable)
         {
@@ -798,9 +913,9 @@ public sealed partial class EditorInspector : UserControl
     private void ShowColorLabel(EditTool tool)
     {
         var label = tool.UsesOutline() ? "Fill"
-            : tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Pen ? "Stroke color"
+            : tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape or EditTool.Pen ? "Stroke color"
             : "Color";
-        var usesPrimarySize = tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Arrow
+        var usesPrimarySize = tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape or EditTool.Arrow
             or EditTool.Line or EditTool.Pen;
         _strokeOpacityLabel = tool.UsesOutline() ? "Fill opacity" : "Stroke opacity";
         ColorLabel.Text = label;
@@ -867,9 +982,9 @@ public sealed partial class EditorInspector : UserControl
     }
 
     // Callers hold _inspectorInitializing, so loading the choices doesn't write back.
-    private void ShowStrokeEnds(EditTool tool, StrokeCap startCap, StrokeCap endCap, StrokeJoin join, StrokeAlignment alignment)
+    private void ShowStrokeEnds(EditTool tool, StrokeCap startCap, StrokeCap endCap, StrokeJoin join, StrokeAlignment alignment, ShapeKind shape)
     {
-        StrokeAlignmentSection.Visibility = tool.UsesAlignment() ? Visibility.Visible : Visibility.Collapsed;
+        StrokeAlignmentSection.Visibility = tool.UsesAlignment(shape) ? Visibility.Visible : Visibility.Collapsed;
         StrokeAlignmentChoice.SelectedIndex = (int)alignment;
         StartCapSection.Visibility = tool.UsesStartCap() ? Visibility.Visible : Visibility.Collapsed;
         EndCapSection.Visibility = tool.UsesEndCap() ? Visibility.Visible : Visibility.Collapsed;

@@ -246,6 +246,126 @@ final class ScreenshotFixtureTests: XCTestCase {
         XCTAssertFalse(EditTool.circle.usesJoin)
     }
 
+    func testSharedShapeFixtures() throws {
+        let file = fixtureURL("shapes", "shapes.json")
+        let fixture = try JSONDecoder().decode(ShapeFixture.self, from: Data(contentsOf: file))
+        XCTAssertFalse(fixture.cases.isEmpty)
+        for (index, testCase) in fixture.cases.enumerated() {
+            let label = "shapes.json case \(index) (\(testCase.kind))"
+            let kind = try XCTUnwrap(ShapeKind(rawValue: testCase.kind), label)
+            let bounds = testCase.bounds.rect
+            let parameters = ShapeParameters(
+                starPoints: ShapeGeometry.clampedStarPoints(testCase.starPoints),
+                starInnerRatio: ShapeGeometry.clampedStarInnerRatio(testCase.starInnerRatio),
+                polygonSides: ShapeGeometry.clampedPolygonSides(testCase.polygonSides),
+                cornerRadius: CGFloat(testCase.cornerRadius ?? 0)
+            )
+            let expected = testCase.expected
+            XCTAssertEqual(kind.isClosed, expected.closed, "\(label) closed")
+            XCTAssertEqual(kind.isClosed, expected.fillable, "\(label) fillable")
+            if let points = expected.starPoints { XCTAssertEqual(parameters.starPoints, points, "\(label) starPoints") }
+            if let ratio = expected.starInnerRatio {
+                XCTAssertEqual(parameters.starInnerRatio, ratio, accuracy: tolerance, "\(label) starInnerRatio")
+            }
+            if let sides = expected.polygonSides { XCTAssertEqual(parameters.polygonSides, sides, "\(label) polygonSides") }
+            if let rect = expected.rect {
+                assertRect(ShapeGeometry.path(for: kind, in: bounds, parameters: parameters).boundingBoxOfPath, rect, "\(label) rect")
+            }
+            if let radius = expected.cornerRadius {
+                XCTAssertEqual(ShapeGeometry.clampedCornerRadius(parameters.cornerRadius, in: bounds), radius,
+                               accuracy: tolerance, "\(label) cornerRadius")
+            }
+            if let subpaths = expected.subpaths {
+                let actual = try XCTUnwrap(ShapeGeometry.subpaths(for: kind, in: bounds, parameters: parameters), label)
+                XCTAssertEqual(actual.count, subpaths.count, "\(label) subpath count")
+                for (subpathIndex, pair) in zip(actual, subpaths).enumerated() {
+                    XCTAssertEqual(pair.0.count, pair.1.count, "\(label) subpath \(subpathIndex) point count")
+                    for (pointIndex, point) in zip(pair.0, pair.1).enumerated() {
+                        assertPoint(point.0, point.1, "\(label) subpath \(subpathIndex) point \(pointIndex)")
+                    }
+                }
+            }
+            if let start = expected.start, let curves = expected.curves {
+                var moves: [CGPoint] = []
+                var actualCurves: [[CGPoint]] = []
+                ShapeGeometry.path(for: kind, in: bounds, parameters: parameters).applyWithBlock { element in
+                    switch element.pointee.type {
+                    case .moveToPoint:
+                        moves.append(element.pointee.points[0])
+                    case .addCurveToPoint:
+                        actualCurves.append((0..<3).map { element.pointee.points[$0] })
+                    default:
+                        break
+                    }
+                }
+                XCTAssertEqual(moves.count, 1, "\(label) move count")
+                if let move = moves.first { assertPoint(move, start, "\(label) start") }
+                XCTAssertEqual(actualCurves.count, curves.count, "\(label) curve count")
+                for (curveIndex, pair) in zip(actualCurves, curves).enumerated() {
+                    assertPoint(pair.0[0], pair.1.control1, "\(label) curve \(curveIndex) control1")
+                    assertPoint(pair.0[1], pair.1.control2, "\(label) curve \(curveIndex) control2")
+                    assertPoint(pair.0[2], pair.1.end, "\(label) curve \(curveIndex) end")
+                }
+            }
+        }
+    }
+
+    func testMiterJoinsGrowSharpShapeBoundsToTheirTips() {
+        let rect = CGRect(x: 0, y: 0, width: 200, height: 200)
+        var parameters = ShapeParameters()
+        parameters.starPoints = 4
+        parameters.starInnerRatio = 0.2
+        // Each tip's neighbors sit 20 px from the center, 45° off its axis.
+        let dx = 20 * cos(CGFloat.pi / 4)
+        let dy = 100 - dx
+        let tipFactor = hypot(dx, dy) / dx
+
+        let center = ShapeGeometry.strokeBounds(for: .star, in: rect, parameters: parameters, width: 20,
+                                                join: .miter, alignment: .center)
+        XCTAssertEqual(center.minY, -10 * tipFactor, accuracy: 0.01)
+        XCTAssertEqual(center.maxX, 200 + 10 * tipFactor, accuracy: 0.01)
+
+        let outside = ShapeGeometry.strokeBounds(for: .star, in: rect, parameters: parameters, width: 20,
+                                                 join: .miter, alignment: .outside)
+        XCTAssertEqual(outside.minY, -20 * tipFactor, accuracy: 0.01)
+        XCTAssertEqual(outside.minX, -20 * tipFactor, accuracy: 0.01)
+
+        let inside = ShapeGeometry.strokeBounds(for: .star, in: rect, parameters: parameters, width: 20,
+                                                join: .miter, alignment: .inside)
+        XCTAssertEqual(inside.minY, 0, accuracy: 0.01)
+
+        let round = ShapeGeometry.strokeBounds(for: .star, in: rect, parameters: parameters, width: 20,
+                                               join: .round, alignment: .center)
+        XCTAssertEqual(round.minX, -10, accuracy: 0.01)
+        XCTAssertEqual(round.minY, -10, accuracy: 0.01)
+        XCTAssertEqual(round.maxX, 210, accuracy: 0.01)
+        XCTAssertEqual(round.maxY, 210, accuracy: 0.01)
+    }
+
+    func testShapeKindsMapToTheirTools() {
+        XCTAssertEqual(ShapeKind.rectangle.editTool, .rectangle)
+        XCTAssertEqual(ShapeKind.ellipse.editTool, .circle)
+        XCTAssertEqual(ShapeKind.heart.editTool, .shape)
+        XCTAssertEqual(EditTool.rectangle.toolbarTool, .shape)
+        XCTAssertEqual(EditTool.circle.toolbarTool, .shape)
+        XCTAssertFalse(EditTool.toolbarTools.contains(.rectangle))
+        XCTAssertTrue(EditTool.toolbarTools.contains(.shape))
+        // Settings keeps Rectangle and Circle as defaults of their own beside the last shape used.
+        XCTAssertEqual(EditTool.defaultToolChoices.filter { $0.toolbarTool == .shape }, [.rectangle, .circle, .shape])
+        XCTAssertEqual(EditTool.rectangle.defaultToolChoice, .rectangle)
+        XCTAssertEqual(EditTool.callout.defaultToolChoice, .text)
+        XCTAssertFalse(EditTool.defaultToolChoices.contains(.callout))
+        var check = ScreenshotAnnotation(tool: .shape, rect: .zero, color: .red, textColor: .white, fillColor: .clear,
+                                         lineWidth: 4, text: "", points: [])
+        check.shapeKind = .checkmark
+        XCTAssertTrue(check.usesStartCap)
+        XCTAssertFalse(check.usesAlignment)
+        XCTAssertFalse(check.isFillableShape)
+        check.shapeKind = .star
+        XCTAssertFalse(check.usesStartCap)
+        XCTAssertTrue(check.usesAlignment && check.usesJoin && check.isFillableShape)
+    }
+
     private func assertRect(_ actual: CGRect, _ expected: FixtureRect, _ label: String) {
         XCTAssertEqual(actual.minX, expected.x, accuracy: tolerance, "\(label).x")
         XCTAssertEqual(actual.minY, expected.y, accuracy: tolerance, "\(label).y")
@@ -427,6 +547,36 @@ final class ScreenshotFixtureTests: XCTestCase {
     private struct ArrowFixture: Decodable {
         var preset: ArrowPresetValues?
         var cases: [ArrowCase]
+    }
+
+    private struct ShapeFixture: Decodable {
+        struct Curve: Decodable {
+            var control1: FixturePoint
+            var control2: FixturePoint
+            var end: FixturePoint
+        }
+        struct Expected: Decodable {
+            var closed: Bool
+            var fillable: Bool
+            var starPoints: Int?
+            var starInnerRatio: CGFloat?
+            var polygonSides: Int?
+            var rect: FixtureRect?
+            var cornerRadius: CGFloat?
+            var subpaths: [[FixturePoint]]?
+            var start: FixturePoint?
+            var curves: [Curve]?
+        }
+        struct Case: Decodable {
+            var kind: String
+            var bounds: FixtureRect
+            var cornerRadius: Double?
+            var starPoints: Double?
+            var starInnerRatio: Double?
+            var polygonSides: Double?
+            var expected: Expected
+        }
+        var cases: [Case]
     }
 
     func testThickArrowsAreHitAcrossTheirHeadAndShaft() {

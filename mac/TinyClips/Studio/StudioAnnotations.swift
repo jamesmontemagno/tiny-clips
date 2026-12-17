@@ -56,15 +56,31 @@ enum StudioAnnotationKind {
     static let emoji = "emoji"
 
     static let magnify = "magnify"
-    static let known: [String] = [arrow, callout, text, rectangle, ellipse, redact, emoji, magnify]
+    static let star = "star"
+    static let triangle = "triangle"
+    static let diamond = "diamond"
+    static let polygon = "polygon"
+    static let heart = "heart"
+    static let checkmark = "checkmark"
+    static let xmark = "xmark"
+    /// Every outline kind, in the order the add menu lists them.
+    static let shapes: [String] = [rectangle, ellipse, star, triangle, diamond, polygon, heart, checkmark, xmark]
+    static let known: [String] = [arrow, callout, text, rectangle, ellipse, redact, emoji, magnify,
+                                  star, triangle, diamond, polygon, heart, checkmark, xmark]
 
     static func isKnown(_ kind: String) -> Bool { known.contains(kind) }
 
-    /// A rectangle, an ellipse, or a redaction: a kind that covers an area instead of pointing at a place.
-    static func isArea(_ kind: String) -> Bool { kind == rectangle || kind == ellipse || kind == redact }
+    /// A shape or a redaction: a kind that covers an area instead of pointing at a place.
+    static func isArea(_ kind: String) -> Bool { isShape(kind) || kind == redact }
 
-    /// A rectangle or an ellipse: an area drawn as an outline.
-    static func isShape(_ kind: String) -> Bool { kind == rectangle || kind == ellipse }
+    /// A rectangle, an ellipse, or another outline such as a star: an area drawn as an outline.
+    static func isShape(_ kind: String) -> Bool { shapes.contains(kind) }
+
+    /// The outline a shape kind draws, shared with the screenshot editor.
+    static func shapeKind(_ kind: String) -> ShapeKind? { isShape(kind) ? ShapeKind(rawValue: kind) : nil }
+
+    /// Checkmarks and X marks are open strokes and are never filled.
+    static func isFillable(_ kind: String) -> Bool { shapeKind(kind)?.isClosed ?? false }
 }
 
 /// Timed markup or a magnifying lens over a clip's picture.
@@ -86,6 +102,8 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
     /// `#RRGGBB` in place of the style's colors. Anything else leaves the style's.
     var fill: String
     var textColor: String
+    /// A text box's fill opacity, 0 to 1; its text stays opaque. Nil is opaque and is not written.
+    var fillOpacity: Double?
     /// What `size` is multiplied by.
     var scale: Double
     var rotation: Double
@@ -104,6 +122,10 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
     var zoom: Double?
     var diameter: Double?
     var glassOptics: Bool?
+    /// A star's points and the depth of its notches, and a polygon's sides. Nil uses the defaults.
+    var starPoints: Double?
+    var starInnerRatio: Double?
+    var polygonSides: Double?
     var extra: [String: StudioJSONValue]
 
     var lens: MagnifyLens {
@@ -122,6 +144,12 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
     static let defaultHeight = 0.15
     static let defaultShapeFillOpacity = 0.35
 
+    /// `fillOpacity` as it is drawn: clamped, and 1 for every kind but text.
+    var resolvedFillOpacity: Double {
+        guard kind == StudioAnnotationKind.text, let fillOpacity, fillOpacity.isFinite else { return 1 }
+        return StudioCanvasMath.clamped(fillOpacity, 0, 1)
+    }
+
     init(
         id: String = "",
         kind: String = StudioAnnotationKind.arrow,
@@ -137,6 +165,7 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         size: StudioAnnotationSize = .medium,
         fill: String = "",
         textColor: String = "",
+        fillOpacity: Double? = nil,
         scale: Double = 1,
         rotation: Double = 0,
         width: Double = StudioAnnotation.defaultWidth,
@@ -150,6 +179,9 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         zoom: Double? = nil,
         diameter: Double? = nil,
         glassOptics: Bool? = nil,
+        starPoints: Double? = nil,
+        starInnerRatio: Double? = nil,
+        polygonSides: Double? = nil,
         extra: [String: StudioJSONValue] = [:]
     ) {
         self.id = id
@@ -166,6 +198,7 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         self.size = size
         self.fill = fill
         self.textColor = textColor
+        self.fillOpacity = fillOpacity
         self.scale = scale
         self.rotation = rotation
         self.width = width
@@ -179,6 +212,9 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         self.zoom = zoom
         self.diameter = diameter
         self.glassOptics = glassOptics
+        self.starPoints = starPoints
+        self.starInnerRatio = starInnerRatio
+        self.polygonSides = polygonSides
         self.extra = extra
     }
 
@@ -198,6 +234,7 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         size = try container.decodeEnum("size", default: .medium)
         fill = try container.decodeString("fill", default: "")
         textColor = try container.decodeString("textColor", default: "")
+        fillOpacity = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("fillOpacity"))
         scale = try container.decodeDouble("scale", default: 1)
         rotation = try container.decodeDouble("rotation", default: 0)
         width = try container.decodeDouble("width", default: Self.defaultWidth)
@@ -213,8 +250,11 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         zoom = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("zoom"))
         diameter = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("diameter"))
         glassOptics = try container.decodeIfPresent(Bool.self, forKey: StudioJSONKey("glassOptics"))
+        starPoints = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("starPoints"))
+        starInnerRatio = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("starInnerRatio"))
+        polygonSides = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("polygonSides"))
         extra = try StudioJSON.decodeExtra(from: container, excluding: [
-            "zoom", "diameter", "glassOptics",
+            "zoom", "diameter", "glassOptics", "starPoints", "starInnerRatio", "polygonSides", "fillOpacity",
             "id", "kind", "attach", "start", "end", "x", "y", "offsetX", "offsetY", "text", "style", "size", "fill", "textColor", "scale",
             "width", "height", "cornerRadius", "shapeFill", "shapeFillOpacity", "redactStyle", "redactLevel", "shadow", "rotation",
         ])
@@ -250,6 +290,10 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         try container.encodeIfPresent(zoom, forKey: StudioJSONKey("zoom"))
         try container.encodeIfPresent(diameter, forKey: StudioJSONKey("diameter"))
         try container.encodeIfPresent(glassOptics, forKey: StudioJSONKey("glassOptics"))
+        try container.encodeIfPresent(starPoints, forKey: StudioJSONKey("starPoints"))
+        try container.encodeIfPresent(starInnerRatio, forKey: StudioJSONKey("starInnerRatio"))
+        try container.encodeIfPresent(polygonSides, forKey: StudioJSONKey("polygonSides"))
+        try container.encodeIfPresent(fillOpacity, forKey: StudioJSONKey("fillOpacity"))
     }
 }
 
@@ -289,6 +333,12 @@ struct StudioResolvedAnnotation: Equatable, Sendable {
     /// The inside fill of a rectangle or an ellipse, as `#RRGGBB`, or "" for none.
     var shapeFill: String = ""
     var shapeFillOpacity: Double = 0
+    /// How opaque a text box's fill is, 0 to 1. Always 1 for other kinds.
+    var fillOpacity: Double = 1
+    /// A star's points and notch depth, and a polygon's sides, clamped. 0 for other kinds.
+    var starPoints: Int = 0
+    var starInnerRatio: Double = 0
+    var polygonSides: Int = 0
     var redactStyle: StudioRedactStyle = .blur
     /// The blur's standard deviation or the pixel cell's side, in canvas pixels. 0 for a solid one.
     var redactAmount: Double = 0
@@ -487,18 +537,22 @@ enum StudioAnnotationGeometry {
     /// the tail of an arrow whose tip moves, the box of a callout whose point moves. Whatever is
     /// dragged settles on the middle of the canvas when it comes close. Nil when it isn't in the
     /// picture, or when it would make an arrow too short to see or to take hold of again.
+    /// `keepsSidesEqual` is Shift on a corner of a shape: its sides stay equal in the picture, as
+    /// Shift draws a shape in the screenshot editor.
     static func moved(
         _ annotation: StudioAnnotation,
         part: StudioAnnotationPart,
         byX: Double,
         byY: Double,
         drawnBoxCenter: StudioAnnotationPoint? = nil,
+        keepsSidesEqual: Bool = false,
         frame: StudioResolvedFrame,
         canvasWidth: Double,
         canvasHeight: Double
     ) -> StudioAnnotationMove? {
         if StudioAnnotationKind.isArea(annotation.kind) {
-            return movedArea(annotation, part: part, byX: byX, byY: byY, frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
+            return movedArea(annotation, part: part, byX: byX, byY: byY, keepsSidesEqual: keepsSidesEqual,
+                             frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
         }
         guard byX.isFinite, byY.isFinite, canvasWidth > 0, canvasHeight > 0,
               let (anchor, _) = anchorAndOpacity(annotation, frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight) else {
@@ -509,11 +563,15 @@ enum StudioAnnotationGeometry {
         let offsetY = StudioCanvasMath.clamped(annotation.offsetY, -1, 1) * shortSide
         let far = StudioAnnotationPoint(x: anchor.x + offsetX, y: anchor.y + offsetY)
         let isFarEnd = part == .tail || (part == .box && annotation.kind == StudioAnnotationKind.callout)
+        let rotation = normalizeRotation(annotation.rotation)
         // A box pushed inside the canvas is not where its numbers say, and it is what was taken hold of.
         let from = part == .box ? (drawnBoxCenter ?? (isFarEnd ? far : anchor)) : (isFarEnd ? far : anchor)
 
-        var x = from.x + byX
-        var y = from.y + byY
+        // Everything is drawn turned about the anchor, so the pointer moves what it holds where it
+        // is in the picture. The offsets are kept unturned, and are worked out again from there.
+        let shown = rotate(from, around: anchor, degrees: rotation)
+        var x = shown.x + byX
+        var y = shown.y + byY
         let reach = shortSide * snapShareOfShortSide
         let isOnVerticalCenter = abs(x - canvasWidth / 2) <= reach
         let isOnHorizontalCenter = abs(y - canvasHeight / 2) <= reach
@@ -530,8 +588,9 @@ enum StudioAnnotationGeometry {
             isOnHorizontalCenter: isOnHorizontalCenter
         )
         if isFarEnd {
-            move.offsetX = StudioCanvasMath.clamped((target.x - anchor.x) / shortSide, -1, 1)
-            move.offsetY = StudioCanvasMath.clamped((target.y - anchor.y) / shortSide, -1, 1)
+            let unturned = rotate(target, around: anchor, degrees: -rotation)
+            move.offsetX = StudioCanvasMath.clamped((unturned.x - anchor.x) / shortSide, -1, 1)
+            move.offsetY = StudioCanvasMath.clamped((unturned.y - anchor.y) / shortSide, -1, 1)
         } else {
             guard let moved = point(at: target, attach: annotation.attach, frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight) else { return nil }
             move.x = moved.x
@@ -541,8 +600,10 @@ enum StudioAnnotationGeometry {
                 placed.x = moved.x
                 placed.y = moved.y
                 guard let (newAnchor, _) = anchorAndOpacity(placed, frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight) else { return nil }
-                move.offsetX = StudioCanvasMath.clamped((far.x - newAnchor.x) / shortSide, -1, 1)
-                move.offsetY = StudioCanvasMath.clamped((far.y - newAnchor.y) / shortSide, -1, 1)
+                // The far end stays where it is in the picture, turned about the new anchor.
+                let farThere = rotate(rotate(far, around: anchor, degrees: rotation), around: newAnchor, degrees: -rotation)
+                move.offsetX = StudioCanvasMath.clamped((farThere.x - newAnchor.x) / shortSide, -1, 1)
+                move.offsetY = StudioCanvasMath.clamped((farThere.y - newAnchor.y) / shortSide, -1, 1)
             }
         }
         if annotation.kind == StudioAnnotationKind.arrow, part != .body,
@@ -581,14 +642,36 @@ enum StudioAnnotationGeometry {
         )
     }
 
+    /// The longest equal sides, in canvas pixels, that an area's width and height can both hold:
+    /// they are kept as shares of the canvas, or of the recording where it is fixed to the screen,
+    /// and neither share goes past 1.
+    private static func largestEvenSide(
+        attach: StudioAnnotationAttach,
+        frame: StudioResolvedFrame,
+        canvasWidth: Double,
+        canvasHeight: Double
+    ) -> Double {
+        if attach == .screen, let screen = frame.screen, screen.source.width > 0, screen.source.height > 0 {
+            return min(screen.rect.width / screen.source.width, screen.rect.height / screen.source.height)
+        }
+        return min(canvasWidth, canvasHeight)
+    }
+
     /// A drag of a whole area, which keeps its size, or of one of its corners, which keeps the
     /// opposite corner where it is. What is dragged settles on the middle of the canvas when it
     /// comes close. Nil when the area is not in the picture.
+    ///
+    /// With `keepsSidesEqual`, a corner of a shape keeps its sides equal in the picture: a
+    /// square, a circle or a regular star. The corner goes as far as the pointer does along
+    /// either side, never past the corner that stays, and no further than the project's numbers
+    /// can hold. It does not settle on a center line, which would make the sides unequal again.
+    /// A redaction, and a move of the whole shape, are not changed by it.
     private static func movedArea(
         _ annotation: StudioAnnotation,
         part: StudioAnnotationPart,
         byX: Double,
         byY: Double,
+        keepsSidesEqual: Bool = false,
         frame: StudioResolvedFrame,
         canvasWidth: Double,
         canvasHeight: Double
@@ -650,11 +733,21 @@ enum StudioAnnotationGeometry {
         let fixedY = movesDown ? rect.y : rect.y + rect.height
         var x = (movesRight ? rect.x + rect.width : rect.x) + delta.x
         var y = (movesDown ? rect.y + rect.height : rect.y) + delta.y
-        move.isOnVerticalCenter = normalizeRotation(annotation.rotation) == 0 && abs(x - canvasWidth / 2) <= reach
-        move.isOnHorizontalCenter = normalizeRotation(annotation.rotation) == 0 && abs(y - canvasHeight / 2) <= reach
-        if move.isOnVerticalCenter { x = canvasWidth / 2 }
-        if move.isOnHorizontalCenter { y = canvasHeight / 2 }
         let least = shortSide * smallestAreaInShortSides
+        if keepsSidesEqual, StudioAnnotationKind.isShape(annotation.kind) {
+            let signX: Double = movesRight ? 1 : -1
+            let signY: Double = movesDown ? 1 : -1
+            let side = min(
+                largestEvenSide(attach: annotation.attach, frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight),
+                max(least, signX * (x - fixedX), signY * (y - fixedY)))
+            x = fixedX + signX * side
+            y = fixedY + signY * side
+        } else {
+            move.isOnVerticalCenter = normalizeRotation(annotation.rotation) == 0 && abs(x - canvasWidth / 2) <= reach
+            move.isOnHorizontalCenter = normalizeRotation(annotation.rotation) == 0 && abs(y - canvasHeight / 2) <= reach
+            if move.isOnVerticalCenter { x = canvasWidth / 2 }
+            if move.isOnHorizontalCenter { y = canvasHeight / 2 }
+        }
         let limitedX = movesRight ? max(x, fixedX + least) : min(x, fixedX - least)
         let limitedY = movesDown ? max(y, fixedY + least) : min(y, fixedY - least)
         if limitedX != x { move.isOnVerticalCenter = false }
@@ -805,6 +898,7 @@ enum StudioAnnotationGeometry {
         resolved.maxTextWidth = max(font, canvasWidth * maxBoxWidthInCanvases - 2 * font * padXInFonts)
         resolved.radius = font * radiusInFonts
         resolved.text = annotation.text
+        resolved.fillOpacity = annotation.resolvedFillOpacity
         return resolved
     }
 
@@ -841,8 +935,14 @@ enum StudioAnnotationGeometry {
         if annotation.kind == StudioAnnotationKind.rectangle {
             resolved.radius = min(StudioCanvasMath.clamped(annotation.cornerRadius, 0, maximumCornerRadius) * shortSide, rect.width / 2, rect.height / 2)
         }
-        resolved.shapeFill = customColor(annotation.shapeFill) ?? ""
+        resolved.shapeFill = StudioAnnotationKind.isFillable(annotation.kind) ? customColor(annotation.shapeFill) ?? "" : ""
         resolved.shapeFillOpacity = StudioCanvasMath.clamped(annotation.shapeFillOpacity, 0, 1)
+        if annotation.kind == StudioAnnotationKind.star {
+            resolved.starPoints = ShapeGeometry.clampedStarPoints(annotation.starPoints)
+            resolved.starInnerRatio = Double(ShapeGeometry.clampedStarInnerRatio(annotation.starInnerRatio))
+        } else if annotation.kind == StudioAnnotationKind.polygon {
+            resolved.polygonSides = ShapeGeometry.clampedPolygonSides(annotation.polygonSides)
+        }
         return resolved
     }
 
@@ -1148,7 +1248,7 @@ struct StudioAnnotationTransfer: Codable, Equatable, Sendable {
         if let optics = annotation["glassOptics"] {
             guard case .bool = optics else { throw StudioAnnotationTransferError.invalid }
         }
-        for key in ["zoom", "diameter"] where annotation[key] != nil {
+        for key in ["zoom", "diameter", "starPoints", "starInnerRatio", "polygonSides", "fillOpacity"] where annotation[key] != nil {
             guard case .number(let value) = annotation[key], value.isFinite else { throw StudioAnnotationTransferError.invalid }
         }
         var numbers: [String: Double] = [:]
@@ -1456,6 +1556,8 @@ extension StudioEditorModel {
     /// The inside fill of a rectangle or an ellipse as `#RRGGBB`, a color picker's colors being one
     /// undo step as with the other colors, or "" for no fill, which is a step of its own.
     mutating func setAnnotationShapeFill(at index: Int, to color: String) -> StudioAnnotationEditResult {
+        guard project.overlays.annotations.indices.contains(index),
+              StudioAnnotationKind.isFillable(project.overlays.annotations[index].kind) else { return annotationUnchanged(index) }
         if color.isEmpty {
             endAnnotationColorChoice()
             return editAnnotation(at: index) { $0.shapeFill = "" }
@@ -1466,6 +1568,30 @@ extension StudioEditorModel {
     mutating func setAnnotationShapeFillOpacity(at index: Int, to opacity: Double) -> StudioAnnotationEditResult {
         guard opacity.isFinite else { return annotationUnchanged(index) }
         return editAnnotation(at: index) { $0.shapeFillOpacity = StudioCanvasMath.clamped(opacity, 0, 1) }
+    }
+
+    /// How opaque a text box's fill is, 0 to 1. Other kinds are left as they are.
+    mutating func setAnnotationFillOpacity(at index: Int, to opacity: Double) -> StudioAnnotationEditResult {
+        guard opacity.isFinite, project.overlays.annotations.indices.contains(index),
+              project.overlays.annotations[index].kind == StudioAnnotationKind.text else { return annotationUnchanged(index) }
+        return editAnnotation(at: index) { $0.fillOpacity = StudioCanvasMath.clamped(opacity, 0, 1) }
+    }
+
+    /// A star's points, clamped to whole points the shape allows.
+    mutating func setAnnotationStarPoints(at index: Int, to points: Double) -> StudioAnnotationEditResult {
+        guard points.isFinite else { return annotationUnchanged(index) }
+        return editAnnotation(at: index) { $0.starPoints = Double(ShapeGeometry.clampedStarPoints(points)) }
+    }
+
+    /// How deep a star's notches go: the inner radius as a share of the outer one.
+    mutating func setAnnotationStarInnerRatio(at index: Int, to ratio: Double) -> StudioAnnotationEditResult {
+        guard ratio.isFinite else { return annotationUnchanged(index) }
+        return editAnnotation(at: index) { $0.starInnerRatio = Double(ShapeGeometry.clampedStarInnerRatio(ratio)) }
+    }
+
+    mutating func setAnnotationPolygonSides(at index: Int, to sides: Double) -> StudioAnnotationEditResult {
+        guard sides.isFinite else { return annotationUnchanged(index) }
+        return editAnnotation(at: index) { $0.polygonSides = Double(ShapeGeometry.clampedPolygonSides(sides)) }
     }
 
     mutating func setAnnotationRedactStyle(at index: Int, to style: StudioRedactStyle) -> StudioAnnotationEditResult {
@@ -1625,6 +1751,13 @@ extension StudioEditorModel {
         case StudioAnnotationKind.text: return "Text"
         case StudioAnnotationKind.rectangle: return "Rectangle"
         case StudioAnnotationKind.ellipse: return "Ellipse"
+        case StudioAnnotationKind.star: return "Star"
+        case StudioAnnotationKind.triangle: return "Triangle"
+        case StudioAnnotationKind.diamond: return "Diamond"
+        case StudioAnnotationKind.polygon: return "Polygon"
+        case StudioAnnotationKind.heart: return "Heart"
+        case StudioAnnotationKind.checkmark: return "Checkmark"
+        case StudioAnnotationKind.xmark: return "X mark"
         case StudioAnnotationKind.redact: return "Redaction"
         case StudioAnnotationKind.emoji: return "Emoji"
         case StudioAnnotationKind.magnify: return "Magnify"

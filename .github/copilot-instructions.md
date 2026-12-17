@@ -99,6 +99,10 @@ dotnet test windows/tests/TinyClips.Core.Tests/TinyClips.Core.Tests.csproj -c De
 
 - Screenshot save, clipboard, and editor outputs are independent; at least one must stay on. With saving off, the capture is a temporary file and must not reach the Library, Recent, notifications, reveal, or uploads. Count analytics only after an output succeeds. Before changing anything after capture, read `.github/instructions/screenshot-outputs.instructions.md`.
 
+### Both platforms: Studio live edits
+
+- A Studio slider, preview drag, or lane drag must not take the full edit path on every pointer sample. On Windows that path refreshes every binding with `OnPropertyChanged(string.Empty)`; on macOS it runs `edit` / `editAndSelect`. Use the gesture fast path, refresh the preview at most once per frame, and save once on release. Pass raw canvas deltas to the shared annotation geometry. Before changing Studio editing UI, read `.github/instructions/studio-live-edits.instructions.md`.
+
 ## PR Checklist
 
 - Build/test only what changed at minimum, and both platforms when cross-platform files are touched.

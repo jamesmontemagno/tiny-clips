@@ -1289,6 +1289,7 @@ final class AutomationCommandRouter {
     static func validateAnnotationLenses(in patch: [String: Any]) throws {
         guard let overlays = patch["overlays"] as? [String: Any], let items = overlays["annotations"] as? [Any] else { return }
         for case let item as [String: Any] in items {
+            try validateAnnotationShape(item)
             guard item["zoom"] != nil || item["diameter"] != nil || item["glassOptics"] != nil else { continue }
             let kind = item["kind"] as? String ?? StudioAnnotationKind.arrow
             guard StudioAnnotationKind.isKnown(kind) else { continue }
@@ -1307,6 +1308,27 @@ final class AutomationCommandRouter {
             }
             if let value = item["glassOptics"], AutomationValue.bool(value) == nil {
                 throw AutomationError(.invalidParams, "glassOptics must be true or false.")
+            }
+        }
+    }
+
+    /// A star's points and pointiness, a polygon's sides, and a text box's fill opacity: numbers,
+    /// on the kinds that use them. Values out of range are clamped when the annotation is drawn.
+    private static func validateAnnotationShape(_ item: [String: Any]) throws {
+        let fields: [(key: String, kind: String)] = [
+            ("starPoints", StudioAnnotationKind.star),
+            ("starInnerRatio", StudioAnnotationKind.star),
+            ("polygonSides", StudioAnnotationKind.polygon),
+            ("fillOpacity", StudioAnnotationKind.text),
+        ]
+        let kind = item["kind"] as? String ?? StudioAnnotationKind.arrow
+        for field in fields {
+            guard let value = item[field.key], !(value is NSNull) else { continue }
+            guard let number = AutomationValue.double(value), number.isFinite else {
+                throw AutomationError(.invalidParams, "\(field.key) must be a number.")
+            }
+            if StudioAnnotationKind.isKnown(kind), kind != field.kind {
+                throw AutomationError(.invalidParams, "\(field.key) is only used by \(field.kind).")
             }
         }
     }

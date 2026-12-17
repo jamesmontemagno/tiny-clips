@@ -975,6 +975,97 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testShiftKeepsASelectedShapesSidesEqualWhileDraggingACorner() throws {
+        let (editor, cleanup) = try makeEditor() // 400 × 200 pixels
+        defer { cleanup() }
+        editor.selectedTool = .shape
+        let box = ScreenshotAnnotation(tool: .rectangle, rect: CGRect(x: 0.2, y: 0.3, width: 0.25, height: 0.2),
+                                       color: .blue, lineWidth: 2, text: "", points: [])
+        func drag(_ annotation: ScreenshotAnnotation, from corner: CGPoint, to end: CGPoint, shift: Bool) -> CGRect {
+            editor.annotations = [annotation]
+            editor.selectedAnnotationIndex = 0
+            editor.handleDrag(start: corner, current: end, isAspectLocked: shift)
+            editor.handleDragEnd(start: corner, end: end, isAspectLocked: shift)
+            return editor.annotations[0].rect
+        }
+
+        // 80 pixels right and 100 down from the opposite corner: Shift makes it 100 × 100.
+        let corner = CGPoint(x: box.rect.maxX, y: box.rect.maxY)
+        let free = drag(box, from: corner, to: CGPoint(x: 0.4, y: 0.8), shift: false)
+        XCTAssertEqual(free.width * 400, 80, accuracy: 1e-6)
+        XCTAssertEqual(free.height * 200, 100, accuracy: 1e-6)
+        let even = drag(box, from: corner, to: CGPoint(x: 0.4, y: 0.8), shift: true)
+        XCTAssertEqual(even.minX, 0.2, accuracy: 1e-9, "The opposite corner stays put")
+        XCTAssertEqual(even.minY, 0.3, accuracy: 1e-9)
+        XCTAssertEqual(even.width * 400, 100, accuracy: 1e-6)
+        XCTAssertEqual(even.height * 200, 100, accuracy: 1e-6)
+
+        // A turned shape grows about its center; its corner is as far from it as the pointer.
+        var turned = box
+        turned.rect = CGRect(x: 0.3, y: 0.3, width: 0.2, height: 0.3)
+        turned.rotation = .pi / 6
+        let size = CGSize(width: 400, height: 200)
+        let turnedCorner = RotatableAnnotationGeometry.corners(of: turned.rect, rotation: turned.rotation, in: size)[3]
+        let pointer = CGPoint(x: 160 + 70, y: 90 + 20)
+        let square = drag(turned, from: CGPoint(x: turnedCorner.x / 400, y: turnedCorner.y / 200),
+                          to: CGPoint(x: pointer.x / 400, y: pointer.y / 200), shift: true)
+        XCTAssertEqual(square.width * 400, hypot(70, 20) * 2.0.squareRoot(), accuracy: 1e-6)
+        XCTAssertEqual(square.height * 200, square.width * 400, accuracy: 1e-6)
+        XCTAssertEqual(square.midX, 0.4, accuracy: 1e-9)
+        XCTAssertEqual(square.midY, 0.45, accuracy: 1e-9)
+        XCTAssertEqual(editor.annotations[0].rotation, .pi / 6, accuracy: 1e-9)
+
+        // Without Shift, the turned square stretches again: its dragged corner is under the
+        // pointer in its own frame, and it keeps its center and turn.
+        var madeEven = turned
+        madeEven.rect = square
+        let squareCorner = RotatableAnnotationGeometry.corners(of: square, rotation: turned.rotation, in: size)[3]
+        let squareCenter = CGPoint(x: square.midX * 400, y: square.midY * 200)
+        let stretchedTo = RotatableAnnotationGeometry.rotate(CGPoint(x: squareCenter.x + 60, y: squareCenter.y + 25),
+                                                             around: squareCenter, by: turned.rotation)
+        let stretched = drag(madeEven, from: CGPoint(x: squareCorner.x / 400, y: squareCorner.y / 200),
+                             to: CGPoint(x: stretchedTo.x / 400, y: stretchedTo.y / 200), shift: false)
+        XCTAssertEqual(stretched.width * 400, 120, accuracy: 1e-6)
+        XCTAssertEqual(stretched.height * 200, 50, accuracy: 1e-6)
+        XCTAssertEqual(stretched.midX, 0.4, accuracy: 1e-9)
+        XCTAssertEqual(stretched.midY, 0.45, accuracy: 1e-9)
+        XCTAssertEqual(editor.annotations[0].rotation, .pi / 6, accuracy: 1e-9)
+    }
+
+    @MainActor
+    func testToolbarShapePickerChoosesTheNextShapeWithoutChangingTheSelection() throws {
+        let keys = ["screenshotEditor.shapeKind", "screenshotEditor.shapeToolKind"]
+        let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
+        let (editor, cleanup) = try makeEditor()
+        defer {
+            cleanup()
+            for (key, value) in zip(keys, saved) { UserDefaults.standard.set(value, forKey: key) }
+        }
+        editor.chooseShapeKind(.heart)
+        editor.selectedTool = .move
+        var star = ScreenshotAnnotation(tool: .shape, rect: CGRect(x: 0.2, y: 0.2, width: 0.3, height: 0.3),
+                                        color: .blue, lineWidth: 2, text: "", points: [])
+        star.shapeKind = .star
+        editor.annotations = [star]
+        editor.selectedAnnotationIndex = 0
+
+        editor.selectShapeTool()
+        XCTAssertEqual(editor.annotations[0].shapeKind, .star, "The Shape button leaves the selected star alone")
+        XCTAssertEqual(editor.selectedTool, .shape)
+        XCTAssertNil(editor.selectedAnnotationIndex)
+
+        editor.selectedAnnotationIndex = 0
+        editor.selectShapeTool(.triangle)
+        XCTAssertEqual(editor.annotations[0].shapeKind, .star)
+        XCTAssertEqual(editor.toolbarShapeKind, .triangle)
+
+        // The inspector's picker still converts the selected shape.
+        editor.selectedAnnotationIndex = 0
+        editor.chooseShapeKind(.diamond)
+        XCTAssertEqual(editor.annotations[0].shapeKind, .diamond)
+    }
+
+    @MainActor
     func testPointerExportCompositesOpacityAndShadow() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }

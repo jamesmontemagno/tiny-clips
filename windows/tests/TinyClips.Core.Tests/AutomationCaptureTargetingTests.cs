@@ -186,6 +186,48 @@ public sealed class AutomationCaptureTargetingTests
     }
 
     [Fact]
+    public void Annotations_MapShapeTypesAndClampTheirOptions()
+    {
+        var parsed = Parse("""
+            [
+              {"type":"star","bounds":{"x":0,"y":0,"width":40,"height":40},"starPoints":20,"starInnerRatio":0.05,"fillColor":"#FF00FF00"},
+              {"type":"polygon","bounds":{"x":0,"y":0,"width":40,"height":40},"polygonSides":8.4},
+              {"type":"triangle","bounds":{"x":0,"y":0,"width":40,"height":40}},
+              {"type":"diamond","bounds":{"x":0,"y":0,"width":40,"height":40}},
+              {"type":"heart","bounds":{"x":0,"y":0,"width":40,"height":40}},
+              {"type":"checkmark","bounds":{"x":0,"y":0,"width":40,"height":40},"fillColor":"#FF00FF00"},
+              {"type":"xmark","bounds":{"x":0,"y":0,"width":40,"height":40}},
+              {"type":"rectangle","bounds":{"x":0,"y":0,"width":40,"height":20},"cornerRadius":500},
+              {"type":"star","bounds":{"x":0,"y":0,"width":40,"height":40},"starPoints":4.5}
+            ]
+            """);
+
+        Assert.All(parsed.Take(7), a => Assert.Equal(EditTool.Shape, a.Tool));
+        Assert.Equal(
+            new[] { ShapeKind.Star, ShapeKind.Polygon, ShapeKind.Triangle, ShapeKind.Diamond, ShapeKind.Heart, ShapeKind.Checkmark, ShapeKind.XMark },
+            parsed.Take(7).Select(a => a.Shape));
+        Assert.Equal(12, parsed[0].ShapeOptions.StarPoints);
+        Assert.Equal(0.2, parsed[0].ShapeOptions.StarInnerRatio);
+        Assert.Equal(Windows.UI.Color.FromArgb(255, 0, 255, 0), parsed[0].FillColor);
+        Assert.Equal(8, parsed[1].ShapeOptions.PolygonSides);
+        Assert.Equal(0, parsed[5].FillColor.A);
+        Assert.Equal(10, parsed[7].CornerRadius);
+        Assert.Equal(5, parsed[8].ShapeOptions.StarPoints);
+    }
+
+    [Theory]
+    [InlineData("""[{"type":"polygon","bounds":{"x":0,"y":0,"width":40,"height":40},"starPoints":5}]""")]
+    [InlineData("""[{"type":"rectangle","bounds":{"x":0,"y":0,"width":40,"height":40},"starInnerRatio":0.5}]""")]
+    [InlineData("""[{"type":"star","bounds":{"x":0,"y":0,"width":40,"height":40},"polygonSides":6}]""")]
+    [InlineData("""[{"type":"ellipse","bounds":{"x":0,"y":0,"width":40,"height":40},"cornerRadius":4}]""")]
+    [InlineData("""[{"type":"heart","bounds":{"x":0,"y":0,"width":40,"height":40},"cornerRadius":4}]""")]
+    [InlineData("""[{"type":"star","bounds":{"x":0,"y":0,"width":40,"height":40},"starPoints":"5"}]""")]
+    [InlineData("""[{"type":"triangle","bounds":{"x":0,"y":0,"width":0,"height":40}}]""")]
+    [InlineData("""[{"type":"hexagon","bounds":{"x":0,"y":0,"width":40,"height":40}}]""")]
+    public void Annotations_RejectMisplacedShapeOptions(string json) =>
+        AssertInvalid(() => Parse(json));
+
+    [Fact]
     public void Annotations_MapMagnifyInSourcePixels()
     {
         var parsed = Parse("""
@@ -360,7 +402,7 @@ public sealed class AutomationCaptureTargetingTests
     [InlineData("""[]""")]
     [InlineData("""[1]""")]
     [InlineData("""[{"bounds":{"x":0,"y":0,"width":1,"height":1}}]""")]
-    [InlineData("""[{"type":"star","bounds":{"x":0,"y":0,"width":1,"height":1}}]""")]
+    [InlineData("""[{"type":"hexagram","bounds":{"x":0,"y":0,"width":1,"height":1}}]""")]
     [InlineData("""[{"type":"rectangle"}]""")]
     [InlineData("""[{"type":"rectangle","bounds":{"x":0,"y":0,"width":1}}]""")]
     [InlineData("""[{"type":"rectangle","bounds":{"x":0,"y":0,"width":1,"height":1,"depth":1}}]""")]

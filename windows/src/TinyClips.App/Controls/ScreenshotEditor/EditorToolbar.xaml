@@ -65,22 +65,47 @@
                     Margin="4,3"
                     Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
                 <ToggleButton
-                    x:Name="ToolRectangle"
-                    AutomationProperties.AutomationId="EditorToolRectangle"
-                    AutomationProperties.Name="Rectangle"
-                    Click="OnToolClick"
-                    Tag="Rectangle"
-                    ToolTipService.ToolTip="Rectangle (R) — hold Shift for square">
-                    <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE71A;" />
-                </ToggleButton>
-                <ToggleButton
-                    x:Name="ToolEllipse"
-                    AutomationProperties.AutomationId="EditorToolEllipse"
-                    AutomationProperties.Name="Ellipse"
-                    Click="OnToolClick"
-                    Tag="Ellipse"
-                    ToolTipService.ToolTip="Ellipse (O) — hold Shift for circle">
-                    <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xEA3A;" />
+                    x:Name="ToolShape"
+                    AutomationProperties.AutomationId="EditorToolShape"
+                    AutomationProperties.Name="Shape"
+                    AutomationProperties.HelpText="Press again to choose rectangle, ellipse, star, triangle, diamond, polygon, heart, checkmark or X mark"
+                    Click="OnShapeToolClick"
+                    Tag="Shape"
+                    ToolTipService.ToolTip="Shape (S) — click again for more shapes, hold Shift for even sides">
+                    <ToggleButton.ContextFlyout>
+                        <Flyout x:Name="ShapeFlyout" Placement="RightEdgeAlignedTop">
+                            <StackPanel Spacing="8">
+                                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Shapes" />
+                                <Grid
+                                    x:Name="ShapeGrid"
+                                    AutomationProperties.Name="Shapes"
+                                    ColumnSpacing="4"
+                                    RowSpacing="4"
+                                    TabFocusNavigation="Once"
+                                    XYFocusKeyboardNavigation="Enabled">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                </Grid>
+                            </StackPanel>
+                        </Flyout>
+                    </ToggleButton.ContextFlyout>
+                    <Grid Width="44" Height="44">
+                        <Border x:Name="ShapeToolIcon" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Polygon
+                            Margin="0,0,5,5"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Bottom"
+                            Fill="{ThemeResource TextFillColorSecondaryBrush}"
+                            Points="5,0 5,5 0,5" />
+                    </Grid>
                 </ToggleButton>
                 <ToggleButton
                     x:Name="ToolArrow"

@@ -83,6 +83,14 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   lenses and arrows nudge the selected lens (hold `Shift` for ten pixels). Unlike view zoom,
   the lens is part of the saved or copied image. **Expand canvas to fit annotations** controls
   whether it can extend past the screenshot. Lenses mask redacted pixels and sit below other markup.
+  **Shape** (`S`) draws the last shape you used; its flyout offers **Rectangle** (`R`), **Ellipse**
+  (`O`), **Star**, **Triangle**, **Diamond**, **Polygon**, **Heart**, **Checkmark**, and **X mark**.
+  Hold `Shift` for even sides, while drawing or while dragging a selected shape's corner. The
+  inspector rounds a rectangle's corners (0–100 px), sets a star's points (4–12) and pointiness, or
+  a polygon's sides (5–12), and can switch a selected shape to another kind. Closed shapes can be
+  filled; checkmarks and X marks are strokes only.
+  `editor.annotate` accepts the same kinds as `type`, with `cornerRadius`, `starPoints`,
+  `starInnerRatio`, and `polygonSides`; a `screenshotEditorDefaultTool` of `shape` opens the last kind.
   In **Text** (`T`), click the image or choose **Add text at center**. Type above the live preview:
   `Enter` starts a line; `Ctrl+Enter` applies. **Callout** offers **None** (ordinary text),
   **Rectangle**, **Oval**, and **Thought bubble**. The inspector and dialog have the same shape
@@ -445,14 +453,16 @@ not the package version, when replacing the highlights.
   second, `Home`/`End` go to the start and the end of the trimmed video, `I`/`O` start and end the
   video at the playhead, `S` split the scene at the playhead, `Z` add a zoom at the playhead, `X`
   start a cut at the playhead, `R` play the two seconds from the playhead twice as fast, `A` arrow,
-  `C` callout, `T` text, `H` rectangle, `E` ellipse, `B` redaction, `M` emoji at the playhead,
+  `C` callout, `T` text, `H` rectangle, `E` ellipse, `B` redaction, `M` emoji at the playhead
+  (**Shapes** in **Annotate** adds a star, triangle, diamond, polygon, heart, checkmark, or X mark),
   `Delete` or `Backspace` remove the selected zoom, cut, speed change, or annotation, `Ctrl+D`
   duplicate the selected annotation, `Ctrl+C` copy one selected annotation, `Ctrl+V` paste an
   annotation at the displayed playhead (also available as **Copy** / **Paste** in **Annotate**,
   even with an empty annotation list), `1`–`4` layout of the scene the playhead is in,
   `Ctrl+Z`/`Ctrl+Y` (or `Ctrl+Shift+Z`) undo and redo, `Ctrl+E` export, `Ctrl+O` open a saved project, `Ctrl+S` save
   this project, `Ctrl+Shift+S` save the project as a new name/location (if assigned to Stop recording,
-  that global shortcut takes priority only while recording), `Esc` stop an export or a save, and otherwise close
+  that global shortcut takes priority only while recording), `Esc` stop an export or a save, let
+  go of the selected annotation (as clicking the preview away from it does), and otherwise close
   the editor as its close button does: a recording that was never exported asks what to do with
   it, and a project that was exported asks first unless **Confirm before closing editors with
   Esc** is turned off in General settings. While a lane has the keyboard focus, `Left`/`Right`
@@ -466,6 +476,8 @@ not the package version, when replacing the highlights.
   **Advanced → Attach to** pins it to a point on the recording (**Screen**) or to a spot in the
   output (**Frame**). The lens includes the visible camera and click rings, masks redacted pixels,
   and stays below other annotations. In Studio, `M` still adds an emoji.
+  Drag a shape's corner on the preview to resize it; hold `Shift` while dragging for a perfect
+  shape (equal sides, as in the screenshot editor). The opposite corner stays put; redactions resize freely.
   Text-entry controls retain native text copy/paste. Annotation clipboard actions are UI-only,
   not Agent API commands, and are unavailable during playback, dragging, export, or project save.
   Paste preserves position, size, attachment, style, and edited playback duration, clamping to

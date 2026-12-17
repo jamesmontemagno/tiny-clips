@@ -627,6 +627,18 @@ public sealed record StudioAnnotation
     /// <summary><c>#RRGGBB</c> in place of the style's text color. Anything else leaves the style's.</summary>
     public string TextColor { get; init; } = string.Empty;
 
+    /// <summary>
+    /// For a text box: how opaque its fill is, 0 to 1, while the text stays opaque. Null leaves it
+    /// fully opaque and is not written, so older projects and readers are unchanged.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? FillOpacity { get; init; }
+
+    /// <summary><see cref="FillOpacity"/> as it is drawn: clamped, and 1 for every kind but text.</summary>
+    [JsonIgnore]
+    public double ResolvedFillOpacity =>
+        Kind == StudioAnnotationKinds.Text && FillOpacity is { } opacity && double.IsFinite(opacity) ? Math.Clamp(opacity, 0, 1) : 1;
+
     /// <summary>What <see cref="Size"/> is multiplied by.</summary>
     public double Scale { get; init; } = 1;
     public double Rotation { get; init; }
@@ -659,11 +671,26 @@ public sealed record StudioAnnotation
     /// <summary>For a rectangle: the rounding of its corners as a share of the canvas's short side.</summary>
     public double CornerRadius { get; init; }
 
-    /// <summary>For a rectangle or an ellipse: <c>#RRGGBB</c> to fill the inside with. Anything else leaves it empty.</summary>
+    /// <summary>For a closed shape: <c>#RRGGBB</c> to fill the inside with. Anything else leaves it empty.</summary>
     public string ShapeFill { get; init; } = string.Empty;
 
     /// <summary>How opaque <see cref="ShapeFill"/> is.</summary>
     public double ShapeFillOpacity { get; init; } = 0.35;
+
+    /// <summary>For a star: how many points it has. Null leaves the default and is not written.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? StarPoints { get; init; }
+
+    /// <summary>For a star: the radius of its inner corners as a share of its outer radius.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? StarInnerRatio { get; init; }
+
+    /// <summary>For a polygon: how many sides it has.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? PolygonSides { get; init; }
+
+    [JsonIgnore]
+    public ShapeOptions ShapeOptions => ShapeOptions.Resolve(StarPoints, StarInnerRatio, PolygonSides);
 
     /// <summary>For a redaction: how what is under it is hidden.</summary>
     public StudioRedactStyle RedactStyle { get; init; } = StudioRedactStyle.Blur;

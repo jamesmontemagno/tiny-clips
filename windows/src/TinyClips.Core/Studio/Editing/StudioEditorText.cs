@@ -501,7 +501,7 @@ public static class StudioEditorText
 
     private const int AnnotationLabelLength = 24;
 
-    /// <summary>What a kind of annotation is called: <c>Arrow</c>, <c>Callout</c>, <c>Text</c>, <c>Rectangle</c>, <c>Ellipse</c>, <c>Redaction</c> or <c>Emoji</c>. Another kind is an <c>Annotation</c>.</summary>
+    /// <summary>What a kind of annotation is called: <c>Arrow</c>, <c>Callout</c>, <c>Text</c>, <c>Rectangle</c>, <c>Ellipse</c>, a shape such as <c>Star</c>, <c>Redaction</c> or <c>Emoji</c>. Another kind is an <c>Annotation</c>.</summary>
     public static string GetAnnotationKindName(string kind) => kind switch
     {
         StudioAnnotationKinds.Arrow => "Arrow",
@@ -509,6 +509,13 @@ public static class StudioEditorText
         StudioAnnotationKinds.Text => "Text",
         StudioAnnotationKinds.Rectangle => "Rectangle",
         StudioAnnotationKinds.Ellipse => "Ellipse",
+        StudioAnnotationKinds.Star => "Star",
+        StudioAnnotationKinds.Triangle => "Triangle",
+        StudioAnnotationKinds.Diamond => "Diamond",
+        StudioAnnotationKinds.Polygon => "Polygon",
+        StudioAnnotationKinds.Heart => "Heart",
+        StudioAnnotationKinds.Checkmark => "Checkmark",
+        StudioAnnotationKinds.XMark => "X mark",
         StudioAnnotationKinds.Redact => "Redaction",
         StudioAnnotationKinds.Emoji => "Emoji",
         StudioAnnotationKinds.Magnify => "Magnify",

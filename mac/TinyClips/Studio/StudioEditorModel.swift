@@ -2287,12 +2287,14 @@ struct StudioEditorModel: Equatable, Sendable {
     mutating func mutate(_ body: (inout StudioProject) -> Void) {
         typingInAnnotation = nil
         choosingColorInAnnotation = nil
+        // The group already owns the snapshot. Compare it once, on release.
+        if groupedSnapshot != nil {
+            body(&project)
+            return
+        }
         let before = editableState
         body(&project)
-        guard before != editableState else { return }
-        if groupedSnapshot == nil {
-            pushUndo(before)
-        }
+        pushUndo(before)
     }
 
     private mutating func pushUndo(_ snapshot: StudioEditableState) {

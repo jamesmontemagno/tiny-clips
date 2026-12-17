@@ -4,6 +4,11 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 
 ## Unreleased
 
+### Added
+- `editor.annotate` accepts the new screenshot shapes `star`, `triangle`, `diamond`, `polygon`, `heart`, `checkmark`, and `xmark` on macOS and Windows, alongside `rectangle` and `ellipse`. Stars take `starPoints` (4–12) and `starInnerRatio` (0.2–0.9), polygons take `polygonSides` (5–12), and rectangles now accept `cornerRadius`. `screenshotEditorDefaultTool` accepts `shape`.
+- `studio.project.edit` accepts the same shapes as timed Studio annotations, with `starPoints`, `starInnerRatio`, and `polygonSides`. Checkmarks and x marks are open strokes and ignore `shapeFill`.
+- `studio.project.edit` accepts `fillOpacity` (0–1, clamped when drawn) on `text` annotations to make the box behind the text see-through on macOS and Windows. It is rejected on other kinds and when it isn't a number.
+
 ## 0.5.0 - 2026-12-15
 
 ### Added

@@ -1755,34 +1755,7 @@
                                 </StackPanel>
                             </Button>
                             <Button
-                                Grid.Column="3"
-                                AutomationProperties.AutomationId="StudioAddRectangleButton"
-                                AutomationProperties.Name="Add rectangle"
-                                Click="{x:Bind ViewModel.AddRectangleAtPlayhead}"
-                                IsEnabled="{x:Bind ViewModel.CanAddAnnotation, Mode=OneWay}"
-                                Style="{StaticResource StudioAnnotationToolTileStyle}"
-                                ToolTipService.ToolTip="Add a rectangle at the playhead (H)">
-                                <StackPanel Spacing="4">
-                                    <FontIcon FontSize="16" Glyph="{x:Bind editing:StudioGlyphs.AddRectangle}" />
-                                    <TextBlock FontSize="12" Text="Rectangle" />
-                                </StackPanel>
-                            </Button>
-                            <Button
                                 Grid.Row="1"
-                                AutomationProperties.AutomationId="StudioAddEllipseButton"
-                                AutomationProperties.Name="Add ellipse"
-                                Click="{x:Bind ViewModel.AddEllipseAtPlayhead}"
-                                IsEnabled="{x:Bind ViewModel.CanAddAnnotation, Mode=OneWay}"
-                                Style="{StaticResource StudioAnnotationToolTileStyle}"
-                                ToolTipService.ToolTip="Add an ellipse at the playhead (E)">
-                                <StackPanel Spacing="4">
-                                    <FontIcon FontSize="16" Glyph="{x:Bind editing:StudioGlyphs.AddEllipse}" />
-                                    <TextBlock FontSize="12" Text="Ellipse" />
-                                </StackPanel>
-                            </Button>
-                            <Button
-                                Grid.Row="1"
-                                Grid.Column="1"
                                 AutomationProperties.AutomationId="StudioAddRedactionButton"
                                 AutomationProperties.Name="Add redaction"
                                 Click="{x:Bind ViewModel.AddRedactionAtPlayhead}"
@@ -1796,7 +1769,7 @@
                             </Button>
                             <Button
                                 Grid.Row="1"
-                                Grid.Column="2"
+                                Grid.Column="1"
                                 AutomationProperties.AutomationId="StudioAddEmojiButton"
                                 AutomationProperties.Name="Add emoji"
                                 Click="{x:Bind ViewModel.AddEmojiAtPlayhead}"
@@ -1810,7 +1783,7 @@
                             </Button>
                             <Button
                                 Grid.Row="1"
-                                Grid.Column="3"
+                                Grid.Column="2"
                                 AutomationProperties.AutomationId="StudioAddMagnifyButton"
                                 AutomationProperties.Name="Add magnifying lens"
                                 Click="{x:Bind ViewModel.AddMagnifyAtPlayhead}"
@@ -1820,6 +1793,21 @@
                                 <StackPanel Spacing="4">
                                     <FontIcon FontSize="16" Glyph="{x:Bind editing:StudioGlyphs.AddMagnify}" />
                                     <TextBlock FontSize="12" Text="Magnify" />
+                                </StackPanel>
+                            </Button>
+                            <Button
+                                Grid.Column="3"
+                                AutomationProperties.AutomationId="StudioAddShapeButton"
+                                AutomationProperties.Name="Add shape"
+                                IsEnabled="{x:Bind ViewModel.CanAddAnnotation, Mode=OneWay}"
+                                Style="{StaticResource StudioAnnotationToolTileStyle}"
+                                ToolTipService.ToolTip="Add a shape at the playhead: rectangle (H), ellipse (E), star, triangle, diamond, polygon, heart, checkmark, or X mark">
+                                <Button.Flyout>
+                                    <MenuFlyout x:Name="AddShapeMenu" Placement="BottomEdgeAlignedLeft" />
+                                </Button.Flyout>
+                                <StackPanel Spacing="4">
+                                    <FontIcon FontSize="16" Glyph="{x:Bind editing:StudioGlyphs.AddShape}" />
+                                    <TextBlock FontSize="12" Text="Shapes" />
                                 </StackPanel>
                             </Button>
                         </Grid>
@@ -2065,6 +2053,18 @@
                                         ColorChanged="OnAnnotationFillColorChanged"
                                         ColorChoiceEnded="OnAnnotationColorChoiceEnded" />
                                 </StackPanel>
+                                <!--  A text box's fill can be see-through; its text stays opaque.  -->
+                                <local:StudioSliderRow
+                                    Title="Fill opacity"
+                                    GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                    GestureStarted="{x:Bind ViewModel.BeginGesture}"
+                                    Maximum="1"
+                                    Minimum="0"
+                                    SliderAutomationId="StudioAnnotationFillOpacitySlider"
+                                    Step="0.05"
+                                    ValueText="{x:Bind ViewModel.AnnotationFillOpacityText, Mode=OneWay}"
+                                    Value="{x:Bind ViewModel.AnnotationFillOpacity, Mode=TwoWay}"
+                                    Visibility="{x:Bind ViewModel.HasAnnotationFillOpacity, Mode=OneWay}" />
                                 </StackPanel>
                                 <StackPanel Spacing="4" Visibility="{x:Bind ViewModel.HasAnnotationTextColor, Mode=OneWay}">
                                     <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="Text color" />
@@ -2098,8 +2098,8 @@
                                     ValueText="{x:Bind ViewModel.AnnotationRotationText, Mode=OneWay}"
                                     Value="{x:Bind ViewModel.AnnotationRotation, Mode=TwoWay}" />
 
-                                <!--  The inside of a rectangle or an ellipse, under its outline.  -->
-                                <StackPanel Spacing="4" Visibility="{x:Bind ViewModel.HasAnnotationShape, Mode=OneWay}">
+                                <!--  The inside of a closed shape, under its outline.  -->
+                                <StackPanel Spacing="4" Visibility="{x:Bind ViewModel.HasAnnotationShapeFill, Mode=OneWay}">
                                     <CheckBox
                                         AutomationProperties.AutomationId="StudioAnnotationShapeFillCheckBox"
                                         Content="Fill inside"
@@ -2137,6 +2137,39 @@
                                     ValueText="{x:Bind ViewModel.AnnotationCornerRadiusText, Mode=OneWay}"
                                     Value="{x:Bind ViewModel.AnnotationCornerRadius, Mode=TwoWay}"
                                     Visibility="{x:Bind ViewModel.HasAnnotationCornerRadius, Mode=OneWay}" />
+                                <local:StudioSliderRow
+                                    Title="Points"
+                                    GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                    GestureStarted="{x:Bind ViewModel.BeginGesture}"
+                                    Maximum="12"
+                                    Minimum="4"
+                                    SliderAutomationId="StudioAnnotationStarPointsSlider"
+                                    Step="1"
+                                    ValueText="{x:Bind ViewModel.AnnotationStarPointsText, Mode=OneWay}"
+                                    Value="{x:Bind ViewModel.AnnotationStarPoints, Mode=TwoWay}"
+                                    Visibility="{x:Bind ViewModel.HasAnnotationStar, Mode=OneWay}" />
+                                <local:StudioSliderRow
+                                    Title="Inner radius"
+                                    GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                    GestureStarted="{x:Bind ViewModel.BeginGesture}"
+                                    Maximum="0.9"
+                                    Minimum="0.2"
+                                    SliderAutomationId="StudioAnnotationStarInnerRatioSlider"
+                                    Step="0.05"
+                                    ValueText="{x:Bind ViewModel.AnnotationStarInnerRatioText, Mode=OneWay}"
+                                    Value="{x:Bind ViewModel.AnnotationStarInnerRatio, Mode=TwoWay}"
+                                    Visibility="{x:Bind ViewModel.HasAnnotationStar, Mode=OneWay}" />
+                                <local:StudioSliderRow
+                                    Title="Sides"
+                                    GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                    GestureStarted="{x:Bind ViewModel.BeginGesture}"
+                                    Maximum="12"
+                                    Minimum="5"
+                                    SliderAutomationId="StudioAnnotationPolygonSidesSlider"
+                                    Step="1"
+                                    ValueText="{x:Bind ViewModel.AnnotationPolygonSidesText, Mode=OneWay}"
+                                    Value="{x:Bind ViewModel.AnnotationPolygonSides, Mode=TwoWay}"
+                                    Visibility="{x:Bind ViewModel.HasAnnotationPolygon, Mode=OneWay}" />
 
                                 <!--  How big an area is, for the keyboard: on the preview its corners do the same.  -->
                                 <StackPanel Spacing="4" Visibility="{x:Bind ViewModel.HasAnnotationArea, Mode=OneWay}">

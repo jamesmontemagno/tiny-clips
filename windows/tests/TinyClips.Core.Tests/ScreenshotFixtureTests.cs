@@ -260,6 +260,73 @@ public sealed class ScreenshotFixtureTests
         }
     }
 
+    [Fact]
+    public void SharedShapeFixturesMatchWindowsImplementation()
+    {
+        var cases = Cases("shapes", "shapes.json").ToArray();
+        Assert.NotEmpty(cases);
+        foreach (var (label, testCase) in cases)
+        {
+            Assert.True(ShapeGeometry.TryParseSettingId(testCase.GetProperty("kind").GetString(), out var kind), label);
+            var bounds = ReadRect(testCase.GetProperty("bounds"));
+            var expected = testCase.GetProperty("expected");
+            double? Optional(string name) =>
+                testCase.TryGetProperty(name, out var value) ? value.GetDouble() : null;
+            var options = ShapeOptions.Resolve(Optional("starPoints"), Optional("starInnerRatio"), Optional("polygonSides"));
+
+            Assert.Equal(expected.GetProperty("closed").GetBoolean(), kind.IsClosed());
+            Assert.Equal(expected.GetProperty("fillable").GetBoolean(), kind.IsFillable());
+            if (expected.TryGetProperty("starPoints", out var points))
+            {
+                Assert.Equal(points.GetInt32(), options.StarPoints);
+                Assert.InRange(Math.Abs(expected.GetProperty("starInnerRatio").GetDouble() - options.StarInnerRatio), 0, Tolerance);
+            }
+            if (expected.TryGetProperty("polygonSides", out var sides))
+            {
+                Assert.Equal(sides.GetInt32(), options.PolygonSides);
+            }
+            if (expected.TryGetProperty("rect", out var rect))
+            {
+                AssertRect(rect, bounds, label);
+                if (expected.TryGetProperty("cornerRadius", out var radius))
+                {
+                    var actual = ShapeGeometry.ClampCornerRadius(Optional("cornerRadius") ?? 0, bounds.Width, bounds.Height);
+                    Assert.InRange(Math.Abs(radius.GetDouble() - actual), 0, Tolerance);
+                }
+                continue;
+            }
+
+            var outline = ShapeGeometry.Outline(kind, bounds, options);
+            Assert.Equal(expected.GetProperty("closed").GetBoolean(), outline.IsClosed);
+            if (expected.TryGetProperty("subpaths", out var subpaths))
+            {
+                var expectedPaths = subpaths.EnumerateArray().ToArray();
+                Assert.Equal(expectedPaths.Length, outline.Subpaths.Count);
+                for (var i = 0; i < expectedPaths.Length; i++)
+                {
+                    var expectedPoints = expectedPaths[i].EnumerateArray().ToArray();
+                    Assert.Equal(expectedPoints.Length, outline.Subpaths[i].Count);
+                    for (var j = 0; j < expectedPoints.Length; j++)
+                    {
+                        AssertPoint(expectedPoints[j], outline.Subpaths[i][j], $"{label} subpath {i} point {j}");
+                    }
+                }
+            }
+            else
+            {
+                AssertPoint(expected.GetProperty("start"), outline.Start, label);
+                var curves = expected.GetProperty("curves").EnumerateArray().ToArray();
+                Assert.Equal(curves.Length, outline.Curves.Count);
+                for (var i = 0; i < curves.Length; i++)
+                {
+                    AssertPoint(curves[i].GetProperty("control1"), outline.Curves[i].Control1, $"{label} curve {i}");
+                    AssertPoint(curves[i].GetProperty("control2"), outline.Curves[i].Control2, $"{label} curve {i}");
+                    AssertPoint(curves[i].GetProperty("end"), outline.Curves[i].End, $"{label} curve {i}");
+                }
+            }
+        }
+    }
+
     private static IEnumerable<(string Label, JsonElement Case)> Cases(string folder, string fileName)
     {
         var file = Path.Combine(AppContext.BaseDirectory, "ScreenshotFixtures", folder, fileName);

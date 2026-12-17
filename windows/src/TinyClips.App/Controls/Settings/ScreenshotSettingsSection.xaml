@@ -175,6 +175,7 @@
                         <ComboBoxItem Content="Crop" />
                         <ComboBoxItem Content="Rectangle" />
                         <ComboBoxItem Content="Ellipse" />
+                        <ComboBoxItem Content="Last shape used" />
                         <ComboBoxItem Content="Arrow" />
                         <ComboBoxItem Content="Line" />
                         <ComboBoxItem Content="Pen" />

@@ -769,6 +769,17 @@ struct ScreenshotEditorCanvasView: View {
                 rotated.draw(text, in: CalloutTextLayout.contentRect(for: annotation, body: body, scale: scale))
             }
 
+        case .rectangle where annotation.shapeParameters.cornerRadius > 0:
+            let (ctx, rect) = rotatedDrawing(context, annotation: annotation, scaledRect: scaledRect)
+            var parameters = annotation.shapeParameters
+            parameters.cornerRadius *= pixelScale
+            let path = Path(ShapeGeometry.path(for: .rectangle, in: rect.standardized, parameters: parameters))
+            if annotation.fillColor != .clear {
+                ctx.fill(path, with: .color(annotation.fillColor))
+            }
+            strokeAligned(path, alignment: annotation.strokeAlignment, color: color,
+                          style: StrokeStyle(lineWidth: lineWidth, lineJoin: annotation.lineJoin.cgLineJoin), in: ctx)
+
         case .rectangle:
             let (ctx, rect) = rotatedDrawing(context, annotation: annotation, scaledRect: scaledRect)
             if annotation.fillColor != .clear {
@@ -783,6 +794,22 @@ struct ScreenshotEditorCanvasView: View {
                 ctx.fill(Path(ellipseIn: rect), with: .color(annotation.fillColor))
             }
             strokeAligned(Path(ellipseIn: rect), alignment: annotation.strokeAlignment, color: color, style: StrokeStyle(lineWidth: lineWidth), in: ctx)
+
+        case .shape:
+            let (ctx, rect) = rotatedDrawing(context, annotation: annotation, scaledRect: scaledRect)
+            let kind = annotation.shapeKind
+            let path = Path(ShapeGeometry.path(for: kind, in: rect.standardized, parameters: annotation.shapeParameters))
+            if kind.isClosed {
+                if annotation.fillColor != .clear {
+                    ctx.fill(path, with: .color(annotation.fillColor))
+                }
+                strokeAligned(path, alignment: annotation.strokeAlignment, color: color,
+                              style: StrokeStyle(lineWidth: lineWidth, lineJoin: annotation.lineJoin.cgLineJoin), in: ctx)
+            } else {
+                ctx.stroke(path, with: .color(color),
+                           style: StrokeStyle(lineWidth: lineWidth, lineCap: annotation.startCap.cgLineCap,
+                                              lineJoin: annotation.lineJoin.cgLineJoin))
+            }
 
         case .arrow:
             let linePoints = viewModel.scaledLinePoints(for: annotation, imageSize: imageSize, origin: origin)

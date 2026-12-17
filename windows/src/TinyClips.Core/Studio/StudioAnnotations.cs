@@ -14,11 +14,30 @@ public static class StudioAnnotationKinds
     public const string Redact = "redact";
     public const string Emoji = "emoji";
     public const string Magnify = "magnify";
+    public const string Star = "star";
+    public const string Triangle = "triangle";
+    public const string Diamond = "diamond";
+    public const string Polygon = "polygon";
+    public const string Heart = "heart";
+    public const string Checkmark = "checkmark";
+    public const string XMark = "xmark";
 
-    public static bool IsKnown(string? kind) => kind is Arrow or Callout or Text or Rectangle or Ellipse or Redact or Emoji or Magnify;
+    /// <summary>Every outlined shape, in the order the add menu lists them.</summary>
+    public static readonly IReadOnlyList<string> Shapes = [Rectangle, Ellipse, Star, Triangle, Diamond, Polygon, Heart, Checkmark, XMark];
 
-    /// <summary>Whether a kind covers an area (a rectangle, an ellipse or a redaction) instead of pointing at a place.</summary>
-    public static bool IsArea(string? kind) => kind is Rectangle or Ellipse or Redact;
+    public static bool IsKnown(string? kind) => kind is Arrow or Callout or Text or Redact or Emoji or Magnify || IsShape(kind);
+
+    /// <summary>Whether a kind is an outlined shape stretched to its area: a rectangle, an ellipse, a star and the rest.</summary>
+    public static bool IsShape(string? kind) => kind is Rectangle or Ellipse or Star or Triangle or Diamond or Polygon or Heart or Checkmark or XMark;
+
+    /// <summary>Whether a shape can be filled. A checkmark and an X mark are open strokes and never are.</summary>
+    public static bool IsFillable(string? kind) => IsShape(kind) && kind is not (Checkmark or XMark);
+
+    /// <summary>Whether a kind covers an area (a shape or a redaction) instead of pointing at a place.</summary>
+    public static bool IsArea(string? kind) => IsShape(kind) || kind is Redact;
+
+    public static TinyClips.Core.Editing.ShapeKind? ToShapeKind(string? kind) =>
+        IsShape(kind) && TinyClips.Core.Editing.ShapeGeometry.TryParseSettingId(kind, out var shape) ? shape : null;
 }
 
 /// <summary>
@@ -60,6 +79,12 @@ public readonly record struct StudioResolvedAnnotation(
     public string ShapeFill { get; init; } = string.Empty;
 
     public double ShapeFillOpacity { get; init; }
+
+    /// <summary>How opaque a text box's fill is, 0 to 1. Always 1 for other kinds.</summary>
+    public double FillOpacity { get; init; } = 1;
+
+    /// <summary>A star's points and pointiness and a polygon's sides, clamped.</summary>
+    public TinyClips.Core.Editing.ShapeOptions ShapeOptions { get; init; } = TinyClips.Core.Editing.ShapeOptions.Default;
 
     public StudioRedactStyle RedactStyle { get; init; }
 
@@ -344,7 +369,10 @@ public static class StudioAnnotationGeometry
         var center = kind == StudioAnnotationKinds.Callout ? new StudioPoint(anchor.X + offset.X, anchor.Y + offset.Y) : anchor;
         var maxTextWidth = Math.Max(font, (canvasWidth * MaxBoxWidthInCanvases) - (2 * font * PadXInFonts));
         resolved = new StudioResolvedAnnotation(
-            index, kind, opacity, fill, textColor, anchor, 0, default, default, 0, false, center, font, maxTextWidth, font * RadiusInFonts, annotation.Text);
+            index, kind, opacity, fill, textColor, anchor, 0, default, default, 0, false, center, font, maxTextWidth, font * RadiusInFonts, annotation.Text)
+        {
+            FillOpacity = annotation.ResolvedFillOpacity,
+        };
         return true;
     }
 
@@ -406,8 +434,9 @@ public static class StudioAnnotationGeometry
             index, annotation.Kind, opacity, fill, textColor, center, stroke, default, default, 0, false, default, 0, 0, radius, string.Empty)
         {
             Rect = rect,
-            ShapeFill = GetCustomColor(annotation.ShapeFill) ?? string.Empty,
+            ShapeFill = StudioAnnotationKinds.IsFillable(annotation.Kind) ? GetCustomColor(annotation.ShapeFill) ?? string.Empty : string.Empty,
             ShapeFillOpacity = Math.Clamp(annotation.ShapeFillOpacity, 0, 1),
+            ShapeOptions = annotation.ShapeOptions,
         };
         return true;
     }
@@ -479,6 +508,13 @@ public static class StudioAnnotationGeometry
     /// on the middle of the canvas when it comes close, and the area never grows too small to take
     /// hold of again. Null when it isn't in the picture.
     /// </summary>
+    /// <param name="keepsSidesEqual">
+    /// Shift on a corner of a shape: its sides stay equal in the picture, a square, a circle or a
+    /// regular star, as Shift draws a shape in the screenshot editor. The corner goes as far as the
+    /// pointer does along either side, never past the corner that stays, and no further than the
+    /// project's numbers can hold. It does not settle on a center line, which would make the sides
+    /// unequal again. A redaction, and a move of the whole shape, are not changed by it.
+    /// </param>
     public static StudioAnnotationMove? GetAreaMoved(
         StudioAnnotation annotation,
         StudioAnnotationPart part,
@@ -486,7 +522,8 @@ public static class StudioAnnotationGeometry
         double byY,
         in StudioResolvedFrame frame,
         double canvasWidth,
-        double canvasHeight)
+        double canvasHeight,
+        bool keepsSidesEqual = false)
     {
         ArgumentNullException.ThrowIfNull(annotation);
         if (!double.IsFinite(byX) || !double.IsFinite(byY) || !(canvasWidth > 0) || !(canvasHeight > 0)
@@ -497,8 +534,9 @@ public static class StudioAnnotationGeometry
 
         var shortSide = Math.Min(canvasWidth, canvasHeight);
         var reach = shortSide * SnapShareOfShortSide;
-        if (NormalizeRotation(annotation.Rotation) != 0 &&
-            part is StudioAnnotationPart.TopLeft or StudioAnnotationPart.TopRight or StudioAnnotationPart.BottomLeft or StudioAnnotationPart.BottomRight)
+        var isCorner = part is StudioAnnotationPart.TopLeft or StudioAnnotationPart.TopRight or StudioAnnotationPart.BottomLeft or StudioAnnotationPart.BottomRight;
+        var isEven = isCorner && keepsSidesEqual && StudioAnnotationKinds.IsShape(annotation.Kind);
+        if (isEven || (NormalizeRotation(annotation.Rotation) != 0 && isCorner))
         {
             reach = 0;
         }
@@ -521,6 +559,21 @@ public static class StudioAnnotationGeometry
             isOnHorizontalCenter = Math.Abs(y - midY) <= reach;
             x = isOnVerticalCenter ? midX : x;
             y = isOnHorizontalCenter ? midY : y;
+            if (isEven)
+            {
+                var stayX = isLeft ? right : left;
+                var stayY = isTop ? bottom : top;
+                var signX = isLeft ? -1 : 1;
+                var signY = isTop ? -1 : 1;
+                var side = Math.Min(
+                    LargestEvenSide(annotation.Attach, frame, canvasWidth, canvasHeight),
+                    Math.Max(smallest, Math.Max(signX * (x - stayX), signY * (y - stayY))));
+                x = stayX + (signX * side);
+                y = stayY + (signY * side);
+                isOnVerticalCenter = false;
+                isOnHorizontalCenter = false;
+            }
+
             if (isLeft)
             {
                 left = Math.Min(x, right - smallest);
@@ -608,6 +661,16 @@ public static class StudioAnnotationGeometry
             Height = height,
         };
     }
+
+    /// <summary>
+    /// The longest equal sides, in canvas pixels, that an area's width and height can both hold:
+    /// they are kept as shares of the canvas, or of the recording where it is fixed to the screen,
+    /// and neither share goes past 1.
+    /// </summary>
+    private static double LargestEvenSide(StudioAnnotationAttach attach, in StudioResolvedFrame frame, double canvasWidth, double canvasHeight) =>
+        attach == StudioAnnotationAttach.Screen && frame.Screen is { } screen && screen.Source.Width > 0 && screen.Source.Height > 0
+            ? Math.Min(screen.Rect.Width / screen.Source.Width, screen.Rect.Height / screen.Source.Height)
+            : Math.Min(canvasWidth, canvasHeight);
 
     /// <summary>The box of a callout or a text whose text measures <paramref name="textWidth"/> by <paramref name="textHeight"/>.</summary>
     public static StudioAnnotationBox LayoutBox(in StudioResolvedAnnotation resolved, double textWidth, double textHeight, double canvasWidth, double canvasHeight)
@@ -761,12 +824,16 @@ public static class StudioAnnotationGeometry
         var offsetY = Math.Clamp(annotation.OffsetY, -1, 1);
         var far = new StudioPoint(anchor.X + (offsetX * shortSide), anchor.Y + (offsetY * shortSide));
         var isFarEnd = part == StudioAnnotationPart.Tail || (part == StudioAnnotationPart.Box && annotation.Kind == StudioAnnotationKinds.Callout);
+        var rotation = NormalizeRotation(annotation.Rotation);
 
         // A box pushed inside the canvas is not where its numbers say, and it is what was taken hold of.
         var from = part == StudioAnnotationPart.Box && drawnBoxCenter is { } center ? center : isFarEnd ? far : anchor;
 
-        var x = from.X + byX;
-        var y = from.Y + byY;
+        // Everything is drawn turned about the anchor, so the pointer moves what it holds where it
+        // is in the picture. The offsets are kept unturned, and are worked out again from there.
+        var shown = Rotate(from, anchor, rotation);
+        var x = shown.X + byX;
+        var y = shown.Y + byY;
         var reach = shortSide * SnapShareOfShortSide;
         var isOnVerticalCenter = Math.Abs(x - (canvasWidth / 2)) <= reach;
         var isOnHorizontalCenter = Math.Abs(y - (canvasHeight / 2)) <= reach;
@@ -776,10 +843,11 @@ public static class StudioAnnotationGeometry
             Math.Clamp(annotation.X, 0, 1), Math.Clamp(annotation.Y, 0, 1), offsetX, offsetY, isOnVerticalCenter, isOnHorizontalCenter);
         if (isFarEnd)
         {
+            var unturned = Rotate(target, anchor, -rotation);
             move = move with
             {
-                OffsetX = Math.Clamp((target.X - anchor.X) / shortSide, -1, 1),
-                OffsetY = Math.Clamp((target.Y - anchor.Y) / shortSide, -1, 1),
+                OffsetX = Math.Clamp((unturned.X - anchor.X) / shortSide, -1, 1),
+                OffsetY = Math.Clamp((unturned.Y - anchor.Y) / shortSide, -1, 1),
             };
         }
         else
@@ -797,10 +865,12 @@ public static class StudioAnnotationGeometry
                     return null;
                 }
 
+                // The far end stays where it is in the picture, turned about the new anchor.
+                var farThere = Rotate(Rotate(far, anchor, rotation), newAnchor, -rotation);
                 move = move with
                 {
-                    OffsetX = Math.Clamp((far.X - newAnchor.X) / shortSide, -1, 1),
-                    OffsetY = Math.Clamp((far.Y - newAnchor.Y) / shortSide, -1, 1),
+                    OffsetX = Math.Clamp((farThere.X - newAnchor.X) / shortSide, -1, 1),
+                    OffsetY = Math.Clamp((farThere.Y - newAnchor.Y) / shortSide, -1, 1),
                 };
             }
         }

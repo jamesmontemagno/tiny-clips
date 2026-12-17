@@ -145,6 +145,22 @@ struct StudioTimelineMap: Equatable, Sendable {
         guard sourceTime.isFinite, let clip = clips.first(where: { $0.id == clipID }) else { return nil }
         return clip.projectStart + clip.timeMap.sourceToOutput(sourceTime)
     }
+
+    /// Where the project frame the preview shows, with the playhead at `sourceTime` in clip
+    /// `clipID`, starts in that clip's source time, never after the playhead. The player shows
+    /// whole frames of the project, and the clip's recording frames need not line up with them:
+    /// after a split, a trim, a cut or a speed change, a start on the recording's grid could come
+    /// after the frame in view, and an annotation added there would appear a frame later.
+    func shownFrameStart(clipID: String, sourceTime: Double, framesPerSecond: Double) -> Double? {
+        guard framesPerSecond.isFinite, framesPerSecond > 0,
+              let clip = clips.first(where: { $0.id == clipID }),
+              let time = projectTime(clipID: clipID, sourceTime: sourceTime) else { return nil }
+        let last = max(0, ((duration * framesPerSecond).rounded(.up) - 1) / framesPerSecond)
+        let shown = min(max(0, (time * framesPerSecond + 1e-6).rounded(.down) / framesPerSecond), last)
+        // As the compositor gives the clip its source time.
+        let output = min(max(0, shown - clip.projectStart), clip.timeMap.outputDuration)
+        return min(sourceTime, clip.timeMap.outputToSource(output))
+    }
 }
 
 enum StudioTimelineEditing {

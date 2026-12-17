@@ -16,6 +16,23 @@ struct StudioTakeNotice: Equatable {
     var message: String { "Take also saved as draft “\(libraryName)” in the Library." }
 }
 
+/// Only the annotation inspector and preview handles need to follow intermediate slider values.
+/// Keep a single model so a save or close during a gesture still sees the latest edit.
+@MainActor
+final class StudioEditorState: ObservableObject {
+    @Published fileprivate(set) var model: StudioEditorModel?
+
+    init(model: StudioEditorModel? = nil) {
+        self.model = model
+    }
+
+    func applyAnnotationSample(_ change: (inout StudioEditorModel) -> StudioAnnotationEditResult) -> Bool {
+        guard var current = model, current.isGroupingEdits, change(&current).changed else { return false }
+        model = current
+        return true
+    }
+}
+
 /// Drives one Studio editor window: the project being edited, the live preview, autosave, and export.
 ///
 /// Inspectors use `playhead` in selected-source time. A v2 player seeks in assembled project time.
@@ -33,7 +50,14 @@ final class StudioViewModel: ObservableObject {
     let projectID: String
 
     @Published private(set) var state: LoadState = .loading
-    @Published private(set) var editor: StudioEditorModel?
+    let editorState = StudioEditorState()
+    private(set) var editor: StudioEditorModel? {
+        get { editorState.model }
+        set {
+            objectWillChange.send()
+            editorState.model = newValue
+        }
+    }
     @Published private(set) var player: AVPlayer?
     @Published private(set) var playhead: Double = 0 {
         didSet { followPlayheadIntoScene() }
@@ -187,6 +211,8 @@ final class StudioViewModel: ObservableObject {
     private var pendingPlaybackPaths: StudioProjectPaths?
     private var playback: StudioPlayback?
     private(set) var isInGesture = false
+    private var annotationGestureChanged = false
+    private var annotationPreviewTask: Task<Void, Never>?
     private var needsPreviewRefresh = false
     private var isRefreshingPreview = false
     private var timeObserver: Any?
@@ -1210,6 +1236,15 @@ final class StudioViewModel: ObservableObject {
         editor?.commitEditingGroup()
         guard isInGesture else { return }
         isInGesture = false
+        if annotationGestureChanged {
+            annotationGestureChanged = false
+            if annotationPreviewTask != nil {
+                annotationPreviewTask?.cancel()
+                annotationPreviewTask = nil
+                if !isTornDown { refreshPreview() }
+            }
+            if hasUnsavedEdits, !isTornDown { scheduleSave() }
+        }
         // A canvas size that waited for the drag to end is applied now.
         if let project = manifest, Self.renderSize(for: project, longSide: Self.previewLongSide) != previewSize {
             refreshPreview()
@@ -2873,6 +2908,16 @@ final class StudioViewModel: ObservableObject {
         }
     }
 
+    /// Lets go of the selected annotation, as Esc and a click on the picture away from it do.
+    /// Nothing else is selected in its place, and the project is not edited. False when no
+    /// annotation was selected, or while the project cannot be edited, as during an export.
+    @discardableResult
+    func deselectAnnotation() -> Bool {
+        guard isEditable, selectedAnnotationIndex != nil else { return false }
+        selectAnnotation(nil)
+        return true
+    }
+
     /// Selects an annotation and moves the playhead to where it starts.
     @discardableResult
     func selectAndShowAnnotation(_ index: Int?) -> Bool {
@@ -2914,7 +2959,7 @@ final class StudioViewModel: ObservableObject {
     /// Adds an annotation at the playhead, on top of the others, and selects it. The playhead stays.
     func addAnnotationAtPlayhead(kind: String) {
         guard isEditable, let frameDuration = player?.currentItem?.videoComposition?.frameDuration else { return }
-        let time = StudioPlayback.frameTime(at: playhead, frameDuration: frameDuration)
+        let time = annotationStartAtPlayhead(frameDuration: frameDuration)
         let recordedEvents = events
         var result = StudioAnnotationEditResult(changed: false, index: nil)
         editAndSelect { model in
@@ -2925,6 +2970,18 @@ final class StudioViewModel: ObservableObject {
             return .follow
         }
         announce(result.changed ? StudioEditorModel.annotationAddedMessage(kind) : StudioEditorModel.noRoomForAnnotationMessage)
+    }
+
+    /// Where an annotation added or pasted at the playhead starts: where the frame in view does,
+    /// never after the playhead. A timeline's player shows frames of the project, not of the
+    /// selected clip's recording.
+    private func annotationStartAtPlayhead(frameDuration: CMTime) -> Double {
+        if let id = selectedClipID, let map = timelineMap, frameDuration.value > 0,
+           let start = map.shownFrameStart(clipID: id, sourceTime: playhead,
+                                           framesPerSecond: Double(frameDuration.timescale) / Double(frameDuration.value)) {
+            return start
+        }
+        return StudioPlayback.frameTime(at: playhead, frameDuration: frameDuration)
     }
 
     func removeSelectedAnnotation() {
@@ -3016,34 +3073,38 @@ final class StudioViewModel: ObservableObject {
 
     func setSelectedAnnotationScale(_ scale: Double) {
         guard let index = selectedAnnotationIndex else { return }
-        editAnnotation(at: index) { $0.setAnnotationScale(at: index, to: scale) }
+        editAnnotationGesture(at: index) { $0.setAnnotationScale(at: index, to: scale) }
     }
 
     func setSelectedAnnotationLens(zoom: Double? = nil, diameter: Double? = nil, glassOptics: Bool? = nil) {
         guard let index = selectedAnnotationIndex else { return }
-        editAnnotation(at: index) { $0.setAnnotationLens(at: index, zoom: zoom, diameter: diameter, glassOptics: glassOptics) }
+        if let glassOptics {
+            editAnnotation(at: index) { $0.setAnnotationLens(at: index, zoom: zoom, diameter: diameter, glassOptics: glassOptics) }
+        } else {
+            editAnnotationGesture(at: index) { $0.setAnnotationLens(at: index, zoom: zoom, diameter: diameter) }
+        }
     }
 
     func setSelectedAnnotationRotation(_ rotation: Double) {
         guard let index = selectedAnnotationIndex else { return }
-        editAnnotation(at: index) { $0.setAnnotationRotation(at: index, to: rotation) }
+        editAnnotationGesture(at: index) { $0.setAnnotationRotation(at: index, to: rotation) }
     }
 
     func transformAnnotation(at index: Int, from start: StudioAnnotation, part: StudioAnnotationPart,
                              anchor: StudioAnnotationPoint, pressed: StudioAnnotationPoint, current: StudioAnnotationPoint) {
         guard let move = StudioAnnotationGeometry.transform(start, part: part, anchor: anchor, pressed: pressed, current: current) else { return }
-        editAnnotation(at: index) { $0.moveAnnotation(at: index, to: move) }
+        editAnnotationGesture(at: index) { $0.moveAnnotation(at: index, to: move) }
     }
 
     /// The width and height of the selected rectangle, ellipse, or redaction, normalized.
     func setSelectedAnnotationSize(width: Double, height: Double) {
         guard let index = selectedAnnotationIndex else { return }
-        editAnnotation(at: index) { $0.setAnnotationSize(at: index, width: width, height: height) }
+        editAnnotationGesture(at: index) { $0.setAnnotationSize(at: index, width: width, height: height) }
     }
 
     func setSelectedAnnotationCornerRadius(_ radius: Double) {
         guard let index = selectedAnnotationIndex else { return }
-        editAnnotation(at: index) { $0.setAnnotationCornerRadius(at: index, to: radius) }
+        editAnnotationGesture(at: index) { $0.setAnnotationCornerRadius(at: index, to: radius) }
     }
 
     /// Fills the inside of the selected rectangle or ellipse with `color`, or empties it with nil.
@@ -3055,7 +3116,28 @@ final class StudioViewModel: ObservableObject {
 
     func setSelectedAnnotationShapeFillOpacity(_ opacity: Double) {
         guard let index = selectedAnnotationIndex else { return }
-        editAnnotation(at: index) { $0.setAnnotationShapeFillOpacity(at: index, to: opacity) }
+        editAnnotationGesture(at: index) { $0.setAnnotationShapeFillOpacity(at: index, to: opacity) }
+    }
+
+    /// How opaque the selected text box's fill is; its text stays opaque.
+    func setSelectedAnnotationFillOpacity(_ opacity: Double) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotationGesture(at: index) { $0.setAnnotationFillOpacity(at: index, to: opacity) }
+    }
+
+    func setSelectedAnnotationStarPoints(_ points: Double) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotationGesture(at: index) { $0.setAnnotationStarPoints(at: index, to: points) }
+    }
+
+    func setSelectedAnnotationStarInnerRatio(_ ratio: Double) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotationGesture(at: index) { $0.setAnnotationStarInnerRatio(at: index, to: ratio) }
+    }
+
+    func setSelectedAnnotationPolygonSides(_ sides: Double) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotationGesture(at: index) { $0.setAnnotationPolygonSides(at: index, to: sides) }
     }
 
     func setSelectedAnnotationRedactStyle(_ style: StudioRedactStyle) {
@@ -3142,7 +3224,7 @@ final class StudioViewModel: ObservableObject {
             guard let editor else { return }
             let displayedTime: Double
             if let composition = player?.currentItem?.videoComposition {
-                displayedTime = StudioPlayback.frameTime(at: playhead, frameDuration: composition.frameDuration)
+                displayedTime = annotationStartAtPlayhead(frameDuration: composition.frameDuration)
             } else {
                 displayedTime = playhead
             }
@@ -3221,7 +3303,8 @@ final class StudioViewModel: ObservableObject {
     }
 
     /// Where a drag on the preview leaves an annotation that was `start` when it began. What the
-    /// move did is handed back so that the preview can show a center line it settled on.
+    /// move did is handed back so that the preview can show a center line it settled on. With
+    /// `keepsSidesEqual` (Shift), a shape's corner keeps its sides equal.
     @discardableResult
     func moveAnnotation(
         at index: Int,
@@ -3230,16 +3313,18 @@ final class StudioViewModel: ObservableObject {
         byX: Double,
         byY: Double,
         drawnBoxCenter: StudioAnnotationPoint?,
+        keepsSidesEqual: Bool = false,
         canvasSize: CGSize
     ) -> StudioAnnotationMove? {
         guard let project else { return nil }
         let width = Double(canvasSize.width)
         let height = Double(canvasSize.height)
         let frame = StudioLayoutResolver.resolve(project: project, time: playhead, canvasWidth: width, canvasHeight: height, events: events)
-        guard let move = StudioAnnotationGeometry.moved(start, part: part, byX: byX, byY: byY, drawnBoxCenter: drawnBoxCenter, frame: frame, canvasWidth: width, canvasHeight: height) else {
+        guard let move = StudioAnnotationGeometry.moved(start, part: part, byX: byX, byY: byY, drawnBoxCenter: drawnBoxCenter,
+                                                        keepsSidesEqual: keepsSidesEqual, frame: frame, canvasWidth: width, canvasHeight: height) else {
             return nil
         }
-        editAnnotation(at: index) { $0.moveAnnotation(at: index, to: move) }
+        editAnnotationGesture(at: index) { $0.moveAnnotation(at: index, to: move) }
         return move
     }
 
@@ -3253,12 +3338,12 @@ final class StudioViewModel: ObservableObject {
 
     func setSelectedAnnotationPoint(x: Double, y: Double) {
         guard let index = selectedAnnotationIndex else { return }
-        editAnnotation(at: index) { $0.setAnnotationPoint(at: index, x: x, y: y) }
+        editAnnotationGesture(at: index) { $0.setAnnotationPoint(at: index, x: x, y: y) }
     }
 
     func setSelectedAnnotationOffset(x: Double, y: Double) {
         guard let index = selectedAnnotationIndex else { return }
-        editAnnotation(at: index) { $0.setAnnotationOffset(at: index, x: x, y: y) }
+        editAnnotationGesture(at: index) { $0.setAnnotationOffset(at: index, x: x, y: y) }
     }
 
     func bringSelectedAnnotationForward() {
@@ -3269,6 +3354,34 @@ final class StudioViewModel: ObservableObject {
     func sendSelectedAnnotationBack() {
         guard let index = selectedAnnotationIndex else { return }
         editAnnotation(at: index) { $0.moveAnnotationLayer(at: index, by: -1) }
+    }
+
+    /// Geometry and appearance cannot change timing, selection, layer order or sound.
+    private func editAnnotationGesture(
+        at index: Int,
+        _ change: (inout StudioEditorModel) -> StudioAnnotationEditResult
+    ) {
+        guard isEditable, !isTornDown else { return }
+        guard isInGesture, selectedAnnotationIndex == index, editor?.isGroupingEdits == true else {
+            editAnnotation(at: index, change)
+            return
+        }
+        guard editorState.applyAnnotationSample(change) else { return }
+        if !annotationGestureChanged {
+            saveTask?.cancel()
+            saveTask = nil
+            annotationGestureChanged = true
+        }
+        hasUnsavedEdits = true
+
+        // Never restart the delay on a new sample: even a continuous drag gets live frames.
+        guard annotationPreviewTask == nil else { return }
+        annotationPreviewTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 16_000_000)
+            guard !Task.isCancelled, let self, !self.isTornDown else { return }
+            self.annotationPreviewTask = nil
+            self.refreshPreview()
+        }
     }
 
     /// An edit to one annotation. The selection goes with it when it is the selected one. An edit
@@ -4012,6 +4125,7 @@ final class StudioViewModel: ObservableObject {
         destinationScope?.stopAccessingSecurityScopedResource()
         destinationScope = nil
         saveTask?.cancel()
+        annotationPreviewTask?.cancel()
         previewTask?.cancel()
         sourceEventsTask?.cancel()
         assemblyTask?.cancel()

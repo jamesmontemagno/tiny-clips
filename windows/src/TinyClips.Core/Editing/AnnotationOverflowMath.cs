@@ -97,6 +97,17 @@ public static class AnnotationOverflowMath
             case EditTool.Rectangle:
             case EditTool.Ellipse:
                 return Rotated(Grow(Rect(ann.Bounds), Math.Max(0, ann.Thickness)), ann.IsRotated ? ann.Rotation : 0);
+            case EditTool.Shape:
+            {
+                var body = Rect(ann.Bounds);
+                var outline = ShapeGeometry.Outline(ann.Shape, body, ann.ShapeOptions);
+                var stroked = ShapeGeometry.StrokedBounds(outline, ShapeHalfWidth(ann, outline.IsClosed), ann.LineJoin);
+                var grown = Grow(body, Math.Max(0, ann.Thickness));
+                var reach = Union([new PointD(grown.Left, grown.Top), new PointD(grown.Right, grown.Bottom),
+                    new PointD(stroked.Left, stroked.Top), new PointD(stroked.Right, stroked.Bottom)]);
+                // A miter can reach farther on one side, so turn the reach about the shape's own center as rendering does.
+                return RotatedAbout(reach, body.Center, ann.IsRotated ? ann.Rotation : 0);
+            }
             case EditTool.Text:
             {
                 var decorated = Rect(ann.TextBoxStyle.DecoratedBounds(ann.Bounds));
@@ -156,6 +167,18 @@ public static class AnnotationOverflowMath
         };
     }
 
+    // Aligned outlines are drawn at double width and clipped: outside ones reach the full width, inside ones stay in.
+    private static double ShapeHalfWidth(AnnotationSnapshot ann, bool isClosed)
+    {
+        var width = Math.Max(0, ann.Thickness);
+        return !isClosed ? width / 2 : ann.StrokeAlignment switch
+        {
+            StrokeAlignment.Inside => 0,
+            StrokeAlignment.Outside => width,
+            _ => width / 2,
+        };
+    }
+
     private static (PointD Start, PointD End) Segment(AnnotationSnapshot ann)
     {
         if (!ann.Points.IsDefaultOrEmpty && ann.Points.Length >= 2)
@@ -179,6 +202,15 @@ public static class AnnotationOverflowMath
 
     private static RectD Rotated(RectD rect, double degrees) =>
         Math.Abs(degrees) > 0.001 ? Union(RotatableAnnotationGeometry.Corners(rect, degrees)) : rect;
+
+    private static RectD RotatedAbout(RectD rect, PointD center, double degrees) =>
+        Math.Abs(degrees) > 0.001
+            ? Union(new[]
+            {
+                new PointD(rect.Left, rect.Top), new PointD(rect.Right, rect.Top),
+                new PointD(rect.Left, rect.Bottom), new PointD(rect.Right, rect.Bottom),
+            }.Select(corner => RotatableAnnotationGeometry.Rotate(corner, center, degrees)))
+            : rect;
 
     private static RectD Union(IEnumerable<PointD> points)
     {

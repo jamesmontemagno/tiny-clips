@@ -1,5 +1,3 @@
-using TinyClips.Core.Studio.Preview;
-
 namespace TinyClips.Core.Studio.Editing;
 
 /// <summary>Opaque destination intent held while the app awaits an external clipboard provider.</summary>
@@ -57,9 +55,6 @@ public sealed partial class StudioEditorSession
         {
             return null;
         }
-        var rate = StudioPreviewTimeMath.NormalizeFrameRate(model.Project.Sources.Screen.FrameRate);
-        var frame = StudioPreviewTimeMath.ClampFrame(StudioPreviewTimeMath.FrameAt(Playhead, rate),
-            StudioPreviewTimeMath.FrameCount(model.SourceDuration, rate));
         return new()
         {
             Owner = this,
@@ -69,7 +64,7 @@ public sealed partial class StudioEditorSession
             ClipId = model.SelectedClipId,
             Generation = _annotationPasteGeneration,
             Playhead = Playhead,
-            DisplayedSourceTime = Math.Min(Playhead, StudioPreviewTimeMath.FrameStart(frame, rate)),
+            DisplayedSourceTime = GetShownFrame(model, Playhead).Start,
         };
     }
 

@@ -132,6 +132,35 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         await CloseAsync(vm);
     }
 
+    [Fact]
+    public async Task AnnotationSliders_KeepLabelsAndHandlesInStepWithoutRefreshingTheWindow()
+    {
+        var vm = await OpenAsync(CreateEditedProject(), _controls);
+        vm.SelectAnnotation(2);
+        Pump();
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        vm.BeginGesture();
+        vm.AnnotationShapeFillOpacity = 0.65;
+        vm.AnnotationStarPoints = 7;
+        Pump();
+        Assert.Contains(nameof(vm.AnnotationShapeFillOpacityText), changes);
+        Assert.Contains(nameof(vm.AnnotationStarPointsText), changes);
+        Assert.DoesNotContain(nameof(vm.AnnotationHandles), changes);
+        vm.AnnotationScale = 1.5;
+        Pump();
+        Assert.Contains(nameof(vm.AnnotationHandles), changes);
+        Assert.Contains(nameof(vm.AnnotationScaleText), changes);
+        Assert.DoesNotContain(string.Empty, changes);
+        Assert.Empty(_controls.OutOfStep());
+        vm.EndGesture();
+        Assert.Single(changes, name => name == string.Empty);
+        vm.Undo();
+        Pump();
+        Assert.Empty(_controls.OutOfStep());
+        await CloseAsync(vm);
+    }
+
     // ---- Opening
 
     [Fact]
@@ -828,6 +857,29 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         Assert.Empty(_controls.OutOfStep());
     }
 
+    [Fact]
+    public async Task Esc_WithAnAnnotationSelected_LetsGoOfIt_AndChangesNoProject()
+    {
+        var viewModel = await OpenAsync(CreateProject(camera: false), _controls);
+        viewModel.AddArrowAtPlayhead();
+        Pump();
+        Assert.Equal(0, viewModel.SelectedAnnotationIndex);
+        var updates = Preview.Updates.Count;
+        var canUndo = viewModel.CanUndo;
+
+        viewModel.Run(StudioShortcutAction.DeselectAnnotation);
+        Pump();
+
+        Assert.Null(viewModel.SelectedAnnotationIndex);
+        Assert.Single(viewModel.Annotations);
+        Assert.Equal(updates, Preview.Updates.Count);
+        Assert.Equal(canUndo, viewModel.CanUndo);
+
+        // A second press away from it finds nothing to let go of.
+        Assert.False(viewModel.DeselectAnnotation());
+        Assert.Empty(_controls.OutOfStep());
+    }
+
     // ---- One thing done, one step to undo
 
     [Fact]
@@ -1232,8 +1284,14 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         }
         else if (property.StartsWith("Annotation", StringComparison.Ordinal))
         {
-            viewModel.SelectAnnotation(property is nameof(StudioViewModel.AnnotationLensZoom)
-                or nameof(StudioViewModel.AnnotationLensDiameter) or nameof(StudioViewModel.AnnotationGlassOptics) ? 1 : 0);
+            viewModel.SelectAnnotation(property switch
+            {
+                nameof(StudioViewModel.AnnotationLensZoom) or nameof(StudioViewModel.AnnotationLensDiameter) or nameof(StudioViewModel.AnnotationGlassOptics) => 1,
+                nameof(StudioViewModel.AnnotationStarPoints) or nameof(StudioViewModel.AnnotationStarInnerRatio) => 2,
+                nameof(StudioViewModel.AnnotationPolygonSides) => 3,
+                nameof(StudioViewModel.AnnotationFillOpacity) => 4,
+                _ => 0,
+            });
         }
         else if (property.StartsWith("Scene", StringComparison.Ordinal) && viewModel.CurrentSceneIndex != 1)
         {
@@ -1285,6 +1343,9 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
             [
                 new StudioAnnotation { Id = "a", Kind = StudioAnnotationKinds.Callout, Start = 2, End = 4, X = 0.4, Y = 0.4, OffsetX = 0.1, OffsetY = 0.1, Text = "Note" },
                 new StudioAnnotation { Id = "lens", Kind = StudioAnnotationKinds.Magnify, Start = 2, End = 4 },
+                new StudioAnnotation { Id = "star", Kind = StudioAnnotationKinds.Star, Start = 2, End = 4 },
+                new StudioAnnotation { Id = "polygon", Kind = StudioAnnotationKinds.Polygon, Start = 2, End = 4 },
+                new StudioAnnotation { Id = "title", Kind = StudioAnnotationKinds.Text, Start = 2, End = 4, Text = "Title" },
             ],
         },
     });

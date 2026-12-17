@@ -174,9 +174,6 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
                     <StackPanel
@@ -199,191 +196,206 @@
                             Text="{x:Bind ViewModel.ExportSizeText, Mode=OneWay}" />
                     </StackPanel>
 
+                    <!--
+                        The header's commands: one row as tall as its tallest control, with every
+                        control stretched to that height. At their own heights the glyph-only
+                        Undo and Redo were shorter than the buttons with words, and the aspect
+                        ratio's field sat higher than the buttons.
+                    -->
                     <StackPanel
                         Grid.Column="1"
+                        VerticalAlignment="Center"
                         Orientation="Horizontal"
-                        Spacing="4">
-                        <!--
-                            Shows or hides the plan beside the preview. Only a planned project has
-                            one. The picture and the word say nothing of their own to a screen
-                            reader, which reads the button's name and whether it is on.
-                        -->
-                        <ToggleButton
-                            x:Name="PlanToggleButton"
-                            Margin="0,0,8,0"
-                            AutomationProperties.AutomationId="StudioPlanToggleButton"
-                            AutomationProperties.HelpText="Shows or hides the plan's segments beside the preview."
-                            AutomationProperties.Name="Plan"
-                            Click="OnPlanToggleClick"
-                            IsChecked="True"
-                            ToolTipService.ToolTip="Show or hide the plan"
-                            Visibility="{x:Bind ViewModel.IsPlanned, Mode=OneWay}">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <FontIcon
-                                    AutomationProperties.AccessibilityView="Raw"
-                                    FontSize="14"
-                                    Glyph="&#xE8FD;" />
-                                <TextBlock AutomationProperties.AccessibilityView="Raw" Text="Plan" />
-                            </StackPanel>
-                        </ToggleButton>
-                        <!--
-                            The project as a whole: opening another, saving this one as a folder,
-                            deleting it. One button with a menu, left of Undo, as on the Mac: four
-                            buttons more would take the preview's room at the window's smallest
-                            width. The picture and the word are the button's content and say
-                            nothing of their own to a screen reader, which reads the button's name.
-                            The picture is the Project panel's, on the rail, and is set in code,
-                            where that glyph has its name. Ctrl+O and Ctrl+S are the window's keys,
-                            so the menu only shows them.
-                        -->
+                        Spacing="12">
+                        <StackPanel
+                            Orientation="Horizontal"
+                            Spacing="4">
+                            <!--
+                                Shows or hides the plan beside the preview. Only a planned project has
+                                one. The picture and the word say nothing of their own to a screen
+                                reader, which reads the button's name and whether it is on.
+                            -->
+                            <ToggleButton
+                                x:Name="PlanToggleButton"
+                                Margin="0,0,8,0"
+                                VerticalAlignment="Stretch"
+                                AutomationProperties.AutomationId="StudioPlanToggleButton"
+                                AutomationProperties.HelpText="Shows or hides the plan's segments beside the preview."
+                                AutomationProperties.Name="Plan"
+                                Click="OnPlanToggleClick"
+                                IsChecked="True"
+                                ToolTipService.ToolTip="Show or hide the plan"
+                                Visibility="{x:Bind ViewModel.IsPlanned, Mode=OneWay}">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon
+                                        AutomationProperties.AccessibilityView="Raw"
+                                        FontSize="14"
+                                        Glyph="&#xE8FD;" />
+                                    <TextBlock AutomationProperties.AccessibilityView="Raw" Text="Plan" />
+                                </StackPanel>
+                            </ToggleButton>
+                            <!--
+                                The project as a whole: opening another, saving this one as a folder,
+                                deleting it. One button with a menu, left of Undo, as on the Mac: four
+                                buttons more would take the preview's room at the window's smallest
+                                width. The picture and the word are the button's content and say
+                                nothing of their own to a screen reader, which reads the button's name.
+                                The picture is the Project panel's, on the rail, and is set in code,
+                                where that glyph has its name. Ctrl+O and Ctrl+S are the window's keys,
+                                so the menu only shows them.
+                            -->
+                            <DropDownButton
+                                x:Name="ProjectMenuButton"
+                                Margin="0,0,8,0"
+                                VerticalAlignment="Stretch"
+                                AutomationProperties.AutomationId="StudioProjectMenuButton"
+                                AutomationProperties.HelpText="Open another project, save this one as a folder, or delete it."
+                                AutomationProperties.Name="Project"
+                                ToolTipService.ToolTip="Open another project, save this one as a folder, or delete it">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon
+                                        x:Name="ProjectMenuIcon"
+                                        AutomationProperties.AccessibilityView="Raw"
+                                        FontSize="14" />
+                                    <TextBlock AutomationProperties.AccessibilityView="Raw" Text="Project" />
+                                </StackPanel>
+                                <DropDownButton.Flyout>
+                                    <MenuFlyout Opening="OnProjectMenuOpening" Placement="BottomEdgeAlignedLeft">
+                                        <MenuFlyoutSubItem
+                                            x:Name="OpenRecentItem"
+                                            AutomationProperties.AutomationId="StudioOpenRecentItem"
+                                            Text="Open recent">
+                                            <MenuFlyoutSubItem.Icon>
+                                                <FontIcon Glyph="{x:Bind editing:StudioGlyphs.OpenRecentProject}" />
+                                            </MenuFlyoutSubItem.Icon>
+                                        </MenuFlyoutSubItem>
+                                        <MenuFlyoutItem
+                                            x:Name="OpenProjectItem"
+                                            AutomationProperties.AcceleratorKey="Ctrl+O"
+                                            AutomationProperties.AutomationId="StudioOpenProjectItem"
+                                            Click="{x:Bind ViewModel.RequestOpenProject}"
+                                            KeyboardAcceleratorTextOverride="Ctrl+O"
+                                            Text="Open project&#x2026;">
+                                            <MenuFlyoutItem.Icon>
+                                                <FontIcon Glyph="{x:Bind editing:StudioGlyphs.OpenProject}" />
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutSeparator />
+                                        <MenuFlyoutItem
+                                            x:Name="SaveProjectItem"
+                                            AutomationProperties.AcceleratorKey="Ctrl+S"
+                                            AutomationProperties.AutomationId="StudioSaveProjectItem"
+                                            Click="{x:Bind ViewModel.RequestSaveProject}"
+                                            KeyboardAcceleratorTextOverride="Ctrl+S"
+                                            Text="Save project">
+                                            <MenuFlyoutItem.Icon>
+                                                <FontIcon Glyph="{x:Bind editing:StudioGlyphs.SaveProject}" />
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutItem
+                                            x:Name="SaveProjectAsItem"
+                                            AutomationProperties.AcceleratorKey="Ctrl+Shift+S"
+                                            AutomationProperties.AutomationId="StudioSaveProjectAsItem"
+                                            Click="{x:Bind ViewModel.RequestSaveProjectAs}"
+                                            KeyboardAcceleratorTextOverride="Ctrl+Shift+S"
+                                            Text="Save project as&#x2026;" />
+                                        <MenuFlyoutSeparator x:Name="CreatePlanSeparator" />
+                                        <MenuFlyoutItem
+                                            x:Name="CreatePlanItem"
+                                            AutomationProperties.AutomationId="StudioCreatePlanItem"
+                                            AutomationProperties.HelpText="Turns the timeline into a plan, one recorded segment for each clip, so that more segments can be planned and recorded."
+                                            Click="OnCreatePlanClick"
+                                            Text="Create plan from timeline">
+                                            <MenuFlyoutItem.Icon>
+                                                <FontIcon Glyph="&#xE8FD;" />
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutSeparator />
+                                        <MenuFlyoutItem
+                                            x:Name="DeleteProjectItem"
+                                            AutomationProperties.AutomationId="StudioDeleteProjectItem"
+                                            Click="{x:Bind ViewModel.RequestDeleteProject}"
+                                            Text="Delete project&#x2026;">
+                                            <MenuFlyoutItem.Icon>
+                                                <FontIcon Glyph="{x:Bind editing:StudioGlyphs.DeleteProject}" />
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                    </MenuFlyout>
+                                </DropDownButton.Flyout>
+                            </DropDownButton>
+                            <Button
+                                VerticalAlignment="Stretch"
+                                AutomationProperties.AcceleratorKey="Ctrl+Z"
+                                AutomationProperties.AutomationId="StudioUndoButton"
+                                AutomationProperties.Name="Undo"
+                                Click="{x:Bind ViewModel.Undo}"
+                                IsEnabled="{x:Bind ViewModel.CanUndo, Mode=OneWay}"
+                                ToolTipService.ToolTip="Undo (Ctrl+Z)">
+                                <FontIcon FontSize="14" Glyph="&#xE7A7;" />
+                            </Button>
+                            <Button
+                                VerticalAlignment="Stretch"
+                                AutomationProperties.AcceleratorKey="Ctrl+Y"
+                                AutomationProperties.AutomationId="StudioRedoButton"
+                                AutomationProperties.Name="Redo"
+                                Click="{x:Bind ViewModel.Redo}"
+                                IsEnabled="{x:Bind ViewModel.CanRedo, Mode=OneWay}"
+                                ToolTipService.ToolTip="Redo (Ctrl+Y)">
+                                <FontIcon FontSize="14" Glyph="&#xE7A6;" />
+                            </Button>
+                        </StackPanel>
+
                         <DropDownButton
-                            x:Name="ProjectMenuButton"
-                            Margin="0,0,8,0"
-                            AutomationProperties.AutomationId="StudioProjectMenuButton"
-                            AutomationProperties.HelpText="Open another project, save this one as a folder, or delete it."
-                            AutomationProperties.Name="Project"
-                            ToolTipService.ToolTip="Open another project, save this one as a folder, or delete it">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <FontIcon
-                                    x:Name="ProjectMenuIcon"
-                                    AutomationProperties.AccessibilityView="Raw"
-                                    FontSize="14" />
-                                <TextBlock AutomationProperties.AccessibilityView="Raw" Text="Project" />
-                            </StackPanel>
+                            VerticalAlignment="Stretch"
+                            AutomationProperties.Name="Canvas size"
+                            AutomationProperties.AutomationId="StudioCanvasSizeButton"
+                            Content="Canvas size"
+                            IsEnabled="{x:Bind ViewModel.IsEditable, Mode=OneWay}"
+                            ToolTipService.ToolTip="Set the base resolution for the whole project">
                             <DropDownButton.Flyout>
-                                <MenuFlyout Opening="OnProjectMenuOpening" Placement="BottomEdgeAlignedLeft">
-                                    <MenuFlyoutSubItem
-                                        x:Name="OpenRecentItem"
-                                        AutomationProperties.AutomationId="StudioOpenRecentItem"
-                                        Text="Open recent">
-                                        <MenuFlyoutSubItem.Icon>
-                                            <FontIcon Glyph="{x:Bind editing:StudioGlyphs.OpenRecentProject}" />
-                                        </MenuFlyoutSubItem.Icon>
-                                    </MenuFlyoutSubItem>
-                                    <MenuFlyoutItem
-                                        x:Name="OpenProjectItem"
-                                        AutomationProperties.AcceleratorKey="Ctrl+O"
-                                        AutomationProperties.AutomationId="StudioOpenProjectItem"
-                                        Click="{x:Bind ViewModel.RequestOpenProject}"
-                                        KeyboardAcceleratorTextOverride="Ctrl+O"
-                                        Text="Open project&#x2026;">
-                                        <MenuFlyoutItem.Icon>
-                                            <FontIcon Glyph="{x:Bind editing:StudioGlyphs.OpenProject}" />
-                                        </MenuFlyoutItem.Icon>
-                                    </MenuFlyoutItem>
-                                    <MenuFlyoutSeparator />
-                                    <MenuFlyoutItem
-                                        x:Name="SaveProjectItem"
-                                        AutomationProperties.AcceleratorKey="Ctrl+S"
-                                        AutomationProperties.AutomationId="StudioSaveProjectItem"
-                                        Click="{x:Bind ViewModel.RequestSaveProject}"
-                                        KeyboardAcceleratorTextOverride="Ctrl+S"
-                                        Text="Save project">
-                                        <MenuFlyoutItem.Icon>
-                                            <FontIcon Glyph="{x:Bind editing:StudioGlyphs.SaveProject}" />
-                                        </MenuFlyoutItem.Icon>
-                                    </MenuFlyoutItem>
-                                    <MenuFlyoutItem
-                                        x:Name="SaveProjectAsItem"
-                                        AutomationProperties.AcceleratorKey="Ctrl+Shift+S"
-                                        AutomationProperties.AutomationId="StudioSaveProjectAsItem"
-                                        Click="{x:Bind ViewModel.RequestSaveProjectAs}"
-                                        KeyboardAcceleratorTextOverride="Ctrl+Shift+S"
-                                        Text="Save project as&#x2026;" />
-                                    <MenuFlyoutSeparator x:Name="CreatePlanSeparator" />
-                                    <MenuFlyoutItem
-                                        x:Name="CreatePlanItem"
-                                        AutomationProperties.AutomationId="StudioCreatePlanItem"
-                                        AutomationProperties.HelpText="Turns the timeline into a plan, one recorded segment for each clip, so that more segments can be planned and recorded."
-                                        Click="OnCreatePlanClick"
-                                        Text="Create plan from timeline">
-                                        <MenuFlyoutItem.Icon>
-                                            <FontIcon Glyph="&#xE8FD;" />
-                                        </MenuFlyoutItem.Icon>
-                                    </MenuFlyoutItem>
-                                    <MenuFlyoutSeparator />
-                                    <MenuFlyoutItem
-                                        x:Name="DeleteProjectItem"
-                                        AutomationProperties.AutomationId="StudioDeleteProjectItem"
-                                        Click="{x:Bind ViewModel.RequestDeleteProject}"
-                                        Text="Delete project&#x2026;">
-                                        <MenuFlyoutItem.Icon>
-                                            <FontIcon Glyph="{x:Bind editing:StudioGlyphs.DeleteProject}" />
-                                        </MenuFlyoutItem.Icon>
-                                    </MenuFlyoutItem>
-                                </MenuFlyout>
+                                <Flyout x:Name="CanvasSizeFlyout" Opening="OnCanvasSizeOpening">
+                                    <StackPanel Width="260" Spacing="8">
+                                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Project canvas size" />
+                                        <TextBlock Text="Clips fit inside this frame. Original recordings are unchanged." TextWrapping="Wrap" />
+                                        <ComboBox x:Name="CanvasSizePreset" Header="Base resolution" HorizontalAlignment="Stretch"
+                                                  SelectionChanged="OnCanvasSizePresetChanged" />
+                                        <StackPanel x:Name="CustomCanvasFields" Spacing="8">
+                                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                                <TextBox x:Name="CustomCanvasWidth" Header="Width (px)" Width="120" TextChanged="OnCanvasDimensionChanged" />
+                                                <TextBox x:Name="CustomCanvasHeight" Header="Height (px)" Width="120" TextChanged="OnCanvasDimensionChanged" />
+                                            </StackPanel>
+                                            <TextBlock Text="Use even numbers from 2 to 8192." Style="{StaticResource CaptionTextBlockStyle}" />
+                                        </StackPanel>
+                                        <Button x:Name="ApplyCanvasSize" Content="Apply" Click="OnApplyCanvasSize" Style="{StaticResource AccentButtonStyle}" />
+                                    </StackPanel>
+                                </Flyout>
                             </DropDownButton.Flyout>
                         </DropDownButton>
+                        <ComboBox
+                            x:Name="CanvasChoice"
+                            MinWidth="104"
+                            VerticalAlignment="Stretch"
+                            AutomationProperties.AutomationId="StudioCanvasComboBox"
+                            AutomationProperties.Name="Canvas aspect ratio"
+                            SelectedIndex="{x:Bind ViewModel.CanvasAspectIndex, Mode=TwoWay}"
+                            ToolTipService.ToolTip="The shape of the exported video" />
+
                         <Button
-                            AutomationProperties.AcceleratorKey="Ctrl+Z"
-                            AutomationProperties.AutomationId="StudioUndoButton"
-                            AutomationProperties.Name="Undo"
-                            Click="{x:Bind ViewModel.Undo}"
-                            IsEnabled="{x:Bind ViewModel.CanUndo, Mode=OneWay}"
-                            ToolTipService.ToolTip="Undo (Ctrl+Z)">
-                            <FontIcon FontSize="14" Glyph="&#xE7A7;" />
-                        </Button>
-                        <Button
-                            AutomationProperties.AcceleratorKey="Ctrl+Y"
-                            AutomationProperties.AutomationId="StudioRedoButton"
-                            AutomationProperties.Name="Redo"
-                            Click="{x:Bind ViewModel.Redo}"
-                            IsEnabled="{x:Bind ViewModel.CanRedo, Mode=OneWay}"
-                            ToolTipService.ToolTip="Redo (Ctrl+Y)">
-                            <FontIcon FontSize="14" Glyph="&#xE7A6;" />
+                            x:Name="ExportButton"
+                            VerticalAlignment="Stretch"
+                            AutomationProperties.AcceleratorKey="Ctrl+E"
+                            AutomationProperties.AutomationId="StudioExportButton"
+                            AutomationProperties.Name="Export"
+                            Click="OnExportClick"
+                            IsEnabled="{x:Bind ViewModel.CanExport, Mode=OneWay}"
+                            Style="{StaticResource AccentButtonStyle}"
+                            ToolTipService.ToolTip="Export the video (Ctrl+E)">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon FontSize="14" Glyph="&#xEDE1;" />
+                                <TextBlock Text="Export" />
+                            </StackPanel>
                         </Button>
                     </StackPanel>
-
-                    <DropDownButton
-                        Grid.Column="2"
-                        AutomationProperties.Name="Canvas size"
-                        AutomationProperties.AutomationId="StudioCanvasSizeButton"
-                        Content="Canvas size"
-                        IsEnabled="{x:Bind ViewModel.IsEditable, Mode=OneWay}"
-                        ToolTipService.ToolTip="Set the base resolution for the whole project">
-                        <DropDownButton.Flyout>
-                            <Flyout x:Name="CanvasSizeFlyout" Opening="OnCanvasSizeOpening">
-                                <StackPanel Width="260" Spacing="8">
-                                    <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Project canvas size" />
-                                    <TextBlock Text="Clips fit inside this frame. Original recordings are unchanged." TextWrapping="Wrap" />
-                                    <ComboBox x:Name="CanvasSizePreset" Header="Base resolution" HorizontalAlignment="Stretch"
-                                              SelectionChanged="OnCanvasSizePresetChanged" />
-                                    <StackPanel x:Name="CustomCanvasFields" Spacing="8">
-                                        <StackPanel Orientation="Horizontal" Spacing="12">
-                                            <TextBox x:Name="CustomCanvasWidth" Header="Width (px)" Width="120" TextChanged="OnCanvasDimensionChanged" />
-                                            <TextBox x:Name="CustomCanvasHeight" Header="Height (px)" Width="120" TextChanged="OnCanvasDimensionChanged" />
-                                        </StackPanel>
-                                        <TextBlock Text="Use even numbers from 2 to 8192." Style="{StaticResource CaptionTextBlockStyle}" />
-                                    </StackPanel>
-                                    <Button x:Name="ApplyCanvasSize" Content="Apply" Click="OnApplyCanvasSize" Style="{StaticResource AccentButtonStyle}" />
-                                </StackPanel>
-                            </Flyout>
-                        </DropDownButton.Flyout>
-                    </DropDownButton>
-                    <ComboBox
-                        x:Name="CanvasChoice"
-                        Grid.Column="3"
-                        MinWidth="104"
-                        AutomationProperties.AutomationId="StudioCanvasComboBox"
-                        AutomationProperties.Name="Canvas aspect ratio"
-                        SelectedIndex="{x:Bind ViewModel.CanvasAspectIndex, Mode=TwoWay}"
-                        ToolTipService.ToolTip="The shape of the exported video" />
-
-                    <Button
-                        x:Name="ExportButton"
-                        Grid.Column="4"
-                        AutomationProperties.AcceleratorKey="Ctrl+E"
-                        AutomationProperties.AutomationId="StudioExportButton"
-                        AutomationProperties.Name="Export"
-                        Click="OnExportClick"
-                        IsEnabled="{x:Bind ViewModel.CanExport, Mode=OneWay}"
-                        Style="{StaticResource AccentButtonStyle}"
-                        ToolTipService.ToolTip="Export the video (Ctrl+E)">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon FontSize="14" Glyph="&#xEDE1;" />
-                            <TextBlock Text="Export" />
-                        </StackPanel>
-                    </Button>
                 </Grid>
 
                 <!--
@@ -463,10 +475,17 @@
                         </Grid>
                     </Border>
 
+                    <!--
+                        Transparent, so a press anywhere on the preview that no annotation or
+                        handle takes, around the picture included, comes here and lets go of
+                        the selected annotation.
+                    -->
                     <Border
                         x:Name="CanvasBorder"
                         Grid.Column="1"
-                        Padding="16">
+                        Padding="16"
+                        Background="Transparent"
+                        PointerPressed="OnCanvasPointerPressed">
                         <studio:StudioCanvasHost
                             x:Name="CanvasHost"
                             AutomationProperties.AutomationId="StudioPreview"

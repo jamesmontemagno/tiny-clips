@@ -82,6 +82,37 @@ public sealed class StudioEditorSessionAnnotationTests : StudioEditorSessionTest
     }
 
     [Fact]
+    public async Task AddingOnATimelineClipThatStartsBetweenFrames_IsVisibleOnTheShownProjectFrame()
+    {
+        // The clip starts 1.0125 s into its recording, 0.375 of a frame past a frame of it, so the
+        // recording's frames and the project's do not line up. The timeline preview shows whole
+        // project frames and draws each at its middle.
+        const double fps = 30, clipStart = 1.0125;
+        var id = CreateProject(frameRate: fps);
+        var root = StudioTimelineEditing.ToTimelineProject(Projects.Load(id));
+        Projects.Save(root with { Timeline = root.Timeline! with { Clips = [root.Timeline.Clips[0] with { SourceStart = clipStart }] } });
+        var session = await OpenAsync(id);
+
+        for (var playhead = 3.0; playhead < 3.1; playhead += 0.0037)
+        {
+            session.Scrub(playhead);
+            Assert.True(session.AddAnnotationAtPlayhead(StudioAnnotationKinds.Arrow).Changed);
+            var copy = StudioAnnotationClipboard.Decode(session.CopySelectedAnnotation()!);
+            var added = session.SelectedAnnotation!;
+            Assert.True(session.PasteAnnotation(session.CaptureAnnotationPasteIntent()!, copy).Changed);
+
+            var shown = Math.Floor(((playhead - clipStart) * fps) + 1e-9);
+            var drawnAt = clipStart + ((shown + 0.5) / fps);
+            foreach (var annotation in new[] { added, session.SelectedAnnotation! })
+            {
+                Assert.True(annotation.Start <= drawnAt && drawnAt < annotation.End, $"{annotation.Start} at {playhead}, drawn at {drawnAt}");
+                Assert.True(annotation.Start <= playhead);
+                Assert.True(annotation.Start >= clipStart + (shown / fps) - 1e-9, $"{annotation.Start} starts before the shown frame at {playhead}");
+            }
+        }
+    }
+
+    [Fact]
     public async Task Adding_SelectsIt_ShowsThePanel_AndLeavesThePlayhead()
     {
         var session = await OpenAsync(CreateProject());
@@ -332,6 +363,60 @@ public sealed class StudioEditorSessionAnnotationTests : StudioEditorSessionTest
         session.Undo();
         Assert.Equal(start.Width, session.SelectedAnnotation!.Width, Precision);
         Assert.Equal(start.X, session.SelectedAnnotation!.X, Precision);
+    }
+
+    [Fact]
+    public async Task ShiftOnAShapesCorner_PassesThroughTheSession_AndLeavesEqualSidesOnThePreview()
+    {
+        var session = await OpenAsync(CreateProject());
+        session.AddAnnotationAtPlayhead(StudioAnnotationKinds.Star);
+        var start = session.SelectedAnnotation!;
+
+        session.BeginGesture();
+        Assert.NotNull(session.DragAnnotation(0, start, StudioAnnotationPart.BottomRight, 160, 20, null, 1920, 1080, keepsSidesEqual: true));
+        session.EndGesture();
+
+        var box = Assert.Single(session.GetAnnotationHandles(1920, 1080)).Box!.Value;
+        Assert.Equal(box.Width, box.Height, 3);
+    }
+
+    [Fact]
+    public async Task AnnotationSliders_CoalescePreviewAndSaveOnlyAfterRelease()
+    {
+        var id = CreateProject();
+        var root = StudioTimelineEditing.ToTimelineProject(Projects.Load(id));
+        Projects.Save(root with { Timeline = StudioTimelineEditing.Split(root.Timeline!, root.Timeline!.Clips[0].Id, 5)! });
+        var session = await OpenAsync(id);
+        session.AddAnnotationAtPlayhead(StudioAnnotationKinds.Rectangle);
+        var start = session.SelectedAnnotation!;
+        Log.Clear();
+        Changes.Clear();
+        Preview.Calls.Clear();
+        session.BeginGesture();
+        session.SetAnnotationScale(0, 1.5);
+        session.SetAnnotationScale(0, 2);
+        session.SetAnnotationScale(0, 2);
+        Assert.Single(Preview.Calls, call => call == "UpdateProject");
+        Advance(20);
+        Assert.Equal(StudioProjectJson.WriteProject(session.Manifest!), StudioProjectJson.WriteProject(Preview.LastProject!));
+        session.SetAnnotationScale(0, 2.5);
+        Advance(StudioEditorSession.AutosaveDelay.TotalMilliseconds * 2);
+        Assert.Equal(0, LogCount("store.save"));
+        session.SetAnnotationScale(0, 1.75);
+        session.SetAnnotationScale(0, 1.25);
+        Assert.Equal(Enumerable.Repeat(StudioEditorChanges.AnnotationSlider, 5), Changes);
+        session.EndGesture();
+        Assert.Equal(StudioEditorChanges.Project, Changes[^1]);
+        Assert.Equal(StudioProjectJson.WriteProject(session.Manifest!), StudioProjectJson.WriteProject(Preview.LastProject!));
+        var updates = Preview.Calls.Count;
+        Advance(StudioEditorSession.AutosaveDelay.TotalMilliseconds);
+        Assert.Equal(updates, Preview.Calls.Count);
+        Assert.Equal(1, LogCount("store.save"));
+        var final = session.SelectedAnnotation;
+        session.Undo();
+        Assert.Equal(start, session.SelectedAnnotation);
+        session.Redo();
+        Assert.Equal(final, session.SelectedAnnotation);
     }
 
     [Fact]

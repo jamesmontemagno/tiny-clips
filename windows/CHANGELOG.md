@@ -6,12 +6,22 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- **More shapes in the screenshot editor and Studio.** The screenshot editor's Rectangle and Ellipse tools are now one **Shape** button (`S`) with a flyout of rectangle, ellipse, star, triangle, diamond, polygon, heart, checkmark, and X mark. Rectangles can have rounded corners, stars have adjustable points and pointiness, and polygons have adjustable sides; closed shapes can be filled, checkmarks and X marks are round-ended open strokes, and you can switch a selected shape to another kind. `R` and `O` still pick rectangle and ellipse. Studio's **Annotate** panel has a new **Shapes** menu with the same new shapes, with points, pointiness, and sides in the inspector. Agents can draw them with `editor.annotate` and add them with `studio.project.edit` (`starPoints`, `starInnerRatio`, `polygonSides`, and `cornerRadius` on rectangles), and `screenshotEditorDefaultTool` accepts `shape`.
+- Studio's **Annotate** panel now has one **Shapes** tile in place of the separate Rectangle and Ellipse tiles; its menu lists all nine shapes in the screenshot editor's order, and H and E still add a rectangle and an ellipse.
+- In Studio, hold Shift while dragging a shape's corner on the preview to make it a perfect shape, such as a square, circle, or regular star, as when drawing in the screenshot editor. The opposite corner stays put. Redactions resize freely. This is UI-only.
+- In the screenshot editor, hold Shift while dragging a selected rectangle, ellipse, or shape's corner to make it a perfect shape, as when drawing it. The opposite corner stays put; a rotated shape grows about its center. Without Shift, a rotated shape's corner follows the pointer, so one made perfect can be stretched again. This is UI-only.
 - Windows Nightly can check for updates on demand in **Settings → About** and links to the Nightly installer. Automatic updates through App Installer are unchanged. This check is UI-only.
+- Studio text boxes have a **Fill opacity** slider in the Annotate inspector, so footage can show through the box behind a title while the text stays solid. Callouts stay opaque. Agents can set it with `studio.project.edit` (`fillOpacity`, 0–1, on `text` only); older versions keep it and draw the box opaque.
 
 ### Changed
 - **Tiny Clips - Nightly** now uses that name in Windows and in the app, with green icons in Start, the system tray, and the app so you can tell it apart from the release build.
+- In Studio, clicking the preview away from the selected annotation, including the camera or the space around the picture, deselects it. Esc now deselects a selected annotation first, then closes the editor on the next press, as in the screenshot editor. A selected zoom, cut, or speed change doesn't change what Esc does.
 
 ### Fixed
+- Dragging Studio annotation sliders such as **Outline width** and **Fill opacity** now updates the preview and slider values without refreshing the entire editor on every move.
+- Dragging a rotated Studio text, emoji, arrow end, or callout box on the preview now follows the pointer instead of moving the wrong way. The other end of a rotated arrow or callout stays put, and center guides also appear for rotated annotations.
+- In Studio, an annotation added or pasted at the playhead now appears on the frame in view instead of sometimes one frame later, including in clips that were split, trimmed, cut, or sped up.
+- Studio's header buttons now line up: Undo and Redo are as tall as **Project**, **Canvas size**, and **Export**, and the aspect ratio box sits level with them. (#811)
 - Region capture no longer silently cancels at 150% and other fractional display scales because of the selection overlay's border. (#804)
 - In the screenshot editor, clicking blank space with a drawing tool or pressing Esc deselects the annotation without closing the editor. New annotations are still selected automatically.
 - The live webcam preview no longer grows or gets clipped when recording a display with a different scale, such as a 150% secondary monitor. Saved video is unchanged.

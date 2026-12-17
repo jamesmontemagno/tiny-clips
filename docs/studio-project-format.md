@@ -188,14 +188,17 @@ A crop is **valid** when `x >= 0`, `y >= 0`, `width >= 0.05`, `height >= 0.05`, 
 | Property | Type | Default | Clamp | Notes |
 |---|---|---|---|---|
 | `id` | string | `""` | | Names the annotation for an editor between edits. It has no effect on the picture |
-| `kind` | string | `arrow` | | `arrow`, `callout`, `text`, `rectangle`, `ellipse`, `redact`, `emoji`, or `magnify`. **A kind the reader does not know is kept as it is and not drawn.** This is the one enumeration that does not read as its default: a later kind drawn and saved as an arrow would be lost |
+| `kind` | string | `arrow` | | `arrow`, `callout`, `text`, `rectangle`, `ellipse`, `star`, `triangle`, `diamond`, `polygon`, `heart`, `checkmark`, `xmark`, `redact`, `emoji`, or `magnify`. **A kind the reader does not know is kept as it is and not drawn.** This is the one enumeration that does not read as its default: a later kind drawn and saved as an arrow would be lost |
 | `attach` | enum | `screen` | | `screen`: `x` and `y` are normalized in the screen frame, like a click. `frame`: they are normalized in the canvas |
 | `start`, `end` | number | 0 | | Source time. Shown while `start <= t < end`, so without an `end` it is never shown |
-| `x`, `y` | number | 0.5 | 0 to 1 | What an arrow or a callout points at, the center of a text box or an emoji, or the center of a rectangle, ellipse, redaction, or lens |
+| `x`, `y` | number | 0.5 | 0 to 1 | What an arrow or a callout points at, the center of a text box or an emoji, or the center of a shape, redaction, or lens |
 | `offsetX`, `offsetY` | number | -0.12, 0.12 | -1 to 1 | In canvas short sides, from `x`, `y`. Where an arrow's tail is, or the center of a callout's box. Text, emoji, and the area kinds do not use them |
-| `width`, `height` | number | 0.2, 0.15 | 0 to 1 | The size of a rectangle, an ellipse, or a redaction, normalized like `x` and `y`: in the screen frame for `screen`, in the canvas for `frame`. Other kinds do not use them |
+| `width`, `height` | number | 0.2, 0.15 | 0 to 1 | The size of a shape or a redaction, normalized like `x` and `y`: in the screen frame for `screen`, in the canvas for `frame`. Other kinds do not use them |
 | `cornerRadius` | number | 0 | 0 to 0.5 | A rectangle's corner radius, in canvas short sides. Other kinds do not use it |
-| `shapeFill` | string | `""` | | `#RRGGBB` fills the inside of a rectangle or an ellipse, in either case. Anything else, an empty text included, leaves the inside empty |
+| `starPoints` | integer | 5 | 4 to 12, rounded | A star's number of points. Other kinds do not use it; it is omitted when not set |
+| `starInnerRatio` | number | 0.45 | 0.2 to 0.9 | A star's inner radius as a fraction of its outer radius; lower is pointier. Other kinds do not use it |
+| `polygonSides` | integer | 6 | 5 to 12, rounded | A polygon's number of sides. Other kinds do not use it |
+| `shapeFill` | string | `""` | | `#RRGGBB` fills the inside of a closed shape (every shape but `checkmark` and `xmark`), in either case. Anything else, an empty text included, leaves the inside empty |
 | `shapeFillOpacity` | number | 0.35 | 0 to 1 | How opaque `shapeFill` is |
 | `redactStyle` | enum | `blur` | | `blur`, `pixelate`, or `solid`. Only a redaction uses it |
 | `redactLevel` | enum | `medium` | | `light`, `medium`, or `heavy`: how strongly `blur` and `pixelate` hide. Only a redaction uses it |
@@ -209,6 +212,7 @@ A crop is **valid** when `x >= 0`, `y >= 0`, `width >= 0.05`, `height >= 0.05`, 
 | `size` | enum | `medium` | | `small`, `medium`, or `large` (section 6.10) |
 | `fill` | string | `""` | | `#RRGGBB` in place of the style's fill, in either case. Anything else, an empty text included, leaves the style's |
 | `textColor` | string | `""` | | `#RRGGBB` in place of the style's text color, in the same way. An arrow does not use it |
+| `fillOpacity` | number | 1 | 0 to 1 | `text` only: how opaque the box's fill is. The text stays opaque. Omitted when not set, and other kinds do not use it |
 | `scale` | number | 1 | 0.5 to 3 | What `size` is multiplied by |
 
 ### Studio annotation clipboard interchange
@@ -590,7 +594,7 @@ A layer that only F has stays exactly as it is in F, with `opacity` `1 - k`. A l
 
 Annotations are drawn over the camera and under the badge. Draw `magnify` entries first, then all other kinds. Within each group the last entry in the array is on top. Preview hit testing and layer reordering respect these groups. They are not part of the resolved frame of section 6.6: they are worked out from it, for the same `t` and canvas.
 
-Layout below is in unrotated canvas coordinates. `rotation` then turns the complete annotation clockwise about its resolved anchor, including an arrow's tail, a callout's box and pointer, and an emoji's shadow. Omitted rotation is zero, so older projects keep their appearance. The selection outline and grips use the same transform. Corner grips resize areas in their local axes, holding the opposite corner fixed; for arrows, callouts, text and emoji they uniformly change `scale` about the anchor (and multiply an arrow/callout's offsets by the same factor). All kinds except `magnify` have a rotation grip and a keyboard-accessible Rotation slider. Emoji use one Size slider; a legacy `size` preset is still honored without a second control.
+Layout below is in unrotated canvas coordinates. `rotation` then turns the complete annotation clockwise about its resolved anchor, including an arrow's tail, a callout's box and pointer, and an emoji's shadow. Omitted rotation is zero, so older projects keep their appearance. The selection outline and grips use the same transform. Corner grips resize areas in their local axes, holding the opposite corner fixed; holding Shift while dragging a shape's corner (any kind except `redact`) keeps its sides equal on the canvas, for a square, circle or regular star, and turns off center snapping for that drag. The equal side is at least the smallest area and at most the largest that `width` and `height` can both store (the canvas's short side, or for `screen` areas the recording's), so it stays square. For arrows, callouts, text and emoji they uniformly change `scale` about the anchor (and multiply an arrow/callout's offsets by the same factor). All kinds except `magnify` have a rotation grip and a keyboard-accessible Rotation slider. Emoji use one Size slider; a legacy `size` preset is still honored without a second control.
 
 A rotated blur or pixelation keeps the underlying image stationary: its sample region is the whole-pixel, canvas-clipped bounding rectangle of the rotated area, and the filtered pixels are composited through only the rotated coverage mask. The pixels themselves are not rotated. An unrotated redaction keeps the sampling rules below.
 
@@ -624,6 +628,8 @@ A color with an alpha is not one of these and leaves the style's, so a box and i
 - `start <= t < end`;
 - for a `callout`, `text`, or `emoji`, `text` has a character in it other than white space (below);
 - it has an anchor (below), and its opacity is above 0.
+
+A frame is judged at an instant inside it, not exactly at its start: Windows uses the frame's middle, and macOS a tenth of a millisecond of output time after its start, so a clock rounded to ticks cannot put it a hair early. Either way an annotation whose `start` or `end` falls on a frame boundary starts or stops with that frame. Adding or pasting one at the playhead starts it where the frame in view starts, on the project's frames in a timeline, never after the playhead.
 
 White space here is exactly U+0009 to U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000 to U+200B, U+2028, U+2029, U+202F, U+205F, and U+3000. A reader goes by this list and not by its platform's own idea of white space, because those differ: one of them counts U+200B and the other does not.
 
@@ -680,7 +686,7 @@ box.y        = max(0, min(center.y - box.height / 2, H - box.height))
 textRect     = (box.x + padX, box.y + padY, tw, th)
 ```
 
-The box is pushed back inside the canvas where it would stick out. The lower bound is applied last, so its top and left stay in view when it is larger than the canvas. It is filled with the style's fill, with corners of `radius`, and the text is in the style's text color.
+The box is pushed back inside the canvas where it would stick out. The lower bound is applied last, so its top and left stay in view when it is larger than the canvas. It is filled with the style's fill, with corners of `radius`, and the text is in the style's text color. A text box's fill is drawn at `clamp(fillOpacity, 0, 1)` of its alpha, and not at all at 0; omitted, it is 1. A callout's box and pointer are always opaque. The fixtures give each box's resolved `fillOpacity`, 1 when it is not listed.
 
 **A callout's pointer** is a filled triangle in the style's fill, from the box to `anchor`. It is left out when `anchor` is inside the box or on its edge.
 
@@ -705,7 +711,7 @@ otherwise: the left edge when anchor.x < box.x, otherwise the right edge
 
 Each frame, take the visible picture (background, screen, clicks and camera) before any annotations. In the lens input only, cover all active redactions in opaque black, even blur, pixelate, or fading redactions. Expand each resolved rectangle by two render pixels before rotating to cover partially sampled edge pixels. Every lens reads this same safe picture, never another lens. For an offset `d` from the center, sample at `anchor + d / zoom`; glass bends the samples inward in the outer 24% of the radius only. See the [sampling fixture](../shared/screenshot/fixtures/magnify/lens.json) and [shared GPU shader](../shared/studio/StudioMagnify.hlsl). Composite the lens and shadow with the resolved opacity, draw other annotations normally, then branding and captions. At a dissolve, compose both clips independently before blending.
 
-**Areas: rectangle, ellipse, and redact.** These cover an area instead of pointing at a place. They follow the rules above for which are drawn, except that they have no text, and they have this area in place of an anchor:
+**Areas: shapes and redact.** The shapes are `rectangle`, `ellipse`, `star`, `triangle`, `diamond`, `polygon`, `heart`, `checkmark`, and `xmark`. These cover an area instead of pointing at a place. They follow the rules above for which are drawn, except that they have no text, and they have this area in place of an anchor:
 
 ```
 c  = (clamp(x, 0, 1), clamp(y, 0, 1))
@@ -727,7 +733,7 @@ attach screen:
 
 So a `screen` area grows and moves with a zoom, unlike the sizes of the other kinds, because it covers a part of the recording. It is drawn while any of it is in view, and is not clipped to the screen card. Everything is clipped to the canvas.
 
-A **rectangle** is an outline of width `stroke` in the fill color, centered on the edge of `rect`, with corners of `radius = min(clamp(cornerRadius, 0, 0.5) * m, rect.width / 2, rect.height / 2)`. An **ellipse** is the same outline of the ellipse inside `rect`. When `shapeFill` is `#RRGGBB`, the inside of either is first filled with it at `clamp(shapeFillOpacity, 0, 1)`; otherwise it is left empty. `textColor` is not used.
+A **rectangle** is an outline of width `stroke` in the fill color, centered on the edge of `rect`, with corners of `radius = min(clamp(cornerRadius, 0, 0.5) * m, rect.width / 2, rect.height / 2)`. An **ellipse** is the same outline of the ellipse inside `rect`. The other shapes are the same outline of the screenshot editor's unit-box outlines stretched to `rect`, as given by the [shape fixture](../shared/screenshot/fixtures/shapes/shapes.json): a `star` with `starPoints` points and `starInnerRatio`, a regular `polygon` with `polygonSides` sides, a `triangle`, a `diamond`, and a `heart`. A `checkmark` and an `xmark` are open strokes with round caps and joins, and are never filled. When `shapeFill` is `#RRGGBB`, the inside of a closed shape is first filled with it at `clamp(shapeFillOpacity, 0, 1)`; otherwise it is left empty. `textColor` is not used. A reader older than these shapes keeps them and does not draw them.
 
 A **redaction** hides what is under `rect`: everything drawn before it in this frame, from the background up to the annotations below it in the list. It has no outline.
 
@@ -742,7 +748,7 @@ heavy     m * 0.022    m * 0.028
 - `pixelate`: `rect` divided into square cells of that side, starting at its top left. Each cell is filled with one color, the average of the picture under the part of the cell inside `rect`. A renderer may get the average from its own downscaling filter, so cells may differ a little in color between platforms.
 - `solid`: `rect` filled with the fill color. Only this one is sure to hide text: a light blur or large text can stay readable.
 
-The fixtures give each area's `rect`, its `anchor` as the center of `rect`, and `redactAmount`: the sigma for `blur`, the cell for `pixelate`, and 0 for `solid`. A rectangle and an ellipse also give `stroke`, `radius` (0 for an ellipse), `shapeFill` (in capitals, or `""`), and the clamped `shapeFillOpacity`.
+The fixtures give each area's `rect`, its `anchor` as the center of `rect`, and `redactAmount`: the sigma for `blur`, the cell for `pixelate`, and 0 for `solid`. A shape also gives `stroke`, `radius` (0 for every shape but a rectangle), `shapeFill` (in capitals, or `""`, always `""` for a checkmark or an xmark), and the clamped `shapeFillOpacity`; a star gives its resolved `starPoints` and `starInnerRatio` and a polygon its `polygonSides`.
 
 **Emoji.** An `emoji` draws its `text` in color, in the platform's color emoji font (Segoe UI Emoji on Windows, Apple Color Emoji on macOS), so the art differs between platforms. It has no box, does not wrap, and draws a `\n` as a new line. `style`, `fill`, and `textColor` do not change it.
 

@@ -4,10 +4,21 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Added
+- **More shapes in the screenshot editor and Studio.** The screenshot editor's Rectangle and Circle tools are now one **Shape** button. Its menu adds a star (adjustable points and pointiness), triangle, diamond, polygon (adjustable sides), heart, checkmark, and X mark. Rectangles can have rounded corners. Closed shapes support fill, opacity, and stroke position; checkmarks and X marks are open strokes and are never filled. **Default editor tool** in Screenshot settings keeps Rectangle and Circle and adds **Last shape used**. Studio's annotation tools add the same shapes to videos. Agents can draw them with `editor.annotate` (`starPoints`, `starInnerRatio`, `polygonSides`, and `cornerRadius` on rectangles) and edit them in Studio projects with `studio.project.edit`.
+
 ### Changed
+- macOS Studio's Annotate panel now has one **Shapes** tile in place of separate Rectangle and Ellipse tiles. Its popover lists all nine shapes, and H and E still add a rectangle and an ellipse.
+- In macOS Studio, hold Shift while dragging a shape's corner on the preview to make it a perfect shape, such as a square, circle, or regular star, as when drawing in the screenshot editor. The opposite corner stays put. Redactions resize freely. This is UI-only.
+- In the macOS screenshot editor, hold Shift while dragging a selected rectangle, ellipse, or shape's corner to make it a perfect shape, as when drawing it. The opposite corner stays put; a rotated shape grows about its center. Without Shift, a rotated shape's corner follows the pointer, so one made perfect can be stretched again. This is UI-only.
+- In macOS Studio, clicking the preview away from the selected annotation, including the camera or the space around the picture, deselects it. Esc now deselects a selected annotation first, then closes the editor on the next press, as in the screenshot editor.
 - **Tiny Clips - Nightly** now uses that name in macOS and in the app, with a green app icon including in the menu bar when idle. The recording indicator stays red.
+- Studio text boxes have a **Fill opacity** slider in the Annotate inspector, so footage can show through the box behind a title while the text stays solid. Callouts stay opaque. Agents can set it with `studio.project.edit` (`fillOpacity`, 0–1, on `text` only); older versions keep it and draw the box opaque.
 
 ### Fixed
+- In macOS Studio, dragging annotation sliders or preview handles now updates the annotation without recalculating the timeline on every move.
+- In macOS Studio, dragging a rotated text, emoji, arrow end, or callout box on the preview now follows the pointer instead of moving the wrong way. The other end of a rotated arrow or callout stays put, and center guides also appear for rotated annotations.
+- In macOS Studio, an annotation added or pasted at the playhead now appears on the frame in view instead of sometimes one frame later, including in clips that were split, trimmed, cut, or sped up. An annotation that starts or ends exactly on a frame now also starts or ends on that frame in the preview and in exports.
 - In the screenshot editor, clicking blank space with a drawing tool or pressing Esc deselects the annotation without closing the editor. New annotations are still selected automatically.
 - On macOS, if the screen recording or Studio project fails to save, Tiny Clips keeps the finished webcam video and tells you where to find it. Webcam videos saved to the video folder also appear in Recent Captures. (#796)
 - **Settings → Studio** now shows how much project storage counts toward the cleanup limit and how much is excluded. **Clean Up Now** explains why it can leave more than the limit on disk. This is a display change only; cleanup rules are unchanged. (#797)

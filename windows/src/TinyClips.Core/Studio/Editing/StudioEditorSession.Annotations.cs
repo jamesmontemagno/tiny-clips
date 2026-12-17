@@ -11,6 +11,8 @@ public sealed partial class StudioEditorSession
 {
     private int? _selectedAnnotationIndex;
     private bool _annotationDragChanged;
+    private ITimer? _annotationPreviewTimer;
+    private bool _annotationPreviewPending;
 
     /// <summary>The annotation the inspector shows, as its place in the list, or null.</summary>
     public int? SelectedAnnotationIndex =>
@@ -77,18 +79,45 @@ public sealed partial class StudioEditorSession
         var result = new StudioAnnotationEditResult(false, null);
         EditAndSelect(model =>
         {
-            // A scrub may stop between frame boundaries. Start on the displayed frame, not
-            // after its render time, without moving the playhead.
-            var frameRate = StudioPreviewTimeMath.NormalizeFrameRate(model.Project.Sources.Screen.FrameRate);
-            var frame = StudioPreviewTimeMath.ClampFrame(
-                StudioPreviewTimeMath.FrameAt(time, frameRate),
-                StudioPreviewTimeMath.FrameCount(model.SourceDuration, frameRate));
-            var start = Math.Min(time, StudioPreviewTimeMath.FrameStart(frame, frameRate));
-            var sampleTime = StudioPreviewTimeMath.FrameMiddle(frame, frameRate);
+            var (start, sampleTime) = GetShownFrame(model, time);
             result = model.AddAnnotation(kind, start, _events, sampleTime);
             return result.Index is { } index ? EditSelection.Annotation(index) : null;
         });
         return result;
+    }
+
+    /// <summary>
+    /// The frame the preview shows with the playhead at <paramref name="time"/>, in the selected
+    /// clip's source time: when it starts, never after the playhead, and the instant its picture
+    /// is drawn at. A scrub may stop between frame boundaries, and an annotation added there
+    /// starts on the displayed frame, not after it, without moving the playhead.
+    /// <para>
+    /// A single recording's preview shows frames of the recording. A timeline's shows whole frames
+    /// of the project and draws each clip at the source time the middle of that frame maps to
+    /// (<see cref="StudioTimelinePreview"/>). Where a clip does not start on a frame of its
+    /// recording, after a split, a trim, a cut or a speed change, the two grids do not line up,
+    /// and a start on the recording's grid could come after the instant drawn.
+    /// </para>
+    /// </summary>
+    private static (double Start, double SampleTime) GetShownFrame(StudioEditorModel model, double time)
+    {
+        if (model.IsTimeline && model.TimelineMap is { } map
+            && map.Clips.FirstOrDefault(entry => string.Equals(entry.ClipId, model.SelectedClipId, StringComparison.Ordinal)) is { } clip)
+        {
+            var fps = StudioTimelinePreview.FramesPerSecond(model.Manifest);
+            var shown = StudioTimelinePreview.ShownFrameStart(model.GetProjectTime(time), fps, map.Duration);
+
+            // As StudioTimelineFrame.At gives each clip its source time.
+            double SourceAt(double projectTime) =>
+                clip.TimeMap.OutputToSource(Math.Clamp(projectTime - clip.ProjectStart, 0, clip.TimeMap.OutputDuration));
+            return (Math.Min(time, SourceAt(shown)), SourceAt(shown + StudioTimelinePreview.ShownFrameSampleOffset(fps)));
+        }
+
+        var frameRate = StudioPreviewTimeMath.NormalizeFrameRate(model.Project.Sources.Screen.FrameRate);
+        var frame = StudioPreviewTimeMath.ClampFrame(
+            StudioPreviewTimeMath.FrameAt(time, frameRate),
+            StudioPreviewTimeMath.FrameCount(model.SourceDuration, frameRate));
+        return (Math.Min(time, StudioPreviewTimeMath.FrameStart(frame, frameRate)), StudioPreviewTimeMath.FrameMiddle(frame, frameRate));
     }
 
     /// <summary>
@@ -170,13 +199,15 @@ public sealed partial class StudioEditorSession
     public void EndAnnotationColorChoice() => Model?.EndAnnotationColorChoice();
 
     public StudioAnnotationEditResult SetAnnotationScale(int index, double scale) =>
-        EditAnnotation(index, model => model.SetAnnotationScale(index, scale));
+        EditAnnotationSlider(index, model => model.SetAnnotationScale(index, scale));
 
     public StudioAnnotationEditResult SetAnnotationLens(int index, double? zoom = null, double? diameter = null, bool? glassOptics = null) =>
-        EditAnnotation(index, model => model.SetAnnotationLens(index, zoom, diameter, glassOptics));
+        glassOptics.HasValue
+            ? EditAnnotation(index, model => model.SetAnnotationLens(index, zoom, diameter, glassOptics))
+            : EditAnnotationSlider(index, model => model.SetAnnotationLens(index, zoom, diameter));
 
     public StudioAnnotationEditResult SetAnnotationRotation(int index, double rotation) =>
-        EditAnnotation(index, model => model.SetAnnotationRotation(index, rotation));
+        EditAnnotationSlider(index, model => model.SetAnnotationRotation(index, rotation));
 
     public void TransformAnnotation(int index, StudioAnnotation start, StudioAnnotationPart part, StudioPoint anchor, StudioPoint pressed, StudioPoint current)
     {
@@ -193,13 +224,19 @@ public sealed partial class StudioEditorSession
         EditAnnotation(index, model => model.SetAnnotationShapeFilled(index, isFilled));
 
     public StudioAnnotationEditResult SetAnnotationShapeFillOpacity(int index, double opacity) =>
-        EditAnnotation(index, model => model.SetAnnotationShapeFillOpacity(index, opacity));
+        EditAnnotationSlider(index, model => model.SetAnnotationShapeFillOpacity(index, opacity));
+
+    public StudioAnnotationEditResult SetAnnotationFillOpacity(int index, double opacity) =>
+        EditAnnotationSlider(index, model => model.SetAnnotationFillOpacity(index, opacity));
 
     public StudioAnnotationEditResult SetAnnotationCornerRadius(int index, double radius) =>
-        EditAnnotation(index, model => model.SetAnnotationCornerRadius(index, radius));
+        EditAnnotationSlider(index, model => model.SetAnnotationCornerRadius(index, radius));
+
+    public StudioAnnotationEditResult SetAnnotationShapeOptions(int index, double? starPoints, double? starInnerRatio, double? polygonSides) =>
+        EditAnnotationSlider(index, model => model.SetAnnotationShapeOptions(index, starPoints, starInnerRatio, polygonSides));
 
     public StudioAnnotationEditResult SetAnnotationSize(int index, double width, double height) =>
-        EditAnnotation(index, model => model.SetAnnotationSize(index, width, height));
+        EditAnnotationSlider(index, model => model.SetAnnotationSize(index, width, height));
 
     public StudioAnnotationEditResult SetAnnotationRedactStyle(int index, StudioRedactStyle style) =>
         EditAnnotation(index, model => model.SetAnnotationRedactStyle(index, style));
@@ -253,8 +290,9 @@ public sealed partial class StudioEditorSession
     /// <summary>
     /// Where a drag on the preview leaves an annotation that was <paramref name="start"/> when it
     /// began. What the move did is handed back so that the preview can show a center line it settled on.
+    /// <paramref name="keepsSidesEqual"/> is Shift on a corner of a shape: see <see cref="StudioAnnotationGeometry.GetAreaMoved"/>.
     /// </summary>
-    public StudioAnnotationMove? DragAnnotation(int index, StudioAnnotation start, StudioAnnotationPart part, double byX, double byY, StudioPoint? drawnBoxCenter, double canvasWidth, double canvasHeight)
+    public StudioAnnotationMove? DragAnnotation(int index, StudioAnnotation start, StudioAnnotationPart part, double byX, double byY, StudioPoint? drawnBoxCenter, double canvasWidth, double canvasHeight, bool keepsSidesEqual = false)
     {
         if (!IsEditable || Model is not { } model)
         {
@@ -263,7 +301,7 @@ public sealed partial class StudioEditorSession
 
         var frame = StudioLayoutResolver.Resolve(model.Project, _events, Playhead, canvasWidth, canvasHeight);
         var moved = StudioAnnotationKinds.IsArea(start.Kind)
-            ? StudioAnnotationGeometry.GetAreaMoved(start, part, byX, byY, frame, canvasWidth, canvasHeight)
+            ? StudioAnnotationGeometry.GetAreaMoved(start, part, byX, byY, frame, canvasWidth, canvasHeight, keepsSidesEqual)
             : StudioAnnotationGeometry.GetMoved(start, part, byX, byY, frame, canvasWidth, canvasHeight, drawnBoxCenter);
         if (moved is not { } move)
         {
@@ -274,16 +312,25 @@ public sealed partial class StudioEditorSession
         return move;
     }
 
-    private void ApplyAnnotationDrag(int index, StudioAnnotationMove move)
+    private void ApplyAnnotationDrag(int index, StudioAnnotationMove move) =>
+        EditAnnotationGesture(index, model => model.MoveAnnotation(index, move), slider: false);
+
+    private StudioAnnotationEditResult EditAnnotationSlider(int index, Func<StudioEditorModel, StudioAnnotationEditResult> change) =>
+        EditAnnotationGesture(index, change, slider: true);
+
+    // These edits cannot move the selection or change timing. Only the end of the gesture
+    // needs the full project notification and autosave.
+    private StudioAnnotationEditResult EditAnnotationGesture(int index, Func<StudioEditorModel, StudioAnnotationEditResult> change, bool slider)
     {
-        if (Model is not { IsGroupingEdits: true } model || SelectedAnnotationIndex != index)
+        if (!IsEditable || Model is not { IsGroupingEdits: true } model || SelectedAnnotationIndex != index)
         {
-            EditAnnotation(index, editor => editor.MoveAnnotation(index, move));
-            return;
+            return EditAnnotation(index, change);
         }
-        if (!model.MoveAnnotation(index, move).Changed)
+        var before = model.Project.Overlays.Annotations[index];
+        var result = change(model);
+        if (!result.Changed)
         {
-            return;
+            return result;
         }
         if (!_annotationDragChanged)
         {
@@ -291,8 +338,53 @@ public sealed partial class StudioEditorSession
             _annotationDragChanged = true;
         }
         _hasUnsavedEdits = true;
+        if (slider)
+        {
+            RequestAnnotationPreview();
+            RaiseChanged(StudioEditorChanges.AnnotationSlider, before);
+        }
+        else
+        {
+            SyncPreview();
+            RaiseChanged(StudioEditorChanges.AnnotationGeometry);
+        }
+        return result;
+    }
+
+    // Show the first change immediately, then submit only the latest value per frame.
+    // A one-shot tick also covers a pointer that stops moving without being released.
+    private void RequestAnnotationPreview()
+    {
+        if (_annotationPreviewTimer is not null)
+        {
+            _annotationPreviewPending = true;
+            return;
+        }
+
+        var interval = TimeSpan.FromMilliseconds(16);
+        ITimer? timer = null;
+        timer = _annotationPreviewTimer = _timeProvider.CreateTimer(_ => _post(() =>
+        {
+            if (timer is null || timer != _annotationPreviewTimer) return;
+            if (!_annotationPreviewPending)
+            {
+                FinishAnnotationPreview();
+                return;
+            }
+            _annotationPreviewPending = false;
+            timer.Change(interval, Timeout.InfiniteTimeSpan);
+            SyncPreview();
+        }), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        timer.Change(interval, Timeout.InfiniteTimeSpan);
         SyncPreview();
-        RaiseChanged(StudioEditorChanges.AnnotationGeometry);
+    }
+
+    private void FinishAnnotationPreview()
+    {
+        _annotationPreviewTimer?.Dispose();
+        _annotationPreviewTimer = null;
+        if (_annotationPreviewPending && !_isClosed) SyncPreview();
+        _annotationPreviewPending = false;
     }
 
     public StudioAnnotationEditResult SetAnnotationText(int index, string text) =>
@@ -312,10 +404,10 @@ public sealed partial class StudioEditorSession
     }
 
     public StudioAnnotationEditResult SetAnnotationPoint(int index, double x, double y) =>
-        EditAnnotation(index, model => model.SetAnnotationPoint(index, x, y));
+        EditAnnotationSlider(index, model => model.SetAnnotationPoint(index, x, y));
 
     public StudioAnnotationEditResult SetAnnotationOffset(int index, double offsetX, double offsetY) =>
-        EditAnnotation(index, model => model.SetAnnotationOffset(index, offsetX, offsetY));
+        EditAnnotationSlider(index, model => model.SetAnnotationOffset(index, offsetX, offsetY));
 
     /// <summary>Draws an annotation one place higher, over the one above it.</summary>
     public StudioAnnotationEditResult BringAnnotationForward(int index) =>

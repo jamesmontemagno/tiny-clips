@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using TinyClips.Core.Studio;
 using Windows.Foundation;
+using Windows.System;
 
 namespace TinyClips.App.Controls.Studio;
 
@@ -31,9 +32,12 @@ public sealed partial class StudioPreviewOverlay
     private bool _isDraggingAnnotation;
     private Point? _pendingAnnotationPosition;
 
+    // Whether Shift was down at the pending position: a shape's corner then keeps its sides equal.
+    private bool _pendingAnnotationKeepsSidesEqual;
+
     /// <summary>The grip geometry at pointer-down, independent of subsequent updates to the element.</summary>
     private sealed record AnnotationGrip(int Index, StudioAnnotationPart Part, StudioPoint? DrawnBoxCenter = null,
-        StudioPoint? Anchor = null, StudioPoint? HandlePoint = null, double Rotation = 0);
+        StudioPoint? Anchor = null, StudioPoint? HandlePoint = null);
 
     private void UpdateAnnotations()
     {
@@ -121,7 +125,7 @@ public sealed partial class StudioPreviewOverlay
         rotation.CenterX = (handle.Tip.X - box.X) / pixelsPerDip;
         rotation.CenterY = (handle.Tip.Y - box.Y) / pixelsPerDip;
         var center = new StudioPoint(box.X + (box.Width / 2), box.Y + (box.Height / 2));
-        area.Tag = new AnnotationGrip(handle.Index, StudioAnnotationPart.Box, center, Rotation: handle.Rotation);
+        area.Tag = new AnnotationGrip(handle.Index, StudioAnnotationPart.Box, center);
     }
 
     private void UpdateSelection(StudioAnnotationHandle handle, double pixelsPerDip)
@@ -154,7 +158,7 @@ public sealed partial class StudioPreviewOverlay
             if (i < outline.Points.Count) outline.Points[i] = dip;
             else outline.Points.Add(dip);
             UpdateGrip(point, new AnnotationGrip(handle.Index, parts[i],
-                Anchor: handle.Tip, HandlePoint: point, Rotation: handle.Rotation), pixelsPerDip);
+                Anchor: handle.Tip, HandlePoint: point), pixelsPerDip, StudioAnnotationKinds.IsShape(handle.Kind));
         }
 
         var top = StudioAnnotationGeometry.Rotate(new(box.X + box.Width / 2, box.Y), handle.Tip, handle.Rotation);
@@ -176,11 +180,11 @@ public sealed partial class StudioPreviewOverlay
         if (handle.Tail is { } tail)
         {
             tail = StudioAnnotationGeometry.Rotate(tail, handle.Tip, handle.Rotation);
-            UpdateGrip(tail, new AnnotationGrip(handle.Index, StudioAnnotationPart.Tail, Rotation: handle.Rotation), pixelsPerDip);
+            UpdateGrip(tail, new AnnotationGrip(handle.Index, StudioAnnotationPart.Tail), pixelsPerDip);
         }
     }
 
-    private void UpdateGrip(StudioPoint point, AnnotationGrip grip, double pixelsPerDip)
+    private void UpdateGrip(StudioPoint point, AnnotationGrip grip, double pixelsPerDip, bool isShape = false)
     {
         var target = NextVisual(() =>
         {
@@ -198,9 +202,16 @@ public sealed partial class StudioPreviewOverlay
         if (target.Tag is not AnnotationGrip previous || previous.Part != grip.Part)
         {
             AutomationProperties.SetAutomationId(target, $"StudioAnnotation{grip.Part}Handle");
-            ToolTipService.SetToolTip(target, grip.Part == StudioAnnotationPart.Rotate ? "Drag to rotate" :
-                grip.Part is StudioAnnotationPart.LensRim or StudioAnnotationPart.TopLeft or StudioAnnotationPart.TopRight or StudioAnnotationPart.BottomLeft or StudioAnnotationPart.BottomRight
-                    ? "Drag to resize" : "Drag to move");
+        }
+
+        var isCorner = grip.Part is StudioAnnotationPart.TopLeft or StudioAnnotationPart.TopRight or StudioAnnotationPart.BottomLeft or StudioAnnotationPart.BottomRight;
+        var tip = grip.Part == StudioAnnotationPart.Rotate ? "Drag to rotate"
+            : isCorner && isShape ? "Drag to resize. Hold Shift for a perfect shape."
+            : isCorner || grip.Part == StudioAnnotationPart.LensRim ? "Drag to resize"
+            : "Drag to move";
+        if (!Equals(ToolTipService.GetToolTip(target), tip))
+        {
+            ToolTipService.SetToolTip(target, tip);
         }
         target.Tag = grip;
     }
@@ -267,6 +278,7 @@ public sealed partial class StudioPreviewOverlay
             CompositionTarget.Rendering += OnAnnotationRendering;
         }
         _pendingAnnotationPosition = position;
+        _pendingAnnotationKeepsSidesEqual = e.KeyModifiers.HasFlag(VirtualKeyModifiers.Shift);
         e.Handled = true;
     }
 
@@ -296,15 +308,10 @@ public sealed partial class StudioPreviewOverlay
             return;
         }
 
-        var delta = new StudioPoint(deltaX * pixelsPerDip, deltaY * pixelsPerDip);
-        if (grip.Part == StudioAnnotationPart.Tail || (grip.Part == StudioAnnotationPart.Box && !StudioAnnotationKinds.IsArea(start.Kind)))
+        // The geometry turns the pointer's move into the annotation's own frame where it needs to.
+        if (_viewModel.DragAnnotation(grip.Index, start, grip.Part, deltaX * pixelsPerDip, deltaY * pixelsPerDip, grip.DrawnBoxCenter, _pendingAnnotationKeepsSidesEqual) is { } move)
         {
-            delta = StudioAnnotationGeometry.Rotate(delta, default, -grip.Rotation);
-        }
-
-        if (_viewModel.DragAnnotation(grip.Index, start, grip.Part, delta.X, delta.Y, grip.DrawnBoxCenter) is { } move)
-        {
-            ShowAnnotationGuides(grip.Rotation == 0 && move.IsOnVerticalCenter, grip.Rotation == 0 && move.IsOnHorizontalCenter);
+            ShowAnnotationGuides(move.IsOnVerticalCenter, move.IsOnHorizontalCenter);
         }
     }
 
@@ -315,6 +322,7 @@ public sealed partial class StudioPreviewOverlay
             // A release can arrive between two display frames. Commit its position, not the
             // last position the preview had time to show.
             _pendingAnnotationPosition = e.GetCurrentPoint(this).Position;
+            _pendingAnnotationKeepsSidesEqual = e.KeyModifiers.HasFlag(VirtualKeyModifiers.Shift);
         }
         OnAnnotationLayerPointerEnded(sender, e);
     }

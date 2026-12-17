@@ -133,6 +133,31 @@ public sealed class StudioEditorModelAnnotationTests
     }
 
     [Fact]
+    public void AStarsPointsAndAPolygonsSides_AreClamped_AndOnlyTheirOwn()
+    {
+        var model = Model([
+            new StudioAnnotation { Kind = StudioAnnotationKinds.Star, End = 20 },
+            new StudioAnnotation { Kind = StudioAnnotationKinds.Polygon, End = 20 },
+        ]);
+
+        Assert.True(model.SetAnnotationShapeOptions(0, 20, 0.05, 7).Changed);
+        Assert.Equal((12.0, 0.2, (double?)null), (List(model)[0].StarPoints, List(model)[0].StarInnerRatio, List(model)[0].PolygonSides));
+        Assert.True(model.SetAnnotationShapeOptions(1, 6, null, 3).Changed);
+        Assert.Equal(((double?)null, 5.0), (List(model)[1].StarPoints, List(model)[1].PolygonSides));
+        Assert.False(model.SetAnnotationShapeOptions(1, null, null, 5).Changed);
+    }
+
+    [Fact]
+    public void AStar_IsAddedSquareOnThePicture()
+    {
+        var model = Model([]);
+        model.AddAnnotation(StudioAnnotationKinds.Star, 1, null);
+        var star = List(model)[0];
+        var canvas = StudioCanvasMath.NaturalSize(model.Project);
+        Assert.Equal(star.Height * canvas.Height, star.Width * canvas.Width, 6);
+    }
+
+    [Fact]
     public void AnAreasSettings_StayInRange_AndEachIsOneUndoStep()
     {
         var model = Model([new StudioAnnotation { Kind = StudioAnnotationKinds.Rectangle, End = 20, Style = StudioAnnotationStyle.Blue }]);
@@ -532,6 +557,60 @@ public sealed class StudioEditorModelAnnotationTests
         Assert.False(far.IsOnVerticalCenter);
         Assert.False(far.IsOnHorizontalCenter);
     }
+
+    [Theory]
+    [InlineData(StudioAnnotationKinds.Text, 90)]
+    [InlineData(StudioAnnotationKinds.Text, 180)]
+    [InlineData(StudioAnnotationKinds.Emoji, -45)]
+    [InlineData(StudioAnnotationKinds.Emoji, 180)]
+    public void ATurnedTextOrEmoji_FollowsThePointer(string kind, double rotation)
+    {
+        var turned = new StudioAnnotation { Kind = kind, Attach = StudioAnnotationAttach.Frame, X = 0.2, Y = 0.2, Rotation = rotation };
+        var move = Moved(turned, StudioAnnotationPart.Box, 100, 50)!.Value;
+        Assert.Equal(0.3, move.X, 9);
+        Assert.Equal(0.3, move.Y, 9);
+    }
+
+    [Fact]
+    public void ATurnedArrow_KeepsWhatIsDraggedUnderThePointer_AndTheOtherEndWhereItIs()
+    {
+        // Turned a quarter about its tip at (200, 100), the tail is drawn at (100, 200).
+        var arrow = FrameArrow with { Rotation = 90 };
+        var tail = Moved(arrow, StudioAnnotationPart.Tail, 50, -25)!.Value;
+        Assert.Equal(0.2, tail.X, 9);
+        Assert.Equal(new StudioPoint(150, 175), DrawnFarEnd(arrow, tail), PointComparer);
+
+        var tip = Moved(arrow, StudioAnnotationPart.Tip, 100, 50)!.Value;
+        Assert.Equal(0.3, tip.X, 9);
+        Assert.Equal(0.3, tip.Y, 9);
+        Assert.Equal(new StudioPoint(100, 200), DrawnFarEnd(arrow, tip), PointComparer);
+    }
+
+    [Fact]
+    public void ATurnedCalloutsBox_FollowsThePointer_AndSettlesOnTheCenterLines()
+    {
+        // Turned half about its point at (200, 100), the box is drawn at (150, 50).
+        var callout = new StudioAnnotation { Kind = StudioAnnotationKinds.Callout, Attach = StudioAnnotationAttach.Frame, X = 0.2, Y = 0.2, OffsetX = 0.1, OffsetY = 0.1, Rotation = 180 };
+        var box = Moved(callout, StudioAnnotationPart.Box, 50, 25)!.Value;
+        Assert.Equal(0.2, box.X, 9);
+        Assert.Equal(new StudioPoint(200, 75), DrawnFarEnd(callout, box), PointComparer);
+
+        var centered = Moved(callout, StudioAnnotationPart.Box, 348, 198)!.Value;
+        Assert.True(centered.IsOnVerticalCenter);
+        Assert.True(centered.IsOnHorizontalCenter);
+        Assert.Equal(new StudioPoint(500, 250), DrawnFarEnd(callout, centered), PointComparer);
+    }
+
+    /// <summary>Where the far end of <paramref name="annotation"/> is drawn once <paramref name="move"/> is written, on the 1000 by 500 canvas.</summary>
+    private static StudioPoint DrawnFarEnd(StudioAnnotation annotation, StudioAnnotationMove move)
+    {
+        var anchor = new StudioPoint(move.X * 1000, move.Y * 500);
+        return StudioAnnotationGeometry.Rotate(new StudioPoint(anchor.X + (move.OffsetX * 500), anchor.Y + (move.OffsetY * 500)), anchor, annotation.Rotation);
+    }
+
+    private static readonly IEqualityComparer<StudioPoint> PointComparer = EqualityComparer<StudioPoint>.Create(
+        (a, b) => Math.Abs(a.X - b.X) < 1e-6 && Math.Abs(a.Y - b.Y) < 1e-6,
+        _ => 0);
 
     [Fact]
     public void AScreenPoint_StaysOnWhatTheFrameShows()

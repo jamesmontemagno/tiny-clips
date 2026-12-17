@@ -1,4 +1,5 @@
 import XCTest
+import Combine
 import CoreImage
 import CoreMedia
 @testable import TinyClips
@@ -51,6 +52,34 @@ final class StudioAnnotationTests: XCTestCase {
                 XCTAssertEqual((error as? AutomationError)?.code, .invalidParams)
             }
         }
+    }
+
+    @MainActor
+    func testAgentShapeFieldsAndEditorClamping() throws {
+        try AutomationCommandRouter.validateAnnotationLenses(in: ["overlays": ["annotations": [
+            ["kind": "star", "starPoints": 20, "starInnerRatio": 0.05], ["kind": "polygon", "polygonSides": 3], ["kind": "future", "polygonSides": 7],
+            ["kind": "text", "fillOpacity": 2],
+        ] as [[String: Any]]]])
+        let invalid: [[String: Any]] = [["kind": "rectangle", "starPoints": 5], ["kind": "polygon", "starInnerRatio": 0.5],
+                                        ["kind": "star", "polygonSides": 6], ["kind": "star", "starPoints": "five"],
+                                        ["kind": "callout", "fillOpacity": 0.5], ["kind": "text", "fillOpacity": "half"]]
+        for item in invalid {
+            XCTAssertThrowsError(try AutomationCommandRouter.validateAnnotationLenses(in: ["overlays": ["annotations": [item]]])) { error in
+                XCTAssertEqual((error as? AutomationError)?.code, .invalidParams)
+            }
+        }
+
+        var editor = model()
+        let star = try XCTUnwrap(editor.addAnnotation(kind: StudioAnnotationKind.star, at: 1, events: nil).index)
+        _ = editor.setAnnotationStarPoints(at: star, to: 20)
+        _ = editor.setAnnotationStarInnerRatio(at: star, to: 0.05)
+        XCTAssertEqual(editor.project.overlays.annotations[star].starPoints, 12)
+        XCTAssertEqual(editor.project.overlays.annotations[star].starInnerRatio ?? 0, 0.2, accuracy: 1e-6)
+        let transfer = StudioAnnotationTransfer(annotation: editor.project.overlays.annotations[star], outputDurationSeconds: 3)
+        XCTAssertEqual(try StudioAnnotationTransfer.decode(transfer.encoded()), transfer)
+        let check = try XCTUnwrap(editor.addAnnotation(kind: StudioAnnotationKind.checkmark, at: 1, events: nil).index)
+        _ = editor.setAnnotationShapeFill(at: check, to: "#FF453A")
+        XCTAssertEqual(editor.project.overlays.annotations[check].shapeFill, "")
     }
 
     func testClipboardPreservesValuesTheRendererClamps() throws {
@@ -232,6 +261,74 @@ final class StudioAnnotationTests: XCTestCase {
         }
     }
 
+    func testShiftOnAShapesCornerKeepsItsSidesEqualInThePicture() throws {
+        // 200 by 100 pixels on a 1000 by 500 canvas, its top left corner at (150, 75).
+        let star = StudioAnnotation(kind: StudioAnnotationKind.star, attach: .frame, end: 5, x: 0.25, y: 0.25, width: 0.2, height: 0.2)
+        func even(_ part: StudioAnnotationPart, _ x: Double, _ y: Double, _ annotation: StudioAnnotation? = nil) throws -> StudioAnnotationMove {
+            try XCTUnwrap(StudioAnnotationGeometry.moved(annotation ?? star, part: part, byX: x, byY: y, keepsSidesEqual: true,
+                                                         frame: wholeCanvas(), canvasWidth: 1000, canvasHeight: 500))
+        }
+
+        // The pointer goes 100 pixels right, so the corner goes to (450, 375): 300 pixels a side.
+        let square = try even(.bottomRight, 100, 0)
+        XCTAssertEqual(square.x, 0.3, accuracy: 1e-9)
+        XCTAssertEqual(square.y, 0.45, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(square.width), 0.3, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(square.height), 0.6, accuracy: 1e-9)
+
+        // Without Shift the corner settles on the middle of the canvas; with it, the sides stay equal.
+        XCTAssertTrue(try XCTUnwrap(moved(star, .bottomRight, 148, 0)).isOnVerticalCenter)
+        let near = try even(.bottomRight, 148, 0)
+        XCTAssertFalse(near.isOnVerticalCenter || near.isOnHorizontalCenter)
+        XCTAssertEqual(try XCTUnwrap(near.width) * 1000, try XCTUnwrap(near.height) * 500, accuracy: 1e-6)
+
+        // Past the corner that stays, it keeps the smallest square that can be taken hold of again.
+        let smallest = try even(.topLeft, 900, 900)
+        let smallestWidth = try XCTUnwrap(smallest.width)
+        let smallestHeight = try XCTUnwrap(smallest.height)
+        XCTAssertEqual(smallestWidth * 1000, smallestHeight * 500, accuracy: 1e-6)
+        XCTAssertEqual(smallest.x + smallestWidth / 2, 0.35, accuracy: 1e-9)
+        XCTAssertEqual(smallest.y + smallestHeight / 2, 0.35, accuracy: 1e-9)
+
+        // Far out, it stops where the height would go past the whole canvas.
+        let largest = try even(.bottomRight, 2000, 0)
+        XCTAssertEqual(try XCTUnwrap(largest.width), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(largest.height), 1, accuracy: 1e-9)
+
+        // A redaction, and a move of the whole shape, are as they were.
+        let redaction = try even(.bottomRight, 100, 0, StudioAnnotation(kind: StudioAnnotationKind.redact, attach: .frame, end: 5, x: 0.25, y: 0.25, width: 0.2, height: 0.2))
+        XCTAssertEqual(try XCTUnwrap(redaction.width), 0.3, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(redaction.height), 0.2, accuracy: 1e-9)
+        let whole = try even(.box, 100, 50)
+        XCTAssertEqual(whole.x, 0.35, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(whole.width), 0.2, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(whole.height), 0.2, accuracy: 1e-9)
+    }
+
+    func testShiftOnARotatedShapesCornerKeepsTheOppositeCornerWhereItWas() throws {
+        let start = StudioAnnotation(kind: StudioAnnotationKind.ellipse, attach: .frame, end: 5, rotation: 90, width: 0.2, height: 0.2)
+        let move = try XCTUnwrap(StudioAnnotationGeometry.moved(start, part: .bottomRight, byX: 0, byY: 100, keepsSidesEqual: true,
+                                                                frame: wholeCanvas(), canvasWidth: 1000, canvasHeight: 500))
+        let width = try XCTUnwrap(move.width) * 1000
+        let height = try XCTUnwrap(move.height) * 500
+        XCTAssertEqual(width, 300, accuracy: 1e-6)
+        XCTAssertEqual(height, 300, accuracy: 1e-6)
+        let fixedCorner = StudioAnnotationGeometry.rotate(StudioAnnotationPoint(x: 400, y: 200), around: StudioAnnotationPoint(x: 500, y: 250), degrees: 90)
+        let center = StudioAnnotationPoint(x: move.x * 1000, y: move.y * 500)
+        let after = StudioAnnotationGeometry.rotate(StudioAnnotationPoint(x: center.x - width / 2, y: center.y - height / 2), around: center, degrees: 90)
+        XCTAssertEqual(after.x, fixedCorner.x, accuracy: 1e-6)
+        XCTAssertEqual(after.y, fixedCorner.y, accuracy: 1e-6)
+    }
+
+    func testShiftOnAScreenShapesCornerStopsWhereTheRecordingCanStillHoldEqualSides() throws {
+        // The frame shows the top left quarter of the recording, so a share of it is 2000 pixels across and 1000 down.
+        let start = StudioAnnotation(kind: StudioAnnotationKind.rectangle, attach: .screen, end: 5, x: 0.25, y: 0.25, width: 0.1, height: 0.1)
+        let move = try XCTUnwrap(StudioAnnotationGeometry.moved(start, part: .bottomRight, byX: 5000, byY: 0, keepsSidesEqual: true,
+            frame: wholeCanvas(source: StudioRect(x: 0, y: 0, width: 0.5, height: 0.5)), canvasWidth: 1000, canvasHeight: 500))
+        XCTAssertEqual(try XCTUnwrap(move.height), 1, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(move.width) * 2000, try XCTUnwrap(move.height) * 1000, accuracy: 1e-6)
+    }
+
     func testRotatedAreaCanEnterTheCropWithItsCenterOutsideIt() throws {
         let frame = StudioResolvedFrame(sceneIndex: 0, layout: .screen,
             screen: StudioResolvedScreen(rect: StudioRect(x: 0, y: 0, width: 1000, height: 500),
@@ -314,6 +411,9 @@ final class StudioAnnotationTests: XCTestCase {
                     near(item.radius, expected.radius ?? .nan, "\(name) radius")
                     XCTAssertEqual(item.shapeFill, expected.shapeFill, "\(name) shapeFill")
                     near(item.shapeFillOpacity, expected.shapeFillOpacity ?? .nan, "\(name) shapeFillOpacity")
+                    if let points = expected.starPoints { XCTAssertEqual(item.starPoints, points, "\(name) starPoints") }
+                    if let ratio = expected.starInnerRatio { near(item.starInnerRatio, ratio, "\(name) starInnerRatio") }
+                    if let sides = expected.polygonSides { XCTAssertEqual(item.polygonSides, sides, "\(name) polygonSides") }
                 }
                 continue
             }
@@ -329,6 +429,7 @@ final class StudioAnnotationTests: XCTestCase {
             near(item.font, expected.font ?? .nan, "\(name) font")
             near(item.maxTextWidth, expected.maxTextWidth ?? .nan, "\(name) maxTextWidth")
             near(item.radius, expected.radius ?? .nan, "\(name) radius")
+            near(item.fillOpacity, expected.fillOpacity ?? 1, "\(name) fillOpacity")
             let placed = StudioAnnotationGeometry.layoutBox(
                 item,
                 textWidth: testCase.textSize.width,
@@ -748,6 +849,51 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertFalse(far.isOnHorizontalCenter)
     }
 
+    func testATurnedTextOrEmojiFollowsThePointer() throws {
+        for (kind, rotation) in [(StudioAnnotationKind.text, 90.0), (StudioAnnotationKind.text, 180), (StudioAnnotationKind.emoji, -45), (StudioAnnotationKind.emoji, 180)] {
+            let turned = StudioAnnotation(kind: kind, attach: .frame, x: 0.2, y: 0.2, rotation: rotation)
+            let move = try XCTUnwrap(moved(turned, .box, 100, 50))
+            XCTAssertEqual(move.x, 0.3, accuracy: 1e-9, "\(kind) at \(rotation)°")
+            XCTAssertEqual(move.y, 0.3, accuracy: 1e-9, "\(kind) at \(rotation)°")
+        }
+    }
+
+    func testATurnedArrowKeepsWhatIsDraggedUnderThePointerAndTheOtherEndWhereItIs() throws {
+        // Turned a quarter about its tip at (200, 100), the tail is drawn at (100, 200).
+        let arrow = StudioAnnotation(attach: .frame, x: 0.2, y: 0.2, offsetX: 0.2, offsetY: 0.2, rotation: 90)
+        let tail = try XCTUnwrap(moved(arrow, .tail, 50, -25))
+        XCTAssertEqual(tail.x, 0.2, accuracy: 1e-9)
+        assertDrawnFarEnd(of: arrow, after: tail, is: StudioAnnotationPoint(x: 150, y: 175), "The tail is under the pointer")
+
+        let tip = try XCTUnwrap(moved(arrow, .tip, 100, 50))
+        XCTAssertEqual(tip.x, 0.3, accuracy: 1e-9)
+        XCTAssertEqual(tip.y, 0.3, accuracy: 1e-9)
+        assertDrawnFarEnd(of: arrow, after: tip, is: StudioAnnotationPoint(x: 100, y: 200), "The tail stays where it is")
+    }
+
+    func testATurnedCalloutsBoxFollowsThePointerAndSettlesOnTheCenterLines() throws {
+        // Turned half about its point at (200, 100), the box is drawn at (150, 50).
+        let callout = StudioAnnotation(kind: StudioAnnotationKind.callout, attach: .frame, x: 0.2, y: 0.2, offsetX: 0.1, offsetY: 0.1, rotation: 180)
+        let box = try XCTUnwrap(moved(callout, .box, 50, 25))
+        XCTAssertEqual(box.x, 0.2, accuracy: 1e-9)
+        assertDrawnFarEnd(of: callout, after: box, is: StudioAnnotationPoint(x: 200, y: 75), "The box is under the pointer")
+
+        let centered = try XCTUnwrap(moved(callout, .box, 348, 198))
+        XCTAssertTrue(centered.isOnVerticalCenter)
+        XCTAssertTrue(centered.isOnHorizontalCenter)
+        assertDrawnFarEnd(of: callout, after: centered, is: StudioAnnotationPoint(x: 500, y: 250), "It settles on the middle of the picture")
+    }
+
+    /// Where the far end of `annotation` is drawn once `move` is written, on the 1000 by 500 canvas.
+    private func assertDrawnFarEnd(of annotation: StudioAnnotation, after move: StudioAnnotationMove, is expected: StudioAnnotationPoint,
+                                   _ message: String, file: StaticString = #filePath, line: UInt = #line) {
+        let anchor = StudioAnnotationPoint(x: move.x * 1000, y: move.y * 500)
+        let far = StudioAnnotationPoint(x: anchor.x + move.offsetX * 500, y: anchor.y + move.offsetY * 500)
+        let drawn = StudioAnnotationGeometry.rotate(far, around: anchor, degrees: annotation.rotation)
+        XCTAssertEqual(drawn.x, expected.x, accuracy: 1e-6, message, file: file, line: line)
+        XCTAssertEqual(drawn.y, expected.y, accuracy: 1e-6, message, file: file, line: line)
+    }
+
     func testAScreenPointStaysOnWhatTheFrameShows() throws {
         let frame = wholeCanvas(source: StudioRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5))
         let arrow = StudioAnnotation(x: 0.3, y: 0.3, offsetX: 0.1, offsetY: 0.1)
@@ -784,6 +930,35 @@ final class StudioAnnotationTests: XCTestCase {
     }
 
     // MARK: Areas
+
+    func testATextBoxsFillOpacityIsWrittenOnlyWhenSetAndOnlyTextUsesIt() throws {
+        let project = try project(overlays: #"""
+        { "annotations": [
+          { "kind": "text", "attach": "frame", "start": 0, "end": 2, "text": "Hi", "fillOpacity": 0.25 },
+          { "kind": "callout", "attach": "frame", "start": 0, "end": 2, "text": "Hi", "fillOpacity": 0.25 },
+          { "kind": "text", "attach": "frame", "start": 0, "end": 2, "text": "Hi" }
+        ] }
+        """#)
+        let list = project.overlays.annotations
+        XCTAssertEqual(list.map(\.fillOpacity), [0.25, 0.25, nil])
+        XCTAssertEqual(list.map(\.resolvedFillOpacity), [0.25, 1, 1])
+        XCTAssertTrue(list.allSatisfy { $0.extra.isEmpty }, "fillOpacity is not kept as an unknown property")
+
+        let written = try JSONSerialization.jsonObject(with: StudioJSON.makeEncoder().encode(project)) as? [String: Any]
+        let annotations = (written?["overlays"] as? [String: Any])?["annotations"] as? [[String: Any]]
+        XCTAssertEqual(annotations?[0]["fillOpacity"] as? Double, 0.25)
+        XCTAssertNil(annotations?[2]["fillOpacity"], "An opaque text box writes nothing new")
+
+        let frame = StudioLayoutResolver.resolve(project: project, time: 1, canvasWidth: 1920, canvasHeight: 1080, events: nil)
+        let callout = try XCTUnwrap(StudioAnnotationGeometry.resolve(list[1], index: 1, frame: frame, time: 1, canvasWidth: 1920, canvasHeight: 1080))
+        XCTAssertEqual(callout.fillOpacity, 1)
+
+        var editor = StudioEditorModel(project: project)
+        _ = editor.setAnnotationFillOpacity(at: 2, to: 1.5)
+        _ = editor.setAnnotationFillOpacity(at: 1, to: 0.5)
+        _ = editor.setAnnotationFillOpacity(at: 0, to: .nan)
+        XCTAssertEqual(editor.project.overlays.annotations.map(\.fillOpacity), [0.25, 0.25, 1])
+    }
 
     func testAreaPropertiesRoundTripAndTakeTheirDefaults() throws {
         let project = try project(overlays: #"""
@@ -842,6 +1017,30 @@ final class StudioAnnotationTests: XCTestCase {
             editor.undo()
             XCTAssertEqual(editor.project.overlays.annotations.count, count)
         }
+    }
+
+    @MainActor
+    func testAnnotationSliderPublishesOnlyChangedSamplesAndCommitsOneUndoStep() throws {
+        var original = model([StudioAnnotation(kind: StudioAnnotationKind.rectangle, end: 3)])
+        let before = original.project.overlays.annotations[0]
+        original.beginEditingGroup()
+        let state = StudioEditorState(model: original)
+        var notifications = 0
+        let subscription = state.objectWillChange.sink { notifications += 1 }
+        defer { subscription.cancel() }
+        XCTAssertTrue(state.applyAnnotationSample { $0.setAnnotationScale(at: 0, to: 1.5) })
+        XCTAssertFalse(state.applyAnnotationSample { $0.setAnnotationScale(at: 0, to: 1.5) })
+        XCTAssertTrue(state.applyAnnotationSample { $0.setAnnotationShapeFillOpacity(at: 0, to: 0.65) })
+        XCTAssertEqual(notifications, 2)
+        var edited = try XCTUnwrap(state.model)
+        edited.commitEditingGroup()
+        let after = edited.previewProject.overlays.annotations[0]
+        XCTAssertEqual(after.scale, 1.5)
+        XCTAssertEqual(after.shapeFillOpacity, 0.65)
+        edited.undo()
+        XCTAssertEqual(edited.project.overlays.annotations[0], before)
+        edited.redo()
+        XCTAssertEqual(edited.project.overlays.annotations[0], after)
     }
 
     func testTheAreaEditsStayInRangeAndAreUndone() {
@@ -1085,6 +1284,10 @@ final class StudioAnnotationTests: XCTestCase {
             var rect: StudioRect?
             var shapeFill: String?
             var shapeFillOpacity: Double?
+            var fillOpacity: Double?
+            var starPoints: Int?
+            var starInnerRatio: Double?
+            var polygonSides: Int?
             var redactStyle: String?
             var redactAmount: Double?
             var zoom: Double?
@@ -1246,6 +1449,35 @@ final class StudioAnnotationDrawingTests: XCTestCase {
         XCTAssertTrue(row.contains { $0.allSatisfy { $0 > 250 } }, "the box's fill is on the row through its middle")
         XCTAssertTrue(row.contains { $0.allSatisfy { $0 < 60 } }, "the text's ink is on the row through its middle")
         assertColor(drawn, 1000, 500, black, "beside the box")
+    }
+
+    func testATextBoxsFillOpacityLetsThroughWhatIsUnderItButNotItsText() {
+        var text = StudioResolvedAnnotation(
+            index: 0,
+            kind: StudioAnnotationKind.text,
+            opacity: 1,
+            fill: "#FFFFFF",
+            textColor: "#FF0000",
+            anchor: StudioAnnotationPoint(x: 640, y: 500),
+            boxCenter: StudioAnnotationPoint(x: 640, y: 500),
+            font: 40,
+            maxTextWidth: 400,
+            radius: 8,
+            text: "MMMM"
+        )
+        text.fillOpacity = 0.5
+        let half = pixels(compositor.drawAnnotations([text], over: background, renderSize: size), x: 440, y: 500, width: 400)
+
+        XCTAssertTrue(half.contains { $0.allSatisfy { abs($0 - 128) <= 3 } }, "half of the white box over black")
+        XCTAssertFalse(half.contains { $0.allSatisfy { $0 > 250 } }, "no part of the box is opaque")
+        XCTAssertTrue(half.contains { $0[0] > 250 && $0[1] < 10 && $0[2] < 10 }, "the text's ink stays solid red")
+
+        // Another opacity is another picture, not the one drawn before it.
+        text.fillOpacity = 0
+        let clear = pixels(compositor.drawAnnotations([text], over: background, renderSize: size), x: 440, y: 500, width: 400)
+
+        XCTAssertFalse(clear.contains { $0[1] > 10 }, "no box at all: only red text over black")
+        XCTAssertTrue(clear.contains { $0[0] > 250 }, "the text is still drawn")
     }
 
     private func emoji(_ text: String, shadow: Bool = false) -> StudioResolvedAnnotation {

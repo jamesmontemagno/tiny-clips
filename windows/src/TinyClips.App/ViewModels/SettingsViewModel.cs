@@ -54,6 +54,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         EditTool.Crop,
         EditTool.Rectangle,
         EditTool.Ellipse,
+        EditTool.Shape,
         EditTool.Arrow,
         EditTool.Line,
         EditTool.Pen,
