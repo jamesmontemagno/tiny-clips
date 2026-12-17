@@ -176,6 +176,12 @@ aren't available. `Windows.Services.Store` has no simulator, so test real purcha
    publishing, or submit to both stages after approval. If Partner Center has an unsubmitted
    portal-created flight draft, it is preserved by default; a manual publish can explicitly opt in
    to replacing only that `PendingCommit` draft.
+6. To set the Store's **What's new in this version** text, start an approval comment with
+   `Release notes:`, followed by up to 1,500 characters for the `en-us` listing. Add it when
+   approving production. The workflow saves the notes to the production draft before submitting
+   it. Comments without the marker are ignored, and the Store's existing release notes stay
+   unchanged. If one run has different marked comments, production stops without a
+   submission; start a new run with notes on only one approval.
 
 The workflow builds the Store flavor with its Store-assigned identity and submits the unsigned
 `.msixupload`; Microsoft Store signs the package and delivers updates.

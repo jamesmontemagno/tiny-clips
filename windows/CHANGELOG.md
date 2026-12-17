@@ -5,6 +5,9 @@ own `CHANGELOG.md` at the repository root.
 
 ## [Unreleased]
 
+### Changed
+- When approving a Microsoft Store release, start the approval comment with `Release notes:` to publish the text in the Store's **What's new in this version** section. Comments without that marker are ignored, and the existing Store notes stay unchanged.
+
 ## [v2.5.1-windows] - 2026-12-16
 
 ### Added
