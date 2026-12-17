@@ -208,6 +208,8 @@
 		B10000000000000000000022 /* MenuBarViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000025 /* MenuBarViews.swift */; };
 		B10000000000000000000023 /* ProcessingIndicatorWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000026 /* ProcessingIndicatorWindow.swift */; };
 		B10000000000000000000024 /* GeneralSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000027 /* GeneralSettingsSection.swift */; };
+		B10000000000000000000068 /* CaptureBehaviorSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000068 /* CaptureBehaviorSettingsSection.swift */; };
+		B10000000000000000000069 /* FilesAndSavingSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000069 /* FilesAndSavingSettingsSection.swift */; };
 		B10000000000000000000025 /* ScreenshotSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000028 /* ScreenshotSettingsSection.swift */; };
 		B10000000000000000000026 /* VideoSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000029 /* VideoSettingsSection.swift */; };
 		B1000000000000000000003D /* TeleprompterSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000003D /* TeleprompterSettingsSection.swift */; };
@@ -222,6 +224,8 @@
 		B20000000000000000000022 /* MenuBarViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000025 /* MenuBarViews.swift */; };
 		B20000000000000000000023 /* ProcessingIndicatorWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000026 /* ProcessingIndicatorWindow.swift */; };
 		B20000000000000000000024 /* GeneralSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000027 /* GeneralSettingsSection.swift */; };
+		B20000000000000000000068 /* CaptureBehaviorSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000068 /* CaptureBehaviorSettingsSection.swift */; };
+		B20000000000000000000069 /* FilesAndSavingSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000069 /* FilesAndSavingSettingsSection.swift */; };
 		B20000000000000000000025 /* ScreenshotSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000028 /* ScreenshotSettingsSection.swift */; };
 		B20000000000000000000026 /* VideoSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000029 /* VideoSettingsSection.swift */; };
 		B2000000000000000000003D /* TeleprompterSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000003D /* TeleprompterSettingsSection.swift */; };
@@ -475,6 +479,8 @@
 		A10000000000000000000025 /* MenuBarViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarViews.swift; sourceTree = "<group>"; };
 		A10000000000000000000026 /* ProcessingIndicatorWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessingIndicatorWindow.swift; sourceTree = "<group>"; };
 		A10000000000000000000027 /* GeneralSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneralSettingsSection.swift; sourceTree = "<group>"; };
+		A10000000000000000000068 /* CaptureBehaviorSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureBehaviorSettingsSection.swift; sourceTree = "<group>"; };
+		A10000000000000000000069 /* FilesAndSavingSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilesAndSavingSettingsSection.swift; sourceTree = "<group>"; };
 		A10000000000000000000028 /* ScreenshotSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotSettingsSection.swift; sourceTree = "<group>"; };
 		A10000000000000000000029 /* VideoSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoSettingsSection.swift; sourceTree = "<group>"; };
 		A1000000000000000000003D /* TeleprompterSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TeleprompterSettingsSection.swift; sourceTree = "<group>"; };
@@ -698,6 +704,8 @@
 				AA7000000000000000000014 /* AgentControlSettingsSection.swift */,
 				A1000000000000000000002C /* AboutSettingsSection.swift */,
 				A10000000000000000000027 /* GeneralSettingsSection.swift */,
+				A10000000000000000000068 /* CaptureBehaviorSettingsSection.swift */,
+				A10000000000000000000069 /* FilesAndSavingSettingsSection.swift */,
 				A1000000000000000000002A /* GifSettingsSection.swift */,
 				A1000000000000000000002E /* MouseClickOverlayControls.swift */,
 				A1000000000000000000002F /* MouseClicksSettingsSection.swift */,
@@ -1109,6 +1117,8 @@
 				B10000000000000000000022 /* MenuBarViews.swift in Sources */,
 				B10000000000000000000023 /* ProcessingIndicatorWindow.swift in Sources */,
 				B10000000000000000000024 /* GeneralSettingsSection.swift in Sources */,
+				B10000000000000000000068 /* CaptureBehaviorSettingsSection.swift in Sources */,
+				B10000000000000000000069 /* FilesAndSavingSettingsSection.swift in Sources */,
 				B10000000000000000000025 /* ScreenshotSettingsSection.swift in Sources */,
 				B10000000000000000000026 /* VideoSettingsSection.swift in Sources */,
 				B1000000000000000000003D /* TeleprompterSettingsSection.swift in Sources */,
@@ -1259,6 +1269,8 @@
 				B20000000000000000000022 /* MenuBarViews.swift in Sources */,
 				B20000000000000000000023 /* ProcessingIndicatorWindow.swift in Sources */,
 				B20000000000000000000024 /* GeneralSettingsSection.swift in Sources */,
+				B20000000000000000000068 /* CaptureBehaviorSettingsSection.swift in Sources */,
+				B20000000000000000000069 /* FilesAndSavingSettingsSection.swift in Sources */,
 				B20000000000000000000025 /* ScreenshotSettingsSection.swift in Sources */,
 				B20000000000000000000026 /* VideoSettingsSection.swift in Sources */,
 				B2000000000000000000003D /* TeleprompterSettingsSection.swift in Sources */,

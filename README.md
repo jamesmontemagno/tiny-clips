@@ -23,7 +23,7 @@ video (MP4), and animated GIFs of a selected screen region — on **macOS** and 
 - **Editor & Trimmers** — Post-capture screenshot editor plus video and GIF trimmers. In the editor, choose **Magnify** and click a detail to highlight it with a circular lens. Drag to move it, pull its rim handle to resize, and adjust **Zoom**, **Size**, or **Glass optics** in the inspector. Unlike view zoom, the lens stays in the saved or copied image.
 - **Menu Bar / Tray App** — Lives in the macOS menu bar or Windows system tray with no Dock/taskbar icon
 - **Region Selection** — Drag to select any portion of a screen; press **M** to toggle a pixel-grid magnifier, or **S** to snap to the pane, web content, or window under the pointer (scroll or **↑**/**↓** for a larger or smaller area). On macOS, areas are found from the window's visible edges, with no extra permission. Snapping resets after each selection.
-  Turn off **Show region capture instructions** in Settings → General to hide hints, coordinates, and dimensions while keeping the crosshair, selection border, and magnifier. Instructions are on by default.
+  Turn off **Show region capture instructions** in Settings → Capture Behavior to hide hints, coordinates, and dimensions while keeping the crosshair, selection border, and magnifier. Instructions are on by default.
 - **Global Hotkeys** — Quick capture from anywhere
 - **Microphone Input Check** — On macOS and Windows, video, Studio, and camera-only setup
   show live input levels when the microphone is enabled. Speak before recording to check
@@ -239,7 +239,7 @@ On macOS, unsaved screenshots use an app-private `TinyClips-Screenshots` tempora
 directory, not the capture folder. Closing the editor or releasing its temporary
 lease deletes the source. **Keep for Recovery** retains it for the current app
 session; after restarting, it is eligible for the startup cleanup of files older
-than 24 hours. Settings → General also offers a temporary-file purge, preserving
+than 24 hours. Settings → Files & Saving also offers a temporary-file purge, preserving
 open editors and current-session recovery files. Legacy video/GIF processing
 cleanup still avoids capture folders; saved user files are not cleanup targets.
 

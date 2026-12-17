@@ -5,6 +5,8 @@ import Combine
 
 enum SettingsTab: String, CaseIterable {
     case general = "General"
+    case captureBehavior = "Capture Behavior"
+    case filesAndSaving = "Files & Saving"
     case analytics = "Analytics"
     case screenshot = "Screenshot"
     case video = "Video"
@@ -21,6 +23,8 @@ enum SettingsTab: String, CaseIterable {
     var icon: String {
         switch self {
         case .general: return "gearshape"
+        case .captureBehavior: return "camera.viewfinder"
+        case .filesAndSaving: return "folder"
         case .analytics: return "chart.bar.xaxis"
         case .screenshot: return "camera"
         case .video: return "video"
@@ -80,10 +84,13 @@ struct SettingsView: View {
                     GeneralSettingsSection(
                         settings: settings,
                         launchAtLogin: launchAtLogin,
-                        chooseSaveDirectory: chooseSaveDirectory,
                         resetAllSettings: resetAllSettings,
                         showInDockBinding: showInDockBinding
                     )
+                case .captureBehavior:
+                    CaptureBehaviorSettingsSection(settings: settings)
+                case .filesAndSaving:
+                    FilesAndSavingSettingsSection(settings: settings, chooseSaveDirectory: chooseSaveDirectory)
                 case .analytics:
                     AnalyticsSettingsSection(store: captureAnalytics)
                 case .screenshot:

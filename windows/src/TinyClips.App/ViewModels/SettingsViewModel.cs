@@ -1444,21 +1444,30 @@ public sealed partial class SettingsViewModel : ObservableObject
                     AppTheme.Dark => 2,
                     _ => 0,
                 };
+                ConfirmEditorEscape = _settings.ConfirmEditorEscape;
+                RecentCapturesLimit = _settings.RecentCapturesLimit;
+                LaunchAtLogin = _settings.LaunchAtLogin;
+            }
+
+            if (kind is null or SettingsSectionKind.FilesAndSaving)
+            {
                 UseDefaultSaveDirectories = _settings.UseDefaultSaveDirectories;
                 ScreenshotSaveDirectory = _settings.ScreenshotSaveDirectory;
                 VideoSaveDirectory = _settings.VideoSaveDirectory;
                 GifSaveDirectory = _settings.GifSaveDirectory;
+                StudioProjectFolder = _settings.StudioProjectFolder;
                 FileNameTemplate = string.IsNullOrWhiteSpace(_settings.FileNameTemplate)
                     ? "TinyClips {date} at {time}"
                     : _settings.FileNameTemplate;
                 ShowInExplorer = _settings.ShowInExplorer;
                 ShowSaveNotifications = _settings.ShowSaveNotifications;
                 WarnAboutCloudSyncedFolders = _settings.WarnAboutCloudSyncedFolders;
-                ConfirmEditorEscape = _settings.ConfirmEditorEscape;
+            }
+
+            if (kind is null or SettingsSectionKind.CaptureBehavior)
+            {
                 ConfirmRegionSelectionAfterDragging = _settings.ConfirmRegionSelectionAfterDragging;
                 ShowRegionCaptureInstructions = _settings.ShowRegionCaptureInstructions;
-                RecentCapturesLimit = _settings.RecentCapturesLimit;
-                LaunchAtLogin = _settings.LaunchAtLogin;
                 ShowBrandingOverlay = _settings.ShowBrandingOverlay;
                 IncludeTinyClipsInCapture = _settings.IncludeTinyClipsInCapture;
                 MultiMonitorCaptureModeIndex = _settings.MultiMonitorCaptureMode switch
@@ -1473,7 +1482,6 @@ public sealed partial class SettingsViewModel : ObservableObject
             {
                 StudioSourceRetentionDays = _settings.StudioSourceRetentionDays;
                 StudioStorageCapGigabytes = _settings.StudioStorageCapGigabytes;
-                StudioProjectFolder = _settings.StudioProjectFolder;
                 StudioRevealAfterFirstSave = _settings.StudioRevealAfterFirstSave;
                 StudioAskHowToStart = _settings.StudioAskHowToStart;
             }
@@ -1798,32 +1806,32 @@ public sealed partial class SettingsViewModel : ObservableObject
     }
 
     partial void OnUseDefaultSaveDirectoriesChanged(bool value) =>
-        Persist(SettingsSectionKind.General, () => _settings.UseDefaultSaveDirectories = value);
+        Persist(SettingsSectionKind.FilesAndSaving, () => _settings.UseDefaultSaveDirectories = value);
 
     partial void OnScreenshotSaveDirectoryChanged(string value) =>
-        Persist(SettingsSectionKind.General, () => _settings.ScreenshotSaveDirectory = value);
+        Persist(SettingsSectionKind.FilesAndSaving, () => _settings.ScreenshotSaveDirectory = value);
 
     partial void OnVideoSaveDirectoryChanged(string value) =>
-        Persist(SettingsSectionKind.General, () => _settings.VideoSaveDirectory = value);
+        Persist(SettingsSectionKind.FilesAndSaving, () => _settings.VideoSaveDirectory = value);
 
     partial void OnGifSaveDirectoryChanged(string value) =>
-        Persist(SettingsSectionKind.General, () => _settings.GifSaveDirectory = value);
+        Persist(SettingsSectionKind.FilesAndSaving, () => _settings.GifSaveDirectory = value);
 
-    partial void OnFileNameTemplateChanged(string value) => Persist(SettingsSectionKind.General, () => _settings.FileNameTemplate = value);
+    partial void OnFileNameTemplateChanged(string value) => Persist(SettingsSectionKind.FilesAndSaving, () => _settings.FileNameTemplate = value);
 
-    partial void OnShowInExplorerChanged(bool value) => Persist(SettingsSectionKind.General, () => _settings.ShowInExplorer = value);
+    partial void OnShowInExplorerChanged(bool value) => Persist(SettingsSectionKind.FilesAndSaving, () => _settings.ShowInExplorer = value);
 
-    partial void OnShowSaveNotificationsChanged(bool value) => Persist(SettingsSectionKind.General, () => _settings.ShowSaveNotifications = value);
+    partial void OnShowSaveNotificationsChanged(bool value) => Persist(SettingsSectionKind.FilesAndSaving, () => _settings.ShowSaveNotifications = value);
 
-    partial void OnWarnAboutCloudSyncedFoldersChanged(bool value) => Persist(SettingsSectionKind.General, () => _settings.WarnAboutCloudSyncedFolders = value);
+    partial void OnWarnAboutCloudSyncedFoldersChanged(bool value) => Persist(SettingsSectionKind.FilesAndSaving, () => _settings.WarnAboutCloudSyncedFolders = value);
 
     partial void OnConfirmEditorEscapeChanged(bool value) => Persist(SettingsSectionKind.General, () => _settings.ConfirmEditorEscape = value);
 
     partial void OnConfirmRegionSelectionAfterDraggingChanged(bool value) =>
-        Persist(SettingsSectionKind.General, () => _settings.ConfirmRegionSelectionAfterDragging = value);
+        Persist(SettingsSectionKind.CaptureBehavior, () => _settings.ConfirmRegionSelectionAfterDragging = value);
 
     partial void OnShowRegionCaptureInstructionsChanged(bool value) =>
-        Persist(SettingsSectionKind.General, () => _settings.ShowRegionCaptureInstructions = value);
+        Persist(SettingsSectionKind.CaptureBehavior, () => _settings.ShowRegionCaptureInstructions = value);
 
     partial void OnRecentCapturesLimitChanged(double value)
     {
@@ -1933,7 +1941,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     partial void OnCopyGifToClipboardChanged(bool value) => Persist(SettingsSectionKind.Gif, () => _settings.CopyGifToClipboard = value);
 
-    partial void OnMultiMonitorCaptureModeIndexChanged(int value) => Persist(SettingsSectionKind.General, () => _settings.MultiMonitorCaptureMode = value switch
+    partial void OnMultiMonitorCaptureModeIndexChanged(int value) => Persist(SettingsSectionKind.CaptureBehavior, () => _settings.MultiMonitorCaptureMode = value switch
     {
         1 => MultiMonitorCaptureMode.UnderCursor,
         2 => MultiMonitorCaptureMode.MainDisplay,
@@ -2082,7 +2090,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     }
 
     partial void OnStudioProjectFolderChanged(string value) =>
-        Persist(SettingsSectionKind.General, () => _settings.StudioProjectFolder = value);
+        Persist(SettingsSectionKind.FilesAndSaving, () => _settings.StudioProjectFolder = value);
 
     partial void OnStudioRevealAfterFirstSaveChanged(bool value) =>
         Persist(SettingsSectionKind.Studio, () => _settings.StudioRevealAfterFirstSave = value);
@@ -2188,9 +2196,9 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     partial void OnGifMouseClickColorHexChanged(string value) => Persist(SettingsSectionKind.MouseClicks, () => _settings.GifMouseClickColorHex = value);
 
-    partial void OnShowBrandingOverlayChanged(bool value) => Persist(SettingsSectionKind.General, () => _settings.ShowBrandingOverlay = value);
+    partial void OnShowBrandingOverlayChanged(bool value) => Persist(SettingsSectionKind.CaptureBehavior, () => _settings.ShowBrandingOverlay = value);
 
-    partial void OnIncludeTinyClipsInCaptureChanged(bool value) => Persist(SettingsSectionKind.General, () => _settings.IncludeTinyClipsInCapture = value);
+    partial void OnIncludeTinyClipsInCaptureChanged(bool value) => Persist(SettingsSectionKind.CaptureBehavior, () => _settings.IncludeTinyClipsInCapture = value);
 
     partial void OnTeleprompterEnabledChanged(bool value) => Persist(SettingsSectionKind.Teleprompter, () => _settings.TeleprompterEnabled = value);
 

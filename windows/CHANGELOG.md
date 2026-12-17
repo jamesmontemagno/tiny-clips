@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Changed
+- Settings has dedicated **Capture Behavior** and **Files & Saving** pages. Temporary files and their purge action are in **Files & Saving**; **Reset all settings** stays in **General**. Saved preferences and Agent Control are unchanged.
 - When approving a Microsoft Store release, start the approval comment with `Release notes:` to publish the text in the Store's **What's new in this version** section. Comments without that marker are ignored, and the existing Store notes stay unchanged.
 
 ## [v2.5.1-windows] - 2026-12-16

@@ -254,7 +254,7 @@ private struct GuideWindowView: View {
                 feature("Export MP4", "Choose a resolution and quality in Export. Check the shown pixel size and estimated file size; Studio remembers your choices and does not upscale the canvas.")
             }
             sectionCard(title: "Keep your work editable", icon: "folder") {
-                feature("Save Project and Save Project As", "Save an editable project folder with its media and .tinyclips file, or save another portable copy without changing the original video. Both start in the Studio projects folder under Settings → General → Save Location, Studio inside your video folder by default.")
+                feature("Save Project and Save Project As", "Save an editable project folder with its media and .tinyclips file, or save another portable copy without changing the original video. Both start in the Studio projects folder under Settings → Files & Saving → Save Location, Studio inside your video folder by default.")
                 feature("Reopen and manage", "Find projects in Clips Library → Studio Projects or Settings → Studio → Drafts. Open a .tinyclips project with Tiny Clips. Review draft/source-retention choices before closing unsaved work.")
             }
         }
@@ -307,7 +307,7 @@ private struct GuideWindowView: View {
             }
             sectionCard(title: "Keys inside the app", icon: "keyboard") {
                 feature("Picker", "R: Region · S: Screen · W: Window · P: Scroll (screenshots) · Esc: Cancel. Window selection also supports Tab/Shift-Tab and Enter.")
-                feature("Region selection", "Drag to select a region, or press Space to start and Space or click to finish. Arrow keys move the crosshair by one capture pixel; hold Shift to move ten. The readout shows capture-pixel coordinates and size. Press M to magnify or S to snap to an area under the pointer. Scroll or press Up or Down Arrow to change the area, then click or press Return to select it. Selections capture immediately by default. Turn on Confirm region selection in Settings → General → Capture to review the region and press Return to capture. Esc cancels.")
+                feature("Region selection", "Drag to select a region, or press Space to start and Space or click to finish. Arrow keys move the crosshair by one capture pixel; hold Shift to move ten. The readout shows capture-pixel coordinates and size. Press M to magnify or S to snap to an area under the pointer. Scroll or press Up or Down Arrow to change the area, then click or press Return to select it. Selections capture immediately by default. Turn on Confirm region selection in Settings → Capture Behavior to review the region and press Return to capture. Esc cancels.")
                 feature("Editors, Studio, and library", "Their fixed shortcuts work only in the relevant window; they are not global bindings. See the separate references in Settings → Shortcuts and each feature's menus.")
                 feature("Settings and Quit", "⌘, opens Settings; ⌘Q quits Tiny Clips. Use the floating Stop button if you have not assigned a recording shortcut.")
             }
