@@ -582,7 +582,9 @@ layout code.
   them.
 - A picture passes when the frame strip reads the frame (where the strip is in the wanted part),
   at least two upright edges a fifth of the layer apart and two level edges 24 pixels apart were
-  found, at most a third of the edges that should be there are missing, and no edge is further
+  found (or, where the clip's patches are drawn less than 24 pixels high, as far apart as the
+  patches are high: away from the strip the only level edges are a patch's top and bottom), at
+  most a third of the edges that should be there are missing, and no edge is further
   from its place than 0.75 pixels of the picture, or half a pixel of the clip where the clip is
   magnified so far that this is more.
 - What a check cannot tell from the right picture is said in a comment at the check. All the
@@ -2294,3 +2296,53 @@ gone. Run alone (`--only captions`) on 6 November 2026: 13 of 13 passed.
 The tool needs `CommunityToolkit.WinUI.Controls.Segmented`, which the inspector's caption size
 and position use, with the 1.6 Windows App SDK metapackage referenced without assets, as in the
 app.
+
+## Checks brought up to date (16 December 2026)
+
+On 16 December, `--only open,themes,accessibility,project` failed 17 checks and `--only close`
+9, on a window at 125%. Each was read for whether the window or the check was wrong.
+
+What was wrong in the window, and is mended in the app:
+
+- The timeline's navigation buttons (Scroll timeline earlier and later, Fit timeline, Zoom
+  timeline out and in) had no automation id, and its zoom slider no value a screen reader
+  reads. They have ids now, and the slider is a `StudioSlider` named "Timeline zoom" whose
+  value says how much of the timeline is in view, as the Mac's does.
+- Add zoom and Suggest zooms need 256 with their glyphs, and since the inspector was made 368
+  wide (7 December) the Zoom panel gives them 247.2. A horizontal stack whose items ask for more
+  than it has is drawn as wide as they ask, so `StudioGlyphRow`, which took the row's own width
+  for its room, kept the glyphs, and Suggest zooms was cut at the panel's edge. A row's room is
+  now the layout slot it is given, and what holds the row is watched for a change of size too.
+
+What the checks expected that the window no longer is, and is mended in the checks:
+
+- The audits count the timeline's zoom slider (#759): 9 while exporting, 21 with the bubble,
+  19 side by side, 12 with the screen only, 21 with a message, 12 without a camera.
+- The Background and Camera panel pictures look for a control the panel shows at its top: the
+  background's style choice (the check box they looked for is gone) and the camera's size
+  slider (Mirror is below the fold since the shape picker is a grid).
+- The smallest window's timeline picture: see the level edges above. At 980 × 640 the clip is
+  drawn at 0.3, its patches 21.6 high, so no two level edges could be 24 apart.
+- The header's Tab order has Canvas size between Project (or Redo) and the canvas. The Project
+  panel's note is the help the panel has said since the project folder was reworded. A project
+  that has a folder is saved by updating that folder in place (`StudioProjectDestination.Update`),
+  which `ProjectSavesBegun` does not count, so Save again and Save on closing are known by the
+  saved announcement or by what the folder says, and by no new folder having been saved.
+- The draft question's sentence is "… finish later from Settings → Studio → Drafts, or delete
+  it." (since 18 November). The question was not recognised, so in four checks the window was
+  not closed by the answer, and the two windows left open were what the memory check found.
+- A button that gives up its glyph is narrower by it within a pixel and a half of the screen,
+  not within one effective pixel: the glyph's gap of 6 and the button's padding of 11 are
+  7.5 and 27.5 pixels at 125%, and the label's width and the button's, with and without, are
+  each rounded to the screen's pixels. The six buttons of the timeline's row were 0.4 or 1.2
+  away. A row's room is read as the app now reads it, from its layout slot. The Zoom pair is
+  first checked to fit as the window has it, and then the inspector is made wider by what
+  its glyphs take, for the rest of the check to run as it did with a wider inspector.
+
+Every notification is heard twice by the tool's listener, in passing checks too; the window
+raises each once, from its title bar. A check that waits for one asks that it was heard.
+
+With the window's code as it was, the changed glyph check failed on the Zoom pair ("108.8 +
+139.2 wide in 247.2, needing 256 and ending at 256"), and passed with it mended. Not looked
+at: `Inspector.cs`, `InspectorPanels.cs` and `SceneSection.cs` still name
+`StudioShowBackgroundCheckBox`, in checks of groups that were not among these failures.

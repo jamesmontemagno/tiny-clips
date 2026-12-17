@@ -23,6 +23,8 @@ own `CHANGELOG.md` at the repository root.
 - Dragging a rotated Studio text, emoji, arrow end, or callout box on the preview now follows the pointer instead of moving the wrong way. The other end of a rotated arrow or callout stays put, and center guides also appear for rotated annotations.
 - In Studio, an annotation added or pasted at the playhead now appears on the frame in view instead of sometimes one frame later, including in clips that were split, trimmed, cut, or sped up.
 - Studio's header buttons now line up: Undo and Redo are as tall as **Project**, **Canvas size**, and **Export**, and the aspect ratio box sits level with them. (#811)
+- In Studio's Zoom panel, **Suggest zooms** is no longer cut off at the panel's edge. When **Add zoom** and **Suggest zooms** don't fit side by side with their icons, they show their words alone, as the timeline's buttons do.
+- Screen readers now announce the Studio timeline's zoom slider as "Timeline zoom", with how much of the timeline is in view as its value, and its scroll, fit, and zoom buttons have automation IDs for UI testing.
 - Region capture no longer silently cancels at 150% and other fractional display scales because of the selection overlay's border. (#804)
 - In the screenshot editor, clicking blank space with a drawing tool or pressing Esc deselects the annotation without closing the editor. New annotations are still selected automatically.
 - The live webcam preview no longer grows or gets clipped when recording a display with a different scale, such as a 150% secondary monitor. Saved video is unchanged.
