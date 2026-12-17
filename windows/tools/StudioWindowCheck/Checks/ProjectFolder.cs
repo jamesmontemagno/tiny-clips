@@ -174,8 +174,9 @@ internal sealed partial class WindowChecks
         var stops = TabStops(editor);
         File.WriteAllLines(Path.Combine(_output, "tab-order-project-folder.txt"), stops);
 
-        // Undo is no stop while there is nothing to undo, as now: Canvas is then the next one.
-        var (menuStop, undoStop, canvasStop) = (stops.IndexOf(ProjectMenuId), stops.IndexOf("StudioUndoButton"), stops.IndexOf("StudioCanvasComboBox"));
+        // Undo is no stop while there is nothing to undo, as now: Canvas size is then the next
+        // one, and the canvas's choice after it.
+        var (menuStop, undoStop, sizeStop, canvasStop) = (stops.IndexOf(ProjectMenuId), stops.IndexOf("StudioUndoButton"), stops.IndexOf("StudioCanvasSizeButton"), stops.IndexOf("StudioCanvasComboBox"));
         var lines = ProjectMenu(editor);
         // Each picture is the glyph that has the command's name (StudioGlyphs), so the Delete
         // of the menu is the bin of the other Delete buttons, and Save the disk.
@@ -194,11 +195,11 @@ internal sealed partial class WindowChecks
         ];
         var read = lines.Select(line => $"{line.Kind}|{line.Text}|{line.Id}|{line.Keys}|{line.Glyph}").ToArray();
         _report.Check(
-            "the header has one Project button, the first stop of the Tab key in the editor, before Undo and Canvas: a button with a menu, called Project, that says what it is for, and whose picture and word are nothing of their own to a screen reader; its menu has Open recent, Open project\u2026 with Ctrl+O, Save project\u2026 with Ctrl+S and Delete project\u2026, each with its picture, and all of them can be chosen",
+            "the header has one Project button, the first stop of the Tab key in the editor, before Undo, Canvas size and Canvas: a button with a menu, called Project, that says what it is for, and whose picture and word are nothing of their own to a screen reader; its menu has Open recent, Open project\u2026 with Ctrl+O, Save project\u2026 with Ctrl+S and Delete project\u2026, each with its picture, and all of them can be chosen",
             button is { ControlType: ControlTypeNames.Button, Name: "Project", IsEnabled: true, IsKeyboardFocusable: true } && button.HelpText == ProjectHelp && button.IsExpanded == false
-                && inside.Length == 0 && menuStop >= 0 && canvasStop == menuStop + (undoStop < 0 ? 1 : 3) && (undoStop < 0 || undoStop == menuStop + 1)
+                && inside.Length == 0 && menuStop >= 0 && sizeStop == menuStop + (undoStop < 0 ? 1 : 3) && canvasStop == sizeStop + 1 && (undoStop < 0 || undoStop == menuStop + 1)
                 && read.SequenceEqual(wanted) && lines.All(line => line.IsEnabled) && lines.Where(line => line.Kind == "item").All(line => line.AcceleratorKey == line.Keys),
-            $"{button}, described as \"{button?.HelpText}\", patterns {button?.Patterns}; inside it for a screen reader: {(inside.Length == 0 ? "nothing" : string.Join(", ", inside))}; of the {stops.Count} stops of the Tab key it is number {menuStop}, Undo {undoStop} and Canvas {canvasStop} (saved as tab-order-project-folder.txt); the menu: {string.Join("; ", lines.Select(line => line.ToString()))}");
+            $"{button}, described as \"{button?.HelpText}\", patterns {button?.Patterns}; inside it for a screen reader: {(inside.Length == 0 ? "nothing" : string.Join(", ", inside))}; of the {stops.Count} stops of the Tab key it is number {menuStop}, Undo {undoStop}, Canvas size {sizeStop} and Canvas {canvasStop} (saved as tab-order-project-folder.txt); the menu: {string.Join("; ", lines.Select(line => line.ToString()))}");
 
         // The two buttons of the Project panel.
         ShowPanel(editor, StudioInspectorPanel.Project);
@@ -219,7 +220,7 @@ internal sealed partial class WindowChecks
                 && insideButtons == 0 && look >= 0 && look < heading && heading < saveAt && saveAt < deleteAt
                 && lookStop >= 0 && saveStop == lookStop + 1 && deleteStop == saveStop + 2
                 && Find(editor, "StudioSaveProjectAsButton") is { Name: "Save project as\u2026", IsEnabled: true }
-                && NameOf(editor, "StudioSaveProjectNote") == "Save updates the current project folder. Save as chooses a new name and location, including the recordings and a .tinyclips file."
+                && NameOf(editor, "StudioSaveProjectNote") == "Save includes copies of the recordings and a .tinyclips file in a project folder. Original videos are not moved or changed."
                 && NameOf(editor, "StudioDeleteProjectNote") == "Removes the recording and every edit from Studio. Exported videos and saved folders stay.",
             $"{save}, key \"{save?.AcceleratorKey}\"; {delete}, described as \"{delete?.HelpText}\"; elements inside the two for a screen reader: {insideButtons}; walked: Save as default look {look}, the heading {heading}, Save {saveAt}, Delete {deleteAt}; "
                 + $"Tab: Save as default look {lookStop}, Save {saveStop}, Delete {deleteStop}; notes \"{NameOf(editor, "StudioSaveProjectNote", 0)}\" and \"{NameOf(editor, "StudioDeleteProjectNote", 0)}\"");
@@ -406,16 +407,26 @@ internal sealed partial class WindowChecks
             $"default folder: {exportDefaultFolder}; exported to project: {exportedToProject}; error: {ErrorOf(editor)}");
         var exportedBytes = File.Exists(savedExports) ? File.ReadAllBytes(savedExports) : [];
         SetSlider(editor, "StudioPaddingSlider", 0.15);
+
+        // A project that has a folder is saved by updating that folder in place
+        // (StudioProjectDestination.Update), not by saving a new folder through the store, which is
+        // what ProjectSavesBegun counts. So the save is known by what the window tells a screen
+        // reader when it is done, and that it saved no new folder.
         var savedBefore = _services.Store.ProjectSavesBegun;
+        var repeatMark = heard.Mark();
         Invoke(editor, SaveProjectId);
-        var repeated = Until(() => _services.Store.ProjectSavesBegun, count => count > savedBefore, 3);
+        var savedWords = $"Project saved to the folder {folderName}.";
+        var saidRepeat = heard.WaitFor(repeatMark, "notification", e => e.Text == savedWords, 10);
         var repeatFinished = Until(() => !IsSavingProject(editor), done => done, 10);
+        var newFolders = _services.Store.ProjectSavesBegun - savedBefore;
+        var paddingSaved = StudioProjectFolder.ReadProjectFile(projectFile).Canvas.Padding;
+        var videoKept = exportedBytes.Length > 0 && File.Exists(savedExports) && File.ReadAllBytes(savedExports).SequenceEqual(exportedBytes);
         _report.Check(
             "Save again updates the remembered project without a destination dialog and preserves a video in its folder",
-            repeated == savedBefore + 1 && repeatFinished && !HasDialog(editor) && ErrorOf(editor).Length == 0
-                && Same(StudioProjectFolder.ReadProjectFile(projectFile).Canvas.Padding, 0.15)
-                && exportedBytes.Length > 0 && File.ReadAllBytes(savedExports).SequenceEqual(exportedBytes),
-            $"saves begun {repeated - savedBefore}; finished: {repeatFinished}; dialog open: {HasDialog(editor)}; error: {ErrorOf(editor)}");
+            saidRepeat.Any(e => e.Text == savedWords) && newFolders == 0 && repeatFinished && !HasDialog(editor) && ErrorOf(editor).Length == 0
+                && Same(paddingSaved, 0.15) && videoKept,
+            $"read out: {Heard(saidRepeat)}; new folders saved through the store: {newFolders}; finished: {repeatFinished}; dialog open: {HasDialog(editor)}; error: {ErrorOf(editor)}; "
+                + $"the padding in {Path.GetFileName(projectFile)} is {F(paddingSaved)}; the exported video is {(videoKept ? "as it was" : "changed or gone")}");
         File.Delete(savedExports);
 
         SavingOverWhatIsThere(editor, saveRoot, folderName, target, projectFile);

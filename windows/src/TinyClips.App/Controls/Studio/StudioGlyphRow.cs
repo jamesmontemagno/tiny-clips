@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 
 namespace TinyClips.App.Controls.Studio;
 
@@ -21,6 +22,12 @@ internal static class StudioGlyphRow
         void OnSizeChanged(object sender, SizeChangedEventArgs e) => Apply(row, allowIconOnly);
 
         row.SizeChanged += OnSizeChanged;
+        // A row drawn wider than its room keeps its width when what holds it narrows further.
+        if (row.Parent is FrameworkElement holderOfRow)
+        {
+            holderOfRow.SizeChanged += OnSizeChanged;
+        }
+
         row.RegisterPropertyChangedCallback(FrameworkElement.MaxWidthProperty, allowIconOnly
             ? static (sender, _) => Apply((Panel)sender, allowIconOnly: true)
             : static (sender, _) => Apply((Panel)sender, allowIconOnly: false));
@@ -69,8 +76,10 @@ internal static class StudioGlyphRow
             StackPanel stack => stack.Spacing * Math.Max(0, items - 1),
             _ => 0,
         };
-        // A horizontal stack can report its children's desired width even when MaxWidth clips it.
-        var room = Math.Min(row.ActualWidth, row.MaxWidth);
+        // The room is what the row is given. A row whose items ask for more is drawn as wide as
+        // they ask, past the edge of what holds it, so its own width is not its room.
+        var slot = LayoutInformation.GetLayoutSlot(row).Width - row.Margin.Left - row.Margin.Right;
+        var room = Math.Min(slot > 0 ? slot : row.ActualWidth, row.MaxWidth);
         var needed = itemsWidth + gaps;
         var shown = labels[0].ShowsGlyph;
         var iconOnly = false;

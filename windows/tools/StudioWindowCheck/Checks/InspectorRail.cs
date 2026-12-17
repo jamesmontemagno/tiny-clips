@@ -22,13 +22,15 @@ namespace TinyClips.Tools.StudioWindowCheck.Checks;
 // is set up the way that makes them choose a panel, and that choosing an item does.
 internal sealed partial class WindowChecks
 {
-    // One control of each panel that is there whenever the panel is on show.
+    // One control of each panel that is there whenever the panel is on show, in the bubble layout
+    // of the camera projects these checks open, and near enough its top to be in view at the
+    // window's default size: Themes pictures each panel from its top.
     private static readonly (StudioInspectorPanel Panel, string Id)[] PanelAnchors =
     [
         (StudioInspectorPanel.Scene, "StudioLayoutChoice"),
-        (StudioInspectorPanel.Background, "StudioShowBackgroundCheckBox"),
+        (StudioInspectorPanel.Background, "StudioBackgroundStyleChoice"),
         (StudioInspectorPanel.Screen, "StudioScreenCornerRadiusSlider"),
-        (StudioInspectorPanel.Camera, "StudioCameraMirrorCheckBox"),
+        (StudioInspectorPanel.Camera, "StudioCameraSizeSlider"),
         (StudioInspectorPanel.Zoom, "StudioZoomSectionAddButton"),
         (StudioInspectorPanel.Annotate, "StudioAddArrowButton"),
         (StudioInspectorPanel.Cut, "StudioCutSectionAddButton"),
