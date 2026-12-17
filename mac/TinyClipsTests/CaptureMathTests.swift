@@ -5,6 +5,38 @@ import XCTest
 @testable import TinyClips
 
 final class CaptureMathTests: XCTestCase {
+    func testFrozenCropUsesOriginalRetinaPixelsAndRejectsStaleSelection() throws {
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 8, height: 4, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+        context.fill(CGRect(x: 7, y: 0, width: 1, height: 1))
+        let frame = FrozenDisplayFrame(
+            displayID: 7,
+            geometry: RegionMagnifierGeometry(
+                screenFrame: CGRect(x: -4, y: 0, width: 4, height: 2),
+                contentRect: CGRect(x: 0, y: 0, width: 4, height: 2), scale: 2
+            ),
+            image: try XCTUnwrap(context.makeImage())
+        )
+        context.clear(CGRect(x: 0, y: 0, width: 8, height: 4))
+        let region = CaptureRegion(
+            sourceRect: CGRect(x: 3.5, y: 1.5, width: 0.5, height: 0.5), displayID: 7, scaleFactor: 2
+        )
+        let crop = try frame.crop(region)
+        XCTAssertEqual(crop.width, 1)
+        XCTAssertEqual(crop.height, 1)
+        XCTAssertEqual(redValue(in: crop, x: 0, y: 0), 255)
+        XCTAssertThrowsError(try frame.crop(region.withScaleFactor(1)))
+        XCTAssertThrowsError(try frame.crop(CaptureRegion(
+            sourceRect: region.sourceRect, displayID: 8, scaleFactor: 2
+        )))
+        XCTAssertThrowsError(try frame.crop(CaptureRegion(
+            sourceRect: region.sourceRect.offsetBy(dx: 0.5, dy: 0), displayID: 7, scaleFactor: 2
+        )))
+    }
+
     func testRegionKeyboardSelectionMovesCapturePixelEdgesAndSupportsShiftStep() {
         var selection = RegionKeyboardSelection(point: RegionPixelPoint(x: 2, y: 3), width: 10, height: 8)
 

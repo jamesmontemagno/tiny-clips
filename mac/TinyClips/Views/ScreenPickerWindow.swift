@@ -12,7 +12,10 @@ class ScreenPickerWindow: NSPanel {
 
     override var canBecomeKey: Bool { true }
 
-    convenience init(onComplete: @escaping (NSScreen?) -> Void) {
+    convenience init(
+        frozenFrames: [CGDirectDisplayID: FrozenDisplayFrame]? = nil,
+        onComplete: @escaping (NSScreen?) -> Void
+    ) {
         self.init(
             contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -31,6 +34,15 @@ class ScreenPickerWindow: NSPanel {
         self.capturedScreens = screens
         let screenInfos = Self.buildScreenInfos(screens: screens, maxSize: CGSize(width: 480, height: 260))
         let previews = ScreenPickerPreviews()
+        if let frozenFrames {
+            for screenInfo in screenInfos {
+                guard let displayID = screenInfo.displayID, let frame = frozenFrames[displayID] else {
+                    previews.byIndex[screenInfo.index] = .unavailable
+                    continue
+                }
+                previews.byIndex[screenInfo.index] = .available(frame.image)
+            }
+        }
 
         let hostingView = NSHostingView(rootView: ScreenPickerView(
             screens: screenInfos,
@@ -47,8 +59,10 @@ class ScreenPickerWindow: NSPanel {
         let fittingSize = hostingView.fittingSize
         self.setContentSize(fittingSize)
         self.contentView = hostingView
-        previewTask = Task {
-            await Self.loadPreviews(for: screenInfos, into: previews)
+        if frozenFrames == nil {
+            previewTask = Task {
+                await Self.loadPreviews(for: screenInfos, into: previews)
+            }
         }
     }
 

@@ -1115,6 +1115,7 @@ class CaptureManager: ObservableObject {
             } else {
                 await performScreenshotCapture(
                     mode: directMode ?? .region,
+                    isRegionShortcut: directMode == .region,
                     countdownEnabled: settings.screenshotCountdownEnabled,
                     countdownDuration: settings.screenshotCountdownDuration,
                     shouldReturnToPicker: false,
@@ -1178,6 +1179,7 @@ class CaptureManager: ObservableObject {
             intent: .screenshot,
             countdownEnabled: settings.screenshotCountdownEnabled,
             countdownDuration: settings.screenshotCountdownDuration,
+            freezeBeforeSelecting: settings.screenshotFreezeBeforeSelecting,
             onCapture: { [weak self] mode, countdownEnabled, countdownDuration, _ in
                 guard let self else { return }
                 self.dismissScreenshotPicker()
@@ -1210,6 +1212,7 @@ class CaptureManager: ObservableObject {
 
     private func performScreenshotCapture(
         mode: CapturePickerMode,
+        isRegionShortcut: Bool = false,
         countdownEnabled: Bool,
         countdownDuration: Int,
         shouldReturnToPicker: Bool,
@@ -1238,10 +1241,34 @@ class CaptureManager: ObservableObject {
             return
         }
 
+        let hasCountdown = countdownEnabled && countdownDuration > 0
+        let freezeBeforeSelecting = mode.shouldFreezeBeforeSelection(
+            isRegionShortcut: isRegionShortcut, hasCountdown: hasCountdown,
+            freezeAfterCountdown: CaptureSettings.shared.screenshotFreezeBeforeSelecting
+        )
+        var frozenFrames: [CGDirectDisplayID: FrozenDisplayFrame]?
+        if freezeBeforeSelecting {
+            if hasCountdown {
+                await waitForScreenshotCountdown(duration: countdownDuration, screen: cursorScreen)
+            }
+            do {
+                frozenFrames = try await ScreenshotCapture.freezeDisplays()
+            } catch {
+                SaveService.shared.showError("Screenshot could not freeze the displays: \(error.localizedDescription)")
+                if shouldReturnToPicker {
+                    showScreenshotPicker(cursorScreen: cursorScreen)
+                }
+                return
+            }
+        }
+        let selectionCountdownEnabled = hasCountdown && !freezeBeforeSelecting
+
         switch mode {
         case .region:
             guard let region = await RegionSelector.selectRegion(
-                excludingApplications: CaptureSettings.shared.screenshotExcludedApplicationBundleIdentifiers
+                on: nil,
+                excludingApplications: CaptureSettings.shared.screenshotExcludedApplicationBundleIdentifiers,
+                frozenFrames: frozenFrames
             ) else {
                 if shouldReturnToPicker {
                     showScreenshotPicker(cursorScreen: cursorScreen)
@@ -1252,13 +1279,15 @@ class CaptureManager: ObservableObject {
                 region: region,
                 window: nil,
                 request: request,
-                countdownEnabled: countdownEnabled,
+                countdownEnabled: selectionCountdownEnabled,
                 countdownDuration: countdownDuration,
-                shouldReturnToPickerAfterCapture: shouldReturnToPicker
+                shouldReturnToPickerAfterCapture: shouldReturnToPicker,
+                frozenFrames: frozenFrames,
+                countdownCompleted: hasCountdown && freezeBeforeSelecting
             )
 
         case .screen:
-            let screen = await chooseScreenForCapture(cursorScreen: cursorScreen)
+            let screen = await chooseScreenForCapture(cursorScreen: cursorScreen, frozenFrames: frozenFrames)
             guard let screen, let region = CaptureRegion.fullScreen(for: screen) else {
                 if shouldReturnToPicker {
                     showScreenshotPicker(cursorScreen: cursorScreen)
@@ -1269,9 +1298,11 @@ class CaptureManager: ObservableObject {
                 region: region,
                 window: nil,
                 request: request,
-                countdownEnabled: countdownEnabled,
+                countdownEnabled: selectionCountdownEnabled,
                 countdownDuration: countdownDuration,
-                shouldReturnToPickerAfterCapture: shouldReturnToPicker
+                shouldReturnToPickerAfterCapture: shouldReturnToPicker,
+                frozenFrames: frozenFrames,
+                countdownCompleted: freezeBeforeSelecting
             )
 
         case .window:
@@ -1285,13 +1316,13 @@ class CaptureManager: ObservableObject {
                 region: nil,
                 window: window,
                 request: request,
-                countdownEnabled: countdownEnabled,
+                countdownEnabled: selectionCountdownEnabled,
                 countdownDuration: countdownDuration,
                 shouldReturnToPickerAfterCapture: shouldReturnToPicker
             )
 
         case .windowArea:
-            guard let window = await WindowSelector.selectWindowArea(),
+            guard let window = await WindowSelector.selectWindowArea(frozenFrames: frozenFrames),
                   let selection = WindowAreaCaptureResolver.resolve(window: window)
             else {
                 if shouldReturnToPicker {
@@ -1303,9 +1334,11 @@ class CaptureManager: ObservableObject {
                 region: selection.region,
                 window: nil,
                 request: request,
-                countdownEnabled: countdownEnabled,
+                countdownEnabled: selectionCountdownEnabled,
                 countdownDuration: countdownDuration,
-                shouldReturnToPickerAfterCapture: shouldReturnToPicker
+                shouldReturnToPickerAfterCapture: shouldReturnToPicker,
+                frozenFrames: frozenFrames,
+                countdownCompleted: freezeBeforeSelecting
             )
 
         case .scrolling:
@@ -1613,15 +1646,40 @@ class CaptureManager: ObservableObject {
         request: ScreenshotCaptureRequest,
         countdownEnabled: Bool,
         countdownDuration: Int,
-        shouldReturnToPickerAfterCapture: Bool
+        shouldReturnToPickerAfterCapture: Bool,
+        frozenFrames: [CGDirectDisplayID: FrozenDisplayFrame]? = nil,
+        countdownCompleted: Bool = false
     ) {
+        let frozenFrame: FrozenDisplayFrame?
+        if let region, let frozenFrames {
+            guard let frame = frozenFrames[region.displayID] else {
+                SaveService.shared.showError("Screenshot could not find the selected display in the frozen frames.")
+                if shouldReturnToPickerAfterCapture,
+                   CaptureSettings.shared.shouldShowCapturePickerAfterCapture(for: .screenshot) {
+                    showScreenshotPicker()
+                }
+                return
+            }
+            frozenFrame = frame
+        } else {
+            frozenFrame = nil
+        }
+        guard !countdownCompleted || frozenFrame != nil else {
+            SaveService.shared.showError("Screenshot could not use the frozen display frame. Please try again.")
+            if shouldReturnToPickerAfterCapture,
+               CaptureSettings.shared.shouldShowCapturePickerAfterCapture(for: .screenshot) {
+                showScreenshotPicker()
+            }
+            return
+        }
+
         let doCapture = { [weak self] in
             guard let self else { return }
             self.dismissRegionIndicator()
             self.isScreenshotCaptureInProgress = true
             AccessibilityAnnouncementService.shared.announceCaptureStart(
                 for: .screenshot,
-                countdownCompleted: countdownEnabled
+                countdownCompleted: countdownEnabled || countdownCompleted
             )
             Task {
                 defer {
@@ -1634,7 +1692,11 @@ class CaptureManager: ObservableObject {
                     if let window {
                         captured = try await ScreenshotCapture.captureWindowImage(window)
                     } else if let region {
-                        captured = try await ScreenshotCapture.captureImageWithScale(region: region)
+                        if let frozenFrame {
+                            captured = (try frozenFrame.crop(region), frozenFrame.geometry.scale)
+                        } else {
+                            captured = try await ScreenshotCapture.captureImageWithScale(region: region)
+                        }
                     } else {
                         return
                     }
@@ -1673,6 +1735,17 @@ class CaptureManager: ObservableObject {
         }
         self.countdownWindow = window
         window.show()
+    }
+
+    private func waitForScreenshotCountdown(duration: Int, screen: NSScreen?) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let window = CountdownWindow(duration: duration) { [weak self] in
+                self?.countdownWindow = nil
+                continuation.resume()
+            }
+            countdownWindow = window
+            window.show(on: screen)
+        }
     }
 
     private func deliverScreenshot(
@@ -4971,9 +5044,9 @@ class CaptureManager: ObservableObject {
         )
     }
 
-    private func pickScreen() async -> NSScreen? {
+    private func pickScreen(frozenFrames: [CGDirectDisplayID: FrozenDisplayFrame]? = nil) async -> NSScreen? {
         let screen = await withCheckedContinuation { (continuation: CheckedContinuation<NSScreen?, Never>) in
-            let picker = ScreenPickerWindow { screen in
+            let picker = ScreenPickerWindow(frozenFrames: frozenFrames) { screen in
                 continuation.resume(returning: screen)
             }
             self.screenPickerWindow = picker
@@ -4986,11 +5059,14 @@ class CaptureManager: ObservableObject {
         return screen
     }
 
-    private func chooseScreenForCapture(cursorScreen: NSScreen?) async -> NSScreen? {
+    private func chooseScreenForCapture(
+        cursorScreen: NSScreen?,
+        frozenFrames: [CGDirectDisplayID: FrozenDisplayFrame]? = nil
+    ) async -> NSScreen? {
         switch CaptureSettings.shared.multiMonitorCaptureMode {
         case .askEveryTime:
             if NSScreen.screens.count > 1 {
-                return await pickScreen()
+                return await pickScreen(frozenFrames: frozenFrames)
             }
             return mainScreen()
         case .displayUnderCursor:

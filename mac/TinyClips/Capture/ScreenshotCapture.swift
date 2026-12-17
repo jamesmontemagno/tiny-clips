@@ -271,6 +271,32 @@ struct ScreenshotEncodingOptions {
     }
 }
 
+struct FrozenDisplayFrame {
+    let displayID: CGDirectDisplayID
+    let geometry: RegionMagnifierGeometry
+    let image: CGImage
+
+    func crop(_ region: CaptureRegion) throws -> CGImage {
+        guard region.displayID == displayID, region.scaleFactor == geometry.scale,
+              !region.sourceRect.isEmpty, geometry.contentRect.contains(region.sourceRect),
+              image.width == geometry.pixelWidth, image.height == geometry.pixelHeight else {
+            throw CaptureError.regionCropFailed
+        }
+        let cropped = try ScreenshotCapture.cropDisplayImage(
+            image, region: region, contentOrigin: geometry.contentRect.origin
+        )
+        // CGImage crops can retain the entire desktop. Give recovery and the editor only the selected pixels.
+        guard let space = cropped.colorSpace, let context = CGContext(
+            data: nil, width: cropped.width, height: cropped.height, bitsPerComponent: 8,
+            bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { throw CaptureError.regionCropFailed }
+        context.interpolationQuality = .none
+        context.draw(cropped, in: CGRect(x: 0, y: 0, width: cropped.width, height: cropped.height))
+        guard let copy = context.makeImage() else { throw CaptureError.regionCropFailed }
+        return copy
+    }
+}
+
 struct ScreenshotCapture {
     private struct CaptureResult {
         let image: CGImage
@@ -305,9 +331,52 @@ struct ScreenshotCapture {
             excludingApplicationBundleIdentifiers: CaptureSettings.shared.screenshotExcludedApplicationBundleIdentifiers
         )
         let region = region.resolvingPixelScale(from: filter)
-        let scaleFactor = region.scaleFactor
-        let contentRect = filter.contentRect
+        let fullImage = try await captureDisplayImage(filter: filter, scaleFactor: region.scaleFactor)
+        let cropped = try cropDisplayImage(fullImage, region: region, contentOrigin: filter.contentRect.origin)
+        return CaptureResult(image: cropped, scaleFactor: region.scaleFactor)
+    }
 
+    @MainActor
+    static func freezeDisplays() async throws -> [CGDirectDisplayID: FrozenDisplayFrame] {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        let excluded = CaptureSettings.shared.screenshotExcludedApplicationBundleIdentifiers
+        var tasks: [Task<FrozenDisplayFrame, Error>] = []
+        defer { tasks.forEach { $0.cancel() } }
+        for screen in NSScreen.screens {
+            guard let region = CaptureRegion.fullScreen(for: screen) else { throw CaptureError.displayNotFound }
+            let filter = try region.makeFilter(content: content, excludingApplicationBundleIdentifiers: excluded)
+            filter.includeMenuBar = true
+            let scale = CGFloat(filter.pointPixelScale)
+            guard scale.isFinite, scale > 0, filter.contentRect.size == screen.frame.size else {
+                throw CaptureError.displayNotFound
+            }
+            let geometry = RegionMagnifierGeometry(
+                screenFrame: screen.frame, contentRect: filter.contentRect, scale: scale
+            )
+            tasks.append(Task { @MainActor in
+                let image = try await captureDisplayImage(filter: filter, scaleFactor: scale)
+                guard image.width == geometry.pixelWidth, image.height == geometry.pixelHeight else {
+                    throw CaptureError.regionCropFailed
+                }
+                return FrozenDisplayFrame(displayID: region.displayID, geometry: geometry, image: image)
+            })
+        }
+        var frames: [CGDirectDisplayID: FrozenDisplayFrame] = [:]
+        for task in tasks {
+            let frame = try await task.value
+            frames[frame.displayID] = frame
+        }
+        let screens = NSScreen.screens
+        guard !frames.isEmpty, frames.count == tasks.count, screens.count == frames.count,
+              screens.allSatisfy({ screen in
+                  guard let id = CaptureRegion.fullScreen(for: screen)?.displayID else { return false }
+                  return frames[id]?.geometry.screenFrame == screen.frame
+              }) else { throw CaptureError.displayNotFound }
+        return frames
+    }
+
+    private static func captureDisplayImage(filter: SCContentFilter, scaleFactor: CGFloat) async throws -> CGImage {
+        let contentRect = filter.contentRect
         let config = SCStreamConfiguration()
         config.sourceRect = CGRect(origin: .zero, size: contentRect.size)
         config.width = max(1, Int((contentRect.width * scaleFactor).rounded()))
@@ -315,19 +384,23 @@ struct ScreenshotCapture {
         config.scalesToFit = false
         config.showsCursor = false
 
-        let fullImage = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+    }
 
+    fileprivate static func cropDisplayImage(
+        _ fullImage: CGImage, region: CaptureRegion, contentOrigin: CGPoint
+    ) throws -> CGImage {
         let cropRect = CaptureCoordinateMath.cropPixelRect(
             forSourceRect: region.sourceRect,
-            contentOrigin: contentRect.origin,
-            scaleFactor: scaleFactor,
+            contentOrigin: contentOrigin,
+            scaleFactor: region.scaleFactor,
             imagePixelSize: CGSize(width: fullImage.width, height: fullImage.height)
         )
         // Never fall back to the full image: that would silently save (or OCR) the whole desktop.
         guard !cropRect.isNull, let cropped = fullImage.cropping(to: cropRect) else {
             throw CaptureError.regionCropFailed
         }
-        return CaptureResult(image: cropped, scaleFactor: scaleFactor)
+        return cropped
     }
 
     static func captureWindow(_ window: SCWindow) async throws -> URL {

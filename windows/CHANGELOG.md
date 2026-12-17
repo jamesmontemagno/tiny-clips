@@ -5,7 +5,12 @@ own `CHANGELOG.md` at the repository root.
 
 ## [Unreleased]
 
+### Added
+- Turn on **Freeze before selecting** in Screenshot settings or the countdown menu to freeze the displays when the centered countdown ends, then select a region, screen, or window area. Off by default.
+
 ### Changed
+- With the countdown off, **Screenshot region** now freezes all eligible displays before the selector takes focus, preserving menus and tooltips. Snap and magnify still work. The **Re-capture screen after region selection** setting was removed. To capture later, use a countdown after selection. (#825)
+- The centered countdown stays circular even when Windows widens its window. It fades out during the final second and clears before capture so the last number stays out of screenshots and recordings.
 - When approving a Microsoft Store release, start the approval comment with `Release notes:` to publish the text in the Store's **What's new in this version** section. Comments without that marker are ignored, and the existing Store notes stay unchanged.
 
 ## [v2.5.1-windows] - 2026-12-16

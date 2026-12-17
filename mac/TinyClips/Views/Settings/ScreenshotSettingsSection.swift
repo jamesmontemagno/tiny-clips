@@ -50,6 +50,11 @@ struct ScreenshotSettingsSection: View {
                 isOn: $settings.screenshotCountdownEnabled,
                 help: "Wait before capturing so you can prepare the screen."
             )
+            SettingsToggleRow(
+                title: "Freeze before selecting",
+                isOn: $settings.screenshotFreezeBeforeSelecting,
+                help: "After the countdown, freeze the displays before choosing Region, Screen, or Window area. Requires the countdown to be enabled."
+            )
             if settings.screenshotCountdownEnabled {
                 SettingsSliderRow(
                     title: "Countdown duration",

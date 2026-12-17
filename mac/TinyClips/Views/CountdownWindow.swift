@@ -40,8 +40,8 @@ class CountdownWindow: NSPanel {
         updateDisplay()
     }
 
-    func show() {
-        if let screen = NSScreen.main {
+    func show(on screen: NSScreen? = nil) {
+        if let screen = screen ?? NSScreen.main {
             let x = screen.frame.midX - frame.width / 2
             let y = screen.frame.midY - frame.height / 2
             setFrameOrigin(NSPoint(x: x, y: y))

@@ -178,6 +178,25 @@ Stop Recording, in **Settings → Keyboard shortcuts**. Existing saved bindings 
 The same categorized layout separates global shortcuts from fixed window-only references.
 Onboarding offers only Screenshot, Record Video, and Record GIF.
 
+## Capturing a menu or tooltip
+
+On macOS or Windows, assign **Screenshot Region** in shortcut settings and turn off the
+screenshot countdown. Hover over the item you want highlighted, press the shortcut, then
+drag around the menu on the frozen screen. Only this shortcut freezes immediately before selection.
+You can move to another eligible display before starting the crop. Use **M** to magnify,
+arrows and **Space** to set corners, or **Esc** to cancel. If region confirmation is on,
+press **Return** or **Enter** to finish.
+
+The shortcut skips the picker and omits the pointer. **S** snaps to current window or pane
+boundaries, which may have moved. The crop still uses the frozen pixels. If the highlight
+doesn't match, drag to select instead. Only the selected area goes to your usual screenshot outputs.
+If a shortcut changes a menu's contents, try a different modifier combination.
+
+With a countdown, both the shortcut and picker normally let you select first, then count down
+and capture. Turn on **Freeze before selecting** in the countdown dropdown or Screenshot
+settings to count down first, freeze, then select a region, screen, or window area. This option
+is off by default and does not apply to Window only, Scrolling, video, or GIF captures.
+
 ## Nightly Builds
 
 Look for the green Tiny Clips icon on macOS and Windows to distinguish Nightly from the release app.

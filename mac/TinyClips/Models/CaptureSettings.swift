@@ -70,6 +70,16 @@ struct CaptureRegion: Sendable {
         alwaysExcluding windows: [SCWindow] = []
     ) async throws -> SCContentFilter {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        return try makeFilter(
+            content: content, excludingApplicationBundleIdentifiers: bundleIdentifiers, alwaysExcluding: windows
+        )
+    }
+
+    func makeFilter(
+        content: SCShareableContent,
+        excludingApplicationBundleIdentifiers bundleIdentifiers: Set<String>,
+        alwaysExcluding windows: [SCWindow] = []
+    ) throws -> SCContentFilter {
         guard let display = content.displays.first(where: { $0.displayID == self.displayID }) else {
             throw CaptureError.displayNotFound
         }
@@ -647,6 +657,7 @@ class CaptureSettings: ObservableObject {
     }
     @CapturePreference("screenshotCountdownEnabled") var screenshotCountdownEnabled: Bool = false
     @CapturePreference("screenshotCountdownDuration") var screenshotCountdownDuration: Int = 3
+    @CapturePreference("screenshotFreezeBeforeSelecting") var screenshotFreezeBeforeSelecting: Bool = false
     @CapturePreference("hasCompletedOnboarding") var hasCompletedOnboarding: Bool = false
     @CapturePreference("multiMonitorCaptureMode") var multiMonitorCaptureMode: MultiMonitorCaptureMode = .askEveryTime
     @CapturePreference("showRegionIndicator") var showRegionIndicator: Bool = true
@@ -1082,7 +1093,7 @@ class CaptureSettings: ObservableObject {
         "videoCountdownEnabled", "videoCountdownDuration",
         "videoRecordingTimeLimitMinutes",
         "gifCountdownEnabled", "gifCountdownDuration",
-        "screenshotCountdownEnabled", "screenshotCountdownDuration",
+        "screenshotCountdownEnabled", "screenshotCountdownDuration", "screenshotFreezeBeforeSelecting",
         "hasCompletedOnboarding", "alwaysCaptureMainDisplay", "multiMonitorCaptureMode", "showRegionIndicator",
         "regionMagnifierEnabled",
         "confirmRegionSelectionAfterDragging",

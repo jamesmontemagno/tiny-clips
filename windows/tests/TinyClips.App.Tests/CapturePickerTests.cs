@@ -4,6 +4,22 @@ namespace TinyClips.App.Tests;
 
 public sealed class CapturePickerTests
 {
+    [Theory]
+    [InlineData(CapturePickerMode.Region, true, false, false, true)]
+    [InlineData(CapturePickerMode.Region, false, false, true, false)]
+    [InlineData(CapturePickerMode.Region, true, true, false, false)]
+    [InlineData(CapturePickerMode.Region, true, true, true, true)]
+    [InlineData(CapturePickerMode.Region, false, true, true, true)]
+    [InlineData(CapturePickerMode.Screen, false, true, true, true)]
+    [InlineData(CapturePickerMode.WindowArea, false, true, true, true)]
+    [InlineData(CapturePickerMode.Window, false, true, true, false)]
+    [InlineData(CapturePickerMode.Scrolling, false, true, true, false)]
+    public void OnlyRegionShortcutFreezesAutomaticallyAndCountdownRespectsPreference(
+        CapturePickerMode mode, bool isRegionShortcut, bool hasCountdown, bool freezeAfterCountdown, bool expected)
+    {
+        Assert.Equal(expected, mode.ShouldFreezeBeforeSelection(isRegionShortcut, hasCountdown, freezeAfterCountdown));
+    }
+
     [Fact]
     public void ScreenshotPicker_DoesNotDuplicateTrayTextRecognition()
     {

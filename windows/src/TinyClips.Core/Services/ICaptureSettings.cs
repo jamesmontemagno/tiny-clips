@@ -158,12 +158,6 @@ public interface ICaptureSettings
     /// </summary>
     bool ConfirmEditorEscape { get; set; }
 
-    /// <summary>
-    /// When true, a region screenshot re-captures the screen after the selection overlay closes
-    /// (reflects changes made while selecting, slower). When false (default), the frozen frame
-    /// shown behind the overlay is cropped and saved directly — no second capture.
-    /// </summary>
-    bool ScreenshotUsesLiveCapture { get; set; }
     bool ShowGifTrimmer { get; set; }
     bool SaveImmediatelyScreenshot { get; set; }
     bool SaveImmediatelyVideo { get; set; }
@@ -184,6 +178,7 @@ public interface ICaptureSettings
     int GifCountdownDuration { get; set; }
     bool ScreenshotCountdownEnabled { get; set; }
     int ScreenshotCountdownDuration { get; set; }
+    bool ScreenshotFreezeBeforeSelecting { get; set; }
     bool HasCompletedOnboarding { get; set; }
     MultiMonitorCaptureMode MultiMonitorCaptureMode { get; set; }
     bool ShowRegionIndicator { get; set; }

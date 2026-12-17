@@ -54,8 +54,14 @@ monitor bounds, DPI, overlay size, and available frozen frame still agree. A cha
 geometry cancels the selection rather than reinterpreting it on a new pixel grid.
 Pressing **M** toggles a pixel-grid magnifier sampled from the undimmed frozen monitor frame, with
 the snapped crop edge and selected pixels marked. The last display pixel can be included by
-placing the edge at the outer boundary. The overlay never samples itself. A countdown, live
-screenshot, or recording can capture content that changed after that frozen preview.
+placing the edge at the outer boundary. The overlay never samples itself. A countdown after
+selection or a recording can capture content that changed after that frozen preview.
+
+For the **Screenshot region** shortcut without a countdown, or a countdown with **Freeze before
+selecting**, all eligible displays must supply a valid backdrop before the overlays activate.
+Snapping uses current bounds, converted to monitor-local coordinates, but the crop uses only
+the chosen monitor's original pixels. A missing frame or changed geometry cancels the request
+instead of switching to live capture.
 
 The virtual crosshair initially follows the cursor on the active eligible overlay (or starts
 at that overlay's center if the cursor is unavailable). Genuine mouse movement transfers the

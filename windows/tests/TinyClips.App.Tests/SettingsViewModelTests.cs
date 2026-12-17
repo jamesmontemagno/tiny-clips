@@ -493,6 +493,7 @@ public sealed class SettingsViewModelTests
         fixture.Settings.FileNameTemplate = "Synthetic {date}";
         fixture.Settings.ImageFormat = ImageFormat.Webp;
         fixture.Settings.ScreenshotScale = 75;
+        fixture.Settings.ScreenshotFreezeBeforeSelecting = true;
         var vm = fixture.CreateViewModel();
         var writes = fixture.Store.Writes;
 
@@ -503,6 +504,7 @@ public sealed class SettingsViewModelTests
         var screenshot = vm.BeginSectionRealization(SettingsSectionKind.Screenshot);
         vm.ScreenshotFormatIndex = -1;
         vm.ScreenshotScale = 0;
+        vm.ScreenshotFreezeBeforeSelecting = false;
         vm.CompleteSectionRealization(screenshot);
 
         Assert.Equal(writes, fixture.Store.Writes);
@@ -510,9 +512,11 @@ public sealed class SettingsViewModelTests
         Assert.Equal("Synthetic {date}", vm.FileNameTemplate);
         Assert.Equal(2, vm.ScreenshotFormatIndex);
         Assert.Equal(75, vm.ScreenshotScale);
+        Assert.True(vm.ScreenshotFreezeBeforeSelecting);
         Assert.Equal(AppTheme.Dark, fixture.Settings.Theme);
         Assert.Equal(ImageFormat.Webp, fixture.Settings.ImageFormat);
         Assert.Equal(75, fixture.Settings.ScreenshotScale);
+        Assert.True(fixture.Settings.ScreenshotFreezeBeforeSelecting);
     }
 
     [Fact]

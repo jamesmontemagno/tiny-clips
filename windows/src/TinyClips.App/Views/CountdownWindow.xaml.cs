@@ -1,5 +1,5 @@
-using Microsoft.UI.Dispatching;
-using Microsoft.UI.Text;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media.Animation;
@@ -10,155 +10,121 @@ using WinRT.Interop;
 namespace TinyClips.App;
 
 /// <summary>
-/// A borderless, always-on-top countdown card shown before a capture begins. Counts down
-/// from the requested number of seconds and completes once it reaches zero. The window is
-/// clipped to a rounded shape (matching the card). Capture visibility follows the session's
-/// inclusion preference; its fade-out overlaps the beginning of recording.
+/// A centered, circular countdown badge shown before a capture begins. Capture visibility follows the session's
+/// inclusion preference unless a frozen screenshot is being acquired.
 /// </summary>
 public sealed partial class CountdownWindow : Window
 {
-    private const int SizeDip = 132;
-    private const int CornerRadiusDip = 8;
+    private const int ShapeInsetDip = 2;
+    private const int FadeOutMs = 140;
+    private const int DigitFadeOutMs = 90;
 
-    private readonly DispatcherQueueTimer _timer;
-    private readonly TaskCompletionSource<bool> _completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private int _remaining;
-    private bool _isCancelled;
-
-    private CountdownWindow(int seconds)
+    private CountdownWindow(bool alwaysExcluded)
     {
         InitializeComponent();
-        WindowCaptureVisibility.Register(this);
-
-        _remaining = Math.Max(1, seconds);
-        CountText.Text = _remaining.ToString();
-        RootBorder.Opacity = 0;
-
+        WindowCaptureVisibility.Register(this, alwaysExcluded: alwaysExcluded);
         ConfigurePresenter();
-
-        _timer = DispatcherQueue.CreateTimer();
-        _timer.Interval = TimeSpan.FromSeconds(1);
-        _timer.Tick += OnTick;
     }
 
     /// <summary>
-    /// Shows a countdown overlay and returns when it finishes. A cancelled token immediately
-    /// dismisses the countdown and cancels the returned task.
+    /// Returns only after the desktop compositor has presented the desktop without the badge.
     /// </summary>
-    public static Task RunAsync(int seconds, MonitorInfo? monitor = null, CancellationToken cancellationToken = default)
+    public static async Task RunAsync(
+        int seconds,
+        MonitorInfo? monitor = null,
+        CancellationToken cancellationToken = default,
+        bool nonActivating = false,
+        bool alwaysExcluded = false)
     {
-        var window = new CountdownWindow(seconds);
-        window.Activate();
-        CaptureFlowTrace.Mark("countdown: window shown");
-
-        // Resize/position and clip the window to a rounded square only AFTER it has been
-        // shown. Applying SetWindowRgn before the first present leaves the surface blank,
-        // which is why the countdown stopped appearing.
-        window.CenterOnMonitor(monitor);
-        window.AnimateFade(window.RootBorder, 1, 180).Begin();
-        window.AnimateCountText(finalSecond: window._remaining == 1);
-        window._timer.Start();
-
-        if (cancellationToken.CanBeCanceled)
+        cancellationToken.ThrowIfCancellationRequested();
+        var window = new CountdownWindow(alwaysExcluded);
+        try
         {
-            cancellationToken.Register(() => window.DispatcherQueue.TryEnqueue(() => window.Cancel(cancellationToken)));
-        }
-
-        return window._completed.Task;
-    }
-
-    private async void OnTick(DispatcherQueueTimer sender, object args)
-    {
-        _remaining--;
-        if (_remaining <= 0)
-        {
-            _timer.Stop();
-            _timer.Tick -= OnTick;
-
-            // Let the fade-out overlap recording start instead of adding dead time after "1".
-            if (_isCancelled)
+            if (nonActivating)
             {
-                return;
+                window.AppWindow.Show(false);
             }
-
-            _completed.TrySetResult(true);
-            CaptureFlowTrace.Mark("countdown: reached zero");
-            await AnimateFadeAsync(RootBorder, 0, 140);
-            if (!_isCancelled)
+            else
             {
-                Close();
+                window.Activate();
             }
-            return;
-        }
+            CaptureFlowTrace.Mark("countdown: window shown");
 
-        await AnimateCountOutAsync();
-        if (!_isCancelled)
+            // Applying SetWindowRgn before the first present can leave the surface blank.
+            window.CenterOnMonitor(monitor);
+            await window.CountDownAsync(Math.Max(1, seconds), cancellationToken);
+            window.AppWindow.Hide();
+        }
+        finally
         {
-            AnimateCountText(finalSecond: _remaining == 1);
+            window.Close();
         }
+
+        // Monitor capture uses the first WGC frame, which can still contain a just-hidden window.
+        Marshal.ThrowExceptionForHR(DwmFlush());
+        cancellationToken.ThrowIfCancellationRequested();
+        CaptureFlowTrace.Mark("countdown: overlay cleared");
     }
 
-    private void Cancel(CancellationToken cancellationToken)
+    private async Task CountDownAsync(int seconds, CancellationToken cancellationToken)
     {
-        if (!_completed.TrySetCanceled(cancellationToken))
+        var clock = Stopwatch.StartNew();
+        FadeBadge(1, 180);
+        for (var remaining = seconds; remaining > 0; remaining--)
         {
-            return;
+            AnimateCountText(remaining);
+            var deadline = TimeSpan.FromSeconds(seconds - remaining + 1);
+            // Finish each transition inside its second, including the fade before capture.
+            var fadeMs = remaining == 1 ? FadeOutMs : DigitFadeOutMs;
+            await WaitUntilAsync(deadline - TimeSpan.FromMilliseconds(fadeMs));
+            if (remaining == 1)
+            {
+                FadeBadge(0, fadeMs);
+            }
+            else
+            {
+                AnimateCountOut();
+            }
+            await WaitUntilAsync(deadline);
         }
+        CaptureFlowTrace.Mark("countdown: reached zero");
 
-        _isCancelled = true;
-        _timer.Stop();
-        _timer.Tick -= OnTick;
-        Close();
+        Task WaitUntilAsync(TimeSpan deadline)
+        {
+            var delay = deadline - clock.Elapsed;
+            return Task.Delay(delay > TimeSpan.Zero ? delay : TimeSpan.Zero, cancellationToken);
+        }
     }
 
-    private void AnimateCountText(bool finalSecond)
+    private void AnimateCountText(int remaining)
     {
-        ApplyCountVisualState(finalSecond);
-
-        var storyboard = new Storyboard();
-        storyboard.Children.Add(CreateAnimation(CountText, "Opacity", 1, 220));
-        storyboard.Children.Add(CreateAnimation(CountScale, "ScaleX", 1, finalSecond ? 320 : 220));
-        storyboard.Children.Add(CreateAnimation(CountScale, "ScaleY", 1, finalSecond ? 320 : 220));
-        storyboard.Begin();
-    }
-
-    private Task AnimateCountOutAsync()
-    {
-        var storyboard = new Storyboard();
-        storyboard.Children.Add(CreateAnimation(CountText, "Opacity", 0, 90));
-        storyboard.Children.Add(CreateAnimation(CountScale, "ScaleX", 0.94, 90));
-        storyboard.Children.Add(CreateAnimation(CountScale, "ScaleY", 0.94, 90));
-        return RunStoryboardAsync(storyboard);
-    }
-
-    private void ApplyCountVisualState(bool finalSecond)
-    {
-        CountText.Text = _remaining.ToString();
-        CountText.FontSize = finalSecond ? 78 : 64;
-        CountText.FontWeight = finalSecond ? FontWeights.Bold : FontWeights.SemiBold;
+        var finalSecond = remaining == 1;
+        CountText.Text = remaining.ToString();
         CountText.Opacity = 0;
-        CountScale.ScaleX = finalSecond ? 1.35 : 1.18;
-        CountScale.ScaleY = finalSecond ? 1.35 : 1.18;
-    }
+        CountScale.ScaleX = CountScale.ScaleY = 0.94;
+        var scale = finalSecond ? 1.2 : 1;
 
-    private Task AnimateFadeAsync(UIElement target, double to, int milliseconds)
-    {
-        return RunStoryboardAsync(AnimateFade(target, to, milliseconds));
-    }
-
-    private static Task RunStoryboardAsync(Storyboard storyboard)
-    {
-        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        storyboard.Completed += (_, _) => completion.TrySetResult(true);
+        var storyboard = new Storyboard();
+        storyboard.Children.Add(CreateAnimation(CountText, "Opacity", 1, 160));
+        storyboard.Children.Add(CreateAnimation(CountScale, "ScaleX", scale, finalSecond ? 280 : 180));
+        storyboard.Children.Add(CreateAnimation(CountScale, "ScaleY", scale, finalSecond ? 280 : 180));
         storyboard.Begin();
-        return completion.Task;
     }
 
-    private Storyboard AnimateFade(UIElement target, double to, int milliseconds)
+    private void AnimateCountOut()
     {
         var storyboard = new Storyboard();
-        storyboard.Children.Add(CreateAnimation(target, "Opacity", to, milliseconds));
-        return storyboard;
+        storyboard.Children.Add(CreateAnimation(CountText, "Opacity", 0, DigitFadeOutMs));
+        storyboard.Children.Add(CreateAnimation(CountScale, "ScaleX", 0.94, DigitFadeOutMs));
+        storyboard.Children.Add(CreateAnimation(CountScale, "ScaleY", 0.94, DigitFadeOutMs));
+        storyboard.Begin();
+    }
+
+    private void FadeBadge(double to, int milliseconds)
+    {
+        var storyboard = new Storyboard();
+        storyboard.Children.Add(CreateAnimation(CountdownBadge, "Opacity", to, milliseconds));
+        storyboard.Begin();
     }
 
     private static DoubleAnimation CreateAnimation(DependencyObject target, string property, double to, int milliseconds)
@@ -188,13 +154,24 @@ public sealed partial class CountdownWindow : Window
         var hwnd = WindowNative.GetWindowHandle(this);
         var target = AppWindowPlacement.PrepareForTargetMonitor(AppWindow, hwnd, monitor);
         var work = target.WorkArea;
-        var size = AppWindowPlacement.DipToPixels(SizeDip, target.Scale);
-        var x = work.X + ((work.Width - size) / 2);
-        var y = work.Y + ((work.Height - size) / 2);
-        AppWindow.MoveAndResize(AppWindowPlacement.ClampToWorkArea(work, x, y, size, size));
+        var side = AppWindowPlacement.DipToPixels(BadgeFace.Width + 2 * ShapeInsetDip, target.Scale);
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.PreferredMinimumWidth = side;
+            presenter.PreferredMinimumHeight = side;
+        }
 
-        // Clip the square window to a rounded square matching the card.
-        OverlayWindowHelpers.ApplyRoundedRegion(hwnd, size, size, target.Scale, CornerRadiusDip);
+        AppWindow.Resize(new SizeInt32(side, side));
+        // Windows can enforce a wider minimum. Center the actual host, not the requested square.
+        var size = AppWindow.Size;
+        AppWindow.Move(new PointInt32(
+            work.X + (work.Width - size.Width) / 2,
+            work.Y + (work.Height - size.Height) / 2));
+
+        OverlayWindowHelpers.RemoveSystemBorder(hwnd);
+        OverlayWindowHelpers.ApplyEllipticRegion(hwnd, size.Width, size.Height);
     }
 
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmFlush();
 }

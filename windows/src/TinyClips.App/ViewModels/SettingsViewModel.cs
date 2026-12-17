@@ -575,10 +575,10 @@ public sealed partial class SettingsViewModel : ObservableObject
     private double _screenshotCountdownDuration;
 
     [ObservableProperty]
-    private int _screenshotEditorDefaultToolIndex;
+    private bool _screenshotFreezeBeforeSelecting;
 
     [ObservableProperty]
-    private bool _screenshotUsesLiveCapture;
+    private int _screenshotEditorDefaultToolIndex;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ScreenshotCapturePickerAfterCaptureEnabled))]
@@ -1050,6 +1050,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public string ScreenshotRegionHotKeyDisplay => _hotKeys.GetBinding(HotKeyAction.ScreenshotRegion).DisplayString;
 
+
     public string ScreenshotWindowHotKeyDisplay => _hotKeys.GetBinding(HotKeyAction.ScreenshotWindow).DisplayString;
 
     public string ScreenshotScreenHotKeyDisplay => _hotKeys.GetBinding(HotKeyAction.ScreenshotScreen).DisplayString;
@@ -1493,12 +1494,12 @@ public sealed partial class SettingsViewModel : ObservableObject
                 JpegQuality = _settings.JpegQuality;
                 ScreenshotCountdownEnabled = _settings.ScreenshotCountdownEnabled;
                 ScreenshotCountdownDuration = _settings.ScreenshotCountdownDuration;
+                ScreenshotFreezeBeforeSelecting = _settings.ScreenshotFreezeBeforeSelecting;
                 ShowScreenshotEditor = _settings.ShowScreenshotEditor;
                 var defaultToolIndex = Array.IndexOf(_screenshotEditorToolChoices, _settings.ScreenshotEditorDefaultTool.ToolbarTool());
                 ScreenshotEditorDefaultToolIndex = defaultToolIndex >= 0
                     ? defaultToolIndex
                     : Array.IndexOf(_screenshotEditorToolChoices, EditTool.Background);
-                ScreenshotUsesLiveCapture = _settings.ScreenshotUsesLiveCapture;
                 ShowScreenshotCapturePicker = _settings.ShowScreenshotCapturePicker;
                 ShowScreenshotCapturePickerAfterCapture = _settings.ShowScreenshotCapturePickerAfterCapture;
             }
@@ -1957,13 +1958,15 @@ public sealed partial class SettingsViewModel : ObservableObject
     partial void OnScreenshotCountdownDurationChanged(double value) =>
         Persist(SettingsSectionKind.Screenshot, () => _settings.ScreenshotCountdownDuration = (int)Math.Round(value));
 
+    partial void OnScreenshotFreezeBeforeSelectingChanged(bool value) =>
+        Persist(SettingsSectionKind.Screenshot, () => _settings.ScreenshotFreezeBeforeSelecting = value);
+
     partial void OnScreenshotEditorDefaultToolIndexChanged(int value) =>
         Persist(SettingsSectionKind.Screenshot, () => _settings.ScreenshotEditorDefaultTool =
             value >= 0 && value < _screenshotEditorToolChoices.Length
                 ? _screenshotEditorToolChoices[value]
                 : EditTool.Background);
 
-    partial void OnScreenshotUsesLiveCaptureChanged(bool value) => Persist(SettingsSectionKind.Screenshot, () => _settings.ScreenshotUsesLiveCapture = value);
 
     partial void OnShowScreenshotCapturePickerChanged(bool value) =>
         Persist(SettingsSectionKind.Screenshot, () =>

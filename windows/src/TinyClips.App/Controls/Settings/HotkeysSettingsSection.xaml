@@ -76,7 +76,7 @@
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Description="Optional. Skips the capture picker and goes straight to region selection. Not set by default."
+                    Description="Skips the picker. With the countdown off, freezes the screen before you select so you can capture menus and tooltips."
                     Header="Screenshot region"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE7A8;}">
                     <StackPanel Orientation="Horizontal" Spacing="12">

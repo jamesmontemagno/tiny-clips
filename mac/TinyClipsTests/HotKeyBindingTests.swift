@@ -64,6 +64,7 @@ final class HotKeyBindingTests: XCTestCase {
         XCTAssertEqual(Set(boundDefaults).count, boundDefaults.count)
 
         for action in [HotKeyAction.screenshotRegion, .screenshotWindow, .screenshotScreen] {
+            XCTAssertNil(action.capturePickerIntent)
             let binding = HotKeyBinding.defaultBinding(for: action)
             XCTAssertTrue(binding.isUnbound)
             XCTAssertEqual(binding.displayString, "Not set")

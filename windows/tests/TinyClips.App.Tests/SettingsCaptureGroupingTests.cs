@@ -11,20 +11,14 @@ public sealed class SettingsCaptureGroupingTests
     {
         var groups = Groups("ScreenshotSettingsSection.xaml", "Screenshot");
 
-        Assert.Equal(["Image & quality", "Before capture", "After capture", "Advanced"], groups.Keys);
+        Assert.Equal(["Image & quality", "Before capture", "After capture"], groups.Keys);
         Assert.Equal(["ScreenshotFormatComboBox", "JpegQualitySlider", "ScreenshotScaleSlider"], groups["Image & quality"]);
         Assert.Equal(
-            ["ShowScreenshotCapturePickerToggle", "ScreenshotCountdownDurationNumberBox", "ScreenshotCountdownToggle"],
+            ["ShowScreenshotCapturePickerToggle", "ScreenshotCountdownDurationNumberBox", "ScreenshotCountdownToggle", "ScreenshotFreezeBeforeSelectingToggle"],
             groups["Before capture"]);
         Assert.Equal(
             ["ShowScreenshotCapturePickerAfterCaptureToggle", "SaveScreenshotToDiskToggle", "CopyScreenshotToggle", "ShowScreenshotEditorToggle", "ScreenshotEditorDefaultToolComboBox"],
             groups["After capture"]);
-        Assert.Equal(["ScreenshotLiveCaptureToggle"], groups["Advanced"]);
-
-        var advanced = SettingsMarkup.Elements("ScreenshotSettingsSection.xaml")
-            .Single(element => element.Attr(Id) == "AdvancedScreenshotSettingsExpander");
-        Assert.Equal("False", advanced.Attr("IsExpanded"));
-        Assert.Equal("Advanced screenshot settings", advanced.Attr("AutomationProperties.Name"));
     }
 
     [Fact]

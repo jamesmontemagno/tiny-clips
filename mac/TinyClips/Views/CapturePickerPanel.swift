@@ -9,17 +9,24 @@ enum CapturePickerMode {
     case window
     case windowArea
     case scrolling
+
+    func shouldFreezeBeforeSelection(isRegionShortcut: Bool, hasCountdown: Bool, freezeAfterCountdown: Bool) -> Bool {
+        guard hasCountdown else { return self == .region && isRegionShortcut }
+        return freezeAfterCountdown && (self == .region || self == .screen || self == .windowArea)
+    }
 }
 
 @MainActor
 private final class CapturePickerState: ObservableObject {
     @Published var countdownEnabled: Bool
     @Published var countdownDuration: Int
+    @Published var freezeBeforeSelecting: Bool
     @Published var videoTimeLimitMinutes: Int
 
-    init(countdownEnabled: Bool, countdownDuration: Int, videoTimeLimitMinutes: Int) {
+    init(countdownEnabled: Bool, countdownDuration: Int, freezeBeforeSelecting: Bool, videoTimeLimitMinutes: Int) {
         self.countdownEnabled = countdownEnabled
         self.countdownDuration = countdownDuration
+        self.freezeBeforeSelecting = freezeBeforeSelecting
         self.videoTimeLimitMinutes = videoTimeLimitMinutes
     }
 }
@@ -39,7 +46,7 @@ class CapturePickerPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 
     override init(contentRect: NSRect, styleMask style: NSWindow.StyleMask, backing bufferingType: NSWindow.BackingStoreType, defer flag: Bool) {
-        self.state = CapturePickerState(countdownEnabled: false, countdownDuration: 0, videoTimeLimitMinutes: 0)
+        self.state = CapturePickerState(countdownEnabled: false, countdownDuration: 0, freezeBeforeSelecting: false, videoTimeLimitMinutes: 0)
         super.init(contentRect: contentRect, styleMask: style, backing: bufferingType, defer: flag)
     }
 
@@ -52,6 +59,7 @@ class CapturePickerPanel: NSPanel {
         intent: CapturePickerIntent = .screenshot,
         countdownEnabled: Bool,
         countdownDuration: Int,
+        freezeBeforeSelecting: Bool = false,
         videoTimeLimitMinutes: Int = 0,
         onCapture: @escaping (CapturePickerMode, Bool, Int, Int) -> Void,
         onCancel: @escaping () -> Void
@@ -64,6 +72,7 @@ class CapturePickerPanel: NSPanel {
         )
         self.state.countdownEnabled = countdownEnabled
         self.state.countdownDuration = countdownDuration
+        self.state.freezeBeforeSelecting = freezeBeforeSelecting
         self.state.videoTimeLimitMinutes = videoTimeLimitMinutes
         self.intent = intent
         self.onCapture = onCapture
@@ -382,6 +391,17 @@ private struct CapturePickerView: View {
                         state.countdownEnabled = true
                         state.countdownDuration = seconds
                     }
+                }
+                if intent.captureType == .screenshot {
+                    Divider()
+                    Toggle("Freeze before selecting", isOn: Binding(
+                        get: { state.freezeBeforeSelecting },
+                        set: {
+                            state.freezeBeforeSelecting = $0
+                            CaptureSettings.shared.screenshotFreezeBeforeSelecting = $0
+                        }
+                    ))
+                    .help("After the countdown, freeze the displays before choosing Region, Screen, or Window area.")
                 }
             } label: {
                 HStack(spacing: 4) {

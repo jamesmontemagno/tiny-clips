@@ -57,6 +57,9 @@ public sealed partial class RegionSelectWindow : Window
     private readonly RegionSelectionInteraction _interaction;
     private readonly bool _confirmRegionSelection;
     private readonly bool _showInstructions;
+    private readonly bool _requireFrozenBackdrop;
+    private readonly Task _backdropUpload;
+    private bool _waitingForDisplays;
     private readonly nint _hwnd;
     private CapturedFrame? _backdropFrame;
     private Point _start;
@@ -97,7 +100,8 @@ public sealed partial class RegionSelectWindow : Window
         bool confirmRegionSelection,
         bool showInstructions,
         int initialX,
-        int initialY)
+        int initialY,
+        bool requireFrozenBackdrop)
     {
         _monitor = monitor;
         _backdropTask = backdropTask;
@@ -115,6 +119,8 @@ public sealed partial class RegionSelectWindow : Window
         _onSelectionReview = onSelectionReview;
         _confirmRegionSelection = confirmRegionSelection;
         _showInstructions = showInstructions;
+        _requireFrozenBackdrop = requireFrozenBackdrop;
+        _waitingForDisplays = requireFrozenBackdrop;
         _interaction = new RegionSelectionInteraction(monitor.Width, monitor.Height, initialX, initialY);
         _current = new Point(initialX / monitor.ScaleFactor, initialY / monitor.ScaleFactor);
         if (GetCursorPos(out var cursor))
@@ -134,7 +140,23 @@ public sealed partial class RegionSelectWindow : Window
         RootGrid.Loaded += OnRootGridLoaded;
         Activated += OnActivated;
         Closed += OnClosed;
-        _ = ShowBackdropWhenReadyAsync();
+        _backdropUpload = ShowBackdropWhenReadyAsync();
+    }
+
+    internal async Task<bool> PrepareFrozenAsync()
+    {
+        // Let a static desktop composite without taking focus from the open menu.
+        // The layered window stays at alpha zero until every display is frozen.
+        AppWindow.Show(false);
+        await _backdropUpload;
+        return !_closedByController && !_completed && _backdropFrame is not null
+            && ValidateSelectionGeometry();
+    }
+
+    internal void AllowFrozenReveal()
+    {
+        _waitingForDisplays = false;
+        TryReveal();
     }
 
     /// <summary>Shows the overlay on the given monitor and resolves with the chosen region.</summary>
@@ -150,7 +172,7 @@ public sealed partial class RegionSelectWindow : Window
         {
             _onDeactivated();
         }
-        else
+        else if (!_waitingForDisplays)
         {
             FocusSurface.Focus(FocusState.Programmatic);
         }
@@ -160,7 +182,10 @@ public sealed partial class RegionSelectWindow : Window
     {
         RootGrid.Loaded -= OnRootGridLoaded;
         _rootLoaded = true;
-        FocusSurface.Focus(FocusState.Programmatic);
+        if (!_waitingForDisplays)
+        {
+            FocusSurface.Focus(FocusState.Programmatic);
+        }
         UpdateInteractionVisual();
         TryReveal();
         if (_magnifierActive)
@@ -234,7 +259,7 @@ public sealed partial class RegionSelectWindow : Window
 
     private void TryReveal()
     {
-        if (_revealed || !_rootLoaded || !_backdropReady)
+        if (_waitingForDisplays || _revealed || !_rootLoaded || !_backdropReady)
         {
             return;
         }
@@ -250,6 +275,10 @@ public sealed partial class RegionSelectWindow : Window
             }
 
             SetWindowAlpha(_hwnd, 255);
+            if (_requireFrozenBackdrop && _isInputOwner)
+            {
+                Announce("Screen frozen. Select a region to capture.");
+            }
             CaptureFlowTrace.Mark("region: overlay revealed");
         });
     }
@@ -281,7 +310,7 @@ public sealed partial class RegionSelectWindow : Window
 
     private void OnPointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        if (_completed || _closedByController || !_tryClaimMonitor(this))
+        if (_waitingForDisplays || _completed || _closedByController || !_tryClaimMonitor(this))
         {
             return;
         }
@@ -333,6 +362,11 @@ public sealed partial class RegionSelectWindow : Window
 
     private void OnPointerMoved(object sender, PointerRoutedEventArgs e)
     {
+        if (_waitingForDisplays)
+        {
+            return;
+        }
+
         _current = e.GetCurrentPoint(OverlayCanvas).Position;
         if (!_dragging)
         {
@@ -545,6 +579,10 @@ public sealed partial class RegionSelectWindow : Window
                     "Arrows to move · Shift for 10 px · Space to start · Esc to cancel",
                 _ => DefaultHint + " · S to snap · M to magnify",
             };
+        if (_requireFrozenBackdrop)
+        {
+            text = "Screen frozen · " + text;
+        }
         HintText.Text = text;
         var readout = _isInputOwner ? SelectionReadout.Text : string.Empty;
         AutomationProperties.SetHelpText(FocusSurface,
@@ -719,7 +757,7 @@ public sealed partial class RegionSelectWindow : Window
             return;
         }
 
-        if (_completed || _closedByController || _keyboardOwner() is not { } owner)
+        if (_waitingForDisplays || _completed || _closedByController || _keyboardOwner() is not { } owner)
         {
             return;
         }
