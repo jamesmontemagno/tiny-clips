@@ -18,6 +18,7 @@ own `CHANGELOG.md` at the repository root.
 - In Studio, clicking the preview away from the selected annotation, including the camera or the space around the picture, deselects it. Esc now deselects a selected annotation first, then closes the editor on the next press, as in the screenshot editor. A selected zoom, cut, or speed change doesn't change what Esc does.
 
 ### Fixed
+- Studio MP4 exports now use unconstrained variable bitrate so complex zoom frames aren't dropped by hardware encoders; regular recording rate control is unchanged. (#812)
 - Dragging Studio annotation sliders such as **Outline width** and **Fill opacity** now updates the preview and slider values without refreshing the entire editor on every move.
 - Dragging a rotated Studio text, emoji, arrow end, or callout box on the preview now follows the pointer instead of moving the wrong way. The other end of a rotated arrow or callout stays put, and center guides also appear for rotated annotations.
 - In Studio, an annotation added or pasted at the playhead now appears on the frame in view instead of sometimes one frame later, including in clips that were split, trimmed, cut, or sped up.

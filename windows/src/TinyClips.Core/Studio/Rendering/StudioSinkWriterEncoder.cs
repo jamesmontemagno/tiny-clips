@@ -72,7 +72,7 @@ internal sealed class StudioSinkWriterEncoder : IDisposable
     private static readonly Guid CodecApiAvEncCommonMeanBitRate = new("F7222374-2144-4815-B550-A37F8E12EE52");
     private static readonly Guid CodecApiAvEncCommonQualityVsSpeed = new("98332DF8-03CD-476B-89FA-3F9E442DEC9F");
     private static readonly Guid IidVideoSampleAllocatorEx = new("545B3A48-3283-4F62-866F-A62D8F598F9F");
-    private const uint AvEncCommonRateControlModeCbr = 0;
+    private const uint AvEncCommonRateControlModeUnconstrainedVbr = 2;
     private const uint AvcHighProfile = 100;
     private const uint HevcMainProfile = 1;
 
@@ -185,12 +185,13 @@ internal sealed class StudioSinkWriterEncoder : IDisposable
             MediaFactory.MFSetAttributeRatio(videoIn, MediaTypeAttributeKeys.FrameRate, (uint)rate.Numerator, (uint)rate.Denominator).CheckError();
             MediaFactory.MFSetAttributeRatio(videoIn, MediaTypeAttributeKeys.PixelAspectRatio, 1, 1).CheckError();
 
-            // As the recorder: no B-frames, a keyframe every two seconds, constant bitrate. Low
-            // latency is deliberately left off. Keys an encoder does not know are ignored.
+            // Offline exports use unconstrained VBR so complex frames can use larger samples while
+            // retaining the requested average bitrate. Low latency stays off. Keys an encoder does
+            // not know are ignored.
             using var encodingParameters = MediaFactory.MFCreateAttributes(5);
             encodingParameters.Set(CodecApiAvEncMpvDefaultBPictureCount, 0u);
             encodingParameters.Set(CodecApiAvEncMpvGopSize, (uint)Math.Max(1, (int)Math.Round(rate.FramesPerSecond * 2)));
-            encodingParameters.Set(CodecApiAvEncCommonRateControlMode, AvEncCommonRateControlModeCbr);
+            encodingParameters.Set(CodecApiAvEncCommonRateControlMode, AvEncCommonRateControlModeUnconstrainedVbr);
             encodingParameters.Set(CodecApiAvEncCommonMeanBitRate, video.Bitrate);
             encodingParameters.Set(CodecApiAvEncCommonQualityVsSpeed, 50u);
             writer.SetInputMediaType(videoStream, videoIn, encodingParameters);
