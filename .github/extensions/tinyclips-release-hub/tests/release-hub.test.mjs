@@ -197,6 +197,17 @@ test("Agent readiness rejects an invalid marketplace pin and MCP launch drift", 
 test("updates the marketplace only to a published stable release pin", async (t) => {
     const root = createAgentFixture(t);
     const path = join(root, ".github/plugin/marketplace.json");
+    // Seed a fixed pin so the test does not depend on the live marketplace release.
+    const seeded = JSON.parse(readFileSync(path, "utf8"));
+    seeded.plugins[0].version = "0.4.1";
+    seeded.plugins[0].source = {
+        source: "github",
+        repo: "jamesmontemagno/tiny-clips",
+        path: ".",
+        ref: "agent-v0.4.1",
+        sha: "d".repeat(40),
+    };
+    writeFileSync(path, JSON.stringify(seeded, null, 2) + "\n");
     const before = JSON.parse(readFileSync(path, "utf8"));
     assert.equal(await updateMarketplaceRelease(root, "0.4.0", "agent-v0.4.0", "c".repeat(40)), false);
     assert.deepEqual(JSON.parse(readFileSync(path, "utf8")).plugins[0].source, before.plugins[0].source);
