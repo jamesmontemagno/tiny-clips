@@ -85,12 +85,36 @@ public sealed class SettingsCaptureGroupingTests
             .First(element => element.Name.LocalName == "StackPanel");
         var children = page.Elements().ToList();
         var appearanceIndex = children.FindIndex(element => element.Attr("Text") == "Appearance");
-        var filesIndex = children.FindIndex(element => element.Attr("Text") == "Files & saving");
         var cardIndex = children.IndexOf(control.Parent!);
         Assert.Equal(appearanceIndex + 2, cardIndex);
-        Assert.True(cardIndex < filesIndex);
         Assert.DoesNotContain(SettingsMarkup.Elements("ClipsLibrarySettingsSection.xaml"),
             element => element.Attr("Value") == control.Attr("Value"));
+    }
+
+    [Fact]
+    public void CaptureAndFilesPages_FollowGeneralAndOwnTheirMovedControls()
+    {
+        var items = SettingsMarkup.Elements("SettingsWindow.xaml")
+            .Where(element => element.Name.LocalName == "NavigationViewItem")
+            .Take(3);
+        Assert.Equal(
+            ["GeneralNavigationItem", "CaptureBehaviorNavigationItem", "FilesAndSavingNavigationItem"],
+            items.Select(item => item.Attr(Id)));
+
+        var general = SettingsMarkup.AutomationIds("GeneralSettingsSection.xaml");
+        var files = SettingsMarkup.AutomationIds("FilesAndSavingSettingsSection.xaml");
+        var capture = Groups("CaptureBehaviorSettingsSection.xaml", "Capture Behavior");
+        Assert.Equal(
+            ["MultiMonitorCaptureModeComboBox", "ShowRegionCaptureInstructionsToggle", "ConfirmRegionSelectionToggle"],
+            capture["Display and region selection"]);
+        Assert.Equal(["IncludeTinyClipsInCaptureToggle", "ShowBrandingOverlayToggle"], capture["Capture contents"]);
+        Assert.Contains("ConfirmEditorEscapeToggle", general);
+        Assert.Contains("ResetAllSettingsButton", general);
+        Assert.Contains("FileNameTemplateTextBox", files);
+        Assert.Contains("OpenTempFolderButton", files);
+        Assert.Contains("PurgeTempFilesButton", files);
+        Assert.Empty(general.Intersect(files));
+        Assert.Empty(general.Intersect(capture.Values.SelectMany(ids => ids)));
     }
 
     private static Dictionary<string, string[]> Groups(string page, string title)

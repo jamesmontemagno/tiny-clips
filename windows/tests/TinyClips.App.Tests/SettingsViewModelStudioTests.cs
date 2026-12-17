@@ -88,8 +88,8 @@ public sealed class SettingsViewModelStudioTests : IDisposable
         var changed = new List<string?>();
         vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
 
-        // General, where they were until 7 October, among the others.
         Show(vm, SettingsSectionKind.General);
+        Show(vm, SettingsSectionKind.FilesAndSaving);
         Show(vm, SettingsSectionKind.Gif);
         Show(vm, SettingsSectionKind.Screenshot);
 
@@ -119,8 +119,8 @@ public sealed class SettingsViewModelStudioTests : IDisposable
     /// <summary>
     /// The pages are made one at a time, each the first time it is chosen, and a page that is
     /// being made keeps only its own values from being saved. So an edit on the Studio page is
-    /// saved while General is still being made, and what the Studio page's controls write back
-    /// while it is being made is not, although General has long been shown.
+    /// saved while Files &amp; Saving is still being made, and what the Studio page's controls write
+    /// back while it is being made is not, although Files &amp; Saving has long been shown.
     /// </summary>
     [Fact]
     public void TheStudioPage_GuardsItsOwnValues_AndNoOtherPageDoes()
@@ -128,19 +128,17 @@ public sealed class SettingsViewModelStudioTests : IDisposable
         var vm = CreateViewModel();
         Show(vm, SettingsSectionKind.Studio);
 
-        var general = vm.BeginSectionRealization(SettingsSectionKind.General);
+        var files = vm.BeginSectionRealization(SettingsSectionKind.FilesAndSaving);
         vm.StudioSourceRetentionDays = 7;
         Assert.Equal(7, _settings.StudioSourceRetentionDays);
 
-        // General's own values are the ones kept back meanwhile.
         vm.FileNameTemplate = string.Empty;
-        vm.CompleteSectionRealization(general);
+        vm.CompleteSectionRealization(files);
         Assert.Equal("TinyClips {date} at {time}", vm.FileNameTemplate);
         Assert.Equal(7, vm.StudioSourceRetentionDays);
 
-        // The other way round, in a window opened later: General is shown, the Studio page is being made.
         var later = CreateViewModel();
-        Show(later, SettingsSectionKind.General);
+        Show(later, SettingsSectionKind.FilesAndSaving);
         var writes = _saved.Writes;
         var studio = later.BeginSectionRealization(SettingsSectionKind.Studio);
         later.StudioSourceRetentionDays = 0;

@@ -14,7 +14,7 @@ public sealed class SettingsViewModelTests
     {
         var fixture = new Fixture();
         var vm = fixture.CreateViewModel();
-        Realize(vm, SettingsSectionKind.General);
+        Realize(vm, SettingsSectionKind.FilesAndSaving);
         vm.UseDefaultSaveDirectories = false;
         vm.ScreenshotSaveDirectory = @"\\server\captures";
         vm.VideoSaveDirectory = @"C:\Videos";
@@ -34,7 +34,7 @@ public sealed class SettingsViewModelTests
     {
         var fixture = new Fixture();
         var vm = fixture.CreateViewModel();
-        Realize(vm, SettingsSectionKind.General);
+        Realize(vm, SettingsSectionKind.FilesAndSaving);
         Assert.True(vm.WarnAboutCloudSyncedFolders);
 
         fixture.Settings.WarnAboutCloudSyncedFolders = false;
@@ -392,15 +392,15 @@ public sealed class SettingsViewModelTests
     }
 
     [Fact]
-    public void IncludeTinyClips_LoadsWithGeneral_PersistsAndResetsWithoutRealizationWrites()
+    public void IncludeTinyClips_LoadsWithCaptureBehavior_PersistsAndResetsWithoutRealizationWrites()
     {
         var fixture = new Fixture();
         fixture.Settings.IncludeTinyClipsInCapture = true;
         var vm = fixture.CreateViewModel();
         var writes = fixture.Store.Writes;
-        var general = vm.BeginSectionRealization(SettingsSectionKind.General);
+        var capture = vm.BeginSectionRealization(SettingsSectionKind.CaptureBehavior);
         vm.IncludeTinyClipsInCapture = false;
-        vm.CompleteSectionRealization(general);
+        vm.CompleteSectionRealization(capture);
 
         Assert.True(vm.IncludeTinyClipsInCapture);
         Assert.True(fixture.Settings.IncludeTinyClipsInCapture);
@@ -417,7 +417,7 @@ public sealed class SettingsViewModelTests
     [Fact]
     public void IncludeTinyClipsToggle_HasAccessibleNameAndTwoWayBinding()
     {
-        var toggle = Assert.Single(SettingsMarkup.Elements("GeneralSettingsSection.xaml"),
+        var toggle = Assert.Single(SettingsMarkup.Elements("CaptureBehaviorSettingsSection.xaml"),
             element => element.Attr("AutomationProperties.AutomationId") == "IncludeTinyClipsInCaptureToggle");
         Assert.Equal("ToggleSwitch", toggle.Name.LocalName);
         Assert.Equal("Include Tiny Clips in captures", toggle.Attr("AutomationProperties.Name"));
@@ -491,6 +491,7 @@ public sealed class SettingsViewModelTests
         var fixture = new Fixture();
         fixture.Settings.Theme = AppTheme.Dark;
         fixture.Settings.FileNameTemplate = "Synthetic {date}";
+        fixture.Settings.StudioProjectFolder = @"C:\Custom\Projects";
         fixture.Settings.ImageFormat = ImageFormat.Webp;
         fixture.Settings.ScreenshotScale = 75;
         fixture.Settings.ScreenshotFreezeBeforeSelecting = true;
@@ -499,8 +500,11 @@ public sealed class SettingsViewModelTests
 
         var general = vm.BeginSectionRealization(SettingsSectionKind.General);
         vm.ThemeIndex = -1;
-        vm.FileNameTemplate = string.Empty;
         vm.CompleteSectionRealization(general);
+        var files = vm.BeginSectionRealization(SettingsSectionKind.FilesAndSaving);
+        vm.FileNameTemplate = string.Empty;
+        vm.StudioProjectFolder = string.Empty;
+        vm.CompleteSectionRealization(files);
         var screenshot = vm.BeginSectionRealization(SettingsSectionKind.Screenshot);
         vm.ScreenshotFormatIndex = -1;
         vm.ScreenshotScale = 0;
@@ -510,6 +514,7 @@ public sealed class SettingsViewModelTests
         Assert.Equal(writes, fixture.Store.Writes);
         Assert.Equal(2, vm.ThemeIndex);
         Assert.Equal("Synthetic {date}", vm.FileNameTemplate);
+        Assert.Equal(@"C:\Custom\Projects", vm.StudioProjectFolder);
         Assert.Equal(2, vm.ScreenshotFormatIndex);
         Assert.Equal(75, vm.ScreenshotScale);
         Assert.True(vm.ScreenshotFreezeBeforeSelecting);
@@ -626,11 +631,11 @@ public sealed class SettingsViewModelTests
     }
 
     [Fact]
-    public void ConfirmRegionSelection_LoadsPersistsAndResetsInGeneral()
+    public void ConfirmRegionSelection_LoadsPersistsAndResetsInCaptureBehavior()
     {
         var fixture = new Fixture();
         var vm = fixture.CreateViewModel();
-        Realize(vm, SettingsSectionKind.General);
+        Realize(vm, SettingsSectionKind.CaptureBehavior);
 
         Assert.False(vm.ConfirmRegionSelectionAfterDragging);
         vm.ConfirmRegionSelectionAfterDragging = true;
@@ -640,7 +645,7 @@ public sealed class SettingsViewModelTests
         Assert.False(vm.ConfirmRegionSelectionAfterDragging);
         Assert.False(fixture.Settings.ConfirmRegionSelectionAfterDragging);
 
-        var toggle = Assert.Single(SettingsMarkup.Elements("GeneralSettingsSection.xaml"),
+        var toggle = Assert.Single(SettingsMarkup.Elements("CaptureBehaviorSettingsSection.xaml"),
             element => element.Attr("AutomationProperties.AutomationId") == "ConfirmRegionSelectionToggle");
         Assert.Equal("ToggleSwitch", toggle.Name.LocalName);
         Assert.Equal("Confirm region selection", toggle.Attr("AutomationProperties.Name"));
@@ -648,11 +653,11 @@ public sealed class SettingsViewModelTests
     }
 
     [Fact]
-    public void ShowRegionCaptureInstructions_LoadsPersistsAndResetsInGeneral()
+    public void ShowRegionCaptureInstructions_LoadsPersistsAndResetsInCaptureBehavior()
     {
         var fixture = new Fixture();
         var vm = fixture.CreateViewModel();
-        Realize(vm, SettingsSectionKind.General);
+        Realize(vm, SettingsSectionKind.CaptureBehavior);
         Assert.True(vm.ShowRegionCaptureInstructions);
 
         vm.ShowRegionCaptureInstructions = false;
@@ -679,32 +684,55 @@ public sealed class SettingsViewModelTests
         Assert.Equal(1, fixture.LaunchAtLogin.Sets);
     }
 
-    [Fact]
-    public void ResetRestoresCaptureAndStudioLocationsInTheWindowAndStore()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ResetRestoresPreferencesRegardlessOfWhetherTheirPagesWereOpened(bool pagesWereOpened)
     {
         var fixture = new Fixture();
+        if (!pagesWereOpened)
+        {
+            fixture.Settings.UseDefaultSaveDirectories = false;
+            fixture.Settings.VideoSaveDirectory = @"C:\Custom\Captures";
+            fixture.Settings.StudioProjectFolder = @"C:\Custom\Projects";
+            fixture.Settings.ConfirmRegionSelectionAfterDragging = true;
+            fixture.Settings.StudioRevealAfterFirstSave = true;
+            fixture.Settings.StudioAskHowToStart = false;
+        }
+
         var vm = fixture.CreateViewModel();
         Realize(vm, SettingsSectionKind.General);
-        Realize(vm, SettingsSectionKind.Studio);
-        Assert.False(vm.StudioRevealAfterFirstSave);
-        vm.UseDefaultSaveDirectories = false;
-        vm.VideoSaveDirectory = @"C:\Custom\Captures";
-        vm.StudioProjectFolder = @"C:\Custom\Projects";
-        vm.StudioRevealAfterFirstSave = true;
-        Assert.True(fixture.Settings.StudioRevealAfterFirstSave);
-        Assert.True(vm.StudioAskHowToStart);
-        vm.StudioAskHowToStart = false;
-        Assert.False(fixture.Settings.StudioAskHowToStart);
+        if (pagesWereOpened)
+        {
+            Realize(vm, SettingsSectionKind.FilesAndSaving);
+            Realize(vm, SettingsSectionKind.CaptureBehavior);
+            Realize(vm, SettingsSectionKind.Studio);
+            vm.UseDefaultSaveDirectories = false;
+            vm.VideoSaveDirectory = @"C:\Custom\Captures";
+            vm.StudioProjectFolder = @"C:\Custom\Projects";
+            vm.ConfirmRegionSelectionAfterDragging = true;
+            vm.StudioRevealAfterFirstSave = true;
+            vm.StudioAskHowToStart = false;
+
+            Assert.Equal(@"C:\Custom\Projects", fixture.Settings.StudioProjectFolder);
+            Assert.True(fixture.Settings.StudioRevealAfterFirstSave);
+            Assert.False(fixture.Settings.StudioAskHowToStart);
+        }
 
         vm.ResetAllSettings();
 
+        var saved = new CaptureSettings(fixture.Store);
         Assert.True(vm.UseDefaultSaveDirectories);
+        Assert.True(saved.UseDefaultSaveDirectories);
         Assert.Equal(CaptureSettings.DefaultSaveDirectory(CaptureType.Video), vm.VideoSaveDirectory);
         Assert.False(vm.IsStudioProjectFolderCustom);
+        Assert.Empty(saved.StudioProjectFolder);
+        Assert.False(vm.ConfirmRegionSelectionAfterDragging);
+        Assert.False(saved.ConfirmRegionSelectionAfterDragging);
         Assert.False(vm.StudioRevealAfterFirstSave);
-        Assert.False(new CaptureSettings(fixture.Store).StudioRevealAfterFirstSave);
+        Assert.False(saved.StudioRevealAfterFirstSave);
         Assert.True(vm.StudioAskHowToStart);
-        Assert.True(new CaptureSettings(fixture.Store).StudioAskHowToStart);
+        Assert.True(saved.StudioAskHowToStart);
     }
 
     [Fact]
@@ -861,6 +889,7 @@ public sealed class SettingsViewModelTests
         var scheduler = new ManualTranscriptSaveScheduler();
         var vm = fixture.CreateViewModel(scheduler);
         Realize(vm, SettingsSectionKind.General);
+        Realize(vm, SettingsSectionKind.FilesAndSaving);
         Realize(vm, SettingsSectionKind.Teleprompter);
         var themes = 0;
         vm.ThemeChanged += () => themes++;

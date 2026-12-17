@@ -46,6 +46,19 @@
                     Icon="Setting"
                     Tag="General" />
                 <NavigationViewItem
+                    AutomationProperties.AutomationId="CaptureBehaviorNavigationItem"
+                    Content="Capture Behavior"
+                    Tag="CaptureBehavior">
+                    <NavigationViewItem.Icon>
+                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE7F5;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem
+                    AutomationProperties.AutomationId="FilesAndSavingNavigationItem"
+                    Content="Files &amp; Saving"
+                    Icon="Save"
+                    Tag="FilesAndSaving" />
+                <NavigationViewItem
                     AutomationProperties.AutomationId="AnalyticsNavigationItem"
                     Content="Analytics"
                     Icon="CalendarWeek"
