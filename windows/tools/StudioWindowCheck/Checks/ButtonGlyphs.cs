@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using TinyClips.App.Controls.Studio;
 using TinyClips.Core.Studio.Editing;
@@ -78,6 +79,14 @@ internal sealed partial class WindowChecks
         int Parts() => ids.Sum(id => Find(editor, id, 0.5)?.Children().Count ?? 0);
         bool Close(double a, double b) => Math.Abs(a - b) <= 1;
 
+        // A button narrower by its glyph is the difference of two widths that layout rounding
+        // put on device pixels three times: its label's with the glyph, and the button's with
+        // and without. The glyph, its gap and the button's padding need not fall on a device
+        // pixel (at 125 % the gap of 6 is 7.5 of them, the padding 27.5), so each rounding may
+        // move an edge half a device pixel, and the three together a pixel and a half.
+        var slack = Math.Max(1, 1.5 / (editor.Scale > 0 ? editor.Scale : 1)) + 0.01;
+        bool NarrowerBy(double narrowWidth, double wideWidth, double glyph) => Math.Abs(narrowWidth - (wideWidth - glyph)) <= slack;
+
         // The timeline's row. Half of what the glyphs take is taken from what the row needs.
         var wide = OnUi(() => ReadRow(RowOf(editor, ids[0]), ids, editor));
         var (namesWide, partsWide) = (Names(), Parts());
@@ -111,22 +120,40 @@ internal sealed partial class WindowChecks
         var back = Until(() => OnUi(() => ReadRow(RowOf(editor, ids[0]), ids, editor)), row => row.AllShown, 2);
 
         var expected = RowButtons.Select(button => button.Name).ToArray();
-        var narrower = narrow.Widths.Length == wide.Widths.Length && narrow.Widths.Select((width, index) => Close(width, wide.Widths[index] - wide.Glyphs[index])).All(same => same);
+        var narrower = narrow.Widths.Length == wide.Widths.Length && narrow.Widths.Select((width, index) => NarrowerBy(width, wide.Widths[index], wide.Glyphs[index])).All(same => same);
         var asBefore = back.Widths.Length == wide.Widths.Length && back.Widths.Select((width, index) => Close(width, wide.Widths[index])).All(same => same);
         _report.Check(
             $"the row of the timeline in the {name} theme, given less room than its six glyphs need: the glyphs give way and the words stay, each button is narrower by its glyph and the gap after it, the row fits the room it has with its time whole, the buttons say the names they said and hold nothing a screen reader walks, and with its room back the row shows its glyphs as before",
             wide.AllShown && wide.Needed <= wide.Room && narrow.NoneShown && narrower && narrow.Needed <= narrow.Room && narrow.End <= narrow.Room + 1 && narrow.TimeWhole
                 && namesWide.SequenceEqual(expected) && namesNarrow.SequenceEqual(expected) && partsWide == 0 && partsNarrow == 0 && back.AllShown && asBefore,
-            $"with {F(wide.Room, "0.#")} of room the row needs {F(wide.Needed, "0.#")}, its six buttons {Widths(wide.Widths)} wide, {wide.Shown.Count(shown => shown)} of 6 glyphs drawn, which take {F(wide.Glyphs.Sum(), "0.#")}; "
+            $"with {F(wide.Room, "0.#")} of room the row needs {F(wide.Needed, "0.#")}, its six buttons {Widths(wide.Widths)} wide, {wide.Shown.Count(shown => shown)} of 6 glyphs drawn, which take {Widths(wide.Glyphs)} = {F(wide.Glyphs.Sum(), "0.#")}; "
                 + $"with {F(narrow.Room, "0.#")} of room it needs {F(narrow.Needed, "0.#")} and ends at {F(narrow.End, "0.#")}, its buttons {Widths(narrow.Widths)} wide, {narrow.Shown.Count(shown => shown)} of 6 glyphs drawn, the time {(narrow.TimeWhole ? "whole" : "cut")}; "
-                + $"the names: {string.Join(", ", namesNarrow)}; elements inside the six buttons that a screen reader walks: {partsWide} and {partsNarrow}; "
+                + $"the names: {string.Join(", ", namesNarrow)}{(namesWide.SequenceEqual(namesNarrow) ? string.Empty : $" (with glyphs: {string.Join(", ", namesWide)})")}; elements inside the six buttons that a screen reader walks: {partsWide} and {partsNarrow}; "
                 + $"with its room back, {F(back.Room, "0.#")}: {Widths(back.Widths)}, {back.Shown.Count(shown => shown)} of 6 glyphs drawn; saved as {fileName}");
 
-        // The two buttons side by side in the Zoom panel, and one button of the Speed panel.
+        // The two buttons side by side in the Zoom panel, and one button of the Speed panel. Since
+        // the inspector was made 368 wide (7 December 2026) the panel leaves the two less room
+        // than they need with their glyphs, so they show their words alone, and must still fit.
+        // So they are read as the window has them; then the inspector is made wider by what
+        // their glyphs take, for them to have room; then their stack is given a largest width,
+        // and its room back; and last the inspector is as wide as it was.
         string[] pairIds = ["StudioZoomSectionAddButton", "StudioSuggestZoomsButton"];
         const string Alone = "StudioSpeedSectionAddButton";
         ShowPanel(editor, StudioInspectorPanel.Zoom);
-        var pairWide = OnUi(() => ReadRow(RowOf(editor, pairIds[0]), pairIds, editor));
+        GlyphRow ReadPair() => OnUi(() => ReadRow(RowOf(editor, pairIds[0]), pairIds, editor));
+        Border? Inspector() => (editor.Window.Content as FrameworkElement)?.FindName("InspectorHost") as Border;
+        void WidenInspector(double width) => OnUi(() =>
+        {
+            if (Inspector() is { } host)
+            {
+                host.Width = width;
+            }
+        });
+        var pairAsItIs = ReadPair();
+        var inspectorWidth = OnUi(() => Inspector()?.Width ?? double.NaN);
+        var pairFitsAsItIs = (pairAsItIs.AllShown || pairAsItIs.NoneShown) && pairAsItIs.Needed <= pairAsItIs.Room && pairAsItIs.End <= pairAsItIs.Room + 1;
+        WidenInspector(inspectorWidth + pairAsItIs.Glyphs.Sum() + StudioGlyphRowLayout.RoomToComeBack);
+        var pairWide = Until(ReadPair, row => row.AllShown && row.Room > pairAsItIs.Room + 1, 2);
         var pairLimit = pairWide.Needed - (pairWide.Glyphs.Sum() / 2);
         OnUi(() =>
         {
@@ -135,8 +162,7 @@ internal sealed partial class WindowChecks
                 pair.MaxWidth = pairLimit;
             }
         });
-        var pairNarrow = Until(() => OnUi(() => ReadRow(RowOf(editor, pairIds[0]), pairIds, editor)),
-            row => row.NoneShown && row.Needed <= pairLimit && row.End <= pairLimit + 1, 2);
+        var pairNarrow = Until(ReadPair, row => row.NoneShown && row.Needed <= pairLimit && row.End <= pairLimit + 1, 2);
         var pairNames = pairIds.Select(id => Find(editor, id, 0.5)?.Name ?? string.Empty).ToArray();
         OnUi(() =>
         {
@@ -145,7 +171,9 @@ internal sealed partial class WindowChecks
                 pair.MaxWidth = double.PositiveInfinity;
             }
         });
-        var pairBack = Until(() => OnUi(() => ReadRow(RowOf(editor, pairIds[0]), pairIds, editor)), row => row.AllShown, 2);
+        var pairBack = Until(ReadPair, row => row.AllShown, 2);
+        WidenInspector(inspectorWidth);
+        var pairAgain = Until(ReadPair, row => row.Shown.SequenceEqual(pairAsItIs.Shown) && Math.Abs(row.Room - pairAsItIs.Room) <= 0.5 && row.End <= row.Room + 1, 2);
 
         (bool Shown, double Width, double Glyph) ReadAlone() => OnUi(() =>
             Descendant<Button>(editor.Window.Content, Alone) is { Content: StudioButtonLabel label } button ? (label.IsGlyphShown, button.ActualWidth, label.GlyphWidth) : default);
@@ -164,13 +192,17 @@ internal sealed partial class WindowChecks
         var aloneBack = Until(ReadAlone, read => read.Shown, 2);
 
         _report.Check(
-            $"buttons of the inspector in the {name} theme without room for their glyphs: Add zoom and Suggest zooms, side by side, both give theirs up when the two do not fit and get them back; Add speed change, allowed less width than its glyph and its words need, gives its up, is as wide as its words need, and gets it back; each says the name it said",
-            pairWide.AllShown && pairNarrow.NoneShown && pairNarrow.Needed <= pairLimit && pairNarrow.End <= pairLimit + 1
+            $"buttons of the inspector in the {name} theme without room for their glyphs: Add zoom and Suggest zooms, side by side, fit the Zoom panel whole as the window has them, show their glyphs in a wider inspector, both give theirs up when the two do not fit and get them back, and are as they were with the inspector's width back; Add speed change, allowed less width than its glyph and its words need, gives its up, is as wide as its words need, and gets it back; each says the name it said",
+            pairFitsAsItIs && pairWide.AllShown && pairWide.Needed <= pairWide.Room && pairWide.End <= pairWide.Room + 1
+                && pairNarrow.NoneShown && pairNarrow.Needed <= pairLimit && pairNarrow.End <= pairLimit + 1
                 && pairNarrow.Widths.Length == pairWide.Widths.Length
-                && pairNarrow.Widths.Select((width, index) => Close(width, pairWide.Widths[index] - pairWide.Glyphs[index])).All(same => same)
-                && pairBack.AllShown && pairNames.SequenceEqual(new[] { "Add zoom", "Suggest zooms" })
-                && aloneWide.Shown && !aloneNarrow.Shown && Close(aloneNarrow.Width, aloneWide.Width - aloneWide.Glyph) && aloneName == "Add speed change" && aloneBack.Shown && Close(aloneBack.Width, aloneWide.Width),
-            $"Add zoom and Suggest zooms: {Widths(pairWide.Widths)} wide in {F(pairWide.Room, "0.#")}, needing {F(pairWide.Needed, "0.#")}, glyphs {F(pairWide.Glyphs.Sum(), "0.#")}, {pairWide.Shown.Count(shown => shown)} of 2 glyphs drawn; limited to {F(pairLimit, "0.#")}, in {F(pairNarrow.Room, "0.#")}: {Widths(pairNarrow.Widths)}, {pairNarrow.Shown.Count(shown => shown)} of 2; with the room back: {Widths(pairBack.Widths)}, {pairBack.Shown.Count(shown => shown)} of 2; named {string.Join(", ", pairNames)}. "
+                && pairNarrow.Widths.Select((width, index) => NarrowerBy(width, pairWide.Widths[index], pairWide.Glyphs[index])).All(same => same)
+                && pairBack.AllShown && pairAgain.Shown.SequenceEqual(pairAsItIs.Shown) && Math.Abs(pairAgain.Room - pairAsItIs.Room) <= 0.5 && pairAgain.Needed <= pairAgain.Room && pairAgain.End <= pairAgain.Room + 1
+                && pairNames.SequenceEqual(new[] { "Add zoom", "Suggest zooms" })
+                && aloneWide.Shown && !aloneNarrow.Shown && NarrowerBy(aloneNarrow.Width, aloneWide.Width, aloneWide.Glyph) && aloneName == "Add speed change" && aloneBack.Shown && Close(aloneBack.Width, aloneWide.Width),
+            $"Add zoom and Suggest zooms as the window has them: {Widths(pairAsItIs.Widths)} wide in {F(pairAsItIs.Room, "0.#")}, needing {F(pairAsItIs.Needed, "0.#")} and ending at {F(pairAsItIs.End, "0.#")}, {pairAsItIs.Shown.Count(shown => shown)} of 2 glyphs drawn, which take {F(pairAsItIs.Glyphs.Sum(), "0.#")}; "
+                + $"with the inspector {F(inspectorWidth, "0.#")} made wider by them: {Widths(pairWide.Widths)} wide in {F(pairWide.Room, "0.#")}, needing {F(pairWide.Needed, "0.#")}, {pairWide.Shown.Count(shown => shown)} of 2; limited to {F(pairLimit, "0.#")}, in {F(pairNarrow.Room, "0.#")}: {Widths(pairNarrow.Widths)}, {pairNarrow.Shown.Count(shown => shown)} of 2; with the room back: {Widths(pairBack.Widths)}, {pairBack.Shown.Count(shown => shown)} of 2; "
+                + $"with the inspector's width back: {Widths(pairAgain.Widths)} in {F(pairAgain.Room, "0.#")}, ending at {F(pairAgain.End, "0.#")}, {pairAgain.Shown.Count(shown => shown)} of 2; named {string.Join(", ", pairNames)}. "
                 + $"Add speed change: {F(aloneWide.Width, "0.#")} wide with its glyph {(aloneWide.Shown ? "drawn" : "not drawn")}; allowed {F(aloneWide.Width - (aloneWide.Glyph / 2), "0.#")}: {F(aloneNarrow.Width, "0.#")} wide, its glyph {(aloneNarrow.Shown ? "drawn" : "not drawn")}, named \"{aloneName}\"; allowed any width again: {F(aloneBack.Width, "0.#")}, its glyph {(aloneBack.Shown ? "drawn" : "not drawn")}");
 
         static string Widths(double[] widths) => string.Join(" + ", widths.Select(width => F(width, "0.#")));
@@ -299,11 +331,14 @@ internal sealed partial class WindowChecks
             _ => 0,
         };
         var end = buttons.Length == 0 ? 0 : buttons[^1].TransformToVisual(row).TransformPoint(new Point(buttons[^1].ActualWidth, 0)).X;
+        // The room is what the row is given: a row whose items ask for more is drawn as wide as
+        // they ask, past the edge of what holds it, so its own width would always be enough.
+        var slot = LayoutInformation.GetLayoutSlot(row).Width - row.Margin.Left - row.Margin.Right;
         return new GlyphRow(
             [.. labels.Select(label => label.IsGlyphShown)],
             [.. buttons.Select(button => button.ActualWidth)],
             [.. labels.Select(label => label.GlyphWidth)],
-            row.ActualWidth,
+            Math.Min(slot > 0 ? slot : row.ActualWidth, row.MaxWidth),
             needed,
             end,
             timeWhole);

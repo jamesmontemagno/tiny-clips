@@ -115,7 +115,12 @@ internal sealed partial class WindowChecks
         stops.AddRange(["StudioClipMenuButton", "StudioAddZoomButton", "StudioAddCutButton", "StudioAddSpeedButton",
             "StudioStartHereButton", "StudioEndHereButton", "StudioHideTimelineButton"]);
         if (Find(editor, "StudioAddClipButton", 0.5)?.IsEnabled == true) stops.Add("StudioAddClipButton");
-        return [.. stops, "StudioClip_0", .. LanesShown(editor), "StudioTrimStart", "StudioTrimEnd", "StudioPlayhead"];
+
+        // The timeline's navigation (#759), after the clip strip: the buttons that can do
+        // something where the timeline is, and the zoom slider, which always can.
+        string[] navigation = ["StudioTimelineEarlierButton", "StudioTimelineLaterButton", "StudioTimelineFitButton", "StudioTimelineZoomOutButton", "StudioTimelineZoom", "StudioTimelineZoomInButton"];
+        var navigationStops = navigation.Where(id => id == "StudioTimelineZoom" || Find(editor, id, 0.5)?.IsEnabled == true);
+        return [.. stops, "StudioClip_0", .. navigationStops, .. LanesShown(editor), "StudioTrimStart", "StudioTrimEnd", "StudioPlayhead"];
     }
 
     /// <summary>The lanes that show for what the editor holds, from the top down. A lane with nothing on it takes no room and no stop.</summary>

@@ -290,23 +290,39 @@ internal sealed partial class WindowChecks
             (_, after) => lemon.PrimaryHex == "#FFE040" && Corners(after).All(c => Near(c, Lemon)) ? null : $"corners {CornerText(after)}, asked for {Lemon} ({lemon.PrimaryHex})",
             () => Selected(editor, "StudioSwatch_lemon") ?? Selected(editor, "StudioSwatch_sunset", false));
 
+        // The background is switched off and on by its style (70f84d2e), not by a check box: None
+        // is a black canvas, and a colour style again brings back the colour that was there. What
+        // is chosen in the list is set as choosing an item sets it, through its two-way binding:
+        // an open list is a window of its own, which this tool opens in one check only.
+        bool ChooseStyle(int index) => OnUi(() =>
+        {
+            if (Descendant<Microsoft.UI.Xaml.Controls.ComboBox>(editor.Window.Content, "StudioBackgroundStyleChoice") is not { } choice)
+            {
+                return false;
+            }
+
+            choice.SelectedIndex = index;
+            return true;
+        });
+        int ChosenStyle() => OnUi(() => Descendant<Microsoft.UI.Xaml.Controls.ComboBox>(editor.Window.Content, "StudioBackgroundStyleChoice")?.SelectedIndex ?? -1);
+
         var solid = editor.Expected.Canvas.Background;
         Edit(
             editor,
-            "Show background, off",
-            () => Find(editor, "StudioShowBackgroundCheckBox")?.Toggle() ?? false,
-            p => p with { Canvas = p.Canvas with { Background = p.Canvas.Background with { Style = StudioBackgroundStyle.None } } },
+            "Background style None",
+            () => ChooseStyle(0),
+            p => p with { Canvas = p.Canvas with { Background = p.Canvas.Background with { Style = StudioBackgroundStyle.None, Preset = null } } },
             (_, after) => Corners(after).All(c => Near(c, Black, 6)) ? null : $"corners {CornerText(after)}, and the canvas should be black",
-            () => Find(editor, "StudioShowBackgroundCheckBox", 0.5)?.IsToggledOn == false && Gone(editor, "StudioSolidSwatches", 1) ? null : "the check box is still on, or the swatches are still shown");
+            () => ChosenStyle() == 0 && Gone(editor, "StudioSolidSwatches", 1) ? null : $"the style chosen is item {ChosenStyle()}, or the swatches are still shown");
 
-        // On again brings the default background, not the one that was there.
+        // Solid again brings back the colour that was there, not the default background.
         Edit(
             editor,
-            "Show background, on again",
-            () => Find(editor, "StudioShowBackgroundCheckBox")?.Toggle() ?? false,
-            p => p with { Canvas = p.Canvas with { Background = new StudioBackground() } },
-            (_, after) => Near(Corners(after)[0], new Rgb(38, 135, 232)) && Near(Corners(after)[3], new Rgb(46, 224, 191)) ? null : $"top left {Corners(after)[0]}, bottom right {Corners(after)[3]}, and the default background runs from (38,135,232) to (46,224,191)",
-            () => Selected(editor, "StudioSwatch_ocean"));
+            "Background style Solid again",
+            () => ChooseStyle(1),
+            p => p with { Canvas = p.Canvas with { Background = p.Canvas.Background with { Style = StudioBackgroundStyle.Solid } } },
+            (_, after) => Corners(after).All(c => Near(c, Lemon)) ? null : $"corners {CornerText(after)}, and the colour that was there is {Lemon}",
+            () => ChosenStyle() == 1 && Find(editor, "StudioSolidSwatches", 1) is not null ? null : $"the style chosen is item {ChosenStyle()}, or the swatches are not shown");
 
         // Lemon for the rest: on a plain colour it shows where the screen and the camera end.
         Find(editor, "StudioSwatch_lemon")?.Select();

@@ -72,7 +72,7 @@ public sealed partial class StudioTimeline : UserControl
 
     private readonly StudioTimelineViewport _viewport = new();
     private readonly Button _earlier = new(), _later = new(), _zoomOut = new(), _zoomIn = new(), _fit = new();
-    private readonly Slider _scale = new()
+    private readonly StudioSlider _scale = new()
     {
         Width = 116, StepFrequency = 0.01, SmallChange = 0.25, LargeChange = 1,
         IsThumbToolTipEnabled = false,
@@ -88,27 +88,29 @@ public sealed partial class StudioTimeline : UserControl
         navigation.Children.Add(pan);
         navigation.Children.Add(zoom);
         AutomationProperties.SetAutomationId(navigation, "StudioTimelineNavigation");
-        static void Add(StackPanel row, Button button, string name, string glyph, string tip, Action click)
+        static void Add(StackPanel row, Button button, string id, string name, string glyph, string tip, Action click)
         {
             button.Style = (Style)Application.Current.Resources["SubtleButtonStyle"];
             button.Content = new FontIcon { Glyph = glyph, FontSize = 12 };
             button.Padding = new Thickness(0);
             button.Width = 28;
             button.Height = 24;
+            AutomationProperties.SetAutomationId(button, id);
             AutomationProperties.SetName(button, name);
             ToolTipService.SetToolTip(button, tip);
             button.Click += (_, _) => click();
             row.Children.Add(button);
         }
-        Add(pan, _earlier, "Scroll timeline earlier", "\uE76B", "Scroll earlier (Shift + wheel)", () => Pan(-0.75));
-        Add(pan, _later, "Scroll timeline later", "\uE76C", "Scroll later (Shift + wheel)", () => Pan(0.75));
-        Add(pan, _fit, "Fit timeline", "\uE740", "Fit timeline (Ctrl+0)", () => Zoom(0));
-        Add(zoom, _zoomOut, "Zoom timeline out", "\uE738", "Zoom timeline out (Ctrl+-)", () => Zoom(_viewport.Level - 1));
+        Add(pan, _earlier, "StudioTimelineEarlierButton", "Scroll timeline earlier", "\uE76B", "Scroll earlier (Shift + wheel)", () => Pan(-0.75));
+        Add(pan, _later, "StudioTimelineLaterButton", "Scroll timeline later", "\uE76C", "Scroll later (Shift + wheel)", () => Pan(0.75));
+        Add(pan, _fit, "StudioTimelineFitButton", "Fit timeline", "\uE740", "Fit timeline (Ctrl+0)", () => Zoom(0));
+        Add(zoom, _zoomOut, "StudioTimelineZoomOutButton", "Zoom timeline out", "\uE738", "Zoom timeline out (Ctrl+-)", () => Zoom(_viewport.Level - 1));
         AutomationProperties.SetAutomationId(_scale, "StudioTimelineZoom");
+        AutomationProperties.SetName(_scale, "Timeline zoom");
         _scale.ValueChanged += (_, args) => { if (!_updatingScale) Zoom(args.NewValue); };
         // Preserve the native 32-DIP slider template and its thumb inside the compact row.
         zoom.Children.Add(new Viewbox { Width = 88, Height = 24, Child = _scale });
-        Add(zoom, _zoomIn, "Zoom timeline in", "\uE710", "Zoom timeline in (Ctrl++)", () => Zoom(_viewport.Level + 1));
+        Add(zoom, _zoomIn, "StudioTimelineZoomInButton", "Zoom timeline in", "\uE710", "Zoom timeline in (Ctrl++)", () => Zoom(_viewport.Level + 1));
         return navigation;
     }
 
@@ -195,11 +197,11 @@ public sealed partial class StudioTimeline : UserControl
         _zoomIn.IsEnabled = _viewport.Level < _viewport.Maximum;
         _earlier.IsEnabled = _viewport.Source.CanScrollBack || _viewport.Narration.CanScrollBack;
         _later.IsEnabled = _viewport.Source.CanScrollForward || _viewport.Narration.CanScrollForward;
-        var description = $"Timeline zoom: {StudioEditorModel.FormatTime(_viewport.Source.Span)} visible";
+        var visible = $"{StudioEditorModel.FormatTime(_viewport.Source.Span)} visible";
         if (_viewport.Narration.Span > 0 && _viewport.Narration.Span != _viewport.Source.Span)
-            description += $", narration {StudioEditorModel.FormatTime(_viewport.Narration.Span)}";
-        AutomationProperties.SetName(_scale, description);
-        ToolTipService.SetToolTip(_scale, description);
+            visible += $", narration {StudioEditorModel.FormatTime(_viewport.Narration.Span)}";
+        _scale.ValueText = visible;
+        ToolTipService.SetToolTip(_scale, $"Timeline zoom: {visible}");
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)

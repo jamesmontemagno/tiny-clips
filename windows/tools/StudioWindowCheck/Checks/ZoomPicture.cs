@@ -23,6 +23,10 @@ internal sealed partial class WindowChecks
     // where an edge is read from its colours, the video holds those for every other pixel only.
     private const double EdgeToleranceInClipPixels = 0.5;
 
+    // How far apart, in pixels of the picture, two level edges have to be to fix the part down the
+    // picture, unless the clip's patches are drawn less high than this: see Judge.
+    private const double LevelEdgesApart = 24;
+
     // How far a flat colour of the test clips may be from its nominal value once it has been
     // encoded, decoded and scaled.
     private const double LandmarkColorTolerance = 48;
@@ -75,7 +79,8 @@ internal sealed partial class WindowChecks
     /// <param name="Edges">The edges that were found.</param>
     /// <param name="Missing">The edges that should be in the picture and were not found where they should be.</param>
     /// <param name="Scale">How many pixels of the picture one pixel of the clip is.</param>
-    private sealed record PartReading(ScreenPart Wanted, StudioFrameRect Layer, int Strip, bool StripIsInside, IReadOnlyList<EdgeReading> Edges, IReadOnlyList<string> Missing, double Scale)
+    /// <param name="PatchHeight">How high the clip's colour patches are in the picture: from their top to their bottom, the two level edges furthest apart away from the frame strip.</param>
+    private sealed record PartReading(ScreenPart Wanted, StudioFrameRect Layer, int Strip, bool StripIsInside, IReadOnlyList<EdgeReading> Edges, IReadOnlyList<string> Missing, double Scale, double PatchHeight)
     {
         public double Worst => Edges.Count == 0 ? double.NaN : Edges.Max(edge => edge.Off);
 
@@ -316,7 +321,7 @@ internal sealed partial class WindowChecks
             trace?.AddRange(read!);
         }
 
-        return new PartReading(want, layer, strip, stripIsInside, edges, missing, scale);
+        return new PartReading(want, layer, strip, stripIsInside, edges, missing, scale, clip.PatchSize * map.ScaleY);
     }
 
     /// <summary>
@@ -545,7 +550,9 @@ internal sealed partial class WindowChecks
 
         // Two upright edges a fifth of the layer apart fix where the part starts and how wide it
         // is; two level edges fix the same down the picture. The level ones are closer together,
-        // because all there are of them are in the top left of the clips.
+        // because all there are of them are in the top left of the clips. Away from the frame
+        // strip they are the patches' tops and bottoms, which a clip drawn at less than a third
+        // of its size puts closer together than 24 pixels: there both have to be found.
         var upright = reading.Edges.Where(edge => edge.IsUpright).Select(edge => edge.Expected).ToArray();
         var level = reading.Edges.Where(edge => !edge.IsUpright).Select(edge => edge.Expected).ToArray();
         if (upright.Length < 2 || upright.Max() - upright.Min() < reading.Layer.Width / 5)
@@ -553,7 +560,7 @@ internal sealed partial class WindowChecks
             return $"too few upright edges were found to tell which part of the clip the picture shows ({reading})";
         }
 
-        if (level.Length < 2 || level.Max() - level.Min() < 24)
+        if (level.Length < 2 || level.Max() - level.Min() < Math.Min(LevelEdgesApart, reading.PatchHeight) - 0.01)
         {
             return $"too few level edges were found to tell which part of the clip the picture shows ({reading})";
         }

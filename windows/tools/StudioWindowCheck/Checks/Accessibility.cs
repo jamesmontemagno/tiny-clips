@@ -10,8 +10,8 @@ internal sealed partial class WindowChecks
 {
     // The controls a person operates. Each needs an automation id as well as a name.
     // The sliders of a window that is exporting with the Camera panel on show: the camera's own,
-    // and the trim bar's three.
-    private const int ExportingSliders = 8;
+    // the trim bar's three and the timeline's zoom.
+    private const int ExportingSliders = 9;
 
     private static readonly int[] Operated =
     [
@@ -156,10 +156,10 @@ internal sealed partial class WindowChecks
         ColorPickerNames(editor);
 
         // The editor with the bubble layout: padding, two sliders for the screen and four for its
-        // crop, three for the camera's place, two for its style and four for its crop, and the
-        // three of the trim bar, and the volume. No zoom is selected, so the Zoom panel shows none
-        // of its own.
-        AuditState(editor, "the editor, bubble layout", "tree-editor.txt", 20);
+        // crop, three for the camera's place, two for its style and four for its crop, the three
+        // of the trim bar, the timeline's zoom, and the volume. No zoom is selected, so the Zoom
+        // panel shows none of its own.
+        AuditState(editor, "the editor, bubble layout", "tree-editor.txt", 21);
 
         // The canvas: one image.
         var canvas = Find(editor, "StudioPreview");
@@ -185,10 +185,10 @@ internal sealed partial class WindowChecks
         Timeline.Mark("8: the other layouts");
         Find(editor, "StudioLayoutSideBySide")?.Select();
         Until(() => editor.Root.Find("StudioCameraShareSlider"), found => found is not null, 2);
-        AuditState(editor, "the editor, side by side", "tree-side-by-side.txt", 18, _ => Find(editor, "StudioPreview", 0.5)?.HelpText == "Side by side" ? null : $"the canvas is described as \"{Find(editor, "StudioPreview", 0)?.HelpText}\"");
+        AuditState(editor, "the editor, side by side", "tree-side-by-side.txt", 19, _ => Find(editor, "StudioPreview", 0.5)?.HelpText == "Side by side" ? null : $"the canvas is described as \"{Find(editor, "StudioPreview", 0)?.HelpText}\"");
         Find(editor, "StudioLayoutScreen")?.Select();
         Until(() => editor.Root.Find("StudioCameraHiddenNote"), found => found is not null, 2);
-        AuditState(editor, "the editor, screen only", "tree-screen.txt", 11, _ => Find(editor, "StudioPreview", 0.5)?.HelpText == "Screen only" ? null : $"the canvas is described as \"{Find(editor, "StudioPreview", 0)?.HelpText}\"");
+        AuditState(editor, "the editor, screen only", "tree-screen.txt", 12, _ => Find(editor, "StudioPreview", 0.5)?.HelpText == "Screen only" ? null : $"the canvas is described as \"{Find(editor, "StudioPreview", 0)?.HelpText}\"");
         Find(editor, "StudioLayoutBubble")?.Select();
         Until(() => editor.Root.Find("StudioCameraSizeSlider"), found => found is not null, 2);
 
@@ -228,7 +228,7 @@ internal sealed partial class WindowChecks
         Gone(editor, "StudioCancelExportButton", 5);
         File.Delete(inTheWay);
         var (bar, texts, close) = MessageBar(editor, 2);
-        AuditState(editor, "with a message shown", "tree-message.txt", 20, _ =>
+        AuditState(editor, "with a message shown", "tree-message.txt", 21, _ =>
             bar is not { Name: "Error" } ? $"the message bar is {(bar is null ? "not shown" : $"called \"{bar.Name}\"")}"
             : !texts.Any(text => text.StartsWith("Studio export failed", StringComparison.Ordinal)) ? $"the message is not a text of the bar: {string.Join(" | ", texts)}"
             : close is not { Name.Length: > 0 } ? "the bar has no close button with a name"
@@ -257,7 +257,7 @@ internal sealed partial class WindowChecks
         Timeline.Mark("8: without a camera, and unavailable");
         if (OpenReady(NewScreenProject("Accessibility, screen"), "accessibility, screen only") is { } screenOnly)
         {
-            AuditState(screenOnly, "a recording without a camera", "tree-no-camera.txt", 11);
+            AuditState(screenOnly, "a recording without a camera", "tree-no-camera.txt", 12);
             CloseQuietly(screenOnly);
         }
 

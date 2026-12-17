@@ -62,6 +62,8 @@ public abstract partial class StudioLane : UserControl
     private const double DisabledOpacity = 0.4;
 
     private readonly List<StudioLaneBlock> _blocks = [];
+    private XamlRoot? _xamlRoot;
+    private double _rasterizationScale;
     private object? _items;
     private double _duration;
     private StudioTimeWindow _window;
@@ -409,6 +411,7 @@ public abstract partial class StudioLane : UserControl
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+        ListenToXamlRoot(XamlRoot);
 
         // Whatever changed while the lane was not listening.
         _items = null;
@@ -418,7 +421,25 @@ public abstract partial class StudioLane : UserControl
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        ListenToXamlRoot(null);
         ReleasePointer();
+    }
+
+    private void ListenToXamlRoot(XamlRoot? root)
+    {
+        if (_xamlRoot is not null) _xamlRoot.Changed -= OnXamlRootChanged;
+        _xamlRoot = root;
+        if (root is null) return;
+        _rasterizationScale = root.RasterizationScale;
+        root.Changed += OnXamlRootChanged;
+    }
+
+    // A screen with another scale has other whole pixels for the blocks to stand on.
+    private void OnXamlRootChanged(XamlRoot sender, XamlRootChangedEventArgs args)
+    {
+        if (sender.RasterizationScale == _rasterizationScale) return;
+        _rasterizationScale = sender.RasterizationScale;
+        if (_press?.Draft is null) PlaceBlocks();
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -522,7 +543,13 @@ public abstract partial class StudioLane : UserControl
         }
 
         BlockPlacements++;
-        var height = Math.Max(0, Root.ActualHeight - (BlockInset * 2));
+
+        // A canvas does not round where it puts a block, so the inset is put on a whole pixel of
+        // the screen here: at 125% the 2 would be 2.5 pixels, and every outline along the top and
+        // the bottom of a block would be spread over two rows of pixels instead of drawn in one.
+        var scale = XamlRoot?.RasterizationScale ?? 1;
+        var inset = scale > 0 ? Math.Round(BlockInset * scale, MidpointRounding.AwayFromZero) / scale : BlockInset;
+        var height = Math.Max(0, Root.ActualHeight - (inset * 2));
         var selected = SelectedIndex;
         var count = Math.Min(_blocks.Count, ItemCount);
         for (var index = 0; index < count; index++)
@@ -533,7 +560,7 @@ public abstract partial class StudioLane : UserControl
             block.Width = drawn;
             block.Height = height;
             Canvas.SetLeft(block, left);
-            Canvas.SetTop(block, BlockInset);
+            Canvas.SetTop(block, inset);
             ShowItem(block, index, drawn, index == selected);
         }
 

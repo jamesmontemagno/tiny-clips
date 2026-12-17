@@ -250,11 +250,14 @@ internal sealed partial class WindowChecks
         CloseQuietly(toSave);
         var inFolder = Until(() => PaddingOf(projectFile), padding => Same(padding, 0.2), 3, 50);
         var inStore = _services.Store.Load(toSave.Id).Canvas.Padding;
+        // A project that has a folder is saved by updating that folder in place
+        // (StudioProjectDestination.Update), not by saving a new folder through the store, which
+        // is what ProjectSavesBegun counts; what the folder says is read from it.
         _report.Check(
             "Save writes the change into the saved project folder, without showing the folder, and then the window closes; the project keeps the change",
             editedAgain && savePressed && isSaveQuestion && chose && savedGone && Same(inFolder, 0.2) && Same(inStore, 0.2)
-                && _services.Store.ProjectSavesBegun == savesBefore + 1 && _services.Revealed.Count == revealedBefore && _services.Errors().Length == 0,
-            $"{QuestionAsked(saveQuestion)}; Save pressed {chose}; window gone {savedGone}; the padding in the saved folder is {F(inFolder)} and in the project {F(inStore)}; saves begun {_services.Store.ProjectSavesBegun - savesBefore}; shown in its folder: {_services.Revealed.Count - revealedBefore}{(_services.Errors() is { Length: > 0 } errors ? "; reported: " + errors[0] : string.Empty)}");
+                && _services.Store.ProjectSavesBegun == savesBefore && _services.Revealed.Count == revealedBefore && _services.Errors().Length == 0,
+            $"{QuestionAsked(saveQuestion)}; Save pressed {chose}; window gone {savedGone}; the padding in the saved folder is {F(inFolder)} and in the project {F(inStore)}; new folders saved through the store: {_services.Store.ProjectSavesBegun - savesBefore}; shown in its folder: {_services.Revealed.Count - revealedBefore}{(_services.Errors() is { Length: > 0 } errors ? "; reported: " + errors[0] : string.Empty)}");
     }
 
     /// <summary>

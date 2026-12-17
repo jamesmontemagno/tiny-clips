@@ -34,7 +34,7 @@ internal sealed partial class WindowChecks
     private const string EscapeQuestionTitle = "Close Studio?";
     private const string EscapeQuestionWords = "Your edits are saved with the project, and you can reopen it from the Clips Library. You can turn off this confirmation in General settings.";
     private const string DraftQuestionTitle = "Keep this recording?";
-    private const string DraftQuestionWords = "It has not been saved as a project. Keep it as a draft to finish later from the Clips Library, or delete it.";
+    private const string DraftQuestionWords = "It has not been saved as a project. Keep it as a draft to finish later from Settings → Studio → Drafts, or delete it.";
     private const string CanvasDropDown = "StudioCanvasComboBox";
 
     private void ClosingByEscape()
