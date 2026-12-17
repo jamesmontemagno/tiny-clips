@@ -440,6 +440,9 @@ jobs:
     if: github.event_name == 'push' || inputs.publish
     runs-on: windows-latest
     environment: microsoft-store
+    permissions:
+      contents: read
+      actions: read
 
     steps:
       - name: Checkout code
@@ -453,6 +456,48 @@ jobs:
         with:
           name: windows-store-package
           path: artifacts/store
+
+      - name: Read release notes from the approval comment
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $approvalsJson = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID/approvals"
+          if ($LASTEXITCODE -ne 0) { throw "Could not read this run's deployment approvals." }
+
+          # Approvals have no timestamps, so only explicitly marked comments are publishable.
+          $notes = @(
+            $approvalsJson | ConvertFrom-Json |
+              Where-Object { $_.state -eq 'approved' -and $_.environments.name -contains 'microsoft-store' } |
+              ForEach-Object {
+                $comment = ([string]$_.comment) -replace "`r`n?", "`n"
+                if ($comment -match '(?is)^\s*release notes:\s*(?<notes>.+)$') { $Matches.notes.Trim() }
+              } |
+              Where-Object { $_ } |
+              Select-Object -Unique
+          )
+
+          if ($notes.Count -eq 0) {
+            Write-Host "No approval comment starts with 'Release notes:'; the Store listing notes stay unchanged."
+            exit 0
+          }
+          if ($notes.Count -gt 1) {
+            throw "This run has different 'Release notes:' approval comments. Start a new run and add notes to only one approval. Nothing was submitted to production."
+          }
+          if ($notes[0].Length -gt 1500) {
+            throw "Store release notes are limited to 1,500 characters; the approval comment has $($notes[0].Length). Nothing was submitted to production."
+          }
+
+          $notesPath = Join-Path $env:RUNNER_TEMP 'store-release-notes.txt'
+          [IO.File]::WriteAllText($notesPath, $notes[0], [Text.UTF8Encoding]::new($false))
+          "STORE_RELEASE_NOTES_PATH=$notesPath" >> $env:GITHUB_ENV
+          @(
+            "## Store release notes from approval"
+            ""
+            '```text'
+            $notes[0]
+            '```'
+          ) >> $env:GITHUB_STEP_SUMMARY
 
       - name: Validate the exact upload submitted to Internal Testing
         shell: pwsh
@@ -515,10 +560,98 @@ jobs:
         shell: pwsh
         env:
           STORE_PRODUCT_ID: ${{ vars.MICROSOFT_STORE_PRODUCT_ID }}
+          PARTNER_CENTER_TENANT_ID: ${{ secrets.PARTNER_CENTER_TENANT_ID }}
+          PARTNER_CENTER_CLIENT_ID: ${{ secrets.PARTNER_CENTER_CLIENT_ID }}
+          PARTNER_CENTER_CLIENT_SECRET: ${{ secrets.PARTNER_CENTER_CLIENT_SECRET }}
         run: |
           $uploads = @(Get-ChildItem artifacts/store -File -Filter *.msixupload)
           if ($uploads.Count -ne 1) { throw "Expected exactly one Store upload artifact." }
 
-          # Pass the package file itself; a directory makes msstore look for a project.
-          msstore publish $uploads[0].FullName --appId $env:STORE_PRODUCT_ID
+          if ([string]::IsNullOrWhiteSpace($env:STORE_RELEASE_NOTES_PATH)) {
+            # Pass the package file itself; a directory makes msstore look for a project.
+            msstore publish $uploads[0].FullName --appId $env:STORE_PRODUCT_ID
+            if ($LASTEXITCODE -ne 0) { throw "Microsoft Store production submission failed." }
+            exit 0
+          }
+
+          $releaseNotes = [IO.File]::ReadAllText($env:STORE_RELEASE_NOTES_PATH)
+          if ($env:PARTNER_CENTER_TENANT_ID -notmatch '^[0-9a-fA-F-]{36}$' -or
+              $env:PARTNER_CENTER_CLIENT_ID -notmatch '^[0-9a-fA-F-]{36}$' -or
+              $env:STORE_PRODUCT_ID -notmatch '^[a-zA-Z0-9]+$') {
+            throw "The Partner Center tenant, client, or product ID has an invalid format."
+          }
+
+          # Publish recreates the draft, so upload first and edit the listing before committing.
+          msstore publish $uploads[0].FullName --appId $env:STORE_PRODUCT_ID --noCommit
+          if ($LASTEXITCODE -ne 0) { throw "Microsoft Store production draft upload failed." }
+
+          try {
+            try {
+              $token = Invoke-RestMethod -Method Post `
+                -Uri "https://login.microsoftonline.com/$env:PARTNER_CENTER_TENANT_ID/oauth2/token" `
+                -ContentType "application/x-www-form-urlencoded" `
+                -Body @{
+                  grant_type = "client_credentials"
+                  client_id = $env:PARTNER_CENTER_CLIENT_ID
+                  client_secret = $env:PARTNER_CENTER_CLIENT_SECRET
+                  resource = "https://manage.devcenter.microsoft.com"
+                }
+            }
+            catch {
+              throw "Microsoft Entra authentication failed; the production draft was not committed."
+            }
+            if (-not $token.access_token) { throw "Microsoft Entra returned no access token; the production draft was not committed." }
+
+            $applicationUri = "https://manage.devcenter.microsoft.com/v1.0/my/applications/$env:STORE_PRODUCT_ID"
+            $headers = @{ Authorization = "Bearer $($token.access_token)" }
+            try {
+              $application = Invoke-RestMethod -Method Get -Uri $applicationUri -Headers $headers
+            }
+            catch {
+              throw "Partner Center could not read the application; the production draft was not committed."
+            }
+            $submissionId = [string]$application.pendingApplicationSubmission.id
+            if ($submissionId -notmatch '^[a-zA-Z0-9][a-zA-Z0-9-]*$') {
+              throw "Partner Center returned no valid production draft; nothing was committed."
+            }
+
+            $submissionUri = "$applicationUri/submissions/$submissionId"
+            try {
+              $submission = Invoke-RestMethod -Method Get -Uri $submissionUri -Headers $headers
+            }
+            catch {
+              throw "Partner Center could not read the production draft; nothing was committed."
+            }
+            if ($submission.id -cne $submissionId -or $submission.status -ne 'PendingCommit') {
+              throw "The production submission is not an editable draft; nothing was committed."
+            }
+
+            $listing = @($submission.listings.PSObject.Properties | Where-Object { $_.Name -ieq 'en-us' })
+            if ($listing.Count -ne 1 -or -not $listing[0].Value.baseListing) {
+              throw "The production draft has no en-us listing for release notes; nothing was committed."
+            }
+            $listing[0].Value.baseListing.releaseNotes = $releaseNotes
+
+            try {
+              $body = [Text.Encoding]::UTF8.GetBytes(($submission | ConvertTo-Json -Depth 100 -Compress))
+              $updated = Invoke-RestMethod -Method Put `
+                -Uri $submissionUri `
+                -Headers $headers `
+                -ContentType "application/json; charset=utf-8" `
+                -Body $body
+            }
+            catch {
+              throw "Partner Center rejected the release notes; the production draft was not committed."
+            }
+            $updatedListing = @($updated.listings.PSObject.Properties | Where-Object { $_.Name -ieq 'en-us' })
+            if ($updatedListing.Count -ne 1 -or $updatedListing[0].Value.baseListing.releaseNotes -cne $releaseNotes) {
+              throw "Partner Center did not save the release notes; the production draft was not committed."
+            }
+          }
+          finally {
+            $token = $null
+            $headers = $null
+          }
+
+          msstore submission publish $env:STORE_PRODUCT_ID
           if ($LASTEXITCODE -ne 0) { throw "Microsoft Store production submission failed." }
