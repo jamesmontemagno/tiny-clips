@@ -1581,7 +1581,8 @@ public partial class App : Application
                     captureFlowCts.Token,
                     nonActivating: true,
                     alwaysExcluded: true);
-                frozenBackdrops = await CaptureFrozenMonitorFramesAsync(monitors.GetMonitors(), captureFlowCts.Token);
+                frozenBackdrops = await RegionSelectController.CaptureFrozenMonitorFramesAsync(
+                    monitors.GetMonitors(), RegionSelectWindow.ShowCaptureHelper, captureFlowCts.Token);
             }
 
             var isTextRecognition = pick.Mode == CapturePickerMode.RecognizeText;
@@ -2077,11 +2078,10 @@ public partial class App : Application
         }
 
         CapturedFrame frame;
-        if (freezeBeforeSelecting && selection.Backdrop is null)
-        {
-            throw new FreezeCaptureException();
-        }
-        if (selection.Backdrop is { } backdrop && !countdownRan)
+        var selectedBackdrop = freezeBeforeSelecting
+            ? RegionSelectController.RequireFrozenFrame(selection.Monitor, selection.Backdrop)
+            : selection.Backdrop;
+        if (selectedBackdrop is { } backdrop && !countdownRan)
         {
             frame = selection.Region is { } region
                 ? new RegionSelectResult(selection.Target.HMonitor, region, backdrop).CropFrozen()
@@ -2929,33 +2929,6 @@ public partial class App : Application
         CaptureType.Gif => (settings.GifCountdownEnabled, settings.GifCountdownDuration),
         _ => (settings.ScreenshotCountdownEnabled, settings.ScreenshotCountdownDuration),
     };
-
-    private static async Task<IReadOnlyDictionary<nint, CapturedFrame>> CaptureFrozenMonitorFramesAsync(
-        IReadOnlyList<MonitorInfo> monitors,
-        CancellationToken cancellationToken)
-    {
-        if (monitors.Count == 0)
-        {
-            throw new FreezeCaptureException();
-        }
-
-        CaptureFlowTrace.Mark("screenshot: countdown ended; freezing displays");
-        var frames = await Task.WhenAll(RegionSelectController.CaptureBackdropsAsync(monitors, cancellationToken));
-        cancellationToken.ThrowIfCancellationRequested();
-        var frozen = new Dictionary<nint, CapturedFrame>(monitors.Count);
-        for (var index = 0; index < monitors.Count; index++)
-        {
-            if (frames[index] is not { } frame)
-            {
-                throw new FreezeCaptureException();
-            }
-
-            frozen.Add(monitors[index].HMonitor, frame);
-        }
-
-        CaptureFlowTrace.Mark($"screenshot: froze {frozen.Count} displays");
-        return frozen;
-    }
 
     private static PixelRect ToVirtualDesktopRegion(CaptureTarget target, PixelRect region)
     {

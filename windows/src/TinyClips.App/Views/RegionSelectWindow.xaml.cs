@@ -143,6 +143,37 @@ public sealed partial class RegionSelectWindow : Window
         _backdropUpload = ShowBackdropWhenReadyAsync();
     }
 
+    internal static Action ShowCaptureHelper(MonitorInfo monitor)
+    {
+        var helper = new Window { Title = "Tiny Clips capture helper", Content = new Grid() };
+        WindowCaptureVisibility.Register(helper, alwaysExcluded: true);
+        try
+        {
+            var presenter = OverlappedPresenter.CreateForContextMenu();
+            presenter.IsAlwaysOnTop = true;
+            helper.AppWindow.SetPresenter(presenter);
+            helper.AppWindow.IsShownInSwitchers = false;
+            helper.AppWindow.MoveAndResize(new RectInt32(monitor.X, monitor.Y, 1, 1));
+            var hwnd = WindowNative.GetWindowHandle(helper);
+            if (!OverlayWindowHelpers.ExcludeFromCapture(hwnd))
+            {
+                throw new CaptureVisibilityException(Marshal.GetLastWin32Error(), excluded: true);
+            }
+            if (!SetWindowAlpha(hwnd, 0))
+            {
+                throw new FreezeCaptureException();
+            }
+
+            helper.AppWindow.Show(false);
+            return helper.Close;
+        }
+        catch
+        {
+            helper.Close();
+            throw;
+        }
+    }
+
     internal async Task<bool> PrepareFrozenAsync()
     {
         // Let a static desktop composite without taking focus from the open menu.
@@ -1227,11 +1258,11 @@ public sealed partial class RegionSelectWindow : Window
         Close();
     }
 
-    private static void SetWindowAlpha(nint hwnd, byte alpha)
+    private static bool SetWindowAlpha(nint hwnd, byte alpha)
     {
         var exStyle = (long)GetWindowLongPtr(hwnd);
         SetWindowLongPtr(hwnd, (nint)(exStyle | WsExLayered));
-        SetLayeredWindowAttributes(hwnd, 0, alpha, LwaAlpha);
+        return SetLayeredWindowAttributes(hwnd, 0, alpha, LwaAlpha);
     }
 
     // 32/64-bit-safe GetWindowLongPtr / SetWindowLongPtr wrappers.

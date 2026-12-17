@@ -63,6 +63,13 @@ Snapping uses current bounds, converted to monitor-local coordinates, but the cr
 the chosen monitor's original pixels. A missing frame or changed geometry cancels the request
 instead of switching to live capture.
 
+With **Freeze before selecting**, capture starts on every monitor after the countdown.
+Tiny Clips then shows a transparent,
+capture-excluded helper on each display without taking focus. This triggers composition on
+idle desktops. The helpers close before the picker opens. Frozen Screen and Window area
+captures also require the full backdrop to match the selected monitor's physical dimensions,
+even when a smaller crop would still fit.
+
 The virtual crosshair initially follows the cursor on the active eligible overlay (or starts
 at that overlay's center if the cursor is unavailable). Genuine mouse movement transfers the
 crosshair, display-local coordinates, magnifier, and keyboard-input routing to the hovered overlay

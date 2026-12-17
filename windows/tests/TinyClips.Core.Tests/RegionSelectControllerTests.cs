@@ -9,6 +9,76 @@ namespace TinyClips.Core.Tests
     public sealed class RegionSelectControllerTests
     {
         [Fact]
+        public async Task CountdownFreezeStartsAllCapturesBeforeHelpersAndRejectsResizedSelections()
+        {
+            var frame = new CapturedFrame(new byte[800 * 600 * 4], 800, 600);
+            var delayed = new TaskCompletionSource<CapturedFrame>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var capture = new FakeCapture(frame, frame, delayed.Task);
+            using var services = new ServiceCollection()
+                .AddSingleton<IScreenCaptureService>(capture)
+                .BuildServiceProvider();
+            TinyClips.App.App.Services = services;
+            var monitors = new[] { Monitor(0, 1), Monitor(-800, 2) };
+            var shown = new List<MonitorInfo>();
+            var closed = new List<MonitorInfo>();
+            var pending = RegionSelectController.CaptureFrozenMonitorFramesAsync(monitors, monitor =>
+            {
+                Assert.Equal(2, capture.Started);
+                shown.Add(monitor);
+                return () => closed.Add(monitor);
+            }, TestContext.Current.CancellationToken);
+
+            Assert.Equal(monitors, shown);
+            Assert.Empty(closed);
+            delayed.SetResult(frame);
+            var frames = await pending;
+            Assert.Equal(monitors, closed);
+            var original = frames[2];
+            Assert.Same(frame, RegionSelectController.RequireFrozenFrame(monitors[1], original));
+            Assert.Throws<FreezeCaptureException>(() =>
+                RegionSelectController.RequireFrozenFrame(monitors[1] with { Width = 640 }, original));
+            Assert.Throws<FreezeCaptureException>(() =>
+                RegionSelectController.RequireFrozenFrame(monitors[1] with { Height = 480 }, original));
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task CountdownFreezeClosesHelpersOnCancellationOrSetupFailure(bool cancel)
+        {
+            var frame = new CapturedFrame(new byte[800 * 600 * 4], 800, 600);
+            var delayed = new TaskCompletionSource<CapturedFrame>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var services = new ServiceCollection()
+                .AddSingleton<IScreenCaptureService>(new FakeCapture(frame, frame, delayed.Task))
+                .BuildServiceProvider();
+            TinyClips.App.App.Services = services;
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            var closed = new List<nint>();
+            var pending = RegionSelectController.CaptureFrozenMonitorFramesAsync(
+                [Monitor(0, 1), Monitor(800, 2)], monitor =>
+                {
+                    if (!cancel && monitor.HMonitor == 2)
+                    {
+                        throw new InvalidOperationException("Cannot show helper");
+                    }
+                    return () => closed.Add(monitor.HMonitor);
+                }, cancellation.Token);
+            if (cancel)
+            {
+                cancellation.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(
+                    TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+                Assert.Equal([1, 2], closed);
+            }
+            else
+            {
+                await Assert.ThrowsAsync<InvalidOperationException>(() => pending);
+                Assert.Equal([1], closed);
+            }
+            delayed.SetResult(frame);
+        }
+
+        [Fact]
         public async Task FreezeWaitsForAllDisplaysAndSnapsToBoundsOnTheOriginalFrame()
         {
             var delayed = new TaskCompletionSource<CapturedFrame>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -485,11 +555,15 @@ namespace TinyClips.Core.Tests
 
         private sealed class FakeCapture(CapturedFrame first, CapturedFrame second, Task<CapturedFrame>? delayed = null) : IScreenCaptureService
         {
+            public int Started { get; private set; }
             public void WarmUp() { }
             public Task<CapturedFrame> CaptureMonitorAsync(
                 nint hMonitor, PixelRect? region = null, bool includeCursor = false,
-                CancellationToken cancellationToken = default) =>
-                hMonitor == 1 ? Task.FromResult(first) : delayed ?? Task.FromResult(second);
+                CancellationToken cancellationToken = default)
+            {
+                Started++;
+                return hMonitor == 1 ? Task.FromResult(first) : delayed ?? Task.FromResult(second);
+            }
             public Task<CapturedFrame> CaptureAsync(
                 CaptureTarget target, PixelRect? region = null, bool includeCursor = false,
                 CancellationToken cancellationToken = default) =>

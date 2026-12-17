@@ -58,6 +58,63 @@ public static class RegionSelectController
         }).ToArray();
     }
 
+    internal static CapturedFrame RequireFrozenFrame(MonitorInfo? monitor, CapturedFrame? frame)
+    {
+        if (monitor is null || frame is null || frame.Width != monitor.Width || frame.Height != monitor.Height)
+        {
+            throw new FreezeCaptureException();
+        }
+
+        return frame;
+    }
+
+    internal static async Task<IReadOnlyDictionary<nint, CapturedFrame>> CaptureFrozenMonitorFramesAsync(
+        IReadOnlyList<MonitorInfo> monitors,
+        Func<MonitorInfo, Action> showCaptureHelper,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (monitors.Count == 0)
+        {
+            throw new FreezeCaptureException();
+        }
+
+        CaptureFlowTrace.Mark("screenshot: countdown ended; freezing displays");
+        var closeHelpers = new List<Action>(monitors.Count);
+        using var capture = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        try
+        {
+            var pending = CaptureBackdropsAsync(monitors, capture.Token);
+            // The picker cannot take focus until the frames arrive. Give WGC a composition
+            // event on each static desktop after all capture sessions have started.
+            foreach (var monitor in monitors)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                closeHelpers.Add(showCaptureHelper(monitor));
+            }
+
+            var frames = await Task.WhenAll(pending).WaitAsync(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            var frozen = new Dictionary<nint, CapturedFrame>(monitors.Count);
+            for (var index = 0; index < monitors.Count; index++)
+            {
+                var monitor = monitors[index];
+                frozen.Add(monitor.HMonitor, RequireFrozenFrame(monitor, frames[index]));
+            }
+
+            CaptureFlowTrace.Mark($"screenshot: froze {frozen.Count} displays");
+            return frozen;
+        }
+        finally
+        {
+            foreach (var close in closeHelpers)
+            {
+                close();
+            }
+            capture.Cancel();
+        }
+    }
+
     /// <summary>
     /// Shows the region overlay on every monitor. The overlay windows are created immediately after
     /// capture starts and paint the backdrop when it arrives.

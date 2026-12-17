@@ -24,17 +24,28 @@ final class CaptureMathTests: XCTestCase {
         let region = CaptureRegion(
             sourceRect: CGRect(x: 3.5, y: 1.5, width: 0.5, height: 0.5), displayID: 7, scaleFactor: 2
         )
-        let crop = try frame.crop(region)
+        let screen = frame.geometry.screenFrame
+        let crop = try frame.crop(region, currentScreenFrame: screen)
         XCTAssertEqual(crop.width, 1)
         XCTAssertEqual(crop.height, 1)
         XCTAssertEqual(redValue(in: crop, x: 0, y: 0), 255)
-        XCTAssertThrowsError(try frame.crop(region.withScaleFactor(1)))
+        XCTAssertThrowsError(try frame.crop(region.withScaleFactor(1), currentScreenFrame: screen))
         XCTAssertThrowsError(try frame.crop(CaptureRegion(
             sourceRect: region.sourceRect, displayID: 8, scaleFactor: 2
-        )))
+        ), currentScreenFrame: screen))
         XCTAssertThrowsError(try frame.crop(CaptureRegion(
             sourceRect: region.sourceRect.offsetBy(dx: 0.5, dy: 0), displayID: 7, scaleFactor: 2
-        )))
+        ), currentScreenFrame: screen))
+
+        // Both the smaller screen and its window area still fit inside the old image.
+        let smaller = CGRect(x: -4, y: 0, width: 2, height: 2)
+        for size in [smaller.size, CGSize(width: 1, height: 1)] {
+            let selection = CaptureRegion(sourceRect: CGRect(origin: .zero, size: size), displayID: 7, scaleFactor: 2)
+            XCTAssertNoThrow(try frame.crop(selection, currentScreenFrame: screen))
+            XCTAssertThrowsError(try frame.crop(selection, currentScreenFrame: smaller))
+            XCTAssertThrowsError(try frame.crop(selection, currentScreenFrame: screen.offsetBy(dx: 1, dy: 0)))
+            XCTAssertThrowsError(try frame.crop(selection, currentScreenFrame: nil))
+        }
     }
 
     func testRegionKeyboardSelectionMovesCapturePixelEdgesAndSupportsShiftStep() {

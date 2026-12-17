@@ -1693,7 +1693,13 @@ class CaptureManager: ObservableObject {
                         captured = try await ScreenshotCapture.captureWindowImage(window)
                     } else if let region {
                         if let frozenFrame {
-                            captured = (try frozenFrame.crop(region), frozenFrame.geometry.scale)
+                            let screen = NSScreen.screens.first {
+                                CaptureRegion.fullScreen(for: $0)?.displayID == region.displayID
+                            }
+                            captured = (
+                                try frozenFrame.crop(region, currentScreenFrame: screen?.frame),
+                                frozenFrame.geometry.scale
+                            )
                         } else {
                             captured = try await ScreenshotCapture.captureImageWithScale(region: region)
                         }

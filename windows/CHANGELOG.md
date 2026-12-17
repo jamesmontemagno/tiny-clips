@@ -6,7 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
-- Turn on **Freeze before selecting** in Screenshot settings or the countdown menu to freeze the displays when the centered countdown ends, then select a region, screen, or window area. Off by default.
+- Turn on **Freeze before selecting** in Screenshot settings or the countdown menu to freeze the displays when the centered countdown ends, then select a region, screen, or window area. Off by default. If the selected display changes resolution, the capture cancels rather than saving the wrong area.
 
 ### Changed
 - With the countdown off, **Screenshot region** now freezes all eligible displays before the selector takes focus, preserving menus and tooltips. Snap and magnify still work. The **Re-capture screen after region selection** setting was removed. To capture later, use a countdown after selection. (#825)

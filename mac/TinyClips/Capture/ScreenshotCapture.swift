@@ -276,7 +276,8 @@ struct FrozenDisplayFrame {
     let geometry: RegionMagnifierGeometry
     let image: CGImage
 
-    func crop(_ region: CaptureRegion) throws -> CGImage {
+    func crop(_ region: CaptureRegion, currentScreenFrame: CGRect?) throws -> CGImage {
+        guard currentScreenFrame == geometry.screenFrame else { throw CaptureError.displayNotFound }
         guard region.displayID == displayID, region.scaleFactor == geometry.scale,
               !region.sourceRect.isEmpty, geometry.contentRect.contains(region.sourceRect),
               image.width == geometry.pixelWidth, image.height == geometry.pixelHeight else {
