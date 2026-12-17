@@ -205,7 +205,7 @@ public sealed partial class StudioSliderRangeValue(StudioSlider slider) : IRange
             throw new ElementNotEnabledException();
         }
 
-        var meant = StudioEditorText.ResolveAutomationValue(value, slider.Value, slider.SmallChange);
+        var meant = StudioEditorText.ResolveAutomationValue(value, slider.Value, slider.SmallChange, slider.Minimum, slider.Maximum);
         if (meant < slider.Minimum - RangeTolerance || meant > slider.Maximum + RangeTolerance)
         {
             throw new ArgumentException("The value is outside the slider's range.", nameof(value));

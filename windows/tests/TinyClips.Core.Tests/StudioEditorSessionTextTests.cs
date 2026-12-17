@@ -199,6 +199,26 @@ public sealed class StudioEditorSessionTextTests : StudioEditorSessionTestBase
         Assert.Equal(1.5, StudioEditorText.ResolveAutomationValue(double.PositiveInfinity, 1.5, 0.1));
     }
 
+    [Theory]
+    [InlineData(10.0)]
+    [InlineData(12.0)]
+    [InlineData(37.3)]
+    public void AutomationValue_AtAnEndOfARangeThatIsNotRound_IsThatEnd(double clipSeconds)
+    {
+        // The timeline's zoom runs from 0 to log2(duration / 2), which for these clips is not a
+        // thousandth; rounded first, a request for the end would be past it.
+        var maximum = Math.Log2(clipSeconds / 2);
+        Assert.True(Math.Round(maximum, 3, MidpointRounding.AwayFromZero) != maximum);
+
+        Assert.Equal(maximum, StudioEditorText.ResolveAutomationValue((float)maximum, 0, 0.25, 0, maximum));
+        Assert.Equal(maximum, StudioEditorText.ResolveAutomationValue(maximum, 1, 0.25, 0, maximum));
+        Assert.Equal(0, StudioEditorText.ResolveAutomationValue(0, maximum, 0.25, 0, maximum));
+
+        // Inside the range nothing changes.
+        Assert.Equal(1.234, StudioEditorText.ResolveAutomationValue((float)1.2344, 0, 0.25, 0, maximum), 12);
+        Assert.Equal(1.25, StudioEditorText.ResolveAutomationValue((float)1.25, 1, 0.25, 0, maximum));
+    }
+
     [Fact]
     public void ExportSizeText_UsesWholeNumbers()
     {

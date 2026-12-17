@@ -181,6 +181,31 @@ public static class StudioEditorText
     }
 
     /// <summary>
+    /// Like <see cref="ResolveAutomationValue(double, double, double)"/>, for a control with a
+    /// range. A request for either end of the range, as closely as single precision can tell, is
+    /// that end: it is not rounded to a thousandth first, which would take an end that is not a
+    /// round number, such as the timeline's zoom of log2(5), past the range.
+    /// </summary>
+    public static double ResolveAutomationValue(double requested, double current, double step, double minimum, double maximum)
+    {
+        if (IsSameInSinglePrecision(requested, maximum))
+        {
+            return maximum;
+        }
+
+        if (IsSameInSinglePrecision(requested, minimum))
+        {
+            return minimum;
+        }
+
+        return ResolveAutomationValue(requested, current, step);
+    }
+
+    private static bool IsSameInSinglePrecision(double a, double b) =>
+        double.IsFinite(a) && double.IsFinite(b)
+        && Math.Abs(a - b) <= (Math.Max(Math.Abs(a), Math.Abs(b)) * SinglePrecisionTolerance) + 1e-9;
+
+    /// <summary>
     /// What the preview is showing, for screen readers: the layout, and for the bubble layout the
     /// corner the camera is anchored to.
     /// </summary>
