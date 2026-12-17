@@ -403,6 +403,19 @@ internal static class ZoomChecks
 
         // A zoom leaves the size and the length of the video alone.
         context.Expect(result.Width == 1920 && result.Height == 1080 && result.FrameCount == clip.Frames, $"the export is {result.Width}×{result.Height} with {result.FrameCount} frames, want 1920×1080 with {clip.Frames}");
+        var frameTimeErrors = new List<string>();
+        var decoded = Media.ReadFrames(path, chroma: false, frame =>
+        {
+            var expectedTime = Media.FrameTime(frame.Index, 30, 1);
+            if (Math.Abs(frame.Time - expectedTime) > 5000)
+            {
+                frameTimeErrors.Add($"frame {frame.Index} is at {frame.Time / 10000.0:0.00} ms, want {expectedTime / 10000.0:0.00}");
+            }
+
+            return true;
+        });
+        context.Expect(decoded == clip.Frames, $"{decoded} frames in the decoded export, want {clip.Frames}");
+        context.Expect(frameTimeErrors.Count == 0, $"{frameTimeErrors.Count} decoded frames are not on the 30 fps grid ({frameTimeErrors.FirstOrDefault()})");
 
         // Frames 30 to 59 have their middles inside the first zoom; 29 and 60 do not. Frames 97
         // and 142 have theirs at 3.25 s and 4.75 s: a quarter of a second into the second zoom,
