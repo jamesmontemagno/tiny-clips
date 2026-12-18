@@ -1347,11 +1347,12 @@ public sealed partial class EditorCanvas : UserControl
         var request = next;
         try
         {
-            // One worker per visible lens, with just the latest drag position queued behind it. A
-            // result is published only if it still matches the visual's latest request and view.
+            // One worker per visible lens, with just the latest request queued behind it. A result is
+            // published only for the exact latest request; superseded work is discarded.
             while (true)
             {
                 byte[]? pixels = null;
+                Exception? failure = null;
                 try
                 {
                     pixels = await _controller.RenderLensPreviewAsync(request);
@@ -1359,10 +1360,23 @@ public sealed partial class EditorCanvas : UserControl
                 catch (OperationCanceledException) when (request.Document.IsCancellationRequested || _controller.IsReframing)
                 {
                 }
+                catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or IOException or ArgumentException or OutOfMemoryException)
+                {
+                    failure = ex;
+                }
                 if (_visuals.GetValueOrDefault(ann) != visual) return;
                 var latest = visual.LensRequest;
-                if (pixels is not null && latest is not null && !_controller.IsReframing
-                    && !request.Document.IsCancellationRequested && request.SameSource(latest))
+                var isLatest = ReferenceEquals(latest, request);
+                if (failure is not null && isLatest)
+                {
+                    // Only the request still on screen may clear the lens; a superseded failure is ignored.
+                    image.Source = null;
+                    visual.LensRequest = null;
+                    HintText.Text = "Could not preview the lens. Try a smaller size.";
+                    System.Diagnostics.Debug.WriteLine($"Lens preview failed: {failure}");
+                    return;
+                }
+                if (pixels is not null && isLatest && !_controller.IsReframing && !request.Document.IsCancellationRequested)
                 {
                     if (image.Source is not WriteableBitmap bitmap || bitmap.PixelWidth != request.Side)
                         bitmap = new WriteableBitmap(request.Side, request.Side);
@@ -1372,15 +1386,19 @@ public sealed partial class EditorCanvas : UserControl
                 }
                 // Stop when hidden, when caught up, or when the latest request belongs to a view that
                 // has already been replaced (the next layout pass posts a fresh one).
-                if (latest is null || ReferenceEquals(latest, request) || latest.Document.IsCancellationRequested) return;
+                if (latest is null || isLatest || latest.Document.IsCancellationRequested) return;
                 request = latest;
             }
         }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or IOException or ArgumentException or OutOfMemoryException)
         {
-            image.Source = null;
-            visual.LensRequest = null;
-            HintText.Text = "Could not preview the lens. Try a smaller size.";
+            // Publishing the latest request failed.
+            if (ReferenceEquals(visual.LensRequest, request))
+            {
+                image.Source = null;
+                visual.LensRequest = null;
+                HintText.Text = "Could not preview the lens. Try a smaller size.";
+            }
             System.Diagnostics.Debug.WriteLine($"Lens preview failed: {ex}");
         }
         finally
