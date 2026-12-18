@@ -386,6 +386,7 @@ struct StudioPlanSidebar: View {
     let width: CGFloat
     @StateObject private var templates = StudioPlanTemplatesModel()
     @State private var isSavingTemplate = false
+    @State private var isReviewingChapters = false
 
     var body: some View {
         let segments = viewModel.planSegments
@@ -459,6 +460,19 @@ struct StudioPlanSidebar: View {
             .help("Add Segment")
             .accessibilityLabel("Add Segment")
             .disabled(!viewModel.canEditPlan || segments.count >= StudioPlanTemplate.maxSegments)
+            Button {
+                viewModel.beginChapterReview()
+                isReviewingChapters = true
+            } label: {
+                Image(systemName: "list.bullet.rectangle")
+            }
+            .buttonStyle(.borderless)
+            .help("Review chapters")
+            .accessibilityLabel("Review chapters")
+            .popover(isPresented: $isReviewingChapters) {
+                StudioChapterReviewPopover(viewModel: viewModel)
+                    .onDisappear { viewModel.endChapterReview() }
+            }
             templatesMenu
         }
         .padding(.horizontal, 12)
@@ -709,6 +723,94 @@ private struct StudioPlanSegmentActions: View {
         alert.addButton(withTitle: "Delete Take").hasDestructiveAction = true
         guard alert.runModal() == .alertSecondButtonReturn else { return }
         viewModel.deleteTakeMedia(segment.id, takeID: take.id)
+    }
+}
+
+private struct StudioChapterReviewPopover: View {
+    private struct Draft: Identifiable {
+        let chapter: StudioPlanChapter
+        let number: Int
+        var title: String
+        var included = true
+        var id: String { chapter.id }
+    }
+
+    @ObservedObject var viewModel: StudioViewModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var review: StudioPlanChapters?
+    @State private var draft: [Draft] = []
+    @State private var status: String?
+
+    var body: some View {
+        let rows = draft.map { (chapter: $0.chapter, title: $0.title, included: $0.included) }
+        let preview = StudioPlanChapters.preview(rows)
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Review chapters").font(.headline).accessibilityAddTraits(.isHeader)
+            Text("Review the public titles. Leaving out a label does not change the video.")
+                .foregroundStyle(.secondary)
+            if review == nil {
+                Text("Chapter times are unavailable. Reopen the project and try again.")
+            } else if draft.isEmpty {
+                Text("Include a recorded step to review chapters.")
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach($draft) { $row in
+                            HStack {
+                                Button(row.chapter.timeText) {
+                                    if let review, viewModel.jumpToChapter(row.chapter, in: review) { return }
+                                    status = "Could not jump to that chapter."
+                                }
+                                .monospacedDigit()
+                                .accessibilityLabel("Jump to chapter \(row.number) at \(row.chapter.timeText)")
+                                TextField("Public title", text: $row.title)
+                                    .accessibilityLabel("Public title for chapter \(row.number)")
+                                    .onChange(of: row.title) { _ in status = nil }
+                                Toggle("Include in copy", isOn: $row.included)
+                                    .toggleStyle(.checkbox)
+                                    .accessibilityLabel("Include chapter \(row.number) in copy")
+                                    .onChange(of: row.included) { _ in status = nil }
+                            }
+                        }
+                    }
+                    .padding(3)
+                }
+                .frame(height: min(220, CGFloat(draft.count) * 32 + 6))
+                Text("Clipboard preview").font(.subheadline).accessibilityAddTraits(.isHeader)
+                ScrollView {
+                    Text(verbatim: preview.text)
+                        .monospaced()
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(height: 76)
+                if let message = preview.message { Text(message).foregroundStyle(.secondary) }
+            }
+            if let status { Text(status) }
+            HStack {
+                Button("Close") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Copy chapters") {
+                    if let review { status = viewModel.copyChapters(rows, in: review) }
+                }
+                .disabled(preview.message != nil || !viewModel.isEditable || review != viewModel.chapterReview)
+            }
+        }
+        .padding(16)
+        .frame(width: 440)
+        .onAppear { reload(viewModel.chapterReview) }
+        .onChange(of: viewModel.chapterReview) { updated in
+            reload(updated)
+            status = "The cut or plan changed. Review the refreshed chapters before copying."
+        }
+    }
+
+    private func reload(_ updated: StudioPlanChapters?) {
+        review = updated
+        draft = (updated?.rows ?? []).enumerated().map {
+            Draft(chapter: $0.element, number: $0.offset + 1, title: $0.element.suggestedTitle)
+        }
     }
 }
 

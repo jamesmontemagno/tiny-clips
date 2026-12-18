@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 ### Added
+- **Plan → Review chapters** in Studio jumps to recorded steps and lets you preview, edit, omit, and copy public chapter labels without changing the project.
 - Turn on **Freeze before selecting** in Screenshot settings or the countdown menu to freeze the displays when the centered countdown ends, then select a region, screen, or window area. Off by default. If the selected display moves or changes size, the capture cancels rather than saving the wrong area.
 
 ### Changed

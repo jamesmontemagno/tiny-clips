@@ -67,12 +67,14 @@ internal static class ClipboardService
         await SetContentAsync(package, request);
     }
 
-    public static Task CopyTextAsync(string text)
+    public static Task CopyTextAsync(string text) => CopyTextAsync(text, null);
+
+    internal static Task CopyTextAsync(string text, Action? ensureCurrent)
     {
         var request = BeginCopy();
         var package = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
         package.SetText(text);
-        return SetContentAsync(package, request);
+        return SetContentAsync(package, request, ensureCurrent: ensureCurrent);
     }
 
     public static async Task CopyBitmapAsync(SoftwareBitmap bitmap)

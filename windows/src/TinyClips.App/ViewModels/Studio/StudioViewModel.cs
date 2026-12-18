@@ -752,6 +752,7 @@ public sealed partial class StudioViewModel : ObservableObject
 
         if (e.Includes(StudioEditorChanges.State) || e.Includes(StudioEditorChanges.Project))
         {
+            RefreshChapterReview();
             ClearDefaultLookStatusIfEdited();
             ClearSaveErrorIfSaved();
             RememberZoomStateAtPlayhead();

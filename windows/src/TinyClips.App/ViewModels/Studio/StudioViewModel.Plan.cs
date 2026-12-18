@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using TinyClips.App.Models.Studio;
+using TinyClips.App.Services;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 
@@ -32,6 +34,80 @@ public sealed partial class StudioViewModel
     private bool _isCommittingPlanText;
     private bool _hasLaidOutOpeningPanels;
     private bool _arePanelsPutAwayForEmptyPlan;
+    private bool _isReviewingChapters;
+    private StudioProject? _chapterManifest;
+
+    internal StudioPlanChapters? ChapterReview { get; private set; }
+
+    internal void BeginChapterReview()
+    {
+        CommitTypedPlanText();
+        _isReviewingChapters = true;
+        RefreshChapterReview();
+    }
+
+    internal void EndChapterReview()
+    {
+        _isReviewingChapters = false;
+        _chapterManifest = null;
+        ChapterReview = null;
+    }
+
+    private void RefreshChapterReview()
+    {
+        if (!_isReviewingChapters || IsInGesture) return;
+        var model = _session.Model;
+        var manifest = model?.Manifest;
+        // Following another clip during playback also raises a Project notification.
+        if (ReferenceEquals(manifest, _chapterManifest)) return;
+        _chapterManifest = manifest;
+        var next = manifest is not null ? StudioPlanChapters.Build(manifest, model?.TimelineMap) : null;
+        if (next is null ? ChapterReview is null : ChapterReview is { } current && next.Matches(current)) return;
+        ChapterReview = next;
+        OnPropertyChanged(nameof(ChapterReview));
+    }
+
+    internal bool JumpToChapter(StudioPlanChapters review, StudioPlanChapter chapter)
+    {
+        CommitCaptionText();
+        if (!ReferenceEquals(review, ChapterReview) || !review.Rows.Contains(chapter) || IsInGesture) return false;
+        if (TimelineMap?.SourcePositionAt(chapter.Start, chapter.ClipId) is not { } position
+            || position.ClipId != chapter.ClipId || !_session.SelectClip(position.ClipId, position.SourceTime)) return false;
+        Announce($"Moved to {chapter.TimeText}.", "StudioChapterReview", StudioAnnouncementKind.Information);
+        return true;
+    }
+
+    internal async Task<string> CopyChaptersAsync(
+        StudioPlanChapters review,
+        IReadOnlyList<(StudioPlanChapter Chapter, string Title, bool Included)> rows,
+        Func<string, Action, Task>? copy = null)
+    {
+        CommitTypedPlanText();
+        if (!ReferenceEquals(review, ChapterReview) || IsInGesture)
+            return "The cut or plan changed. Review the refreshed chapters before copying.";
+        if (!review.Rows.SequenceEqual(rows.Select(row => row.Chapter)))
+            return "Review the current chapter list before copying.";
+        var (text, message) = StudioPlanChapters.Preview(rows);
+        if (message is not null) return message;
+
+        try
+        {
+            await (copy ?? ClipboardService.CopyTextAsync)(text, () =>
+            {
+                if (!ReferenceEquals(review, ChapterReview) || IsInGesture)
+                    throw new OperationCanceledException();
+            });
+        }
+        catch (OperationCanceledException) when (!ReferenceEquals(review, ChapterReview) || IsInGesture)
+        {
+            return "The cut or plan changed. Review the refreshed chapters before copying.";
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            return "Could not copy chapters. Your draft is still here.";
+        }
+        return "Chapters copied.";
+    }
 
     /// <summary>Where plan templates are kept. Without it, the plan has no templates to offer.</summary>
     public StudioPlanTemplateStore? Templates { get; set; }

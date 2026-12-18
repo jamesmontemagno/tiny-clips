@@ -43,6 +43,7 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel VerticalAlignment="Center">
                 <TextBlock Style="{StaticResource StudioPlanTitleStyle}" Text="Plan" />
@@ -64,9 +65,19 @@
                 ToolTipService.ToolTip="Add segment">
                 <FontIcon FontSize="16" Glyph="&#xE710;" />
             </Button>
+            <Button
+                x:Name="ReviewChaptersButton"
+                Grid.Column="2"
+                VerticalAlignment="Center"
+                AutomationProperties.Name="Review chapters"
+                Click="OnReviewChaptersClick"
+                Style="{StaticResource StudioPlanIconButtonStyle}"
+                ToolTipService.ToolTip="Review chapters">
+                <FontIcon FontSize="16" Glyph="&#xE8FD;" />
+            </Button>
             <DropDownButton
                 x:Name="TemplatesButton"
-                Grid.Column="2"
+                Grid.Column="3"
                 Height="32"
                 Padding="8,0,6,0"
                 VerticalAlignment="Center"

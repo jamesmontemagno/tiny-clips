@@ -11,6 +11,60 @@ public sealed class StudioPlanTests
 
     public static TheoryData<string> InvalidProjects() => FixtureNames("invalid");
 
+    [Fact]
+    public void ChapterReviewUsesThePlaybackLaneNotThePlanOrTakeStash()
+    {
+        var stash = StudioProjectJson.ReadProject(File.ReadAllText(Path.Combine(PlanFixtures, "planned-with-stash.json")));
+        var review = Chapters(stash);
+        Assert.Equal("00:00 Intro", StudioPlanChapters.Preview(review.Rows.Select(row => (row, row.SuggestedTitle, true))).Text);
+        Assert.Equal("intro-2-clip", Assert.Single(review.Rows).ClipId);
+        var empty = StudioProjectJson.ReadProject(File.ReadAllText(Path.Combine(PlanFixtures, "plan-only.json")));
+        Assert.Empty(Chapters(empty).Rows);
+
+        using var split = JsonDocument.Parse(File.ReadAllText(Path.Combine(PlanFixtures, "reconcile", "reorder-and-split.json")));
+        var reordered = StudioProjectJson.ReadProject(split.RootElement.GetProperty("project").GetRawText());
+        var rows = Chapters(reordered).Rows;
+        Assert.Equal(new[] { ("Demo", 0d, 4d), ("Intro", 4d, 16d), ("Demo", 16d, 21d) },
+            rows.Select(row => (row.SuggestedTitle, row.Start, row.End)));
+        Assert.NotEqual(rows[0].SegmentId, rows[2].SegmentId);
+        Assert.Null(StudioPlanChapters.Build(reordered, new(stash.Timeline!, stash.MediaSources!)));
+    }
+
+    [Fact]
+    public void ChapterReviewUsesEditedJoinBoundariesAndProtectsPublicLabels()
+    {
+        var file = Path.Combine(AppContext.BaseDirectory, "StudioFixtures", "timeline", "narration.json");
+        var source = StudioProjectJson.ReadProject(File.ReadAllText(file));
+        var lane = source.Timeline!;
+        var next = lane.Clips[1] with { SourceId = "second-screen", Name = "Private.mov" };
+        var project = StudioPlanEditing.CreatePlan(source with
+        {
+            Timeline = lane with { Clips = [lane.Clips[0] with { Name = "Intro" }, next] },
+            MediaSources = [source.MediaSources![0], source.MediaSources[0] with { Id = next.SourceId }],
+        });
+        var review = Chapters(project);
+        Assert.Equal(new[] { (0d, 2.5), (2.5, 4d) }, review.Rows.Select(row => (row.Start, row.End)));
+        var first = review.Rows[0];
+        var second = review.Rows[1];
+        Assert.Empty(second.SuggestedTitle);
+        Assert.Empty(StudioPlanChapters.Preview([(first, "Intro", true), (second, @"C:\private\Demo", true)]).Text);
+        Assert.Equal("00:00 Intro\n00:02.500 Connect the device",
+            StudioPlanChapters.Preview([(first, "Intro", true), (second, "Connect\nthe device", true)]).Text);
+        Assert.Equal("00:02.500 Connect", StudioPlanChapters.Preview([(first, "", false), (second, "Connect", true)]).Text);
+        Assert.Empty(StudioPlanChapters.Preview([(first, "Intro", true), (second with { Start = 0.0004 }, "Demo", true)]).Text);
+        Assert.Equal("01:00:00", StudioPlanChapters.FormatTime(3599.9996));
+
+        var faded = project with { Timeline = project.Timeline! with
+        {
+            Clips = [project.Timeline.Clips[0], project.Timeline.Clips[1] with { TransitionIn = StudioClipTransition.FadeThroughBlack }],
+        } };
+        Assert.Equal(3d, Chapters(faded).Rows[1].Start);
+    }
+
+    private static StudioPlanChapters Chapters(StudioProject project) =>
+        Assert.IsType<StudioPlanChapters>(StudioPlanChapters.Build(project,
+            project.Timeline is { Clips.Length: > 0 } lane ? new(lane, project.MediaSources!) : null));
+
     [Theory]
     [MemberData(nameof(ReconcileCases))]
     public void SharedReconcileCasesMatch(string name)

@@ -907,6 +907,51 @@ final class StudioProjectFolderTests: XCTestCase {
     }
 
     @MainActor
+    func testChapterReviewCommitsPendingTextAndCanRetryCopyWithoutEditingThePlan() async throws {
+        let url = outsideURL.appendingPathComponent("Clip.mp4")
+        try copyMovieFixture("native.mp4", to: url)
+        let project = try store.getOrCreateFlatProject(request: StudioFlatProjectRequest(
+            videoURL: url, width: 64, height: 48, duration: 1, appVersion: "test"
+        ))
+        let vm = StudioViewModel(projectID: project.id, store: store)
+        await vm.load()
+        defer { vm.tearDown() }
+        vm.createPlanFromTimeline()
+        while vm.isBusy { await Task.yield() }
+        let segmentID = try XCTUnwrap(vm.selectedSegmentID)
+        vm.typeSegmentDetails(segmentID) {
+            $0.title = "Pending title"
+            $0.notes = "Do not copy"
+        }
+        vm.beginChapterReview()
+        let review = try XCTUnwrap(vm.chapterReview)
+        let chapter = try XCTUnwrap(review.rows.first)
+        XCTAssertEqual(chapter.suggestedTitle, "Pending title")
+        vm.scrubProject(to: 0.5)
+        XCTAssertEqual(vm.chapterReview, review)
+        XCTAssertTrue(vm.jumpToChapter(chapter, in: review))
+        XCTAssertEqual(vm.projectPlayhead, 0)
+
+        let draft = [(chapter: chapter, title: "Public title", included: true)]
+        XCTAssertEqual(vm.copyChapters(draft, in: review) { text in
+            XCTAssertEqual(text, "00:00 Public title")
+            return false
+        }, "Could not copy chapters. Your draft is still here.")
+        XCTAssertEqual(vm.chapterReview, review)
+        XCTAssertEqual(vm.copyChapters(draft, in: review) { _ in true }, "Chapters copied.")
+        XCTAssertEqual(vm.selectedSegment?.title, "Pending title")
+        vm.undo()
+        XCTAssertNotEqual(vm.chapterReview, review)
+        XCTAssertEqual(vm.copyChapters(draft, in: review) { _ in
+            XCTFail("An outdated review must not write to the clipboard")
+            return true
+        }, "The cut or plan changed. Review the refreshed chapters before copying.")
+        vm.redo()
+        XCTAssertEqual(vm.chapterReview?.rows.first?.suggestedTitle, "Pending title")
+        vm.endChapterReview()
+    }
+
+    @MainActor
     func testDeselectAnnotationLetsGoOfItWithoutAnEdit() async throws {
         let url = outsideURL.appendingPathComponent("Clip.mp4")
         try copyMovieFixture("native.mp4", to: url)

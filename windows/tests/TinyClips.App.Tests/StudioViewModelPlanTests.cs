@@ -300,6 +300,91 @@ public sealed class StudioViewModelPlanTests : StudioViewModelTestBase
     }
 
     [Fact]
+    public async Task ChapterReviewCommitsPendingTitleJumpsAndKeepsTheDraftOnCopyFailure()
+    {
+        var viewModel = await OpenAsync(CreateProject(StudioTimelineEditing.ToTimelineProject), enableTimelineImports: true);
+        Assert.True(await viewModel.CreatePlanFromTimelineAsync(TestContext.Current.CancellationToken));
+        var first = Assert.Single(viewModel.PlanSegments);
+        viewModel.PlanTextCommitter = () =>
+        {
+            viewModel.PlanTextCommitter = null;
+            Assert.True(viewModel.UpdateSegment(first.Id, details => details with { Title = "Pending title", Notes = "Do not copy" }));
+        };
+        viewModel.BeginChapterReview();
+        var review = Assert.IsType<StudioPlanChapters>(viewModel.ChapterReview);
+        var chapter = Assert.Single(review.Rows);
+        Assert.Equal("Pending title", chapter.SuggestedTitle);
+
+        viewModel.ScrubProject(2);
+        Assert.Same(review, viewModel.ChapterReview);
+        Assert.True(viewModel.JumpToChapter(review, chapter));
+        Assert.Equal(0d, Preview.Position);
+
+        var rows = new[] { (chapter, "Public title", true) };
+        string? copied = null;
+        var failed = await viewModel.CopyChaptersAsync(review, rows, (text, current) =>
+        {
+            current();
+            copied = text;
+            throw new System.Runtime.InteropServices.COMException();
+        });
+        Assert.Equal("Could not copy chapters. Your draft is still here.", failed);
+        Assert.Equal("00:00 Public title", copied);
+        Assert.Same(review, viewModel.ChapterReview);
+        Assert.Equal("Pending title", Assert.Single(viewModel.PlanSegments).Title);
+
+        var stale = await viewModel.CopyChaptersAsync(review, rows, (_, current) =>
+        {
+            viewModel.Undo();
+            current();
+            throw new InvalidOperationException("The old cut must not reach the clipboard.");
+        });
+        Assert.Contains("changed", stale);
+        Assert.NotSame(review, viewModel.ChapterReview);
+        Assert.Equal("Recording", Assert.Single(viewModel.PlanSegments).Title);
+        viewModel.Redo();
+        Assert.Equal("Pending title", Assert.Single(viewModel.ChapterReview!.Rows).SuggestedTitle);
+        viewModel.EndChapterReview();
+        await CloseAsync(viewModel);
+    }
+
+    [Fact]
+    public async Task JumpToIncomingChapterSelectsItsClipAtTheExactDissolveStart()
+    {
+        var id = Projects.CreatePlannedProject("", Plan("Intro", "Demo"), "1.9.0").Id;
+        var viewModel = await OpenAsync(id, enableTimelineImports: true);
+        Directory.CreateDirectory(VideosFolder);
+        foreach (var segment in viewModel.PlanSegments)
+        {
+            var path = Path.Combine(VideosFolder, $"{segment.Title}.mp4");
+            File.WriteAllText(path, "video");
+            var landed = await viewModel.LandTakeAsync((_, _) =>
+                Task.FromResult<IReadOnlyList<StudioTimelineImport>>([new(path)]),
+                segment.Id, StudioTakeOrigin.Imported, TestContext.Current.CancellationToken);
+            Assert.True(landed.Succeeded, landed.Message);
+        }
+        Pump();
+
+        var lane = viewModel.Manifest!.Timeline!.Clips;
+        Assert.True(viewModel.SetClipTransition(lane[1].Id, StudioClipTransition.CrossDissolve));
+        viewModel.BeginChapterReview();
+        var review = Assert.IsType<StudioPlanChapters>(viewModel.ChapterReview);
+        var incoming = review.Rows[1];
+        Assert.Equal(5.5, incoming.Start);
+        Assert.True(viewModel.SelectClip(lane[0].Id));
+        viewModel.ScrubProject(5.6);
+        Assert.Equal(lane[0].Id, viewModel.SelectedClipId);
+        Assert.True(viewModel.JumpToChapter(review, incoming));
+        Assert.Equal(lane[1].Id, viewModel.SelectedClipId);
+        Assert.Equal(5.5, viewModel.ProjectPlayhead);
+        Assert.Equal(5.5, Preview.Position);
+        viewModel.ScrubProject(6);
+        Assert.True(viewModel.JumpToChapter(review, incoming));
+        Assert.Equal(5.5, Preview.Position);
+        await CloseAsync(viewModel);
+    }
+
+    [Fact]
     public async Task Templates_AddTheirSegmentsAfterTheChoice_SaveAsTheUsersOwn_AndBuiltInsStay()
     {
         Directory.CreateDirectory(BuiltInFolder);

@@ -1,5 +1,93 @@
 import Foundation
 
+struct StudioPlanChapter: Equatable, Identifiable {
+    let id: String
+    let takeID: String
+    let clipID: String
+    let start: Double
+    var end: Double
+    let workingTitle: String
+
+    var timeText: String { StudioPlanChapters.formatTime(start) }
+    var suggestedTitle: String { StudioPlanChapters.publicTitle(workingTitle) ?? "" }
+}
+
+struct StudioPlanChapters: Equatable {
+    let rows: [StudioPlanChapter]
+    private let map: StudioTimelineMap?
+
+    // Nil means the lane and its time map disagree, not an empty plan.
+    init?(manifest: StudioProject, map: StudioTimelineMap?) {
+        self.map = map
+        let lane = manifest.timeline?.clips ?? []
+        if lane.isEmpty {
+            guard map == nil else { return nil }
+            rows = []
+            return
+        }
+        guard let plan = manifest.plan, let map, lane.count == map.clips.count else { return nil }
+        var segments: [String: StudioPlanSegment] = [:]
+        for segment in plan.segments {
+            guard segments.updateValue(segment, forKey: segment.id) == nil else { return nil }
+        }
+
+        var chapters: [StudioPlanChapter] = []
+        var seen = Set<String>()
+        var activeRun: String?
+        for (clip, time) in zip(lane, map.clips) {
+            guard clip.id == time.id, clip.sourceId == time.sourceId, time.projectStart < 9e12 else { return nil }
+            guard let id = clip.segmentId, let segment = segments[id], segment.status == .recorded,
+                  let take = segment.activeTakeId, take == clip.takeId else {
+                activeRun = nil
+                continue
+            }
+            if id == activeRun { continue }
+            guard seen.insert(id).inserted, segment.takes.contains(where: { $0.id == take }) else { return nil }
+            activeRun = id
+            if !chapters.isEmpty { chapters[chapters.count - 1].end = time.projectStart }
+            chapters.append(.init(id: id, takeID: take, clipID: clip.id, start: time.projectStart,
+                                  end: map.duration, workingTitle: segment.title))
+        }
+        rows = chapters
+    }
+
+    static func preview(_ rows: [(chapter: StudioPlanChapter, title: String, included: Bool)]) -> (text: String, message: String?) {
+        var lines: [String] = []
+        var times = Set<String>()
+        for (chapter, input, included) in rows where included {
+            guard let title = publicTitle(input) else {
+                return ("", "Replace blank or file-like titles, or leave them out.")
+            }
+            let time = chapter.timeText
+            guard times.insert(time).inserted else {
+                return ("", "Some times display the same. Combine the titles and leave out one of those labels.")
+            }
+            lines.append("\(time) \(title)")
+        }
+        return lines.isEmpty ? ("", "Include at least one label to copy.") : (lines.joined(separator: "\n"), nil)
+    }
+
+    fileprivate static func publicTitle(_ value: String) -> String? {
+        let title = value.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !title.isEmpty, !title.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }),
+              title.range(of: #"[/\\]|^[A-Za-z]:\S|(?:^|[^ .])\.[\p{L}\p{N}]{1,16}$"#,
+                          options: .regularExpression) == nil else { return nil }
+        return title
+    }
+
+    static func formatTime(_ seconds: Double) -> String {
+        let ms = Int64((seconds * 1000).rounded())
+        func padded(_ n: Int64, _ digits: Int) -> String {
+            let text = String(n)
+            return String(repeating: "0", count: max(0, digits - text.count)) + text
+        }
+        let hours = ms / 3_600_000
+        let prefix = hours > 0 ? padded(hours, 2) + ":" : ""
+        let time = prefix + padded(ms / 60_000 % 60, 2) + ":" + padded(ms / 1000 % 60, 2)
+        return ms % 1000 == 0 ? time : time + "." + padded(ms % 1000, 3)
+    }
+}
+
 // MARK: - Plan
 
 /// The segments written before a Studio video is recorded (studio-project-format.md section 17).

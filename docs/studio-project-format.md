@@ -1466,6 +1466,12 @@ Readers reconcile a planned project after reading it and after every timeline ed
 
 `shared/studio/fixtures/plan/` holds cross-platform examples: a planned project with stashed takes, a plan-only project, reconciliation cases (each a `project` and the `expected` segments and clip tags), invalid projects, and template files.
 
+### 17.6 Reviewing chapters
+
+On Windows and macOS, **Plan → Review chapters** uses the first clip of each included, recorded run on the edited timeline. The start of an incoming dissolve is the chapter boundary; a color fade leaves the boundary at the cut. Jump buttons use the exact edited starts. Only the displayed and copied times are rounded to milliseconds.
+
+Review the suggested public titles or leave individual labels out. Replace blank or file-like labels, and combine wording and omit a label if two times display the same. **Copy chapters** copies exactly the preview, one `[HH:]MM:SS[.fff] Title` line per included row. It does not copy notes, scripts, capture hints, take names, or paths. The review draft is temporary: changes to the cut or working titles refresh it, and closing it discards it. Chapter review does not modify the project, affect exports, or add an Agent command.
+
 ## 18. Narration and original-audio silences (v3)
 
 V3 uses the v2 video timeline and optional plan. Adding narration or a silence upgrades a project as part of that undoable edit, not on open, save or a volume change. Older readers refuse it: ignoring a silence would play sound the editor meant to omit. Event and plan-template versions do not change.

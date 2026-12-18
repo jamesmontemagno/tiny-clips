@@ -235,6 +235,7 @@ public sealed partial class StudioPlanPane : UserControl
         }
 
         CommitText();
+        ViewModel.EndChapterReview();
         _isAttached = false;
         ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
     }
@@ -910,6 +911,138 @@ public sealed partial class StudioPlanPane : UserControl
     }
 
     private static FontIcon Glyph(string glyph) => new() { Glyph = glyph };
+
+    private void OnReviewChaptersClick(object sender, RoutedEventArgs e)
+    {
+        if (_prompt is not null) return;
+        ViewModel.BeginChapterReview();
+        var rowsPanel = new StackPanel { Spacing = 8 };
+        var scroller = new ScrollViewer { Content = rowsPanel, MaxHeight = 245, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var preview = new TextBox { Header = "Clipboard preview", IsReadOnly = true, AcceptsReturn = true, MaxHeight = 120 };
+        AutomationProperties.SetName(preview, "Clipboard preview");
+        preview.TextWrapping = TextWrapping.Wrap;
+        var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        var copy = new Button { Content = "Copy chapters" };
+        var close = new Button { Content = "Close" };
+        var panel = new StackPanel
+        {
+            Width = 384,
+            Spacing = 12,
+            Children =
+            {
+                new TextBlock { Text = "Review chapters", Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"] },
+                new TextBlock { Text = "Review the public titles. Leaving out a label does not change the video.", TextWrapping = TextWrapping.Wrap },
+                scroller,
+                preview,
+                status,
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { copy, close } },
+            },
+        };
+        var flyout = new Flyout { Content = panel, Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
+        var controls = new List<(StudioPlanChapter Chapter, TextBox Title, CheckBox Include)>();
+        StudioPlanChapters? review = null;
+        var copying = false;
+        var open = true;
+
+        (StudioPlanChapter Chapter, string Title, bool Included)[] Draft() =>
+            controls.Select(row => (row.Chapter, row.Title.Text, row.Include.IsChecked == true)).ToArray();
+
+        void SetStatus(string text)
+        {
+            if (status.Text == text) return;
+            status.Text = text;
+            (FrameworkElementAutomationPeer.FromElement(status) ?? FrameworkElementAutomationPeer.CreatePeerForElement(status))
+                ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }
+
+        void UpdatePreview(string? notice = null)
+        {
+            (string text, string? message) = review switch
+            {
+                null => ("", "Chapter times are unavailable. Reopen the project and try again."),
+                { Rows.Count: 0 } => ("", "Include a recorded step to review chapters."),
+                _ => StudioPlanChapters.Preview(Draft()),
+            };
+            preview.Text = text;
+            copy.IsEnabled = !copying && message is null;
+            SetStatus(notice is null || message is null ? notice ?? message ?? "" : $"{notice} {message}");
+        }
+
+        void BuildRows(string? notice = null)
+        {
+            review = ViewModel.ChapterReview;
+            controls.Clear();
+            rowsPanel.Children.Clear();
+            if (review is { } current)
+            {
+                foreach (var chapter in current.Rows)
+                {
+                    var number = controls.Count + 1;
+                    var jump = new Button { Content = chapter.TimeText, MinWidth = 72 };
+                    AutomationProperties.SetName(jump, $"Jump to chapter {number} at {chapter.TimeText}");
+                    var title = new TextBox { Text = chapter.SuggestedTitle, PlaceholderText = "Public title" };
+                    AutomationProperties.SetName(title, $"Public title for chapter {number}");
+                    var include = new CheckBox { Content = "Include in copy", IsChecked = true, MinWidth = 0 };
+                    AutomationProperties.SetName(include, $"Include chapter {number} in copy");
+                    var row = new Grid { ColumnSpacing = 8 };
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new(1, GridUnitType.Star) });
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    Grid.SetColumn(title, 1);
+                    Grid.SetColumn(include, 2);
+                    row.Children.Add(jump);
+                    row.Children.Add(title);
+                    row.Children.Add(include);
+                    rowsPanel.Children.Add(row);
+                    controls.Add((chapter, title, include));
+                    jump.Click += (_, _) =>
+                    {
+                        if (!ViewModel.JumpToChapter(current, chapter)) SetStatus("Could not jump to that chapter.");
+                    };
+                    title.TextChanged += (_, _) => UpdatePreview();
+                    include.Checked += (_, _) => UpdatePreview();
+                    include.Unchecked += (_, _) => UpdatePreview();
+                }
+            }
+            UpdatePreview(notice);
+        }
+
+        void ReviewChanged(object? _, PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(StudioViewModel.ChapterReview))
+                BuildRows("The cut or plan changed. Review the refreshed chapters before copying.");
+        }
+
+        BuildRows();
+        close.Click += (_, _) => flyout.Hide();
+        copy.Click += async (_, _) =>
+        {
+            if (copying || review is not { } current) return;
+            copying = true;
+            scroller.IsEnabled = false;
+            var draft = Draft();
+            UpdatePreview();
+            var result = await ViewModel.CopyChaptersAsync(current, draft);
+            if (!open) return;
+            copying = false;
+            scroller.IsEnabled = true;
+            UpdatePreview(result);
+        };
+        if (ShowPrompt(flyout, ReviewChaptersButton, controls.FirstOrDefault().Title ?? (Control)close, () =>
+            {
+                open = false;
+                ViewModel.PropertyChanged -= ReviewChanged;
+                ViewModel.EndChapterReview();
+            }))
+        {
+            ViewModel.PropertyChanged += ReviewChanged;
+        }
+        else
+        {
+            ViewModel.EndChapterReview();
+        }
+    }
 
     // Templates
 

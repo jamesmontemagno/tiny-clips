@@ -1051,10 +1051,61 @@ final class StudioViewModel: ObservableObject {
         }
     }
 
+    @Published private(set) var chapterReview: StudioPlanChapters?
+    private var isReviewingChapters = false
+
+    func beginChapterReview() {
+        commitSegmentText()
+        isReviewingChapters = true
+        chapterReview = manifest.flatMap { StudioPlanChapters(manifest: $0, map: timelineMap) }
+    }
+
+    func endChapterReview() {
+        isReviewingChapters = false
+        chapterReview = nil
+    }
+
+    func jumpToChapter(_ chapter: StudioPlanChapter, in review: StudioPlanChapters) -> Bool {
+        commitCaptionText()
+        guard isEditable, !isInGesture, chapterReview == review, review.rows.contains(chapter) else { return false }
+        pause()
+        seekProject(to: chapter.start, preferring: chapter.clipID)
+        announce("Moved to \(chapter.timeText).")
+        return true
+    }
+
+    func copyChapters(
+        _ rows: [(chapter: StudioPlanChapter, title: String, included: Bool)],
+        in review: StudioPlanChapters,
+        copy: ((String) -> Bool)? = nil
+    ) -> String {
+        commitSegmentText()
+        let message: String
+        if !isEditable || isInGesture || chapterReview != review {
+            message = "The cut or plan changed. Review the refreshed chapters before copying."
+        } else if rows.map({ $0.chapter }) != review.rows {
+            message = "Review the current chapter list before copying."
+        } else {
+            let preview = StudioPlanChapters.preview(rows)
+            if let error = preview.message {
+                message = error
+            } else {
+                let copied = copy?(preview.text) ?? SaveService.shared.copyTextToClipboard(preview.text)
+                message = copied ? "Chapters copied." : "Could not copy chapters. Your draft is still here."
+            }
+        }
+        announce(message)
+        return message
+    }
+
     private(set) var narrationRows: [[StudioAudioClip]] = []
 
     private func updateTimeline(_ map: StudioTimelineMap?, for manifest: StudioProject) {
         timelineMap = map
+        if isReviewingChapters {
+            let updated = StudioPlanChapters(manifest: manifest, map: map)
+            if updated != chapterReview { chapterReview = updated }
+        }
         let clips = manifest.timeline?.audioClips ?? []
         narrationRows = StudioTimelineSound.rows(clips.filter { $0.projectStart < (map?.duration ?? 0) })
         // Reserve one row for the editing link when all narration falls past the video end.

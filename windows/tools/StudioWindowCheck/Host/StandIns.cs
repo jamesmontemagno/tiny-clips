@@ -52,6 +52,7 @@ namespace TinyClips.App
         public static Task CopySavedClipAsync(string path, CaptureType type) => throw NotHere();
         public static Task CopyFilesAsync(IReadOnlyList<string> paths) => throw NotHere();
         public static Task CopyTextAsync(string text) => throw NotHere();
+        internal static Task CopyTextAsync(string text, Action? ensureCurrent) => throw NotHere();
         public static Task<Windows.Storage.Streams.InMemoryRandomAccessStream> EncodeBitmapAsync(
             Windows.Graphics.Imaging.SoftwareBitmap bitmap, CancellationToken cancellationToken = default) => throw NotHere();
         public static Task SetBitmapContentAsync(
