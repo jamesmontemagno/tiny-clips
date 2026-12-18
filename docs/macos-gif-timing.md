@@ -1,22 +1,67 @@
-# macOS GIF timing
+# GIF editor timing and Fit to Size
 
 Opening an existing GIF retains each frame's delay. Preview, elapsed/selected
 duration, trimmed export and click/branding overlays use the same ordered timing
 data instead of the first frame's delay or an average. Start and end frames are
 inclusive, including a single-frame selection.
 
-Speed scales each delay independently, with the existing 10 ms minimum applied
-before summing durations. The preview waits for the displayed frame's delay,
-then advances; stopping, seeking or changing speed invalidates queued old ticks.
+Speed scales each delay independently. The editor applies the existing minimum
+(10 ms on macOS, 20 ms on Windows) before rounding cumulative frame boundaries
+to GIF centiseconds. For example, 100/500/200 ms at 2x becomes 50/250/100 ms,
+not three equal intervals. The preview shows the first frame immediately,
+then waits for each displayed frame's delay. Stopping, seeking or changing
+speed invalidates queued old ticks.
 Closing the trimmer stops playback. Actual presentation can still be delayed by
 the main run loop; this is not a real-time playback guarantee.
 
-Import prefers ImageIO's unclamped delay, then its clamped delay. Missing metadata
-retains the existing entrypoint defaults: 100 ms for Recent Captures/overlay
-imports, 80 ms for Clips Manager. Nonfinite metadata now uses that same default;
-zero, negative and sub-10 ms delays use 10 ms. Finite valid delays are not averaged.
-GIF encoding has centisecond precision, so arbitrary speed settings can be
-rounded by ImageIO. Windows' existing 20 ms minimum is unchanged.
+File-backed editors read the GIF control blocks directly, retaining the difference
+between a missing delay and a zero delay. Missing delays use 100 ms except for
+macOS Clips Manager (80 ms). The macOS ImageIO overlay import prefers unclamped
+then clamped metadata and uses the same fallback for nonfinite values. Decoding
+reconstructs the canvas before the first selected frame, including transparent
+patches and restore-background/restore-previous disposal. Crop uses integer
+edges in that upright canvas, before any width limit or scaling.
+
+## Fit to Size (native editors only)
+
+**Off** keeps ordinary **Save Trimmed**. Windows writes a new GIF in the GIF
+save folder. On macOS, Recent edits the existing file, Clips Manager targets a
+`(trimmed)` sibling, and an unsaved take stays in memory until saved or explicitly
+discarded. Deleting an existing GIF always targets the input, not the output.
+
+Choose **Under 1, 2, 5 or 10 MB** or a custom decimal limit (1 KB = 1,000 bytes;
+1 MB = 1,000,000 bytes). An unchanged, infinitely looping input with matching
+timing may be reused byte for byte. Otherwise the fitter merges identical holds
+and tries up to nine combinations of 100%, 80% and 60% dimensions with full,
+12 or 8 motion samples per second. **Sharp text** tries thinning before scaling;
+**Smooth motion** tries scaling first. Every attempt starts from source pixels.
+No upscaling, automatic trim or speed change: endpoints and pauses stay, skipped
+time belongs to the preceding image, and holds longer than the GIF delay field
+are split. A single frame is valid.
+
+After edits settle, a cancellable background job measures finalized bytes, not
+an estimate. It verifies the winning GIF's decode, canvas, loop and delays.
+**Edited** and **Fitted** compare the same instant; **1:1** shows one output
+pixel per physical display pixel. **Save fitted copy** commits only those
+previewed bytes, strictly below the limit, to a unique new GIF. A material
+edit invalidates that result immediately. If none fit, the smallest measured
+attempt is shown; crop, shorten the range, raise the cap or turn fitting off.
+No candidate is sent to Recent, Library, clipboard or notifications. There is
+no change to Agent Control or recording limits.
+
+### Selection input for video actions
+
+`GifEditorSource.video` → `CaptureManager.openGifSelection` (macOS) and
+`GifEditorSource.FromVideo` → `App.OpenGifSelection` (Windows) accept upright
+full-color `CGImage` or premultiplied BGRA `CapturedFrame` pixels. Supply pixel
+dimensions, strictly increasing relative presentation times starting at zero,
+the exact exclusive end including the last hold, and a suggested filename.
+Provide a replayable indexed reader that observes task/token cancellation and a
+cleanup callback or `IAsyncDisposable` lease. Reads are serialized, may repeat
+and can seek backwards. Transfer ownership only on acceptance; the editor waits
+for active reads before cleanup. It starts at 1x with no audio, video URL or
+video completion callback. Cancel leaves the initiating selection alone. Video
+extraction and its UI are separate from the editor.
 
 ## Captured take timing and limits
 
@@ -62,7 +107,9 @@ and invalid frame alignment.
 labels.
 
 `GifTrimmerTimingTests.swift` exercises actual ImageIO import/export, selected
-frames, downscaling, branding, errors and frame identity. A native-display test
+frames, downscaling, branding, errors and frame identity. It and Windows'
+`GifEditorTests` and `GifEditorSessionTests` cover disposal, replay, candidate
+ordering, strict byte boundaries, stale results and staged publication. A native-display test
 checks click overlays after a long frame (explicitly skipped without a display).
 Its injected scheduler
 also checks the production trimmer's delay choices, loop boundaries, speed/seek

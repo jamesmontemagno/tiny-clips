@@ -273,6 +273,14 @@
                                 <local:GuideRow Glyph="&#xE91B;" Title="4. Save a still or the recording" Subtitle="In the video trimmer, the Frame menu copies the frame at the playhead at source resolution without saving a file, or saves it as a PNG. Review your saved video or GIF in Library before sharing." />
                             </StackPanel>
                         </Border>
+                        <TextBlock Style="{StaticResource GuideHeadingStyle}" AutomationProperties.HeadingLevel="Level2" Text="Edit a GIF" />
+                        <Border Style="{StaticResource SettingCardStyle}">
+                            <StackPanel Spacing="12">
+                                <local:GuideRow Glyph="&#xE7A8;" Title="Check the loop" Subtitle="Set In and Out, choose a speed, and play the selection. Crop applies to every frame. Arrows move the crop, Shift + arrows resize it, and Esc cancels. Use More to export a frame. Leave Fit to Size off for Save Trimmed." />
+                                <local:GuideRow Glyph="&#xE8A5;" Title="Fit to Size" Subtitle="Choose a preset or enter decimal KB or MB. Sharp text tries fewer motion samples first. Smooth motion tries smaller dimensions first. Compare Edited and Fitted at 1:1 and drag to pan. Save fitted copy writes that exact GIF under the limit and keeps the original." />
+                                <local:GuideRow Glyph="&#xE8A1;" Title="If the loop is still too large" Subtitle="Check the smallest measured size. Crop, shorten the selection, raise the limit, or turn it off. Fitting never cuts time from the loop." />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </TabViewItem>

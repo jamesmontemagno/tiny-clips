@@ -873,7 +873,7 @@ class CaptureManager: ObservableObject {
     private var pendingVideoTimeLimitMinutes: Int = 0
     private var recordPanelPosition: NSPoint?
     private var trimmerWindows: [VideoTrimmerWindow] = []
-    private var gifTrimmerWindow: GifTrimmerWindow?
+    private var gifTrimmerWindows: [GifTrimmerWindow] = []
     @Published private var countdownWindow: CountdownWindow?
     private var processingIndicatorWindow: ProcessingIndicatorWindow?
     @Published private var scrollingCapturePanel: ScrollingCapturePanel?
@@ -3942,7 +3942,7 @@ class CaptureManager: ObservableObject {
                     updateProcessingProgress(1.0, status: "Done")
                     CaptureAnalyticsStore.shared.recordCapture(.gif)
                     showGifTrimmer(
-                        gifData: gifData,
+                        source: GifEditorSource(capture: gifData, suggestedName: url.lastPathComponent),
                         outputURL: url,
                         discardsCaptureOnCancel: !shouldSaveImmediately,
                         reopenPickerAfterClose: shouldReturnToPickerAfterRecording
@@ -4325,12 +4325,7 @@ class CaptureManager: ObservableObject {
             }
             showTrimmer(for: item.url, saveImmediately: true)
         case .gif:
-            do {
-                let gifData = try GifCaptureData(contentsOf: item.url)
-                showGifTrimmer(gifData: gifData, outputURL: item.url)
-            } catch {
-                SaveService.shared.showError("GIF could not be opened: \(error.localizedDescription)")
-            }
+            showGifTrimmer(outputURL: item.url)
         }
     }
 
@@ -4395,14 +4390,25 @@ class CaptureManager: ObservableObject {
         }
     }
 
+    /// A separate document: neither Save nor Cancel calls the originating video trimmer.
+    @discardableResult
+    func openGifSelection(_ source: GifEditorSource) -> Bool {
+        guard source.isVideo else { return false }
+        let folder = SaveService.shared.generateURL(for: .gif).deletingLastPathComponent()
+        let stem = (source.suggestedName as NSString).deletingPathExtension
+        showGifTrimmer(source: source, outputURL: folder.appendingPathComponent(stem + ".gif"))
+        return true
+    }
+
     private func showGifTrimmer(
-        gifData: GifCaptureData,
+        source: GifEditorSource? = nil,
         outputURL: URL,
         discardsCaptureOnCancel: Bool = false,
         reopenPickerAfterClose: Bool = false
     ) {
+        var windowRef: GifTrimmerWindow?
         let window = GifTrimmerWindow(
-            gifData: gifData,
+            source: source,
             outputURL: outputURL,
             discardsCaptureOnCancel: discardsCaptureOnCancel
         ) { [weak self] resultURL in
@@ -4410,8 +4416,9 @@ class CaptureManager: ObservableObject {
             if let resultURL {
                 SaveService.shared.handleSavedFile(url: resultURL, type: .gif)
             }
+            let closed = windowRef
             DispatchQueue.main.async { [self] in
-                self.gifTrimmerWindow = nil
+                self.gifTrimmerWindows.removeAll { $0 === closed }
                 self.editorWindowClosed { [weak self] in
                     if reopenPickerAfterClose,
                        CaptureSettings.shared.shouldShowCapturePickerAfterCapture(for: .gif) {
@@ -4420,7 +4427,8 @@ class CaptureManager: ObservableObject {
                 }
             }
         }
-        self.gifTrimmerWindow = window
+        windowRef = window
+        gifTrimmerWindows.append(window)
         DispatchQueue.main.async {
             self.bringWindowToFront(window)
         }

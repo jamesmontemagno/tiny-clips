@@ -331,7 +331,7 @@ class GifWriter: NSObject, @unchecked Sendable {
         }
     }
 
-    private static func downscale(_ image: CGImage, to size: CGSize) -> CGImage? {
+    static func downscale(_ image: CGImage, to size: CGSize) -> CGImage? {
         guard let context = CGContext(
             data: nil,
             width: Int(size.width),

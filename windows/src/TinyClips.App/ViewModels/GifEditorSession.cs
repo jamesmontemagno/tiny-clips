@@ -1,0 +1,154 @@
+using TinyClips.Core.Capture;
+using TinyClips.Core.Editing;
+
+namespace TinyClips.App.ViewModels;
+
+/// <summary>One editor, one current measurement and one sequential preview cursor.</summary>
+internal sealed class GifEditorSession(GifEditorSource source) : IAsyncDisposable
+{
+    private readonly SemaphoreSlim _measureGate = new(1, 1);
+    private readonly SemaphoreSlim _previewGate = new(1, 1);
+    private CancellationTokenSource? _measurement;
+    private GifFrameReader? _reader;
+    private GifExport? _reading;
+    private GifExport? _previewed;
+    private bool _closed;
+
+    public GifEdit Edit { get; private set; } = new(source, 0, source.Count - 1, 1, null);
+    public GifFitLimit? Limit { get; private set; }
+    public GifFitResult? Result { get; private set; }
+    public string? Error { get; private set; }
+    public bool IsMeasuring => _measurement is not null;
+    public bool CanSave => !_closed && (Limit is null || (Result?.Winner is { } winner && winner == _previewed));
+    public bool ShowingFit { get; private set; }
+    public IReadOnlyList<GifSample> Edited { get; private set; } = [];
+    public IReadOnlyList<GifSample> Samples => ShowingFit && Result?.Winner is { } fit ? fit.Samples : Edited;
+    public long Duration => Edited[^1].Start + Edited[^1].Duration;
+    public event Action? Changed;
+
+    public Task UpdateAsync(GifEdit edit, GifFitLimit? limit, bool retry = false)
+    {
+        ObjectDisposedException.ThrowIf(_closed, this);
+        if (!ReferenceEquals(edit.Source, source)) throw new ArgumentException("The GIF source changed.", nameof(edit));
+        if (!retry && edit == Edit && limit == Limit && Edited.Count > 0) return Task.CompletedTask;
+        if (edit != Edit || Edited.Count == 0) Edited = edit.Schedule();
+        Edit = edit;
+        Limit = limit;
+        CancelPending();
+        Result = null;
+        _previewed = null;
+        Error = null;
+        ShowingFit = false;
+        if (limit is not { Bytes: > 0 } cap)
+        {
+            Changed?.Invoke();
+            return Task.CompletedTask;
+        }
+
+        var job = _measurement = new CancellationTokenSource();
+        Changed?.Invoke();
+        return MeasureAsync(job, edit, cap);
+    }
+
+    private async Task MeasureAsync(CancellationTokenSource job, GifEdit edit, GifFitLimit cap)
+    {
+        using (job)
+        {
+            try
+            {
+                await Task.Delay(300, job.Token);
+                await _measureGate.WaitAsync(job.Token);
+                try
+                {
+                    var result = await Task.Run(() => GifFitter.MeasureAsync(edit, cap, job.Token), job.Token);
+                    // A native encoder can finish after Cancel, or after the user returned to an
+                    // identical edit. Only the request that still owns this slot may enable Save.
+                    if (job != _measurement) return;
+                    Result = result;
+                    ShowingFit = result.Winner is not null;
+                }
+                finally { _measureGate.Release(); }
+            }
+            catch (OperationCanceledException) when (job.IsCancellationRequested) { return; }
+            catch (Exception ex)
+            {
+                if (job != _measurement) return;
+                Error = $"Could not measure this GIF: {ex.Message}";
+            }
+            if (job != _measurement) return;
+            _measurement = null;
+            Changed?.Invoke();
+        }
+    }
+
+    private void CancelPending()
+    {
+        var pending = _measurement;
+        _measurement = null;
+        pending?.Cancel();
+    }
+
+    public void Cancel()
+    {
+        if (!IsMeasuring) return;
+        CancelPending();
+        Changed?.Invoke();
+    }
+
+    public void SelectPreview(bool fitted) => ShowingFit = fitted && Result?.Winner is not null;
+
+    public void PreviewDisplayed(GifExport output)
+    {
+        if (!_closed && ShowingFit && output == Result?.Winner) _previewed = output;
+    }
+
+    public Task<CapturedFrame> ReadAsync(long time, bool cropping, CancellationToken token)
+    {
+        var fit = ShowingFit && !cropping ? Result?.Winner : null;
+        var index = fit is not null
+            ? GifEdit.AtTime(fit.Samples, time)
+            : Edited[GifEdit.AtTime(Edited, time)].SourceIndex;
+        var crop = fit is null && !cropping ? Edit.Crop : null;
+        return Task.Run(async () =>
+        {
+            await _previewGate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                ObjectDisposedException.ThrowIf(_closed, this);
+                if (_reader is null || fit != _reading)
+                {
+                    _reader?.Dispose();
+                    _reading = fit;
+                    _reader = fit?.OpenReader() ?? source.OpenReader();
+                }
+                var frame = await _reader.ReadAsync(index, token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                return crop is { } bounds ? frame.Crop(bounds) : frame;
+            }
+            finally { _previewGate.Release(); }
+        }, token);
+    }
+
+    public async Task<string> SaveAsync(string path, CancellationToken token)
+    {
+        if (!CanSave) throw new InvalidOperationException("Preview a GIF below the limit before saving.");
+        var edit = Edit;
+        var output = Result?.Winner ?? await Task.Run(() => GifFitter.TrimAsync(edit, token), token);
+        if (_closed || edit != Edit || (Limit is not null && output != Result?.Winner))
+            throw new InvalidOperationException("The GIF edit changed before saving.");
+        return await output.SaveNewAsync(path, token);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_closed) return;
+        _closed = true;
+        CancelPending();
+        await _previewGate.WaitAsync().ConfigureAwait(false);
+        try { _reader?.Dispose(); }
+        finally { _previewGate.Release(); }
+        await _measureGate.WaitAsync().ConfigureAwait(false);
+        try { await source.DisposeAsync().ConfigureAwait(false); }
+        finally { _measureGate.Release(); }
+    }
+}

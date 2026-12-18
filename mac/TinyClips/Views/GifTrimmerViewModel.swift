@@ -1,0 +1,330 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+final class GifTrimmerViewModel: ObservableObject {
+    typealias PlaybackScheduler = (TimeInterval, @escaping @MainActor () -> Void) -> () -> Void
+    static let speedOptions: [Double] = [0.5, 0.75, 1.0, 1.1, 1.25, 1.5, 2.0]
+    static let presets = [1, 2, 5, 10]
+
+    let source: GifEditorSource
+    private let sourceReader: GifFrameReader
+    private var fittedReader: GifFrameReader?
+    private let schedulePlayback: PlaybackScheduler
+    private var cancelPlayback: (() -> Void)?
+    private var playbackGeneration = 0
+    private(set) var previewTask: Task<Void, Never>?
+    private var measurementGeneration = 0
+    private(set) var measurementTask: Task<Void, Never>?
+    private var closed = false
+    private var restoreFitted = false
+    private var previewedWinner = false
+
+    @Published private(set) var edit: GifEdit
+    @Published private(set) var instant = 0
+    @Published private(set) var currentFrameCGImage: CGImage?
+    @Published private(set) var isPlaying = false
+    @Published private(set) var isCropping = false
+    @Published private(set) var showingFitted = false
+    @Published private(set) var isMeasuring = false
+    @Published private(set) var winner: GifExport?
+    @Published private(set) var smallest: Int?
+    @Published private(set) var fitError: String?
+    @Published private(set) var previewError: String?
+    @Published var saveError: String?
+    @Published var isSaving = false
+    @Published var draft: CGRect?
+    @Published var trimStartFrame = 0 {
+        didSet { if oldValue != trimStartFrame { changed(seek: trimStartFrame) } }
+    }
+    @Published var trimEndFrame: Int {
+        didSet { if oldValue != trimEndFrame { changed(seek: trimEndFrame) } }
+    }
+    @Published var speed = 1.0 {
+        didSet { if oldValue != speed { changed(seek: currentFrameIndex) } }
+    }
+    @Published var preset = 0 {
+        didSet { if oldValue != preset { measure() } }
+    }
+    @Published var customAmount = "5" {
+        didSet { if oldValue != customAmount, preset == -1 { measure() } }
+    }
+    @Published var megabytes = true {
+        didSet { if oldValue != megabytes, preset == -1 { measure() } }
+    }
+    @Published var priority = GifFitPriority.sharpText {
+        didSet { if oldValue != priority, preset != 0 { measure() } }
+    }
+
+    var totalFrames: Int { source.count }
+    var activeSamples: [GifSample] { showingFitted ? winner?.samples ?? edit.samples : edit.samples }
+    var previewIndex: Int { GifSample.index(at: instant, in: activeSamples) }
+    var currentFrameIndex: Int { edit.samples[GifSample.index(at: instant, in: edit.samples)].sourceIndex }
+    var trimmedDurationSeconds: Double { Double(edit.duration) / 100 }
+    var currentDurationSeconds: Double {
+        source.delays.prefix(edit.range.lowerBound).reduce(0.0) { $0 + max(0.01, $1 / speed) } + Double(instant) / 100
+    }
+    var hasUnsavedChanges: Bool { !edit.isOriginal || preset != 0 }
+    var canSave: Bool {
+        !closed && !isSaving && !isCropping && (preset == 0 || (winner != nil && previewedWinner))
+    }
+    var saveTitle: String { preset != 0 ? "Save Fitted Copy" : source.isVideo ? "Save GIF" : "Save Trimmed" }
+    var limit: GifFitLimit? {
+        if preset == 0 { return nil }
+        let bytes = preset < 0 ? GifFitLimit.parse(customAmount, megabytes: megabytes) ?? 0 : preset * 1_000_000
+        return GifFitLimit(bytes: bytes, priority: priority)
+    }
+    var limitLabel: String {
+        if preset == 0 { return "Off" }
+        if preset > 0 { return "Under \(preset) MB" }
+        if limit?.bytes == 0 { return "Custom" }
+        return "Under \(customAmount) \(megabytes ? "MB" : "KB")"
+    }
+    var status: String {
+        if let saveError { return saveError }
+        if let previewError { return previewError }
+        if isCropping { return "Drag to crop. Arrows move, Option + arrows resize. Esc cancels." }
+        if isMeasuring { return "Measuring…" }
+        if let fitError { return fitError }
+        if let winner {
+            let size = ByteCountFormatter.string(fromByteCount: Int64(winner.byteCount), countStyle: .decimal)
+            return "\(winner.file.width) × \(winner.file.height) · \(winner.samples.count) frames · \(durationLabel) · \(size) measured (\(winner.byteCount.formatted()) bytes)"
+        }
+        if let smallest, let limit {
+            let over = smallest - limit.bytes
+            let detail = over == 0 ? "Exactly at the limit; needs 1 byte less." : "\(over.formatted()) bytes over the limit."
+            return "Smallest tried: \(smallest.formatted()) bytes. \(detail)"
+        }
+        if preset != 0 { return "Measurement canceled." }
+        return "\(Int(edit.size.width)) × \(Int(edit.size.height)) · \(edit.samples.count) frames · \(durationLabel)"
+    }
+    var durationLabel: String { String(format: "%.2f s", trimmedDurationSeconds) }
+
+    convenience init(gifData: GifCaptureData, schedulePlayback: PlaybackScheduler? = nil) {
+        self.init(source: GifEditorSource(capture: gifData), schedulePlayback: schedulePlayback)
+    }
+
+    init(source: GifEditorSource, schedulePlayback: PlaybackScheduler? = nil) {
+        self.source = source
+        sourceReader = source.reader()
+        self.schedulePlayback = schedulePlayback ?? Self.scheduleTimer
+        trimEndFrame = source.count - 1
+        edit = GifEdit(source: source, range: 0...(source.count - 1), speed: 1, crop: nil)
+        display()
+    }
+
+    private static func scheduleTimer(after delay: TimeInterval, action: @escaping @MainActor () -> Void) -> () -> Void {
+        let timer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { _ in
+            DispatchQueue.main.async { action() }
+        }
+        return { timer.invalidate() }
+    }
+
+    private func changed(seek index: Int, crop: CGRect? = nil, applyingCrop: Bool = false) {
+        let range = trimStartFrame...trimEndFrame
+        edit = GifEdit(source: source, range: range, speed: speed, crop: applyingCrop ? crop : edit.crop)
+        instant = edit.samples[min(max(index - trimStartFrame, 0), edit.samples.count - 1)].start
+        measure()
+    }
+
+    func startCrop() {
+        stopPlayback()
+        restoreFitted = showingFitted
+        showingFitted = false
+        draft = edit.crop
+        isCropping = true
+        display()
+    }
+
+    func finishCrop(apply: Bool) {
+        guard isCropping else { return }
+        isCropping = false
+        let crop = draft == source.canvas ? nil : draft
+        draft = nil
+        if apply, crop != edit.crop {
+            changed(seek: currentFrameIndex, crop: crop, applyingCrop: true)
+        } else {
+            selectPreview(fitted: restoreFitted)
+        }
+    }
+
+    func selectPreview(fitted: Bool) {
+        showingFitted = fitted && winner != nil
+        display()
+    }
+
+    func seekTo(frame: Int) {
+        instant = edit.samples[min(max(frame - trimStartFrame, 0), edit.samples.count - 1)].start
+        display()
+    }
+
+    func stepFrame(by offset: Int) {
+        stopPlayback()
+        instant = activeSamples[min(max(previewIndex + offset, 0), activeSamples.count - 1)].start
+        display()
+    }
+
+    func togglePlayback() {
+        if isPlaying {
+            stopPlayback()
+        } else {
+            instant = 0
+            isPlaying = true
+            display()
+        }
+    }
+
+    func stopPlayback() {
+        isPlaying = false
+        cancelPlayback?()
+        cancelPlayback = nil
+        playbackGeneration += 1
+        if previewTask != nil, !closed { display() }
+    }
+
+    func display() {
+        guard !closed else { return }
+        cancelPlayback?()
+        cancelPlayback = nil
+        playbackGeneration += 1
+        let generation = playbackGeneration
+        previewTask?.cancel()
+        previewTask = nil
+        previewError = nil
+        let index = previewIndex
+        let sample = activeSamples[index]
+        let reader = showingFitted ? fittedReader : nil
+        let full = isCropping
+        let edit = self.edit
+        if reader == nil, let capture = source.capture, full || (edit.crop == nil && edit.size == source.canvas.size) {
+            displayed(capture.frames[sample.sourceIndex], generation: generation)
+            return
+        }
+        if !isPlaying { currentFrameCGImage = nil }
+        let sourceReader = self.sourceReader
+        previewTask = Task.detached(priority: .userInitiated) { [weak self] in
+            do {
+                let image: CGImage
+                if let reader { image = try reader.read(index) }
+                else if full { image = try sourceReader.read(sample.sourceIndex) }
+                else { image = try edit.image(at: sample.sourceIndex, reader: sourceReader, size: edit.size) }
+                try Task.checkCancellation()
+                await self?.displayed(image, generation: generation)
+            } catch {
+                if !Task.isCancelled { await self?.previewFailed(error.localizedDescription, generation: generation) }
+            }
+        }
+    }
+
+    private func previewFailed(_ message: String, generation: Int) {
+        guard !closed, playbackGeneration == generation else { return }
+        previewTask = nil
+        stopPlayback()
+        currentFrameCGImage = nil
+        previewError = "Could not preview this frame: \(message)"
+    }
+
+    private func displayed(_ image: CGImage, generation: Int) {
+        guard !closed, playbackGeneration == generation else { return }
+        previewTask = nil
+        if showingFitted { previewedWinner = true }
+        currentFrameCGImage = image
+        guard isPlaying else { return }
+        let index = previewIndex
+        let sample = activeSamples[index]
+        let delay = Double(sample.start + sample.duration - instant) / 100
+        cancelPlayback = schedulePlayback(delay) { [weak self] in
+            guard let self, self.isPlaying, self.playbackGeneration == generation else { return }
+            self.instant = index + 1 < self.activeSamples.count ? self.activeSamples[index + 1].start : 0
+            self.display()
+        }
+    }
+
+    func cancelMeasurement() {
+        measurementGeneration += 1
+        measurementTask?.cancel()
+        isMeasuring = false
+    }
+
+    func measure() {
+        guard !closed else { return }
+        cancelMeasurement()
+        saveError = nil
+        fitError = nil
+        smallest = nil
+        winner = nil
+        fittedReader = nil
+        previewedWinner = false
+        showingFitted = false
+        display()
+        guard let limit else { return }
+        guard limit.bytes > 0 else {
+            fitError = GifEditorError.invalidLimit.localizedDescription
+            return
+        }
+        isMeasuring = true
+        let edit = self.edit
+        let previous = measurementTask
+        let generation = measurementGeneration
+        // Do not overlap two native finalizations even if a canceled one takes time to drain.
+        measurementTask = Task.detached(priority: .utility) { [weak self] in
+            await previous?.value
+            do {
+                try await Task.sleep(for: .milliseconds(300))
+                let result = try GifFitter.measure(edit, limit: limit)
+                try Task.checkCancellation()
+                await self?.measured(.success(result), generation: generation)
+            } catch {
+                if !Task.isCancelled { await self?.measured(.failure(error), generation: generation) }
+            }
+        }
+    }
+
+    private func measured(_ result: Result<GifFitResult, Error>, generation: Int) {
+        guard !closed, generation == measurementGeneration else { return }
+        isMeasuring = false
+        switch result {
+        case .failure(let error):
+            fitError = "Could not measure the GIF: \(error.localizedDescription)"
+        case .success(.missed(let smallest)):
+            self.smallest = smallest
+        case .success(.winner(let output)):
+            winner = output
+            fittedReader = GifFrameReader(file: output.file)
+            if isCropping { restoreFitted = true }
+            else { selectPreview(fitted: true) }
+        }
+    }
+
+    func save(to url: URL, asCopy: Bool) async throws -> URL {
+        guard canSave else { throw GifEditorError.invalidOutput }
+        isSaving = true
+        defer { isSaving = false }
+        saveError = nil
+        stopPlayback()
+        let edit = self.edit
+        let approved = winner
+        let task = Task.detached(priority: .userInitiated) {
+            let output = try approved ?? GifFitter.trim(edit)
+            return try output.save(to: url, asCopy: asCopy || approved != nil || edit.source.isVideo)
+        }
+        return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+    }
+
+    func exportGif(to url: URL, trimmed: Bool) throws -> URL {
+        guard canSave, preset == 0 else { throw GifEditorError.invalidOutput }
+        stopPlayback()
+        let snapshot = trimmed ? edit : GifEdit(source: source, range: 0...(totalFrames - 1), speed: speed, crop: nil)
+        return try GifFitter.trim(snapshot).save(to: url, asCopy: source.isVideo)
+    }
+
+    func close() {
+        guard !closed else { return }
+        closed = true
+        cancelMeasurement()
+        stopPlayback()
+        previewTask?.cancel()
+        let source = self.source
+        if source.isVideo { Task.detached { source.close() } }
+    }
+}

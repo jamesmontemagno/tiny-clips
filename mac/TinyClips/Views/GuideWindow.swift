@@ -224,9 +224,14 @@ private struct GuideWindowView: View {
             }
             sectionCard(title: "Trim or take a frame", icon: "scissors") {
                 feature("Keep only what matters", "Enable the video or GIF trimmer in Settings, or reopen a capture from the library. In the video trimmer, press I and O to set In and Out at the playhead, or drag the handles over the waveform. The footer shows what will be saved: a saved recording gets a new copy and the original is kept. Output speed changes the saved video's length, and video can be saved without audio.")
-                feature("Unsaved recordings", "With Save immediately off, the trimmer holds the only copy. Save the selection only, or turn on Also keep full recording to save both. Closing always asks before discarding it.")
+                feature("Unsaved videos", "With Save immediately off, the trimmer holds the only copy. Save the selection only, or turn on Also keep full recording to save both. Closing always asks before discarding it.")
                 feature("Still images", "Step through frames, then use the Frame menu to copy the frame at the playhead or save it as an image, without saving the video.")
                 feature("Need editable layers?", "Record Video always makes an ordinary recording. Start Studio Recording… instead when you want to change the camera layout or add timeline edits afterward.")
+            }
+            sectionCard(title: "Edit a GIF", icon: "crop") {
+                feature("Check the loop", "Set In and Out, choose the speed, and play the selection. Crop applies to every frame. Arrows move the crop, Option + arrows resize it, and Esc cancels. Use More to copy or save a frame. Leave Fit to Size off for Save Trimmed.")
+                feature("Meet a size limit", "Choose a preset or enter decimal KB or MB. Sharp text tries fewer motion samples first. Smooth motion tries smaller dimensions first. Compare Edited and Fitted at 1:1 and drag to pan. Save Fitted Copy writes that exact GIF under the limit and keeps the original file.")
+                feature("If the loop is still too large", "Check the smallest measured size. Crop, shorten the selection, raise the limit, or turn it off. Fitting never cuts time from the loop.")
             }
         }
     }
