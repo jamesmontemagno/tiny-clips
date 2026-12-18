@@ -93,7 +93,9 @@ public sealed partial class StudioPlanChapters
         return title.Length == 0 || title.Any(char.IsControl) || FileLikeTitle().IsMatch(title) ? null : title;
     }
 
-    [GeneratedRegex(@"[/\\]|^[A-Za-z]:\S|(?:^|[^ .])\.[\p{L}\p{N}]{1,16}$", RegexOptions.CultureInvariant)]
+    // A numeric suffix after a digit is usually a decimal or version, not a file extension.
+    [GeneratedRegex(@"[/\\]|^[A-Za-z]:\S|(?:^|[^ .])\.(?:\p{L}[\p{L}\p{N}]{0,15}|7z|3g[2p])$|[^ .\p{N}]\.[0-9]{1,16}$",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex FileLikeTitle();
 
     internal static string FormatTime(double seconds)

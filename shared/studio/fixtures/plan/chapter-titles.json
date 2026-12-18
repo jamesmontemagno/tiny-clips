@@ -1,0 +1,21 @@
+{
+  "accepted": [
+    "New in Tiny Clips 3.0",
+    "Install .NET 11.0",
+    "API v1.2.3",
+    "Troubleshooting (continued)"
+  ],
+  "blocked": [
+    "",
+    " \t ",
+    "Private Demo.MOV",
+    "personal-notes.txt",
+    "frames.001",
+    "backup.7z",
+    "clip.3gp",
+    ".env",
+    "/Users/creator/private/Demo",
+    "C:\\private\\Demo",
+    "C:private-demo"
+  ]
+}

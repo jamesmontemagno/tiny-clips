@@ -65,6 +65,27 @@ public sealed class StudioPlanTests
         Assert.IsType<StudioPlanChapters>(StudioPlanChapters.Build(project,
             project.Timeline is { Clips.Length: > 0 } lane ? new(lane, project.MediaSources!) : null));
 
+    [Fact]
+    public void ChapterTitlesAcceptDecimalsAndVersionsWithoutCopyingFileLikeLabels()
+    {
+        using var cases = JsonDocument.Parse(File.ReadAllText(Path.Combine(PlanFixtures, "chapter-titles.json")));
+        var chapter = new StudioPlanChapter("segment", "take", "clip", 0, 1, "");
+        foreach (var value in cases.RootElement.GetProperty("accepted").EnumerateArray())
+        {
+            var title = value.GetString()!;
+            var preview = StudioPlanChapters.Preview([(chapter, title, true)]);
+            Assert.Equal($"00:00 {title}", preview.Text);
+            Assert.Null(preview.Message);
+        }
+        foreach (var value in cases.RootElement.GetProperty("blocked").EnumerateArray())
+        {
+            var title = value.GetString()!;
+            Assert.Empty((chapter with { WorkingTitle = title }).SuggestedTitle);
+            Assert.Equal(("", "Replace blank or file-like titles, or leave them out."),
+                StudioPlanChapters.Preview([(chapter, title, true)]));
+        }
+    }
+
     [Theory]
     [MemberData(nameof(ReconcileCases))]
     public void SharedReconcileCasesMatch(string name)

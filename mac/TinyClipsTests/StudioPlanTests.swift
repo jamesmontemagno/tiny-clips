@@ -54,6 +54,28 @@ final class StudioPlanTests: XCTestCase {
         try XCTUnwrap(StudioPlanChapters(manifest: project, map: StudioTimelineMap(project: project)))
     }
 
+    func testChapterTitlesAcceptDecimalsAndVersionsWithoutCopyingFileLikeLabels() throws {
+        struct Cases: Decodable {
+            let accepted: [String]
+            let blocked: [String]
+        }
+        let cases = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: StudioPlanFixtures.url("chapter-titles.json")))
+        func chapter(_ title: String) -> StudioPlanChapter {
+            StudioPlanChapter(id: "segment", takeID: "take", clipID: "clip", start: 0, end: 1, workingTitle: title)
+        }
+        for title in cases.accepted {
+            let preview = StudioPlanChapters.preview([(chapter(""), title, true)])
+            XCTAssertEqual(preview.text, "00:00 \(title)")
+            XCTAssertNil(preview.message)
+        }
+        for title in cases.blocked {
+            XCTAssertEqual(chapter(title).suggestedTitle, "", title)
+            let preview = StudioPlanChapters.preview([(chapter(""), title, true)])
+            XCTAssertEqual(preview.text, "", title)
+            XCTAssertEqual(preview.message, "Replace blank or file-like titles, or leave them out.", title)
+        }
+    }
+
     func testReconcileFixturesMatchTheirExpectedPlanAndTimeline() throws {
         let files = try StudioPlanFixtures.files(in: "reconcile")
         XCTAssertEqual(files.count, 4)
