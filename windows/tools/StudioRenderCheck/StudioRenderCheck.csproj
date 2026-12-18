@@ -15,6 +15,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\TinyClips.Core\TinyClips.Core.csproj" />
     <None Include="..\..\..\mac\TinyClipsTests\Fixtures\StudioRendering\*" Link="TimelineFixture\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\shared\studio\fixtures\timeline\finished-captions.json" Link="TimelineFixture\finished-captions.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

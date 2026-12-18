@@ -142,6 +142,7 @@ public sealed partial class StudioViewModel : ObservableObject
             timeProvider,
             captionGenerator);
         _session.Changed += OnSessionChanged;
+        _session.CaptionTextCommitRequested += CommitCaptionText;
         _session.Exported += OnSessionExported;
         _session.ScreenRecordingSaved += OnSessionScreenRecordingSaved;
         _session.ErrorReported += OnSessionErrorReported;
@@ -607,6 +608,9 @@ public sealed partial class StudioViewModel : ObservableObject
     /// </summary>
     public Func<StudioExportOptionsModel, Task<bool>>? ChooseExportOptions { get; set; }
 
+    /// <summary>Only an explicit "Export without captions" answer authorizes a movie with neither track.</summary>
+    public Func<StudioExportOptionsModel, Task<bool>>? ChooseExportWithoutCaptionsOptions { get; set; }
+
     private bool _isChoosingExport;
 
     /// <summary>
@@ -619,11 +623,19 @@ public sealed partial class StudioViewModel : ObservableObject
         if (_isChoosingExport || !_session.CanExport) return StudioExportOutcome.NotStarted;
         StudioExportTarget target;
         StudioExportChoice choice;
+        var finished = UsesFinishedCaptions;
+        var omitCaptions = IsCaptionReviewRequired;
+        if (omitCaptions && ChooseExportWithoutCaptionsOptions is null)
+        {
+            ShowError(StudioFinishedCaptionTrack.ReviewMessage);
+            return StudioExportOutcome.NotStarted;
+        }
+
         _isChoosingExport = true;
         try
         {
             Pause();
-            var chosen = await ChooseExportChoiceAsync();
+            var chosen = await ChooseExportChoiceAsync(omitCaptions);
             if (!_session.CanExport) return StudioExportOutcome.NotStarted;
             if (chosen is not { } answered) return StudioExportOutcome.Cancelled;
             choice = answered;
@@ -643,6 +655,13 @@ public sealed partial class StudioViewModel : ObservableObject
             var path = await ChooseExportFile(folder, StudioProjectFolder.FolderName(ClipName) + ".mp4");
             if (path is null) return StudioExportOutcome.Cancelled;
             if (!_session.CanExport) return StudioExportOutcome.NotStarted;
+            CommitCaptionText();
+            if (finished != UsesFinishedCaptions || omitCaptions != IsCaptionReviewRequired)
+            {
+                ShowError("The caption output changed. Choose the export options again.");
+                return StudioExportOutcome.NotStarted;
+            }
+
             target = StudioExportTarget.Capture(path);
         }
         catch (Exception ex)
@@ -656,7 +675,7 @@ public sealed partial class StudioViewModel : ObservableObject
         }
 
         var wasExporting = _session.IsExporting;
-        var export = _session.ExportAsync(() => target.Path, _settings.VideoCodec, target, choice);
+        var export = _session.ExportAsync(() => target.Path, _settings.VideoCodec, target, choice, omitCaptions);
         if (!wasExporting && _session.IsExporting)
         {
             Announce("Export started.", "StudioExportStarted", StudioAnnouncementKind.Information);
@@ -676,12 +695,13 @@ public sealed partial class StudioViewModel : ObservableObject
     public void CancelExport() => _session.CancelExport();
 
     // The saved choice is what Export offers first. Null when the user decided against exporting.
-    private async Task<StudioExportChoice?> ChooseExportChoiceAsync()
+    private async Task<StudioExportChoice?> ChooseExportChoiceAsync(bool omitCaptions)
     {
         var saved = new StudioExportChoice(_settings.StudioExportResolution, _settings.StudioExportQuality);
-        if (ChooseExportOptions is not { } ask || _session.Project is not { } project)
+        var ask = omitCaptions ? ChooseExportWithoutCaptionsOptions : ChooseExportOptions;
+        if (ask is null || _session.Model?.Manifest is not { } project)
         {
-            return saved;
+            return omitCaptions ? null : saved;
         }
 
         var options = StudioExportPresets.CreateOptions(project, _settings.VideoCodec, saved);
@@ -714,6 +734,8 @@ public sealed partial class StudioViewModel : ObservableObject
     /// </summary>
     public Task CloseAsync(bool deleteProject)
     {
+        if (!deleteProject && IsEditable) CommitCaptionText();
+        _session.CaptionTextCommitRequested -= CommitCaptionText;
         _originalAudioCancel?.Cancel();
         DetachAnnotationClipboard();
         _captionNoticeTimer?.Dispose();
@@ -764,6 +786,7 @@ public sealed partial class StudioViewModel : ObservableObject
             RememberAnnotationStateAtPlayhead();
             RememberSceneStateAtPlayhead();
             RememberCaptionStateAtPlayhead();
+            AnnounceCaptionReviewIfNeeded();
             UpdatePanelsForEmptyPlan();
             OnPropertyChanged(string.Empty);
         }
@@ -831,6 +854,7 @@ public sealed partial class StudioViewModel : ObservableObject
             if (e.Includes(StudioEditorChanges.Captions))
             {
                 Raise(CaptionGenerationPropertyNames);
+                if (!IsGeneratingCaptions) Raise(CaptionReviewPropertyNames);
             }
 
             if (e.Includes(StudioEditorChanges.ProjectFolder))
@@ -844,6 +868,7 @@ public sealed partial class StudioViewModel : ObservableObject
         {
             if (IsRecordingNarration) StopNarration();
             OnPropertyChanged(nameof(Preview));
+            OnPropertyChanged(nameof(CanReplayDraftCaption));
         }
 
         if (_session.State != _lastState)

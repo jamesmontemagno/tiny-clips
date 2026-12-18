@@ -11,8 +11,27 @@
 
     <StackPanel MinWidth="380" Spacing="16">
         <TextBlock
+            x:Name="DescriptionText"
             Text="It has not been saved as a project. Keep it as a draft to finish later from Settings → Studio → Drafts, or delete it."
             TextWrapping="Wrap" />
+
+        <StackPanel x:Name="CaptionWarning" Spacing="6" Visibility="Collapsed">
+            <TextBlock
+                AutomationProperties.AutomationId="StudioCloseCaptionReviewWarning"
+                Style="{StaticResource BodyStrongTextBlockStyle}"
+                Text="Audio changed — review captions"
+                TextWrapping="Wrap" />
+            <TextBlock
+                Text="You can export this movie without captions. The project won’t change, and Studio will stay open."
+                TextWrapping="Wrap" />
+            <Button
+                x:Name="ExportWithoutCaptionsButton"
+                AutomationProperties.AutomationId="StudioCloseExportWithoutCaptionsButton"
+                AutomationProperties.HelpText="Audio changed. Leave captions out of this movie only and keep editing."
+                Click="OnExportWithoutCaptionsClick"
+                Content="Export without captions…"
+                IsTabStop="False" />
+        </StackPanel>
 
         <!--
             Esc has to mean Cancel and Enter must never delete, so Delete sits here, looking like

@@ -18,7 +18,12 @@ dissolves shorten the project by their overlap and linearly crossfade both pictu
 track gains, and keeps speed-changed stretches silent. Export presets estimate the full lane
 duration and whether any resolved clip is unmuted.
 
-The same encoder fallback, atomic output placement and cancellation path serves both versions.
+For **Finished video**, `StudioCaptionAudio` reads that same pre-encode mix as 16 kHz mono,
+including narration, silences and the full picture clock. No intermediate movie is made.
+The v4 finished track suppresses source captions on every layer. `StudioTimelineRenderer`
+draws the reviewed track once after blending, using the same project-time cues as SRT and WebVTT.
+
+The same encoder fallback, atomic output placement and cancellation path serves all versions.
 `StudioRenderCheck --only timeline` verifies decoded frames/sound, posters, live preview,
 source-local effects, the Mac rotation/camera fixtures, software rendering and cancellation.
 No additional Agent commands are required: callers of the existing exporter receive v2 support.

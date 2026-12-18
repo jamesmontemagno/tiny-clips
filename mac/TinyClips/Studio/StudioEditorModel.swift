@@ -458,6 +458,7 @@ struct StudioEditorModel: Equatable, Sendable {
             normalizeTrim()
             sortStoredZooms()
         }
+        refreshFinishedMix()
         exportedState = project.exports.isEmpty ? nil : editableState
     }
 
@@ -641,6 +642,7 @@ struct StudioEditorModel: Equatable, Sendable {
         if let previous = undoStack.popLast() {
             redoStack.append(editableState)
             manifest = previous.applied(to: manifest)
+            refreshFinishedMix()
         }
         if wasGrouping {
             beginEditingGroup()
@@ -657,6 +659,7 @@ struct StudioEditorModel: Equatable, Sendable {
         if let next = redoStack.popLast() {
             undoStack.append(editableState)
             manifest = next.applied(to: manifest)
+            refreshFinishedMix()
         }
         if wasGrouping {
             beginEditingGroup()
@@ -1757,21 +1760,76 @@ struct StudioEditorModel: Equatable, Sendable {
         project.sources.screen.audioTracks?.contains(kind.rawValue) ?? false
     }
 
+    private var finishedMix: String?
+    private var finishedDuration = 0.0
+    var usesFinishedCaptions: Bool { manifest.timeline?.finishedCaptions?.active == true }
+    var finishedCaptionsStale: Bool {
+        guard let track = manifest.timeline?.finishedCaptions else { return false }
+        return track.reviewedMix != finishedMix
+    }
+    var captionDuration: Double { usesFinishedCaptions ? finishedDuration : sourceDuration }
+    var editingCaptions: StudioCaptions {
+        guard let track = manifest.timeline?.finishedCaptions, track.active else { return project.captions }
+        return StudioCaptions(language: track.language, cues: track.cues)
+    }
+    var editingCaptionOverlay: StudioCaptionOverlay {
+        guard let track = manifest.timeline?.finishedCaptions, track.active else { return project.overlays.captions }
+        return track.overlay
+    }
+
+    // Update on a committed edit, not during a gesture or as the playhead advances.
+    private mutating func refreshFinishedMix() {
+        guard manifest.timeline?.finishedCaptions != nil, let map = try? StudioTimelineMap(project: manifest) else {
+            finishedMix = nil
+            finishedDuration = 0
+            return
+        }
+        finishedMix = try? StudioFinishedCaptionTrack.fingerprint(manifest)
+        finishedDuration = map.duration
+    }
+
+    private mutating func editFinishedTrack(_ change: (inout StudioFinishedCaptions) -> Void) {
+        guard var track = manifest.timeline?.finishedCaptions else { return }
+        change(&track)
+        var state = editableState
+        state.timeline?.finishedCaptions = track
+        applyManifestEdit(state)
+    }
+
+    mutating func setFinishedCaptionsActive(_ active: Bool) {
+        editFinishedTrack { $0.active = active }
+    }
+
+    mutating func markFinishedCaptionsReviewed() {
+        guard usesFinishedCaptions, let finishedMix else { return }
+        editFinishedTrack { $0.reviewedMix = finishedMix }
+    }
+
+    private mutating func editCaptionOverlay(_ change: (inout StudioCaptionOverlay) -> Void) {
+        if usesFinishedCaptions { editFinishedTrack { change(&$0.overlay) } }
+        else { mutate { change(&$0.overlays.captions) } }
+    }
+
+    private mutating func editCues(_ change: (inout [StudioCaptionCue]) -> Void) {
+        if usesFinishedCaptions { editFinishedTrack { change(&$0.cues) } }
+        else { mutate { change(&$0.captions.cues) } }
+    }
+
     /// Whether the captions are drawn into the picture (section 15.4 of the project format).
     mutating func setCaptionsDrawn(_ isDrawn: Bool) {
-        mutate { $0.overlays.captions.enabled = isDrawn }
+        editCaptionOverlay { $0.enabled = isDrawn }
     }
 
     mutating func setCaptionSize(_ size: StudioCaptionSize) {
-        mutate { $0.overlays.captions.size = size }
+        editCaptionOverlay { $0.size = size }
     }
 
     mutating func setCaptionPosition(_ position: StudioCaptionPosition) {
-        mutate { $0.overlays.captions.position = position }
+        editCaptionOverlay { $0.position = position }
     }
 
     mutating func setCaptionAppearance(_ appearance: StudioCaptionAppearance) {
-        mutate { $0.overlays.captions.appearance = appearance }
+        editCaptionOverlay { $0.appearance = appearance }
     }
 
     mutating func setClickRingsEnabled(_ isEnabled: Bool) {
@@ -1784,7 +1842,7 @@ struct StudioEditorModel: Equatable, Sendable {
 
     // MARK: - Captions
     //
-    // An index is a cue's place in `project.captions.cues`. What this app writes there is in time
+    // An index is a cue's place in `editingCaptions.cues`. What this app writes there is in time
     // order, and what an agent or another app wrote need not be. Each edit is one undo step.
 
     /// Puts `cues` in place of the captions: section 15.5 of the project format.
@@ -1810,12 +1868,12 @@ struct StudioEditorModel: Equatable, Sendable {
     /// the cue already says changes nothing.
     @discardableResult
     mutating func setCaptionText(at index: Int, to text: String) -> Bool {
-        guard project.captions.cues.indices.contains(index) else { return false }
+        guard editingCaptions.cues.indices.contains(index) else { return false }
         let cleaned = StudioCaptionResolver.cleanText(text)
-        guard cleaned != StudioCaptionResolver.cleanText(project.captions.cues[index].text) else { return false }
-        mutate {
-            $0.captions.cues[index].text = cleaned
-            $0.captions.cues[index].words = []
+        guard cleaned != StudioCaptionResolver.cleanText(editingCaptions.cues[index].text) else { return false }
+        editCues {
+            $0[index].text = cleaned
+            $0[index].words = []
         }
         return true
     }
@@ -1823,8 +1881,8 @@ struct StudioEditorModel: Equatable, Sendable {
     /// Takes a cue out. False when there is no such cue.
     @discardableResult
     mutating func removeCaption(at index: Int) -> Bool {
-        guard project.captions.cues.indices.contains(index) else { return false }
-        mutate { $0.captions.cues.remove(at: index) }
+        guard editingCaptions.cues.indices.contains(index) else { return false }
+        editCues { $0.remove(at: index) }
         return true
     }
 
@@ -1833,13 +1891,13 @@ struct StudioEditorModel: Equatable, Sendable {
     @discardableResult
     mutating func retimeCaption(at index: Int, edge: StudioCaptionEdge, to sourceTime: Double) -> Int? {
         guard let result = StudioCaptionEditing.retime(
-            project.captions.cues,
+            editingCaptions.cues,
             at: index,
             edge: edge,
             to: sourceTime,
-            sourceDuration: sourceDuration
+            sourceDuration: captionDuration
         ) else { return nil }
-        mutate { $0.captions.cues = result.cues }
+        editCues { $0 = result.cues }
         return result.index
     }
 
@@ -1847,8 +1905,8 @@ struct StudioEditorModel: Equatable, Sendable {
     /// cannot be split there.
     @discardableResult
     mutating func splitCaption(at index: Int, sourceTime: Double) -> Int? {
-        guard let result = StudioCaptionEditing.split(project.captions.cues, at: index, time: sourceTime) else { return nil }
-        mutate { $0.captions.cues = result.cues }
+        guard let result = StudioCaptionEditing.split(editingCaptions.cues, at: index, time: sourceTime) else { return nil }
+        editCues { $0 = result.cues }
         return result.index
     }
 
@@ -1856,17 +1914,17 @@ struct StudioEditorModel: Equatable, Sendable {
     /// there is no cue after it.
     @discardableResult
     mutating func mergeCaptionWithNext(at index: Int) -> Int? {
-        guard let result = StudioCaptionEditing.mergeWithNext(project.captions.cues, at: index) else { return nil }
-        mutate { $0.captions.cues = result.cues }
+        guard let result = StudioCaptionEditing.mergeWithNext(editingCaptions.cues, at: index) else { return nil }
+        editCues { $0 = result.cues }
         return result.index
     }
 
     /// Makes the safe fixes of section 15.6, and says how many things changed.
     @discardableResult
     mutating func fixCaptions() -> Int {
-        let result = StudioCaptionQuality.fix(project.captions.cues, sourceDuration: sourceDuration)
+        let result = StudioCaptionQuality.fix(editingCaptions.cues, sourceDuration: captionDuration)
         if result.applied > 0 {
-            mutate { $0.captions.cues = result.cues }
+            editCues { $0 = result.cues }
         }
         return result.applied
     }
@@ -2299,6 +2357,7 @@ struct StudioEditorModel: Equatable, Sendable {
 
     private mutating func pushUndo(_ snapshot: StudioEditableState) {
         guard snapshot != editableState else { return }
+        refreshFinishedMix()
         undoStack.append(snapshot)
         if undoStack.count > Self.maximumUndoDepth {
             undoStack.removeFirst(undoStack.count - Self.maximumUndoDepth)

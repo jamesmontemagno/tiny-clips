@@ -54,6 +54,7 @@ public static class StudioProjectJson
             };
             project = ApplyDefaults(project, json);
             StudioTimelineSound.Validate(project);
+            StudioFinishedCaptionTrack.Validate(project);
             if (project.SchemaVersion >= 2 && project.Timeline is { Clips.Length: > 0 } timeline)
             {
                 _ = new StudioTimelineMap(timeline, project.MediaSources!);
@@ -81,7 +82,7 @@ public static class StudioProjectJson
         }
 
         var json = JsonSerializer.Serialize(project, StudioJsonContext.Default.StudioProject);
-        if (project.SchemaVersion >= 2)
+        if (project.SchemaVersion >= 2 || project.Timeline?.FinishedCaptions is not null)
         {
             _ = ReadProject(json);
         }
@@ -125,6 +126,13 @@ public static class StudioProjectJson
         var schemaVersion = hasSchemaVersion && root.GetProperty("schemaVersion").ValueKind == JsonValueKind.Number
             ? root.GetProperty("schemaVersion").GetInt32()
             : StudioProject.CurrentSchemaVersion;
+        if (HasNonNull(root, "timeline", "finishedCaptions"))
+        {
+            var track = root.GetProperty("timeline").GetProperty("finishedCaptions");
+            if (track.ValueKind != JsonValueKind.Object || !track.TryGetProperty("active", out var active)
+                || active.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw new StudioProjectInvalidException("Finished captions require an explicit active flag.");
+        }
         var hasPlan = HasNonNull(root, "plan");
         if (hasPlan)
         {
@@ -637,6 +645,11 @@ public static class StudioProjectJson
             Clips = element.TryGetProperty("clips", out var clips) ? NormalizeClips(timeline.Clips, clips) : [],
             AudioSources = timeline.AudioSources is null ? null : NonNullItems(timeline.AudioSources),
             AudioClips = audioClips,
+            FinishedCaptions = timeline.FinishedCaptions is { } track ? track with
+            {
+                Cues = NormalizeCaptions(new StudioCaptions { Cues = track.Cues }).Cues,
+                Overlay = track.Overlay ?? new StudioCaptionOverlay(),
+            } : null,
         };
     }
 

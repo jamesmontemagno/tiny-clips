@@ -1630,6 +1630,7 @@ public sealed partial class StudioEditorSession
 
     private void PausePreview()
     {
+        _captionReplay = null;
         var wasPlaying = IsPlaying;
         _preview?.Pause();
         IsPlaying = false;
@@ -1721,8 +1722,13 @@ public sealed partial class StudioEditorSession
         _selectedCutIndex = null;
         _selectedSpeedIndex = null;
         _selectedAnnotationIndex = null;
-        _selectedCaptionIndex = null;
-        _selectedCaptionList = null;
+        // A finished cue can span a cut or a join. Following the picture into another
+        // recording must not close its editor or discard text being typed for it.
+        if (Model?.UsesFinishedCaptions != true)
+        {
+            _selectedCaptionIndex = null;
+            _selectedCaptionList = null;
+        }
     }
 
     // Preview events. These three arrive on a worker thread.
@@ -1761,6 +1767,12 @@ public sealed partial class StudioEditorSession
         var position = preview.Position;
         if (!double.IsFinite(position))
         {
+            return;
+        }
+
+        if (_captionReplay is { } replay && (model.IsTimeline ? position : model.GetOutputTime(position)) >= replay.End)
+        {
+            SeekCaptionPassage(replay.Start);
             return;
         }
 
@@ -1825,6 +1837,12 @@ public sealed partial class StudioEditorSession
 
         // The preview stopped by itself: the end of the recording, or an interruption.
         IsPlaying = false;
+        if (_captionReplay is { } replay)
+        {
+            SeekCaptionPassage(replay.Start);
+            return;
+        }
+
         var position = preview.Position;
         if (model.IsTimeline)
         {
@@ -1955,9 +1973,14 @@ public sealed partial class StudioEditorSession
 
     // Export
 
+    public Task<StudioExportOutcome> ExportAsync(
+        Func<string> createOutputPath, VideoCodec codec, StudioExportTarget? selectedTarget = null, StudioExportChoice? choice = null) =>
+        ExportAsync(createOutputPath, codec, selectedTarget, choice, omitCaptions: false);
+
     /// <summary>
     /// Renders the project to a video. Does nothing unless <see cref="CanExport"/>. The edits are
-    /// saved first, because the export link is written into the saved project.
+    /// saved first, because the export link is written into the saved project. An explicit
+    /// captionless copy is not an export of that saved composition and never updates the link.
     /// </summary>
     /// <param name="createOutputPath">
     /// Returns the full path to write, in the folder and with the name the app gives a saved video.
@@ -1967,8 +1990,11 @@ public sealed partial class StudioEditorSession
     /// <param name="codec">The video codec chosen in settings.</param>
     /// <param name="selectedTarget">The file the user chose, when one was.</param>
     /// <param name="choice">The size and quality to export at; <see cref="StudioExportChoice.Default"/> when not given.</param>
+    /// <param name="omitCaptions">An explicit choice to leave the finished captions out of this movie only.</param>
     /// <returns>How the export ended. The task itself never fails.</returns>
-    public Task<StudioExportOutcome> ExportAsync(Func<string> createOutputPath, VideoCodec codec, StudioExportTarget? selectedTarget = null, StudioExportChoice? choice = null)
+    public Task<StudioExportOutcome> ExportAsync(
+        Func<string> createOutputPath, VideoCodec codec, StudioExportTarget? selectedTarget,
+        StudioExportChoice? choice, bool omitCaptions)
     {
         ArgumentNullException.ThrowIfNull(createOutputPath);
         if (!CanExport || Model is not { } model || _paths is not { } paths)
@@ -1977,12 +2003,23 @@ public sealed partial class StudioEditorSession
         }
 
         Pause();
-        if (!SaveNow())
+        // Check the live mix after any dialogs. In particular, a change of output must
+        // never turn "without captions" into an export of the original clip transcripts.
+        if ((omitCaptions && !model.UsesFinishedCaptions)
+            || (!omitCaptions && model.UsesFinishedCaptions && StudioFinishedCaptionTrack.IsStale(model.Manifest)))
+        {
+            ReportError(StudioEditorErrorKind.Export, omitCaptions
+                ? "The caption output changed. Choose the export options again."
+                : StudioFinishedCaptionTrack.ReviewMessage);
+            return Task.FromResult(StudioExportOutcome.NotStarted);
+        }
+
+        if (!omitCaptions && !SaveNow())
         {
             return Task.FromResult(StudioExportOutcome.NotStarted);
         }
 
-        var task = ExportCoreAsync(model, paths, createOutputPath, codec, selectedTarget, choice ?? StudioExportChoice.Default);
+        var task = ExportCoreAsync(model, paths, createOutputPath, codec, selectedTarget, choice ?? StudioExportChoice.Default, omitCaptions);
         _exportTask = task;
         return task;
     }
@@ -1996,7 +2033,8 @@ public sealed partial class StudioEditorSession
         Func<string> createOutputPath,
         VideoCodec codec,
         StudioExportTarget? selectedTarget,
-        StudioExportChoice choice)
+        StudioExportChoice choice,
+        bool omitCaptions)
     {
         var generation = ++_exportGeneration;
         var cancellation = new CancellationTokenSource();
@@ -2005,8 +2043,8 @@ public sealed partial class StudioEditorSession
         ExportProgress = 0;
         RaiseChanged(StudioEditorChanges.All);
 
-        var project = model.Manifest;
-        var rendered = model.EditableState;
+        var project = omitCaptions ? StudioFinishedCaptionTrack.OmitForMovie(model.Manifest) : model.Manifest;
+        var rendered = omitCaptions ? null : model.EditableState;
         var events = _events;
         string? outputPath = null;
         string? stagedPath = null;
@@ -2040,7 +2078,7 @@ public sealed partial class StudioEditorSession
                 : ex.Message.Replace(stagedPath, outputPath, StringComparison.OrdinalIgnoreCase);
         }
 
-        if (isWritten)
+        if (isWritten && !omitCaptions)
         {
             // The Clips Library thumbnail. The video is what matters, so a failure here is ignored.
             await WritePosterQuietlyAsync(project, events, paths, cancellation.Token).ConfigureAwait(false);
@@ -2064,7 +2102,7 @@ public sealed partial class StudioEditorSession
         string? stagedPath,
         string? outputPath,
         Func<string> createOutputPath,
-        StudioEditableState rendered,
+        StudioEditableState? rendered,
         string? failure,
         StudioExportTarget? selectedTarget)
     {
@@ -2092,9 +2130,12 @@ public sealed partial class StudioEditorSession
                 {
                     placedPath = StudioFilePlacement.Place(stagedPath, outputPath, createOutputPath, "the video was being made");
                 }
-                var saved = _store.RecordExport(ProjectId, placedPath);
-                Model?.RefreshBookkeeping(saved);
-                Model?.MarkExported(rendered);
+                if (rendered is not null)
+                {
+                    var saved = _store.RecordExport(ProjectId, placedPath);
+                    Model?.RefreshBookkeeping(saved);
+                    Model?.MarkExported(rendered);
+                }
                 exportedPath = placedPath;
             }
             catch (Exception ex)
@@ -2279,6 +2320,8 @@ public sealed partial class StudioEditorSession
     {
         var wasReady = IsReady;
         _isClosed = true;
+        FinishedCaptionDraft = null;
+        _captionReplay = null;
         FinishAnnotationPreview();
         _lifetime.Cancel();
         _exportCancellation?.Cancel();
@@ -2310,6 +2353,7 @@ public sealed partial class StudioEditorSession
         }
 
         await WaitQuietlyAsync(_audioTask).ConfigureAwait(false);
+        await WaitQuietlyAsync(_captionApplication).ConfigureAwait(false);
         await WaitQuietlyAsync(Task.WhenAll(_sourcePeaksTasks)).ConfigureAwait(false);
 
         // A screen recording that is being saved as a video is waited for; that never fails.

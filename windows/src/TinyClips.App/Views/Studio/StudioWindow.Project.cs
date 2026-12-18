@@ -307,6 +307,24 @@ public sealed partial class StudioWindow
         return null;
     }
 
+    private async Task<bool> ConfirmFinishedCaptionUpgradeAsync(StudioFinishedCaptionDraft draft)
+    {
+        if (_isClosed || _isPromptOpen) return false;
+        var message = "Applying finished captions upgrades this project to version 4. Older versions of Tiny Clips won’t open it.";
+        if (draft.RequiresConversion) message += "\n\nStudio will convert the recording to a one-clip timeline.";
+        if (draft.RequiresCopy) message += " It will copy the original video into this project and leave the original file unchanged.";
+        var dialog = new ContentDialog
+        {
+            Title = draft.RequiresCopy ? "Convert the project and copy the video?" : "Upgrade this project?",
+            Content = message,
+            PrimaryButtonText = draft.RequiresCopy ? "Copy and apply" : draft.RequiresConversion ? "Convert and apply" : "Upgrade and apply",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        AutomationProperties.SetAutomationId(dialog, "StudioConfirmFinishedCaptionUpgrade");
+        return await ShowPromptAsync(dialog) == ContentDialogResult.Primary && !_isClosed;
+    }
+
     private async Task<string?> ChooseCaptionFileAsync()
     {
         if (_isClosed || _isPromptOpen) return null;
@@ -404,9 +422,9 @@ public sealed partial class StudioWindow
     /// button or Ctrl+E. It counts as a question while it is
     /// open, so no key of the editor acts under it. The answer is given once the flyout has gone.
     /// </summary>
-    private async Task<bool> ChooseExportOptionsAsync(StudioExportOptionsModel options)
+    private async Task<bool> ChooseExportOptionsAsync(StudioExportOptionsModel options, bool omitCaptions)
     {
-        if (!_projects.AsksForExportOptions)
+        if (!_projects.AsksForExportOptions && !omitCaptions)
         {
             return true;
         }
@@ -418,7 +436,10 @@ public sealed partial class StudioWindow
 
         var answer = new TaskCompletionSource<bool>();
         var confirmed = false;
-        var panel = new StudioExportOptionsPanel(options) { RequestedTheme = RootGrid.RequestedTheme };
+        var panel = new StudioExportOptionsPanel(options, ViewModel.FinishedCaptionsStale, omitCaptions)
+        {
+            RequestedTheme = RootGrid.RequestedTheme,
+        };
         var flyout = new Flyout { Content = panel, Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
         panel.Answered += (_, goesOn) =>
         {

@@ -571,4 +571,368 @@ final class StudioTimelineRenderingTests: XCTestCase {
         XCTAssertNil(first.cameraTrackID)
         XCTAssertEqual(first.renderState.read().project.sources.screen.file, "flat.mp4")
     }
+
+    // MARK: - Caption finished video
+
+    /// Give the shared fixture real media, using the green test card and lossless tone markers.
+    /// The source changes pitch at the join; the two trims of the narration have different pitches.
+    private func markedProject(extraMicrophone: Bool = false) async throws -> (StudioProject, StudioProjectPaths) {
+        var project = try StudioPlanFixtures.project("../timeline/finished-captions.json")
+        let folder = StudioPlanFixtures.repositoryRoot.appendingPathComponent(".build/studio-rendering-tests/\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+
+        func tone(_ filename: String, seconds: Int, pitch: (Double) -> Double) throws -> URL {
+            let url = folder.appendingPathComponent(filename)
+            let format = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 48_000, channels: 1, interleaved: true))
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(seconds * 48_000)))
+            buffer.frameLength = buffer.frameCapacity
+            let samples = try XCTUnwrap(buffer.int16ChannelData?[0])
+            for index in 0..<Int(buffer.frameLength) {
+                let time = Double(index) / 48_000
+                samples[index] = Int16(4000 * sin(2 * .pi * pitch(time) * time))
+            }
+            let file = try AVAudioFile(forWriting: url, settings: format.settings, commonFormat: .pcmFormatInt16, interleaved: true)
+            defer { file.close() }
+            try file.write(from: buffer)
+            return url
+        }
+
+        let source = try tone("original.wav", seconds: 6) { time in
+            if (1..<2).contains(time) { return 660 } // Cut out.
+            return time < 4 ? 440 : 880
+        }
+        _ = try tone("narration-test.wav", seconds: 5) { $0 < 4 ? 1200 : 1600 }
+        let card = AVURLAsset(url: paths.projectDirectory.appendingPathComponent("native.mp4"))
+        let videos = try await card.loadTracks(withMediaType: .video)
+        let movie = AVMutableComposition()
+        let video = try XCTUnwrap(movie.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid))
+        for second in 0..<6 {
+            try video.insertTimeRange(CMTimeRange(start: .zero, duration: CMTime(value: 1, timescale: 1)),
+                                      of: XCTUnwrap(videos.first), at: CMTime(value: Int64(second), timescale: 1))
+        }
+        var tracks = [source]
+        if extraMicrophone { tracks.append(try tone("microphone.wav", seconds: 6) { _ in 2000 }) }
+        for file in tracks {
+            let original = AVURLAsset(url: file)
+            let sounds = try await original.loadTracks(withMediaType: .audio)
+            let audio = try XCTUnwrap(movie.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid))
+            try audio.insertTimeRange(CMTimeRange(start: .zero, duration: CMTime(value: 6, timescale: 1)),
+                                      of: XCTUnwrap(sounds.first), at: .zero)
+        }
+        let url = folder.appendingPathComponent("screen.mov")
+        let writer = try XCTUnwrap(AVAssetExportSession(asset: movie, presetName: AVAssetExportPresetPassthrough))
+        try await writer.export(to: url, as: .mov)
+        project.sources.screen.file = url.lastPathComponent
+        project.mediaSources?[0].sources.screen.file = url.lastPathComponent
+        let owned = StudioProjectPaths(id: project.id, projectDirectory: folder, projectJSONURL: folder.appendingPathComponent("project.json"),
+                                       screenURL: url, cameraURL: nil, eventsURL: paths.eventsURL, posterURL: paths.posterURL)
+        return (project, owned)
+    }
+
+    private struct SpeechInput {
+        let samples: [Float]
+
+        init(_ url: URL) throws {
+            let file = try AVAudioFile(forReading: url)
+            defer { file.close() }
+            XCTAssertEqual(file.processingFormat.sampleRate, 16_000)
+            XCTAssertEqual(file.processingFormat.channelCount, 1)
+            // A read can return fewer frames than requested even before the end of the WAV.
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 4096))
+            let channel = try XCTUnwrap(buffer.floatChannelData?[0])
+            var decoded: [Float] = []
+            while decoded.count < file.length {
+                try file.read(into: buffer)
+                guard buffer.frameLength > 0 else { break }
+                decoded.append(contentsOf: UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
+            }
+            XCTAssertEqual(decoded.count, Int(file.length))
+            samples = decoded
+        }
+
+        /// Measure one marker even when other voices overlap it. Each pitch fits a whole
+        /// number of cycles in this 50 ms window.
+        func level(_ frequency: Double, at seconds: Double) -> Double {
+            let first = Int(seconds * 16_000) - 400
+            guard first >= 0, first + 800 <= samples.count else { XCTFail("Missing audio at \(seconds)"); return 0 }
+            var sine = 0.0, cosine = 0.0
+            for index in 0..<800 {
+                let phase = Double(index) * 2 * .pi * frequency / 16_000
+                let sample = Double(samples[first + index])
+                sine += sample * sin(phase)
+                cosine += sample * cos(phase)
+            }
+            return hypot(sine, cosine) / 400
+        }
+    }
+
+    func testFinishedRecognizerHearsReplacementAndBothSidesOfDissolveOnThePictureClock() async throws {
+        let (project, owned) = try await markedProject()
+        let (files, received) = AsyncStream<URL>.makeStream()
+        let generator: any StudioCaptionGenerating = StudioAppleSpeechCaptionGenerator { language, allowDownload in
+            XCTAssertFalse(allowDownload)
+            return .init(language: language) { url, _ in
+                received.yield(url)
+                let input = try SpeechInput(url)
+                XCTAssertEqual(input.samples.count, 4 * 16_000, "Clip the last half second of narration to picture")
+                let full = input.level(1600, at: 2.25)
+                XCTAssertGreaterThan(full, 0.01)
+                let outgoing = full * 0.5 * 0.75 // Clip gain and microphone gain.
+                let incoming = full * 0.5
+                XCTAssertEqual(input.level(440, at: 0.5), outgoing, accuracy: full * 0.04)
+                XCTAssertEqual(input.level(660, at: 1.1), 0, accuracy: 0.001)
+                let deleted = input.level(440, at: 1.5)
+                let replacement = input.level(1200, at: 1.5)
+                XCTAssertEqual(deleted, 0, accuracy: 0.001)
+                XCTAssertEqual(replacement, full / 2, accuracy: full * 0.08)
+                XCTAssertEqual(input.level(1200, at: 2.25), replacement, accuracy: 0.002)
+                XCTAssertEqual(input.level(440, at: 2.625), 0, accuracy: 0.001)
+                XCTAssertEqual(input.level(880, at: 2.625), incoming * 0.25, accuracy: full * 0.04)
+                XCTAssertEqual(input.level(440, at: 2.875), outgoing * 0.25, accuracy: full * 0.04)
+                XCTAssertEqual(input.level(880, at: 2.875), incoming * 0.75, accuracy: full * 0.04)
+                XCTAssertEqual(input.level(880, at: 3.75), 0, accuracy: 0.001)
+                XCTAssertEqual(input.level(1200, at: 3.75), replacement, accuracy: 0.002)
+                XCTAssertEqual(input.level(1200, at: 3.97), replacement, accuracy: 0.002)
+                return [
+                    .init(start: 1.25, end: 2.75, text: replacement > deleted ? "Click Save" : "Click Delete"),
+                    .init(start: 4.1, end: 4.5, text: "Beyond picture"),
+                ]
+            }
+        }
+        let proposal = try await generator.generateFinished(project: project, paths: owned, language: "en-US") { _ in }
+        XCTAssertEqual(proposal.language, "en-US")
+        XCTAssertEqual(proposal.cues.map(\.text), ["Click Save"])
+        XCTAssertEqual(proposal.cues.map(\.start), [1.25])
+        XCTAssertEqual(proposal.cues.map(\.end), [2.75])
+        received.finish()
+        var count = 0
+        for await file in files {
+            count += 1
+            XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        }
+        XCTAssertEqual(count, 1)
+    }
+
+    func testSingleExternalRecordingKeepsLeadingMiddleAndTrailingSilenceWithoutAnOwnedCopy() async throws {
+        let (_, media) = try await markedProject(extraMicrophone: true)
+        let url = media.screenURL
+        let absent = media.projectDirectory.appendingPathComponent("not-owned")
+        let original = StudioProjectPaths(id: paths.id, projectDirectory: absent, projectJSONURL: paths.projectJSONURL,
+                                          screenURL: url, cameraURL: nil, eventsURL: paths.eventsURL, posterURL: paths.posterURL)
+        let screen = StudioScreenSource(file: url.path, width: 64, height: 48, duration: 6, external: true, audioTracks: ["system", "microphone"])
+        let project = StudioProject(id: paths.id, sources: StudioSources(screen: screen),
+                                    edits: StudioEdits(trimEnd: 1, speed: [.init(start: 0, end: 0.2, rate: 2),
+                                                                           .init(start: 0.4, end: 0.6, rate: 2),
+                                                                           .init(start: 0.8, end: 1, rate: 2)]),
+                                    audio: StudioAudio(systemVolume: 0.25, microphoneVolume: 0.5))
+        let source = try await StudioCaptionSound.writeTemporaryFile(from: url, project: project) { _ in }
+        defer { try? FileManager.default.removeItem(at: source) }
+        let sound = try await StudioCaptionSound.writeFinishedFile(project: project, paths: original) { _ in }
+        defer { try? FileManager.default.removeItem(at: sound.url) }
+        let raw = try SpeechInput(source)
+        let mix = try SpeechInput(sound.url)
+        let microphone = raw.level(2000, at: 0.5)
+        XCTAssertGreaterThan(microphone, 0.05)
+        XCTAssertEqual(raw.level(440, at: 0.5), 0, accuracy: 0.001, "Source mode still prefers the microphone")
+        XCTAssertEqual(sound.duration, 0.7, accuracy: 0.0001)
+        XCTAssertEqual(mix.samples.count, 11_200)
+        for second in [0.05, 0.35, 0.65] {
+            XCTAssertEqual(mix.level(440, at: second), 0, accuracy: 0.001)
+            XCTAssertEqual(mix.level(2000, at: second), 0, accuracy: 0.001)
+        }
+        for second in [0.2, 0.5] {
+            let voice = mix.level(2000, at: second)
+            XCTAssertGreaterThan(voice, 0.01)
+            XCTAssertEqual(mix.level(440, at: second), voice / 2, accuracy: 0.005)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: absent.path))
+    }
+
+    func testFinishedRecognitionCleansUpOnCancellationAndFailuresAndSkipsSilentMix() async throws {
+        enum Failure: CaseIterable, Sendable { case cancelled, empty, failed }
+        let project = try manifest()
+        let (files, received) = AsyncStream<URL>.makeStream()
+        for failure in Failure.allCases {
+            let generator = StudioAppleSpeechCaptionGenerator { _, _ in
+                .init(language: nil) { sound, _ in
+                    received.yield(sound)
+                    switch failure {
+                    case .cancelled: throw CancellationError()
+                    case .empty: return []
+                    case .failed: throw CocoaError(.fileReadCorruptFile)
+                    }
+                }
+            }
+            do {
+                _ = try await generator.generateFinished(project: project, paths: paths, language: nil) { _ in }
+                XCTFail("An unsuccessful recognition must not produce a draft")
+            } catch is CancellationError {
+                XCTAssertEqual(failure, .cancelled)
+            } catch let error as StudioCaptionGenerationError {
+                XCTAssertNotEqual(failure, .cancelled)
+                XCTAssertEqual(error == .noSpeech, failure == .empty)
+            }
+        }
+        received.finish()
+        var count = 0
+        for await file in files {
+            count += 1
+            XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        }
+        XCTAssertEqual(count, Failure.allCases.count)
+
+        let generator = StudioAppleSpeechCaptionGenerator { _, _ in
+            .init(language: nil) { _, _ in XCTFail("A cancelled or silent mix should never reach recognition"); return [] }
+        }
+        let media = paths
+        let reading = Task {
+            try await generator.generateFinished(project: project, paths: media, language: nil) { update in
+                if update.stage == .readingSound { withUnsafeCurrentTask { $0?.cancel() } }
+            }
+        }
+        do {
+            _ = try await reading.value
+            XCTFail("Cancellation during decoding must stop the job")
+        } catch is CancellationError {}
+
+        var silent = project
+        silent.timeline?.clips[0].audio?.volume = 0
+        silent.timeline?.clips[1].audio?.volume = 0
+        do {
+            _ = try await generator.generateFinished(project: silent, paths: paths, language: nil) { _ in }
+            XCTFail("A silent mix must not produce a draft")
+        } catch let error as StudioCaptionGenerationError {
+            XCTAssertEqual(error, .noSound)
+        }
+    }
+
+    @MainActor
+    func testFinishedCaptionsReplaceClipCaptionsEvenWithoutTransitionsAndUpdateWithoutRebuilding() async throws {
+        let original = try manifest()
+        var project = try StudioFinishedCaptionTrack.applying(
+            to: original, language: nil, cues: [.init(start: 0.1, end: 0.9, text: "Click Save")],
+            reviewedMix: StudioFinishedCaptionTrack.fingerprint(original)
+        )
+        project.timeline?.finishedCaptions?.overlay.enabled = true
+        let playback = StudioPlayback(project: project, paths: paths, renderSize: size)
+        let item = try await playback.makePlayerItem()
+        let instructions = try XCTUnwrap(item.videoComposition?.instructions as? [StudioVideoCompositionInstruction])
+        for instruction in instructions {
+            XCTAssertEqual(instruction.timelineState?.finishedCaptions?.cues, [.init(start: 0.1, end: 0.9, text: "Click Save")])
+            XCTAssertTrue(instruction.primary.renderState.read().captions.isEmpty)
+        }
+        let state = try XCTUnwrap(instructions.last?.timelineState)
+        var remixed = project
+        remixed.timeline?.clips[0].audio?.microphoneVolume = 0.25
+        let stale = try await playback.apply(project: remixed)
+        XCTAssertTrue(item === stale)
+        XCTAssertEqual(state.finishedCaptions?.cues, [])
+        XCTAssertTrue(instructions.last?.primary.renderState.read().captions.isEmpty == true)
+        _ = try await playback.apply(project: project)
+        XCTAssertEqual(state.finishedCaptions?.cues.first?.text, "Click Save")
+        project.timeline?.finishedCaptions?.cues[0].text = "Save now"
+        _ = try await playback.apply(project: project)
+        XCTAssertEqual(state.finishedCaptions?.cues.first?.text, "Save now")
+        project.timeline?.finishedCaptions?.active = false
+        let switched = try await playback.apply(project: project)
+        XCTAssertTrue(item === switched)
+        XCTAssertNil(instructions.last?.timelineState?.finishedCaptions)
+        XCTAssertEqual(instructions.last?.primary.renderState.read().captions.first?.text, "Second")
+    }
+
+    @MainActor
+    func testPreviewAndDecodedMovieDrawOneFinishedCaptionAfterDissolvingAndNoneInGaps() async throws {
+        let (fixture, owned) = try await markedProject()
+        var project = fixture
+        let size = CGSize(width: 320, height: 240)
+        project.canvas = StudioCanvas(padding: 0, background: StudioBackground(style: .none))
+        project.screen = StudioScreenStyle(cornerRadius: 0, shadow: 0)
+        let overlay = StudioCaptionOverlay(enabled: true, size: .large, position: .top, appearance: .contrastPanel)
+        let language = project.timeline?.finishedCaptions?.language
+        project.timeline?.finishedCaptions?.overlay = overlay
+        let sourceOverlay = StudioCaptionOverlay(enabled: true, size: .large, position: .bottom, appearance: .contrastPanel)
+        let sourceLanguage = project.captions.language
+        project.overlays.captions = sourceOverlay
+        project.timeline?.clips[1].overlays = StudioOverlays(captions: sourceOverlay)
+
+        let context = CIContext(options: [.useSoftwareRenderer: true, .workingColorSpace: NSNull(), .outputColorSpace: NSNull()])
+        func band(_ image: CIImage, top: Bool) -> [UInt8] {
+            let bounds = CGRect(x: 0, y: top ? 180 : 0, width: 320, height: 60)
+            var rgba = [UInt8](repeating: 0, count: 320 * 60 * 4)
+            context.render(image, toBitmap: &rgba, rowBytes: 320 * 4, bounds: bounds, format: .RGBA8, colorSpace: nil)
+            return rgba
+        }
+        func check(_ generator: AVAssetImageGenerator, frame: Int, finished: String? = nil, source: String? = nil) async throws {
+            generator.requestedTimeToleranceBefore = .zero
+            generator.requestedTimeToleranceAfter = .zero
+            let image = CIImage(cgImage: try await generator.image(at: CMTime(value: Int64(frame), timescale: 30)).image)
+            for (text, style, locale) in [(finished, overlay, language), (source, sourceOverlay, sourceLanguage)] {
+                let top = style.position == .top
+                let actual = band(image, top: top)
+                let pixels = stride(from: 0, to: actual.count, by: 4)
+                guard let text else {
+                    XCTAssertFalse(pixels.contains { actual[$0] > 150 && actual[$0 + 2] > 150 },
+                                   "Unexpected caption at \(style.position) in frame \(frame)")
+                    continue
+                }
+                let picture = try XCTUnwrap(StudioCaptionPainter.picture(text: text, overlay: style,
+                    language: locale, canvasWidth: 320, canvasHeight: 240))
+                let transform = CGAffineTransform(translationX: 0, y: CGFloat(picture.originY))
+                let expected = band(CIImage(cgImage: picture.image).transformed(by: transform), top: top)
+                let letters = pixels.filter { expected[$0] > 220 }
+                let panel = pixels.filter { (150...156).contains(expected[$0 + 3]) && expected[$0] == 0 }
+                guard !letters.isEmpty, !panel.isEmpty else { XCTFail("Empty reference caption"); return }
+                // Compare the actual glyphs with the expected words. The translucent panel on green
+                // also distinguishes one application (102) from two (41) or a fading caption.
+                let white = letters.reduce(0.0) { $0 + Double(actual[$1]) } / Double(letters.count)
+                let green = panel.reduce(0.0) { $0 + Double(actual[$1 + 1]) } / Double(panel.count)
+                XCTAssertGreaterThan(white, 155, "Expected “\(text)” at frame \(frame)")
+                XCTAssertEqual(green, 102, accuracy: 28, "Panel at frame \(frame)")
+            }
+        }
+
+        func preview(_ item: AVPlayerItem) -> AVAssetImageGenerator {
+            let generator = AVAssetImageGenerator(asset: item.asset)
+            generator.videoComposition = item.videoComposition
+            return generator
+        }
+        func export(_ project: StudioProject, to name: String) async throws -> AVAssetImageGenerator {
+            let url = owned.projectDirectory.appendingPathComponent(name)
+            try await StudioExporter.export(project: project, events: StudioEvents(), paths: owned,
+                                            outputURL: url, renderSize: size, codec: .h264, quality: .standard)
+            return AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        }
+
+        let playback = StudioPlayback(project: project, paths: owned, renderSize: size)
+        let item = try await playback.makePlayerItem()
+        let written = try await export(project, to: "finished.mp4")
+        for generator in [preview(item), written] {
+            try await check(generator, frame: 45, finished: "Click Save")
+            try await check(generator, frame: 63) // Gap while “Click Delete” is still present in the clip.
+            try await check(generator, frame: 81, finished: "Next")
+            try await check(generator, frame: 87, finished: "Next")
+            try await check(generator, frame: 100) // Gap over the incoming clip's override.
+            try await check(generator, frame: 112, finished: "Done") // Narration over a speed-up.
+        }
+
+        var clips = project
+        clips.timeline?.finishedCaptions?.active = false
+        let sourceItem = try await playback.apply(project: clips)
+        try await check(preview(sourceItem), frame: 45, source: "Click Delete")
+        let disabled = try await playback.apply(project: StudioFinishedCaptionTrack.omittingForMovie(project))
+        try await check(preview(disabled), frame: 45)
+
+        project.timeline?.audioClips[0].volume = 0.25
+        let stale = try await playback.apply(project: project)
+        try await check(preview(stale), frame: 45)
+        do {
+            _ = try await export(project, to: "stale.mp4")
+            XCTFail("A changed mix requires review before a captioned movie can be written")
+        } catch StudioExporter.Error.staleFinishedCaptions {}
+        XCTAssertFalse(FileManager.default.fileExists(atPath: owned.projectDirectory.appendingPathComponent("stale.mp4").path))
+        let omitted = try await export(StudioFinishedCaptionTrack.omittingForMovie(project), to: "omitted.mp4")
+        try await check(omitted, frame: 45)
+        try await check(omitted, frame: 81)
+    }
 }

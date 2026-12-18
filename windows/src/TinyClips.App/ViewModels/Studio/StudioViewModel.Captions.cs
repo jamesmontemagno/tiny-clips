@@ -64,6 +64,7 @@ public sealed partial class StudioViewModel
     private StudioCaptionRow[] _allCaptionRows = NoCaptionRows;
     private StudioCaptionCue[] _orderedCaptions = NoOrderedCaptions;
     private StudioCaptionCue[]? _captionRowsList;
+    private double _captionRowsDuration;
     private StudioCaptionRow[] _captionRows = NoCaptionRows;
     private StudioCaptionRow[]? _captionRowsSource;
     private string _captionRowsQuery = string.Empty;
@@ -74,6 +75,10 @@ public sealed partial class StudioViewModel
     private StudioCaptionFinding[] _captionFindings = NoCaptionFindings;
     private bool _hasResolvedCaptions;
     private string? _pendingCaptionText;
+    private string? _pendingDraftCaptionText;
+    private StudioCaptionInput _captionInput;
+    private bool _isApplyingFinishedCaptions;
+    private bool _wasCaptionReviewRequired;
     private bool _isChoosingCaptionFile;
     private StudioCaptionNotice? _captionNotice;
     private ITimer? _captionNoticeTimer;
@@ -83,6 +88,9 @@ public sealed partial class StudioViewModel
 
     /// <summary>Asks where to write captions, from a folder and a file name. Null when nowhere was chosen.</summary>
     public Func<string, string, StudioCaptionFormat, Task<string?>>? ChooseCaptionExportFile { get; set; }
+
+    /// <summary>Obtain consent for v4, timeline conversion and any media copy before staging them.</summary>
+    public Func<StudioFinishedCaptionDraft, Task<bool>>? ConfirmFinishedCaptionUpgrade { get; set; }
 
     /// <summary>
     /// Whether the window is the one in use. When generating ends while it is not, a notification
@@ -123,13 +131,100 @@ public sealed partial class StudioViewModel
         }
     }
 
-    public string CaptionCountText => StudioCaptionText.GetCountText(Project?.Captions.Cues.Length ?? 0);
+    public string CaptionCountText => StudioCaptionText.GetCountText(_session.Model?.EditingCaptions.Cues.Length ?? 0);
 
-    public bool IsCaptionEmptyHintVisible => IsReady && (Project?.Captions.Cues.Length ?? 0) == 0;
+    public bool IsCaptionEmptyHintVisible => IsReady && !HasCaptions && !HasFinishedCaptionDraft;
 
-    public string CaptionEmptyHint => StudioCaptionText.GenerateHint;
+    public string CaptionEmptyHint => UsesFinishedCaptions
+        ? "Caption the finished video or import finished subtitles."
+        : "Generate captions for one recording or the finished video, or import an SRT or WebVTT file.";
 
-    public string CaptionExportNote => StudioCaptionText.ExportNote;
+    public string CaptionExportNote => UsesFinishedCaptions
+        ? "Subtitle files use the finished video’s timing, even when Draw on video is off."
+        : StudioCaptionText.ExportNote;
+
+    // What to listen to is separate from which captions are in the video. On a new project the
+    // flyout still offers the selected recording. Once finished captions own the output, replacing
+    // an invisible source transcript requires deliberately switching back first.
+    public bool UsesFinishedCaptions => _session.Model?.UsesFinishedCaptions == true;
+
+    public bool HasFinishedCaptions => _session.Model?.Manifest.Timeline?.FinishedCaptions is not null;
+
+    public bool CanUseFinishedCaptions => HasFinishedCaptions && !UsesFinishedCaptions;
+
+    public bool CanChooseRecording => !UsesFinishedCaptions;
+
+    public bool FinishedCaptionsStale => _session.Model?.FinishedCaptionsStale == true;
+
+    public bool IsCaptionReviewRequired => UsesFinishedCaptions && FinishedCaptionsStale;
+
+    public string CaptionOutputText => UsesFinishedCaptions
+        ? "Output: Finished video. Clip captions are hidden throughout the video."
+        : "Output: Clip captions. Each clip uses its own captions and look.";
+
+    public string CaptionReviewAdvice => UsesFinishedCaptions
+        ? "Check the text and timing, then mark reviewed, or replace the finished captions. They won’t be drawn or exported until reviewed."
+        : "Switch to finished captions to check their text and timing.";
+
+    public int CaptionInputIndex
+    {
+        get => UsesFinishedCaptions ? (int)StudioCaptionInput.FinishedVideo : (int)_captionInput;
+        set
+        {
+            if (CanChooseRecording && value is 0 or 1 && value != CaptionInputIndex)
+            {
+                _captionInput = (StudioCaptionInput)value;
+                OnPropertyChanged(nameof(CaptionInputIndex));
+                OnPropertyChanged(nameof(CaptionInputNote));
+                OnPropertyChanged(nameof(CaptionGenerateActionText));
+                OnPropertyChanged(nameof(IsCaptionReplaceNoteVisible));
+            }
+
+            ResyncIfDifferent(value, CaptionInputIndex);
+        }
+    }
+
+    private bool IsFinishedInput => CaptionInputIndex == (int)StudioCaptionInput.FinishedVideo;
+
+    public string CaptionInputNote => !IsFinishedInput
+        ? "Listen to the selected recording before cuts and mutes, without narration."
+        : "Listen to all audible clips and narration after edits. Review a draft before applying it."
+            + (UsesFinishedCaptions ? " To caption a single recording, switch to clip captions first." : string.Empty);
+
+    public void UseClipCaptions() => SwitchCaptionOutput(false);
+
+    public void UseFinishedCaptions() => SwitchCaptionOutput(true);
+
+    private void SwitchCaptionOutput(bool finished)
+    {
+        if (!IsEditable || !HasFinishedCaptions || finished == UsesFinishedCaptions) return;
+        CommitCaptionText();
+        _captionInput = StudioCaptionInput.SelectedRecording;
+        _session.SetFinishedCaptionsActive(finished);
+        Announce(CaptionOutputText, CaptionActivityId, StudioAnnouncementKind.Information);
+    }
+
+    public void MarkFinishedCaptionsReviewed()
+    {
+        if (!IsEditable || !IsCaptionReviewRequired) return;
+        CommitCaptionText();
+        _session.MarkFinishedCaptionsReviewed();
+        if (!IsCaptionReviewRequired)
+        {
+            ShowCaptionNotice(new(StudioCaptionNoticeKind.Done, "Finished captions marked reviewed."));
+        }
+    }
+
+    private void AnnounceCaptionReviewIfNeeded()
+    {
+        var required = IsCaptionReviewRequired;
+        if (required && !_wasCaptionReviewRequired)
+        {
+            Announce("Audio changed — review captions.", CaptionActivityId, StudioAnnouncementKind.Information);
+        }
+
+        _wasCaptionReviewRequired = required;
+    }
 
     // What the panel says
 
@@ -265,16 +360,18 @@ public sealed partial class StudioViewModel
     public bool CanMergeSelectedCaption => _session.CanMergeSelectedCaption;
 
     /// <summary>The words on the Generate button: an invitation until there are captions.</summary>
-    public string CaptionGenerateButtonText => StudioCaptionPanelText.GetGenerateButtonText(HasCaptions);
+    public string CaptionGenerateButtonText => UsesFinishedCaptions
+        ? "Caption finished video…"
+        : StudioCaptionPanelText.GetGenerateButtonText(HasCaptions);
 
-    public bool CanImportCaptions => IsEditable && !_isChoosingCaptionFile;
+    public bool CanImportCaptions => _session.CanImportCaptions && !_isChoosingCaptionFile;
 
     public bool CanExportCaptions
     {
         get
         {
             RefreshCaptionState();
-            return IsReady && !_isChoosingCaptionFile && _hasResolvedCaptions;
+            return IsReady && !_session.IsClosed && !_isChoosingCaptionFile && _hasResolvedCaptions;
         }
     }
 
@@ -287,7 +384,7 @@ public sealed partial class StudioViewModel
         }
     }
 
-    public bool HasCaptions => (Project?.Captions.Cues.Length ?? 0) > 0;
+    public bool HasCaptions => (_session.Model?.EditingCaptions.Cues.Length ?? 0) > 0;
 
     /// <summary>Whether the checks find something in the captions there are.</summary>
     public bool HasCaptionProblems
@@ -366,6 +463,12 @@ public sealed partial class StudioViewModel
             _pendingCaptionText = null;
             _session.SetSelectedCaptionText(text);
         }
+
+        if (_pendingDraftCaptionText is { } proposed)
+        {
+            _pendingDraftCaptionText = null;
+            _session.SetDraftCaptionText(proposed);
+        }
     }
 
     /// <summary>Lets go of the selected cue, keeping what was typed for it.</summary>
@@ -415,9 +518,9 @@ public sealed partial class StudioViewModel
 
     public void NudgeCaptionEndLater() => NudgeSelectedCaption(StudioCaptionEdge.End, CaptionNudgeStep);
 
-    public void MoveCaptionStartToPlayhead() => RetimeSelectedCaption(StudioCaptionEdge.Start, _session.Playhead);
+    public void MoveCaptionStartToPlayhead() => RetimeSelectedCaption(StudioCaptionEdge.Start, _session.CaptionPlayhead);
 
-    public void MoveCaptionEndToPlayhead() => RetimeSelectedCaption(StudioCaptionEdge.End, _session.Playhead);
+    public void MoveCaptionEndToPlayhead() => RetimeSelectedCaption(StudioCaptionEdge.End, _session.CaptionPlayhead);
 
     /// <summary>Makes the safe fixes, and says what came of them and how many problems are left.</summary>
     public void FixCaptions()
@@ -465,10 +568,13 @@ public sealed partial class StudioViewModel
         }
     }
 
-    /// <summary>Asks for a caption file and puts its cues in place of the captions.</summary>
-    public async Task ImportCaptionsAsync(StudioCaptionTiming timing)
+    public Task ImportCaptionsAsync(StudioCaptionTiming timing) =>
+        ImportCaptionsAsync(timing, StudioCaptionInput.SelectedRecording);
+
+    /// <summary>Source imports replace the recording's captions. Finished subtitles always go to review.</summary>
+    public async Task ImportCaptionsAsync(StudioCaptionTiming timing, StudioCaptionInput input)
     {
-        if (!CanImportCaptions || ChooseCaptionFile is null)
+        if (!CanImportCaptions || ChooseCaptionFile is not { } choose)
         {
             return;
         }
@@ -478,13 +584,7 @@ public sealed partial class StudioViewModel
         SetChoosingCaptionFile(true);
         try
         {
-            if (await ChooseCaptionFile() is not { } path)
-            {
-                return;
-            }
-
-            var text = await Task.Run(() => StudioCaptionFiles.ReadFile(path));
-            if (_session.ImportCaptions(text, timing) is not { } result)
+            if (await _session.ImportCaptionFileAsync(choose, timing, input) is not { } result)
             {
                 return;
             }
@@ -495,13 +595,17 @@ public sealed partial class StudioViewModel
                 return;
             }
 
-            ShowCaptionNotice(new StudioCaptionNotice(
-                StudioCaptionNoticeKind.Done,
-                StudioCaptionText.GetImportedMessage(result.Count, result.Skipped)));
+            var message = StudioCaptionText.GetImportedMessage(result.Count, result.Skipped);
+            ShowCaptionNotice(new(StudioCaptionNoticeKind.Done, input == StudioCaptionInput.FinishedVideo
+                ? $"{message} Review the draft before applying it."
+                : message));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        catch (OperationCanceledException) when (_session.IsClosed)
         {
-            ShowCaptionProblem($"The captions could not be read: {ex.Message}");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            if (!_session.IsClosed) ShowCaptionProblem($"The captions could not be read: {ex.Message}");
         }
         finally
         {
@@ -519,6 +623,9 @@ public sealed partial class StudioViewModel
 
         CommitCaptionText();
         Pause();
+        var finished = UsesFinishedCaptions;
+        var clipId = _session.SelectedClipId;
+        var cues = _session.Model?.EditingCaptions.Cues;
         SetChoosingCaptionFile(true);
         try
         {
@@ -532,7 +639,21 @@ public sealed partial class StudioViewModel
                 return;
             }
 
-            var text = StudioCaptionFiles.Write(StudioCaptionFiles.GetFormat(path) ?? format, _session.GetResolvedCaptions());
+            if (_session.IsClosed) return;
+            CommitCaptionText();
+            // Selection or an audio edit can change while the picker is up. Do not write a
+            // different transcript, or silently replace an existing subtitle file with no cues.
+            if (finished != UsesFinishedCaptions || (!finished && clipId != _session.SelectedClipId)
+                || !ReferenceEquals(cues, _session.Model?.EditingCaptions.Cues)
+                || _session.GetResolvedCaptions() is not { Length: > 0 } resolved)
+            {
+                ShowCaptionProblem(IsCaptionReviewRequired
+                    ? "Audio changed — review captions before exporting subtitles."
+                    : "The captions changed. Choose Export again.");
+                return;
+            }
+
+            var text = StudioCaptionFiles.Write(StudioCaptionFiles.GetFormat(path) ?? format, resolved);
             await Task.Run(() => StudioCaptionFiles.ReplaceFile(path, text));
             ShowCaptionNotice(new StudioCaptionNotice(StudioCaptionNoticeKind.Done, StudioCaptionText.ExportedMessage));
         }
@@ -550,7 +671,7 @@ public sealed partial class StudioViewModel
 
     public bool AreCaptionsDrawn
     {
-        get => Project?.Overlays.Captions.Enabled ?? false;
+        get => _session.Model?.EditingCaptionOverlay.Enabled ?? false;
         set
         {
             if (value != AreCaptionsDrawn)
@@ -564,7 +685,7 @@ public sealed partial class StudioViewModel
 
     public int CaptionSizeIndex
     {
-        get => (int)(Project?.Overlays.Captions.Size ?? StudioCaptionSize.Medium);
+        get => (int)(_session.Model?.EditingCaptionOverlay.Size ?? StudioCaptionSize.Medium);
         set
         {
             if (value is >= 0 and <= (int)StudioCaptionSize.Large && value != CaptionSizeIndex)
@@ -578,7 +699,7 @@ public sealed partial class StudioViewModel
 
     public int CaptionPositionIndex
     {
-        get => (int)(Project?.Overlays.Captions.Position ?? StudioCaptionPosition.Bottom);
+        get => (int)(_session.Model?.EditingCaptionOverlay.Position ?? StudioCaptionPosition.Bottom);
         set
         {
             if (value is >= 0 and <= (int)StudioCaptionPosition.Top && value != CaptionPositionIndex)
@@ -592,7 +713,7 @@ public sealed partial class StudioViewModel
 
     public int CaptionAppearanceIndex
     {
-        get => (int)(Project?.Overlays.Captions.Appearance ?? StudioCaptionAppearance.ClassicOutline);
+        get => (int)(_session.Model?.EditingCaptionOverlay.Appearance ?? StudioCaptionAppearance.ClassicOutline);
         set
         {
             if (value is >= 0 and <= (int)StudioCaptionAppearance.CleanShadow && value != CaptionAppearanceIndex)
@@ -657,21 +778,24 @@ public sealed partial class StudioViewModel
         }
     }
 
-    public string CaptionModelNote =>
-        StudioCaptionText.GetModelNote(SelectedCaptionModel, _session.IsCaptionModelInstalled(SelectedCaptionModel));
+    public string CaptionModelNote => (SelectedCaptionModel.IsEnglishOnly ? "English only. " : string.Empty)
+        + StudioCaptionText.GetModelNote(SelectedCaptionModel, _session.IsCaptionModelInstalled(SelectedCaptionModel));
 
-    public string CaptionGenerateActionText =>
-        StudioCaptionText.GetGenerateActionText(SelectedCaptionModel, _session.IsCaptionModelInstalled(SelectedCaptionModel));
+    public string CaptionGenerateActionText => IsFinishedInput && _session.IsCaptionModelInstalled(SelectedCaptionModel)
+        ? "Caption finished video"
+        : StudioCaptionText.GetGenerateActionText(SelectedCaptionModel, _session.IsCaptionModelInstalled(SelectedCaptionModel));
 
     public string CaptionPrivacyNote => StudioCaptionText.PrivacyNote;
 
     public string CaptionReplaceNote => StudioCaptionText.ReplaceNote;
 
-    public bool CanGenerateCaptions => _session.CanGenerateCaptions;
+    public bool IsCaptionReplaceNoteVisible => !IsFinishedInput && HasCaptions;
+
+    public bool CanGenerateCaptions => _session.CanGenerateCaptions && !_isChoosingCaptionFile;
 
     public bool IsGeneratingCaptions => _session.IsGeneratingCaptions;
 
-    public bool IsCaptionGenerateVisible => !IsGeneratingCaptions;
+    public bool IsCaptionGenerateVisible => !IsGeneratingCaptions && !HasFinishedCaptionDraft;
 
     public double CaptionProgressPercent => _session.CaptionGenerationProgress.Fraction * 100;
 
@@ -692,7 +816,7 @@ public sealed partial class StudioViewModel
         }
     }
 
-    /// <summary>Hears the recording with the chosen model, and says what came of it.</summary>
+    /// <summary>Hears the chosen input with the model whose download was offered on the button.</summary>
     public async Task GenerateCaptionsAsync()
     {
         if (!CanGenerateCaptions)
@@ -703,7 +827,8 @@ public sealed partial class StudioViewModel
         CommitCaptionText();
         DismissCaptionNotice();
         var model = SelectedCaptionModel;
-        var generation = _session.GenerateCaptionsAsync(model);
+        var input = (StudioCaptionInput)CaptionInputIndex;
+        var generation = _session.GenerateCaptionsAsync(model, input);
         Announce(StudioCaptionText.GeneratingMessage, CaptionActivityId, StudioAnnouncementKind.Information);
         var result = await generation;
 
@@ -720,6 +845,13 @@ public sealed partial class StudioViewModel
             StudioCaptionGenerationOutcome.Generated => new StudioCaptionNotice(
                 StudioCaptionNoticeKind.Done,
                 StudioCaptionText.GetGeneratedMessage(result.Count)),
+            StudioCaptionGenerationOutcome.ReadyForReview => new StudioCaptionNotice(
+                StudioCaptionNoticeKind.Done,
+                $"{StudioCaptionText.GetGeneratedMessage(result.Count)} Review the draft before applying it."),
+            StudioCaptionGenerationOutcome.NoSpeech when input == StudioCaptionInput.FinishedVideo => new StudioCaptionNotice(
+                StudioCaptionNoticeKind.NoSpeech,
+                "No speech was found in the finished video. Check the sound, try another model or import finished subtitles. Your captions haven’t changed.",
+                StudioCaptionPanelText.NoSpeechTitle),
             StudioCaptionGenerationOutcome.NoSpeech => new StudioCaptionNotice(
                 StudioCaptionNoticeKind.NoSpeech,
                 StudioCaptionPanelText.GetNoSpeechMessage(model.IsEnglishOnly, HasCaptions),
@@ -729,12 +861,139 @@ public sealed partial class StudioViewModel
                 result.Message ?? StudioCaptionPanelText.NotGeneratedMessage),
             _ => new StudioCaptionNotice(StudioCaptionNoticeKind.Info, StudioCaptionText.CancelledMessage),
         };
-        if (result.Outcome == StudioCaptionGenerationOutcome.Generated)
-        {
-            _pendingCaptionText = null;
-        }
-
         ShowCaptionNotice(notice, notifyWhenBehind: true);
+    }
+
+    // Review is deliberately separate from the list being edited, which still represents the
+    // saved/working captions and is the only source of captions for a movie or subtitle file.
+    private static readonly string[] CaptionReviewPropertyNames =
+    [
+        nameof(HasFinishedCaptionDraft),
+        nameof(CaptionDraftPosition),
+        nameof(CaptionDraftCurrentText),
+        nameof(CaptionDraftText),
+        nameof(CaptionDraftApplyText),
+        nameof(CaptionDraftApplyNote),
+        nameof(CanSelectPreviousDraftCaption),
+        nameof(CanSelectNextDraftCaption),
+        nameof(CanReplayDraftCaption),
+        nameof(CanApplyFinishedCaptions),
+        nameof(CanGenerateCaptions),
+        nameof(CanImportCaptions),
+        nameof(IsCaptionEmptyHintVisible),
+        nameof(IsCaptionNoticeRetryVisible),
+    ];
+
+    public bool HasFinishedCaptionDraft => _session.FinishedCaptionDraft is not null;
+
+    public string CaptionDraftPosition => _session.FinishedCaptionDraft is { } draft
+        ? $"{draft.Index + 1} of {draft.Count} · {StudioCaptionText.GetRangeText(draft.SelectedCue)}"
+        : string.Empty;
+
+    public string CaptionDraftCurrentText
+    {
+        get
+        {
+            var text = _session.GetCurrentTextForDraft();
+            return string.IsNullOrWhiteSpace(text) ? "No caption at this time" : text;
+        }
+    }
+
+    public string CaptionDraftText => _pendingDraftCaptionText ?? _session.FinishedCaptionDraft?.SelectedCue.Text ?? string.Empty;
+
+    public void SetPendingDraftCaptionText(string text) =>
+        _pendingDraftCaptionText = _session.FinishedCaptionDraft is { } draft
+            && !IsSameCaptionText(text, draft.SelectedCue.Text) ? text : null;
+
+    public string CaptionDraftApplyText => _session.FinishedCaptionDraft?.ReplacesFinishedCaptions == true
+        ? "Replace finished captions"
+        : "Apply";
+
+    public string CaptionDraftApplyNote => _session.FinishedCaptionDraft?.ReplacesFinishedCaptions == true
+        ? "Replace all finished captions, including manual corrections. Their look and draw setting stay the same. Undo restores the previous track."
+        : "Apply selects these captions for the entire video. Clip captions stay in the project. Draw on video starts off.";
+
+    public bool CanSelectPreviousDraftCaption => _session.FinishedCaptionDraft is { Index: > 0 };
+
+    public bool CanSelectNextDraftCaption => _session.FinishedCaptionDraft is { } draft && draft.Index + 1 < draft.Count;
+
+    public bool CanReplayDraftCaption => Preview is not null && HasFinishedCaptionDraft;
+
+    public void SelectPreviousDraftCaption() => MoveDraftCaption(-1);
+
+    public void SelectNextDraftCaption() => MoveDraftCaption(1);
+
+    private void MoveDraftCaption(int delta)
+    {
+        if (_session.FinishedCaptionDraft is not { } draft) return;
+        CommitCaptionText();
+        _session.SelectDraftCaption(draft.Index + delta);
+        Announce($"{CaptionDraftPosition}. Current: {CaptionDraftCurrentText}. Proposed: {CaptionDraftText}.",
+            CaptionActivityId, StudioAnnouncementKind.Information);
+    }
+
+    public void ReplayDraftCaption()
+    {
+        CommitCaptionText();
+        _session.ReplayDraftCaption();
+    }
+
+    public void KeepCurrentCaptions()
+    {
+        if (!IsEditable || !HasFinishedCaptionDraft || IsApplyingFinishedCaptions) return;
+        _pendingDraftCaptionText = null;
+        CommitCaptionText();
+        _session.KeepCurrentCaptions();
+        ShowCaptionNotice(new(StudioCaptionNoticeKind.Info, "Draft discarded. Current captions kept."));
+    }
+
+    public bool IsApplyingFinishedCaptions => _isApplyingFinishedCaptions;
+
+    public bool CanApplyFinishedCaptions => HasFinishedCaptionDraft && _session.IsReadyForTimelineChange && !IsApplyingFinishedCaptions;
+
+    public async Task ApplyFinishedCaptionsAsync()
+    {
+        if (!CanApplyFinishedCaptions || _session.FinishedCaptionDraft is not { } draft) return;
+        CommitCaptionText();
+        Pause();
+        _isApplyingFinishedCaptions = true;
+        OnPropertyChanged(nameof(CanApplyFinishedCaptions));
+        OnPropertyChanged(nameof(IsApplyingFinishedCaptions));
+        try
+        {
+            if (draft.RequiresUpgrade)
+            {
+                if (ConfirmFinishedCaptionUpgrade is not { } confirm)
+                {
+                    ShowCaptionProblem("Confirm the project upgrade before applying finished captions.");
+                    return;
+                }
+
+                if (!await confirm(draft) || _session.IsClosed) return;
+            }
+
+            var outcome = await _session.ApplyFinishedCaptionsAsync(
+                draft, confirmUpgrade: draft.RequiresUpgrade, confirmCopy: draft.RequiresCopy);
+            if (_session.IsClosed) return;
+            if (outcome.Succeeded)
+            {
+                ShowCaptionNotice(new(StudioCaptionNoticeKind.Done, "Finished captions applied. Undo restores the previous captions."));
+            }
+            else
+            {
+                ShowCaptionProblem(outcome.Message);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            if (!_session.IsClosed) ShowCaptionProblem($"Studio could not apply the captions: {ex.Message}");
+        }
+        finally
+        {
+            _isApplyingFinishedCaptions = false;
+            OnPropertyChanged(nameof(IsApplyingFinishedCaptions));
+            OnPropertyChanged(nameof(CanApplyFinishedCaptions));
+        }
     }
 
     // Says what came of something: in the panel, and to a screen reader, or in a notification
@@ -811,14 +1070,15 @@ public sealed partial class StudioViewModel
             return;
         }
 
-        var cues = model.Project.Captions.Cues;
-        if (ReferenceEquals(cues, _captionRowsList))
+        var cues = model.EditingCaptions.Cues;
+        if (ReferenceEquals(cues, _captionRowsList) && model.CaptionDuration == _captionRowsDuration)
         {
             return;
         }
 
         RefreshCaptionState();
         _captionRowsList = cues;
+        _captionRowsDuration = model.CaptionDuration;
         var order = model.GetCaptionIndexesInOrder();
         var problems = _captionFindings.ToLookup(static finding => finding.Cue, static finding => finding.Kind);
         _orderedCaptions = order.Select(index => cues[index]).ToArray();
@@ -830,7 +1090,7 @@ public sealed partial class StudioViewModel
     // Marks the row at the playhead. True when it is another one than before.
     private bool UpdateCurrentCaptionRow()
     {
-        var row = StudioCaptionEditing.GetPositionAt(_orderedCaptions, _session.Playhead) is { } place ? _allCaptionRows[place] : null;
+        var row = StudioCaptionEditing.GetPositionAt(_orderedCaptions, _session.CaptionPlayhead) is { } place ? _allCaptionRows[place] : null;
         if (ReferenceEquals(row, _currentCaptionRow))
         {
             return false;
@@ -898,21 +1158,20 @@ public sealed partial class StudioViewModel
         _isChoosingCaptionFile = isChoosing;
         OnPropertyChanged(nameof(CanImportCaptions));
         OnPropertyChanged(nameof(CanExportCaptions));
+        OnPropertyChanged(nameof(CanGenerateCaptions));
     }
 
     // Worked out once for each state of the project, because several bindings ask.
     private void RefreshCaptionState()
     {
-        var project = Project;
+        var project = UsesFinishedCaptions ? _session.Model?.Manifest : Project;
         if (ReferenceEquals(project, _captionStateProject))
         {
             return;
         }
 
         _captionStateProject = project;
-        _captionFindings = project is null
-            ? NoCaptionFindings
-            : StudioCaptionQuality.Check(project.Captions.Cues, project.Sources.Screen.Duration);
-        _hasResolvedCaptions = project is not null && StudioCaptionResolver.Resolve(project).Length > 0;
+        _captionFindings = project is null ? NoCaptionFindings : _session.CheckCaptions();
+        _hasResolvedCaptions = _session.GetResolvedCaptions().Length > 0;
     }
 }

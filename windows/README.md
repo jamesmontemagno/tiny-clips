@@ -468,15 +468,19 @@ not the package version, when replacing the highlights.
   A capture picker that comes back after a Studio recording is for another one, until a
   recording is asked for again. A Studio recording that cannot be saved as a project is kept
   as an ordinary video, which then opens the trimmer or is saved, as the trimmer switch says.
-- **Captions** can be generated from a recording's sound with **Generate** in the Captions
-  panel. It runs on this computer with [Whisper.net](https://github.com/sandrohanea/whisper.net),
-  on the CPU, in the language it detects; the sound does not leave it. The flyout chooses a
-  speech model and says its size. A model is downloaded the first time it is used, and
-  **Settings > Studio > Speech models for captions** says how much room they take and deletes
-  them. Generating replaces the captions as one step that Undo reverses; the editor stays usable
-  while it runs, except Export and saving a project copy. **Draw captions on the video** puts them
-  into the preview and the picture of an export, in a choice of look, size, and position. It is off
-  by default, and SRT and WebVTT files can be exported either way.
+- In **Captions → Generate**, **Selected recording** (default) hears the original before edits.
+  **Finished video** hears the whole cut as exported, including silence, fades between clips and
+  overlapping narration. [Whisper.net](https://github.com/sandrohanea/whisper.net) runs locally.
+  Choose a model and approve its download if needed. Multilingual models detect the language;
+  English models only understand English. Manage downloads in **Settings > Studio > Speech models for captions**.
+  **Import finished subtitles** reads SRT or WebVTT on the edited clock with no model.
+- **Review finished captions** lets you compare, replay and edit a draft before **Apply**.
+  **Keep current** discards it. Applying requires [project v4](../docs/studio-project-format.md#19-finished-captions-v4),
+  which older versions cannot open. Confirm conversion of a single recording and any required
+  copy of its original. Undo restores the previous version and track. The finished track has its
+  own look and **Draw on video** setting (initially off). It hides clip captions even between
+  cues. Export SRT and WebVTT with or without drawing. If the audio changes, check the captions
+  and **Mark reviewed**, regenerate, or **Export without captions** for this movie only.
 - **The editor** has a live preview, an inspector, a scene lane, a zoom lane, a cut lane, and a
   speed lane above a trim bar, a Project menu, undo and redo, and Export. A recording without a
   camera has no scenes.
@@ -536,9 +540,8 @@ not the package version, when replacing the highlights.
   These take controls are UI-only; existing saved takes are untouched.
   Importing a spoken WAV, M4A, AAC or MP3 places it at the playhead without a countdown. Narrations can
   overlap, move and trim independently and have their own volume and mute. The picture sets
-  the end of playback. A silence or narration upgrades the project to v3; older builds cannot
-  open it. **Generate captions** listens to the selected clip's original tracks, not the edited
-  mix or narration. Portable copies still contain original media and mutes do not redact captions.
+  the end of playback. A silence or narration requires at least v3; older builds cannot
+  open it. Portable copies still contain original media. Mutes do not redact clip captions.
   The timeline shows up to three narration and clip-edit lanes. Hover over an icon on the left
   for the lane name. Scroll to reach the other lanes; the clip strip, playhead and trim stay put.
   Drag an annotation or silence to see its timing, then release to apply it. Silence edits snap

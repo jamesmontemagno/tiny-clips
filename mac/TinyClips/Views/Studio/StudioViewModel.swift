@@ -34,6 +34,112 @@ final class StudioEditorState: ObservableObject {
     }
 }
 
+enum StudioCaptionInput: Hashable {
+    case selectedRecording, finishedVideo
+}
+
+/// The recording projection and the whole cut have different clocks and different replacement
+/// targets. Keep the exact target, not the project's modification date: a title edit is harmless.
+struct StudioCaptionJob {
+    let id = UUID()
+    let input: StudioCaptionInput
+    let project: StudioProject
+    let reviewedMix: String?
+    let externalRecording: StudioVideoSourceIdentity?
+    private let clipID: String?
+
+    init(editor: StudioEditorModel, input: StudioCaptionInput, store: StudioProjectStore) throws {
+        self.input = input
+        clipID = editor.selectedClip?.id
+        switch input {
+        case .selectedRecording:
+            project = editor.project
+            reviewedMix = nil
+        case .finishedVideo:
+            project = editor.manifest
+            reviewedMix = try StudioFinishedCaptionTrack.fingerprint(editor.manifest)
+        }
+        // A referenced v1 video can be replaced at the same path without changing the edit list.
+        externalRecording = input == .finishedVideo && project.schemaVersion == 1 && project.sources.screen.external
+            ? try store.videoSourceIdentity(at: store.paths(for: project).screenURL) : nil
+    }
+
+    func isCurrent(in editor: StudioEditorModel, store: StudioProjectStore) -> Bool {
+        guard project.id == editor.manifest.id else { return false }
+        switch input {
+        case .selectedRecording:
+            return !editor.usesFinishedCaptions && editor.selectedClip?.id == clipID
+                && editor.project.sources == project.sources && editor.project.captions == project.captions
+        case .finishedVideo:
+            guard editor.manifest.schemaVersion == project.schemaVersion else { return false }
+            if let externalRecording {
+                guard editor.manifest.sources.screen == project.sources.screen,
+                      (try? store.videoSourceIdentity(at: store.paths(for: editor.manifest).screenURL)) == externalRecording
+                else { return false }
+            }
+            return editor.manifest.timeline?.finishedCaptions == project.timeline?.finishedCaptions
+                && (try? StudioFinishedCaptionTrack.fingerprint(editor.manifest)) == reviewedMix
+        }
+    }
+}
+
+/// Review edits live here, never in the project or its undo history. The comparison includes the
+/// old finished text even when that track is stale or the user has switched back to clip captions.
+@MainActor
+final class StudioFinishedCaptionDraft: ObservableObject {
+    let job: StudioCaptionJob
+    let language: String?
+    let cues: [StudioCaptionCue]
+    let previous: [StudioCaptionCue]
+    @Published private(set) var selection: Int
+    @Published private var corrections: [Int: String] = [:]
+
+    init?(job: StudioCaptionJob, proposal: StudioGeneratedCaptions, playhead: Double) {
+        guard job.input == .finishedVideo, !proposal.cues.isEmpty else { return nil }
+        self.job = job
+        language = proposal.language
+        let ordered = proposal.cues.inTimeOrder()
+        cues = ordered
+        previous = job.project.timeline?.finishedCaptions?.cues.inTimeOrder() ?? []
+        selection = StudioCaptionEditing.position(at: playhead, in: ordered)
+            ?? ordered.firstIndex(where: { $0.start > playhead }) ?? 0
+    }
+
+    var isReplacement: Bool { job.project.timeline?.finishedCaptions != nil }
+
+    func select(_ index: Int) {
+        guard cues.indices.contains(index) else { return }
+        selection = index
+    }
+
+    func text(at index: Int) -> String {
+        corrections[index] ?? cues[index].text
+    }
+
+    func setText(_ text: String, at index: Int) {
+        guard cues.indices.contains(index) else { return }
+        corrections[index] = text
+    }
+
+    var editedCues: [StudioCaptionCue] {
+        var result = cues
+        for (index, text) in corrections {
+            let cleaned = StudioCaptionResolver.cleanText(text)
+            if cleaned != StudioCaptionResolver.cleanText(cues[index].text) {
+                result[index].text = cleaned
+                result[index].words = []
+            }
+        }
+        return result
+    }
+
+    static func read(_ text: String, duration: Double) -> StudioCaptionFiles.Contents {
+        // An identity map clamps the file to the picture without undoing any clip's cuts or rates.
+        StudioCaptionFiles.read(text, timing: .editedVideo,
+                                timeMap: StudioTimeMap(sourceDuration: duration, edits: StudioEdits()))
+    }
+}
+
 /// Drives one Studio editor window: the project being edited, the live preview, autosave, and export.
 ///
 /// Inspectors use `playhead` in selected-source time. A v2 player seeks in assembled project time.
@@ -130,13 +236,14 @@ final class StudioViewModel: ObservableObject {
         isTimelineExpanded.toggle()
     }
 
-    /// The cue whose text the Captions panel shows, as its place in `project.captions.cues`. Apart
+    /// The cue whose text the Captions panel shows, as its place in `editingCaptions.cues`. Apart
     /// from the timeline's selection: captions have no lane.
     @Published private(set) var selectedCaptionIndex: Int?
 
-    /// Whether captions are being made from the recording's sound. Editing goes on meanwhile,
-    /// because what comes of it is in source time.
-    @Published private(set) var isGeneratingCaptions = false
+    @Published private(set) var captionJob: StudioCaptionJob?
+    @Published private(set) var finishedCaptionDraft: StudioFinishedCaptionDraft?
+    var isGeneratingCaptions: Bool { captionJob != nil }
+    private var captionReplay: Range<Double>?
 
     /// Whether generating was asked to stop and has not yet. Speech recognition stops between
     /// stretches of work, so this can last for seconds.
@@ -207,7 +314,6 @@ final class StudioViewModel: ObservableObject {
     private(set) var minimumTimelineDetailHeight: CGFloat?
     private var diskState: StudioEditableState?
     private var assemblyTask: Task<Void, Never>?
-    private var generatingClipID: String?
     private var paths: StudioProjectPaths?
     private var pendingPlaybackPaths: StudioProjectPaths?
     private var playback: StudioPlayback?
@@ -277,9 +383,7 @@ final class StudioViewModel: ObservableObject {
 
     private let captionGenerator: StudioCaptionGenerating
     private var captionGenerationTask: Task<Void, Never>?
-
-    /// Which generation the progress that comes in belongs to. Some can arrive after the end.
-    private var captionGenerationNumber = 0
+    private var captionResultAfterGesture: (job: StudioCaptionJob, result: StudioGeneratedCaptions)?
 
     init(
         projectID: String,
@@ -364,7 +468,7 @@ final class StudioViewModel: ObservableObject {
     var canDeleteProject: Bool { state != .loading && !isBusy }
     var canUndo: Bool { isEditable && (editor?.canUndo ?? false) }
     var canRedo: Bool { isEditable && (editor?.canRedo ?? false) }
-    var canExport: Bool { isEditable && !isGeneratingCaptions && (editor?.outputDuration ?? 0) > 0 }
+    var canExport: Bool { canAssemble && !isPlanOnly && videoDuration > 0 }
     var exportHelp: String {
         isPlanOnly
             ? (StudioExporter.Error.planOnly.errorDescription ?? "")
@@ -483,21 +587,24 @@ final class StudioViewModel: ObservableObject {
     private func showProjectPosition(_ time: Double, preferring clipID: String? = nil) {
         guard let position = timelineMap?.sourcePosition(atProjectTime: time, preferring: clipID) else { return }
         if selectedClipID != position.clipID {
+            if !usesFinishedCaptions, pendingCaptionText != nil { commitCaptionText() }
             editor?.selectClip(id: position.clipID)
-            clearClipSelection()
+            clearClipSelection(keepingFinishedCue: usesFinishedCaptions)
             loadSelectedEvents()
         }
         playhead = position.sourceTime
     }
 
-    private func clearClipSelection() {
+    private func clearClipSelection(keepingFinishedCue: Bool = false) {
         selectedSilenceIndex = nil
         selectedZoomIndex = nil
         selectedCutIndex = nil
         selectedSpeedIndex = nil
         selectedAnnotationIndex = nil
-        selectedCaptionIndex = nil
-        pendingCaptionText = nil
+        if !keepingFinishedCue {
+            selectedCaptionIndex = nil
+            pendingCaptionText = nil
+        }
         if !StudioInspectorPanel.available(hasCamera: hasCamera).contains(inspectorPanel) { inspectorPanel = .background }
     }
 
@@ -1321,17 +1428,21 @@ final class StudioViewModel: ObservableObject {
         if let project = manifest, Self.renderSize(for: project, longSide: Self.previewLongSide) != previewSize {
             refreshPreview()
         }
+        if let pending = captionResultAfterGesture {
+            captionResultAfterGesture = nil
+            finishGeneratingCaptions(.success(pending.result), job: pending.job)
+        }
     }
 
     func undo() {
-        commitSegmentText()
+        commitCaptionText()
         selectedCaptionIndex = nil
         pendingCaptionText = nil
         edit { $0.undo() }
     }
 
     func redo() {
-        commitSegmentText()
+        commitCaptionText()
         selectedCaptionIndex = nil
         pendingCaptionText = nil
         edit { $0.redo() }
@@ -1339,28 +1450,37 @@ final class StudioViewModel: ObservableObject {
 
     // MARK: - Captions
 
+    var usesFinishedCaptions: Bool { editor?.usesFinishedCaptions == true }
+    var finishedCaptionsStale: Bool { editor?.finishedCaptionsStale == true }
+    var activeCaptionsStale: Bool { usesFinishedCaptions && finishedCaptionsStale }
+    private var captionPlayhead: Double { usesFinishedCaptions ? projectPlayhead : playhead }
+
     /// What the Captions panel shows of the cues. The panel is drawn again each time the playhead
     /// moves, and checking hundreds of cues takes longer than a frame, so this is worked out again
     /// only when the cues, the edits, or the recording's length change.
     private struct CaptionOverview {
         var cues: [StudioCaptionCue]
-        var edits: StudioEdits
-        var sourceDuration: Double
+        /// Nil on the project clock, which must not be mapped through a clip a second time.
+        var edits: StudioEdits?
+        var duration: Double
+        var stale: Bool
         var rows: [StudioCaptionRow]
         var findings: [StudioCaptionFinding]
-        /// What the checks found in each cue, by its place in `project.captions.cues`.
+        /// What the checks found in each cue, by its place in `editingCaptions.cues`.
         var problems: [Int: [StudioCaptionFindingKind]]
-        var canExport: Bool
+        var resolved: [StudioResolvedCaption]
     }
 
     private var cachedCaptionOverview: CaptionOverview?
 
     private var captionOverview: CaptionOverview? {
-        guard let project else { return nil }
-        let cues = project.captions.cues
-        let duration = project.sources.screen.duration
+        guard let editor else { return nil }
+        let cues = editor.editingCaptions.cues
+        let duration = editor.captionDuration
+        let edits = editor.usesFinishedCaptions ? nil : editor.project.edits
+        let stale = activeCaptionsStale
         if let cached = cachedCaptionOverview,
-           cached.cues == cues, cached.edits == project.edits, cached.sourceDuration == duration {
+           cached.cues == cues, cached.edits == edits, cached.duration == duration, cached.stale == stale {
             return cached
         }
         let rows = cues.indexesInTimeOrder().map { StudioCaptionRow(index: $0, cue: cues[$0]) }
@@ -1375,18 +1495,19 @@ final class StudioViewModel: ObservableObject {
         }
         let overview = CaptionOverview(
             cues: cues,
-            edits: project.edits,
-            sourceDuration: duration,
+            edits: edits,
+            duration: duration,
+            stale: stale,
             rows: rows,
             findings: findings,
             problems: problems,
-            canExport: !StudioCaptionResolver.resolve(project: project).isEmpty
+            resolved: stale ? [] : StudioCaptionResolver.resolve(project: editor.usesFinishedCaptions ? editor.manifest : editor.project)
         )
         cachedCaptionOverview = overview
         return overview
     }
 
-    /// The cues, in time order, with their places in `project.captions.cues`.
+    /// The cues, in time order, with their places in `editingCaptions.cues`.
     var captionRows: [StudioCaptionRow] { captionOverview?.rows ?? [] }
 
     private var cachedCaptionSearch: (query: String, cues: [StudioCaptionCue], rows: [StudioCaptionRow])?
@@ -1405,29 +1526,37 @@ final class StudioViewModel: ObservableObject {
         return found
     }
 
-    /// What the checks found in a cue, by its place in `project.captions.cues`.
+    /// What the checks found in a cue, by its place in `editingCaptions.cues`.
     func captionProblems(at index: Int) -> [StudioCaptionFindingKind] {
         captionOverview?.problems[index] ?? []
     }
 
-    /// The cue the video shows at the playhead, as its place in `project.captions.cues`.
+    /// The cue at the playhead, even when stale captions are not drawn.
     var captionIndexAtPlayhead: Int? {
         let rows = captionRows
-        return StudioCaptionEditing.position(at: playhead, in: rows).map { rows[$0].index }
+        return StudioCaptionEditing.position(at: captionPlayhead, in: rows).map { rows[$0].index }
+    }
+
+    var clipCaptionAtPlayhead: String? {
+        guard !usesFinishedCaptions, let editor, let captions = captionOverview?.resolved else { return nil }
+        let time = editor.outputTime(forSourceTime: playhead)
+        return StudioCaptionResolver.index(in: captions, at: time).map { captions[$0].text }
     }
 
     var selectedCaption: StudioCaptionCue? {
-        guard let index = selectedCaptionIndex, let cues = project?.captions.cues, cues.indices.contains(index) else { return nil }
+        guard let index = selectedCaptionIndex, let cues = editor?.editingCaptions.cues, cues.indices.contains(index) else { return nil }
         return cues[index]
     }
 
     var captionFindings: [StudioCaptionFinding] { captionOverview?.findings ?? [] }
 
-    var canExportCaptions: Bool { captionOverview?.canExport ?? false }
+    var canExportCaptions: Bool { isEditable && !isInGesture && captionOverview?.resolved.isEmpty == false }
 
     // MARK: - Generating Captions
 
-    var canGenerateCaptions: Bool { isEditable && !isGeneratingCaptions }
+    var canGenerateCaptions: Bool {
+        canAssemble && !isTornDown && !isPlanOnly && videoDuration > 0 && finishedCaptionDraft == nil
+    }
 
     var canCancelCaptionGeneration: Bool { isGeneratingCaptions && !isStoppingCaptionGeneration }
 
@@ -1437,48 +1566,63 @@ final class StudioViewModel: ObservableObject {
             : StudioCaptionText.progressText(captionGenerationProgress)
     }
 
-    /// Makes captions from the recording's sound. They replace the ones there are when they are
-    /// ready, as one edit, so Undo brings those back.
-    func generateCaptions(language: String?) {
-        guard canGenerateCaptions, let project else { return }
-        let paths: StudioProjectPaths
-        do { paths = try store.paths(for: project) } catch {
-            reportCaptionProblem(error.localizedDescription)
-            return
-        }
-        generatingClipID = editor?.selectedClip?.id
+    /// Recording captions are one direct edit as before. A finished pass only opens a review.
+    @discardableResult
+    func generateCaptions(
+        language: String?,
+        input: StudioCaptionInput = .selectedRecording,
+        allowLanguageDownload: Bool = false
+    ) -> Task<Void, Never>? {
+        guard canGenerateCaptions, input == .finishedVideo || !usesFinishedCaptions else { return nil }
         commitCaptionText()
+        guard let editor else { return nil }
+        let job: StudioCaptionJob
+        let paths: StudioProjectPaths
+        do {
+            job = try StudioCaptionJob(editor: editor, input: input, store: store)
+            paths = try store.paths(for: job.project)
+        } catch {
+            reportCaptionProblem(error.localizedDescription, retry: input)
+            return nil
+        }
         dismissCaptionNotice()
         captionLanguageAsked = language
-        captionGenerationNumber += 1
-        let generation = captionGenerationNumber
-        isGeneratingCaptions = true
+        captionJob = job
         isStoppingCaptionGeneration = false
         captionGenerationProgress = StudioCaptionProgress(stage: .readingSound)
-        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
-            .announcement: StudioCaptionText.generatingMessage,
-        ])
+        announce(input == .finishedVideo ? "Generating captions for the finished video." : StudioCaptionText.generatingMessage)
 
         let generator = captionGenerator
+        let jobID = job.id
         let report: @Sendable (StudioCaptionProgress) -> Void = { [weak self] progress in
             guard let self else { return }
             Task { @MainActor in
-                self.reportCaptionProgress(progress, generation: generation)
+                self.reportCaptionProgress(progress, jobID: jobID)
             }
         }
         captionGenerationTask = Task { [weak self] in
             let outcome: Result<StudioGeneratedCaptions, Error>
             do {
-                outcome = .success(try await generator.generate(project: project, paths: paths, language: language, progress: report))
+                try Task.checkCancellation()
+                switch input {
+                case .selectedRecording:
+                    outcome = .success(try await generator.generate(
+                        project: job.project, paths: paths, language: language, progress: report))
+                case .finishedVideo:
+                    outcome = .success(try await generator.generateFinished(
+                        project: job.project, paths: paths, language: language,
+                        allowLanguageDownload: allowLanguageDownload, progress: report))
+                }
             } catch {
                 outcome = .failure(error)
             }
-            self?.finishGeneratingCaptions(outcome)
+            self?.finishGeneratingCaptions(outcome, job: job)
         }
+        return captionGenerationTask
     }
 
-    private func reportCaptionProgress(_ progress: StudioCaptionProgress, generation: Int) {
-        guard captionGenerationNumber == generation, isGeneratingCaptions else { return }
+    private func reportCaptionProgress(_ progress: StudioCaptionProgress, jobID: UUID) {
+        guard captionJob?.id == jobID, !isStoppingCaptionGeneration, !isTornDown else { return }
         let next = captionGenerationProgress.advanced(to: progress)
         if next != captionGenerationProgress {
             captionGenerationProgress = next
@@ -1494,9 +1638,16 @@ final class StudioViewModel: ObservableObject {
         ])
     }
 
-    private func finishGeneratingCaptions(_ outcome: Result<StudioGeneratedCaptions, Error>) {
-        let wasStopped = isStoppingCaptionGeneration
-        isGeneratingCaptions = false
+    private func finishGeneratingCaptions(_ outcome: Result<StudioGeneratedCaptions, Error>, job: StudioCaptionJob) {
+        guard !isTornDown, captionJob?.id == job.id else { return }
+        let wasStopped = isStoppingCaptionGeneration || Task.isCancelled
+        // Wait for the committed mix. A visual drag must not lose a long transcription or put
+        // a caption edit in the gesture's undo step.
+        if isInGesture, !wasStopped, case .success(let heard) = outcome, !heard.cues.isEmpty {
+            captionResultAfterGesture = (job, heard)
+            return
+        }
+        captionJob = nil
         isStoppingCaptionGeneration = false
         captionGenerationTask = nil
         guard state == .ready else { return }
@@ -1506,23 +1657,30 @@ final class StudioViewModel: ObservableObject {
         case .success where wasStopped:
             notice = StudioCaptionNotice(.info, StudioCaptionText.cancelledMessage)
         case .success(let heard) where heard.cues.isEmpty:
-            notice = noSpeechNotice()
+            notice = noSpeechNotice(for: job.input)
         case .success(let heard):
-            guard isEditable, editor?.selectedClip?.id == generatingClipID else {
-                notice = StudioCaptionNotice(.problem, "The selected clip changed. Select the original clip and generate its captions again.")
+            // A correction still in the text field counts as an intervening edit.
+            commitCaptionText()
+            guard isEditable, let editor, job.isCurrent(in: editor, store: store) else {
+                let message = job.input == .finishedVideo ? StudioCaptionPanelText.finishedConflict
+                    : "The selected recording or its captions changed. Check your edits and generate again."
+                notice = StudioCaptionNotice(.problem, message, retry: job.input)
                 break
             }
-            // What was being typed goes in first, so Undo brings it back with the old captions.
-            commitCaptionText()
             selectedCaptionIndex = nil
-            edit { $0.setGeneratedCaptions(language: heard.language, cues: heard.cues) }
-            notice = StudioCaptionNotice(.done, StudioCaptionText.generatedMessage(heard.cues.count))
+            if job.input == .finishedVideo {
+                finishedCaptionDraft = StudioFinishedCaptionDraft(job: job, proposal: heard, playhead: projectPlayhead)
+                notice = StudioCaptionNotice(.done, "Review the proposed captions before applying them.")
+            } else {
+                edit { $0.setGeneratedCaptions(language: heard.language, cues: heard.cues) }
+                notice = StudioCaptionNotice(.done, StudioCaptionText.generatedMessage(heard.cues.count))
+            }
         case .failure(let error) where error is CancellationError || wasStopped:
             notice = StudioCaptionNotice(.info, StudioCaptionText.cancelledMessage)
         case .failure(let error as StudioCaptionGenerationError) where error == .noSpeech:
-            notice = noSpeechNotice()
+            notice = noSpeechNotice(for: job.input)
         case .failure(let error):
-            notice = StudioCaptionNotice(.problem, error.localizedDescription)
+            notice = StudioCaptionNotice(.problem, error.localizedDescription, retry: job.input)
         }
         showCaptionNotice(notice)
 
@@ -1540,14 +1698,17 @@ final class StudioViewModel: ObservableObject {
         }
     }
 
-    private func noSpeechNotice() -> StudioCaptionNotice {
+    private func noSpeechNotice(for input: StudioCaptionInput) -> StudioCaptionNotice {
         StudioCaptionNotice(
             .noSpeech,
             StudioCaptionPanelText.noSpeechMessage(
                 languageName: captionLanguageAsked.flatMap { Locale.current.localizedString(forIdentifier: $0) },
                 hasCaptions: !(project?.captions.cues.isEmpty ?? true)
+                    || (input == .finishedVideo && manifest?.timeline?.finishedCaptions != nil),
+                finished: input == .finishedVideo
             ),
-            title: StudioCaptionPanelText.noSpeechTitle
+            title: StudioCaptionPanelText.noSpeechTitle,
+            retry: input
         )
     }
 
@@ -1570,20 +1731,148 @@ final class StudioViewModel: ObservableObject {
         captionNotice = nil
     }
 
+    // MARK: - Finished captions
+
+    func setFinishedCaptionsActive(_ active: Bool) {
+        guard canAssemble, finishedCaptionDraft == nil, manifest?.timeline?.finishedCaptions != nil,
+              active != usesFinishedCaptions else { return }
+        commitCaptionText()
+        selectedCaptionIndex = nil
+        dismissCaptionNotice()
+        edit { $0.setFinishedCaptionsActive(active) }
+        announce(active ? "Using finished captions." : "Using clip captions.")
+    }
+
+    func markFinishedCaptionsReviewed() {
+        guard canAssemble, finishedCaptionDraft == nil, activeCaptionsStale else { return }
+        commitCaptionText()
+        edit { $0.markFinishedCaptionsReviewed() }
+        if activeCaptionsStale {
+            reportCaptionProblem("Could not verify the current audio. Check the timeline and try again.")
+        } else {
+            reportCaptions("Finished captions marked reviewed.")
+        }
+    }
+
+    func selectProposedCaption(at index: Int, in draft: StudioFinishedCaptionDraft) {
+        guard isEditable, finishedCaptionDraft === draft, draft.cues.indices.contains(index) else { return }
+        commitCaptionText()
+        pause()
+        selectNothing()
+        draft.select(index)
+        seekCaptionProject(to: draft.cues[index].start)
+        let position = StudioCaptionPanelText.positionText(index + 1, of: draft.cues.count)
+        announce("\(position). \(draft.text(at: index))")
+    }
+
+    /// Before a v1 project has been converted, its player still runs in source time.
+    private func seekCaptionProject(to time: Double) {
+        if let editor, timelineMap == nil {
+            seek(to: editor.sourceTime(forOutputTime: time))
+        } else {
+            seekProject(to: time)
+        }
+    }
+
+    func replayCaption(_ cue: StudioCaptionCue) {
+        guard isEditable, !isInGesture, let player, player.currentItem != nil else { return }
+        commitCaptionText()
+        pause()
+        let start = max(0, cue.start)
+        let end = min(videoDuration, cue.end)
+        guard end > start else {
+            reportCaptionProblem("This caption is outside the video. Check its timing.")
+            return
+        }
+        seekCaptionProject(to: start)
+        togglePlayback()
+        if isPlaying {
+            captionReplay = start..<end
+        } else {
+            announce("The preview is updating. Try Replay again in a moment.")
+        }
+    }
+
+    func keepCurrentCaptions(_ draft: StudioFinishedCaptionDraft) {
+        guard isEditable, finishedCaptionDraft === draft else { return }
+        if captionReplay != nil { pause() }
+        finishedCaptionDraft = nil
+        dismissCaptionNotice()
+        announce("Draft discarded. Current captions kept.")
+    }
+
+    /// Staging is deliberately deferred until after review and consent. `runAssembly` publishes
+    /// one undo step only after writing the manifest; unaccepted staged files roll back on release.
+    @discardableResult
+    func applyFinishedCaptions(
+        _ draft: StudioFinishedCaptionDraft,
+        confirmUpgrade: (String) -> Bool
+    ) -> Task<Void, Never>? {
+        guard canAssemble, finishedCaptionDraft === draft, let mix = draft.job.reviewedMix else { return nil }
+        commitCaptionText()
+        guard let editor, draft.job.isCurrent(in: editor, store: store) else {
+            reportCaptionProblem(StudioCaptionPanelText.finishedConflict)
+            return nil
+        }
+        let cues = draft.editedCues
+        if let empty = cues.firstIndex(where: { StudioCaptionResolver.cleanText($0.text).isEmpty }) {
+            selectProposedCaption(at: empty, in: draft)
+            reportCaptionProblem("Enter text for this caption before applying the draft.")
+            return nil
+        }
+        let project = editor.manifest
+        if let upgrade = StudioCaptionPanelText.upgradeMessage(project), !confirmUpgrade(upgrade) { return nil }
+        let time = projectPlayhead
+        let selected = selectedClipID
+        return runAssembly(message: "Applying finished captions…", didCommit: { [self] in
+            finishedCaptionDraft = nil
+            seekProject(to: time, preferring: selected)
+            reportCaptions("Finished captions applied. Undo restores the previous captions and project version.")
+        }) { [self] destination in
+            guard !isTornDown, finishedCaptionDraft === draft,
+                  destination.schemaVersion == project.schemaVersion,
+                  destination.sources.screen.external == project.sources.screen.external,
+                  let current = self.editor, draft.job.isCurrent(in: current, store: store) else {
+                throw StudioEditorInputError(StudioCaptionPanelText.finishedConflict)
+            }
+            let prepared = destination.schemaVersion == 1
+                ? try await store.prepareTimelineBase(destination: destination, expectedVideo: draft.job.externalRecording) : nil
+            try Task.checkCancellation()
+            guard !isTornDown, finishedCaptionDraft === draft, let latest = self.editor,
+                  draft.job.isCurrent(in: latest, store: store) else {
+                throw StudioEditorInputError(StudioCaptionPanelText.finishedConflict)
+            }
+            let updated = try StudioFinishedCaptionTrack.applying(
+                to: prepared?.base ?? destination, language: draft.language, cues: cues, reviewedMix: mix)
+            guard let selection = selected ?? updated.timeline?.clips.first?.id else {
+                throw StudioEditorInputError("The timeline has no video to caption.")
+            }
+            return (updated, selection, prepared.map { [$0] } ?? [])
+        }
+    }
+
+    // MARK: - Editing captions
+
     /// Selects a cue and moves the playhead to where it starts, or lets go with nil. A selected
     /// zoom, cut, or speed change is let go, so that Delete does not take away what is not on show.
     func selectCaption(at index: Int?) {
         commitCaptionText()
-        guard let index, let cues = project?.captions.cues, cues.indices.contains(index) else {
+        guard let index, let cues = editor?.editingCaptions.cues, cues.indices.contains(index) else {
             selectedCaptionIndex = nil
             return
         }
         selectedCaptionIndex = index
         selectNothing()
-        seek(to: cues[index].start)
+        if usesFinishedCaptions {
+            pause()
+            seekCaptionProject(to: cues[index].start)
+        } else {
+            seek(to: cues[index].start)
+        }
     }
 
     func setPendingCaptionText(_ text: String) {
+        guard isEditable, selectedCaptionIndex != nil else { return }
         if timelineMap != nil, isPlaying { pause() }
         pendingCaptionText = text
     }
@@ -1591,7 +1880,7 @@ final class StudioViewModel: ObservableObject {
     /// Puts what was typed for the selected cue into the project, and what was typed for a segment.
     func commitCaptionText() {
         commitSegmentText()
-        guard let text = pendingCaptionText else { return }
+        guard isEditable, let text = pendingCaptionText else { return }
         pendingCaptionText = nil
         guard let index = selectedCaptionIndex else { return }
         edit { $0.setCaptionText(at: index, to: text) }
@@ -1609,12 +1898,12 @@ final class StudioViewModel: ObservableObject {
     /// is not inside it.
     var canSplitSelectedCaption: Bool {
         guard isEditable, let cue = selectedCaption else { return false }
-        return StudioCaptionEditing.splitTime(of: cue, playhead: playhead) != nil
+        return StudioCaptionEditing.splitTime(of: cue, playhead: captionPlayhead) != nil
     }
 
     /// Whether the selected cue has one after it to be put together with.
     var canMergeSelectedCaption: Bool {
-        guard isEditable, let index = selectedCaptionIndex, let cues = project?.captions.cues else { return false }
+        guard isEditable, let index = selectedCaptionIndex, let cues = editor?.editingCaptions.cues else { return false }
         return StudioCaptionEditing.canMergeWithNext(cues, at: index)
     }
 
@@ -1623,7 +1912,7 @@ final class StudioViewModel: ObservableObject {
     func splitSelectedCaptionAtPlayhead() {
         commitCaptionText()
         guard isEditable, let index = selectedCaptionIndex, let cue = selectedCaption,
-              let time = StudioCaptionEditing.splitTime(of: cue, playhead: playhead) else { return }
+              let time = StudioCaptionEditing.splitTime(of: cue, playhead: captionPlayhead) else { return }
         var second: Int?
         edit { second = $0.splitCaption(at: index, sourceTime: time) }
         guard let second else { return }
@@ -1650,7 +1939,7 @@ final class StudioViewModel: ObservableObject {
 
     /// Puts one end of the selected cue at the playhead. The playhead stays where it is.
     func setSelectedCaptionAtPlayhead(_ edge: StudioCaptionEdge) {
-        retimeSelectedCaption(edge, to: playhead)
+        retimeSelectedCaption(edge, to: captionPlayhead)
     }
 
     private func retimeSelectedCaption(_ edge: StudioCaptionEdge, to time: Double) {
@@ -1709,13 +1998,30 @@ final class StudioViewModel: ObservableObject {
         selectCaption(at: rows[next].index)
     }
 
-    /// Asks for a caption file and puts its cues in place of the captions.
+    /// Both existing timing choices replace a recording's captions. Finished subtitles are a
+    /// separate operation, including on Macs without speech recognition.
     func importCaptions(timing: StudioCaptionTiming) {
-        guard isEditable, let editor else { return }
+        importCaptionFile(input: .selectedRecording, timing: timing)
+    }
+
+    func importFinishedSubtitles() {
+        importCaptionFile(input: .finishedVideo, timing: .editedVideo)
+    }
+
+    private func importCaptionFile(input: StudioCaptionInput, timing: StudioCaptionTiming) {
+        guard canGenerateCaptions, input == .finishedVideo || !usesFinishedCaptions else { return }
         commitCaptionText()
         pause()
+        guard let editor else { return }
+        let job: StudioCaptionJob
+        do {
+            job = try StudioCaptionJob(editor: editor, input: input, store: store)
+        } catch {
+            reportCaptionProblem(error.localizedDescription)
+            return
+        }
         let panel = NSOpenPanel()
-        panel.title = "Import Captions"
+        panel.title = input == .finishedVideo ? "Import finished subtitles" : "Import Captions"
         panel.prompt = "Import"
         panel.allowedContentTypes = ["srt", "vtt"].compactMap { UTType(filenameExtension: $0) }
         panel.allowsMultipleSelection = false
@@ -1724,17 +2030,26 @@ final class StudioViewModel: ObservableObject {
         let hasAccess = url.startAccessingSecurityScopedResource()
         defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
         do {
-            let contents = StudioCaptionFiles.read(
-                try StudioCaptionFiles.readFile(url),
-                timing: timing,
-                timeMap: editor.timeMap
-            )
+            commitCaptionText()
+            guard canGenerateCaptions, let current = self.editor, job.isCurrent(in: current, store: store) else {
+                reportCaptionProblem("The audio or captions changed. Import the file again.")
+                return
+            }
+            let text = try StudioCaptionFiles.readFile(url)
+            let contents = input == .finishedVideo
+                ? StudioFinishedCaptionDraft.read(text, duration: videoDuration)
+                : StudioCaptionFiles.read(text, timing: timing, timeMap: current.timeMap)
             guard !contents.cues.isEmpty else {
                 reportCaptionProblem(StudioCaptionText.nothingToImport)
                 return
             }
             selectedCaptionIndex = nil
-            edit { $0.replaceCaptions(contents.cues) }
+            if input == .finishedVideo {
+                let proposal = StudioGeneratedCaptions(language: nil, cues: contents.cues)
+                finishedCaptionDraft = StudioFinishedCaptionDraft(job: job, proposal: proposal, playhead: projectPlayhead)
+            } else {
+                edit { $0.replaceCaptions(contents.cues) }
+            }
             reportCaptions(StudioCaptionText.importedMessage(count: contents.cues.count, skipped: contents.skippedBlocks))
         } catch {
             reportCaptionProblem("The captions could not be read: \(error.localizedDescription)")
@@ -1744,9 +2059,8 @@ final class StudioViewModel: ObservableObject {
     /// Asks where to write the captions the video has, and writes them there.
     func exportCaptions(_ format: StudioCaptionFormat) {
         commitCaptionText()
-        guard let project else { return }
-        let captions = StudioCaptionResolver.resolve(project: project)
-        guard !captions.isEmpty else { return }
+        guard canExportCaptions, let captions = captionOverview?.resolved else { return }
+        let finished = usesFinishedCaptions
         pause()
 
         let savedFolder = (try? savedProjectFile())?.deletingLastPathComponent()
@@ -1760,6 +2074,12 @@ final class StudioViewModel: ObservableObject {
         panel.nameFieldStringValue = StudioProjectStore.folderName(for: clipName) + "." + format.fileExtension
         guard let url = CloudFolderWarning.runPanel(panel, action: .export) else { return }
 
+        commitCaptionText()
+        guard isEditable, !isTornDown, let editor, finished == editor.usesFinishedCaptions,
+              StudioCaptionResolver.resolve(project: finished ? editor.manifest : editor.project) == captions else {
+            reportCaptionProblem(activeCaptionsStale ? StudioCaptionPanelText.stale : "The captions changed. Export them again.")
+            return
+        }
         let hasAccess = url.startAccessingSecurityScopedResource()
         defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
         do {
@@ -1776,8 +2096,8 @@ final class StudioViewModel: ObservableObject {
         announce(message)
     }
 
-    private func reportCaptionProblem(_ message: String) {
-        showCaptionNotice(StudioCaptionNotice(.problem, message))
+    private func reportCaptionProblem(_ message: String, retry: StudioCaptionInput? = nil) {
+        showCaptionNotice(StudioCaptionNotice(.problem, message, retry: retry))
         AccessibilityAnnouncementService.shared.announce(message, priority: .high)
     }
 
@@ -2395,6 +2715,7 @@ final class StudioViewModel: ObservableObject {
         isInspectorExpanded = true
         let resolved = StudioInspectorPanel.resolved(panel, hasCamera: hasCamera)
         if inspectorPanel != resolved {
+            if inspectorPanel == .captions, pendingCaptionText != nil { commitCaptionText() }
             inspectorPanel = resolved
         }
     }
@@ -2412,6 +2733,7 @@ final class StudioViewModel: ObservableObject {
     /// Returns true even when editing is blocked so Delete cannot fall through to the plan list.
     @discardableResult
     func deleteSelectedElement(perform: Bool = true) -> Bool {
+        if inspectorPanel == .captions, finishedCaptionDraft != nil { return true }
         let action: () -> Void
         if inspectorPanel == .audio, let id = selectedNarrationID {
             action = { self.editNarration(id, remove: true) }
@@ -3678,6 +4000,7 @@ final class StudioViewModel: ObservableObject {
     }
 
     func pause() {
+        captionReplay = nil
         player?.pause()
         isPlaying = false
         applySpeedAndSound(at: playhead)
@@ -3747,14 +4070,24 @@ final class StudioViewModel: ObservableObject {
 
     /// The popover answered: the choices are kept, and the save panel comes up once the popover
     /// has gone. A modal panel opened from its button would run with the popover still on screen.
-    func confirmExportOptions(_ options: StudioExportOptionsModel) {
+    func confirmExportOptions(_ options: StudioExportOptionsModel, omittingCaptions: Bool = false) {
+        guard isChoosingExportOptions else { return }
+        guard activeCaptionsStale == omittingCaptions else {
+            reviewCaptionsBeforeExport()
+            return
+        }
         CaptureSettings.shared.studioExportChoice = options.choiceToRemember
         let closingAfterward = closesAfterChoosingExportOptions
         closesAfterChoosingExportOptions = false
         isChoosingExportOptions = false
         DispatchQueue.main.async { [weak self] in
-            self?.startExport(closingAfterward: closingAfterward, choice: options.choice)
+            self?.startExport(closingAfterward: closingAfterward, choice: options.choice, omittingCaptions: omittingCaptions)
         }
+    }
+
+    func reviewCaptionsBeforeExport() {
+        cancelExportOptions()
+        showInspectorPanel(.captions)
     }
 
     /// The popover went away without an answer. A window waiting on it stays open.
@@ -3765,6 +4098,7 @@ final class StudioViewModel: ObservableObject {
 
     private func requestExportOptions(closingAfterward: Bool) {
         guard canExport, !isChoosingDestination, !isChoosingExportOptions else { return }
+        commitCaptionText()
         pause()
         closesAfterChoosingExportOptions = closingAfterward
         isChoosingExportOptions = true
@@ -3774,9 +4108,20 @@ final class StudioViewModel: ObservableObject {
         exportTask?.cancel()
     }
 
-    private func startExport(closingAfterward: Bool, choice: StudioExportChoice) {
+    /// Never carry the user's one-movie omission across a change of track or a newly reviewed mix.
+    static func movieProject(_ project: StudioProject, omittingCaptions: Bool) -> StudioProject? {
+        let stale = project.timeline?.finishedCaptions?.active == true && StudioFinishedCaptionTrack.isStale(project)
+        guard stale == omittingCaptions else { return nil }
+        return omittingCaptions ? StudioFinishedCaptionTrack.omittingForMovie(project) : project
+    }
+
+    private func startExport(closingAfterward: Bool, choice: StudioExportChoice, omittingCaptions: Bool) {
         commitCaptionText()
-        guard canExport, !isChoosingDestination, let paths else { return }
+        guard !isTornDown, canExport, !isChoosingDestination, let paths else { return }
+        guard activeCaptionsStale == omittingCaptions else {
+            reviewCaptionsBeforeExport()
+            return
+        }
         pause()
         let outputURL: URL
         let target: StudioExportDestination
@@ -3831,14 +4176,19 @@ final class StudioViewModel: ObservableObject {
             return
         }
         isChoosingDestination = false
-        // The export link is written into the saved project, so the edits have to be on disk first.
-        guard saveNow(), let editor else { return }
+        // A modal destination picker can run other main-actor work. Check the actual final mix.
+        commitCaptionText()
+        guard !isTornDown, canExport, saveNow(), let editor else { return }
+        guard paths == self.paths, let project = Self.movieProject(editor.manifest, omittingCaptions: omittingCaptions) else {
+            reviewCaptionsBeforeExport()
+            reportCaptionProblem("The project changed. Check the captions and export again.")
+            return
+        }
 
         isExporting = true
         exportProgress = 0
         closesAfterExport = closingAfterward
 
-        let project = editor.manifest
         let rendered = editor.editableState
         let projectEvents = events
         let projectStore = store
@@ -3868,26 +4218,32 @@ final class StudioViewModel: ObservableObject {
                     onProgress: reportProgress,
                     destination: target
                 ).url
-                try? await StudioExporter.writePoster(
-                    project: project,
-                    events: projectEvents,
-                    paths: paths,
-                    posterURL: paths.posterURL,
-                    renderSize: posterSize,
-                    time: 0
-                )
-                let saved = try projectStore.recordExport(id: project.id, path: url.path)
-                // The project has a video now and is no draft any more, wherever it is listed.
-                NotificationCenter.default.post(name: .studioProjectsDidChange, object: nil)
+                // An uncaptioned copy is not an export of the saved edit. Don't link it to this
+                // project, change the poster, or make a draft eligible for automatic cleanup.
+                if !omittingCaptions {
+                    try? await StudioExporter.writePoster(
+                        project: project,
+                        events: projectEvents,
+                        paths: paths,
+                        posterURL: paths.posterURL,
+                        renderSize: posterSize,
+                        time: 0
+                    )
+                    let saved = try projectStore.recordExport(id: project.id, path: url.path)
+                    NotificationCenter.default.post(name: .studioProjectsDidChange, object: nil)
+                    self?.editor?.refreshBookkeeping(from: saved)
+                    self?.editor?.markExported(rendered)
+                }
                 guard let self else { return }
-                self.editor?.refreshBookkeeping(from: saved)
-                self.editor?.markExported(rendered)
                 self.isExporting = false
                 self.exportProgress = 1
                 SaveService.shared.handleSavedFile(url: url, type: .video)
                 if self.closesAfterExport {
                     self.closesAfterExport = false
-                    self.requestClose?()
+                    // A movie is not a save of the project folder.
+                    if self.closePrompt != .unsavedChanges || self.askAboutUnsavedChanges(offeringExport: false) {
+                        self.requestClose?()
+                    }
                 }
             } catch is CancellationError {
                 self?.exportDidNotFinish(message: nil)
@@ -3915,7 +4271,7 @@ final class StudioViewModel: ObservableObject {
     /// project is not asked here, because closing it asks what to do with it anyway.
     func confirmEscapeClose() -> Bool {
         guard CaptureSettings.shared.confirmEditorEscape,
-              isReady, editor != nil, closePrompt == .none
+              isReady, editor != nil, closePrompt == .none, finishedCaptionDraft == nil, !isGeneratingCaptions
         else {
             return true
         }
@@ -4104,12 +4460,31 @@ final class StudioViewModel: ObservableObject {
             let alert = NSAlert()
             alert.messageText = "An export is still running."
             alert.informativeText = "Closing the window stops the export. Your edits are kept."
+            if finishedCaptionDraft != nil {
+                alert.informativeText += " Your unapplied caption draft will be discarded."
+            }
             alert.addButton(withTitle: "Keep Exporting")
             alert.addButton(withTitle: "Stop and Close")
             guard alert.runModal() == .alertSecondButtonReturn else { return false }
             closesAfterExport = false
             exportTask?.cancel()
             return true
+        }
+
+        if finishedCaptionDraft != nil || isGeneratingCaptions {
+            let alert = NSAlert()
+            alert.messageText = isGeneratingCaptions ? "Stop generating captions?" : "Close without applying the caption draft?"
+            alert.informativeText = "The existing captions are kept. The proposed captions won’t be saved."
+            alert.addButton(withTitle: "Keep Editing")
+            alert.addButton(withTitle: "Continue Closing")
+            guard alert.runModal() == .alertSecondButtonReturn else { return false }
+            if isGeneratingCaptions {
+                captionJob = nil
+                captionResultAfterGesture = nil
+                captionGenerationTask?.cancel()
+                captionGenerationTask = nil
+                isStoppingCaptionGeneration = false
+            }
         }
 
         switch closePrompt {
@@ -4139,6 +4514,15 @@ final class StudioViewModel: ObservableObject {
         return FileManager.default.fileExists(atPath: file.path)
     }
 
+    private func offerMovieWithoutCaptions(in alert: NSAlert, keepingDraft: Bool) -> Bool {
+        guard activeCaptionsStale, canExport else { return false }
+        let effect = keepingDraft ? "The project stays in your drafts."
+            : "After export, choose whether to save the project changes."
+        alert.informativeText += "\n\n\(StudioCaptionPanelText.stale). You can export just this movie without captions. \(effect)"
+        alert.addButton(withTitle: "Export without captions…")
+        return true
+    }
+
     private func askAboutDraft() -> Bool {
         pause()
         let alert = NSAlert()
@@ -4152,6 +4536,7 @@ final class StudioViewModel: ObservableObject {
         alert.addButton(withTitle: "Keep as Draft")
         // Standard styling keeps Delete legible against either alert appearance.
         alert.addButton(withTitle: "Delete")
+        let offersMovie = offerMovieWithoutCaptions(in: alert, keepingDraft: true)
         alert.addButton(withTitle: "Cancel")
 
         switch alert.runModal() {
@@ -4160,18 +4545,22 @@ final class StudioViewModel: ObservableObject {
         case .alertSecondButtonReturn:
             deletesOnClose = true
             return true
+        case .alertThirdButtonReturn where offersMovie:
+            requestExportOptions(closingAfterward: true)
+            return false
         default:
             return false
         }
     }
 
-    private func askAboutUnsavedChanges() -> Bool {
+    private func askAboutUnsavedChanges(offeringExport: Bool = true) -> Bool {
         pause()
         let alert = NSAlert()
         alert.messageText = "Save changes to “\(clipName)”?"
         alert.informativeText = "This project has changes that are not in its project folder. If you don’t save, the changes you made since it was last saved are lost."
         alert.addButton(withTitle: "Save")
         alert.addButton(withTitle: "Don’t Save")
+        let offersMovie = offeringExport && offerMovieWithoutCaptions(in: alert, keepingDraft: false)
         alert.addButton(withTitle: "Cancel")
 
         switch alert.runModal() {
@@ -4185,6 +4574,9 @@ final class StudioViewModel: ObservableObject {
                 hasUnsavedEdits = true
             }
             return true
+        case .alertThirdButtonReturn where offersMovie:
+            requestExportOptions(closingAfterward: true)
+            return false
         default:
             return false
         }
@@ -4193,6 +4585,7 @@ final class StudioViewModel: ObservableObject {
     /// Called once, when the window is closing for good.
     func tearDown() {
         guard !isTornDown else { return }
+        if !deletesOnClose { commitCaptionText() }
         isTornDown = true
         destinationScope?.stopAccessingSecurityScopedResource()
         destinationScope = nil
@@ -4204,6 +4597,11 @@ final class StudioViewModel: ObservableObject {
         takeNoticeTask?.cancel()
         exportTask?.cancel()
         captionGenerationTask?.cancel()
+        captionJob = nil
+        captionResultAfterGesture = nil
+        finishedCaptionDraft = nil
+        captionNoticeTimer?.cancel()
+        captionReplay = nil
         rateObservation?.invalidate()
         rateObservation = nil
         if let timeObserver, let player {
@@ -4572,6 +4970,7 @@ final class StudioViewModel: ObservableObject {
     /// closes no window, so without this the last change made before a quit would be lost.
     func saveBeforeQuitting() {
         guard !isTornDown else { return }
+        commitCaptionText()
         saveNow()
         markLastUsed()
     }
@@ -4708,6 +5107,7 @@ final class StudioViewModel: ObservableObject {
 
     private func playerDidReach(_ seconds: Double) {
         guard isPlaying, seconds.isFinite, let editor else { return }
+        if finishCaptionReplayIfNeeded(at: seconds, editor: editor) { return }
         if let timelineMap {
             showProjectPosition(seconds)
             if seconds >= timelineMap.duration { pause() }
@@ -4745,12 +5145,24 @@ final class StudioViewModel: ObservableObject {
     private func playerRateDidChange() {
         guard isPlaying, let player, player.rate == 0 else { return }
         // The player stopped by itself: the end of the recording, or an interruption.
-        isPlaying = false
         let seconds = player.currentTime().seconds
+        if seconds.isFinite, let editor, finishCaptionReplayIfNeeded(at: seconds, editor: editor) { return }
+        captionReplay = nil
+        isPlaying = false
         if seconds.isFinite, let editor {
             if timelineMap != nil { showProjectPosition(seconds) } else { playhead = editor.clampedSourceTime(seconds) }
         }
         applySpeedAndSound(at: playhead)
+    }
+
+    /// Stop at the end of the passage and leave both comparison texts at its start.
+    private func finishCaptionReplayIfNeeded(at playerTime: Double, editor: StudioEditorModel) -> Bool {
+        guard let replay = captionReplay else { return false }
+        let time = timelineMap == nil ? editor.outputTime(forSourceTime: playerTime) : playerTime
+        guard time >= replay.upperBound - 0.000_001 else { return false }
+        pause()
+        seekCaptionProject(to: replay.lowerBound)
+        return true
     }
 
     /// Starts the player at the speed the video has at a source time.

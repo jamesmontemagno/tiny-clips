@@ -137,6 +137,227 @@ final class StudioCaptionGenerationTests: XCTestCase {
         XCTAssertEqual(editor.project.captions.cues.map(\.text), ["Imported"])
     }
 
+    // MARK: - Finished caption review
+
+    @MainActor
+    func testFinishedSubtitlesStayOnTheProjectClockAndOmissionIsForOneMovie() throws {
+        var project = try StudioPlanFixtures.project("../timeline/narration.json")
+        project.overlays.captions.enabled = true
+        let duration = try XCTUnwrap(StudioTimelineMap(project: project)).duration
+        let file = """
+            1
+            00:00:01,250 --> 00:00:02,750
+            Click Save
+
+            2
+            00:00:03,600 --> 00:00:04,300
+            Done
+
+            3
+            00:00:04,100 --> 00:00:05,000
+            Past the end
+            """
+        let imported = StudioFinishedCaptionDraft.read(file, duration: duration)
+        XCTAssertEqual(imported.skippedBlocks, 1)
+        XCTAssertEqual(imported.cues.map(\.start), [1.25, 3.6])
+        XCTAssertEqual(imported.cues.map(\.end), [2.75, 4])
+        let mix = try StudioFinishedCaptionTrack.fingerprint(project)
+        project = try StudioFinishedCaptionTrack.applying(to: project, language: nil, cues: imported.cues, reviewedMix: mix)
+        project.timeline?.finishedCaptions?.overlay.enabled = true
+        let captions = StudioCaptionResolver.resolve(project: project)
+        let vtt = StudioFinishedCaptionDraft.read(StudioCaptionFiles.write(.vtt, captions), duration: duration)
+        XCTAssertEqual(vtt.cues.map(\.start), imported.cues.map(\.start))
+        XCTAssertEqual(vtt.cues.map(\.end), imported.cues.map(\.end))
+        XCTAssertNil(StudioViewModel.movieProject(project, omittingCaptions: true))
+
+        project.timeline?.audioClips[0].muted = true
+        XCTAssertNil(StudioViewModel.movieProject(project, omittingCaptions: false))
+        let movie = try XCTUnwrap(StudioViewModel.movieProject(project, omittingCaptions: true))
+        XCTAssertEqual(movie.timeline?.finishedCaptions?.active, true)
+        XCTAssertEqual(movie.timeline?.finishedCaptions?.overlay.enabled, false)
+        XCTAssertTrue(movie.overlays.captions.enabled)
+        XCTAssertEqual(project.timeline?.finishedCaptions?.overlay.enabled, true)
+        XCTAssertEqual(project.timeline?.finishedCaptions?.cues, imported.cues)
+    }
+
+    @MainActor
+    func testFinishedJobTargetsTheManifestNotTheSelectedClip() throws {
+        let project = try StudioPlanFixtures.project("../timeline/narration.json")
+        let store = StudioProjectStore(rootURL: StudioPlanFixtures.repositoryRoot)
+        var editor = StudioEditorModel(project: project)
+        let recording = try StudioCaptionJob(editor: editor, input: .selectedRecording, store: store)
+        let finished = try StudioCaptionJob(editor: editor, input: .finishedVideo, store: store)
+        XCTAssertNil(recording.project.timeline)
+        XCTAssertEqual(finished.project.timeline, project.timeline)
+        editor.selectClip(id: "b")
+        editor.setCanvasPadding(0.15)
+        XCTAssertFalse(recording.isCurrent(in: editor, store: store))
+        XCTAssertTrue(finished.isCurrent(in: editor, store: store))
+        editor.setMuted(true)
+        XCTAssertFalse(finished.isCurrent(in: editor, store: store))
+    }
+
+    @MainActor
+    func testReviewCannotApplyToAReplacedExternalRecording() async throws {
+        let (viewModel, store) = try await reviewEditor()
+        defer { viewModel.tearDown() }
+        await viewModel.generateCaptions(language: "en", input: .finishedVideo)?.value
+        let draft = try XCTUnwrap(viewModel.finishedCaptionDraft)
+        let original = try store.load(id: viewModel.projectID)
+        let file = try store.paths(for: original).screenURL
+        try Data(contentsOf: file).write(to: file, options: .atomic)
+        XCTAssertNil(viewModel.applyFinishedCaptions(draft) { _ in XCTFail("The input changed"); return true })
+        XCTAssertEqual(viewModel.captionNotice?.kind, .problem)
+        XCTAssertEqual(try store.load(id: viewModel.projectID), original)
+        XCTAssertFalse(viewModel.canUndo)
+    }
+
+    @MainActor
+    func testReviewKeepsTheOriginalUntilCopyIsApprovedAndAppliesAsOneUndoStep() async throws {
+        let (viewModel, store) = try await reviewEditor()
+        defer { viewModel.tearDown() }
+        let original = try store.load(id: viewModel.projectID)
+        let directory = try store.paths(for: original).projectDirectory
+        let files = try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted()
+        await viewModel.generateCaptions(language: "en", input: .finishedVideo, allowLanguageDownload: true)?.value
+        let draft = try XCTUnwrap(viewModel.finishedCaptionDraft)
+        XCTAssertEqual(draft.cues.first?.text, "Click Save")
+        draft.setText("  Click Save!  ", at: 0)
+        XCTAssertNil(viewModel.applyFinishedCaptions(draft) { message in
+            XCTAssertTrue(message.contains("copy the original"))
+            return false
+        })
+        XCTAssertEqual(try store.load(id: viewModel.projectID), original)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted(), files)
+        XCTAssertFalse(viewModel.canUndo)
+
+        viewModel.keepCurrentCaptions(draft)
+        await viewModel.generateCaptions(language: "en", input: .finishedVideo)?.value
+        let second = try XCTUnwrap(viewModel.finishedCaptionDraft)
+        XCTAssertNil(viewModel.applyFinishedCaptions(draft) { _ in XCTFail("Discarded draft"); return true })
+        XCTAssertEqual(second.text(at: 0), "Save")
+        second.setText("Click Save!", at: 0)
+        await viewModel.applyFinishedCaptions(second) { _ in true }?.value
+        XCTAssertNil(viewModel.assemblyError)
+        let applied = try store.load(id: viewModel.projectID)
+        XCTAssertEqual(applied.schemaVersion, 4)
+        XCTAssertFalse(applied.sources.screen.external)
+        XCTAssertEqual(applied.timeline?.finishedCaptions?.cues.first?.text, "Click Save!")
+        XCTAssertEqual(applied.timeline?.finishedCaptions?.cues.first?.words, [])
+        XCTAssertEqual(viewModel.project?.captions, original.captions)
+        XCTAssertTrue(viewModel.usesFinishedCaptions)
+        XCTAssertNil(viewModel.finishedCaptionDraft)
+        viewModel.undo()
+        XCTAssertFalse(viewModel.canUndo)
+        XCTAssertFalse(viewModel.usesFinishedCaptions)
+        XCTAssertEqual(viewModel.manifest?.schemaVersion, 1)
+        XCTAssertEqual(viewModel.project?.captions, original.captions)
+    }
+
+    @MainActor
+    func testFailedApplyRollsBackTheOwnedCopyAndKeepsTheDraft() async throws {
+        let (viewModel, store) = try await reviewEditor()
+        defer { viewModel.tearDown() }
+        await viewModel.generateCaptions(language: "en", input: .finishedVideo)?.value
+        let draft = try XCTUnwrap(viewModel.finishedCaptionDraft)
+        var concurrent = try store.load(id: viewModel.projectID)
+        concurrent.audio.muted = true
+        _ = try store.save(concurrent)
+        let directory = try store.paths(for: concurrent).projectDirectory
+        let files = try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted()
+        await viewModel.applyFinishedCaptions(draft) { _ in true }?.value
+        XCTAssertNotNil(viewModel.assemblyError)
+        XCTAssertTrue(viewModel.finishedCaptionDraft === draft)
+        XCTAssertFalse(viewModel.canUndo)
+        XCTAssertEqual(try store.load(id: viewModel.projectID).schemaVersion, 1)
+        XCTAssertTrue(try store.load(id: viewModel.projectID).audio.muted)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted(), files)
+    }
+
+    @MainActor
+    func testLateGenerationAndApplyCannotOverwriteCorrectionsOrAChangedMix() async throws {
+        let (viewModel, _) = try await reviewEditor()
+        defer { viewModel.tearDown() }
+        let initialJob = try XCTUnwrap(viewModel.generateCaptions(language: "en", input: .finishedVideo))
+        viewModel.beginGesture()
+        await initialJob.value
+        XCTAssertNil(viewModel.finishedCaptionDraft)
+        viewModel.endGesture()
+        let first = try XCTUnwrap(viewModel.finishedCaptionDraft)
+        await viewModel.applyFinishedCaptions(first) { _ in true }?.value
+        viewModel.selectCaption(at: 0)
+        let job = try XCTUnwrap(viewModel.generateCaptions(language: "en", input: .finishedVideo))
+        viewModel.setPendingCaptionText("My correction")
+        await job.value
+        XCTAssertNil(viewModel.finishedCaptionDraft)
+        XCTAssertEqual(viewModel.captionNotice?.kind, .problem)
+        XCTAssertEqual(viewModel.selectedCaption?.text, "My correction")
+
+        await viewModel.generateCaptions(language: "en", input: .finishedVideo)?.value
+        let replacement = try XCTUnwrap(viewModel.finishedCaptionDraft)
+        XCTAssertEqual(replacement.previous.first?.text, "My correction")
+        XCTAssertEqual(replacement.cues.first?.text, "Save")
+        viewModel.setMuted(true)
+        XCTAssertTrue(viewModel.activeCaptionsStale)
+        XCTAssertFalse(viewModel.canExportCaptions)
+        XCTAssertNil(viewModel.applyFinishedCaptions(replacement) { _ in true })
+        viewModel.keepCurrentCaptions(replacement)
+        viewModel.markFinishedCaptionsReviewed()
+        XCTAssertTrue(viewModel.canExportCaptions)
+        XCTAssertEqual(viewModel.captionRows.first?.cue.text, "My correction")
+
+        let cancelled = try XCTUnwrap(viewModel.generateCaptions(language: "en", input: .finishedVideo))
+        viewModel.cancelCaptionGeneration()
+        await cancelled.value
+        XCTAssertNil(viewModel.finishedCaptionDraft)
+        XCTAssertEqual(viewModel.captionRows.first?.cue.text, "My correction")
+        await viewModel.generateCaptions(language: nil, input: .finishedVideo)?.value
+        XCTAssertEqual(viewModel.captionNotice?.kind, .noSpeech)
+        XCTAssertNil(viewModel.finishedCaptionDraft)
+        XCTAssertEqual(viewModel.captionRows.first?.cue.text, "My correction")
+        let closing = try XCTUnwrap(viewModel.generateCaptions(language: "en", input: .finishedVideo))
+        viewModel.tearDown()
+        await closing.value
+        XCTAssertNil(viewModel.finishedCaptionDraft)
+    }
+
+    @MainActor
+    private func reviewEditor() async throws -> (StudioViewModel, StudioProjectStore) {
+        let root = StudioPlanFixtures.repositoryRoot.appendingPathComponent(".build/studio-caption-tests/\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let store = StudioProjectStore(rootURL: root)
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/StudioRendering/native.mp4")
+        let recording = root.appendingPathComponent("original.mp4")
+        try FileManager.default.copyItem(at: fixture, to: recording)
+        var project = try store.getOrCreateFlatProject(request: StudioFlatProjectRequest(
+            videoURL: recording, width: 64, height: 48, duration: 1, appVersion: "test"
+        ))
+        project.captions.cues = [StudioCaptionCue(start: 0, end: 1, text: "Click Delete")]
+        _ = try store.save(project)
+        let viewModel = StudioViewModel(projectID: project.id, store: store, captionGenerator: ReviewRecognizer())
+        await viewModel.load()
+        XCTAssertEqual(viewModel.state, .ready)
+        return (viewModel, store)
+    }
+
+    private struct ReviewRecognizer: StudioCaptionGenerating {
+        func generate(project: StudioProject, paths: StudioProjectPaths, language: String?,
+                      progress: @escaping StudioCaptionProgressHandler) async throws -> StudioGeneratedCaptions {
+            XCTFail("Expected the finished mix, not the recording")
+            throw StudioCaptionGenerationError.noSpeech
+        }
+
+        func generateFinished(project: StudioProject, paths: StudioProjectPaths, language: String?,
+                              allowLanguageDownload: Bool, progress: @escaping StudioCaptionProgressHandler) async throws -> StudioGeneratedCaptions {
+            guard language != nil else { return StudioGeneratedCaptions(language: nil, cues: []) }
+            let text = allowLanguageDownload ? "Click Save" : "Save"
+            let words = [StudioCaptionWord(start: 0, end: 1, text: text)]
+            return StudioGeneratedCaptions(language: language, cues: [StudioCaptionCue(start: 0, end: 1, text: text, words: words)])
+        }
+    }
+
     // MARK: - Apple Speech
 
     func testWhatThePanelSays() {

@@ -209,7 +209,7 @@ enum StudioTimelineSound {
     static func add(_ project: StudioProject, source: StudioAudioSource, name: String, start: Double) throws -> StudioProject {
         try requirePlacement(project, start)
         var result = project
-        result.schemaVersion = 3
+        result.schemaVersion = max(3, result.schemaVersion)
         result.timeline?.audioSources.append(source)
         result.timeline?.audioClips.append(StudioAudioClip(id: UUID().uuidString.lowercased(), sourceId: source.id,
                                                           name: name, projectStart: start, sourceEnd: source.duration))
@@ -251,7 +251,7 @@ enum StudioTimelineSound {
             timeline.clips[index].audio = audio
         }
         var result = project
-        if silences?.isEmpty == false { result.schemaVersion = 3 }
+        if silences?.isEmpty == false { result.schemaVersion = max(3, result.schemaVersion) }
         result.timeline = timeline
         try validate(result)
         return result

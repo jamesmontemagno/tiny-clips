@@ -142,8 +142,9 @@ enum StudioCompositionBuilder {
         renderSize: CGSize,
         renderState: StudioRenderState? = nil
     ) async throws -> StudioCompositionBuildResult {
+        try Task.checkCancellation()
         let state = renderState ?? StudioRenderState(project: project, events: events)
-        _ = state.update(project: project, events: events)
+        renderState?.update(project: project, events: events)
 
         if project.schemaVersion >= 2 {
             return try await buildTimeline(project, paths: paths, renderSize: renderSize, state: state)
@@ -224,6 +225,7 @@ enum StudioCompositionBuilder {
             return parts.map { (range: $0, rate: piece.rate) }
         }
         for piece in wantedParts {
+            try Task.checkCancellation()
             let wanted = piece.range
             guard wanted.duration > .zero else { continue }
             let onTrack = wanted.intersection(screenTrackRange)
@@ -286,6 +288,7 @@ enum StudioCompositionBuilder {
                 let audioTrackRange = try await audioTrack.load(.timeRange)
                 var hasSound = false
                 for placement in placements where placement.rate == 1 {
+                    try Task.checkCancellation()
                     let source = placement.source.intersection(audioTrackRange)
                     guard source.duration > .zero else { continue }
                     try compositionAudioTrack.insertTimeRange(
@@ -608,6 +611,7 @@ extension StudioCompositionBuilder {
             var usedSound = Set<Int>()
             var elapsed = 0.0
             for piece in span.timeMap.pieces {
+                try Task.checkCancellation()
                 var cameraID: CMPersistentTrackID?
                 let interval = CMTimeRange(start: CMTime(seconds: piece.start, preferredTimescale: 600_000_000),
                                            end: CMTime(seconds: piece.end, preferredTimescale: 600_000_000))
@@ -675,7 +679,7 @@ extension StudioCompositionBuilder {
             }
         }
         let instructions = try timelineInstructions(banks: banks, joins: joins.compactMap { $0 },
-                                                    renderSize: renderSize, directory: paths.projectDirectory)
+                                                    renderSize: renderSize, directory: paths.projectDirectory, state: state)
         guard !instructions.isEmpty else { throw Error.emptyTimeline }
         var soundTracks = try banks.flatMap { bank in
             try bank.screen.commit()
@@ -729,10 +733,12 @@ extension StudioCompositionBuilder {
     /// Partition on both clips' piece edges and the join edges. A cut or speed change
     /// inside a dissolve changes its source piece, not the progress of the dissolve.
     private static func timelineInstructions(banks: [TrackBank], joins: [(kind: StudioClipTransition, range: CMTimeRange)],
-                                             renderSize: CGSize, directory: URL) throws -> [StudioVideoCompositionInstruction] {
+                                             renderSize: CGSize, directory: URL, state: StudioRenderState) throws -> [StudioVideoCompositionInstruction] {
         let layers = banks.map(\.layers)
         if joins.isEmpty {
-            return layers[0].map { .init(timeRange: $0.timeRange, primary: $0, renderSize: renderSize, projectDirectory: directory) }
+            return layers[0].map {
+                .init(timeRange: $0.timeRange, primary: $0, renderSize: renderSize, projectDirectory: directory, timelineState: state)
+            }
         }
         let edges = (layers.flatMap { $0.flatMap { [$0.timeRange.start, $0.timeRange.end] } }
                      + joins.flatMap { [$0.range.start, $0.range.end] }).sorted()
@@ -766,7 +772,7 @@ extension StudioCompositionBuilder {
                 }
             }
             instructions.append(.init(timeRange: CMTimeRange(start: start, end: end), primary: primary,
-                                      effect: effect, renderSize: renderSize, projectDirectory: directory))
+                                      effect: effect, renderSize: renderSize, projectDirectory: directory, timelineState: state))
         }
         return instructions
     }

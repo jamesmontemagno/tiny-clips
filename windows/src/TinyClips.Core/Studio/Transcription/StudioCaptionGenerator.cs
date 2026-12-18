@@ -57,6 +57,12 @@ public interface IStudioCaptionGenerator
         StudioCaptionModel model,
         IProgress<StudioCaptionProgress>? progress,
         CancellationToken cancellationToken);
+
+    /// <summary>Listens to the entire edited mix, not a selected clip or its raw recording.</summary>
+    Task<StudioGeneratedCaptions> GenerateFinishedAsync(
+        StudioProject project, StudioProjectPaths paths, StudioCaptionModel model,
+        IProgress<StudioCaptionProgress>? progress, CancellationToken cancellationToken) =>
+        throw new StudioCaptionException("This recognizer cannot caption a finished video. Import subtitles instead.");
 }
 
 /// <summary>
@@ -79,7 +85,17 @@ public sealed class StudioCaptionGenerator(StudioCaptionModelStore models) : ISt
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentNullException.ThrowIfNull(model);
-        return Task.Run(() => GenerateCoreAsync(project, paths, model, progress, cancellationToken), cancellationToken);
+        return Task.Run(() => GenerateCoreAsync(project, paths, model, progress, cancellationToken, finished: false), cancellationToken);
+    }
+
+    public Task<StudioGeneratedCaptions> GenerateFinishedAsync(
+        StudioProject project, StudioProjectPaths paths, StudioCaptionModel model,
+        IProgress<StudioCaptionProgress>? progress, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(paths);
+        ArgumentNullException.ThrowIfNull(model);
+        return Task.Run(() => GenerateCoreAsync(project, paths, model, progress, cancellationToken, finished: true), cancellationToken);
     }
 
     private async Task<StudioGeneratedCaptions> GenerateCoreAsync(
@@ -87,12 +103,16 @@ public sealed class StudioCaptionGenerator(StudioCaptionModelStore models) : ISt
         StudioProjectPaths paths,
         StudioCaptionModel model,
         IProgress<StudioCaptionProgress>? progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool finished)
     {
-        var duration = project.Sources.Screen.Duration;
+        var duration = finished ? StudioTimelineProjection.Duration(project) : project.Sources.Screen.Duration;
 
         // The sound first: a recording without any should not cost a download.
-        var samples = ReadSound(paths.ScreenPath, duration, progress, cancellationToken);
+        var samples = finished
+            ? ReadFinishedSound(project, paths, progress, cancellationToken)
+            : ReadSound(paths.ScreenPath, duration, progress, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
 
         string modelPath;
         try
@@ -108,6 +128,30 @@ public sealed class StudioCaptionGenerator(StudioCaptionModelStore models) : ISt
         }
 
         return await TranscribeAsync(modelPath, model, samples, duration, progress, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static float[] ReadFinishedSound(StudioProject project, StudioProjectPaths paths,
+        IProgress<StudioCaptionProgress>? progress, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            if (project.SchemaVersion >= 2) StudioSourceFiles.RequireTimeline(project, paths);
+            else StudioSourceFiles.Require(paths.ScreenPath, "screen recording");
+            using var startup = StudioMediaFoundation.Startup();
+            using var mix = new StudioTimelineAudio(project, paths, cancellationToken);
+            if (!mix.HasAudio)
+                throw new StudioCaptionException("The finished video has no audible tracks. Check sound or import subtitles.");
+            var samples = StudioCaptionAudio.Read(mix, mix.Format, mix.TotalSamples,
+                progress is null ? null : new Progress(progress, StudioCaptionStage.ReadingSound), cancellationToken);
+            if (!samples.AsSpan().ContainsAnyExcept(0f))
+                throw new StudioCaptionException("The finished video is silent. Check sound or import subtitles.");
+            return samples;
+        }
+        catch (Exception ex) when (ex is StudioExportException or SharpGenException or IOException or UnauthorizedAccessException)
+        {
+            throw new StudioCaptionException($"The finished video's sound could not be read: {ex.Message}", ex);
+        }
     }
 
     internal static float[] ReadSound(string path, double duration, IProgress<StudioCaptionProgress>? progress, CancellationToken cancellationToken)

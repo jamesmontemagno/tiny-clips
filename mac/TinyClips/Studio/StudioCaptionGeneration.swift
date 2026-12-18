@@ -74,7 +74,9 @@ struct StudioCaptionGenerationError: LocalizedError, Equatable {
     static let unreadableSound = StudioCaptionGenerationError(message: "The sound of the screen recording could not be read.")
 }
 
-/// Makes captions from a recording's sound, on this computer.
+typealias StudioCaptionProgressHandler = @Sendable (StudioCaptionProgress) -> Void
+
+/// Makes captions on this computer, in the clock of the sound being listened to.
 protocol StudioCaptionGenerating: Sendable {
     /// Stops with `CancellationError` when its task is cancelled.
     /// - Parameter language: A BCP 47 tag to listen for, or nil for the system's.
@@ -82,13 +84,42 @@ protocol StudioCaptionGenerating: Sendable {
         project: StudioProject,
         paths: StudioProjectPaths,
         language: String?,
-        progress: @escaping @Sendable (StudioCaptionProgress) -> Void
+        progress: @escaping StudioCaptionProgressHandler
     ) async throws -> StudioGeneratedCaptions
+
+    /// Listen to the entire manifest's edited mix, never the selected source.
+    func generateFinished(
+        project: StudioProject, paths: StudioProjectPaths, language: String?,
+        progress: @escaping StudioCaptionProgressHandler
+    ) async throws -> StudioGeneratedCaptions
+
+    /// Only the explicit “Download and Generate” action grants permission for this invocation.
+    func generateFinished(
+        project: StudioProject, paths: StudioProjectPaths, language: String?, allowLanguageDownload: Bool,
+        progress: @escaping StudioCaptionProgressHandler
+    ) async throws -> StudioGeneratedCaptions
+}
+
+extension StudioCaptionGenerating {
+    func generateFinished(
+        project: StudioProject, paths: StudioProjectPaths, language: String?,
+        progress: @escaping StudioCaptionProgressHandler
+    ) async throws -> StudioGeneratedCaptions {
+        try Task.checkCancellation()
+        throw StudioCaptionGenerationError(message: "This recognizer cannot caption the finished video.")
+    }
+
+    func generateFinished(
+        project: StudioProject, paths: StudioProjectPaths, language: String?, allowLanguageDownload: Bool,
+        progress: @escaping StudioCaptionProgressHandler
+    ) async throws -> StudioGeneratedCaptions {
+        try await generateFinished(project: project, paths: paths, language: language, progress: progress)
+    }
 }
 
 // MARK: - Transcript
 
-/// A stretch of speech as speech recognition reports it, in seconds of the recording.
+/// A stretch of speech in seconds of the input recording or finished mix.
 struct StudioTranscriptSegment: Equatable, Sendable {
     var start: Double
     var end: Double

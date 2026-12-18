@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 ### Added
+- **Caption finished video** in Studio listens to the whole edit, including replacement narration. Review, replay and correct a draft or import SRT/WebVTT before applying it. The separate finished track keeps your original captions and warns when audio changes. Applying requires project v4; older apps cannot open it.
 - **Continue in Studio** opens your video selection at the playhead with editable trim and mute, without exporting first. Keep sound at 1x or use your chosen speed with silent original audio. You can keep a full unsaved take in Studio or start a separate draft without changing an existing project.
 - **Looks** in the screenshot editor saves named canvas and drawing styles locally. Switch from one style to another without changing existing marks, or choose **Restyle existing markup** to update them in one undoable step.
 - **Plan → Review chapters** in Studio jumps to recorded steps and lets you preview, edit, omit, and copy public chapter labels without changing the project.

@@ -13,12 +13,26 @@ internal sealed class FakeCaptionGenerator : IStudioCaptionGenerator
 
     public List<StudioCaptionModel> Requests { get; } = [];
 
+    public StudioProject? InputProject { get; private set; }
+
+    public StudioProjectPaths? InputPaths { get; private set; }
+
+    public bool IsFinishedInput { get; private set; }
+
     public IProgress<StudioCaptionProgress>? Progress { get; private set; }
 
     /// <summary>Goes on after being told to stop, as speech recognition does for a while.</summary>
     public bool StopsLate { get; set; }
 
     public bool IsModelInstalled(StudioCaptionModel model) => Installed.Contains(model.Id);
+
+    public Task<StudioGeneratedCaptions> GenerateFinishedAsync(
+        StudioProject project, StudioProjectPaths paths, StudioCaptionModel model,
+        IProgress<StudioCaptionProgress>? progress, CancellationToken cancellationToken)
+    {
+        IsFinishedInput = true;
+        return GenerateAsync(project, paths, model, progress, cancellationToken);
+    }
 
     public async Task<StudioGeneratedCaptions> GenerateAsync(
         StudioProject project,
@@ -28,6 +42,8 @@ internal sealed class FakeCaptionGenerator : IStudioCaptionGenerator
         CancellationToken cancellationToken)
     {
         Requests.Add(model);
+        InputProject = project;
+        InputPaths = paths;
         Progress = progress;
         if (StopsLate)
         {

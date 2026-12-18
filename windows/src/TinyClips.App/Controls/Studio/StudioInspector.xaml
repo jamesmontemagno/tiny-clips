@@ -2403,11 +2403,66 @@
                                         TextWrapping="Wrap" />
                                     <TextBlock
                                         Style="{StaticResource StudioCaptionStyle}"
-                                        Text="{x:Bind ViewModel.CaptionEmptyHint}"
+                                        Text="{x:Bind ViewModel.CaptionEmptyHint, Mode=OneWay}"
                                         TextWrapping="Wrap"
                                         Visibility="{x:Bind ViewModel.IsCaptionEmptyHintVisible, Mode=OneWay}" />
                                 </StackPanel>
                             </Grid>
+
+                            <StackPanel Spacing="6" Visibility="{x:Bind ViewModel.HasFinishedCaptions, Mode=OneWay}">
+                                <TextBlock
+                                    AutomationProperties.AutomationId="StudioCaptionOutput"
+                                    Text="{x:Bind ViewModel.CaptionOutputText, Mode=OneWay}"
+                                    TextWrapping="Wrap" />
+                                <Button
+                                    HorizontalAlignment="Stretch"
+                                    AutomationProperties.AutomationId="StudioUseFinishedCaptionsButton"
+                                    Click="{x:Bind ViewModel.UseFinishedCaptions}"
+                                    Content="Use finished captions"
+                                    Visibility="{x:Bind ViewModel.CanUseFinishedCaptions, Mode=OneWay}" />
+                                <Button
+                                    HorizontalAlignment="Stretch"
+                                    AutomationProperties.AutomationId="StudioSwitchToClipCaptionsButton"
+                                    Content="Use clip captions…"
+                                    Visibility="{x:Bind ViewModel.UsesFinishedCaptions, Mode=OneWay}">
+                                    <Button.Flyout>
+                                        <Flyout x:Name="UseClipCaptionsFlyout" Placement="Bottom">
+                                            <StackPanel Width="256" Spacing="12">
+                                                <TextBlock
+                                                    Text="Clip captions may include muted words. They’ll replace finished captions in the preview, movie and subtitle files. Your finished captions stay in the project."
+                                                    TextWrapping="Wrap" />
+                                                <Button
+                                                    HorizontalAlignment="Stretch"
+                                                    AutomationProperties.AutomationId="StudioConfirmClipCaptionsButton"
+                                                    AutomationProperties.HelpText="Clip captions may include muted words."
+                                                    Click="OnUseClipCaptions"
+                                                    Content="Use clip captions" />
+                                            </StackPanel>
+                                        </Flyout>
+                                    </Button.Flyout>
+                                </Button>
+                            </StackPanel>
+
+                            <Border
+                                Padding="12"
+                                Background="{ThemeResource SystemFillColorCautionBackgroundBrush}"
+                                CornerRadius="{StaticResource OverlayCornerRadius}"
+                                Visibility="{x:Bind ViewModel.FinishedCaptionsStale, Mode=OneWay}">
+                                <StackPanel Spacing="6">
+                                    <TextBlock
+                                        AutomationProperties.AutomationId="StudioCaptionsAudioChanged"
+                                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                                        Text="Audio changed — review captions"
+                                        TextWrapping="Wrap" />
+                                    <TextBlock Text="{x:Bind ViewModel.CaptionReviewAdvice, Mode=OneWay}" TextWrapping="Wrap" />
+                                    <Button
+                                        AutomationProperties.AutomationId="StudioCaptionsMarkReviewedButton"
+                                        AutomationProperties.HelpText="Confirm that the finished captions match the current sound and timing."
+                                        Click="{x:Bind ViewModel.MarkFinishedCaptionsReviewed}"
+                                        Content="Mark reviewed"
+                                        Visibility="{x:Bind ViewModel.IsCaptionReviewRequired, Mode=OneWay}" />
+                                </StackPanel>
+                            </Border>
 
                             <!--
                                 What the last import, fix, export or generating came to. The editor
@@ -2473,6 +2528,108 @@
                                 </Grid>
                             </Border>
 
+                            <!-- Proposals never replace the editable rows below until Apply. -->
+                            <Border
+                                Padding="12"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="{StaticResource OverlayCornerRadius}"
+                                Visibility="{x:Bind ViewModel.HasFinishedCaptionDraft, Mode=OneWay}">
+                                <StackPanel Spacing="8">
+                                    <TextBlock
+                                        AutomationProperties.AutomationId="StudioCaptionDraftHeading"
+                                        AutomationProperties.HeadingLevel="Level2"
+                                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                                        Text="Review finished captions"
+                                        TextWrapping="Wrap" />
+                                    <TextBlock
+                                        AutomationProperties.AutomationId="StudioCaptionDraftPosition"
+                                        Style="{StaticResource StudioCaptionStyle}"
+                                        Text="{x:Bind ViewModel.CaptionDraftPosition, Mode=OneWay}"
+                                        TextWrapping="Wrap" />
+                                    <Grid ColumnSpacing="6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Button
+                                            AutomationProperties.AutomationId="StudioPreviousDraftCaptionButton"
+                                            AutomationProperties.Name="Previous proposed caption"
+                                            Click="{x:Bind ViewModel.SelectPreviousDraftCaption}"
+                                            IsEnabled="{x:Bind ViewModel.CanSelectPreviousDraftCaption, Mode=OneWay}"
+                                            ToolTipService.ToolTip="Previous proposed caption">
+                                            <SymbolIcon Symbol="Previous" />
+                                        </Button>
+                                        <Button
+                                            Grid.Column="1"
+                                            HorizontalAlignment="Stretch"
+                                            AutomationProperties.AutomationId="StudioReplayDraftCaptionButton"
+                                            AutomationProperties.Name="Replay this passage"
+                                            Click="{x:Bind ViewModel.ReplayDraftCaption}"
+                                            Content="Replay"
+                                            IsEnabled="{x:Bind ViewModel.CanReplayDraftCaption, Mode=OneWay}"
+                                            ToolTipService.ToolTip="Replay this passage of the finished video" />
+                                        <Button
+                                            Grid.Column="2"
+                                            AutomationProperties.AutomationId="StudioNextDraftCaptionButton"
+                                            AutomationProperties.Name="Next proposed caption"
+                                            Click="{x:Bind ViewModel.SelectNextDraftCaption}"
+                                            IsEnabled="{x:Bind ViewModel.CanSelectNextDraftCaption, Mode=OneWay}"
+                                            ToolTipService.ToolTip="Next proposed caption">
+                                            <SymbolIcon Symbol="Next" />
+                                        </Button>
+                                    </Grid>
+                                    <StackPanel Spacing="2">
+                                        <TextBlock
+                                            Style="{StaticResource StudioCaptionStyle}"
+                                            Text="Current text at this time"
+                                            TextWrapping="Wrap" />
+                                        <TextBlock
+                                            AutomationProperties.AutomationId="StudioCaptionDraftCurrent"
+                                            IsTextSelectionEnabled="True"
+                                            Text="{x:Bind ViewModel.CaptionDraftCurrentText, Mode=OneWay}"
+                                            TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <TextBox
+                                        x:Name="CaptionDraftTextBox"
+                                        MinHeight="76"
+                                        MaxHeight="160"
+                                        AcceptsReturn="True"
+                                        AutomationProperties.AutomationId="StudioCaptionDraftTextBox"
+                                        AutomationProperties.Name="Proposed caption text"
+                                        Header="Proposed text"
+                                        LostFocus="OnCaptionTextLostFocus"
+                                        Text="{x:Bind ViewModel.CaptionDraftText, Mode=OneWay}"
+                                        TextChanged="OnCaptionDraftTextChanged"
+                                        TextWrapping="Wrap" />
+                                    <TextBlock
+                                        Style="{StaticResource StudioCaptionStyle}"
+                                        Text="{x:Bind ViewModel.CaptionDraftApplyNote, Mode=OneWay}"
+                                        TextWrapping="Wrap" />
+                                    <ProgressBar
+                                        AutomationProperties.AutomationId="StudioCaptionApplyingProgress"
+                                        AutomationProperties.Name="Applying finished captions"
+                                        IsIndeterminate="{x:Bind ViewModel.IsApplyingFinishedCaptions, Mode=OneWay}"
+                                        Visibility="{x:Bind ViewModel.IsApplyingFinishedCaptions, Mode=OneWay}" />
+                                    <Button
+                                        HorizontalAlignment="Stretch"
+                                        AutomationProperties.AutomationId="StudioApplyFinishedCaptionsButton"
+                                        AutomationProperties.HelpText="{x:Bind ViewModel.CaptionDraftApplyNote, Mode=OneWay}"
+                                        Click="OnApplyFinishedCaptions"
+                                        Content="{x:Bind ViewModel.CaptionDraftApplyText, Mode=OneWay}"
+                                        IsEnabled="{x:Bind ViewModel.CanApplyFinishedCaptions, Mode=OneWay}"
+                                        Style="{StaticResource AccentButtonStyle}" />
+                                    <Button
+                                        HorizontalAlignment="Stretch"
+                                        AutomationProperties.AutomationId="StudioKeepCurrentCaptionsButton"
+                                        AutomationProperties.HelpText="Discard the proposed captions without changing the project."
+                                        Click="OnKeepCurrentCaptions"
+                                        Content="Keep current" />
+                                </StackPanel>
+                            </Border>
+
                             <!--  An accent button until there are captions (CaptionGenerateStates), as on the Mac.  -->
                             <Button
                                 x:Name="CaptionGenerateButton"
@@ -2480,12 +2637,26 @@
                                 AutomationProperties.AutomationId="StudioCaptionsGenerateButton"
                                 Content="{x:Bind ViewModel.CaptionGenerateButtonText, Mode=OneWay}"
                                 IsEnabled="{x:Bind ViewModel.CanGenerateCaptions, Mode=OneWay}"
-                                ToolTipService.ToolTip="Make captions from the recording's sound, on this computer"
+                                ToolTipService.ToolTip="Caption a recording or the finished video on this computer"
                                 Visibility="{x:Bind ViewModel.IsCaptionGenerateVisible, Mode=OneWay}">
                                 <Button.Flyout>
                                     <Flyout x:Name="CaptionGenerateFlyout" Placement="Bottom">
                                         <StackPanel Width="280" Spacing="12">
                                             <TextBlock Style="{StaticResource StudioSectionHeadingStyle}" Text="Generate captions" />
+                                            <ComboBox
+                                                HorizontalAlignment="Stretch"
+                                                AutomationProperties.AutomationId="StudioCaptionsInputComboBox"
+                                                AutomationProperties.Name="Listen to"
+                                                Header="Listen to"
+                                                IsEnabled="{x:Bind ViewModel.CanChooseRecording, Mode=OneWay}"
+                                                SelectedIndex="{x:Bind ViewModel.CaptionInputIndex, Mode=TwoWay}">
+                                                <ComboBoxItem AutomationProperties.AutomationId="StudioCaptionsSelectedRecording" Content="Selected recording" />
+                                                <ComboBoxItem AutomationProperties.AutomationId="StudioCaptionsFinishedVideo" Content="Finished video" />
+                                            </ComboBox>
+                                            <TextBlock
+                                                Style="{StaticResource StudioCaptionStyle}"
+                                                Text="{x:Bind ViewModel.CaptionInputNote, Mode=OneWay}"
+                                                TextWrapping="Wrap" />
                                             <ComboBox
                                                 x:Name="CaptionModelChoice"
                                                 HorizontalAlignment="Stretch"
@@ -2505,12 +2676,13 @@
                                                 Style="{StaticResource StudioCaptionStyle}"
                                                 Text="{x:Bind ViewModel.CaptionReplaceNote}"
                                                 TextWrapping="Wrap"
-                                                Visibility="{x:Bind ViewModel.HasCaptions, Mode=OneWay}" />
+                                                Visibility="{x:Bind ViewModel.IsCaptionReplaceNoteVisible, Mode=OneWay}" />
                                             <Button
                                                 HorizontalAlignment="Stretch"
                                                 AutomationProperties.AutomationId="StudioCaptionsGenerateStartButton"
                                                 Click="OnGenerateCaptions"
                                                 Content="{x:Bind ViewModel.CaptionGenerateActionText, Mode=OneWay}"
+                                                IsEnabled="{x:Bind ViewModel.CanGenerateCaptions, Mode=OneWay}"
                                                 Style="{StaticResource AccentButtonStyle}" />
                                         </StackPanel>
                                     </Flyout>
@@ -2557,21 +2729,29 @@
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <DropDownButton
+                                    x:Name="CaptionImportButton"
                                     HorizontalAlignment="Stretch"
                                     AutomationProperties.AutomationId="StudioCaptionsImportButton"
                                     Content="Import"
                                     IsEnabled="{x:Bind ViewModel.CanImportCaptions, Mode=OneWay}"
-                                    ToolTipService.ToolTip="Replace the captions with an SRT or WebVTT file">
+                                    ToolTipService.ToolTip="Import SRT or WebVTT for a recording or the finished video">
                                     <DropDownButton.Flyout>
                                         <MenuFlyout Placement="Bottom">
                                             <MenuFlyoutItem
                                                 AutomationProperties.AutomationId="StudioCaptionsImportRecordingItem"
                                                 Click="OnImportCaptionsTimedToRecording"
+                                                IsEnabled="{x:Bind ViewModel.CanChooseRecording, Mode=OneWay}"
                                                 Text="Timed to the recording" />
                                             <MenuFlyoutItem
                                                 AutomationProperties.AutomationId="StudioCaptionsImportVideoItem"
                                                 Click="OnImportCaptionsTimedToVideo"
+                                                IsEnabled="{x:Bind ViewModel.CanChooseRecording, Mode=OneWay}"
                                                 Text="Timed to the edited video" />
+                                            <MenuFlyoutSeparator />
+                                            <MenuFlyoutItem
+                                                AutomationProperties.AutomationId="StudioCaptionsImportFinishedItem"
+                                                Click="OnImportFinishedSubtitles"
+                                                Text="Import finished subtitles…" />
                                         </MenuFlyout>
                                     </DropDownButton.Flyout>
                                 </DropDownButton>
@@ -2596,7 +2776,7 @@
                                     </DropDownButton.Flyout>
                                 </DropDownButton>
                             </Grid>
-                            <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="{x:Bind ViewModel.CaptionExportNote}" TextWrapping="Wrap" />
+                            <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="{x:Bind ViewModel.CaptionExportNote, Mode=OneWay}" TextWrapping="Wrap" />
                         </StackPanel>
 
                         <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.HasCaptions, Mode=OneWay}">

@@ -2,8 +2,15 @@ using TinyClips.Core.Studio.Transcription;
 
 namespace TinyClips.Core.Studio.Editing;
 
+/// <summary>What to listen to, independently of which captions are currently in the picture.</summary>
+public enum StudioCaptionInput
+{
+    SelectedRecording,
+    FinishedVideo,
+}
+
 /// <summary>What came of importing a caption file.</summary>
-/// <param name="Count">How many cues the project has now.</param>
+/// <param name="Count">How many cues were imported, into the recording or into review.</param>
 /// <param name="Skipped">How many blocks of the file could not be used.</param>
 public readonly record struct StudioCaptionImportResult(int Count, int Skipped);
 
@@ -18,18 +25,21 @@ public enum StudioCaptionGenerationOutcome
     NoSpeech,
     Cancelled,
     Failed,
+
+    /// <summary>The proposal is ready to compare. Nothing has been put in the project.</summary>
+    ReadyForReview,
 }
 
 /// <summary>What came of generating captions.</summary>
 /// <param name="Outcome">How it ended.</param>
-/// <param name="Count">How many cues the project has now, when it worked.</param>
+/// <param name="Count">How many cues were heard, when it worked.</param>
 /// <param name="Message">Why it failed, for the user.</param>
 public readonly record struct StudioCaptionGenerationResult(StudioCaptionGenerationOutcome Outcome, int Count = 0, string? Message = null);
 
 // Captions. One cue can be selected for its text to be edited. That is apart from the timeline's
 // selection: captions have no lane. Selecting one lets go of a selected zoom, cut, or speed change,
 // so that Delete does not take away something that is no longer on show. An index is a cue's place
-// in Project.Captions.Cues, and it lasts for as long as that list does: undo, redo, and an edit
+// in EditingCaptions.Cues, and it lasts for as long as that list does: undo, redo, and an edit
 // from elsewhere each make another list, and let go of the selection.
 public sealed partial class StudioEditorSession
 {
@@ -40,25 +50,34 @@ public sealed partial class StudioEditorSession
     private Task _captionGeneration = Task.CompletedTask;
     private int _captionGenerationNumber;
 
+    /// <summary>Flush text still in the inspector before checking a job's target on the editor thread.</summary>
+    public event Action? CaptionTextCommitRequested;
+
+    /// <summary>Clip captions use recording seconds; finished captions use the project clock.</summary>
+    public double CaptionPlayhead => Model?.UsesFinishedCaptions == true ? ProjectPlayhead : Playhead;
+
     /// <summary>The cue whose text the inspector shows, or null.</summary>
     public int? SelectedCaptionIndex =>
         _selectedCaptionIndex is { } index
         && Model is { } model
-        && ReferenceEquals(model.Project.Captions.Cues, _selectedCaptionList)
+        && _selectedCaptionList is { } list
+        && ReferenceEquals(model.EditingCaptions.Cues, list)
         && index >= 0
-        && index < model.Project.Captions.Cues.Length
+        && index < list.Length
             ? index
             : null;
 
-    public StudioCaptionCue? SelectedCaption => SelectedCaptionIndex is { } index ? Model?.Project.Captions.Cues[index] : null;
+    public StudioCaptionCue? SelectedCaption => SelectedCaptionIndex is { } index ? _selectedCaptionList![index] : null;
 
     /// <summary>The captions the video has, in output time, as the files and the drawn captions get them.</summary>
     public StudioResolvedCaption[] GetResolvedCaptions() =>
-        Model is { } model ? StudioCaptionResolver.Resolve(model.Project) : [];
+        Model is { IsPlanOnly: false } model
+            ? StudioCaptionResolver.Resolve(model.UsesFinishedCaptions ? model.Manifest : model.Project)
+            : [];
 
     /// <summary>What the checks find in the captions now.</summary>
     public StudioCaptionFinding[] CheckCaptions() =>
-        Model is { } model ? StudioCaptionQuality.Check(model.Project.Captions.Cues, model.SourceDuration) : [];
+        Model is { } model ? StudioCaptionQuality.Check(model.EditingCaptions.Cues, model.CaptionDuration) : [];
 
     /// <summary>
     /// Selects a cue and moves the playhead to where it starts, or lets go with null. False when
@@ -71,7 +90,7 @@ public sealed partial class StudioEditorSession
             return false;
         }
 
-        var cues = model.Project.Captions.Cues;
+        var cues = model.EditingCaptions.Cues;
         if (index is not { } place || place < 0 || place >= cues.Length)
         {
             _selectedCaptionIndex = null;
@@ -84,7 +103,14 @@ public sealed partial class StudioEditorSession
         _selectedCaptionList = cues;
         SelectNothing();
         RaiseChanged(StudioEditorChanges.Selection);
-        Scrub(cues[place].Start);
+        if (model.UsesFinishedCaptions)
+        {
+            ScrubProject(cues[place].Start);
+        }
+        else
+        {
+            Scrub(cues[place].Start);
+        }
         return true;
     }
 
@@ -108,7 +134,7 @@ public sealed partial class StudioEditorSession
         {
             if (model.SetCaptionText(index, text))
             {
-                _selectedCaptionList = model.Project.Captions.Cues;
+                _selectedCaptionList = model.EditingCaptions.Cues;
             }
         });
     }
@@ -125,14 +151,14 @@ public sealed partial class StudioEditorSession
     }
 
     /// <summary>Whether the selected cue can be split: at the playhead, or in its middle when the playhead is not inside it.</summary>
-    public bool CanSplitSelectedCaption => IsEditable && SelectedCaption is { } cue && StudioCaptionEditing.GetSplitTime(cue, Playhead) is not null;
+    public bool CanSplitSelectedCaption => IsEditable && SelectedCaption is { } cue && StudioCaptionEditing.GetSplitTime(cue, CaptionPlayhead) is not null;
 
     /// <summary>Whether the selected cue has one after it to be put together with.</summary>
     public bool CanMergeSelectedCaption =>
         IsEditable
         && SelectedCaptionIndex is { } index
         && Model is { } model
-        && StudioCaptionEditing.CanMergeWithNext(model.Project.Captions.Cues, index);
+        && StudioCaptionEditing.CanMergeWithNext(model.EditingCaptions.Cues, index);
 
     /// <summary>
     /// Splits the selected cue at the playhead, or in its middle when the playhead is not inside
@@ -141,7 +167,7 @@ public sealed partial class StudioEditorSession
     /// <returns>False when it could not be split.</returns>
     public bool SplitSelectedCaptionAtPlayhead()
     {
-        if (!IsEditable || SelectedCaption is not { } cue || StudioCaptionEditing.GetSplitTime(cue, Playhead) is not { } time)
+        if (!IsEditable || SelectedCaption is not { } cue || StudioCaptionEditing.GetSplitTime(cue, CaptionPlayhead) is not { } time)
         {
             return false;
         }
@@ -154,7 +180,7 @@ public sealed partial class StudioEditorSession
     public bool MergeSelectedCaptionWithNext() => EditSelectedCaption(static (model, index) => model.MergeCaptionWithNext(index));
 
     /// <summary>
-    /// Moves one end of the selected cue to <paramref name="sourceTime"/>, or as near as it can go.
+    /// Moves one end to <paramref name="sourceTime"/> on the active caption clock, or as near as it can go.
     /// It stays selected, and the playhead stays where it is.
     /// </summary>
     /// <returns>False when nothing changed.</returns>
@@ -176,26 +202,71 @@ public sealed partial class StudioEditorSession
             if (moved is not null)
             {
                 _selectedCaptionIndex = moved;
-                _selectedCaptionList = model.Project.Captions.Cues;
+                _selectedCaptionList = model.EditingCaptions.Cues;
             }
         });
         return moved is not null;
     }
 
-    /// <summary>
-    /// Puts the cues of a caption file in place of the captions, as one edit. A file with no cues
-    /// changes nothing.
-    /// </summary>
-    /// <returns>What came of it, or null when the project cannot be edited just now.</returns>
-    public StudioCaptionImportResult? ImportCaptions(string text, StudioCaptionTiming timing)
+    public bool CanImportCaptions => IsEditable && !IsInGesture && !IsGeneratingCaptions
+        && FinishedCaptionDraft is null && Model is { IsPlanOnly: false, ProjectDuration: > 0 };
+
+    private bool CanStartCaptions(StudioCaptionInput input) =>
+        CanImportCaptions && (input == StudioCaptionInput.FinishedVideo
+            || (input == StudioCaptionInput.SelectedRecording && Model?.UsesFinishedCaptions == false));
+
+    public StudioCaptionImportResult? ImportCaptions(string text, StudioCaptionTiming timing) =>
+        ImportCaptions(text, timing, StudioCaptionInput.SelectedRecording);
+
+    /// <summary>Source imports are one edit. Finished subtitles go to review, never into a clip.</summary>
+    public StudioCaptionImportResult? ImportCaptions(string text, StudioCaptionTiming timing, StudioCaptionInput input)
     {
-        if (!IsEditable || Model is not { } model)
+        if (!CanStartCaptions(input) || Model is not { } model || _paths is not { } paths)
         {
             return null;
         }
 
-        var contents = StudioCaptionFiles.Read(text, timing, model.TimeMap);
-        if (contents.Cues.Length > 0)
+        _captionGenerationNumber++; // Invalidate any earlier file picker still waiting for an answer.
+        var target = CaptionTarget.Capture(model, input, paths);
+        return ImportCaptions(target, target.Read(text, timing));
+    }
+
+    /// <summary>The picker and file read may both outlive the edit that requested them.</summary>
+    public async Task<StudioCaptionImportResult?> ImportCaptionFileAsync(
+        Func<Task<string?>> chooseFile, StudioCaptionTiming timing, StudioCaptionInput input)
+    {
+        ArgumentNullException.ThrowIfNull(chooseFile);
+        if (!CanStartCaptions(input) || Model is not { } model || _paths is not { } paths)
+        {
+            return null;
+        }
+
+        var target = CaptionTarget.Capture(model, input, paths);
+        var generation = ++_captionGenerationNumber;
+        if (await chooseFile() is not { } path || _isClosed || generation != _captionGenerationNumber)
+        {
+            return null;
+        }
+
+        var contents = await Task.Run(() => target.Read(StudioCaptionFiles.ReadFile(path), timing), _lifetime.Token);
+        if (_isClosed || generation != _captionGenerationNumber || !CanStartCaptions(input)) return null;
+        CaptionTextCommitRequested?.Invoke();
+        if (generation != _captionGenerationNumber || !CanStartCaptions(input) || !target.IsCurrent(model, paths))
+        {
+            throw new InvalidOperationException(CaptionTarget.ChangedMessage);
+        }
+
+        return ImportCaptions(target, contents);
+    }
+
+    private StudioCaptionImportResult ImportCaptions(CaptionTarget target, StudioCaptionFileContents contents)
+    {
+        if (contents.Cues.Length > 0 && target.IsFinished)
+        {
+            OpenCaptionReview(target, null, contents.Cues);
+            RaiseChanged(StudioEditorChanges.Captions);
+        }
+        else if (contents.Cues.Length > 0)
         {
             _selectedCaptionIndex = null;
             _selectedCaptionList = null;
@@ -215,8 +286,7 @@ public sealed partial class StudioEditorSession
         return applied;
     }
 
-    // Generating. It runs beside the editor: the cues are in source time, so editing the video
-    // meanwhile changes nothing about them. What was heard goes in as one edit at the end.
+    // Source cues survive changes to the cut. A finished proposal is tied to the entire mix.
 
     /// <summary>True while captions are being generated.</summary>
     public bool IsGeneratingCaptions { get; private set; }
@@ -225,41 +295,42 @@ public sealed partial class StudioEditorSession
     public StudioCaptionProgress CaptionGenerationProgress { get; private set; }
 
     /// <summary>Whether this session can generate captions now.</summary>
-    public bool CanGenerateCaptions => IsEditable && !IsGeneratingCaptions && _captionGenerator is not null;
+    public bool CanGenerateCaptions => CanImportCaptions && _captionGenerator is not null;
 
     /// <summary>Whether the model is on this computer. A model that is not is downloaded first.</summary>
     public bool IsCaptionModelInstalled(StudioCaptionModel model) => _captionGenerator?.IsModelInstalled(model) ?? false;
 
+    public Task<StudioCaptionGenerationResult> GenerateCaptionsAsync(StudioCaptionModel model) =>
+        GenerateCaptionsAsync(model, StudioCaptionInput.SelectedRecording);
+
     /// <summary>
-    /// Hears the recording and puts what was heard in place of the captions, as one edit. Whoever
-    /// calls this has told the user about a download the model needs. The task itself never fails.
+    /// Hears a recording (one edit) or the entire cut (a proposal only). The caller has already
+    /// asked about any download the model needs.
     /// </summary>
-    public Task<StudioCaptionGenerationResult> GenerateCaptionsAsync(StudioCaptionModel model)
+    public Task<StudioCaptionGenerationResult> GenerateCaptionsAsync(StudioCaptionModel model, StudioCaptionInput input)
     {
         ArgumentNullException.ThrowIfNull(model);
-        if (!CanGenerateCaptions || Model is not { } editor || _paths is not { } paths)
+        if (_captionGenerator is null || !CanStartCaptions(input) || Model is not { } editor || _paths is not { } paths)
         {
             return Task.FromResult(new StudioCaptionGenerationResult(StudioCaptionGenerationOutcome.NotStarted));
         }
 
-        // The cues are in the source time of the clip that is heard, whatever the timeline does.
-        var clipId = editor.SelectedClipId;
-        if (clipId is not null)
+        try
         {
-            try
-            {
-                paths = StudioTimelineProjection.PathsForClip(editor.Manifest, paths, clipId);
-            }
-            catch (StudioProjectInvalidException ex)
-            {
-                return Task.FromResult(new StudioCaptionGenerationResult(
-                    StudioCaptionGenerationOutcome.Failed, 0, $"Captions could not be generated: {ex.Message}"));
-            }
+            var target = CaptionTarget.Capture(editor, input, paths);
+            var recording = target.ClipId is { } id
+                ? StudioTimelineProjection.PathsForClip(editor.Manifest, paths, id)
+                : paths;
+            var snapshot = target.IsFinished ? Detach(target.Project) : target.Project;
+            var task = GenerateCaptionsCoreAsync(_captionGenerator, snapshot, recording, model, target);
+            _captionGeneration = task;
+            return task;
         }
-
-        var task = GenerateCaptionsCoreAsync(_captionGenerator!, editor.Project, paths, model, clipId);
-        _captionGeneration = task;
-        return task;
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return Task.FromResult(new StudioCaptionGenerationResult(
+                StudioCaptionGenerationOutcome.Failed, 0, $"Captions could not be generated: {ex.Message}"));
+        }
     }
 
     /// <summary>
@@ -286,7 +357,7 @@ public sealed partial class StudioEditorSession
         StudioProject project,
         StudioProjectPaths paths,
         StudioCaptionModel model,
-        string? clipId)
+        CaptionTarget target)
     {
         using var cancellation = new CancellationTokenSource();
         var generation = ++_captionGenerationNumber;
@@ -299,9 +370,10 @@ public sealed partial class StudioEditorSession
         var result = new StudioCaptionGenerationResult(StudioCaptionGenerationOutcome.Cancelled);
         try
         {
-            heard = await generator
-                .GenerateAsync(project, paths, model, new CaptionProgressRelay(this, generation), cancellation.Token)
-                .ConfigureAwait(false);
+            var progress = new CaptionProgressRelay(this, generation);
+            heard = await (target.IsFinished
+                ? generator.GenerateFinishedAsync(project, paths, model, progress, cancellation.Token)
+                : generator.GenerateAsync(project, paths, model, progress, cancellation.Token)).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -317,33 +389,59 @@ public sealed partial class StudioEditorSession
 
         await PostAsync(() =>
         {
-            _captionCancellation = null;
-            IsGeneratingCaptions = false;
-            IsStoppingCaptionGeneration = false;
-            if (heard is not null && !_isClosed && !cancellation.IsCancellationRequested)
+            if (generation != _captionGenerationNumber || !ReferenceEquals(_captionCancellation, cancellation))
             {
-                if (heard.Cues.Length == 0)
-                {
-                    result = new StudioCaptionGenerationResult(StudioCaptionGenerationOutcome.NoSpeech, 0, StudioGeneratedCaptions.NoSpeechMessage);
-                }
-                else if (IsEditable && !string.Equals(Model?.SelectedClipId, clipId, StringComparison.Ordinal))
-                {
-                    result = new StudioCaptionGenerationResult(StudioCaptionGenerationOutcome.Failed, 0, "The captions were generated for a clip that is no longer selected. Select it and generate them again.");
-                }
-                else if (IsEditable)
-                {
-                    _selectedCaptionIndex = null;
-                    _selectedCaptionList = null;
-                    Edit(editing => editing.SetGeneratedCaptions(heard.Language, heard.Cues));
-                    result = new StudioCaptionGenerationResult(StudioCaptionGenerationOutcome.Generated, heard.Cues.Length);
-                }
-                else
-                {
-                    result = new StudioCaptionGenerationResult(StudioCaptionGenerationOutcome.Failed, 0, "The captions were generated while the project could not be changed. Generate them again.");
-                }
+                result = new(StudioCaptionGenerationOutcome.Cancelled);
+                return;
             }
 
-            RaiseChanged(StudioEditorChanges.All);
+            try
+            {
+                if (!_isClosed && !cancellation.IsCancellationRequested && IsEditable)
+                {
+                    CaptionTextCommitRequested?.Invoke();
+                }
+
+                if (_isClosed || cancellation.IsCancellationRequested)
+                {
+                    result = new(StudioCaptionGenerationOutcome.Cancelled);
+                }
+                else if (heard is not null)
+                {
+                    if (heard.Cues.Length == 0)
+                    {
+                        result = new(StudioCaptionGenerationOutcome.NoSpeech, 0, StudioGeneratedCaptions.NoSpeechMessage);
+                    }
+                    else if (!IsEditable || IsInGesture || Model is not { } editor || _paths is null
+                        || !target.IsCurrent(editor, _paths))
+                    {
+                        result = new(StudioCaptionGenerationOutcome.Failed, 0, CaptionTarget.ChangedMessage);
+                    }
+                    else if (target.IsFinished)
+                    {
+                        OpenCaptionReview(target, heard.Language, heard.Cues);
+                        result = new(StudioCaptionGenerationOutcome.ReadyForReview, heard.Cues.Length);
+                    }
+                    else
+                    {
+                        _selectedCaptionIndex = null;
+                        _selectedCaptionList = null;
+                        Edit(editing => editing.SetGeneratedCaptions(heard.Language, heard.Cues));
+                        result = new(StudioCaptionGenerationOutcome.Generated, heard.Cues.Length);
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                result = new(StudioCaptionGenerationOutcome.Failed, 0, $"Captions could not be generated: {ex.Message}");
+            }
+            finally
+            {
+                _captionCancellation = null;
+                IsGeneratingCaptions = false;
+                IsStoppingCaptionGeneration = false;
+                if (!_isClosed) RaiseChanged(StudioEditorChanges.All);
+            }
         }).ConfigureAwait(false);
         return result;
     }

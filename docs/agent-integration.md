@@ -474,7 +474,9 @@ When `studio.timeline.audio` is advertised, `studio.timeline.get` includes `clip
 tinyclips call studio.timeline.audio --params '{"projectId":"<id>","expectedModifiedAt":"<timestamp>","expectedRevision":"<revision>","clipId":"<video-clip-id>","silences":[{"start":2.5,"end":4}]}'
 ```
 
-Global `studio.project.edit` can patch the `canvas` of a v2 or v3 timeline, not its legacy single-source mirror. Project-wide zoom suggestions and source-local caption operations (check, import, fix, generate and caption-file export) return `not_supported` for timelines rather than operating on the wrong clip. `studio.export` renders the assembled movie and its mix; see [project format §18](studio-project-format.md#18-narration-and-original-audio-silences-v3).
+Global `studio.project.edit` can patch the `canvas` of a v2–v4 timeline, not its legacy single-source mirror. Project-wide zoom suggestions and source-local caption operations (check, import, fix, generate and caption-file export) return `not_supported` for timelines rather than operating on the wrong clip. `studio.export` renders the assembled movie and its mix; see [project format §18](studio-project-format.md#18-narration-and-original-audio-silences-v3).
+
+[Finished captions](studio-project-format.md#19-finished-captions-v4) are reviewed and applied **in Studio**, not through `studio.captions.*`. `studio.export` respects the saved output choice. An active finished track suppresses all clip captions even in gaps or with drawing off. If an audio edit or take change would make the movie draw stale text, export returns `conflict` before writing a movie. Have the user review or regenerate in Studio, or explicitly export one movie there without captions. There is no unattended override.
 
 #### Plan a Studio video
 

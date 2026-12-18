@@ -7,6 +7,40 @@ namespace TinyClips.App.Tests;
 public sealed class StudioDestinationFlowTests : StudioViewModelTestBase
 {
     [Fact]
+    public async Task StaleFinishedCaptionsRequireAnExplicitMovieOnlyAnswerEvenWithDrawingOff()
+    {
+        var id = CreateProject(project =>
+        {
+            var timeline = StudioTimelineEditing.ToTimelineProject(project);
+            return StudioFinishedCaptionTrack.Apply(timeline, "en",
+                [new() { Start = 1, End = 2, Text = "Review" }], StudioFinishedCaptionTrack.Fingerprint(timeline));
+        });
+        var viewModel = await OpenAsync(id);
+        viewModel.IsMuted = true;
+        Assert.True(viewModel.IsCaptionReviewRequired);
+        Assert.Equal(StudioClosePrompt.Draft, viewModel.GetClosePrompt());
+        var output = Path.Combine(Projects.RootDirectory, "Without.mp4");
+        var ordinary = 0;
+        var destinations = 0;
+        viewModel.ChooseExportOptions = _ => { ordinary++; return Task.FromResult(true); };
+        viewModel.ChooseExportFile = (_, _) => { destinations++; return Task.FromResult<string?>(output); };
+        Assert.Equal(StudioExportOutcome.NotStarted, await viewModel.ExportAsync());
+        viewModel.ChooseExportWithoutCaptionsOptions = _ => Task.FromResult(false);
+        Assert.Equal(StudioExportOutcome.Cancelled, await viewModel.ExportAsync());
+        Assert.Equal(0, destinations);
+        viewModel.ChooseExportWithoutCaptionsOptions = _ => Task.FromResult(true);
+        var export = viewModel.ExportAsync();
+        Pump();
+        Assert.Equal(StudioExportOutcome.Exported, await export.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.Equal(0, ordinary);
+        Assert.Equal(1, destinations);
+        Assert.True(File.Exists(output));
+        Assert.True(viewModel.UsesFinishedCaptions);
+        Assert.True(viewModel.IsCaptionReviewRequired);
+        Assert.Empty(Projects.Load(id).Exports);
+    }
+
+    [Fact]
     public async Task ExportOptionsAreAskedBeforeTheFileAndCancellingThemAsksNothingElse()
     {
         var model = await OpenAsync(CreateProject());

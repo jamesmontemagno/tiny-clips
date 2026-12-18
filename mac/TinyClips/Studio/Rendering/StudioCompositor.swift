@@ -63,14 +63,16 @@ final class StudioVideoCompositionInstruction: NSObject, AVVideoCompositionInstr
     let effect: Effect
     let renderSize: CGSize
     let projectDirectory: URL
+    let timelineState: StudioRenderState?
 
     init(timeRange: CMTimeRange, primary: StudioVideoLayer, effect: Effect = .none,
-         renderSize: CGSize, projectDirectory: URL) {
+         renderSize: CGSize, projectDirectory: URL, timelineState: StudioRenderState? = nil) {
         self.timeRange = timeRange
         self.primary = primary
         self.effect = effect
         self.renderSize = renderSize
         self.projectDirectory = projectDirectory
+        self.timelineState = timelineState
         var ids = primary.trackIDs
         if case let .dissolve(incoming, _) = effect { ids += incoming.trackIDs }
         requiredSourceTrackIDs = ids.map { NSNumber(value: $0) }
@@ -274,7 +276,10 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
                         to outputBuffer: CVPixelBuffer) throws {
         let extent = CGRect(origin: .zero, size: instruction.renderSize)
         var usesLens = false
-        var output = try clipImage(for: instruction.primary, instruction: instruction, request: request, usesLens: &usesLens)
+        // Take the track choice once, even if a preview edit arrives between the two layers.
+        let finished = instruction.timelineState?.finishedCaptions
+        var output = try clipImage(for: instruction.primary, instruction: instruction, request: request,
+                                   drawClipCaptions: finished == nil, usesLens: &usesLens)
         func progress(in range: CMTimeRange) -> Double {
             min(1, max(0, (request.compositionTime - range.start).seconds / range.duration.seconds))
         }
@@ -286,8 +291,15 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             let color = CIColor(red: shade, green: shade, blue: shade, alpha: opacity)
             output = CIImage(color: color).cropped(to: extent).composited(over: output)
         case let .dissolve(incoming, range):
-            let image = try clipImage(for: incoming, instruction: instruction, request: request, usesLens: &usesLens)
+            let image = try clipImage(for: incoming, instruction: instruction, request: request,
+                                      drawClipCaptions: finished == nil, usesLens: &usesLens)
             output = faded(image, opacity: progress(in: range)).composited(over: output)
+        }
+        if let finished,
+           let index = StudioCaptionResolver.index(in: finished.cues, at: request.compositionTime.seconds),
+           let caption = captionLayer(finished.cues[index].text, overlay: finished.overlay,
+                                      language: finished.language, renderSize: instruction.renderSize) {
+            output = caption.composited(over: output)
         }
         if usesLens {
             // Core Image evaluates processors lazily. Propagate a GPU failure to preview/export.
@@ -301,7 +313,7 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
 
     /// Compose each clip, including its redactions and captions, before blending pictures.
     private func clipImage(for video: StudioVideoLayer, instruction: StudioVideoCompositionInstruction,
-                           request: AVAsynchronousVideoCompositionRequest, usesLens: inout Bool) throws -> CIImage {
+                           request: AVAsynchronousVideoCompositionRequest, drawClipCaptions: Bool, usesLens: inout Bool) throws -> CIImage {
         let renderSize = instruction.renderSize
         let snapshot = video.renderState.read()
         let (sourceTime, localTime) = video.position(at: request.compositionTime, map: snapshot.timeMap)
@@ -469,8 +481,9 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         }
 
         // On the canvas, over everything, and in no layer that fades (section 15.4).
-        if let index = StudioCaptionResolver.index(in: snapshot.captions, at: localTime),
-           let caption = captionLayer(snapshot.captions[index].text, project: snapshot.project, renderSize: renderSize) {
+        if drawClipCaptions, let index = StudioCaptionResolver.index(in: snapshot.captions, at: localTime),
+           let caption = captionLayer(snapshot.captions[index].text, overlay: snapshot.project.overlays.captions,
+                                      language: snapshot.project.captions.language, renderSize: renderSize) {
             output = caption.composited(over: output)
         }
 
@@ -1303,9 +1316,7 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
     }
 
     /// A caption's picture, in its place. A caption shows for many frames, and is drawn once.
-    private func captionLayer(_ text: String, project: StudioProject, renderSize: CGSize) -> CIImage? {
-        let overlay = project.overlays.captions
-        let language = project.captions.language
+    private func captionLayer(_ text: String, overlay: StudioCaptionOverlay, language: String?, renderSize: CGSize) -> CIImage? {
         let key = [
             cacheSizeKey(renderSize),
             overlay.size.rawValue,

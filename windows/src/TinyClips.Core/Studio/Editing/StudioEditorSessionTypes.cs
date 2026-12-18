@@ -35,7 +35,7 @@ public enum StudioClosePrompt
     UnsavedChanges,
 }
 
-/// <summary>How <see cref="StudioEditorSession.ExportAsync"/> ended.</summary>
+/// <summary>How a movie export from <see cref="StudioEditorSession"/> ended.</summary>
 public enum StudioExportOutcome
 {
     /// <summary>

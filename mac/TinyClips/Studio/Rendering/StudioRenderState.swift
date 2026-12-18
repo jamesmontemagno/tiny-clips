@@ -7,20 +7,39 @@ struct StudioRenderSnapshot: Sendable {
     var project: StudioProject
     var events: StudioEvents
     var timeMap: StudioTimeMap
+    let timelineSignature: StudioTimelineSignature
     /// What the video shows, in output time. Empty when the project does not draw its captions.
     var captions: [StudioResolvedCaption]
 
-    init(project: StudioProject, events: StudioEvents) {
+    init(project: StudioProject, events: StudioEvents, previous: Self? = nil) {
         self.project = project
         self.events = events
+        timelineSignature = StudioTimelineSignature(project: project)
         timeMap = StudioTimeMap(sourceDuration: project.sources.screen.duration, edits: project.edits)
-        captions = project.overlays.captions.enabled
-            ? StudioCaptionResolver.resolve(captions: project.captions, timeMap: timeMap)
-            : []
+        if let finished = project.timeline?.finishedCaptions, finished.active {
+            if !finished.overlay.enabled {
+                captions = []
+            } else if let previous, previous.canReuseFinishedCues(for: project, signature: timelineSignature) {
+                captions = previous.captions
+            } else {
+                captions = StudioCaptionResolver.resolve(project: project)
+            }
+        } else {
+            captions = project.overlays.captions.enabled
+                ? StudioCaptionResolver.resolve(captions: project.captions, timeMap: timeMap)
+                : []
+        }
     }
 
-    var timelineSignature: StudioTimelineSignature {
-        StudioTimelineSignature(project: project)
+    /// An annotation drag can refresh the preview every frame. Don't re-hash the mix for it.
+    /// The playback signature deliberately omits gain-only remixes and same-source take changes.
+    private func canReuseFinishedCues(for next: StudioProject, signature: StudioTimelineSignature) -> Bool {
+        guard let before = project.timeline, let after = next.timeline,
+              timelineSignature == signature, before.finishedCaptions == after.finishedCaptions,
+              project.audio == next.audio, before.audioClips == after.audioClips else { return false }
+        return zip(before.clips, after.clips).allSatisfy { old, new in
+            old.audio == new.audio && old.takeId == new.takeId
+        }
     }
 }
 
@@ -99,6 +118,9 @@ struct StudioClipRenderContext {
         var local = clip.resolvedProject(in: project, source: source)
         local.sources.screen.width = Int(displaySize.width.rounded())
         local.sources.screen.height = Int(displaySize.height.rounded())
+        if project.timeline?.finishedCaptions?.active == true {
+            local.overlays.captions.enabled = false
+        }
         return local
     }
 }
@@ -118,10 +140,18 @@ final class StudioRenderState: @unchecked Sendable {
         return current
     }
 
+    /// Nil means clip mode. An active track with no drawable cues still replaces every clip.
+    var finishedCaptions: (cues: [StudioResolvedCaption], overlay: StudioCaptionOverlay, language: String?)? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let track = snapshot.project.timeline?.finishedCaptions, track.active else { return nil }
+        return (snapshot.captions, track.overlay, track.language)
+    }
+
     @discardableResult
     func update(project: StudioProject, events: StudioEvents? = nil) -> StudioTimelineSignature {
         lock.lock()
-        snapshot = StudioRenderSnapshot(project: project, events: events ?? snapshot.events)
+        snapshot = StudioRenderSnapshot(project: project, events: events ?? snapshot.events, previous: snapshot)
         let signature = snapshot.timelineSignature
         lock.unlock()
         return signature

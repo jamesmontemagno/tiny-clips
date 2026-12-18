@@ -1,0 +1,319 @@
+using TinyClips.Core.Studio;
+using TinyClips.Core.Studio.Editing;
+using TinyClips.Core.Studio.Rendering;
+using TinyClips.Core.Studio.Transcription;
+
+namespace TinyClips.Core.Tests;
+
+public sealed class StudioFinishedCaptionMixTests : StudioEditorSessionTestBase
+{
+    private static void WriteTones(string path, int seconds, Func<double, int> frequency)
+    {
+        const int rate = 48000;
+        using var writer = new NAudio.Wave.WaveFileWriter(path, new NAudio.Wave.WaveFormat(rate, 16, 2));
+        for (var i = 0; i < rate * seconds; i++)
+        {
+            var t = (double)i / rate;
+            var value = (float)(0.2 * Math.Sin(2 * Math.PI * frequency(t) * t));
+            writer.WriteSample(value);
+            writer.WriteSample(value);
+        }
+    }
+
+    // Detect one marker in a 50 ms window, even when several voices play at once.
+    private static double Level(float[] samples, int hz, double time)
+    {
+        const int rate = StudioCaptionAudio.SampleRate;
+        var sine = 0d;
+        var cosine = 0d;
+        var window = samples.AsSpan((int)(time * rate) - rate / 40, rate / 20);
+        for (var i = 0; i < window.Length; i++)
+        {
+            var (sin, cos) = Math.SinCos(2 * Math.PI * hz * i / rate);
+            sine += window[i] * sin;
+            cosine += window[i] * cos;
+        }
+        return 2 * double.Hypot(sine, cosine) / window.Length;
+    }
+
+    private sealed class MarkerRecognizer : IStudioCaptionGenerator
+    {
+        public float[] Heard { get; private set; } = [];
+        public bool IsModelInstalled(StudioCaptionModel model) => true;
+
+        public Task<StudioGeneratedCaptions> GenerateAsync(StudioProject project, StudioProjectPaths paths,
+            StudioCaptionModel model, IProgress<StudioCaptionProgress>? progress, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Finished generation must not read the selected recording.");
+
+        public Task<StudioGeneratedCaptions> GenerateFinishedAsync(StudioProject project, StudioProjectPaths paths,
+            StudioCaptionModel model, IProgress<StudioCaptionProgress>? progress, CancellationToken cancellationToken)
+        {
+            Heard = StudioCaptionGenerator.ReadFinishedSound(project, paths, progress, cancellationToken);
+            var text = Level(Heard, 1200, 1.5) > Level(Heard, 440, 1.5) ? "Click Save" : "Click Delete";
+            return Task.FromResult(new StudioGeneratedCaptions("en", [new() { Start = 1.25, End = 2.75, Text = text }]));
+        }
+    }
+
+    [Fact]
+    public async Task RecognitionHearsOnlyTheCorrectionAndTheDraftAndSubtitlesStayOnTheProjectClock()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Media Foundation is only on Windows.");
+        var fixture = StudioProjectJson.ReadProject(StudioFinishedCaptionTests.Fixture());
+        var source = fixture.MediaSources![0];
+        var id = CreateProject();
+        var directory = Projects.GetPaths(id).ProjectDirectory;
+        WriteTones(Path.Combine(directory, "screen.wav"), 6, t => t switch { >= 1 and < 2 => 660, >= 4 => 880, _ => 440 });
+        WriteTones(Path.Combine(directory, "narration-test.wav"), 5, t => t >= 4 ? 1600 : 1200);
+        Projects.Save(fixture with
+        {
+            Id = id,
+            SchemaVersion = 3,
+            MediaSources = [source with { Sources = source.Sources with { Screen = source.Sources.Screen with { File = "screen.wav" } } }],
+            Timeline = fixture.Timeline! with { FinishedCaptions = null },
+        });
+        var recognizer = new MarkerRecognizer();
+        CaptionGenerator = recognizer;
+        var session = await OpenAsync(id);
+        var job = session.GenerateCaptionsAsync(StudioCaptionModels.Default, StudioCaptionInput.FinishedVideo);
+        await PumpUntilCompletedAsync(job);
+        var result = await job;
+        Assert.True(result.Outcome == StudioCaptionGenerationOutcome.ReadyForReview, result.Message);
+        var mix = recognizer.Heard;
+        Assert.InRange(mix.Length, 63990, 64000);
+        Assert.Equal(.075, Level(mix, 440, .5), .003);
+        Assert.Equal(0, Level(mix, 660, 1.1), .001);
+        Assert.Equal(0, Level(mix, 440, 1.5), .001);
+        Assert.Equal(.1, Level(mix, 1200, 1.5), .003);
+        Assert.Equal(.1, Level(mix, 1200, 2.25), .003);
+        Assert.Equal(.2, Level(mix, 1600, 2.25), .003);
+        Assert.Equal(0, Level(mix, 440, 2.625), .001);
+        Assert.Equal(.025, Level(mix, 880, 2.625), .003);
+        Assert.Equal(.075 * .25, Level(mix, 440, 2.875), .003);
+        Assert.Equal(.075, Level(mix, 880, 2.875), .003);
+        Assert.Equal(0, Level(mix, 880, 3.75), .001);
+        Assert.Equal(.1, Level(mix, 1200, 3.75), .003);
+
+        var draft = Assert.IsType<StudioFinishedCaptionDraft>(session.FinishedCaptionDraft);
+        Assert.Equal("Click Save", draft.SelectedCue.Text);
+        Assert.Equal("Click Delete", session.GetCurrentTextForDraft());
+        Assert.Equal(3, Projects.Load(id).SchemaVersion);
+        var applied = await session.ApplyFinishedCaptionsAsync(draft, confirmUpgrade: true,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(applied.Succeeded, applied.Message);
+        session.SetCaptionsDrawn(true);
+        var resolved = session.GetResolvedCaptions();
+        Assert.Equal(new(1.25, 2.75, "Click Save"), Assert.Single(resolved));
+        Assert.Equal("Click Save", StudioCaptionTrack.DrawnTextAt(session.Model!.Manifest, 1.5));
+        foreach (var file in new[] { StudioCaptionFiles.WriteVtt(resolved), StudioCaptionFiles.WriteSrt(resolved) })
+        {
+            Assert.Equal("Click Save", Assert.Single(StudioCaptionFiles.Read(file).Cues).Text);
+            Assert.DoesNotContain("Delete", file);
+        }
+        session.SetFinishedCaptionsActive(false);
+        Assert.True(session.SelectCaption(0));
+        Assert.Equal("Click Delete", session.SelectedCaption!.Text);
+        session.SetSelectedCaptionText("Original");
+        Assert.Equal("Original", session.SelectedCaption!.Text);
+    }
+
+    [Fact]
+    public void SingleRecordingUsesTheAuthorizedExternalFileAndKeepsSilentTimeWithoutConverting()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Media Foundation is only on Windows.");
+        var id = CreateProject(writeScreenFile: false);
+        var paths = Projects.GetPaths(id);
+        var file = Path.Combine(paths.ProjectDirectory, "original.wav");
+        WriteTones(file, 1, _ => 440);
+        var project = Projects.Load(id) with
+        {
+            Sources = new() { Screen = new() { Duration = 1, External = true, File = file, Width = 640, Height = 360 } },
+            Edits = new()
+            {
+                Speed = [new() { Start = 0, End = .2, Rate = 2 }, new() { Start = .4, End = .6, Rate = 2 },
+                        new() { Start = .8, End = 1, Rate = 2 }]
+            },
+        };
+        var authorized = Projects.GetPaths(project);
+        var token = TestContext.Current.CancellationToken;
+        var samples = StudioCaptionGenerator.ReadFinishedSound(project, authorized, null, token);
+        Assert.InRange(samples.Length, 11190, 11200);
+        foreach (var t in new[] { .05, .35, .65 }) Assert.Equal(0, Level(samples, 440, t), .001);
+        foreach (var t in new[] { .2, .5 }) Assert.Equal(.2, Level(samples, 440, t), .003);
+        Assert.Throws<StudioCaptionException>(() =>
+            StudioCaptionGenerator.ReadFinishedSound(project with { Audio = new() { Muted = true } }, authorized, null, token));
+        Assert.Equal(1, Projects.Load(id).SchemaVersion);
+        Assert.False(File.Exists(paths.ScreenPath));
+    }
+}
+
+public sealed class StudioFinishedCaptionTests
+{
+    internal static string Fixture(string name = "finished-captions.json", string directory = "timeline") =>
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "StudioFixtures", directory, name));
+
+    private static StudioProject Reopen(StudioProject project) =>
+        StudioProjectJson.ReadProject(StudioProjectJson.WriteProject(project));
+
+    [Fact]
+    public void PortableTrackUsesTheSameProjectTimeForDrawingAndBothSubtitleFormats()
+    {
+        var project = Reopen(StudioProjectJson.ReadProject(Fixture()));
+        var track = project.Timeline!.FinishedCaptions!;
+        Assert.Equal(track.ReviewedMix, StudioFinishedCaptionTrack.Fingerprint(project));
+        Assert.Equal("retained", track.ExtensionData["futureTrack"].GetString());
+        Assert.True(track.Overlay.ExtensionData["futureStyle"].GetBoolean());
+        Assert.True(track.Cues[0].Words[1].ExtensionData["futureWord"].GetBoolean());
+        Assert.Equal("Click Save", StudioCaptionTrack.DrawnTextAt(project, 1.5));
+        Assert.Null(StudioCaptionTrack.DrawnTextAt(project, 2));
+        Assert.Equal("Next", StudioCaptionTrack.DrawnTextAt(project, 2.5));
+        Assert.Equal("Next", StudioCaptionTrack.DrawnTextAt(project, 3));
+        Assert.Equal("Done", StudioCaptionTrack.DrawnTextAt(project, 3.75));
+        Assert.Null(StudioCaptionTrack.DrawnTextAt(project, 4));
+        var resolved = StudioCaptionResolver.Resolve(project);
+        Assert.Equal([new(1.25, 1.9, "Click Save"), new(2.4, 3.25, "Next"), new(3.5, 4, "Done")], resolved);
+        foreach (var text in new[] { StudioCaptionFiles.WriteSrt(resolved), StudioCaptionFiles.WriteVtt(resolved) })
+        {
+            Assert.DoesNotContain("Delete", text);
+            var cues = StudioCaptionFiles.Read(text).Cues;
+            Assert.Equal(resolved, cues.Select(cue => new StudioResolvedCaption(cue.Start, cue.End, cue.Text)));
+        }
+
+        var model = new StudioEditorModel(project);
+        model.SetCaptionsDrawn(false);
+        Assert.Null(StudioCaptionTrack.DrawnTextAt(model.Manifest, 1.5));
+        Assert.Equal(resolved, StudioCaptionResolver.Resolve(model.Manifest));
+        model.SetFinishedCaptionsActive(false);
+        Assert.Equal("Click Delete", StudioCaptionTrack.DrawnTextAt(model.Project, 2.5));
+        Assert.Equal(2, model.EditingCaptions.Cues[0].Words.Length);
+        Assert.Equal(StudioCaptionPosition.Top, model.EditingCaptionOverlay.Position);
+        Assert.True(model.SetCaptionText(0, "Click Cancel"));
+        Assert.Equal("Click Delete", model.Manifest.Captions.Cues[0].Text);
+        Assert.Equal("Click Cancel", model.Project.Captions.Cues[0].Text);
+        model.SetFinishedCaptionsActive(true);
+        Assert.Equal("Click Save", model.EditingCaptions.Cues[0].Text);
+        Assert.Equal("Previous take", model.Manifest.Timeline!.Clips[1].Captions!.Cues[0].Text);
+    }
+
+    [Fact]
+    public void MixTracksAudibleIntervalsNotPathsOrEquivalentSilenceAndTailEdits()
+    {
+        var project = StudioProjectJson.ReadProject(Fixture());
+        var source = project.MediaSources![0];
+        var renamed = project with
+        {
+            Id = "different",
+            Name = "Renamed",
+            MediaSources = [source with { Sources = source.Sources with { Screen = source.Sources.Screen with { File = "copy.mp4" } } }],
+        };
+        var equivalent = StudioTimelineSound.Edit(renamed, "a", silences: [new() { Start = 2.25, End = 3.75 }]);
+        equivalent = StudioTimelineSound.Edit(equivalent, "first", sourceEnd: 3.75);
+        Assert.False(StudioFinishedCaptionTrack.IsStale(Reopen(equivalent)));
+        var precise = StudioTimelineSound.Edit(equivalent, "a", silences: [new() { Start = 2.2501, End = 3.75 }]);
+        Assert.Equal(4, precise.SchemaVersion);
+        Assert.True(StudioFinishedCaptionTrack.IsStale(Reopen(precise)));
+        Assert.True(StudioFinishedCaptionTrack.IsStale(StudioTimelineSound.Edit(project, "b", muted: true)));
+        Assert.True(StudioFinishedCaptionTrack.IsStale(StudioTimelineSound.Edit(project, "first", projectStart: 1.01)));
+        Assert.True(StudioFinishedCaptionTrack.IsStale(StudioTimelineSound.Edit(project, "second", sourceStart: 4.01)));
+        var added = StudioTimelineSound.Add(project,
+            new StudioNarrationSource { Id = "more", File = "narration-more.wav", Duration = 1 }, "More", 2);
+        Assert.Equal(4, added.SchemaVersion);
+        Assert.True(StudioFinishedCaptionTrack.IsStale(added));
+    }
+
+    [Fact]
+    public async Task StaleTextSurvivesForReviewButCannotBeDrawnOrExported()
+    {
+        var model = new StudioEditorModel(StudioProjectJson.ReadProject(Fixture()));
+        model.SetVolume(0.9);
+        Assert.True(model.FinishedCaptionsStale);
+        var stale = Reopen(model.Manifest);
+        Assert.True(StudioFinishedCaptionTrack.WouldDrawStale(stale));
+        Assert.Null(StudioCaptionTrack.DrawnTextAt(stale, 1.5));
+        Assert.Empty(StudioCaptionResolver.Resolve(stale));
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.mp4");
+        var paths = new StudioProjectPaths(stale.Id, Path.GetTempPath(), "", "", null, "", "");
+        var error = await Assert.ThrowsAsync<StudioExportException>(() => new StudioExporter().ExportAsync(
+            stale, new StudioEvents(), paths, path, cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Contains("review captions", error.Message);
+        Assert.False(File.Exists(path));
+        var omit = StudioFinishedCaptionTrack.OmitForMovie(stale);
+        Assert.True(omit.Timeline!.FinishedCaptions!.Active);
+        Assert.True(StudioFinishedCaptionTrack.IsStale(omit));
+        Assert.False(StudioFinishedCaptionTrack.WouldDrawStale(omit));
+        Assert.Null(StudioCaptionTrack.DrawnTextAt(omit, 1.5));
+        Assert.True(stale.Timeline!.FinishedCaptions!.Overlay.Enabled);
+        model.Undo();
+        Assert.False(model.FinishedCaptionsStale);
+        model.Redo();
+        Assert.True(model.FinishedCaptionsStale);
+        Assert.True(model.SetCaptionText(0, "My correction"));
+        Assert.True(model.FinishedCaptionsStale);
+        model.MarkFinishedCaptionsReviewed();
+        Assert.Equal("My correction", StudioCaptionTrack.DrawnTextAt(model.Manifest, 1.5));
+        model.Undo();
+        Assert.True(model.FinishedCaptionsStale);
+    }
+
+    [Fact]
+    public void ApplyAloneUpgradesAndReplacingCorrectedTextIsOneUndoStep()
+    {
+        var before = StudioProjectJson.ReadProject(Fixture("narration.json"));
+        var mix = StudioFinishedCaptionTrack.Fingerprint(before);
+        Assert.Equal("mix1:45c64658fff3417e9997152f42efa59ea923e52aa3fbec9e8fa8cc259d659dfd", mix);
+        var cues = StudioCaptionFiles.Read("WEBVTT\n\n00:03.500 --> 00:04.000\nDone\n").Cues;
+        Assert.Equal(3, Reopen(before).SchemaVersion);
+        Assert.Throws<StudioProjectInvalidException>(() =>
+            StudioFinishedCaptionTrack.Apply(StudioTimelineSound.Edit(before, "first", muted: true), null, cues, mix));
+        Assert.Throws<StudioProjectInvalidException>(() => StudioFinishedCaptionTrack.Apply(before, null, [], mix));
+        var model = new StudioEditorModel(before);
+        Assert.True(model.AdoptManifest(StudioFinishedCaptionTrack.Apply(before, null, cues, mix)));
+        Assert.True(model.UsesFinishedCaptions);
+        Assert.False(model.EditingCaptionOverlay.Enabled);
+        Assert.Equal(4, model.Manifest.SchemaVersion);
+        model.Undo();
+        Assert.Equal(3, model.Manifest.SchemaVersion);
+        Assert.Null(model.Manifest.Timeline!.FinishedCaptions);
+        model.Redo();
+        model.SetCaptionsDrawn(true);
+        model.SetCaptionSize(StudioCaptionSize.Large);
+        Assert.True(model.SetCaptionText(0, "Corrected"));
+        Assert.True(model.AdoptManifest(StudioFinishedCaptionTrack.Apply(model.Manifest, "en", cues, mix)));
+        Assert.Equal("Done", StudioCaptionTrack.DrawnTextAt(model.Manifest, 3.75));
+        Assert.Equal(StudioCaptionSize.Large, model.EditingCaptionOverlay.Size);
+        model.Undo();
+        Assert.Equal("Corrected", StudioCaptionTrack.DrawnTextAt(model.Manifest, 3.75));
+    }
+
+    [Fact]
+    public void ChapterRenameAndStashesAreIndependentButAnEqualLengthRetakeIsStale()
+    {
+        var original = StudioProjectJson.ReadProject(Fixture("planned-with-stash.json", "plan"));
+        var timeline = original.Timeline!;
+        var before = original with { Timeline = timeline with { Clips = [timeline.Clips[0] with { SourceEnd = 4 }] } };
+        var mix = StudioFinishedCaptionTrack.Fingerprint(before);
+        var applied = StudioFinishedCaptionTrack.Apply(before, null, [new() { Start = 0, End = 1, Text = "Intro" }], mix);
+        var plan = applied.Plan!;
+        var renamed = Reopen(applied with
+        {
+            Plan = plan with
+            {
+                Segments = [plan.Segments[0] with { Title = "New chapter", Notes = "For me" }, .. plan.Segments.Skip(1)],
+            }
+        });
+        Assert.False(StudioFinishedCaptionTrack.IsStale(renamed));
+        Assert.Equal(0.5, renamed.Plan!.Segments[0].Takes[0].Clips![0].Edits.TrimStart);
+        var next = StudioPlanEditing.SelectTake(renamed, "intro", "take-intro-1");
+        Assert.Equal(StudioTimelineProjection.Duration(before), StudioTimelineProjection.Duration(next));
+        Assert.True(StudioFinishedCaptionTrack.IsStale(next));
+        Assert.False(StudioFinishedCaptionTrack.IsStale(StudioPlanEditing.SelectTake(next, "intro", "take-intro-2")));
+    }
+
+    [Theory]
+    [InlineData("\"schemaVersion\": 4", "\"schemaVersion\": 3")]
+    [InlineData("\"finishedCaptions\"", "\"other\"")]
+    [InlineData("\"active\": true", "\"active\": null")]
+    [InlineData("mix1:", "mix2:")]
+    [InlineData("\"end\": 1.9", "\"end\": -1")]
+    public void InvalidOrAmbiguousTrackIsRejected(string field, string invalid) =>
+        Assert.Throws<StudioProjectInvalidException>(() => StudioProjectJson.ReadProject(Fixture().Replace(field, invalid)));
+}

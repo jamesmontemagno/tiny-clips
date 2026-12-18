@@ -8,6 +8,7 @@ using Vortice.DXGI;
 using Vortice.Mathematics;
 using D2DFontStyle = Vortice.DirectWrite.FontStyle;
 using D2DLineJoin = Vortice.Direct2D1.LineJoin;
+using ID3D11Texture2D = Vortice.Direct3D11.ID3D11Texture2D;
 
 namespace TinyClips.Core.Studio.Rendering;
 
@@ -36,14 +37,19 @@ public sealed partial class StudioSceneRenderer
         int CanvasWidth,
         int CanvasHeight);
 
+    internal void DrawFinishedCaption(ID3D11Texture2D target, int width, int height, StudioFinishedCaptions track, string text)
+    {
+        PrepareCaption(text, track.Overlay, track.Language, width, height);
+        DrawInto(GetTarget(target), DrawCaption);
+    }
+
     /// <summary>
     /// Has the picture of <paramref name="text"/> ready. Outside BeginDraw, because it draws into a
     /// target of its own.
     /// </summary>
-    private void PrepareCaption(string text, StudioProject project, int width, int height)
+    private void PrepareCaption(string text, StudioCaptionOverlay overlay, string? language, int width, int height)
     {
-        var overlay = project.Overlays.Captions;
-        var key = new CaptionKey(text, project.Captions.Language, overlay.Size, overlay.Position, overlay.Appearance, width, height);
+        var key = new CaptionKey(text, language, overlay.Size, overlay.Position, overlay.Appearance, width, height);
         if (_caption is not null && key == _captionKey)
         {
             return;
@@ -62,7 +68,7 @@ public sealed partial class StudioSceneRenderer
             D2DFontStyle.Normal,
             FontStretch.Normal,
             (float)style.TextHeight,
-            project.Captions.Language ?? UnknownCaptionLocale);
+            language ?? UnknownCaptionLocale);
         format.TextAlignment = TextAlignment.Center;
         format.WordWrapping = WordWrapping.Wrap;
         using var layout = _writeFactory.CreateTextLayout(text, format, (float)style.LongestLine, height);

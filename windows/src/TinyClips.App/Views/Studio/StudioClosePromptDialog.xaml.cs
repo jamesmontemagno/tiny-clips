@@ -5,7 +5,7 @@ using TinyClips.Core.Studio.Editing;
 
 namespace TinyClips.App.Views.Studio;
 
-/// <summary>What the user decided about a recording that has no saved project folder.</summary>
+/// <summary>What the user decided about a draft or unsaved project.</summary>
 public enum StudioClosePromptChoice
 {
     /// <summary>Keep the window open. Esc and the Cancel button mean this.</summary>
@@ -16,11 +16,15 @@ public enum StudioClosePromptChoice
 
     /// <summary>Close the window and delete the project.</summary>
     Delete,
+
+    Save,
+    DiscardChanges,
+    ExportWithoutCaptions,
 }
 
 /// <summary>
-/// Asked when a Studio window closes on a project that has no saved project folder: keep it as
-/// a draft, delete it, or cancel and keep editing. Keep as draft is the default; Delete never is.
+/// Asked before closing a draft or an edited project. Keep as draft or Save is the default;
+/// neither Delete nor an export without captions ever is.
 /// </summary>
 /// <remarks>
 /// A dialog gives its first focus to the first control in its content that can take it, and only
@@ -31,12 +35,29 @@ public enum StudioClosePromptChoice
 public sealed partial class StudioClosePromptDialog : ContentDialog
 {
     public StudioClosePromptDialog()
+        : this(null, offerCaptionlessExport: false)
+    {
+    }
+
+    public StudioClosePromptDialog(string? savedProjectName, bool offerCaptionlessExport)
     {
         InitializeComponent();
         DeleteIcon.Glyph = StudioGlyphs.Delete;
 
-        PrimaryButtonClick += (_, _) => Choice = StudioClosePromptChoice.KeepAsDraft;
-        DeleteButton.Loaded += OnDeleteButtonLoaded;
+        if (savedProjectName is not null)
+        {
+            Title = $"Save changes to “{savedProjectName}”?";
+            DescriptionText.Text = "If you don't save, your changes since the last save are discarded.";
+            PrimaryButtonText = "Save";
+            SecondaryButtonText = "Don't save";
+            DeleteButton.Visibility = Visibility.Collapsed;
+        }
+
+        if (offerCaptionlessExport) CaptionWarning.Visibility = Visibility.Visible;
+        PrimaryButtonClick += (_, _) => Choice = savedProjectName is null ? StudioClosePromptChoice.KeepAsDraft : StudioClosePromptChoice.Save;
+        SecondaryButtonClick += (_, _) => Choice = StudioClosePromptChoice.DiscardChanges;
+        DeleteButton.Loaded += OnActionButtonLoaded;
+        ExportWithoutCaptionsButton.Loaded += OnActionButtonLoaded;
     }
 
     /// <summary>What was chosen. <see cref="StudioClosePromptChoice.Cancel"/> until a button says otherwise.</summary>
@@ -47,10 +68,17 @@ public sealed partial class StudioClosePromptDialog : ContentDialog
     /// loading as this button or an earlier one. Once that round is over, Delete joins the tab
     /// order.
     /// </summary>
-    private void OnDeleteButtonLoaded(object sender, RoutedEventArgs e)
+    private void OnActionButtonLoaded(object sender, RoutedEventArgs e)
     {
-        DeleteButton.Loaded -= OnDeleteButtonLoaded;
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => DeleteButton.IsTabStop = true);
+        var button = (Button)sender;
+        button.Loaded -= OnActionButtonLoaded;
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => button.IsTabStop = true);
+    }
+
+    private void OnExportWithoutCaptionsClick(object sender, RoutedEventArgs e)
+    {
+        Choice = StudioClosePromptChoice.ExportWithoutCaptions;
+        Hide();
     }
 
     private void OnDeleteClick(object sender, RoutedEventArgs e)

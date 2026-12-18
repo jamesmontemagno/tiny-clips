@@ -1216,8 +1216,8 @@ final class StudioProjectStore {
 
     // MARK: - Timeline media
 
-    func prepareTimelineBase(destination: StudioProject) async throws -> StudioPreparedTimelineBase {
-        let (base, finish) = try await stageTimelineEdit(destination) { base, _ in base }
+    func prepareTimelineBase(destination: StudioProject, expectedVideo: StudioVideoSourceIdentity? = nil) async throws -> StudioPreparedTimelineBase {
+        let (base, finish) = try await stageTimelineEdit(destination, expectedVideo: expectedVideo) { base, _ in base }
         return StudioPreparedTimelineBase(base: base, finish: finish)
     }
 
@@ -1253,7 +1253,7 @@ final class StudioProjectStore {
         return StudioPreparedTimelineImport(base: base, source: source, clip: clip, finish: finish)
     }
 
-    private func stageTimelineEdit<T>(_ destination: StudioProject, recordingID: String? = nil,
+    private func stageTimelineEdit<T>(_ destination: StudioProject, recordingID: String? = nil, expectedVideo: StudioVideoSourceIdentity? = nil,
                                       prepare: (StudioProject, URL) async throws -> T) async throws -> (T, (Bool) -> Void) {
         try Task.checkCancellation()
         let token = UUID()
@@ -1269,7 +1269,7 @@ final class StudioProjectStore {
         try fileManager.createDirectory(at: staging, withIntermediateDirectories: false)
         defer { try? fileManager.removeItem(at: staging) }
 
-        let base = try await upgradedTimelineBase(destination, staging: staging)
+        let base = try await upgradedTimelineBase(destination, staging: staging, expectedVideo: expectedVideo)
         guard let timeline = base.timeline, let registry = base.mediaSources else { throw StudioProjectFolderError.notAProjectFile }
         // A plan with nothing recorded yet has an empty timeline to add its first take to.
         if !base.isPlanOnly { _ = try StudioTimelineMap(timeline: timeline, sources: registry) }
@@ -1307,7 +1307,7 @@ final class StudioProjectStore {
         })
     }
 
-    private func upgradedTimelineBase(_ destination: StudioProject, staging: URL) async throws -> StudioProject {
+    private func upgradedTimelineBase(_ destination: StudioProject, staging: URL, expectedVideo: StudioVideoSourceIdentity?) async throws -> StudioProject {
         var base = StudioTimelineEditing.timelineProject(from: destination)
         if destination.schemaVersion == 1 {
             let flat = isKnownFlat(destination)
@@ -1315,8 +1315,12 @@ final class StudioProjectStore {
             if flat {
                 let original = try paths(for: destination).screenURL
                 if sources.screen.external {
+                    let recorded = sourceIdentity(for: destination)
+                    if let recorded, let expectedVideo, !recorded.matches(expectedVideo) {
+                        throw StudioProjectFolderError.staleEdit
+                    }
                     sources.screen = try await stageScreen(original, in: staging, metadata: sources.screen, flat: true,
-                                                           expected: sourceIdentity(for: destination))
+                                                           expected: expectedVideo ?? recorded)
                 } else {
                     guard (try? isPlainFile(original)) == true else { throw StudioProjectFolderError.missingFile(sources.screen.file) }
                     sources.screen = try await Self.measuredScreen(at: original, metadata: sources.screen, flat: true)

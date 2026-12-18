@@ -905,6 +905,9 @@ public partial class App : IAutomationAppActions
                         "This project has nothing recorded yet. Record a segment before exporting.");
                 }
 
+                if (StudioFinishedCaptionTrack.WouldDrawStale(project))
+                    throw new AutomationException(AutomationErrorCodes.Conflict, StudioFinishedCaptionTrack.ReviewMessage);
+
                 var paths = store.GetPaths(project);
                 var target = StudioExportTarget.Capture(outputPath);
                 try

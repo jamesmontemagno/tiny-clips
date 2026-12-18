@@ -140,8 +140,10 @@ public sealed partial class StudioWindow : Window
         ViewModel.ChooseExportFile = ChooseExportFileAsync;
         ViewModel.ChooseCaptionFile = ChooseCaptionFileAsync;
         ViewModel.ChooseCaptionExportFile = ChooseCaptionExportFileAsync;
+        ViewModel.ConfirmFinishedCaptionUpgrade = ConfirmFinishedCaptionUpgradeAsync;
         ViewModel.IsWindowInFront = () => _isActive && !_isClosed;
-        ViewModel.ChooseExportOptions = ChooseExportOptionsAsync;
+        ViewModel.ChooseExportOptions = options => ChooseExportOptionsAsync(options, omitCaptions: false);
+        ViewModel.ChooseExportWithoutCaptionsOptions = options => ChooseExportOptionsAsync(options, omitCaptions: true);
         ViewModel.DeleteProjectRequested += OnDeleteProjectRequested;
         ViewModel.ProjectSaved += OnProjectSaved;
         ViewModel.ShowInLibraryRequested += OnShowInLibraryRequested;
@@ -778,8 +780,8 @@ public sealed partial class StudioWindow : Window
     {
         StudioCloseQuestion.RunningExport => AskAboutRunningExportAsync(),
         StudioCloseQuestion.RunningProjectSave => AskAboutRunningProjectSaveAsync(),
-        StudioCloseQuestion.Draft => AskAboutDraftAsync(),
-        StudioCloseQuestion.UnsavedChanges => AskAboutUnsavedChangesAsync(),
+        StudioCloseQuestion.Draft => AskAboutProjectAsync(isSaved: false),
+        StudioCloseQuestion.UnsavedChanges => AskAboutProjectAsync(isSaved: true),
         StudioCloseQuestion.Escape => AskWhetherEscapeWasMeantAsync(),
         _ => Task.CompletedTask,
     };
@@ -920,10 +922,12 @@ public sealed partial class StudioWindow : Window
         }
     }
 
-    private async Task AskAboutDraftAsync()
+    private async Task AskAboutProjectAsync(bool isSaved)
     {
         ViewModel.Pause();
-        var dialog = new StudioClosePromptDialog();
+        var dialog = new StudioClosePromptDialog(
+            isSaved ? ViewModel.ClipName : null,
+            offerCaptionlessExport: ViewModel.IsCaptionReviewRequired && ViewModel.CanExport);
         await ShowPromptAsync(dialog);
         if (_isClosed)
         {
@@ -939,40 +943,17 @@ public sealed partial class StudioWindow : Window
                 _deleteOnClose = true;
                 CloseWithoutAsking();
                 break;
-        }
-    }
-
-    /// <summary>
-    /// A saved project that has changed since its last save: Save writes the folder and closes
-    /// once that has worked, Don't save puts the composition back and closes, Cancel stays.
-    /// </summary>
-    private async Task AskAboutUnsavedChangesAsync()
-    {
-        ViewModel.Pause();
-        var dialog = new ContentDialog
-        {
-            Title = $"Save changes to “{ViewModel.ClipName}”?",
-            Content = "If you don't save, your changes since the last save are discarded.",
-            PrimaryButtonText = "Save",
-            SecondaryButtonText = "Don't save",
-            CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Primary,
-        };
-
-        var answer = await ShowPromptAsync(dialog);
-        if (_isClosed)
-        {
-            return;
-        }
-
-        switch (answer)
-        {
-            case ContentDialogResult.Primary:
+            case StudioClosePromptChoice.Save:
                 await SaveAndCloseAsync();
                 break;
-            case ContentDialogResult.Secondary:
+            case StudioClosePromptChoice.DiscardChanges:
                 ViewModel.DiscardChangesSinceProjectSave();
                 CloseWithoutAsking();
+                break;
+            case StudioClosePromptChoice.ExportWithoutCaptions:
+                // A movie-only export isn't a decision to save or discard the project. Leave
+                // the editor open and require the same explicit options as the Export button.
+                if (ViewModel.IsCaptionReviewRequired) await ViewModel.ExportAsync();
                 break;
         }
     }
@@ -1042,8 +1023,10 @@ public sealed partial class StudioWindow : Window
         ViewModel.ChooseExportFile = null;
         ViewModel.ChooseCaptionFile = null;
         ViewModel.ChooseCaptionExportFile = null;
+        ViewModel.ConfirmFinishedCaptionUpgrade = null;
         ViewModel.IsWindowInFront = null;
         ViewModel.ChooseExportOptions = null;
+        ViewModel.ChooseExportWithoutCaptionsOptions = null;
         _exportOptionsFlyout?.Hide();
         _exportOptionsAnswer?.TrySetResult(false);
         ViewModel.AddNarrationRequested -= OnAddNarration;

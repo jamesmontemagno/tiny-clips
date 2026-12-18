@@ -413,15 +413,153 @@ final class StudioProjectTests: XCTestCase {
         XCTAssertThrowsError(try decodeProject(json.replacingOccurrences(of: "\"schemaVersion\": 3", with: "\"schemaVersion\": 2")))
     }
 
+    func testPortableFinishedCaptionsUseOneClockForDrawingAndSubtitles() throws {
+        let source = try StudioPlanFixtures.project("../timeline/finished-captions.json")
+        let project = try StudioPlanFixtures.read(StudioPlanFixtures.write(source))
+        let track = try XCTUnwrap(project.timeline?.finishedCaptions)
+        XCTAssertEqual(try StudioFinishedCaptionTrack.fingerprint(project), track.reviewedMix)
+        XCTAssertEqual(track.extra["futureTrack"], .string("retained"))
+        XCTAssertEqual(track.overlay.extra["futureStyle"], .bool(true))
+        XCTAssertEqual(track.cues[0].words[1].extra["futureWord"], .bool(true))
+        let resolved = StudioCaptionResolver.resolve(project: project)
+        XCTAssertEqual(resolved, [
+            StudioResolvedCaption(start: 1.25, end: 1.9, text: "Click Save"),
+            StudioResolvedCaption(start: 2.4, end: 3.25, text: "Next"),
+            StudioResolvedCaption(start: 3.5, end: 4, text: "Done")
+        ])
+        let drawn = try XCTUnwrap(StudioRenderState(project: project).finishedCaptions)
+        XCTAssertEqual(drawn.cues, resolved)
+        XCTAssertNil(StudioCaptionResolver.index(in: drawn.cues, at: 2))
+        XCTAssertEqual(StudioCaptionResolver.index(in: drawn.cues, at: 2.5), 1)
+        XCTAssertEqual(StudioCaptionResolver.index(in: drawn.cues, at: 3), 1)
+        XCTAssertEqual(StudioCaptionResolver.index(in: drawn.cues, at: 3.75), 2)
+        for file in [StudioCaptionFiles.writeSRT(resolved), StudioCaptionFiles.writeVTT(resolved)] {
+            XCTAssertFalse(file.contains("Delete"))
+            XCTAssertEqual(StudioCaptionFiles.read(file).cues.map {
+                StudioResolvedCaption(start: $0.start, end: $0.end, text: $0.text)
+            }, resolved)
+        }
+        var model = StudioEditorModel(project: project)
+        model.setCaptionsDrawn(false)
+        XCTAssertEqual(StudioRenderState(project: model.manifest).finishedCaptions?.cues, [])
+        XCTAssertEqual(StudioCaptionResolver.resolve(project: model.manifest), resolved)
+        model.setFinishedCaptionsActive(false)
+        XCTAssertEqual(model.editingCaptions.cues.first?.text, "Click Delete")
+        XCTAssertEqual(model.editingCaptions.cues.first?.words.count, 2)
+        XCTAssertEqual(model.editingCaptionOverlay.position, .top)
+        XCTAssertTrue(model.setCaptionText(at: 0, to: "Click Cancel"))
+        XCTAssertEqual(model.manifest.captions.cues.first?.text, "Click Delete")
+        XCTAssertEqual(model.project.captions.cues.first?.text, "Click Cancel")
+        model.setFinishedCaptionsActive(true)
+        XCTAssertEqual(model.editingCaptions.cues.first?.text, "Click Save")
+        XCTAssertEqual(model.manifest.timeline?.clips[1].captions?.cues.first?.text, "Previous take")
+    }
+
+    func testFinishedCaptionsPreservePreciseSoundAndBlockStaleTextUntilReview() throws {
+        var project = try StudioPlanFixtures.project("../timeline/finished-captions.json")
+        project.id = "different"
+        project.mediaSources?[0].sources.screen.file = "copy.mp4"
+        project = try StudioTimelineSound.edit(project, clipID: "a", silences: [StudioTimeRange(start: 2.25, end: 3.75)])
+        project = try StudioTimelineSound.edit(project, clipID: "first", sourceEnd: 3.75)
+        XCTAssertFalse(StudioFinishedCaptionTrack.isStale(project))
+        let changed = try StudioTimelineSound.edit(project, clipID: "a", silences: [StudioTimeRange(start: 2.2501, end: 3.75)])
+        XCTAssertEqual(changed.schemaVersion, 4)
+        XCTAssertTrue(StudioFinishedCaptionTrack.isStale(try StudioPlanFixtures.read(StudioPlanFixtures.write(changed))))
+        let added = try StudioTimelineSound.add(project, source: StudioAudioSource(id: "more", file: "narration-more.wav", duration: 1),
+                                               name: "More", start: 2)
+        XCTAssertEqual(added.schemaVersion, 4)
+        XCTAssertTrue(StudioFinishedCaptionTrack.isStale(added))
+        var model = StudioEditorModel(project: project)
+        model.setVolume(0.9)
+        XCTAssertTrue(model.finishedCaptionsStale)
+        XCTAssertTrue(StudioFinishedCaptionTrack.wouldDrawStale(model.manifest))
+        XCTAssertTrue(StudioCaptionResolver.resolve(project: model.manifest).isEmpty)
+        let omitted = StudioFinishedCaptionTrack.omittingForMovie(model.manifest)
+        XCTAssertTrue(StudioFinishedCaptionTrack.isStale(omitted))
+        XCTAssertFalse(StudioFinishedCaptionTrack.wouldDrawStale(omitted))
+        XCTAssertEqual(StudioRenderState(project: omitted).finishedCaptions?.cues, [])
+        XCTAssertTrue(model.editingCaptionOverlay.enabled)
+        model.undo()
+        XCTAssertFalse(model.finishedCaptionsStale)
+        model.redo()
+        XCTAssertTrue(model.finishedCaptionsStale)
+        XCTAssertTrue(model.setCaptionText(at: 0, to: "My correction"))
+        XCTAssertTrue(model.finishedCaptionsStale)
+        model.markFinishedCaptionsReviewed()
+        XCTAssertEqual(StudioCaptionResolver.resolve(project: model.manifest).first?.text, "My correction")
+        model.undo()
+        XCTAssertTrue(model.finishedCaptionsStale)
+    }
+
+    func testOnlyApplyingUpgradesAndReplacingCorrectedTextIsOneUndoStep() throws {
+        let project = try StudioPlanFixtures.project("../timeline/narration.json")
+        let mix = try StudioFinishedCaptionTrack.fingerprint(project)
+        XCTAssertEqual(mix, "mix1:45c64658fff3417e9997152f42efa59ea923e52aa3fbec9e8fa8cc259d659dfd")
+        let cues = StudioCaptionFiles.read("WEBVTT\n\n00:03.500 --> 00:04.000\nDone\n").cues
+        XCTAssertEqual(try StudioPlanFixtures.read(StudioPlanFixtures.write(project)).schemaVersion, 3)
+        let changed = try StudioTimelineSound.edit(project, clipID: "first", muted: true)
+        XCTAssertThrowsError(try StudioFinishedCaptionTrack.applying(to: changed, language: nil, cues: cues, reviewedMix: mix))
+        XCTAssertThrowsError(try StudioFinishedCaptionTrack.applying(to: project, language: nil, cues: [], reviewedMix: mix))
+        var model = StudioEditorModel(project: project)
+        let applied = try StudioFinishedCaptionTrack.applying(to: project, language: nil, cues: cues, reviewedMix: mix)
+        model.applyManifestEdit(StudioEditableState(project: applied))
+        XCTAssertTrue(model.usesFinishedCaptions)
+        XCTAssertFalse(model.editingCaptionOverlay.enabled)
+        XCTAssertEqual(model.manifest.schemaVersion, 4)
+        model.undo()
+        XCTAssertEqual(model.manifest.schemaVersion, 3)
+        XCTAssertNil(model.manifest.timeline?.finishedCaptions)
+        model.redo()
+        model.setCaptionsDrawn(true)
+        model.setCaptionSize(.large)
+        XCTAssertTrue(model.setCaptionText(at: 0, to: "Corrected"))
+        let replaced = try StudioFinishedCaptionTrack.applying(to: model.manifest, language: "en", cues: cues, reviewedMix: mix)
+        model.applyManifestEdit(StudioEditableState(project: replaced))
+        XCTAssertEqual(StudioCaptionResolver.resolve(project: model.manifest).first?.text, "Done")
+        XCTAssertTrue(model.editingCaptionOverlay.enabled)
+        XCTAssertEqual(model.editingCaptionOverlay.size, .large)
+        model.undo()
+        XCTAssertEqual(StudioCaptionResolver.resolve(project: model.manifest).first?.text, "Corrected")
+    }
+
+    func testOnlyAnActiveRetakeChangesTheMixNotItsChapterTitle() throws {
+        var project = try StudioPlanFixtures.project("planned-with-stash.json")
+        project.timeline?.clips[0].sourceEnd = 4
+        let mix = try StudioFinishedCaptionTrack.fingerprint(project)
+        project = try StudioFinishedCaptionTrack.applying(to: project, language: nil,
+            cues: [StudioCaptionCue(start: 0, end: 1, text: "Intro")], reviewedMix: mix)
+        project.plan?.segments[0].title = "New chapter"
+        project.plan?.segments[0].notes = "For me"
+        let renamed = try StudioPlanFixtures.read(StudioPlanFixtures.write(project))
+        XCTAssertFalse(StudioFinishedCaptionTrack.isStale(renamed))
+        XCTAssertEqual(renamed.plan?.segments[0].takes[0].clips?.first?.edits.trimStart, 0.5)
+        let next = try StudioPlanEditing.selectTake(renamed, segmentID: "intro", takeID: "take-intro-1")
+        XCTAssertEqual(try StudioTimelineMap(project: renamed)?.duration, try StudioTimelineMap(project: next)?.duration)
+        XCTAssertTrue(StudioFinishedCaptionTrack.isStale(next))
+        let restored = try StudioPlanEditing.selectTake(next, segmentID: "intro", takeID: "take-intro-2")
+        XCTAssertFalse(StudioFinishedCaptionTrack.isStale(restored))
+    }
+
+    func testAmbiguousFinishedTracksAreRejected() throws {
+        let file = StudioPlanFixtures.url("../timeline/finished-captions.json")
+        let json = try String(contentsOf: file, encoding: .utf8)
+        for (field, invalid) in [
+            (#""schemaVersion": 4"#, #""schemaVersion": 3"#), (#""finishedCaptions""#, #""other""#),
+            (#""active": true"#, #""active": null"#), ("mix1:", "mix2:"), (#""end": 1.9"#, #""end": -1"#)
+        ] {
+            XCTAssertThrowsError(try decodeProject(json.replacingOccurrences(of: field, with: invalid)), field)
+        }
+    }
+
     func testRequiredPropertiesAndUnsupportedSchemaVersion() {
         XCTAssertThrowsError(try decodeProject("""
         { "schemaVersion": 1, "sources": { "screen": { "width": 1, "height": 1, "duration": 1 } } }
         """))
 
         XCTAssertThrowsError(try decodeProject("""
-        { "schemaVersion": 4, "id": "\(validID)", "sources": { "screen": { "width": 1, "height": 1, "duration": 1 } } }
+        { "schemaVersion": 5, "id": "\(validID)", "sources": { "screen": { "width": 1, "height": 1, "duration": 1 } } }
         """)) { error in
-            XCTAssertEqual(error as? StudioProjectError, .unsupportedVersion(4))
+            XCTAssertEqual(error as? StudioProjectError, .unsupportedVersion(5))
         }
     }
 

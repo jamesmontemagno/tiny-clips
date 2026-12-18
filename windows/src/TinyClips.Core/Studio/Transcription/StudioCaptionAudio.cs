@@ -26,7 +26,13 @@ internal static class StudioCaptionAudio
             ? mono
             : new WdlResamplingSampleProvider(mono, SampleRate);
 
-        var capacity = checked((int)Math.Ceiling((double)sourceFrames * SampleRate / format.SampleRate));
+        cancellationToken.ThrowIfCancellationRequested();
+        var required = Math.Ceiling((double)sourceFrames * SampleRate / format.SampleRate);
+        // Whisper takes one contiguous buffer and still needs room for the model and its own state.
+        var available = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes - GC.GetTotalMemory(false);
+        if (required < 0 || required > Array.MaxLength || required * sizeof(float) > available / 2)
+            throw new StudioCaptionException("This video is too long to caption in the available memory. Import subtitles instead.");
+        var capacity = (int)required;
         var samples = new float[capacity];
         var count = 0;
         while (count < capacity)

@@ -12,6 +12,8 @@ internal sealed class StudioTimelineRenderer : IDisposable
     private readonly StudioGraphicsDevice _graphics;
     private readonly IMFDXGIDeviceManager? _manager;
     private readonly StudioSceneRenderer _renderer;
+    private readonly StudioFinishedCaptions? _finished;
+    private readonly StudioCaptionTrack? _finishedCues;
     private readonly StudioTimelineMapClip[] _colorFades;
     private readonly Dictionary<string, Clip> _clips = [];
     private StudioTimelineMapClip? _preparedFade;
@@ -26,6 +28,8 @@ internal sealed class StudioTimelineRenderer : IDisposable
     {
         // Narrating a single recording needs edited project time before committing an upgrade.
         Map = StudioTimelineProjection.Map(StudioTimelineEditing.ToTimelineProject(project));
+        _finished = project.Timeline?.FinishedCaptions is { Active: true } track ? track : null;
+        _finishedCues = _finished?.Overlay.Enabled == true ? StudioCaptionTrack.For(project) : null;
         _colorFades = Map.Clips.Where(clip => clip.Entry is
             { Kind: StudioClipTransition.FadeThroughBlack or StudioClipTransition.FadeThroughWhite }).ToArray();
         _project = project;
@@ -101,23 +105,31 @@ internal sealed class StudioTimelineRenderer : IDisposable
         if (frame.Layers.Length == 1 && frame.ColorOpacity == 0)
         {
             Draw(frame.Layers[0], target, width, height, quality, cancellationToken);
-            return;
         }
-        if (_width != width || _height != height)
+        else
         {
-            ReleaseBuffers();
-            _outgoing = _graphics.CreateRenderTexture(width, height);
-            _incoming = _graphics.CreateRenderTexture(width, height);
-            _width = width;
-            _height = height;
+            if (_width != width || _height != height)
+            {
+                ReleaseBuffers();
+                _outgoing = _graphics.CreateRenderTexture(width, height);
+                _incoming = _graphics.CreateRenderTexture(width, height);
+                _width = width;
+                _height = height;
+            }
+            Draw(frame.Layers[0], _outgoing!, width, height, quality, cancellationToken);
+            if (frame.Layers.Length == 2)
+            {
+                Draw(frame.Layers[1], _incoming!, width, height, quality, cancellationToken);
+            }
+            _renderer.BlendTimeline(target, _outgoing!, frame.Layers.Length == 2 ? _incoming : null,
+                width, height, frame.Layers[^1].Opacity, frame.ColorOpacity, frame.White);
         }
-        Draw(frame.Layers[0], _outgoing!, width, height, quality, cancellationToken);
-        if (frame.Layers.Length == 2)
+
+        // A finished cue belongs to the composed picture, never to either side of a dissolve.
+        if (_finished is not null && _finishedCues?.TextAtOutputTime(projectTime) is { } text)
         {
-            Draw(frame.Layers[1], _incoming!, width, height, quality, cancellationToken);
+            _renderer.DrawFinishedCaption(target, width, height, _finished, text);
         }
-        _renderer.BlendTimeline(target, _outgoing!, frame.Layers.Length == 2 ? _incoming : null,
-            width, height, frame.Layers[^1].Opacity, frame.ColorOpacity, frame.White);
     }
 
     private void RetainClips(StudioTimelineFrame frame, double projectTime)
@@ -230,7 +242,8 @@ internal sealed class StudioTimelineRenderer : IDisposable
         var resolved = clip.Layout.Resolve(layer.SourceTime, width, height);
         var (screenFrame, cameraFrame) = Decode(clip, layer.SourceTime, resolved, cancellationToken);
         _renderer.Render(new StudioRenderRequest(clip.Project, clip.Events, _paths.ProjectDirectory,
-            layer.SourceTime, width, height, screenFrame, cameraFrame, target, resolved, quality));
+            layer.SourceTime, width, height, screenFrame, cameraFrame, target, resolved, quality),
+            suppressSourceCaptions: _finished is not null);
     }
 
     private Clip GetClip(string id)

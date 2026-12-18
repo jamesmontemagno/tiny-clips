@@ -133,7 +133,7 @@ public static class StudioTimelineSound
         };
         var updated = project with
         {
-            SchemaVersion = 3,
+            SchemaVersion = Math.Max(3, project.SchemaVersion),
             Timeline = timeline with { AudioSources = [.. timeline.AudioSources ?? [], source], AudioClips = [.. timeline.AudioClips ?? [], clip] },
         };
         Validate(updated);
@@ -173,7 +173,7 @@ public static class StudioTimelineSound
             audio = audio with { Muted = muted ?? audio.Muted, Volume = volume ?? audio.Volume, Silences = silences ?? audio.Silences };
             timeline = timeline with { Clips = timeline.Clips.Select(clip => clip.Id == clipId ? clip with { Audio = audio } : clip).ToArray() };
         }
-        var result = project with { SchemaVersion = silences is { Length: > 0 } ? 3 : project.SchemaVersion, Timeline = timeline };
+        var result = project with { SchemaVersion = silences is { Length: > 0 } ? Math.Max(3, project.SchemaVersion) : project.SchemaVersion, Timeline = timeline };
         Validate(result);
         return result;
     }

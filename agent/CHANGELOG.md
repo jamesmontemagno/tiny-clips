@@ -5,6 +5,7 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 ## Unreleased
 
 ### Changed
+- `studio.export` honors the Studio v4 finished-caption track. If it would draw captions that need review after an audio change, it returns `conflict` instead of exporting stale text. Caption commands still target source recordings.
 - `recording.startGif` takes are no longer silently truncated on macOS or Windows: each runs until `recording.stop` or until it reaches its GIF capacity (at most 900 frames and 1/16 of memory up to 1 GiB), when it stops by itself exactly as if stopped. A take too large for even one frame fails to start with an error. No parameters changed; agents still cannot choose the app's 5 s or 10 s lengths.
 
 ### Added

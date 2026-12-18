@@ -11,6 +11,25 @@
             Style="{StaticResource BodyStrongTextBlockStyle}"
             Text="Export video" />
 
+        <Border
+            x:Name="CaptionWarning"
+            Padding="12,8"
+            Background="{ThemeResource SystemFillColorCautionBackgroundBrush}"
+            CornerRadius="{ThemeResource ControlCornerRadius}"
+            Visibility="Collapsed">
+            <StackPanel Spacing="4">
+                <TextBlock
+                    AutomationProperties.AutomationId="StudioExportCaptionsReviewWarning"
+                    Style="{StaticResource BodyStrongTextBlockStyle}"
+                    Text="Audio changed — review captions"
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    x:Name="CaptionWarningDetails"
+                    Text="Check the finished captions in Captions or leave all captions out of this movie only. Your project won’t change."
+                    TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+
         <ComboBox
             x:Name="ResolutionChoice"
             HorizontalAlignment="Stretch"
@@ -53,6 +72,7 @@
             Orientation="Horizontal"
             Spacing="8">
             <Button
+                x:Name="CancelButton"
                 AutomationProperties.AutomationId="StudioExportOptionsCancelButton"
                 Click="OnCancelClick"
                 Content="Cancel" />

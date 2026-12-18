@@ -45,6 +45,9 @@ concurrency tokens at commit. Removing a clip never deletes source media. See th
 `studio.timeline.audio` needs `edit` and both tokens. It edits original clip mutes, gain and silences,
 or moves, trims, mutes, adjusts or removes an existing narration. Recording and importing
 narration are UI-only. Discovery returns narration IDs and timing without offering access to input devices or files.
+Finished-video caption generation, import, review and output selection are also UI-only. Existing
+`studio.captions.*` operations remain source-scoped. `studio.export` respects the selected track
+and returns `conflict` if it would draw finished captions that need review after an audio change.
 
 `studio.plan.*` plans a Studio video as an ordered list of segments, each recorded or imported as
 takes, on macOS and Windows. Reading a plan or its templates needs `read`; planning, choosing a

@@ -106,6 +106,8 @@ public sealed class StudioExporter
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
         RequireSomethingRecorded(project);
+        if (StudioFinishedCaptionTrack.WouldDrawStale(project))
+            throw new StudioExportException(StudioFinishedCaptionTrack.ReviewMessage);
         if (project.SchemaVersion >= 2) _ = StudioTimelineProjection.Map(project);
 
         var job = new StudioExportJob(project, events, paths, outputPath, options ?? new StudioExportOptions(), progress, cancellationToken) { Fault = Fault, PersonFinderFactory = PersonFinderFactory };
