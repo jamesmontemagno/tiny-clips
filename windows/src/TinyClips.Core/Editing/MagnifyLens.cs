@@ -25,16 +25,20 @@ public readonly record struct MagnifyLens(double Zoom, bool GlassOptics)
         return new Rect(bounds.X - margin, bounds.Y - margin, bounds.Width + 2 * margin, bounds.Width + 2 * margin);
     }
 
-    // All three channels bend inwards. One additional source pixel covers bilinear filtering.
+    /// <summary>
+    /// The source pixels the lens reads, clamped to the image. Empty (zero width or height) when the
+    /// lens lies entirely outside it, for example past an applied crop with only its rim showing.
+    /// All three channels bend inwards; one additional source pixel covers bilinear filtering.
+    /// </summary>
     public Rect SampleRegion(Rect bounds, int imageWidth, int imageHeight)
     {
         var cx = bounds.X + bounds.Width / 2;
         var cy = bounds.Y + bounds.Height / 2;
         var reach = bounds.Width / (2 * Zoom) + 1;
-        var left = Math.Max(0, Math.Floor(cx - reach));
-        var top = Math.Max(0, Math.Floor(cy - reach));
-        return new Rect(left, top, Math.Min(imageWidth, Math.Ceiling(cx + reach)) - left,
-            Math.Min(imageHeight, Math.Ceiling(cy + reach)) - top);
+        var left = Math.Clamp(Math.Floor(cx - reach), 0, Math.Max(0, imageWidth));
+        var top = Math.Clamp(Math.Floor(cy - reach), 0, Math.Max(0, imageHeight));
+        return new Rect(left, top, Math.Max(0, Math.Min(imageWidth, Math.Ceiling(cx + reach)) - left),
+            Math.Max(0, Math.Min(imageHeight, Math.Ceiling(cy + reach)) - top));
     }
 
     internal (float Scale, float Fringe) Sampling(float radius)

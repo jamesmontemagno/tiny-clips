@@ -195,6 +195,43 @@ final class SensitiveTextDetectionTests: XCTestCase {
     }
 
     @MainActor
+    func testDetectionScansOnlyTheAppliedCropAndMapsResultsToTheSource() async throws {
+        let editor = try makeEditor()
+        let source = try XCTUnwrap(editor.originalImage?.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let sourceSize = CGSize(width: source.width, height: source.height)
+        let crop = CGRect(x: sourceSize.width / 4, y: sourceSize.height / 8,
+                          width: sourceSize.width / 2, height: sourceSize.height / 4)
+        editor.selectedTool = .crop
+        editor.selectEntireImageForCrop()
+        editor.adjustCropSelection(growingBy: CGSize(width: crop.width - sourceSize.width, height: crop.height - sourceSize.height))
+        editor.adjustCropSelection(movingBy: CGSize(width: crop.minX, height: crop.minY))
+        XCTAssertTrue(editor.applyCrop())
+        XCTAssertEqual(editor.appliedCropPixelRect, crop)
+
+        var scannedSize: CGSize?
+        let finished = expectation(description: "Detection finished")
+        let observer = editor.$isFindingSensitiveText
+            .drop(while: { !$0 }).filter { !$0 }.prefix(1)
+            .sink { _ in finished.fulfill() }
+        editor.findSensitiveText(recognize: { image in
+            scannedSize = CGSize(width: image.width, height: image.height)
+            return [SensitiveTextSuggestion(kind: .email, text: "user@example.com",
+                                            rect: CGRect(x: 0.5, y: 0.5, width: 0.25, height: 0.25))]
+        })
+        await fulfillment(of: [finished], timeout: 2)
+        withExtendedLifetime(observer) {}
+        XCTAssertEqual(scannedSize, crop.size)
+        let rect = try XCTUnwrap(editor.sensitiveTextSuggestions.first?.rect)
+        XCTAssertEqual(rect.minX, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(rect.minY, 0.25, accuracy: 0.0001)
+        XCTAssertEqual(rect.width, 0.125, accuracy: 0.0001)
+        XCTAssertEqual(rect.height, 0.0625, accuracy: 0.0001)
+        XCTAssertEqual(ScreenshotEditorViewModel.sourceNormalizedRect(
+            CGRect(x: 0, y: 0, width: 1, height: 1), inFrame: CGRect(x: 0.25, y: 0.125, width: 0.5, height: 0.25)
+        ), CGRect(x: 0.25, y: 0.125, width: 0.5, height: 0.25))
+    }
+
+    @MainActor
     func testMutationDiscardsInFlightRecognition() async throws {
         let editor = try makeEditor()
         let started = expectation(description: "Recognition started")

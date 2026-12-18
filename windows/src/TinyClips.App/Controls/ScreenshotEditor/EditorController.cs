@@ -36,6 +36,16 @@ internal sealed class EditorController : IDisposable
 {
     private readonly DispatcherQueue _dispatcherQueue;
 
+    // The original pixels stay in memory for the whole session; a crop is only a rectangle.
+    // _bitmap/_imageOwner are the displayed region (_view) of _source: the applied crop, or the
+    // whole source while Crop is reframing. Live annotation coordinates are relative to _view.
+    private SoftwareBitmap? _source;
+    private SharedResource<EditorImage>? _sourceOwner;
+    private PixelRect? _appliedCrop;
+    private PixelRect _view;
+    private int _viewRequest;
+    private int _viewFailures;
+    private CancellationTokenSource _viewCancellation = new();
     private SoftwareBitmap? _bitmap;
     private SharedResource<EditorImage>? _imageOwner;
     private SharedResource<EditorImage>? _backgroundOwner;
@@ -44,32 +54,36 @@ internal sealed class EditorController : IDisposable
     private CancellationTokenSource _documentCancellation = new();
     private readonly SemaphoreSlim _renderGate = new(1, 1);
     private readonly Dictionary<Annotation, RedactPreviewRequest> _previewRequests = new();
-    private CancellationTokenSource? _cropCancellation;
     private bool _isReplacingImage;
     private bool _isDisposed;
 
     private readonly List<Annotation> _annotations = new();
-    private readonly Stack<CropUndoEntry> _cropUndo = new();
-    private readonly Stack<CropUndoEntry> _cropRedo = new();
-    private AnnotationEditHistory<AnnotationState[]> _annotationHistory = NewAnnotationHistory();
+    private AnnotationEditHistory<EditorHistoryState> _history = NewHistory();
     private int _counterValue = 1;
     private bool _isUndoing;
     private bool _hasResettableExportEdits;
 
     private sealed record AnnotationState(Annotation Annotation, AnnotationSnapshot Snapshot);
 
-    private sealed class AnnotationStateComparer : IEqualityComparer<AnnotationState[]>
-    {
-        public static readonly AnnotationStateComparer Instance = new();
+    /// <summary>
+    /// One undo step: the ordered annotations, in coordinates relative to the applied crop, and
+    /// that crop in source pixels. Never holds pixels.
+    /// </summary>
+    private sealed record EditorHistoryState(AnnotationState[] Annotations, PixelRect? Crop);
 
-        public bool Equals(AnnotationState[]? left, AnnotationState[]? right)
+    private sealed class HistoryStateComparer : IEqualityComparer<EditorHistoryState>
+    {
+        public static readonly HistoryStateComparer Instance = new();
+
+        public bool Equals(EditorHistoryState? left, EditorHistoryState? right)
         {
             if (ReferenceEquals(left, right)) return true;
-            if (left is null || right is null || left.Length != right.Length) return false;
-            for (var i = 0; i < left.Length; i++)
+            if (left is null || right is null || left.Crop != right.Crop
+                || left.Annotations.Length != right.Annotations.Length) return false;
+            for (var i = 0; i < left.Annotations.Length; i++)
             {
-                var a = left[i];
-                var b = right[i];
+                var a = left.Annotations[i];
+                var b = right.Annotations[i];
                 if (!ReferenceEquals(a.Annotation, b.Annotation)
                     || a.Snapshot with { Points = ImmutableArray<Vector2>.Empty }
                         != b.Snapshot with { Points = ImmutableArray<Vector2>.Empty }
@@ -79,43 +93,28 @@ internal sealed class EditorController : IDisposable
             return true;
         }
 
-        public int GetHashCode(AnnotationState[] value) => value.Length;
+        public int GetHashCode(EditorHistoryState value) => value.Annotations.Length;
     }
 
-    private static AnnotationEditHistory<AnnotationState[]> NewAnnotationHistory() =>
-        new([], AnnotationStateComparer.Instance);
+    private static AnnotationEditHistory<EditorHistoryState> NewHistory() =>
+        new(new EditorHistoryState([], null), HistoryStateComparer.Instance);
 
-    private AnnotationState[] CaptureAnnotations() =>
-        _annotations.Select(a => new AnnotationState(a, a.CaptureSnapshot())).ToArray();
+    private PixelRect SourceRect => _source is { } source
+        ? new PixelRect(0, 0, source.PixelWidth, source.PixelHeight)
+        : default;
 
-    private sealed class CropUndoEntry(
-        SharedResource<EditorImage> imageOwner,
-        SoftwareBitmap bitmap,
-        Annotation[] annotations,
-        AnnotationEditHistory<AnnotationState[]> annotationHistory,
-        int counterValue) : IDisposable
+    /// <summary>The source region Copy and Save render: the applied crop or the full image.</summary>
+    private PixelRect OutputRect => _appliedCrop ?? SourceRect;
+
+    /// <summary>Live (view-relative) coordinates to applied-frame coordinates.</summary>
+    private (int Dx, int Dy) ViewToFrame => ScreenshotCropFrame.Offset(_view, OutputRect);
+
+    private EditorHistoryState CaptureHistoryState()
     {
-        private SharedResource<EditorImage>? _imageOwner = imageOwner;
-
-        public SoftwareBitmap Bitmap { get; } = bitmap;
-        public Annotation[] Annotations { get; } = annotations;
-        public AnnotationEditHistory<AnnotationState[]> AnnotationHistory { get; } = annotationHistory;
-        public int CounterValue { get; } = counterValue;
-
-        public bool HasImageOwner => _imageOwner is not null;
-
-        public SharedResource<EditorImage> TakeImageOwner()
-        {
-            var owner = _imageOwner;
-            _imageOwner = null;
-            return owner ?? throw new InvalidOperationException("Crop undo image has already been restored.");
-        }
-
-        public void Dispose()
-        {
-            _imageOwner?.Dispose();
-            _imageOwner = null;
-        }
+        var (dx, dy) = ViewToFrame;
+        return new EditorHistoryState(
+            _annotations.Select(a => new AnnotationState(a, ScreenshotCropFrame.Translate(a.CaptureSnapshot(), dx, dy))).ToArray(),
+            _appliedCrop);
     }
 
     public static readonly BackgroundPreset[] SolidPresets =
@@ -187,15 +186,13 @@ internal sealed class EditorController : IDisposable
     /// </summary>
     public bool IsDirty => _revision.IsDirty;
 
-    public bool CanUndo => !_isUndoing
-        && CanExport
-        && (_annotationHistory.CanUndo || _cropUndo.Count > 0);
+    public bool CanUndo => !_isUndoing && CanExport && _history.CanUndo;
 
-    public bool CanRedo => !_isUndoing && CanExport && (_annotationHistory.CanRedo || _cropRedo.Count > 0);
+    public bool CanRedo => !_isUndoing && CanExport && _history.CanRedo;
 
     public bool CanReset => CanExport
         && IsDirty
-        && (_annotations.Count > 0 || _annotationHistory.CanUndo || _cropUndo.Count > 0 || _hasResettableExportEdits);
+        && (_annotations.Count > 0 || _history.CanUndo || _hasResettableExportEdits);
 
     public bool CanDeleteSelected => CanExport && SelectedAnnotation is not null;
 
@@ -209,19 +206,14 @@ internal sealed class EditorController : IDisposable
         }
         if (!_isUndoing)
         {
-            var state = CaptureAnnotations();
-            if (AnnotationStateComparer.Instance.Equals(_annotationHistory.Current, state))
+            var state = CaptureHistoryState();
+            if (HistoryStateComparer.Instance.Equals(_history.Current, state))
             {
-                if (!_annotationHistory.IsGrouping)
-                {
-                    _annotationHistory.DiscardRedo();
-                    ClearCropRedo();
-                }
+                if (!_history.IsGrouping) _history.DiscardRedo();
             }
             else
             {
-                _annotationHistory.Record(state);
-                ClearCropRedo();
+                _history.Record(state);
             }
         }
         _revision.MarkEdited();
@@ -236,13 +228,17 @@ internal sealed class EditorController : IDisposable
     private bool _isLayoutFrozen;
 
     /// <summary>
-    /// Grow the exported canvas on the sides vector annotations reach past the screenshot.
-    /// When off, annotations are clipped to the image card like before.
+    /// The saved preference: grow the exported canvas on the sides vector annotations reach past
+    /// the screenshot. When off, annotations are clipped to the image card like before. An
+    /// applied crop suspends it without changing it; see <see cref="AllowsCanvasExpansion"/>.
     /// </summary>
     public bool ExpandCanvasForAnnotations { get; private set; } = true;
 
+    /// <summary>Whether annotations may currently grow the canvas: the preference, unless a crop is applied.</summary>
+    public bool AllowsCanvasExpansion => ExpandCanvasForAnnotations && _appliedCrop is null;
+
     /// <summary>Per-side canvas growth for committed annotations, frozen while a drag is in progress.</summary>
-    public AnnotationOverflow AnnotationOverflow => ExpandCanvasForAnnotations ? _annotationOverflow : AnnotationOverflow.Zero;
+    public AnnotationOverflow AnnotationOverflow => AllowsCanvasExpansion ? _annotationOverflow : AnnotationOverflow.Zero;
 
     public void SetExpandCanvasForAnnotations(bool expand)
     {
@@ -267,7 +263,7 @@ internal sealed class EditorController : IDisposable
     {
         var width = _bitmap?.PixelWidth ?? 0;
         var height = _bitmap?.PixelHeight ?? 0;
-        return ExpandCanvasForAnnotations && tool.CanOverflowImage()
+        return AllowsCanvasExpansion && tool.CanOverflowImage()
             ? new Rect(-width, -height, width * 3.0, height * 3.0)
             : new Rect(0, 0, width, height);
     }
@@ -278,14 +274,14 @@ internal sealed class EditorController : IDisposable
     /// </summary>
     private Point ClampToOverflowLimits(EditTool tool, Point point)
     {
-        if (!ExpandCanvasForAnnotations || !tool.CanOverflowImage() || _bitmap is null) return point;
+        if (!AllowsCanvasExpansion || !tool.CanOverflowImage() || _bitmap is null) return point;
         var limits = AnnotationPixelLimits(tool);
         return new Point(Math.Clamp(point.X, limits.Left, limits.Right), Math.Clamp(point.Y, limits.Top, limits.Bottom));
     }
 
     private void RefreshAnnotationOverflow(bool raiseChanged = true)
     {
-        var next = ExpandCanvasForAnnotations && _bitmap is not null
+        var next = AllowsCanvasExpansion && _bitmap is not null
             ? AnnotationOverflowMath.Compute(
                 _annotations.Select(a => a.CaptureSnapshot()), _bitmap.PixelWidth, _bitmap.PixelHeight)
             : AnnotationOverflow.Zero;
@@ -473,6 +469,50 @@ internal sealed class EditorController : IDisposable
     /// <summary>Export background/padding/corner/shadow changed — affects canvas layout.</summary>
     public event EventHandler? BackgroundChanged;
 
+    /// <summary>The applied crop changed (apply, undo, redo or load). Crop drafts restart from it.</summary>
+    public event EventHandler? CropChanged;
+
+    /// <summary>Raised with a user-facing message when the editor could not switch to the requested view.</summary>
+    public event EventHandler<string>? ViewSwitchFailed;
+
+    // -- Applied crop -------------------------------------------------------------------------
+
+    /// <summary>The crop Copy and Save use, in source pixels; <c>null</c> for the full image.</summary>
+    public PixelRect? AppliedCrop => _appliedCrop;
+
+    public bool HasAppliedCrop => _appliedCrop is not null;
+
+    public int SourcePixelWidth => _source?.PixelWidth ?? 0;
+
+    public int SourcePixelHeight => _source?.PixelHeight ?? 0;
+
+    /// <summary>
+    /// True while Crop shows the whole original and the displayed bitmap matches it, so crop
+    /// drafts in <see cref="Bitmap"/> pixels are source pixels.
+    /// </summary>
+    public bool IsCropViewReady => Tool == EditTool.Crop && _source is not null && _view == SourceRect;
+
+    /// <summary>
+    /// True while the display is not the applied output: Crop showing the whole original, or the
+    /// moment between applying a crop and installing its view. Lenses must not sample then.
+    /// </summary>
+    public bool IsReframing => _source is not null && _view != OutputRect;
+
+    /// <summary>True when the display is the applied crop, so markup outside it is hidden.</summary>
+    public bool ClipsToAppliedCrop => _appliedCrop is not null && _view == _appliedCrop.Value;
+
+    /// <summary>Maps an applied-frame rectangle (Copy/Save and OCR pixels) to live canvas pixels.</summary>
+    public Rect FrameToView(Rect frame)
+    {
+        var (dx, dy) = ViewToFrame;
+        return ScreenshotCropFrame.Translate(frame, -dx, -dy);
+    }
+
+    /// <summary>Whether any part of an annotation is drawn in the displayed region.</summary>
+    public bool IsAnnotationVisible(Annotation annotation) =>
+        _bitmap is null || !ClipsToAppliedCrop
+        || ScreenshotCropFrame.IsVisible(annotation.CaptureSnapshot(), _bitmap.PixelWidth, _bitmap.PixelHeight);
+
     // -- Image lifecycle ---------------------------------------------------------------------
 
     public async Task LoadAsync(string filePath)
@@ -535,7 +575,20 @@ internal sealed class EditorController : IDisposable
         _documentCancellation.Cancel();
         _documentCancellation.Dispose();
         _documentCancellation = new CancellationTokenSource();
-        _cropCancellation?.Cancel();
+        ResetViewCancellation();
+        CancelRedactPreviews();
+    }
+
+    /// <summary>Lens previews and redaction previews are sampled from the displayed region.</summary>
+    private void ResetViewCancellation()
+    {
+        _viewCancellation.Cancel();
+        _viewCancellation.Dispose();
+        _viewCancellation = CancellationTokenSource.CreateLinkedTokenSource(_documentCancellation.Token);
+    }
+
+    private void CancelRedactPreviews()
+    {
         foreach (var request in _previewRequests.Values) request.Cancellation.Cancel();
         _previewRequests.Clear();
     }
@@ -544,8 +597,7 @@ internal sealed class EditorController : IDisposable
         SoftwareBitmap bitmap,
         DocumentRevision revision,
         bool resetAnnotations,
-        CancellationToken cancellationToken = default,
-        Action<SharedResource<EditorImage>>? transferPreviousImage = null)
+        CancellationToken cancellationToken = default)
     {
         var ownsBitmap = true;
         SoftwareBitmapSource? source = null;
@@ -561,30 +613,23 @@ internal sealed class EditorController : IDisposable
             CancelActiveAnnotation();
             CancelDocumentWork();
             if (!resetAnnotations) _revision.ReplaceDocument();
-            var previousImageOwner = _imageOwner;
+            ReleaseImages();
+            _source = bitmap;
+            _sourceOwner = new SharedResource<EditorImage>(new EditorImage(bitmap));
             _bitmap = bitmap;
-            _imageOwner = new SharedResource<EditorImage>(new EditorImage(bitmap));
+            _imageOwner = _sourceOwner;
+            _appliedCrop = null;
+            _view = SourceRect;
+            _viewRequest++;
             ownsBitmap = false;
             PreviewSource = source;
             source = null;
             _annotations.Clear();
             _annotationOverflow = AnnotationOverflow.Zero;
             _isLayoutFrozen = false;
-            _annotationHistory = NewAnnotationHistory();
-            if (resetAnnotations) ClearCropUndo();
+            _history = NewHistory();
             _counterValue = 1;
             SelectedAnnotation = null;
-            if (previousImageOwner is not null)
-            {
-                if (transferPreviousImage is null)
-                {
-                    previousImageOwner.Dispose();
-                }
-                else
-                {
-                    transferPreviousImage(previousImageOwner);
-                }
-            }
             if (resetAnnotations)
             {
                 ReleaseBackgroundImage();
@@ -594,6 +639,7 @@ internal sealed class EditorController : IDisposable
             }
             else MarkDirty();
             ImageChanged?.Invoke(this, EventArgs.Empty);
+            CropChanged?.Invoke(this, EventArgs.Empty);
             if (resetAnnotations) BackgroundChanged?.Invoke(this, EventArgs.Empty);
             AnnotationsStructureChanged?.Invoke(this, EventArgs.Empty);
             return true;
@@ -603,6 +649,17 @@ internal sealed class EditorController : IDisposable
             source?.Dispose();
             if (ownsBitmap) bitmap.Dispose();
         }
+    }
+
+    /// <summary>Releases the controller's references; running workers keep their own leases.</summary>
+    private void ReleaseImages()
+    {
+        if (_imageOwner is not null && !ReferenceEquals(_imageOwner, _sourceOwner)) _imageOwner.Dispose();
+        _sourceOwner?.Dispose();
+        _imageOwner = null;
+        _sourceOwner = null;
+        _bitmap = null;
+        _source = null;
     }
 
     /// <summary>Bindable image source for the preview <c>Image</c> element.</summary>
@@ -624,6 +681,7 @@ internal sealed class EditorController : IDisposable
         RememberShapeKind(CurrentShapeKind);
         ToolChanged?.Invoke(this, Tool);
         SelectionChanged?.Invoke(this, null);
+        _ = EnsureViewAsync();
     }
 
     private static EditTool ToolForShape(ShapeKind kind) => kind switch
@@ -708,8 +766,16 @@ internal sealed class EditorController : IDisposable
         SelectionChanged?.Invoke(this, annotation);
     }
 
-    public Annotation? HitTest(EditTool tool, Point pixelPoint) =>
-        ScreenshotAnnotationHitTest.FindBody(tool, _annotations, SelectedAnnotation, pixelPoint);
+    public Annotation? HitTest(EditTool tool, Point pixelPoint)
+    {
+        if (!ClipsToAppliedCrop || _bitmap is null)
+            return ScreenshotAnnotationHitTest.FindBody(tool, _annotations, SelectedAnnotation, pixelPoint);
+        // Markup is clipped to the crop: only its visible part responds, and hidden marks never do.
+        if (!new Rect(0, 0, _bitmap.PixelWidth, _bitmap.PixelHeight).Contains(pixelPoint)) return null;
+        var visible = _annotations.Where(IsAnnotationVisible).ToArray();
+        var selected = SelectedAnnotation is { } current && IsAnnotationVisible(current) ? current : null;
+        return ScreenshotAnnotationHitTest.FindBody(tool, visible, selected, pixelPoint);
+    }
 
     internal static RectD ToRectD(Rect rect) => new(rect.X, rect.Y, rect.Width, rect.Height);
 
@@ -1079,7 +1145,7 @@ internal sealed class EditorController : IDisposable
                 CalloutLayoutError?.Invoke(this, CalloutFitError);
                 return;
             }
-            _annotationHistory.EndGroup();
+            _history.EndGroup();
             MarkDirty();
             AnnotationVisualInvalidated?.Invoke(this, ann);
             Select(ann);
@@ -1164,9 +1230,9 @@ internal sealed class EditorController : IDisposable
         TextDefaultsChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    public void BeginSelectedTextStyleEdit() => _annotationHistory.BeginGroup();
+    public void BeginSelectedTextStyleEdit() => _history.BeginGroup();
 
-    public void EndSelectedTextStyleEdit() => _annotationHistory.EndGroup();
+    public void EndSelectedTextStyleEdit() => _history.EndGroup();
 
     public event EventHandler<string>? CalloutLayoutError;
 
@@ -1687,11 +1753,22 @@ internal sealed class EditorController : IDisposable
         BackgroundChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>The Copy/Save frame: the applied crop's size, padding, preset and overflow.</summary>
     public ExportFrameLayout GetExportFrameLayout()
     {
-        var imageWidth = _bitmap?.PixelWidth ?? 0;
-        var imageHeight = _bitmap?.PixelHeight ?? 0;
-        return ExportFrameLayout.Create(
+        var output = _source is null ? default : OutputRect;
+        return CreateFrameLayout(output.Width, output.Height);
+    }
+
+    /// <summary>
+    /// The frame around the displayed region. It equals <see cref="GetExportFrameLayout"/> except
+    /// while Crop shows the whole original for reframing.
+    /// </summary>
+    public ExportFrameLayout GetViewFrameLayout() =>
+        CreateFrameLayout(_bitmap?.PixelWidth ?? 0, _bitmap?.PixelHeight ?? 0);
+
+    private ExportFrameLayout CreateFrameLayout(int imageWidth, int imageHeight) =>
+        ExportFrameLayout.Create(
             imageWidth,
             imageHeight,
             CanvasPadding,
@@ -1699,19 +1776,19 @@ internal sealed class EditorController : IDisposable
             HorizontalExportAlignment,
             VerticalExportAlignment,
             AnnotationOverflow);
-    }
 
     public bool HasHorizontalExportFrameSpace
     {
         get
         {
-            if (_bitmap is null)
+            if (_source is null)
             {
                 return false;
             }
 
             var layout = GetExportFrameLayout();
-            var baseSize = ExportFrameLayout.BaseSize(_bitmap.PixelWidth, _bitmap.PixelHeight, CanvasPadding, AnnotationOverflow);
+            var output = OutputRect;
+            var baseSize = ExportFrameLayout.BaseSize(output.Width, output.Height, CanvasPadding, AnnotationOverflow);
             return layout.FrameSize.Width > baseSize.Width;
         }
     }
@@ -1720,13 +1797,14 @@ internal sealed class EditorController : IDisposable
     {
         get
         {
-            if (_bitmap is null)
+            if (_source is null)
             {
                 return false;
             }
 
             var layout = GetExportFrameLayout();
-            var baseSize = ExportFrameLayout.BaseSize(_bitmap.PixelWidth, _bitmap.PixelHeight, CanvasPadding, AnnotationOverflow);
+            var output = OutputRect;
+            var baseSize = ExportFrameLayout.BaseSize(output.Width, output.Height, CanvasPadding, AnnotationOverflow);
             return layout.FrameSize.Height > baseSize.Height;
         }
     }
@@ -1742,7 +1820,7 @@ internal sealed class EditorController : IDisposable
             return (1, 0, 0);
         }
 
-        var frame = GetExportFrameLayout();
+        var frame = GetViewFrameLayout();
         var scale = Math.Min(hostW / frame.FrameSize.Width, hostH / frame.FrameSize.Height);
         var frameOffsetX = (hostW - frame.FrameSize.Width * scale) / 2.0;
         var frameOffsetY = (hostH - frame.FrameSize.Height * scale) / 2.0;
@@ -1985,7 +2063,7 @@ internal sealed class EditorController : IDisposable
             error = CalloutFitError;
             return false;
         }
-        _annotationHistory.EndGroup();
+        _history.EndGroup();
         MarkDirty();
         AnnotationVisualInvalidated?.Invoke(this, ann);
         if (ReferenceEquals(SelectedAnnotation, ann)) Select(ann);
@@ -1994,7 +2072,7 @@ internal sealed class EditorController : IDisposable
 
     public void BeginAnnotationEdit()
     {
-        _annotationHistory.BeginGroup();
+        _history.BeginGroup();
         // Keep the frame still while dragging so the canvas doesn't rescale under the cursor.
         _isLayoutFrozen = true;
     }
@@ -2002,7 +2080,7 @@ internal sealed class EditorController : IDisposable
     public void EndAnnotationEdit()
     {
         var wasEditing = _isLayoutFrozen;
-        _annotationHistory.EndGroup();
+        _history.EndGroup();
         _isLayoutFrozen = false;
         RefreshAnnotationOverflow();
         if (wasEditing && SelectedAnnotation is { Tool: EditTool.Magnify } ann)
@@ -2022,7 +2100,7 @@ internal sealed class EditorController : IDisposable
         if (!CalloutFits(ann))
         {
             ann.Points[0] = previous;
-            CalloutLayoutError?.Invoke(this, ExpandCanvasForAnnotations
+            CalloutLayoutError?.Invoke(this, AllowsCanvasExpansion
                 ? "The callout outline would extend too far beyond the image."
                 : "The callout outline would extend beyond the image.");
             return;
@@ -2049,7 +2127,7 @@ internal sealed class EditorController : IDisposable
             if (dx == 0 && dy == 0) return;
         }
         else if (_bitmap is not null && (ann.Tool == EditTool.Callout ? ann.Points.Count == 1
-            : ExpandCanvasForAnnotations && ann.Tool.CanOverflowImage()))
+            : AllowsCanvasExpansion && ann.Tool.CanOverflowImage()))
         {
             // Callouts always stay inside their limit; other vector annotations stay within the
             // area the canvas can grow into, so the export never cuts them off.
@@ -2341,10 +2419,13 @@ internal sealed class EditorController : IDisposable
     {
         VerifyAccess();
         if (!CanExport || !IsCurrent(revision)) return false;
+        // Suggestions come from the applied frame; place them in the displayed region once.
+        var (dx, dy) = ViewToFrame;
         var annotations = approved.Select(suggestion =>
         {
             var annotation = new Annotation();
-            annotation.RestoreSnapshot(SensitiveTextDetector.CreateRedaction(suggestion).CaptureSnapshot());
+            annotation.RestoreSnapshot(ScreenshotCropFrame.Translate(
+                SensitiveTextDetector.CreateRedaction(suggestion).CaptureSnapshot(), -dx, -dy));
             return annotation;
         }).ToArray();
         if (annotations.Length == 0) return false;
@@ -2361,71 +2442,78 @@ internal sealed class EditorController : IDisposable
 
     public void Undo() => _ = UndoAsync();
 
-    public async Task UndoAsync()
+    public Task UndoAsync()
     {
-        if (_isUndoing)
-        {
-            return;
-        }
-
+        VerifyAccess();
+        if (!CanUndo) return Task.CompletedTask;
         _isUndoing = true;
         try
         {
-            if (_annotationHistory.CanUndo)
-            {
-                ApplyAnnotationHistory(_annotationHistory.Undo());
-                return;
-            }
-
-            if (_cropUndo.Count > 0)
-            {
-                await RestoreCropStateAsync(_cropUndo, _cropRedo);
-            }
+            ApplyHistory(_history.Undo());
         }
         finally
         {
             _isUndoing = false;
         }
+        return Task.CompletedTask;
     }
 
-    public async Task RedoAsync()
+    public Task RedoAsync()
     {
-        if (!CanRedo) return;
+        VerifyAccess();
+        if (!CanRedo) return Task.CompletedTask;
         _isUndoing = true;
         try
         {
-            if (_annotationHistory.CanRedo)
-                ApplyAnnotationHistory(_annotationHistory.Redo());
-            else if (_cropRedo.Count > 0)
-                await RestoreCropStateAsync(_cropRedo, _cropUndo);
+            ApplyHistory(_history.Redo());
         }
         finally
         {
             _isUndoing = false;
         }
+        return Task.CompletedTask;
     }
 
-    private void ApplyAnnotationHistory(AnnotationState[] state)
+    private void ApplyHistory(EditorHistoryState state)
     {
+        CancelActiveAnnotation();
         foreach (var existing in _annotations)
         {
             CancelRedactPreview(existing);
             existing.RedactPreview = null;
         }
+        var cropChanged = _appliedCrop != state.Crop;
+        _appliedCrop = state.Crop;
+        // History stores applied-frame coordinates; convert them to the displayed region.
+        var (dx, dy) = ScreenshotCropFrame.Offset(OutputRect, _view);
         var old = _annotations.ToHashSet();
         _annotations.Clear();
-        foreach (var entry in state)
+        foreach (var entry in state.Annotations)
         {
-            entry.Annotation.RestoreSnapshot(entry.Snapshot);
+            entry.Annotation.RestoreSnapshot(ScreenshotCropFrame.Translate(entry.Snapshot, dx, dy));
             _annotations.Add(entry.Annotation);
         }
-        if (SelectedAnnotation is null || !_annotations.Contains(SelectedAnnotation))
+        if (cropChanged)
+        {
+            SelectedAnnotation = null;
+        }
+        else if (SelectedAnnotation is null || !_annotations.Contains(SelectedAnnotation))
+        {
             SelectedAnnotation = _annotations.LastOrDefault(a => !old.Contains(a));
+        }
+        if (SelectedAnnotation is { } selected && (Tool == EditTool.Crop || !IsAnnotationVisible(selected)))
+            SelectedAnnotation = null;
         _counterValue = Math.Max(1, _annotations.Where(a => a.Tool == EditTool.Counter)
             .Select(a => a.Number + 1).DefaultIfEmpty(1).Max());
         MarkDirty();
+        if (cropChanged)
+        {
+            CropChanged?.Invoke(this, EventArgs.Empty);
+            BackgroundChanged?.Invoke(this, EventArgs.Empty);
+        }
         AnnotationsStructureChanged?.Invoke(this, EventArgs.Empty);
         SelectionChanged?.Invoke(this, SelectedAnnotation);
+        if (cropChanged) _ = EnsureViewAsync();
     }
 
     public void DeleteSelected()
@@ -2445,155 +2533,135 @@ internal sealed class EditorController : IDisposable
 
     // -- Crop -------------------------------------------------------------------------------
 
-    public async Task ApplyCropAsync(BitmapBounds bounds)
+    /// <summary>
+    /// Commits a crop of the original, in source pixels. <c>null</c> or the full image removes the
+    /// crop. A changed frame is one Undo step; annotations, their order and identity are kept and
+    /// only clipped. Crop then returns to Select so the same marks can be edited.
+    /// </summary>
+    public Task ApplyCropAsync(PixelRect? crop)
     {
-        if (!CanExport || _isUndoing || bounds.Width < 1 || bounds.Height < 1)
+        VerifyAccess();
+        if (!CanExport || _isUndoing) return Task.CompletedTask;
+        var next = ScreenshotCropFrame.Normalize(crop, SourcePixelWidth, SourcePixelHeight);
+        CancelActiveAnnotation();
+        if (next != _appliedCrop)
         {
-            return;
-        }
-
-        using var snapshot = CaptureRenderSnapshot(includeBackground: false);
-        var previousBitmap = _bitmap!;
-        var previousAnnotations = _annotations.ToArray();
-        var previousAnnotationHistory = _annotationHistory.Copy();
-        previousAnnotationHistory.DiscardRedo();
-        var previousCounterValue = _counterValue;
-        _cropCancellation?.Cancel();
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(snapshot.DocumentCancellation);
-        _cropCancellation = cancellation;
-        try
-        {
-            // Crop pre-baking excludes export styling and always uses native image dimensions.
-            using var flattened = await RenderToBitmapAsync(snapshot, cancellation.Token);
-            var cropped = await Task.Run(() => CropAsync(flattened, bounds), cancellation.Token);
-            if (cancellation.IsCancellationRequested)
-            {
-                cropped.Dispose();
-                cancellation.Token.ThrowIfCancellationRequested();
-            }
-            await SetBitmapAsync(
-                cropped,
-                snapshot.Revision,
-                resetAnnotations: false,
-                cancellationToken: cancellation.Token,
-                transferPreviousImage: previousImageOwner =>
-                    _cropUndo.Push(new CropUndoEntry(
-                        previousImageOwner,
-                        previousBitmap,
-                        previousAnnotations,
-                        previousAnnotationHistory,
-                        previousCounterValue)));
-        }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
-        {
-            // Replacement, closure or a newer crop superseded this operation.
-        }
-        finally
-        {
-            if (ReferenceEquals(_cropCancellation, cancellation)) _cropCancellation = null;
-        }
-    }
-
-    private async Task RestoreCropStateAsync(Stack<CropUndoEntry> sourceStack, Stack<CropUndoEntry> targetStack)
-    {
-        var entry = sourceStack.Pop();
-        var revision = _revision.Current;
-        SoftwareBitmapSource? source = null;
-        try
-        {
-            _cropCancellation?.Cancel();
-            source = new SoftwareBitmapSource();
-            await source.SetBitmapAsync(entry.Bitmap);
-            if (_isDisposed || !IsCurrent(revision))
-            {
-                PutBackCropState(sourceStack, entry, revision);
-                return;
-            }
-
-            CancelActiveAnnotation();
-            CancelDocumentWork();
-
-            var currentImageOwner = _imageOwner;
-            var currentBitmap = _bitmap!;
-            var currentAnnotations = _annotations.ToArray();
-            var currentHistory = _annotationHistory.Copy();
-            var currentCounter = _counterValue;
-            var previousImageOwner = entry.TakeImageOwner();
-            _revision.ReplaceDocument();
-            _imageOwner = previousImageOwner;
-            _bitmap = entry.Bitmap;
-            PreviewSource = source;
-            source = null;
-            _annotations.Clear();
-            _annotations.AddRange(entry.Annotations);
-            _annotationHistory = entry.AnnotationHistory;
-            _counterValue = entry.CounterValue;
+            _appliedCrop = next;
             SelectedAnnotation = null;
-            if (currentImageOwner is not null)
-                targetStack.Push(new CropUndoEntry(currentImageOwner, currentBitmap, currentAnnotations,
-                    currentHistory, currentCounter));
-
             MarkDirty();
-            ImageChanged?.Invoke(this, EventArgs.Empty);
-            AnnotationsStructureChanged?.Invoke(this, EventArgs.Empty);
+            CropChanged?.Invoke(this, EventArgs.Empty);
+            BackgroundChanged?.Invoke(this, EventArgs.Empty);
             SelectionChanged?.Invoke(this, null);
         }
-        catch
+        SetTool(EditTool.Select);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>The region the canvas should show: the whole original while cropping, otherwise the crop.</summary>
+    private PixelRect DesiredView => Tool == EditTool.Crop ? SourceRect : OutputRect;
+
+    /// <summary>
+    /// Shows <see cref="DesiredView"/>. Only the latest request installs; the history and the
+    /// committed crop never depend on which region is displayed.
+    /// </summary>
+    private async Task EnsureViewAsync()
+    {
+        var request = ++_viewRequest;
+        if (_isDisposed || _source is null || _sourceOwner is null) return;
+        var target = DesiredView;
+        if (target == _view)
         {
-            if (entry.HasImageOwner)
+            _viewFailures = 0;
+            return;
+        }
+        var document = _revision.Current;
+        SharedResource<EditorImage>? owner = null;
+        SoftwareBitmapSource? preview = null;
+        try
+        {
+            SoftwareBitmap bitmap;
+            if (target == SourceRect)
             {
-                PutBackCropState(sourceStack, entry, revision);
+                bitmap = _source;
             }
-            throw;
+            else
+            {
+                using (var lease = _sourceOwner.Acquire())
+                {
+                    var source = lease.Value.Bitmap;
+                    bitmap = await Task.Run(() => CopyRegion(source, target));
+                }
+                owner = new SharedResource<EditorImage>(new EditorImage(bitmap));
+            }
+            preview = new SoftwareBitmapSource();
+            await preview.SetBitmapAsync(bitmap);
+            if (_isDisposed || request != _viewRequest || !IsSameDocument(document) || DesiredView != target
+                || _sourceOwner is null) return;
+            InstallView(target, bitmap, owner ?? _sourceOwner, preview);
+            owner = null;
+            preview = null;
+        }
+        catch (Exception ex) when (!_isDisposed)
+        {
+            System.Diagnostics.Debug.WriteLine($"Crop view failed: {ex}");
+            if (request != _viewRequest || DesiredView != target) return;
+            // Keep the picture and the tool consistent: if the crop can't be shown on its own, stay in
+            // Crop over the whole original (the crop is still applied); otherwise keep the current view.
+            if (++_viewFailures == 1) SetTool(target == SourceRect ? EditTool.Select : EditTool.Crop);
+            ViewSwitchFailed?.Invoke(this, target == SourceRect
+                ? "Couldn't show the whole screenshot. Try Crop again."
+                : "Couldn't show the cropped image. The crop is still applied; Copy and Save use it.");
         }
         finally
         {
-            source?.Dispose();
+            owner?.Dispose();
+            preview?.Dispose();
         }
     }
 
-    private void PutBackCropState(Stack<CropUndoEntry> stack, CropUndoEntry entry, DocumentRevision revision)
+    private void InstallView(PixelRect view, SoftwareBitmap bitmap, SharedResource<EditorImage> owner, SoftwareBitmapSource preview)
     {
-        if (!_isDisposed && IsSameDocument(revision))
+        _viewFailures = 0;
+        CancelActiveAnnotation();
+        CancelRedactPreviews();
+        ResetViewCancellation();
+        var (dx, dy) = ScreenshotCropFrame.Offset(_view, view);
+        foreach (var annotation in _annotations)
         {
-            stack.Push(entry);
+            annotation.RedactPreview = null;
+            ScreenshotCropFrame.Translate(annotation, dx, dy);
         }
-        else
+        if (_imageOwner is not null && !ReferenceEquals(_imageOwner, _sourceOwner)) _imageOwner.Dispose();
+        _imageOwner = owner;
+        _bitmap = bitmap;
+        _view = view;
+        var previousPreview = PreviewSource;
+        PreviewSource = preview;
+        if (SelectedAnnotation is { } selected && !IsAnnotationVisible(selected)) SelectedAnnotation = null;
+        RefreshAnnotationOverflow(raiseChanged: false);
+        ImageChanged?.Invoke(this, EventArgs.Empty);
+        BackgroundChanged?.Invoke(this, EventArgs.Empty);
+        AnnotationsStructureChanged?.Invoke(this, EventArgs.Empty);
+        SelectionChanged?.Invoke(this, SelectedAnnotation);
+        previousPreview?.Dispose();
+    }
+
+    /// <summary>Copies one region of a premultiplied BGRA bitmap into a new bitmap of that size.</summary>
+    internal static SoftwareBitmap CopyRegion(SoftwareBitmap source, PixelRect region)
+    {
+        const int bytesPerPixel = 4;
+        var sourceStride = source.PixelWidth * bytesPerPixel;
+        var pixels = new byte[checked(sourceStride * source.PixelHeight)];
+        source.CopyToBuffer(pixels.AsBuffer());
+        var rowBytes = region.Width * bytesPerPixel;
+        var cropped = new byte[checked(rowBytes * region.Height)];
+        for (var row = 0; row < region.Height; row++)
         {
-            entry.Dispose();
+            System.Buffer.BlockCopy(pixels, (region.Y + row) * sourceStride + region.X * bytesPerPixel,
+                cropped, row * rowBytes, rowBytes);
         }
-    }
-
-    private void ClearCropUndo()
-    {
-        while (_cropUndo.Count > 0)
-        {
-            _cropUndo.Pop().Dispose();
-        }
-        ClearCropRedo();
-    }
-
-    private void ClearCropRedo()
-    {
-        while (_cropRedo.Count > 0) _cropRedo.Pop().Dispose();
-    }
-
-    private static async Task<SoftwareBitmap> CropAsync(SoftwareBitmap source, BitmapBounds bounds)
-    {
-        using var stream = new InMemoryRandomAccessStream();
-        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
-        encoder.SetSoftwareBitmap(source);
-        await encoder.FlushAsync();
-
-        stream.Seek(0);
-        var decoder = await BitmapDecoder.CreateAsync(stream);
-        var transform = new BitmapTransform { Bounds = bounds };
-        return await decoder.GetSoftwareBitmapAsync(
-            BitmapPixelFormat.Bgra8,
-            BitmapAlphaMode.Premultiplied,
-            transform,
-            ExifOrientationMode.IgnoreExifOrientation,
-            ColorManagementMode.DoNotColorManage);
+        return SoftwareBitmap.CreateCopyFromBuffer(cropped.AsBuffer(), BitmapPixelFormat.Bgra8,
+            region.Width, region.Height, BitmapAlphaMode.Premultiplied);
     }
 
     // -- Win2D baking of annotations ----------------------------------------------------------
@@ -2609,13 +2677,15 @@ internal sealed class EditorController : IDisposable
     public EditorRenderSnapshot CaptureRenderSnapshot(int scalePercent = 100, bool includeBackground = true)
     {
         VerifyAccess();
-        if (!CanExport || _imageOwner is null) throw new InvalidOperationException("No image ready for export.");
+        if (!CanExport || _imageOwner is null || _sourceOwner is null) throw new InvalidOperationException("No image ready for export.");
+        // Copy and Save always use the applied crop, never a crop draft or the region on screen.
+        var output = OutputRect;
         var frame = includeBackground
             ? GetExportFrameLayout()
-            : ExportFrameLayout.Create(_bitmap!.PixelWidth, _bitmap.PixelHeight, 0,
+            : ExportFrameLayout.Create(output.Width, output.Height, 0,
                 ExportFramePreset.Original, ExportHorizontalAlignment.Center, ExportVerticalAlignment.Center);
         var state = new ScreenshotRenderState(
-            _annotations.Select(ann => ann.CaptureSnapshot()).ToImmutableArray(),
+            CaptureHistoryState().Annotations.Select(entry => entry.Snapshot).ToImmutableArray(),
             frame,
             BgStyle,
             BgColor,
@@ -2626,14 +2696,16 @@ internal sealed class EditorController : IDisposable
             includeBackground,
             ScreenshotExportSize.Create(frame.FrameSize, scalePercent),
             ImagePlacement,
-            AllowsAnnotationOverflow: includeBackground && ExpandCanvasForAnnotations);
-        var image = _imageOwner.Acquire();
+            AllowsAnnotationOverflow: includeBackground && AllowsCanvasExpansion);
+        var showsOutput = _view == output;
+        var image = (showsOutput ? _imageOwner : _sourceOwner).Acquire();
         try
         {
             var background = includeBackground && BgStyle == ExportBackgroundStyle.Image
                 ? (_backgroundOwner ?? throw new InvalidOperationException("No background image ready for export.")).Acquire()
                 : null;
-            return new EditorRenderSnapshot(image, state, _revision.Current, _documentCancellation.Token, background);
+            return new EditorRenderSnapshot(image, state, _revision.Current, _documentCancellation.Token, background,
+                showsOutput || output == SourceRect ? null : output);
         }
         catch
         {
@@ -2663,9 +2735,16 @@ internal sealed class EditorController : IDisposable
         var state = snapshot.State;
         var image = snapshot.Image;
         var device = CanvasDevice.GetSharedDevice();
-        var source = image.GetCanvasSource(device);
-        var imgW = (float)image.Bitmap.PixelWidth;
-        var imgH = (float)image.Bitmap.PixelHeight;
+        var fullSource = image.GetCanvasSource(device);
+        // Copy just the applied crop first, so blur, pixelation and lenses can't sample beyond it.
+        using var regionSource = snapshot.SourceRegion is { } region
+            ? CanvasBitmap.CreateFromBytes(device,
+                fullSource.GetPixelBytes(region.X, region.Y, region.Width, region.Height),
+                region.Width, region.Height, fullSource.Format, fullSource.Dpi, fullSource.AlphaMode)
+            : null;
+        var source = regionSource ?? fullSource;
+        var imgW = (float)source.SizeInPixels.Width;
+        var imgH = (float)source.SizeInPixels.Height;
         var frame = state.Frame;
         var corner = (float)state.CornerRadius;
         var outW = (float)frame.FrameSize.Width;
@@ -2715,7 +2794,11 @@ internal sealed class EditorController : IDisposable
             if (!state.IncludeBackground)
             {
                 ds.DrawImage(source);
-                foreach (var ann in annotations) DrawAnnotation(ds, source, ann, masks, cancellationToken);
+                foreach (var ann in annotations)
+                {
+                    if (!ScreenshotCropFrame.ShouldRender(ann, imgW, imgH, clipsToImage: true)) continue;
+                    DrawAnnotation(ds, source, ann, masks, cancellationToken);
+                }
             }
             else
             {
@@ -2755,8 +2838,9 @@ internal sealed class EditorController : IDisposable
 
                 foreach (var ann in annotations)
                 {
-                    using var clip = state.AllowsAnnotationOverflow && ann.Tool.CanOverflowImage()
-                        ? null : ds.CreateLayer(1f, cardGeo);
+                    var clipsToImage = !(state.AllowsAnnotationOverflow && ann.Tool.CanOverflowImage());
+                    if (!ScreenshotCropFrame.ShouldRender(ann, imgW, imgH, clipsToImage)) continue;
+                    using var clip = clipsToImage ? ds.CreateLayer(1f, cardGeo) : null;
                     ds.Transform = imageTransform;
                     DrawAnnotation(ds, source, ann, masks, cancellationToken);
                     ds.Transform = Matrix3x2.Identity;
@@ -2884,7 +2968,7 @@ internal sealed class EditorController : IDisposable
         }
 
         var request = new RedactPreviewRequest(b, ann.Redaction, ann.RedactStyle, _revision.Current,
-            CancellationTokenSource.CreateLinkedTokenSource(_documentCancellation.Token));
+            CancellationTokenSource.CreateLinkedTokenSource(_viewCancellation.Token));
         _previewRequests[ann] = request;
         _ = GenerateRedactPreviewAsync(ann, request, _imageOwner.Acquire());
     }
@@ -3097,12 +3181,15 @@ internal sealed class EditorController : IDisposable
         if (ActiveAnnotation is { Tool: EditTool.Redact } drawing) redactions = redactions.Append(drawing);
         var limit = _isLayoutFrozen && ReferenceEquals(ann, SelectedAnnotation) ? 512 : 2048;
         var side = Math.Min(limit, (int)Math.Ceiling(MagnifyLens.VisualBounds(ann.Bounds).Width));
-        return new(ann.Bounds, ann.Lens, side, redactions.Select(NormalizedBounds).ToArray(), _documentCancellation.Token);
+        return new(ann.Bounds, ann.Lens, side, redactions.Select(NormalizedBounds).ToArray(), _viewCancellation.Token);
     }
 
     internal async Task<byte[]> RenderLensPreviewAsync(LensPreview request)
     {
-        using var image = _imageOwner!.Acquire();
+        // A request from an earlier view must not read the bitmap that replaced it.
+        request.Document.ThrowIfCancellationRequested();
+        if (IsReframing || _imageOwner is null) throw new OperationCanceledException(request.Document);
+        using var image = _imageOwner.Acquire();
         var token = request.Document;
         await _renderGate.WaitAsync(token).ConfigureAwait(false);
         try
@@ -3121,7 +3208,10 @@ internal sealed class EditorController : IDisposable
     {
         var size = source.SizeInPixels;
         var region = lens.SampleRegion(bounds, (int)size.Width, (int)size.Height);
-        var pixels = source.GetPixelBytes((int)region.X, (int)region.Y, (int)region.Width, (int)region.Height);
+        // A lens past the image (or the applied crop) has nothing to read; its glass renders empty.
+        var pixels = region.Width < 1 || region.Height < 1
+            ? []
+            : source.GetPixelBytes((int)region.X, (int)region.Y, (int)region.Width, (int)region.Height);
         return lens.Render(pixels, region, bounds, masks, side, token);
     }
 
@@ -3812,10 +3902,9 @@ internal sealed class EditorController : IDisposable
         _revision.Close();
         CancelDocumentWork();
         _documentCancellation.Dispose();
-        ClearCropUndo();
-        _imageOwner?.Dispose();
-        _imageOwner = null;
-        _bitmap = null;
+        _viewCancellation.Cancel();
+        _viewCancellation.Dispose();
+        ReleaseImages();
         PreviewSource = null;
         ReleaseBackgroundImage();
     }

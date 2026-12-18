@@ -137,6 +137,7 @@ public sealed partial class ScreenshotEditorWindow : Window
             Toolbar.Attach(_controller);
             Inspector.Attach(_controller);
             Inspector.ApplyCropRequested += OnApplyCrop;
+            Inspector.SelectAllCropRequested += (_, _) => Canvas.SelectAllCrop();
             Canvas.ApplyCropRequested += OnApplyCrop;
             Inspector.TextActionRequested += (_, _) => Canvas.InvokeTextAction();
             Inspector.BackgroundImageRequested += OnChooseBackgroundImage;
@@ -401,6 +402,13 @@ public sealed partial class ScreenshotEditorWindow : Window
         if (action == ScreenshotEditorEscapeAction.ClearCropSelection)
         {
             Canvas.ClearCropSelection();
+            return;
+        }
+
+        // Esc ends a reframe without changing the applied crop; it never removes the crop.
+        if (_controller.Tool == EditTool.Crop && _controller.HasAppliedCrop)
+        {
+            _controller.SetTool(EditTool.Select);
             return;
         }
 
@@ -809,15 +817,14 @@ public sealed partial class ScreenshotEditorWindow : Window
 
     private async void OnApplyCrop(object? sender, EventArgs e)
     {
-        var bounds = Canvas.GetCropSelectionPixelBounds();
-        if (bounds is not { } rect || rect.Width < 1 || rect.Height < 1)
+        if (!Canvas.TryGetCropDraft(out var draft))
         {
             return;
         }
 
         try
         {
-            await _controller.ApplyCropAsync(rect);
+            await _controller.ApplyCropAsync(draft);
         }
         catch (Exception ex)
         {

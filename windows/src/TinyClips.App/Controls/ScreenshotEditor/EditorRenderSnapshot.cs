@@ -1,3 +1,4 @@
+using TinyClips.Core.Capture;
 using TinyClips.Core.Editing;
 using Microsoft.Graphics.Canvas;
 using Windows.Graphics.Imaging;
@@ -10,13 +11,20 @@ internal sealed class EditorRenderSnapshot(
     ScreenshotRenderState state,
     DocumentRevision revision,
     CancellationToken documentCancellation,
-    SharedResource<EditorImage>.Lease? background = null) : IDisposable
+    SharedResource<EditorImage>.Lease? background = null,
+    PixelRect? sourceRegion = null) : IDisposable
 {
     public EditorImage Image => image.Value;
     public EditorImage? Background => background?.Value;
     public ScreenshotRenderState State { get; } = state;
     public DocumentRevision Revision { get; } = revision;
     public CancellationToken DocumentCancellation { get; } = documentCancellation;
+
+    /// <summary>
+    /// The part of <see cref="Image"/> to render, in its pixels, or <c>null</c> for all of it.
+    /// Rendering copies only this region before any effect samples it.
+    /// </summary>
+    public PixelRect? SourceRegion { get; } = sourceRegion;
 
     public void Dispose()
     {

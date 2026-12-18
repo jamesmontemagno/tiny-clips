@@ -16,7 +16,7 @@ struct SensitiveTextSuggestion: Identifiable, Sendable {
     let kind: SensitiveTextKind
     let text: String
     /// Normalized, top-left image coordinates, independent of display density and zoom.
-    let rect: CGRect
+    var rect: CGRect
     var isApproved = false
 }
 

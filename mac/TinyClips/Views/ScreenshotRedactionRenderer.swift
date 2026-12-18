@@ -16,15 +16,20 @@ struct RedactionPatch {
 enum ScreenshotRedactionRenderer {
     private static let context = CIContext(options: [.cacheIntermediates: false])
 
+    /// `sourceBounds` (source pixels, top-left origin) limits what is read, such as an applied crop,
+    /// so no pixel outside it can bleed into the patch.
     static func patch(
         normalizedRect: CGRect,
         source: CGImage,
         preset: RedactionBlurPreset,
         isPixelated: Bool = false,
-        pixelDensity: CGFloat = 1
+        pixelDensity: CGFloat = 1,
+        sourceBounds: CGRect? = nil
     ) -> RedactionPatch? {
         let sourceWidth = CGFloat(source.width)
         let sourceHeight = CGFloat(source.height)
+        let readable = CGRect(x: 0, y: 0, width: sourceWidth, height: sourceHeight)
+            .intersection(sourceBounds?.integral ?? .infinite)
         let pixelRect = CGRect(
             x: normalizedRect.minX * sourceWidth,
             y: normalizedRect.minY * sourceHeight,
@@ -32,7 +37,7 @@ enum ScreenshotRedactionRenderer {
             height: normalizedRect.height * sourceHeight
         )
         .integral
-        .intersection(CGRect(x: 0, y: 0, width: sourceWidth, height: sourceHeight))
+        .intersection(readable)
 
         guard !pixelRect.isNull, pixelRect.width >= 1, pixelRect.height >= 1,
               let region = source.cropping(to: pixelRect) else {

@@ -182,7 +182,19 @@ public sealed partial class EditorCanvas : UserControl
         _controller.ToolChanged += OnControllerToolChanged;
         _controller.ActiveAnnotationDiscarded += OnControllerActiveAnnotationDiscarded;
         _controller.BackgroundChanged += OnControllerBackgroundChanged;
+        _controller.CropChanged += (_, _) =>
+        {
+            if (_controller.Tool == EditTool.Crop) ClearCropSelection();
+        };
         _controller.CalloutLayoutError += (_, message) => HintText.Text = message;
+        _controller.ViewSwitchFailed += (_, message) =>
+        {
+            HintText.Text = message;
+            var peer = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.FromElement(HintText)
+                ?? Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(HintText);
+            peer?.RaiseNotificationEvent(Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationKind.Other,
+                Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationProcessing.ImportantMostRecent, message, "ScreenshotEditorViewSwitchFailed");
+        };
 
         // Sync the hint text to the controller's initial tool.
         OnControllerToolChanged(this, _controller.Tool);
@@ -224,8 +236,8 @@ public sealed partial class EditorCanvas : UserControl
     private void OnControllerImageChanged(object? sender, EventArgs e)
     {
         PreviewImage.Source = _controller.PreviewSource;
-        ClearCropSelection();
         LayoutCanvas();
+        ClearCropSelection();
         FullRebuild();
         ApplyNativeSizeZoom();
     }
@@ -256,8 +268,10 @@ public sealed partial class EditorCanvas : UserControl
         if (_controller.Tool == EditTool.Crop)
         {
             name = _cropBounds is { } crop
-                ? $"Crop: {crop.Width} by {crop.Height} pixels, {crop.X} from left, {crop.Y} from top."
-                : "Crop: full image. Use Alt+Left or Alt+Up to start trimming.";
+                ? $"Crop: {crop.Width} by {crop.Height} pixels, {crop.X} from left, {crop.Y} from top{(crop == _controller.AppliedCrop ? ", applied" : string.Empty)}."
+                : _controller.HasAppliedCrop
+                    ? "Crop: full image selected. Press Enter to remove the crop."
+                    : "Crop: full image. Use Alt+Left or Alt+Up to start trimming.";
         }
         if (ann is { Tool: EditTool.Callout } && ann.Points.Count == 1)
         {
@@ -407,7 +421,11 @@ public sealed partial class EditorCanvas : UserControl
 
         HintText.Text = tool switch
         {
-            EditTool.Crop when _cropBounds is { } crop => $"{crop.Width} × {crop.Height} px · Drag to move or resize. Enter applies, Esc clears.",
+            EditTool.Crop when !_controller.IsCropViewReady => "Showing the original…",
+            EditTool.Crop when _cropBounds is { } crop => _cropBounds == _controller.AppliedCrop
+                ? $"{crop.Width} × {crop.Height} px applied · Drag to reframe, or Select all to remove the crop."
+                : $"{crop.Width} × {crop.Height} px · Drag to move or resize. Enter applies, Esc resets.",
+            EditTool.Crop when _controller.HasAppliedCrop => "Full image selected · Enter removes the crop, Esc resets.",
             EditTool.Crop => "Drag an edge or corner to trim, or draw a selection from the image or margin.",
             EditTool.Select => "Click an annotation to select it; drag inside to move, drag a handle to resize, or drag the grip above it to rotate. Del removes it.",
             EditTool.Background => "Use the Background panel to add padding, a background, and a frame.",
@@ -630,7 +648,7 @@ public sealed partial class EditorCanvas : UserControl
     private void ApplyAnnotationLayerClip(Rect card, double cornerRadius)
     {
         var layerVisual = ElementCompositionPreview.GetElementVisual(AnnotationLayer);
-        if (_controller.ExpandCanvasForAnnotations)
+        if (_controller.AllowsCanvasExpansion)
         {
             layerVisual.Clip = null;
             return;
@@ -728,8 +746,10 @@ public sealed partial class EditorCanvas : UserControl
             AddHighlight(bounds, false);
         if (_activeSensitiveTextBounds is { } active) AddHighlight(active, true);
 
-        void AddHighlight(Rect bounds, bool isActive)
+        void AddHighlight(Rect frameBounds, bool isActive)
         {
+            // Suggestions are in applied-crop pixels; the canvas may be showing the whole original.
+            var bounds = _controller.FrameToView(frameBounds);
             var rectangle = new Rectangle
             {
                 Style = (Style)Resources["SensitiveTextHighlightStyle"],
@@ -1299,6 +1319,16 @@ public sealed partial class EditorCanvas : UserControl
         image.Width = image.Height = bounds.Width * scale;
         Canvas.SetLeft(image, offX + bounds.X * scale);
         Canvas.SetTop(image, offY + bounds.Y * scale);
+        // While reframing, the original outside the applied crop is visible; a lens there would
+        // sample beyond what Copy and Save may show, so lenses wait until the crop is applied.
+        var hidden = _controller.IsReframing;
+        image.Visibility = hidden ? Visibility.Collapsed : Visibility.Visible;
+        if (hidden)
+        {
+            image.Source = null;
+            visual.LensRequest = null;
+            return;
+        }
         if (!_controller.CanExport) return;
 
         var next = _controller.CaptureLensPreview(ann);
@@ -1314,29 +1344,61 @@ public sealed partial class EditorCanvas : UserControl
         visual.LensRequest = next;
         if (visual.RenderingLens) return;
         visual.RenderingLens = true;
+        var request = next;
         try
         {
-            // One worker per visible lens, with just the latest drag position queued behind it.
-            do
+            // One worker per visible lens, with just the latest request queued behind it. A result is
+            // published only for the exact latest request; superseded work is discarded.
+            while (true)
             {
-                next = visual.LensRequest;
-                var pixels = await _controller.RenderLensPreviewAsync(next);
-                if (next.Document.IsCancellationRequested || _visuals.GetValueOrDefault(ann) != visual) return;
-                if (!next.SameSource(visual.LensRequest)) continue;
-                if (image.Source is not WriteableBitmap bitmap || bitmap.PixelWidth != next.Side)
-                    bitmap = new WriteableBitmap(next.Side, next.Side);
-                using (var stream = bitmap.PixelBuffer.AsStream()) stream.Write(pixels);
-                bitmap.Invalidate();
-                image.Source = bitmap;
+                byte[]? pixels = null;
+                Exception? failure = null;
+                try
+                {
+                    pixels = await _controller.RenderLensPreviewAsync(request);
+                }
+                catch (OperationCanceledException) when (request.Document.IsCancellationRequested || _controller.IsReframing)
+                {
+                }
+                catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or IOException or ArgumentException or OutOfMemoryException)
+                {
+                    failure = ex;
+                }
+                if (_visuals.GetValueOrDefault(ann) != visual) return;
+                var latest = visual.LensRequest;
+                var isLatest = ReferenceEquals(latest, request);
+                if (failure is not null && isLatest)
+                {
+                    // Only the request still on screen may clear the lens; a superseded failure is ignored.
+                    image.Source = null;
+                    visual.LensRequest = null;
+                    HintText.Text = "Could not preview the lens. Try a smaller size.";
+                    System.Diagnostics.Debug.WriteLine($"Lens preview failed: {failure}");
+                    return;
+                }
+                if (pixels is not null && isLatest && !_controller.IsReframing && !request.Document.IsCancellationRequested)
+                {
+                    if (image.Source is not WriteableBitmap bitmap || bitmap.PixelWidth != request.Side)
+                        bitmap = new WriteableBitmap(request.Side, request.Side);
+                    using (var stream = bitmap.PixelBuffer.AsStream()) stream.Write(pixels);
+                    bitmap.Invalidate();
+                    image.Source = bitmap;
+                }
+                // Stop when hidden, when caught up, or when the latest request belongs to a view that
+                // has already been replaced (the next layout pass posts a fresh one).
+                if (latest is null || isLatest || latest.Document.IsCancellationRequested) return;
+                request = latest;
             }
-            while (!ReferenceEquals(next, visual.LensRequest));
         }
-        catch (OperationCanceledException) when (next.Document.IsCancellationRequested) { }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or IOException or ArgumentException or OutOfMemoryException)
         {
-            image.Source = null;
-            visual.LensRequest = null;
-            HintText.Text = "Could not preview the lens. Try a smaller size.";
+            // Publishing the latest request failed.
+            if (ReferenceEquals(visual.LensRequest, request))
+            {
+                image.Source = null;
+                visual.LensRequest = null;
+                HintText.Text = "Could not preview the lens. Try a smaller size.";
+            }
             System.Diagnostics.Debug.WriteLine($"Lens preview failed: {ex}");
         }
         finally
@@ -1636,6 +1698,24 @@ public sealed partial class EditorCanvas : UserControl
 
     private void PositionMarquee(Annotation? ann)
     {
+        // A selection hidden by the crop has nothing to grab; handles outside it never respond.
+        PositionMarqueeCore(ann is not null && _controller.IsAnnotationVisible(ann) ? ann : null);
+        if (ann is null || !_controller.ClipsToAppliedCrop) return;
+        var card = new Rect(Canvas.GetLeft(ImageCard), Canvas.GetTop(ImageCard), ImageCard.Width, ImageCard.Height);
+        foreach (var handle in new FrameworkElement[]
+        {
+            TopLeftResizeHandle, TopRightResizeHandle, BottomLeftResizeHandle, BottomRightResizeHandle,
+            StartEndpointHandle, EndEndpointHandle, ArrowBendHandle,
+        })
+        {
+            if (handle.Visibility != Visibility.Visible) continue;
+            var center = new Point(Canvas.GetLeft(handle) + handle.Width / 2, Canvas.GetTop(handle) + handle.Height / 2);
+            if (!card.Contains(center)) handle.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void PositionMarqueeCore(Annotation? ann)
+    {
         HideSelectionHandles();
         if (ann is null)
         {
@@ -1712,7 +1792,7 @@ public sealed partial class EditorCanvas : UserControl
     }
 
     private Point LensHandle(Rect bounds) => new(
-        !_controller.ExpandCanvasForAnnotations && bounds.Right > _controller.Bitmap!.PixelWidth ? bounds.Left : bounds.Right,
+        !_controller.AllowsCanvasExpansion && bounds.Right > _controller.Bitmap!.PixelWidth ? bounds.Left : bounds.Right,
         bounds.Y + bounds.Height / 2);
 
     private void HideSelectionHandles()
@@ -1902,33 +1982,47 @@ public sealed partial class EditorCanvas : UserControl
 
     internal bool IsDraggingCrop => _dragging && _controller.Tool == EditTool.Crop;
 
+    // Crop drafts are in source pixels, so they wait until Crop shows the whole original.
     private ScreenshotCropLayout? CropLayout =>
-        _controller.Tool == EditTool.Crop && _controller.Bitmap is { } bitmap &&
+        _controller.IsCropViewReady && _controller.Bitmap is { } bitmap &&
         ImageCard.Width > 0 && ImageCard.Height > 0 && ViewportScrollView.ZoomFactor > 0
             ? new ScreenshotCropLayout(
                 new RectD(Canvas.GetLeft(ImageCard), Canvas.GetTop(ImageCard), ImageCard.Width, ImageCard.Height),
                 bitmap.PixelWidth, bitmap.PixelHeight, ViewportScrollView.ZoomFactor)
             : null;
 
+    /// <summary>True when the handles differ from the applied crop, so Apply would change the output.</summary>
+    internal bool HasChangedCropDraft => !_dragging && CropDraftDiffers;
+
+    private bool CropDraftDiffers => _controller.IsCropViewReady && _cropBounds != _controller.AppliedCrop;
+
+    /// <summary>Returns the handles to the applied crop. A draft never touches history or Redo.</summary>
     public void ClearCropSelection()
     {
         if (IsDraggingCrop) FinishPointerInteraction();
+        SetCropSelection(_controller.Tool == EditTool.Crop ? _controller.AppliedCrop : null);
+    }
+
+    /// <summary>Selects the whole original; applying it removes the crop.</summary>
+    internal void SelectAllCrop()
+    {
+        if (CropLayout is null || _capturedPointer is not null) return;
         SetCropSelection(null);
     }
 
-    public BitmapBounds? GetCropSelectionPixelBounds() => !_dragging && _cropBounds is { } crop
-        ? new BitmapBounds
-        {
-            X = (uint)crop.X,
-            Y = (uint)crop.Y,
-            Width = (uint)crop.Width,
-            Height = (uint)crop.Height,
-        }
-        : null;
+    /// <summary>The draft to apply, in source pixels (<c>null</c> is the full image), if it changes the output.</summary>
+    internal bool TryGetCropDraft(out PixelRect? draft)
+    {
+        draft = _cropBounds;
+        return HasChangedCropDraft;
+    }
 
     private void UpdateCropSelection(Point end, bool isFinal = false)
     {
-        var pixels = CropLayout?.Drag(_cropMode, _cropDragOriginal, new(_dragStart.X, _dragStart.Y), new(end.X, end.Y));
+        if (CropLayout is not { } layout) return;
+        var pixels = layout.Drag(_cropMode, _cropDragOriginal, new(_dragStart.X, _dragStart.Y), new(end.X, end.Y));
+        // A click or tiny draw clears a first selection, but never turns a reframe into "no crop".
+        if (_cropMode == CropDragMode.Draw && pixels is null && _controller.HasAppliedCrop) pixels = _cropDragOriginal;
         SetCropSelection(pixels, preview: !isFinal);
     }
 
@@ -1938,7 +2032,7 @@ public sealed partial class EditorCanvas : UserControl
         PositionCropSelection();
         if (_controller.Tool == EditTool.Crop) UpdateHint();
         if (preview) return;
-        CropSelectionAvailabilityChanged?.Invoke(this, pixels.HasValue);
+        CropSelectionAvailabilityChanged?.Invoke(this, CropDraftDiffers);
         UpdateCanvasAccessibleName(_controller.SelectedAnnotation);
     }
 
@@ -1994,7 +2088,7 @@ public sealed partial class EditorCanvas : UserControl
         if (CropLayout is not { } layout || _capturedPointer is not null || Down(VirtualKey.Control)) return;
         var alt = Down(VirtualKey.Menu);
         var shift = Down(VirtualKey.Shift);
-        if (e.Key == VirtualKey.Enter && !alt && !shift && _cropBounds.HasValue)
+        if (e.Key == VirtualKey.Enter && !alt && !shift && HasChangedCropDraft)
         {
             if (!e.KeyStatus.WasKeyDown) ApplyCropRequested?.Invoke(this, EventArgs.Empty);
             e.Handled = true;
@@ -2019,7 +2113,9 @@ public sealed partial class EditorCanvas : UserControl
 
     private bool TryBeginAnnotationEdit(Point p, Point pixel)
     {
-        if (_controller.SelectedAnnotation is { } selected)
+        // Outside an applied crop nothing is drawn, so no handle or body there responds.
+        var outsideCrop = _controller.ClipsToAppliedCrop && !IsInsideScreenshot(pixel);
+        if (!outsideCrop && _controller.SelectedAnnotation is { } selected)
         {
             if (selected.Tool == EditTool.Callout && selected.Points.Count == 1)
             {
@@ -2064,8 +2160,8 @@ public sealed partial class EditorCanvas : UserControl
             }
         }
 
-        var hit = _controller.HitTest(_controller.Tool, pixel);
-        if (hit?.Tool == EditTool.Magnify && !_controller.ExpandCanvasForAnnotations && !IsInsideScreenshot(pixel)) hit = null;
+        var hit = outsideCrop ? null : _controller.HitTest(_controller.Tool, pixel);
+        if (hit?.Tool == EditTool.Magnify && !_controller.AllowsCanvasExpansion && !IsInsideScreenshot(pixel)) hit = null;
         if (_controller.Tool == EditTool.Select || (_controller.Tool is EditTool.Text or EditTool.Magnify && hit is not null))
             _controller.Select(hit);
         if (hit is null) return false;
@@ -2109,8 +2205,9 @@ public sealed partial class EditorCanvas : UserControl
         }
         if (ctrl && key == Windows.System.VirtualKey.Tab)
         {
-            var items = _controller.Annotations.Where(a => _controller.Tool == EditTool.Magnify
-                ? a.Tool == EditTool.Magnify : a.Tool is EditTool.Text or EditTool.Callout).ToArray();
+            var items = _controller.Annotations.Where(a => (_controller.Tool == EditTool.Magnify
+                ? a.Tool == EditTool.Magnify : a.Tool is EditTool.Text or EditTool.Callout)
+                && _controller.IsAnnotationVisible(a)).ToArray();
             if (items.Length == 0) return false;
             var index = Array.IndexOf(items, _controller.SelectedAnnotation);
             _controller.Select(items[shift ? (Math.Max(0, index) - 1 + items.Length) % items.Length : (index + 1) % items.Length]);
