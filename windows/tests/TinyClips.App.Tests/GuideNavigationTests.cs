@@ -53,7 +53,7 @@ public sealed class GuideNavigationTests
     [Theory]
     [InlineData("Capture", "Capture overview|Choose the output and target|Take a screenshot — step by step|Capture a scrolling page — step by step")]
     [InlineData("Editor", "Editor overview|Tools and finishing touches|Polish and save — step by step")]
-    [InlineData("Recording", "Recording overview|Before and during a take|Record and trim — step by step")]
+    [InlineData("Recording", "Recording overview|Before and during a take|Record and trim — step by step|Edit a GIF")]
     [InlineData("Studio", "Studio overview|Composition and timeline|Create an editable video — step by step")]
     [InlineData("Library", "Library overview|Find and organize|Organize and share — step by step")]
     [InlineData("Agents", "Agents overview|Connect an agent — step by step|Permissions and safe use")]

@@ -1,714 +1,749 @@
-using System;
-using System.Collections.Generic;
-using System.Threading.Tasks;
+using System.Globalization;
+using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using TinyClips.App.ViewModels;
 using TinyClips.Core.Capture;
 using TinyClips.Core.Editing;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
-using Windows.Foundation;
 using Windows.Graphics.Imaging;
-using Windows.Storage;
-using Windows.Storage.Streams;
+using Windows.System;
+using Windows.UI.Core;
 
 namespace TinyClips.App;
 
-/// <summary>
-/// Lightweight GIF trimmer: decodes every frame (with its delay), lets the user pick a
-/// start/end frame range with two sliders, previews the boundary frames, then re-encodes the
-/// kept frames to a new animated GIF. "Keep original" closes without trimming.
-/// </summary>
 public sealed partial class GifTrimmerWindow : Window
 {
-    // Minimum dimensions chosen to keep the trim bar, frame stepper, and footer legible.
-    // Width 640 DIP: trim bar needs at least ~360px; footer has PlayToggle + SpeedCombo (96) +
-    //   four action buttons (~390px) + spacing/padding, totalling ~570 + 80 margins.
-    // Height 480 DIP: TitleBar (~48) + preview floor (~160) + trim section (~160) + footer (~92)
-    //   + margins (~20). GIF frames are often smaller than video so the floor is set lower.
-    private const int MinimumWidthDip  = 640;
-    private const int MinimumHeightDip = 480;
-
-    private readonly string _filePath;
-    private readonly List<SoftwareBitmap?> _frames = new();
-    private readonly List<ushort> _delays = new();
-    private readonly Task _decodeTask;
-    private readonly System.Threading.CancellationTokenSource _decodeCts = new();
-    private int _start;
-    private int _end;
-    private int _current;
-    private double _speed = 1.0;
-    private bool _ready;
-    private bool _isDeletingSource;
-    private bool _isEscapePromptOpen;
-    private bool _isClosed;
-    private int _exportsInFlight;
-    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _playTimer;
-    private int _playIndex;
-
+    private readonly string? _filePath;
+    private readonly GifEditorSource? _selection;
     private readonly WindowChromeController _chromeController;
+    private readonly CancellationTokenSource _closing = new();
+    private GifEditorSession? _session;
+    private XamlRoot? _root;
+    private bool _closed;
+    private bool _committing;
+    private bool _confirming;
+    private bool _finished;
+    private string? _error;
+    private Action? _retry;
+    private string? _invalidLimit;
+    private CancellationTokenSource? _preview;
+    private CapturedFrame? _frame;
+    private long _time;
+    private bool _actualSize;
+    private bool _cropping;
+    private bool _restoreFit;
+    private PixelRect? _draft;
+    private PixelRect? _beforeDrag;
+    private PointD? _press;
+    private CropDragMode _drag;
 
-    public GifTrimmerWindow(string filePath)
+    public event EventHandler<string?>? Completed;
+    public event EventHandler? Discarded;
+
+    public GifTrimmerWindow(string filePath) : this(filePath, null) { }
+    internal GifTrimmerWindow(GifEditorSource selection) : this(null, selection) { }
+
+    private GifTrimmerWindow(string? path, GifEditorSource? selection)
     {
-        _filePath = filePath;
-
+        _filePath = path;
+        _selection = selection;
         InitializeComponent();
         WindowCaptureVisibility.Register(this);
-
-        // Default to 1x (the "1x" preset item).
-        SpeedCombo.SelectedIndex = 4;
-
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
         AppWindowPlacement.CenterInCurrentWorkAreaAtHalfSize(AppWindow);
-
-        // WindowChromeController owns: icon-on-activation, DIP minimum enforcement, XamlRoot
-        // scale tracking, and cleanup of all three on Closed. The Closed subscription is
-        // additive; both the controller's cleanup and the existing OnWindowClosed handler run.
-        _chromeController = new WindowChromeController(this, RootGrid, MinimumWidthDip, MinimumHeightDip);
-
-        var settings = App.Services.GetRequiredService<ICaptureSettings>();
-        RootGrid.RequestedTheme = settings.Theme switch
+        _chromeController = new WindowChromeController(this, RootGrid, 600, 500);
+        RootGrid.RequestedTheme = App.Services.GetRequiredService<ICaptureSettings>().Theme switch
         {
             AppTheme.Light => ElementTheme.Light,
             AppTheme.Dark => ElementTheme.Dark,
             _ => ElementTheme.Default,
         };
-
+        if (selection is not null)
+        {
+            SaveOriginalButton.Visibility = DeleteSeparator.Visibility = DeleteGifButton.Visibility = Visibility.Collapsed;
+            CancelButton.Content = "Cancel";
+        }
         RootGrid.KeyDown += OnRootKeyDown;
+        RootGrid.Loaded += OnLoaded;
+        AppWindow.Closing += (_, args) => args.Cancel = _committing || _confirming;
         Closed += OnWindowClosed;
-        _decodeTask = LoadAsync(_decodeCts.Token);
+        RefreshActions();
     }
 
-    // -- Esc to close ---------------------------------------------------------
-
-    /// <summary>Whether a trimmed export would differ from the GIF as it was opened.</summary>
-    private bool HasUnexportedChanges => _ready && (_start > 0 || _end < LastFrame || _speed != 1.0);
-
-    private void OnRootKeyDown(object sender, KeyRoutedEventArgs e)
+    private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        // An open speed list or a text input uses Esc itself.
-        if (!EditorEscapeConfirmation.IsUnmodifiedEscape(e) ||
-            SpeedCombo.IsDropDownOpen ||
-            e.OriginalSource is TextBox)
-        {
-            return;
-        }
-
-        e.Handled = true;
-        _ = CloseFromEscapeAsync();
+        RootGrid.Loaded -= OnLoaded;
+        _root = RootGrid.XamlRoot;
+        _root.Changed += OnScaleChanged;
+        _ = LoadAsync();
     }
 
-    private bool CanCloseFromEscape =>
-        !_isClosed && !_isDeletingSource && !_isEscapePromptOpen && _exportsInFlight == 0;
-
-    private async Task CloseFromEscapeAsync()
+    private async Task LoadAsync()
     {
-        if (!CanCloseFromEscape)
-        {
-            return;
-        }
-
-        var confirmOnEscape = App.Services.GetRequiredService<ICaptureSettings>().ConfirmEditorEscape;
-        if (EditorEscape.ResolvePrompt(confirmOnEscape, HasUnexportedChanges) is { } prompt)
-        {
-            StopPlayback();
-            _isEscapePromptOpen = true;
-            bool confirmed;
-            try
-            {
-                confirmed = await EditorEscapeConfirmation.ConfirmAsync(RootGrid, prompt, EditorEscapeSurface.GifTrimmer);
-            }
-            finally
-            {
-                _isEscapePromptOpen = false;
-            }
-
-            if (!confirmed || !CanCloseFromEscape)
-            {
-                return;
-            }
-        }
-
-        CloseKeepingOriginal();
-    }
-
-    /// <summary>Closes the trimmer the way Cancel does: nothing is exported and the original is kept.</summary>
-    private void CloseKeepingOriginal()
-    {
-        Completed?.Invoke(this, null);
-        Close();
-    }
-
-    /// <summary>
-    /// Owns the GIF stream for the whole load: the first frame is decoded up front so the window
-    /// is usable immediately, then the remaining frames stream in. The stream is disposed in one
-    /// place regardless of where the load fails or is cancelled, and cleanup awaits this task.
-    /// </summary>
-    private async Task LoadAsync(System.Threading.CancellationToken cancellationToken)
-    {
-        IRandomAccessStream? stream = null;
+        ClearFailure();
+        SetStatus("Opening GIF…");
+        RefreshActions();
+        var token = _closing.Token;
         try
         {
-            var file = await StorageFile.GetFileFromPathAsync(_filePath);
-            stream = await file.OpenAsync(FileAccessMode.Read);
-            var decoder = await BitmapDecoder.CreateAsync(BitmapDecoder.GifDecoderId, stream);
-            var frameCount = (int)decoder.FrameCount;
-            if (frameCount == 0 || cancellationToken.IsCancellationRequested)
+            var source = _selection ?? await Task.Run(() => GifEditorSource.OpenAsync(_filePath!, token), token);
+            if (_closed)
             {
+                await source.DisposeAsync();
                 return;
             }
-
-            // Decode only the first frame up front so the window is usable immediately; the
-            // remaining frames stream in below (a 30 s GIF is ~900 frames, which previously
-            // blocked the window on several seconds of serial decoding).
-            for (var i = 0; i < frameCount; i++)
-            {
-                _frames.Add(null);
-                _delays.Add(10);
-            }
-
-            await DecodeFrameAsync(decoder, 0);
-            if (cancellationToken.IsCancellationRequested)
-            {
-                return;
-            }
-
-            _start = 0;
-            _end = frameCount - 1;
-            _current = 0;
-
-            _ready = true;
-            TrimBar.StartFraction = 0;
-            TrimBar.EndFraction = 1;
-            TrimBar.KeyboardStep = LastFrame == 0 ? 1 : 1.0 / LastFrame;
-            UpdateLabels();
-            SetCurrent(0);
-            CaptureFlowTrace.Mark("gif trimmer: first frame visible");
-
-            for (var i = 1; i < frameCount && !cancellationToken.IsCancellationRequested; i++)
-            {
-                await DecodeFrameAsync(decoder, i);
-                if (i == _current)
-                {
-                    // The user scrubbed ahead of the decoder; paint the frame now that it exists.
-                    _ = ShowFrameAsync(i);
-                }
-            }
-
-            CaptureFlowTrace.Mark("gif trimmer: all frames decoded");
+            _session = new GifEditorSession(source);
+            TrimBar.KeyboardStep = source.Count > 1 ? 1.0 / (source.Count - 1) : 1;
+            TrimBar.ValueFormatter = fraction => $"frame {FromFraction(fraction) + 1}";
+            _session.Changed += OnSessionChanged;
+            ReadLimit();
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"GIF trimmer load failed: {ex}");
-        }
-        finally
-        {
-            stream?.Dispose();
+            Fail($"Could not open the GIF: {ex.Message}", () => _ = LoadAsync());
         }
     }
 
-    private async Task DecodeFrameAsync(BitmapDecoder decoder, int index)
+    private void ReadLimit()
     {
-        var frame = await decoder.GetFrameAsync((uint)index);
-        var bitmap = await frame.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
-        _frames[index] = bitmap;
-        _delays[index] = await ReadDelayAsync(frame);
-    }
-
-    private static async Task<ushort> ReadDelayAsync(BitmapFrame frame)
-    {
-        try
+        if (_session is not { } session || _committing) return;
+        var custom = LimitCombo.SelectedIndex == 5;
+        CustomLimit.Visibility = ShowIf(custom);
+        PriorityCombo.IsEnabled = LimitCombo.SelectedIndex > 0;
+        _invalidLimit = null;
+        GifFitLimit? limit = null;
+        var label = "Off";
+        if (LimitCombo.SelectedIndex > 0)
         {
-            var props = await frame.BitmapProperties.GetPropertiesAsync(new[] { "/grctlext/Delay" });
-            if (props.TryGetValue("/grctlext/Delay", out var value) && value.Value is ushort delay)
+            var mb = !custom || Units.SelectedIndex == 1;
+            var amount = custom ? CustomAmount.Text.Trim() : (string)((ComboBoxItem)LimitCombo.SelectedItem).Tag;
+            var priority = PriorityCombo.SelectedIndex == 0 ? GifFitPriority.SharpText : GifFitPriority.SmoothMotion;
+            try
             {
-                return Math.Max((ushort)2, delay);
+                limit = new(GifFitLimit.Parse(amount, mb, CultureInfo.CurrentCulture), priority);
+                label = $"Under {amount} {(mb ? "MB" : "KB")}";
+            }
+            catch (FormatException ex)
+            {
+                _invalidLimit = ex.Message;
+                limit = new(0, priority);
+                label = "Custom";
             }
         }
-        catch
-        {
-            // Some frames may not carry the extension; fall back to a sensible default.
-        }
-
-        return 10;
+        LimitHint.Text = _invalidLimit ?? "1 KB = 1,000 bytes. 1 MB = 1,000,000 bytes.";
+        LimitButton.Content = $"Fit to Size: {label}";
+        LimitButton.MaxWidth = 245;
+        AutomationProperties.SetName(LimitButton, $"Fit to Size: {label}");
+        _ = session.UpdateAsync(session.Edit, limit);
     }
 
-    // -- Range handling -------------------------------------------------------
+    private void OnLimitChanged(object sender, SelectionChangedEventArgs e) => ReadLimit();
+    private void OnCustomChanged(object sender, TextChangedEventArgs e) => ReadLimit();
+    private void OnRaiseLimit(object sender, RoutedEventArgs e) => FitFlyout.ShowAt(LimitButton);
+    private void OnTurnOff(object sender, RoutedEventArgs e) => LimitCombo.SelectedIndex = 0;
+    private void OnShorten(object sender, RoutedEventArgs e) => TrimBar.Focus(FocusState.Keyboard);
 
-    private int LastFrame => Math.Max(0, _frames.Count - 1);
+    private void OnMeasureAction(object sender, RoutedEventArgs e)
+    {
+        if (_committing) return;
+        if (_retry is { } retry) retry();
+        else if (_session is { IsMeasuring: true } measuring) measuring.Cancel();
+        else if (_session is { } session) _ = session.UpdateAsync(session.Edit, session.Limit, retry: true);
+    }
 
-    private double FractionFromFrame(int index) => LastFrame <= 0 ? 0 : (double)index / LastFrame;
+    private static Visibility ShowIf(bool show) => show ? Visibility.Visible : Visibility.Collapsed;
 
-    private int FrameFromFraction(double fraction) => (int)Math.Round(fraction * LastFrame);
+    private void OnSessionChanged()
+    {
+        if (_session is not { } session || _closed) return;
+        ClearFailure();
+        var edit = session.Edit;
+        TrimBar.StartFraction = Fraction(edit.First);
+        TrimBar.EndFraction = edit.Source.Count == 1 ? 1 : Fraction(edit.Last);
+        StartLabel.Text = $"In  {edit.First + 1}";
+        EndLabel.Text = $"Out  {edit.Last + 1}";
+        CountLabel.Text = $"{session.Edited.Count} of {edit.Source.Count} frames";
+        if (_cropping)
+        {
+            _restoreFit |= session.ShowingFit;
+            session.SelectPreview(false);
+        }
+        else
+        {
+            Show(Math.Clamp(_time, 0, session.Duration - 1));
+        }
+        RefreshActions();
+    }
+
+    private static string MeasuredSize(long bytes) => bytes >= 1_000_000
+        ? $"{bytes / 1_000_000d:N2} MB" : $"{bytes / 1_000d:N2} KB";
+
+    private void RefreshActions()
+    {
+        if (_closed) return;
+        var session = _session;
+        var available = !_committing && !_confirming && !_cropping;
+        var editable = available && session is not null;
+        var fitting = session?.Limit is not null;
+        var winner = session?.Result?.Winner;
+        var measured = session?.Result is { Winner: null };
+        EditedButton.IsEnabled = ActualSizeButton.IsEnabled = FitWindowButton.IsEnabled = editable;
+        CropButton.IsEnabled = MoreButton.IsEnabled = TrimBar.IsEnabled = PlayToggle.IsEnabled = SpeedCombo.IsEnabled = editable;
+        PrevFrameButton.IsEnabled = editable && GifEdit.AtTime(session!.Samples, _time) > 0;
+        NextFrameButton.IsEnabled = editable && GifEdit.AtTime(session!.Samples, _time) + 1 < session.Samples.Count;
+        ExportFrameButton.IsEnabled = editable && _frame is not null;
+        LimitButton.IsEnabled = editable;
+        CancelButton.IsEnabled = available;
+        SaveTrimmedButton.Content = fitting ? "Save fitted copy" : _selection is null ? "Save Trimmed" : "Save GIF";
+        SaveTrimmedButton.IsEnabled = editable && session!.CanSave;
+        EditedButton.IsChecked = session?.ShowingFit != true;
+        FittedButton.IsChecked = session?.ShowingFit == true;
+        FittedButton.IsEnabled = editable && winner is not null;
+        BusyBar.Visibility = ShowIf(_committing || session?.IsMeasuring == true);
+        Recovery.Visibility = ShowIf(measured && _error is null && editable);
+        MeasureAction.Content = session?.IsMeasuring == true && _error is null ? "Cancel" : "Retry";
+        MeasureAction.Visibility = ShowIf(available && (_retry is not null ||
+            (fitting && _invalidLimit is null && session?.Result is null)));
+        ReflowFooter();
+        if (_committing) SetStatus("Saving…");
+        else if (_error is not null) SetStatus(_error);
+        else if (_cropping) SetStatus("Drag to crop. Arrows move; Shift + arrows resize. Esc cancels.");
+        else if (_invalidLimit is not null) SetStatus(_invalidLimit);
+        else if (session?.Error is { } error) SetStatus(error);
+        else if (session?.IsMeasuring == true) SetStatus("Measuring…");
+        else if (winner is not null)
+        {
+            SetStatus($"{winner.Width} × {winner.Height} · {winner.Samples.Count} frames · {session!.Duration / 100d:0.00} s\n" +
+                $"{MeasuredSize(winner.ByteCount)} measured ({winner.ByteCount:N0} bytes)");
+        }
+        else if (session?.Result is { } miss && session.Limit is { } cap)
+        {
+            var over = miss.SmallestBytes - cap.Bytes;
+            SetStatus($"Smallest tried: {miss.SmallestBytes:N0} bytes. " +
+                (over == 0 ? "Exactly at the limit; needs 1 byte less." : $"{over:N0} bytes over the limit."));
+        }
+        else if (fitting) SetStatus("Measurement canceled.");
+        else if (session is not null)
+        {
+            var bounds = session.Edit.Bounds;
+            SetStatus($"{bounds.Width} × {bounds.Height} · {session.Duration / 100d:0.00} s · New GIF");
+        }
+    }
+
+    private void OnFooterSizeChanged(object sender, SizeChangedEventArgs e) => ReflowFooter();
+
+    private void ReflowFooter()
+    {
+        var wrap = Footer.ActualWidth < 750 || Recovery.Visibility == Visibility.Visible || _error is not null;
+        Grid.SetColumnSpan(FitPanel, wrap ? 2 : 1);
+        Grid.SetRow(SaveActions, wrap ? 1 : 0);
+        SaveActions.Margin = new Thickness(0, wrap ? 8 : 0, 0, 0);
+    }
+
+    private void SetStatus(string message)
+    {
+        if (StatusText.Text == message) return;
+        StatusText.Text = message;
+        var peer = FrameworkElementAutomationPeer.FromElement(StatusText)
+            ?? FrameworkElementAutomationPeer.CreatePeerForElement(StatusText);
+        peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
+    private void ClearFailure()
+    {
+        _error = null;
+        _retry = null;
+    }
+
+    private void Fail(string message, Action retry)
+    {
+        if (_closed) return;
+        _error = message;
+        _retry = retry;
+        RefreshActions();
+    }
+
+    // The comparison is anchored to the edited clock, not to an index in a thinned GIF.
+    private double Fraction(int index) => (double)index / Math.Max(1, _session!.Edit.Source.Count - 1);
+    private int FromFraction(double fraction) => (int)Math.Round(fraction * (_session!.Edit.Source.Count - 1));
+
+    private void SetRange(int first, int last, bool showEnd)
+    {
+        if (_session is not { } session || _committing || _cropping) return;
+        var edit = session.Edit with { First = first, Last = last };
+        if (edit == session.Edit) return;
+        _time = 0;
+        _ = session.UpdateAsync(edit, session.Limit);
+        if (showEnd) Show(session.Edited[^1].Start);
+    }
 
     private void OnTrimStartChanged(object sender, double fraction)
     {
-        if (!_ready)
-        {
-            return;
-        }
-
-        _start = Math.Min(FrameFromFraction(fraction), _end);
-        TrimBar.StartFraction = FractionFromFrame(_start);
-        StopPlayback();
-        SetCurrent(_start);
-        UpdateLabels();
+        if (_session is { Edit: var edit }) SetRange(Math.Min(FromFraction(fraction), edit.Last), edit.Last, false);
     }
 
     private void OnTrimEndChanged(object sender, double fraction)
     {
-        if (!_ready)
-        {
-            return;
-        }
-
-        _end = Math.Max(FrameFromFraction(fraction), _start);
-        TrimBar.EndFraction = FractionFromFrame(_end);
-        StopPlayback();
-        SetCurrent(_end);
-        UpdateLabels();
+        if (_session is { Edit: var edit }) SetRange(edit.First, Math.Max(FromFraction(fraction), edit.First), true);
     }
 
     private void OnTrimRangeChanged(object sender, (double Start, double End) range)
     {
-        if (!_ready)
-        {
-            return;
-        }
-
-        var newStart = FrameFromFraction(range.Start);
-        var width = _end - _start;
-        newStart = Math.Clamp(newStart, 0, Math.Max(0, LastFrame - width));
-        _start = newStart;
-        _end = newStart + width;
-        TrimBar.StartFraction = FractionFromFrame(_start);
-        TrimBar.EndFraction = FractionFromFrame(_end);
-        StopPlayback();
-        SetCurrent(_start);
-        UpdateLabels();
+        if (_session is not { Edit: var edit }) return;
+        var width = edit.Last - edit.First;
+        var first = Math.Clamp(FromFraction(range.Start), 0, edit.Source.Count - 1 - width);
+        SetRange(first, first + width, false);
     }
 
     private void OnTrimSeek(object sender, double fraction)
     {
-        if (!_ready)
-        {
-            return;
-        }
-
-        StopPlayback();
-        SetCurrent(FrameFromFraction(fraction));
+        if (_session is not { } session) return;
+        var index = Math.Clamp(FromFraction(fraction) - session.Edit.First, 0, session.Edited.Count - 1);
+        Show(session.Edited[index].Start);
     }
-
-    // -- Current frame stepper ------------------------------------------------
-
-    private void OnPrevFrame(object sender, RoutedEventArgs e)
-    {
-        StopPlayback();
-        SetCurrent(_current - 1);
-    }
-
-    private void OnNextFrame(object sender, RoutedEventArgs e)
-    {
-        StopPlayback();
-        SetCurrent(_current + 1);
-    }
-
-    private void SetCurrent(int index)
-    {
-        if (!_ready || _frames.Count == 0)
-        {
-            return;
-        }
-
-        _current = Math.Clamp(index, 0, _frames.Count - 1);
-        TrimBar.PlayheadFraction = FractionFromFrame(_current);
-
-        CurrentLabel.Text = $"Frame {_current + 1} / {_frames.Count}";
-        if (PrevFrameButton is not null)
-        {
-            PrevFrameButton.IsEnabled = _current > 0;
-            NextFrameButton.IsEnabled = _current < _frames.Count - 1;
-        }
-
-        _ = ShowFrameAsync(_current);
-    }
-
-    private async Task ShowFrameAsync(int index)
-    {
-        if (index < 0 || index >= _frames.Count || _frames[index] is not { } frame)
-        {
-            // Not decoded yet; DecodeRemainingFramesAsync repaints once it arrives.
-            return;
-        }
-
-        var source = new SoftwareBitmapSource();
-        await source.SetBitmapAsync(frame);
-        PreviewImage.Source = source;
-    }
-
-    private void UpdateLabels()
-    {
-        StartLabel.Text = (_start + 1).ToString();
-        EndLabel.Text = (_end + 1).ToString();
-        CountLabel.Text = $"{_end - _start + 1} of {_frames.Count} frames";
-    }
-
-    // -- Speed ----------------------------------------------------------------
 
     private void OnSpeedChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (SpeedCombo.SelectedItem is ComboBoxItem { Tag: string tag } &&
-            double.TryParse(tag, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var rate) &&
-            rate > 0)
-        {
-            _speed = rate;
-        }
+        if (_session is not { } session || _committing || SpeedCombo.SelectedItem is not ComboBoxItem { Tag: string tag }) return;
+        var speed = double.Parse(tag, CultureInfo.InvariantCulture);
+        var index = GifEdit.AtTime(session.Edited, _time);
+        _ = session.UpdateAsync(session.Edit with { Speed = speed }, session.Limit);
+        Show(session.Edited[index].Start);
     }
 
-    /// <summary>
-    /// Scales a per-frame delay (GIF delays are in centiseconds, i.e. 1/100s) by the inverse of
-    /// the chosen speed so a higher speed shortens each delay. Clamped to a 20ms minimum
-    /// (2 centiseconds) to stay within what real GIF players honor.
-    /// </summary>
-    private ushort ScaleDelay(ushort delayCentis)
+    private void OnPreviewMode(object sender, RoutedEventArgs e)
     {
-        var scaled = (int)Math.Round(delayCentis / _speed);
-        return (ushort)Math.Clamp(scaled, 2, ushort.MaxValue);
+        if (_session is not { } session) return;
+        session.SelectPreview(ReferenceEquals(sender, FittedButton));
+        Show(_time);
+        RefreshActions();
     }
 
-    // -- Preview playback -----------------------------------------------------
+    private void OnPrevFrame(object sender, RoutedEventArgs e) => Step(-1);
+    private void OnNextFrame(object sender, RoutedEventArgs e) => Step(1);
+    private void Step(int by)
+    {
+        if (_session is not { Samples: var samples }) return;
+        var next = Math.Clamp(GifEdit.AtTime(samples, _time) + by, 0, samples.Count - 1);
+        Show(samples[next].Start);
+    }
 
     private void OnPlayToggled(object sender, RoutedEventArgs e)
     {
-        if (!_ready)
+        if (PlayToggle.IsChecked == true) Show(0, play: true);
+        else StopPlayback();
+    }
+
+    private void StopPlayback(bool cancelSeek = false)
+    {
+        // A pending first paint is also the paused preview if a save fails or a prompt is dismissed.
+        if (cancelSeek || _frame is not null)
         {
-            PlayToggle.IsChecked = false;
-            return;
+            _preview?.Cancel();
+            _preview = null;
+        }
+        PlayToggle.IsChecked = false;
+        PlayIcon.Glyph = "\uE768";
+        AutomationProperties.SetName(PlayToggle, "Play loop");
+        ToolTipService.SetToolTip(PlayToggle, "Play loop");
+    }
+
+    private void Show(long time, bool play = false)
+    {
+        if (_session is not { } session || _closed) return;
+        StopPlayback(cancelSeek: true);
+        _time = time;
+        if (play)
+        {
+            PlayToggle.IsChecked = true;
+            PlayIcon.Glyph = "\uE769";
+            AutomationProperties.SetName(PlayToggle, "Pause loop");
+            ToolTipService.SetToolTip(PlayToggle, "Pause loop");
+        }
+        _frame = null;
+        ExportFrameButton.IsEnabled = false;
+        PreviewImage.Source = null;
+        _preview = new CancellationTokenSource();
+        _ = DisplayAsync(session, time, _preview);
+    }
+
+    private async Task DisplayAsync(GifEditorSession session, long time, CancellationTokenSource request)
+    {
+        var token = request.Token;
+        using (request)
+        {
+            try
+            {
+                var samples = session.Samples;
+                var preview = session.ShowingFit ? session.Result?.Winner : null;
+                var hold = Task.CompletedTask;
+                WriteableBitmap? bitmap = null;
+                do
+                {
+                    var index = GifEdit.AtTime(samples, time);
+                    var sample = samples[index];
+                    // Decode the next image during the current hold, never before painting the first.
+                    var frame = await session.ReadAsync(time, _cropping, token);
+                    await hold;
+                    token.ThrowIfCancellationRequested();
+                    _frame = frame;
+                    _time = time;
+                    var firstPaint = bitmap is null;
+                    bitmap ??= new WriteableBitmap(frame.Width, frame.Height);
+                    using (var buffer = bitmap.PixelBuffer.AsStream()) buffer.Write(frame.BgraPixels);
+                    bitmap.Invalidate();
+                    PreviewImage.Source = bitmap;
+                    TrimBar.PlayheadFraction = Fraction(session.Edited[GifEdit.AtTime(session.Edited, time)].SourceIndex);
+                    CurrentLabel.Text = $"{time / 100d:0.00} / {session.Duration / 100d:0.00} s   ·   Frame {index + 1} / {samples.Count}";
+                    PrevFrameButton.IsEnabled = index > 0;
+                    NextFrameButton.IsEnabled = index + 1 < samples.Count;
+                    if (firstPaint)
+                    {
+                        if (preview is not null) session.PreviewDisplayed(preview);
+                        LayoutPreview();
+                        RefreshActions();
+                    }
+                    if (PlayToggle.IsChecked != true) return;
+                    hold = Task.Delay(TimeSpan.FromMilliseconds((sample.Start + sample.Duration - time) * 10), token);
+                    time = index + 1 == samples.Count ? 0 : samples[index + 1].Start;
+                } while (!token.IsCancellationRequested);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                if (request != _preview) return;
+                StopPlayback();
+                Fail($"Could not preview the frame: {ex.Message}", () =>
+                {
+                    ClearFailure();
+                    Show(_time);
+                });
+            }
+            finally
+            {
+                if (request == _preview) _preview = null;
+            }
+        }
+    }
+
+    private void OnZoom(object sender, RoutedEventArgs e)
+    {
+        _actualSize = ReferenceEquals(sender, ActualSizeButton);
+        ActualSizeButton.IsChecked = _actualSize;
+        FitWindowButton.IsChecked = !_actualSize;
+        LayoutPreview();
+    }
+
+    private void OnScaleChanged(XamlRoot sender, XamlRootChangedEventArgs args) => LayoutPreview();
+    private void OnViewportSizeChanged(object sender, SizeChangedEventArgs args) => LayoutPreview();
+
+    private void LayoutPreview()
+    {
+        if (_frame is not { } frame || Viewport.ActualWidth <= 0 || Viewport.ActualHeight <= 0) return;
+        var fit = Math.Min(Viewport.ActualWidth / frame.Width, Viewport.ActualHeight / frame.Height);
+        var scale = _actualSize && !_cropping
+            ? ScreenshotEditorZoomMath.NativeSizeZoomFactor(1, _root?.RasterizationScale ?? 1) ?? fit : fit;
+        PreviewSurface.Width = frame.Width * scale;
+        PreviewSurface.Height = frame.Height * scale;
+        if (_cropping) DrawCrop();
+    }
+
+    private ScreenshotCropLayout CropLayout => new(new RectD(0, 0, PreviewSurface.Width, PreviewSurface.Height),
+        _session!.Edit.Source.Width, _session.Edit.Source.Height, 1);
+
+    private void OnCrop(object sender, RoutedEventArgs e)
+    {
+        if (_session is not { } session || _committing) return;
+        _restoreFit = session.ShowingFit;
+        session.SelectPreview(false);
+        _draft = session.Edit.Crop;
+        SetCropping(true);
+        PreviewSurface.Focus(FocusState.Keyboard);
+    }
+
+    private void SetCropping(bool active)
+    {
+        _cropping = active;
+        _press = null;
+        PreviewTools.Visibility = FileTools.Visibility = ShowIf(!active);
+        CropReadout.Visibility = CropLayer.Visibility = CropTools.Visibility = ShowIf(active);
+        PreviewSurface.IsTabStop = active;
+        if (!active) _session?.SelectPreview(_restoreFit);
+        Show(_time);
+        RefreshActions();
+    }
+
+    private void OnResetCrop(object sender, RoutedEventArgs e)
+    {
+        _draft = null;
+        DrawCrop();
+    }
+
+    private void OnAbandonCrop(object sender, RoutedEventArgs e) => SetCropping(false);
+
+    private void OnApplyCrop(object sender, RoutedEventArgs e)
+    {
+        if (_session is not { } session) return;
+        if (session.Edit.Crop != _draft)
+        {
+            _restoreFit = false;
+            _ = session.UpdateAsync(session.Edit with { Crop = _draft }, session.Limit);
+        }
+        SetCropping(false);
+    }
+
+    private void DrawCrop()
+    {
+        if (!_cropping || _frame is null) return;
+        var layout = CropLayout;
+        var rect = layout.Bounds(_draft);
+        var pixels = _draft ?? new PixelRect(0, 0, layout.PixelWidth, layout.PixelHeight);
+        CropReadout.Text = $"{pixels.Width} × {pixels.Height} px at {pixels.X}, {pixels.Y}";
+        AutomationProperties.SetName(PreviewSurface, $"Crop: {CropReadout.Text}. Arrows move; Shift plus arrows resize.");
+        CropLayer.Children.Clear();
+        var shade = new SolidColorBrush(Microsoft.UI.Colors.Black) { Opacity = 0.48 };
+        var white = new SolidColorBrush(Microsoft.UI.Colors.White);
+        var black = new SolidColorBrush(Microsoft.UI.Colors.Black);
+        void Box(double x, double y, double width, double height, Brush? fill, Brush? stroke = null)
+        {
+            var box = new Border
+            {
+                Width = Math.Max(0, width), Height = Math.Max(0, height), Background = fill,
+                BorderBrush = stroke, BorderThickness = new Thickness(stroke is null ? 0 : 1),
+            };
+            Canvas.SetLeft(box, x);
+            Canvas.SetTop(box, y);
+            CropLayer.Children.Add(box);
         }
 
-        if (PlayToggle.IsChecked == true)
+        Box(0, 0, layout.Image.Width, rect.Top, shade);
+        Box(0, rect.Bottom, layout.Image.Width, layout.Image.Height - rect.Bottom, shade);
+        Box(0, rect.Top, rect.Left, rect.Height, shade);
+        Box(rect.Right, rect.Top, layout.Image.Width - rect.Right, rect.Height, shade);
+        Box(rect.Left, rect.Top, rect.Width, rect.Height, null, white);
+        foreach (var x in new[] { rect.Left, rect.Center.X, rect.Right })
+            foreach (var y in new[] { rect.Top, rect.Center.Y, rect.Bottom })
+                if (x != rect.Center.X || y != rect.Center.Y) Box(x - 5, y - 5, 10, 10, white, black);
+    }
+
+    private void OnPreviewPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (_frame is null || (!_cropping && !_actualSize)) return;
+        var pointer = e.GetCurrentPoint(PreviewSurface);
+        if (!pointer.Properties.IsLeftButtonPressed || !PreviewSurface.CapturePointer(e.Pointer)) return;
+        _press = new PointD(pointer.Position.X, pointer.Position.Y);
+        if (_cropping)
         {
-            StartPlayback();
+            PreviewSurface.Focus(FocusState.Pointer);
+            _drag = CropLayout.HitTest(_press.Value, _draft);
+            _beforeDrag = _draft;
+        }
+        e.Handled = true;
+    }
+
+    private void OnPreviewMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (_press is not { } start) return;
+        var current = e.GetCurrentPoint(PreviewSurface).Position;
+        if (_cropping)
+        {
+            _draft = CropLayout.Drag(_drag, _beforeDrag, start, new PointD(current.X, current.Y));
+            DrawCrop();
         }
         else
         {
-            StopPlayback();
+            Viewport.ChangeView(Viewport.HorizontalOffset + start.X - current.X,
+                Viewport.VerticalOffset + start.Y - current.Y, null, true);
         }
+        e.Handled = true;
     }
 
-    private void StartPlayback()
+    private void OnPreviewReleased(object sender, PointerRoutedEventArgs e)
     {
-        _playIndex = _start;
-        _playTimer ??= DispatcherQueue.CreateTimer();
-        _playTimer.Tick -= OnPlayTick;
-        _playTimer.Tick += OnPlayTick;
-        UpdatePlayToggleVisual(true);
-        ScheduleNextPlayFrame();
+        _press = null;
+        PreviewSurface.ReleasePointerCapture(e.Pointer);
     }
 
-    private void ScheduleNextPlayFrame()
+    private void OnCropKey(object sender, KeyRoutedEventArgs e)
     {
-        if (_playTimer is null)
+        if (!_cropping || _frame is null) return;
+        var (dx, dy) = e.Key switch
         {
-            return;
-        }
-
-        // GIF delays are in centiseconds; scale by speed and clamp to a sane minimum.
-        var centis = _playIndex >= 0 && _playIndex < _delays.Count ? _delays[_playIndex] : (ushort)10;
-        var ms = Math.Clamp((int)Math.Round(centis * 10 / _speed), 20, 5000);
-        _playTimer.Interval = TimeSpan.FromMilliseconds(ms);
-        _playTimer.Start();
+            VirtualKey.Left => (-1, 0),
+            VirtualKey.Right => (1, 0),
+            VirtualKey.Up => (0, -1),
+            VirtualKey.Down => (0, 1),
+            _ => (0, 0),
+        };
+        if (dx == 0 && dy == 0) return;
+        var resize = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(CoreVirtualKeyStates.Down);
+        _draft = CropLayout.Adjust(resize ? CropDragMode.BottomRight : CropDragMode.Move, _draft, dx, dy);
+        DrawCrop();
+        e.Handled = true;
     }
-
-    private async void OnPlayTick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
-    {
-        sender.Stop();
-        if (PlayToggle.IsChecked != true)
-        {
-            return;
-        }
-
-        await ShowFrameAsync(_playIndex);
-        TrimBar.PlayheadFraction = FractionFromFrame(_playIndex);
-        _playIndex++;
-        if (_playIndex > _end)
-        {
-            _playIndex = _start;
-        }
-
-        ScheduleNextPlayFrame();
-    }
-
-    private void StopPlayback()
-    {
-        _playTimer?.Stop();
-        PlayToggle.IsChecked = false;
-        UpdatePlayToggleVisual(false);
-        _ = ShowFrameAsync(_current);
-    }
-
-    private void UpdatePlayToggleVisual(bool playing)
-    {
-        PlayIcon.Glyph = playing ? "\uE769" : "\uE768"; // Pause : Play
-        var name = playing ? "Pause preview" : "Play preview";
-        PlayToggle.SetValue(AutomationProperties.NameProperty, name);
-        ToolTipService.SetToolTip(PlayToggle, name);
-    }
-
-    // -- Output ---------------------------------------------------------------
 
     private async void OnExportFrame(object sender, RoutedEventArgs e)
     {
-        if (!_ready || _current < 0 || _current >= _frames.Count)
-        {
-            return;
-        }
-
+        if (_frame is not { } frame || _committing || _cropping) return;
         StopPlayback();
-        ExportFrameButton.IsEnabled = false;
-        _exportsInFlight++;
-        string? outputPath = null;
-
+        _committing = true;
+        RefreshActions();
         try
         {
-            if (_frames[_current] is null)
-            {
-                await _decodeTask;
-            }
-
-            if (_frames[_current] is not { } frameToExport)
-            {
-                return;
-            }
-
             var storage = App.Services.GetRequiredService<IClipStorageService>();
-            outputPath = storage.GenerateFilePath(CaptureType.Screenshot, ".png", "(frame)");
-            var folder = await StorageFolder.GetFolderFromPathAsync(System.IO.Path.GetDirectoryName(outputPath)!);
-            var file = await folder.CreateFileAsync(
-                System.IO.Path.GetFileName(outputPath), CreationCollisionOption.GenerateUniqueName);
-
-            using (var stream = await file.OpenAsync(FileAccessMode.ReadWrite))
+            var path = storage.GenerateFilePath(CaptureType.Screenshot, ".png", "(frame)");
+            var file = await ScreenshotExportFile.WriteNewAsync(path, async (stage, token) =>
             {
+                using var stream = File.Create(stage).AsRandomAccessStream();
                 var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
-                encoder.SetSoftwareBitmap(frameToExport);
-                await encoder.FlushAsync();
-            }
-
-            App.ShowSaveNotification(file.Path);
+                encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+                    (uint)frame.Width, (uint)frame.Height, 96, 96, frame.BgraPixels);
+                await encoder.FlushAsync().AsTask(token);
+            }, _closing.Token);
+            ClearFailure();
+            App.ShowSaveNotification(file);
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"GIF frame export failed: {ex}");
-            App.ShowSaveFailureNotification(System.IO.Path.GetFileName(outputPath ?? "GIF frame export"));
+            Fail($"Could not export the frame: {ex.Message}", () => OnExportFrame(sender, e));
         }
         finally
         {
-            _exportsInFlight--;
-            ExportFrameButton.IsEnabled = true;
+            _committing = false;
+            RefreshActions();
         }
     }
 
-    private async void OnSaveTrimmed(object sender, RoutedEventArgs e)
+    private void OnSaveTrimmed(object sender, RoutedEventArgs e) => _ = SaveAsync();
+
+    private async Task SaveAsync()
     {
-        if (!_ready || _isDeletingSource)
-        {
-            return;
-        }
-
+        if (_session is not { CanSave: true } session || !SaveTrimmedButton.IsEnabled || _committing || _closed) return;
         StopPlayback();
-
-        BusyBar.Visibility = Visibility.Visible;
-        SaveTrimmedButton.IsEnabled = false;
-        _exportsInFlight++;
-        string? outputPath = null;
-
+        _committing = true;
+        RefreshActions();
+        string output;
         try
         {
-            // Frames still decoding in the background must land before re-encoding.
-            await _decodeTask;
-
             var storage = App.Services.GetRequiredService<IClipStorageService>();
-            outputPath = storage.GenerateFilePath(CaptureType.Gif, ".gif", " (trimmed)");
-            var folder = await StorageFolder.GetFolderFromPathAsync(System.IO.Path.GetDirectoryName(outputPath)!);
-            var outFile = await folder.CreateFileAsync(
-                System.IO.Path.GetFileName(outputPath), CreationCollisionOption.GenerateUniqueName);
-
-            using (var stream = await outFile.OpenAsync(FileAccessMode.ReadWrite))
+            var path = storage.GenerateFilePath(CaptureType.Gif, ".gif", session.Limit is not null ? "(fitted)" : "(trimmed)");
+            if (_selection is not null)
             {
-                var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.GifEncoderId, stream);
-
-                var loopProps = new BitmapPropertySet
-                {
-                    { "/appext/application", new BitmapTypedValue(Encoding("NETSCAPE2.0"), PropertyType.UInt8Array) },
-                    { "/appext/data", new BitmapTypedValue(new byte[] { 3, 1, 0, 0 }, PropertyType.UInt8Array) },
-                };
-                await encoder.BitmapProperties.SetPropertiesAsync(loopProps);
-
-                for (var i = _start; i <= _end; i++)
-                {
-                    if (_frames[i] is not { } frame)
-                    {
-                        throw new InvalidOperationException($"GIF frame {i} failed to decode.");
-                    }
-
-                    encoder.SetSoftwareBitmap(frame);
-
-                    var delayProps = new BitmapPropertySet
-                    {
-                        { "/grctlext/Delay", new BitmapTypedValue(ScaleDelay(_delays[i]), PropertyType.UInt16) },
-                        { "/grctlext/Disposal", new BitmapTypedValue((byte)1, PropertyType.UInt8) },
-                    };
-                    await encoder.BitmapProperties.SetPropertiesAsync(delayProps);
-
-                    if (i < _end)
-                    {
-                        await encoder.GoToNextFrameAsync();
-                    }
-                }
-
-                await encoder.FlushAsync();
+                var stem = Path.GetFileNameWithoutExtension(_selection.SuggestedName);
+                path = Path.Combine(Path.GetDirectoryName(path)!, stem + (session.Limit is null ? ".gif" : " (fitted).gif"));
             }
-
-            outputPath = outFile.Path;
+            output = await session.SaveAsync(path, _closing.Token);
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"GIF trim failed: {ex}");
-            App.ShowSaveFailureNotification(System.IO.Path.GetFileName(outputPath ?? _filePath));
-            outputPath = null;
-        }
-        finally
-        {
-            _exportsInFlight--;
-            BusyBar.Visibility = Visibility.Collapsed;
-            SaveTrimmedButton.IsEnabled = true;
-        }
-
-        Completed?.Invoke(this, outputPath);
-        Close();
-    }
-
-    private static byte[] Encoding(string ascii)
-    {
-        var bytes = new byte[ascii.Length];
-        for (var i = 0; i < ascii.Length; i++)
-        {
-            bytes[i] = (byte)ascii[i];
-        }
-
-        return bytes;
-    }
-
-    private void OnDone(object sender, RoutedEventArgs e)
-    {
-        if (_isDeletingSource)
-        {
+            _committing = false;
+            Fail($"Could not save the GIF: {ex.Message}", () => _ = SaveAsync());
             return;
         }
-
-        CloseKeepingOriginal();
+        _committing = false;
+        Finish(output);
     }
 
-    /// <summary>
-    /// Discards the GIF entirely: once the user confirms, the source file is deleted and the trimmer
-    /// closes immediately without raising <see cref="Completed"/>, so the deleted capture is never
-    /// copied to the clipboard, revealed, or announced as saved.
-    /// </summary>
     private async void OnDeleteGif(object sender, RoutedEventArgs e)
     {
-        if (_isDeletingSource)
-        {
-            return;
-        }
-
+        if (_filePath is null || _committing || _confirming || _closed) return;
         StopPlayback();
-        if (!await EditorSourceDeletion.ConfirmAsync(RootGrid, _filePath, CaptureType.Gif))
-        {
-            return;
-        }
-
-        // Every path that raises Completed stays disabled until the delete resolves, so a save can
-        // never race the deletion.
-        _isDeletingSource = true;
-        SetCompletionActionsEnabled(false);
-
-        // Frames are decoded into memory from a stream that is closed by LoadAsync, but a decode
-        // still in flight holds the file open; cancel it and let it settle before deleting.
-        _decodeCts.Cancel();
+        _confirming = true;
+        RefreshActions();
         try
         {
-            await _decodeTask;
+            if (!await EditorSourceDeletion.ConfirmAsync(RootGrid, _filePath, CaptureType.Gif) || _closed) return;
+            _session?.Cancel();
+            var error = await EditorSourceDeletion.TryDeleteAsync(_filePath);
+            if (error is not null)
+            {
+                await EditorSourceDeletion.ShowFailureAsync(RootGrid, _filePath, error);
+                return;
+            }
         }
-        catch
+        finally
         {
-            // Decode failures are already logged; we only need it to be finished before deleting.
+            _confirming = false;
+            RefreshActions();
         }
+        Finish(null, discarded: true);
+    }
 
-        var error = await EditorSourceDeletion.TryDeleteAsync(_filePath);
-        if (error is not null)
+    private async void OnRootKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (!EditorEscapeConfirmation.IsUnmodifiedEscape(e) || _committing || _confirming || _closed ||
+            SpeedCombo.IsDropDownOpen || FitFlyout.IsOpen || e.OriginalSource is TextBox) return;
+        e.Handled = true;
+        if (_cropping)
         {
-            await EditorSourceDeletion.ShowFailureAsync(RootGrid, _filePath, error);
-            _isDeletingSource = false;
-            SetCompletionActionsEnabled(true);
-
-            // Decoding was cancelled above, so any frames that had not landed yet never will and a
-            // trimmed export would fail. Keep that action disabled; Delete, Cancel and Keep
-            // original all still work.
-            SaveTrimmedButton.IsEnabled = false;
+            SetCropping(false);
             return;
         }
 
-        Discarded?.Invoke(this, EventArgs.Empty);
+        var confirm = App.Services.GetRequiredService<ICaptureSettings>().ConfirmEditorEscape;
+        var changed = _session is { } session && (!session.Edit.IsOriginal || session.Limit is not null);
+        if (_selection is null && EditorEscape.ResolvePrompt(confirm, changed) is { } prompt)
+        {
+            StopPlayback();
+            _confirming = true;
+            RefreshActions();
+            try
+            {
+                if (!await EditorEscapeConfirmation.ConfirmAsync(RootGrid, prompt, EditorEscapeSurface.GifTrimmer)) return;
+            }
+            finally
+            {
+                _confirming = false;
+                RefreshActions();
+            }
+        }
+        Finish(null);
+    }
+
+    private void OnDone(object sender, RoutedEventArgs e) => Finish(null);
+
+    private void Finish(string? path, bool discarded = false)
+    {
+        if (_finished || _committing || _confirming || _closed) return;
+        _finished = true;
+        if (discarded) Discarded?.Invoke(this, EventArgs.Empty);
+        else Completed?.Invoke(this, path);
         Close();
     }
 
-    private void SetCompletionActionsEnabled(bool enabled)
+    private async void OnWindowClosed(object sender, WindowEventArgs e)
     {
-        DeleteGifButton.IsEnabled = enabled;
-        CancelButton.IsEnabled = enabled;
-        SaveOriginalButton.IsEnabled = enabled;
-        SaveTrimmedButton.IsEnabled = enabled;
-    }
-
-    private void OnWindowClosed(object sender, WindowEventArgs e)
-    {
-        _isClosed = true;
-        _playTimer?.Stop();
-        _decodeCts.Cancel();
-        _ = DisposeFramesWhenDecodeSettlesAsync();
-    }
-
-    private async Task DisposeFramesWhenDecodeSettlesAsync()
-    {
+        _closed = true;
+        // The system close button bypasses Finish. Report the same result as Close, never after delete.
+        if (!_finished) Completed?.Invoke(this, null);
+        if (_root is not null) _root.Changed -= OnScaleChanged;
+        StopPlayback(cancelSeek: true);
+        _closing.Cancel();
         try
         {
-            await _decodeTask;
+            if (_session is not null)
+            {
+                _session.Changed -= OnSessionChanged;
+                await _session.DisposeAsync();
+            }
+            else if (_selection is not null) await _selection.DisposeAsync();
         }
-        catch
+        catch (Exception ex)
         {
-            // Decode failures are already logged; we only need it to be finished before disposing.
+            CrashDiagnostics.Log("GifEditorCleanup", ex, handled: true);
+            App.ShowMessageNotification("Could not release the GIF editor input: " + ex.Message);
         }
-
-        foreach (var frame in _frames)
-        {
-            frame?.Dispose();
-        }
-
-        _frames.Clear();
-        _decodeCts.Dispose();
+        finally { _closing.Dispose(); }
     }
-
-    /// <summary>Raised once when the window closes. Carries the trimmed file path, or null if untrimmed.</summary>
-    public event EventHandler<string?>? Completed;
-
-    /// <summary>
-    /// Raised instead of <see cref="Completed"/> when the user deletes the source GIF, so the
-    /// caller skips all save handling for the file that no longer exists.
-    /// </summary>
-    public event EventHandler? Discarded;
 }

@@ -94,6 +94,10 @@
 		B10000000000000000000008 /* GifWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000008 /* GifWriter.swift */; };
 		D61700000000000000000001 /* GifTiming.swift in Sources */ = {isa = PBXBuildFile; fileRef = D61700000000000000000003 /* GifTiming.swift */; };
 		D61700000000000000000002 /* GifTiming.swift in Sources */ = {isa = PBXBuildFile; fileRef = D61700000000000000000003 /* GifTiming.swift */; };
+		D6170000000000000000F101 /* GifEditorSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6170000000000000000F103 /* GifEditorSource.swift */; };
+		D6170000000000000000F102 /* GifEditorSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6170000000000000000F103 /* GifEditorSource.swift */; };
+		D6170000000000000000F201 /* GifFitter.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6170000000000000000F203 /* GifFitter.swift */; };
+		D6170000000000000000F202 /* GifFitter.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6170000000000000000F203 /* GifFitter.swift */; };
 		D61800000000000000000001 /* GifTakeLimits.swift in Sources */ = {isa = PBXBuildFile; fileRef = D61800000000000000000003 /* GifTakeLimits.swift */; };
 		D61800000000000000000002 /* GifTakeLimits.swift in Sources */ = {isa = PBXBuildFile; fileRef = D61800000000000000000003 /* GifTakeLimits.swift */; };
 		B10000000000000000000009 /* SaveService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000009 /* SaveService.swift */; };
@@ -169,6 +173,8 @@
 		D62000000000000000000002 /* VideoTrimPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = D62000000000000000000003 /* VideoTrimPlan.swift */; };
 		B2000000000000000000000E /* ScreenshotEditorWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000011 /* ScreenshotEditorWindow.swift */; };
 		B2000000000000000000000F /* GifTrimmerWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000012 /* GifTrimmerWindow.swift */; };
+		D6170000000000000000F301 /* GifTrimmerViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6170000000000000000F303 /* GifTrimmerViewModel.swift */; };
+		D6170000000000000000F302 /* GifTrimmerViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6170000000000000000F303 /* GifTrimmerViewModel.swift */; };
 		B20000000000000000000010 /* StartRecordingPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000013 /* StartRecordingPanel.swift */; };
 		B20000000000000000000011 /* CountdownWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000014 /* CountdownWindow.swift */; };
 		B20000000000000000000012 /* OnboardingWizardWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000015 /* OnboardingWizardWindow.swift */; };
@@ -427,6 +433,8 @@
 		AA9100000000000000000001 /* MicrophoneInputMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MicrophoneInputMonitor.swift; sourceTree = "<group>"; };
 		A10000000000000000000008 /* GifWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifWriter.swift; sourceTree = "<group>"; };
 		D61700000000000000000003 /* GifTiming.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifTiming.swift; sourceTree = "<group>"; };
+		D6170000000000000000F103 /* GifEditorSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifEditorSource.swift; sourceTree = "<group>"; };
+		D6170000000000000000F203 /* GifFitter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifFitter.swift; sourceTree = "<group>"; };
 		D61800000000000000000003 /* GifTakeLimits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifTakeLimits.swift; sourceTree = "<group>"; };
 		A10000000000000000000009 /* SaveService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaveService.swift; sourceTree = "<group>"; };
 		A10000000000000000000302 /* CloudFolderWarning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudFolderWarning.swift; sourceTree = "<group>"; };
@@ -449,6 +457,7 @@
 		D62000000000000000000003 /* VideoTrimPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoTrimPlan.swift; sourceTree = "<group>"; };
 		A10000000000000000000011 /* ScreenshotEditorWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotEditorWindow.swift; sourceTree = "<group>"; };
 		A10000000000000000000012 /* GifTrimmerWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifTrimmerWindow.swift; sourceTree = "<group>"; };
+		D6170000000000000000F303 /* GifTrimmerViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifTrimmerViewModel.swift; sourceTree = "<group>"; };
 		A10000000000000000000013 /* StartRecordingPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartRecordingPanel.swift; sourceTree = "<group>"; };
 		A10000000000000000000014 /* CountdownWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CountdownWindow.swift; sourceTree = "<group>"; };
 		A10000000000000000000015 /* OnboardingWizardWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingWizardWindow.swift; sourceTree = "<group>"; };
@@ -685,6 +694,7 @@
 				A10000000000000000000037 /* ScreenshotEditorCanvas.swift */,
 				A10000000000000000000038 /* ScreenshotEditorViewModel.swift */,
 				A10000000000000000000012 /* GifTrimmerWindow.swift */,
+				D6170000000000000000F303 /* GifTrimmerViewModel.swift */,
 				A10000000000000000000013 /* StartRecordingPanel.swift */,
 				A10000000000000000000014 /* CountdownWindow.swift */,
 				A10000000000000000000015 /* OnboardingWizardWindow.swift */,
@@ -744,6 +754,8 @@
 				AA9100000000000000000001 /* MicrophoneInputMonitor.swift */,
 				A10000000000000000000008 /* GifWriter.swift */,
 				D61700000000000000000003 /* GifTiming.swift */,
+				D6170000000000000000F103 /* GifEditorSource.swift */,
+				D6170000000000000000F203 /* GifFitter.swift */,
 				D61800000000000000000003 /* GifTakeLimits.swift */,
 				A10000000000000000000023 /* MouseClickOverlayProcessor.swift */,
 				A10000000000000000000433 /* RecordingAudioMixdown.swift */,
@@ -1080,6 +1092,8 @@
 				AB9100000000000000000001 /* MicrophoneInputMonitor.swift in Sources */,
 				B10000000000000000000008 /* GifWriter.swift in Sources */,
 				D61700000000000000000001 /* GifTiming.swift in Sources */,
+				D6170000000000000000F101 /* GifEditorSource.swift in Sources */,
+				D6170000000000000000F201 /* GifFitter.swift in Sources */,
 				D61800000000000000000001 /* GifTakeLimits.swift in Sources */,
 				B10000000000000000000009 /* SaveService.swift in Sources */,
 				B10000000000000000000302 /* CloudFolderWarning.swift in Sources */,
@@ -1104,6 +1118,7 @@
 				B1000000000000000000003B /* TextRecognitionService.swift in Sources */,
 				D51700000000000000000001 /* SensitiveTextDetection.swift in Sources */,
 				B1000000000000000000000F /* GifTrimmerWindow.swift in Sources */,
+				D6170000000000000000F301 /* GifTrimmerViewModel.swift in Sources */,
 				B10000000000000000000010 /* StartRecordingPanel.swift in Sources */,
 				B10000000000000000000011 /* CountdownWindow.swift in Sources */,
 				B10000000000000000000012 /* OnboardingWizardWindow.swift in Sources */,
@@ -1234,6 +1249,8 @@
 				AC9100000000000000000001 /* MicrophoneInputMonitor.swift in Sources */,
 				B20000000000000000000008 /* GifWriter.swift in Sources */,
 				D61700000000000000000002 /* GifTiming.swift in Sources */,
+				D6170000000000000000F102 /* GifEditorSource.swift in Sources */,
+				D6170000000000000000F202 /* GifFitter.swift in Sources */,
 				D61800000000000000000002 /* GifTakeLimits.swift in Sources */,
 				B20000000000000000000009 /* SaveService.swift in Sources */,
 				B20000000000000000000302 /* CloudFolderWarning.swift in Sources */,
@@ -1258,6 +1275,7 @@
 				B2000000000000000000003B /* TextRecognitionService.swift in Sources */,
 				D51700000000000000000002 /* SensitiveTextDetection.swift in Sources */,
 				B2000000000000000000000F /* GifTrimmerWindow.swift in Sources */,
+				D6170000000000000000F302 /* GifTrimmerViewModel.swift in Sources */,
 				B20000000000000000000010 /* StartRecordingPanel.swift in Sources */,
 				B20000000000000000000011 /* CountdownWindow.swift in Sources */,
 				B20000000000000000000012 /* OnboardingWizardWindow.swift in Sources */,

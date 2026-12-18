@@ -83,6 +83,7 @@ public partial class App : Application
     private const string NoScreenshotOutputMessage =
         "Choose at least one screenshot output in Settings before capturing.";
     private Window? _trimmerWindow;
+    private readonly HashSet<GifTrimmerWindow> _gifEditors = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Window> _replacedTrimmerWindows = new(ReferenceEqualityComparer.Instance);
     private StudioWindowService? _studioWindows;
     private StudioStartWindow? _studioStartWindow;
@@ -4608,12 +4609,52 @@ public partial class App : Application
         ShowSaveNotification(path, detail);
     }
 
+    // A selection is an independent GIF document, not the video trimmer's terminal action.
+    // On false the caller still owns the source. On success the GIF editor releases it.
+    internal static bool OpenGifSelection(GifEditorSource source)
+    {
+        if (!source.IsVideo || Current is not App app || app._isExiting) return false;
+        app.ShowGifEditor(new GifTrimmerWindow(source), result =>
+            result is null ? Task.CompletedTask : app.OnTrimmerCompleted(string.Empty, result, isRecentCapture: true));
+        return true;
+    }
+
+    private void ShowGifEditor(GifTrimmerWindow window, Func<string?, Task> complete, Action? afterClose = null)
+    {
+        var finalization = Task.CompletedTask;
+        _gifEditors.Add(window);
+        window.Completed += (_, result) => finalization = complete(result);
+        window.Closed += async (_, _) =>
+        {
+            _gifEditors.Remove(window);
+            try
+            {
+                await finalization;
+            }
+            catch (Exception ex)
+            {
+                CrashDiagnostics.Log("GifEditorFinalization", ex, handled: true);
+                ShowMessageNotification("Could not finish the GIF save actions: " + ex.Message);
+            }
+            EditorWindowClosed(afterClose);
+        };
+        ActivateWindowToForeground(window);
+    }
+
     private void OpenTrimmer(
         string path,
         CaptureType type,
         bool isRecentCapture = false,
         bool pickerInitiated = false)
     {
+        if (type == CaptureType.Gif)
+        {
+            ShowGifEditor(new GifTrimmerWindow(path),
+                result => OnTrimmerCompleted(path, result, isRecentCapture),
+                isRecentCapture ? null : () => ReopenPickerAfterCaptureIfNeeded(type, pickerInitiated));
+            return;
+        }
+
         // A trimmer that is saving or opening Studio cannot close. Leave it open as its own
         // window; it finalizes its own source when it closes.
         if (_trimmerWindow is { } previous && previous is not VideoTrimmerWindow { IsCommitting: true })
@@ -4623,20 +4664,10 @@ public partial class App : Application
         }
         var finalizationTask = Task.CompletedTask;
 
-        if (type == CaptureType.Gif)
-        {
-            var gifTrimmer = new GifTrimmerWindow(path);
-            gifTrimmer.Completed += (sender, result) =>
-                finalizationTask = OnTrimmerCompleted(path, result, isRecentCapture);
-            _trimmerWindow = gifTrimmer;
-        }
-        else
-        {
-            var videoTrimmer = new VideoTrimmerWindow(path);
-            videoTrimmer.Completed += (sender, result) =>
-                finalizationTask = OnTrimmerCompleted(path, result, isRecentCapture);
-            _trimmerWindow = videoTrimmer;
-        }
+        var videoTrimmer = new VideoTrimmerWindow(path);
+        videoTrimmer.Completed += (sender, result) =>
+            finalizationTask = OnTrimmerCompleted(path, result, isRecentCapture);
+        _trimmerWindow = videoTrimmer;
 
         var openedWindow = _trimmerWindow;
         openedWindow.Closed += async (_, _) =>
@@ -5763,6 +5794,10 @@ public partial class App : Application
             editor.Close();
         }
         _editorWindows.Clear();
+        foreach (var gif in _gifEditors.ToArray())
+        {
+            gif.Close();
+        }
         _trimmerWindow?.Close();
         if (_studioWindows is { } studioWindows)
         {

@@ -1089,20 +1089,15 @@ private class ClipsViewModel: ObservableObject {
     }
 
     private func presentGifTrimmer(_ item: ClipItem) {
-        let gifData: GifCaptureData
-        do {
-            gifData = try GifCaptureData(contentsOf: item.url, defaultFrameDelay: 0.08)
-        } catch {
-            SaveService.shared.showError("Could not load GIF frames for trimming: \(error.localizedDescription)")
-            return
-        }
-
         let outputURL = item.url.deletingLastPathComponent()
             .appendingPathComponent(item.url.deletingPathExtension().lastPathComponent + " (trimmed)")
             .appendingPathExtension("gif")
 
         var windowRef: GifTrimmerWindow?
-        let window = GifTrimmerWindow(gifData: gifData, outputURL: outputURL, sourceURL: item.url) { [weak self] _ in
+        let window = GifTrimmerWindow(outputURL: outputURL, sourceURL: item.url, defaultFrameDelay: 0.08) { [weak self] result in
+            if let result, result != outputURL {
+                SaveService.shared.handleSavedFile(url: result, type: .gif)
+            }
             DispatchQueue.main.async {
                 if let windowRef {
                     self?.releaseEditorWindow(windowRef)

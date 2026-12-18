@@ -64,6 +64,14 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   **5 s**, **10 s**, or **Manual · up to N s**; presets that don't fit the area at the current frame rate
   are unavailable with the reason shown. Takes end on their own at the preset or limit, excluding pauses,
   and each frame keeps its real timing.
+- **GIF editor** — Set In and Out with the trim handles or `Ctrl`/`Shift` + left/right arrow on the
+  trim bar. **Crop** applies to the whole loop; arrows move it, `Shift` + arrows resize, and `Esc`
+  cancels the draft. **Save Trimmed** writes a new GIF without first measuring it.
+  For a size limit, open **Fit to Size** and choose 1, 2, 5, or 10 MB or custom decimal KB/MB.
+  **Sharp text** tries fewer motion samples first; **Smooth motion** tries smaller dimensions first.
+  Check **Edited** against **Fitted** at **1:1** (drag to pan). **Save fitted copy** writes the exact
+  measured bytes, strictly under the limit. If none fit, crop or shorten the selection, raise the
+  limit, or switch it off. Fitting is UI-only. [Timing and fitting](../docs/macos-gif-timing.md)
 - **Recording indicator** — a floating always-on-top panel shows the elapsed time and a Stop button
   (with the stop hotkey) while recording.
 - **Screenshot outputs** — independently save to disk, copy to the clipboard, or open the editor

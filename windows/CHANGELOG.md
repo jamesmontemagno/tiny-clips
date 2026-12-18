@@ -9,9 +9,11 @@ own `CHANGELOG.md` at the repository root.
 - **Plan → Review chapters** in Studio jumps to recorded steps and lets you preview, edit, omit, and copy public chapter labels without changing the project.
 - Turn on **Freeze before selecting** in Screenshot settings or the countdown menu to freeze the displays when the centered countdown ends, then select a region, screen, or window area. Off by default. If the selected display changes resolution, the capture cancels rather than saving the wrong area.
 - **GIF recordings have a clear end.** The GIF recording setup adds a length menu: **5 s**, **10 s**, or **Manual · up to N s**, where N is how long this area fits at the current GIF frame rate (at most 900 frames, and at most 1/16 of memory up to 1 GiB). A length that doesn't fit is unavailable, and the setup explains why before you record. 5 s and 10 s stop on their own, excluding pauses, and Manual stops at its limit instead of silently dropping frames. The recording indicator shows the time left, Narrator announces the last 3 seconds and the end, and the GIF then finishes exactly as if you had pressed Stop. Agent GIFs keep running until stopped, with the same limit as Manual.
+- **Fit to Size** in the redesigned GIF editor measures a new copy under 1, 2, 5, or 10 MB or a custom KB/MB limit. Crop the whole loop, prioritize **Sharp text** or **Smooth motion**, and compare **Edited** and **Fitted** at **1:1**. Save writes the exact previewed GIF. With fitting off, **Save Trimmed** works as before.
 - **Settings → About** now has **Update now** when an update is found. Nightly installs and direct App Installer installs download it there, and Windows closes and reopens Tiny Clips. This is UI-only.
 
 ### Changed
+- GIF preview shows the first selected frame immediately, keeps long pauses, and reconstructs partial frames before trimming. A failed save keeps the selected frame visible for retry. The title-bar close button now works like **Keep original**, and opening a GIF leaves any open video trimmer alone.
 - The video trimmer was redesigned:
   - A compact waveform shows the recorded sound, and the trim bar and In/Out values read times instead of percentages.
   - **I** and **O** set In and Out at the playhead, and **Space** plays the selection.

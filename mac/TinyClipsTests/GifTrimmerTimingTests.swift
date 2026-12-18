@@ -176,6 +176,7 @@ final class GifTrimmerTimingTests: XCTestCase {
             let url = folder.appendingPathComponent("original.gif")
             let original = Data("not a GIF".utf8)
             try original.write(to: url)
+            XCTAssertThrowsError(try GifEditorSource(contentsOf: url))
             XCTAssertThrowsError(try GifCaptureData(contentsOf: url))
             XCTAssertThrowsError(try GifWriter.writeGIF(makeData(maxWidth: 0), to: url))
             XCTAssertEqual(try Data(contentsOf: url), original)
@@ -251,5 +252,188 @@ final class GifTrimmerTimingTests: XCTestCase {
         XCTAssertFalse(model.isPlaying)
         XCTAssertEqual(model.currentFrameIndex, 0)
         XCTAssertEqual(clock.actions.count, 2)
+    }
+
+    func testDisposalBeforeSelectionAndTransparentCropRoundTrip() throws {
+        // Red canvas, green patch/previous, blue patch/background, green patch. The kept
+        // range begins on a patch and its last frame needs a transparent pixel.
+        let data = try XCTUnwrap(Data(base64Encoded:
+            "R0lGODlhBAABAIEAAAAAAP8AAAD/AAAA/yH/C05FVFNDQVBFMi4wAwEAAAAh+QQFCgAAACwAAAAABAABAAACBAzDMAUAIfkEDTIAAAAsAAAAAAIAAQAAAgIEVQAh+QQJFAAAACwCAAAAAQABAAACAlwBACH5BAUjAAAALAMAAAABAAEAAAICVAEAOw=="))
+        try withFolder { folder in
+            let url = folder.appendingPathComponent("patches.gif")
+            try data.write(to: url)
+            let source = try GifEditorSource(contentsOf: url)
+            let reader = source.reader()
+            let blue = try pixels(reader.read(2))
+            XCTAssertGreaterThan(blue[4], 200)
+            XCTAssertGreaterThan(blue[10], 200)
+            let last = try pixels(reader.read(3))
+            XCTAssertEqual(last[11], 0)
+            XCTAssertGreaterThan(last[13], 200)
+            XCTAssertGreaterThan(try pixels(reader.read(1))[5], 200)
+
+            let crop = CGRect(x: 1, y: 0, width: 3, height: 1)
+            let edit = GifEdit(source: source, range: 1...3, speed: 1, crop: crop)
+            let output = try GifFitter.trim(edit)
+            let saved = try output.save(to: url, asCopy: true)
+            XCTAssertNotEqual(saved, url)
+            XCTAssertEqual(try Data(contentsOf: url), data)
+            let decoded = try GifCaptureData(contentsOf: saved)
+            XCTAssertEqual(decoded.frames.map(\.width), [3, 3, 3])
+            assertDelays(decoded.timing.frameDelays, [0.5, 0.2, 0.35])
+            XCTAssertGreaterThan(try pixels(decoded.frames[0])[1], 200)
+            XCTAssertEqual(try pixels(decoded.frames[2])[7], 0)
+
+            let full = GifEdit(source: source, range: 0...3, speed: 1, crop: nil)
+            guard case .winner(let reused) = try GifFitter.measure(full, limit: .init(bytes: data.count + 1, priority: .sharpText))
+            else { return XCTFail("The untouched loop already fits") }
+            XCTAssertEqual(reused.file.data, data)
+        }
+    }
+
+    func testExactThresholdAndStagedPublicationOfAPreviewedCapture() throws {
+        let source = GifEditorSource(capture: try makeData(delays: [0.1], maxWidth: 32))
+        let edit = GifEdit(source: source, range: 0...0, speed: 2, crop: CGRect(x: 3, y: 0, width: 1, height: 1))
+        let bytes = try GifFitter.trim(edit).byteCount
+        for cap in [bytes - 1, bytes] {
+            let result = try GifFitter.measure(edit, limit: .init(bytes: cap, priority: .smoothMotion))
+            guard case .missed(let smallest) = result else { return XCTFail("Must be strictly below the cap") }
+            XCTAssertEqual(smallest, bytes)
+        }
+        let result = try GifFitter.measure(edit, limit: .init(bytes: bytes + 1, priority: .sharpText))
+        guard case .winner(let winner) = result else { return XCTFail("Expected a fitting single frame") }
+        XCTAssertTrue(winner.file.loops)
+        XCTAssertEqual(winner.samples.map(\.duration), [5])
+        try withFolder { folder in
+            let target = folder.appendingPathComponent("fit.gif")
+            let original = Data("keep me".utf8)
+            try original.write(to: target)
+            XCTAssertThrowsError(try winner.save(to: folder.appendingPathComponent("missing/new.gif"), asCopy: true))
+            let copy = try winner.save(to: target, asCopy: true)
+            XCTAssertNotEqual(copy, target)
+            XCTAssertEqual(try Data(contentsOf: target), original)
+            XCTAssertEqual(try Data(contentsOf: copy), winner.file.data)
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, 2)
+        }
+    }
+
+    private final class VideoFrames: @unchecked Sendable {
+        private let lock = NSLock()
+        private var readCount = 0
+        private var releaseCount = 0
+        let images: [CGImage]
+        var reads: Int { lock.withLock { readCount } }
+        var releases: Int { lock.withLock { releaseCount } }
+
+        init(_ images: [CGImage]) { self.images = images }
+
+        func source(starts: [Double], end: Double) throws -> GifEditorSource {
+            try GifEditorSource.video(width: 64, height: 32, starts: starts, duration: end, suggestedName: "Demo.gif",
+                                      readFrame: { [self] index in
+                lock.withLock { readCount += 1 }
+                return images[index]
+            }, onClose: { [self] in lock.withLock { releaseCount += 1 } })
+        }
+    }
+
+    func testVideoSelectionReplaysRelativeFramesAndBothGridsRetainTheLastState() throws {
+        let video = VideoFrames(try makeData().frames)
+        XCTAssertThrowsError(try video.source(starts: [0.1], end: 1))
+        XCTAssertThrowsError(try video.source(starts: [0, 0], end: 1))
+        XCTAssertThrowsError(try video.source(starts: [0, 1], end: 1))
+        let source = try video.source(starts: [0, 0.1, 0.6], end: 0.8)
+        let edit = GifEdit(source: source, range: 0...2, speed: 2, crop: nil)
+        let result = try GifFitter.measure(edit, limit: .init(bytes: 1_000_000, priority: .sharpText))
+        guard case .winner(let winner) = result else { return XCTFail("Expected a measured GIF") }
+        XCTAssertEqual(winner.samples.map(\.duration), [5, 25, 10])
+        XCTAssertEqual(video.reads, 6)
+        XCTAssertTrue(try source.reader().read(0) === video.images[0])
+        source.close()
+        source.close()
+        XCTAssertEqual(video.releases, 1)
+        XCTAssertThrowsError(try source.reader().read(0))
+
+        let motion = VideoFrames(try makeData(delays: Array(repeating: 0.1, count: 6)).frames)
+        let short = try motion.source(starts: [0, 0.03, 0.06, 0.09, 0.59, 0.62], end: 0.625)
+        defer { short.close() }
+        let clip = GifEdit(source: short, range: 0...5, speed: 1, crop: CGRect(x: 0, y: 0, width: 50, height: 20))
+        let sharp = clip.candidates(merged: clip.samples, priority: .sharpText)
+        let smooth = clip.candidates(merged: clip.samples, priority: .smoothMotion)
+        XCTAssertEqual(sharp[1].size.width, 50)
+        XCTAssertLessThan(sharp[1].samples.count, 6)
+        XCTAssertEqual(smooth[1].size.width, 40)
+        XCTAssertEqual(smooth[1].samples.count, 6)
+        XCTAssertLessThanOrEqual(sharp.count, 9)
+        for pass in sharp + smooth {
+            XCTAssertEqual(pass.samples.first?.sourceIndex, 0)
+            XCTAssertEqual(pass.samples.last?.sourceIndex, 5)
+            XCTAssertEqual(pass.samples.last?.duration, 1)
+            XCTAssertEqual(pass.samples.map(\.duration).reduce(0, +), 63)
+            XCTAssertTrue(pass.samples.contains { $0.sourceIndex == 3 && $0.duration >= 50 })
+        }
+    }
+
+    func testCanceledVideoReadFinishesBeforeItsLeaseIsReleased() async throws {
+        let frame = try makeData().frames[0]
+        let reading = expectation(description: "Reading a frame")
+        let resume = DispatchSemaphore(value: 0)
+        let release = expectation(description: "Released the input once")
+        let source = try GifEditorSource.video(width: 64, height: 32, starts: [0], duration: 1, suggestedName: "Test.gif",
+                                              readFrame: { _ in
+            reading.fulfill()
+            guard resume.wait(timeout: .now() + 5) == .success else { throw GifEditorError.badFrame(0) }
+            return frame
+        }, onClose: { release.fulfill() })
+        let read = Task.detached { try source.reader().read(0) }
+        await fulfillment(of: [reading], timeout: 5)
+        read.cancel()
+        let close = Task.detached { source.close() }
+        resume.signal()
+        do {
+            _ = try await read.value
+            XCTFail("A canceled reader must not return its frame")
+        } catch is CancellationError {}
+        await close.value
+        source.close()
+        await fulfillment(of: [release], timeout: 5)
+    }
+
+    @MainActor
+    func testChangingCropInvalidatesSaveAndAStaleMeasurementCannotPublish() async throws {
+        let model = GifTrimmerViewModel(gifData: try makeData(maxWidth: 32))
+        defer { model.close() }
+        XCTAssertTrue(model.canSave)
+        model.preset = 1
+        let first = model.measurementTask
+        XCTAssertFalse(model.canSave)
+        model.startCrop()
+        model.draft = CGRect(x: 2, y: 1, width: 30, height: 16)
+        model.finishCrop(apply: true)
+        await first?.value
+        await model.measurementTask?.value
+        let winner = try XCTUnwrap(model.winner)
+        await model.previewTask?.value
+        XCTAssertTrue(model.canSave)
+        XCTAssertTrue(model.showingFitted)
+        XCTAssertEqual(winner.file.width, 30)
+        XCTAssertEqual(winner.file.height, 16)
+        let decoded = try GifFrameReader(file: winner.file).read(0)
+        XCTAssertEqual(try pixels(XCTUnwrap(model.currentFrameCGImage)), try pixels(decoded))
+        model.seekTo(frame: 2)
+        model.selectPreview(fitted: false)
+        XCTAssertEqual(model.instant, 60)
+        XCTAssertEqual(model.currentFrameIndex, 2)
+        model.startCrop()
+        model.draft = nil
+        model.finishCrop(apply: false)
+        XCTAssertEqual(model.edit.crop?.width, 30)
+        model.speed = 2
+        XCTAssertNil(model.winner)
+        XCTAssertFalse(model.canSave)
+        model.cancelMeasurement()
+        await model.measurementTask?.value
+        XCTAssertNil(model.winner)
+        model.preset = 0
+        XCTAssertTrue(model.canSave)
     }
 }
