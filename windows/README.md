@@ -85,6 +85,12 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   With the canvas focused, `Alt+Left` or `Alt+Up` trims the right or bottom edge. Use `Alt+Right`
   or `Alt+Down` to expand, arrows to move, and `Shift` for ten-pixel steps. Press `Enter` or
   choose **Apply crop** to commit. The initial handles alone do not change the image.
+  Crops never discard pixels while the editor is open: choosing **Crop** again shows the whole
+  original dimmed with the handles on the applied crop, so you can widen it again. **Select all**
+  then **Apply crop** removes the crop, and `Esc` resets the selection without uncropping.
+  Annotations stay editable; marks outside the crop are hidden and kept, and reappear when the
+  crop is widened. Each applied crop is one undo step. **Copy** and **Save** use the last applied
+  crop, and **Expand canvas to fit annotations** is paused while a crop is applied.
   In **Magnify** (`M`), click a detail to add a lens, or focus the canvas and press `Enter` to place it at the image center. Drag the lens to
   refocus or its rim handle to resize. **Zoom** ranges from 1× to 5× (default 2×); **Size** is
   5–100% of the image’s shorter side (default 30%). Turn off **Glass optics** to remove the

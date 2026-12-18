@@ -148,16 +148,19 @@ final class ScreenshotRedactionTests: XCTestCase {
         )
 
         XCTAssertTrue(editor.applyCrop())
-        let actual = try XCTUnwrap(
+        let output = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
+        XCTAssertEqual(output.pixelsWide, expected.width)
+        XCTAssertEqual(output.pixelsHigh, expected.height)
+        // The source keeps every pixel, so the crop can be widened or undone later.
+        let unchanged = try XCTUnwrap(
             editor.originalImage?.cgImage(forProposedRect: nil, context: nil, hints: nil)
         )
-        XCTAssertEqual(actual.width, expected.width)
-        XCTAssertEqual(actual.height, expected.height)
+        XCTAssertEqual(unchanged.width, 20)
+        XCTAssertEqual(unchanged.height, 12)
 
         let expectedBitmap = NSBitmapImageRep(cgImage: expected)
-        let actualBitmap = NSBitmapImageRep(cgImage: actual)
         let expectedColor = try XCTUnwrap(expectedBitmap.colorAt(x: 5, y: 3)?.usingColorSpace(.sRGB))
-        let actualColor = try XCTUnwrap(actualBitmap.colorAt(x: 5, y: 3)?.usingColorSpace(.sRGB))
+        let actualColor = try XCTUnwrap(output.colorAt(x: 5, y: 3)?.usingColorSpace(.sRGB))
         XCTAssertEqual(actualColor.redComponent, expectedColor.redComponent, accuracy: 0.05)
         XCTAssertEqual(actualColor.greenComponent, expectedColor.greenComponent, accuracy: 0.05)
         XCTAssertEqual(actualColor.blueComponent, expectedColor.blueComponent, accuracy: 0.05)
@@ -258,9 +261,14 @@ final class ScreenshotRedactionTests: XCTestCase {
         editor.selectedTool = .crop
         editor.handleDragEnd(start: CGPoint(x: 0.5, y: 0.2), end: CGPoint(x: 0.8, y: 0.6))
         XCTAssertTrue(editor.applyCrop())
+        // A lens straddling the crop reads only applied pixels, so red from outside never leaks in.
         let crop = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
-        XCTAssertLessThan(try luminance(crop, x: 5, y: 5), 0.01)
+        XCTAssertEqual(crop.pixelsWide, 60)
+        XCTAssertEqual(crop.pixelsHigh, 40)
+        let leaked = try XCTUnwrap(crop.colorAt(x: 5, y: 5)?.usingColorSpace(.sRGB))
+        XCTAssertLessThan(leaked.redComponent * leaked.alphaComponent, 0.5)
         editor.undo()
+        XCTAssertNil(editor.appliedCropPixelRect)
         XCTAssertEqual(editor.annotations.last?.rect, lens.rect)
     }
 

@@ -1575,9 +1575,14 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         editor.handleDragEnd(start: CGPoint(x: 1.2, y: 0.5), end: left, displaySize: size)
         XCTAssertEqual(editor.cropSelectionPixelRect, CGRect(x: 0, y: 50, width: 400, height: 50))
         XCTAssertTrue(editor.applyCrop())
-        let cropped = try XCTUnwrap(editor.originalImage?.representations.first)
+        let cropped = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
         XCTAssertEqual(cropped.pixelsWide, 400)
         XCTAssertEqual(cropped.pixelsHigh, 50)
+        // The crop is a view of the source, which keeps every pixel.
+        let source = try XCTUnwrap(editor.originalImage?.representations.first)
+        XCTAssertEqual(source.pixelsWide, 400)
+        XCTAssertEqual(source.pixelsHigh, 200)
+        XCTAssertEqual(editor.appliedCropPixelRect, CGRect(x: 0, y: 50, width: 400, height: 50))
     }
 
     @MainActor
@@ -1697,6 +1702,240 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         XCTAssertTrue(editor.hasUnsavedChanges)
         editor.expandsCanvasForAnnotations = true
         XCTAssertFalse(editor.hasUnsavedChanges)
+    }
+
+    // MARK: - Editable crop
+
+    @MainActor
+    func testAppliedCropMapsSourcePointsIntoTheFrameAndWideningKeepsMarksEditable() throws {
+        let (editor, cleanup) = try makeEditor(width: 800, height: 600)
+        defer { cleanup() }
+        editor.canvasPadding = 0
+        editor.exportFramePreset = .original
+        editor.annotations = [ScreenshotAnnotation(tool: .rectangle, rect: CGRect(x: 160.0 / 800, y: 90.0 / 600, width: 40.0 / 800, height: 40.0 / 600),
+                                                   color: .red, lineWidth: 4, text: "", points: [])]
+
+        XCTAssertTrue(applyCrop(editor, to: CGRect(x: 100, y: 50, width: 400, height: 200), sourceSize: CGSize(width: 800, height: 600)))
+        XCTAssertEqual(editor.appliedCropPixelRect, CGRect(x: 100, y: 50, width: 400, height: 200))
+        XCTAssertEqual(framePoint(of: CGPoint(x: 160, y: 90), in: editor, sourceSize: CGSize(width: 800, height: 600)), CGPoint(x: 60, y: 40))
+        XCTAssertEqual(sourcePixelSize(of: editor), CGSize(width: 800, height: 600))
+        var output = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
+        XCTAssertEqual(output.pixelsWide, 400)
+        XCTAssertEqual(output.pixelsHigh, 200)
+        XCTAssertGreaterThan(try XCTUnwrap(output.colorAt(x: 61, y: 60)?.usingColorSpace(.deviceRGB)).redComponent, 0.8)
+        XCTAssertLessThan(try XCTUnwrap(output.colorAt(x: 61, y: 60)?.usingColorSpace(.deviceRGB)).greenComponent, 0.5)
+
+        // Move the still-editable mark by (+20, +10) source pixels, then reframe wider.
+        editor.annotations[0].rect = editor.annotations[0].rect.offsetBy(dx: 20.0 / 800, dy: 10.0 / 600)
+        XCTAssertTrue(applyCrop(editor, to: CGRect(x: 40, y: 20, width: 600, height: 300), sourceSize: CGSize(width: 800, height: 600)))
+        XCTAssertEqual(framePoint(of: CGPoint(x: 180, y: 100), in: editor, sourceSize: CGSize(width: 800, height: 600)), CGPoint(x: 140, y: 80))
+        output = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
+        XCTAssertEqual(output.pixelsWide, 600)
+        XCTAssertEqual(output.pixelsHigh, 300)
+        XCTAssertGreaterThan(try XCTUnwrap(output.colorAt(x: 141, y: 100)?.usingColorSpace(.deviceRGB)).redComponent, 0.8)
+        XCTAssertLessThan(try XCTUnwrap(output.colorAt(x: 141, y: 100)?.usingColorSpace(.deviceRGB)).greenComponent, 0.5)
+        XCTAssertGreaterThan(try XCTUnwrap(output.colorAt(x: 121, y: 90)?.usingColorSpace(.deviceRGB)).greenComponent, 0.9)
+        XCTAssertEqual(editor.annotations.count, 1)
+    }
+
+    @MainActor
+    func testCropAppliesAndMarkEditsShareOneChronologicalHistory() throws {
+        let (editor, cleanup) = try makeEditor(width: 800, height: 600)
+        defer { cleanup() }
+        let size = CGSize(width: 800, height: 600)
+        let first = CGRect(x: 100, y: 50, width: 400, height: 200)
+        let second = CGRect(x: 40, y: 20, width: 600, height: 300)
+        editor.annotations = [
+            ScreenshotAnnotation(tool: .rectangle, rect: CGRect(x: 0.1, y: 0.1, width: 0.2, height: 0.2),
+                                 color: .red, lineWidth: 4, text: "", points: []),
+            ScreenshotAnnotation(tool: .rectangle, rect: CGRect(x: 0.3, y: 0.2, width: 0.2, height: 0.1),
+                                 color: .blue, lineWidth: 4, text: "", points: [])
+        ]
+
+        XCTAssertTrue(applyCrop(editor, to: first, sourceSize: size))
+        editor.selectedAnnotationIndex = 0
+        XCTAssertTrue(editor.updateSelectedShapeLineWidth(8))
+        editor.selectedAnnotationIndex = 1
+        XCTAssertTrue(editor.updateSelectedShapeLineWidth(10))
+        XCTAssertTrue(applyCrop(editor, to: second, sourceSize: size))
+
+        func assertState(_ crop: CGRect?, _ widths: [CGFloat], line: UInt = #line) {
+            XCTAssertEqual(editor.appliedCropPixelRect, crop, line: line)
+            XCTAssertEqual(editor.annotations.map(\.lineWidth), widths, line: line)
+            XCTAssertEqual(sourcePixelSize(of: editor), size, line: line)
+        }
+
+        assertState(second, [8, 10])
+        editor.undo(); assertState(first, [8, 10])
+        editor.undo(); assertState(first, [8, 4])
+        editor.undo(); assertState(first, [4, 4])
+        editor.undo(); assertState(nil, [4, 4])
+        XCTAssertFalse(editor.canUndo)
+
+        editor.redo(); assertState(first, [4, 4])
+        editor.redo(); assertState(first, [8, 4])
+        editor.redo(); assertState(first, [8, 10])
+        editor.redo(); assertState(second, [8, 10])
+        XCTAssertFalse(editor.canRedo)
+
+        editor.undo()
+        XCTAssertTrue(editor.canRedo)
+        editor.selectedTool = .move
+        editor.selectedAnnotationIndex = 0
+        XCTAssertTrue(editor.updateSelectedShapeLineWidth(12))
+        XCTAssertFalse(editor.canRedo)
+        assertState(first, [12, 10])
+    }
+
+    @MainActor
+    func testUnchangedApplyOrOpeningCropMakesNoHistoryAndKeepsRedo() throws {
+        let (editor, cleanup) = try makeEditor(width: 800, height: 600)
+        defer { cleanup() }
+        let size = CGSize(width: 800, height: 600)
+        let crop = CGRect(x: 100, y: 50, width: 400, height: 200)
+        editor.annotations = [ScreenshotAnnotation(tool: .rectangle, rect: CGRect(x: 0.2, y: 0.2, width: 0.2, height: 0.2),
+                                                   color: .red, lineWidth: 4, text: "", points: [])]
+        XCTAssertTrue(applyCrop(editor, to: crop, sourceSize: size))
+        editor.selectedAnnotationIndex = 0
+        XCTAssertTrue(editor.updateSelectedShapeLineWidth(8))
+        editor.undo()
+        XCTAssertTrue(editor.canRedo)
+
+        // Opening Crop preselects the applied frame, so Apply has nothing to change.
+        editor.selectedTool = .crop
+        XCTAssertFalse(editor.hasCropDraftChanges)
+        XCTAssertFalse(editor.applyCrop())
+        editor.selectedTool = .move
+        XCTAssertFalse(applyCrop(editor, to: crop, sourceSize: size))
+        editor.selectedTool = .move
+        XCTAssertEqual(editor.appliedCropPixelRect, crop)
+        XCTAssertTrue(editor.canRedo)
+
+        editor.undo()
+        XCTAssertNil(editor.appliedCropPixelRect)
+        XCTAssertFalse(editor.canUndo)
+        editor.redo()
+        editor.redo()
+        XCTAssertEqual(editor.appliedCropPixelRect, crop)
+        XCTAssertEqual(editor.annotations.first?.lineWidth, 8)
+    }
+
+    @MainActor
+    func testSelectAllThenApplyRemovesTheCropInOneUndoStep() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let crop = CGRect(x: 100, y: 50, width: 200, height: 100)
+        XCTAssertTrue(applyCrop(editor, to: crop, sourceSize: CGSize(width: 400, height: 200)))
+
+        editor.selectedTool = .crop
+        editor.selectEntireImageForCrop()
+        XCTAssertTrue(editor.applyCrop())
+        XCTAssertNil(editor.appliedCropPixelRect)
+        let output = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
+        XCTAssertEqual(output.pixelsWide, 400)
+        XCTAssertEqual(output.pixelsHigh, 200)
+
+        editor.undo()
+        XCTAssertEqual(editor.appliedCropPixelRect, crop)
+        editor.undo()
+        XCTAssertNil(editor.appliedCropPixelRect)
+        XCTAssertFalse(editor.canUndo)
+    }
+
+    @MainActor
+    func testMarksOutsideTheCropAreHiddenNotDeleted() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.canvasPadding = 0
+        editor.exportFramePreset = .original
+        let outside = ScreenshotAnnotation(tool: .rectangle, rect: CGRect(x: 0.6, y: 0.2, width: 0.2, height: 0.4),
+                                           color: .red, lineWidth: 4, text: "", points: [])
+        let inside = ScreenshotAnnotation(tool: .rectangle, rect: CGRect(x: 0.1, y: 0.1, width: 0.2, height: 0.2),
+                                          color: .blue, lineWidth: 4, text: "", points: [])
+        editor.annotations = [outside, inside]
+        XCTAssertTrue(applyCrop(editor, to: CGRect(x: 0, y: 0, width: 200, height: 200), sourceSize: CGSize(width: 400, height: 200)))
+
+        XCTAssertTrue(editor.isAnnotationHidden(editor.annotations[0]))
+        XCTAssertFalse(editor.isAnnotationHidden(editor.annotations[1]))
+        XCTAssertEqual(editor.previewAnnotationsInDrawOrder.count, 1)
+        XCTAssertNil(editor.annotationIndex(at: CGPoint(x: 0.6, y: 0.4)))
+        editor.selectedAnnotationIndex = 0
+        XCTAssertNil(editor.editableSelectionIndex)
+        XCTAssertFalse(editor.deleteSelectedAnnotation())
+        XCTAssertEqual(editor.annotations.count, 2)
+
+        // Crop mode shows the whole source, including marks outside the applied frame.
+        editor.selectedTool = .crop
+        XCTAssertEqual(editor.previewAnnotationsInDrawOrder.count, 2)
+        editor.selectedTool = .move
+
+        editor.selectedAnnotationIndex = 1
+        XCTAssertTrue(editor.deleteSelectedAnnotation())
+        XCTAssertEqual(editor.annotations.count, 1)
+
+        editor.selectedTool = .crop
+        editor.selectEntireImageForCrop()
+        XCTAssertTrue(editor.applyCrop())
+        XCTAssertEqual(editor.annotations.count, 1)
+        XCTAssertFalse(editor.isAnnotationHidden(editor.annotations[0]))
+        XCTAssertEqual(editor.previewAnnotationsInDrawOrder.count, 1)
+        let output = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
+        XCTAssertGreaterThan(try XCTUnwrap(output.colorAt(x: 241, y: 80)?.usingColorSpace(.deviceRGB)).redComponent, 0.8)
+        XCTAssertLessThan(try XCTUnwrap(output.colorAt(x: 241, y: 80)?.usingColorSpace(.deviceRGB)).greenComponent, 0.5)
+    }
+
+    @MainActor
+    func testCropOutputSizeIncludesPaddingAndScaleAndOverridesCanvasExpansion() throws {
+        let (editor, cleanup) = try makeEditor(width: 800, height: 600)
+        defer { cleanup() }
+        editor.exportFramePreset = .original
+        editor.canvasPadding = 20
+        editor.saveScale = 50
+        editor.expandsCanvasForAnnotations = true
+        editor.annotations = [ScreenshotAnnotation(tool: .rectangle, rect: CGRect(x: 0.2, y: 0.2, width: 0.2, height: 0.2),
+                                                   color: .red, lineWidth: 4, text: "", points: [])]
+        XCTAssertTrue(applyCrop(editor, to: CGRect(x: 100, y: 50, width: 400, height: 200), sourceSize: CGSize(width: 800, height: 600)))
+
+        XCTAssertEqual(editor.outputResolutionText, "220 × 120 px")
+        XCTAssertTrue(editor.expandsCanvasForAnnotations)
+        XCTAssertFalse(editor.effectiveExpandsCanvasForAnnotations)
+        let output = try XCTUnwrap(editor.renderFinalImage())
+        XCTAssertEqual(output.pixelsWide, 440)
+        XCTAssertEqual(output.pixelsHigh, 240)
+
+        editor.clearAnnotations()
+        XCTAssertTrue(editor.annotations.isEmpty)
+        XCTAssertEqual(editor.appliedCropPixelRect, CGRect(x: 100, y: 50, width: 400, height: 200))
+        editor.undo()
+        XCTAssertEqual(editor.annotations.count, 1)
+        XCTAssertEqual(editor.appliedCropPixelRect, CGRect(x: 100, y: 50, width: 400, height: 200))
+    }
+
+    /// Applies a crop given in source pixels with the keyboard path, starting from the whole image.
+    @MainActor
+    private func applyCrop(_ editor: ScreenshotEditorViewModel, to rect: CGRect, sourceSize: CGSize) -> Bool {
+        editor.selectedTool = .crop
+        editor.selectEntireImageForCrop()
+        editor.adjustCropSelection(growingBy: CGSize(width: rect.width - sourceSize.width,
+                                                     height: rect.height - sourceSize.height))
+        editor.adjustCropSelection(movingBy: CGSize(width: rect.minX, height: rect.minY))
+        let applied = editor.applyCrop()
+        editor.selectedTool = .move
+        return applied
+    }
+
+    @MainActor
+    private func sourcePixelSize(of editor: ScreenshotEditorViewModel) -> CGSize? {
+        editor.originalImage?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            .map { CGSize(width: $0.width, height: $0.height) }
+    }
+
+    /// Where a source pixel lands in the applied frame.
+    @MainActor
+    private func framePoint(of sourcePoint: CGPoint, in editor: ScreenshotEditorViewModel, sourceSize: CGSize) -> CGPoint {
+        let frame = editor.visibleNormalizedRect
+        return CGPoint(x: ((sourcePoint.x / sourceSize.width - frame.minX) * sourceSize.width).rounded(),
+                       y: ((sourcePoint.y / sourceSize.height - frame.minY) * sourceSize.height).rounded())
     }
 
     // MARK: - Helpers

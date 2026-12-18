@@ -9,7 +9,8 @@
     Run with no screenshot editors open. Also checks live output-resolution metadata on initial
     load, scale/focus return, and padding changes. Reset is a consistency smoke check because it
     retains scale/padding; manually check crop -> reset for changing source dimensions.
-    A crop must be undoable as a document operation and must restore its editable annotations.
+    A crop must be undoable as an ordinary edit, keep annotations editable, and reframe from the
+    original when Crop is reopened; Select all then Apply removes it.
     Also smoke-checks immediate close after capture and Reset. These timing-sensitive UI checks
     cannot prove late bitmap disposal; closed UIA elements cannot be queried reliably.
 
@@ -489,6 +490,39 @@ Test-UI "Undo crop restores the full document and editable annotations" {
     if ($annotations.Count -ne 1) {
         throw "Crop undo did not restore the editable annotation."
     }
+}
+
+Test-UI "Reopening Crop reframes from the original and Select all removes the crop" {
+    Invoke-UI invoke "Fit screenshot to viewport" @firstTarget
+    Invoke-UI invoke "EditorToolCrop" @firstTarget
+    Invoke-UI drag (Get-CanvasPoint .2 .2) (Get-CanvasPoint .8 .8) @firstTarget
+    Invoke-UI wait-for "EditorApplyCropButton" @firstTarget -p IsEnabled --value True -t 3000 | Out-Null
+    Invoke-UI invoke "EditorApplyCropButton" @firstTarget
+    # Apply returns to Select; the label is still an annotation, not flattened pixels.
+    Invoke-UI wait-for "EditorToolSelect" @firstTarget -p IsChecked --value True -t 3000 | Out-Null
+    $croppedResolution = Invoke-UI get-value "EditorImageSizeText" @firstTarget
+    if ($croppedResolution -eq $scaledOutputResolution) { throw "Crop did not change the output size." }
+
+    # The handles start on the applied crop: nothing to apply until they change.
+    Invoke-UI invoke "EditorToolCrop" @firstTarget
+    Invoke-UI wait-for "OverlayCanvas" @firstTarget -p Name --value "applied" --contains -t 5000 | Out-Null
+    Invoke-UI wait-for "EditorApplyCropButton" @firstTarget -p IsEnabled --value False -t 3000 | Out-Null
+    Assert-OutputResolution $croppedResolution | Out-Null
+    Invoke-UI invoke "EditorSelectAllCropButton" @firstTarget
+    Invoke-UI wait-for "EditorApplyCropButton" @firstTarget -p IsEnabled --value True -t 3000 | Out-Null
+    # A draft is not output: Copy and Save still use the applied crop.
+    Assert-OutputResolution $croppedResolution | Out-Null
+    Invoke-UI invoke "EditorApplyCropButton" @firstTarget
+    Assert-OutputResolution $scaledOutputResolution | Out-Null
+
+    # Removing the crop is one step; the next Undo reverses the crop itself.
+    Invoke-UI invoke "EditorUndoButton" @firstTarget
+    Assert-OutputResolution $croppedResolution | Out-Null
+    Invoke-UI invoke "EditorUndoButton" @firstTarget
+    Assert-OutputResolution $scaledOutputResolution | Out-Null
+    $annotations = @((Invoke-UI search "multi-editor regression" @firstTarget --json | ConvertFrom-Json).matches |
+        Where-Object { $_.name -eq "multi-editor regression" })
+    if ($annotations.Count -ne 1) { throw "Reframing lost the editable annotation." }
 }
 
 Test-UI "Alt+F4 dismisses the background picker before discard confirmation" {

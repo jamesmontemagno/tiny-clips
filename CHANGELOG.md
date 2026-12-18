@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 ### Changed
 - With the countdown off, the **Screenshot Region** shortcut now freezes the screen before you select so you can capture menus and tooltips. Snap and magnify still work on frozen selections. (#825)
 - Settings has dedicated **Capture Behavior** and **Files & Saving** pages. Temporary files and their purge action are in **Files & Saving**; **Reset all settings** stays in **General**. Saved preferences and Agent Control are unchanged.
+- **Crop in the macOS screenshot editor can now be changed later.** Applying a crop keeps the full screenshot, so you can open Crop again to widen, move, or remove it (Select All, then Apply). Annotations stay editable, and marks outside the crop are hidden rather than deleted. Undo steps through crops and edits in the order you made them. Copy and Save use the last applied crop, and **Expand canvas to fit annotations** is off while a crop is applied, without changing the setting.
 
 ### Fixed
 - macOS nightlies no longer fail the exported app's identity check because its internal bundle name differs from the nightly display name.

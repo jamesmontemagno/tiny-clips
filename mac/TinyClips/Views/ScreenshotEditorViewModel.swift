@@ -6,10 +6,9 @@ import SwiftUI
 private struct EditorCanvasState {
     let annotations: [ScreenshotAnnotation]
     let nextNumberLabel: Int
-    /// The image the annotations are normalized against. Applying a crop replaces it, so history
-    /// keeps the reference (not a copy) to restore the pre-crop pixels on undo.
-    let image: NSImage?
-    let imagePixelSize: CGSize
+    /// The applied crop in original-image pixels (top-left origin); nil shows the whole source.
+    /// The source image never changes, so one history covers markup and crop edits in order.
+    let appliedCropPixelRect: CGRect?
 }
 
 private enum AnnotationResizeHandle {
@@ -45,10 +44,21 @@ class ScreenshotEditorViewModel: ObservableObject {
             guard oldValue != selectedTool else { return }
             cancelAnnotationDrag()
             selectedAnnotationIndex = nil
-            // The crop selection belongs to the Crop tool for the same reason.
-            if oldValue == .crop {
+            // The crop selection belongs to the Crop tool for the same reason. Opening Crop
+            // preselects the applied frame; leaving it drops any unapplied reframe.
+            if oldValue == .crop || selectedTool == .crop {
                 clearCropSelection()
             }
+        }
+    }
+    /// The applied crop in original-image pixels (top-left origin, integral); nil shows the whole
+    /// source. Copy and Save flatten only this frame; `originalImage` itself never changes.
+    @Published private(set) var appliedCropPixelRect: CGRect? {
+        didSet {
+            guard oldValue != appliedCropPixelRect else { return }
+            invalidateSensitiveText()
+            invalidateRedactionPatches()
+            lensPreviews.removeAll()
         }
     }
     @Published var selectedColor: Color = .red
@@ -316,9 +326,15 @@ class ScreenshotEditorViewModel: ObservableObject {
         sensitiveTextRequestID = requestID
         isFindingSensitiveText = true
         sensitiveTextStatus = "Finding sensitive text on this Mac…"
+        // Only the applied frame is scanned; results map back to full-source coordinates.
+        let frame = visibleNormalizedRect
         sensitiveTextTask = Task { [weak self] in
             do {
-                let suggestions = try await recognize(image)
+                let suggestions = try await recognize(image).map {
+                    SensitiveTextSuggestion(kind: $0.kind, text: $0.text,
+                                            rect: Self.sourceNormalizedRect($0.rect, inFrame: frame),
+                                            isApproved: $0.isApproved)
+                }
                 guard !Task.isCancelled, let self, self.sensitiveTextRequestID == requestID else { return }
                 self.sensitiveTextSuggestions = suggestions
                 self.selectedSensitiveTextID = suggestions.first?.id
@@ -421,6 +437,75 @@ class ScreenshotEditorViewModel: ObservableObject {
         )
     }
 
+    // MARK: Applied crop
+
+    /// The pixels Copy and Save use: the applied crop, or the whole source.
+    var visiblePixelRect: CGRect? {
+        appliedCropPixelRect ?? fullImagePixelRect
+    }
+
+    /// The applied frame normalized to the full source; the unit rect when uncropped.
+    var visibleNormalizedRect: CGRect {
+        guard let crop = appliedCropPixelRect, imagePixelSize.width > 0, imagePixelSize.height > 0 else {
+            return ScreenshotEditorCropMath.fullImage
+        }
+        return Self.normalizedRect(crop, in: imagePixelSize)
+    }
+
+    /// The part of the source the canvas shows. Crop mode shows the whole original to reframe.
+    var displayedNormalizedRect: CGRect {
+        selectedTool == .crop ? ScreenshotEditorCropMath.fullImage : visibleNormalizedRect
+    }
+
+    /// An applied crop turns off canvas expansion without changing the saved preference.
+    var effectiveExpandsCanvasForAnnotations: Bool {
+        expandsCanvasForAnnotations && appliedCropPixelRect == nil
+    }
+
+    nonisolated static func normalizedRect(_ pixelRect: CGRect, in size: CGSize) -> CGRect {
+        CGRect(
+            x: pixelRect.minX / size.width,
+            y: pixelRect.minY / size.height,
+            width: pixelRect.width / size.width,
+            height: pixelRect.height / size.height
+        )
+    }
+
+    /// Maps a rect normalized to a cropped frame back to full-source normalized coordinates.
+    nonisolated static func sourceNormalizedRect(_ rect: CGRect, inFrame frame: CGRect) -> CGRect {
+        CGRect(
+            x: frame.minX + rect.minX * frame.width,
+            y: frame.minY + rect.minY * frame.height,
+            width: rect.width * frame.width,
+            height: rect.height * frame.height
+        )
+    }
+
+    func isInsideVisibleFrame(_ point: CGPoint) -> Bool {
+        let frame = visibleNormalizedRect
+        return point.x >= frame.minX && point.x <= frame.maxX && point.y >= frame.minY && point.y <= frame.maxY
+    }
+
+    /// True when a crop leaves no part of the annotation on screen. Hidden marks are kept, not deleted,
+    /// so widening the crop or Undo brings them back.
+    func isAnnotationHidden(_ annotation: ScreenshotAnnotation) -> Bool {
+        guard let crop = appliedCropPixelRect else { return false }
+        return isAnnotation(annotation, outside: crop)
+    }
+
+    /// True when a crop smaller than the source leaves no part of the annotation inside it.
+    private func isAnnotation(_ annotation: ScreenshotAnnotation, outside crop: CGRect) -> Bool {
+        guard imagePixelSize.width > 0, imagePixelSize.height > 0, crop != fullImagePixelRect else {
+            return false
+        }
+        var bounds = annotationPixelBounds(annotation)
+        if bounds.isNull || bounds.isEmpty {
+            bounds = scaledRect(annotation.rect.standardized, imageSize: imagePixelSize, origin: .zero)
+        }
+        // Zero-width lines still count when they cross the frame.
+        return !bounds.insetBy(dx: -0.5, dy: -0.5).intersects(crop)
+    }
+
     func displayLayout(
         in containerSize: CGSize,
         zoomScale: CGFloat = 1,
@@ -436,8 +521,13 @@ class ScreenshotEditorViewModel: ObservableObject {
             )
         }
 
+        let shown = displayedNormalizedRect
+        let shownPixelSize = CGSize(
+            width: max(1, shown.width * imagePixelSize.width),
+            height: max(1, shown.height * imagePixelSize.height)
+        )
         let pixelLayout = ExportFrameLayout.make(
-            imageSize: imagePixelSize,
+            imageSize: shownPixelSize,
             padding: canvasPadding,
             overflow: annotationOverflow,
             preset: exportFramePreset,
@@ -454,8 +544,8 @@ class ScreenshotEditorViewModel: ObservableObject {
 
         return ExportFrameLayout.make(
             imageSize: CGSize(
-                width: imagePixelSize.width * displayScale,
-                height: imagePixelSize.height * displayScale
+                width: shownPixelSize.width * displayScale,
+                height: shownPixelSize.height * displayScale
             ),
             padding: canvasPadding * displayScale,
             overflow: annotationOverflow.scaled(by: displayScale),
@@ -476,7 +566,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         let fitScale = displayLayout(
             in: containerSize,
             backingScale: backingScale
-        ).imageRect.width / imagePixelSize.width
+        ).imageRect.width / max(1, displayedNormalizedRect.width * imagePixelSize.width)
         return ScreenshotEditorZoomMath.nativeSizeScale(fitScale: fitScale, backingScale: backingScale)
     }
 
@@ -502,7 +592,11 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     // Find which annotation is at a normalized point
     func annotationIndex(at point: CGPoint) -> Int? {
-        annotations.drawOrderIndices.reversed().first { contains(point, in: annotations[$0]) }
+        // With a crop applied, only the visible part of a mark can be picked.
+        if appliedCropPixelRect != nil, !isInsideVisibleFrame(point) { return nil }
+        return annotations.drawOrderIndices.reversed().first {
+            !isAnnotationHidden(annotations[$0]) && contains(point, in: annotations[$0])
+        }
     }
 
     private func contains(_ point: CGPoint, in ann: ScreenshotAnnotation) -> Bool {
@@ -715,7 +809,8 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     var editableSelectionIndex: Int? {
         guard selectedTool != .crop, selectedTool != .background, !isEditingText,
-              let index = selectedAnnotationIndex, annotations.indices.contains(index) else { return nil }
+              let index = selectedAnnotationIndex, annotations.indices.contains(index),
+              !isAnnotationHidden(annotations[index]) else { return nil }
         return index
     }
 
@@ -820,7 +915,7 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     func placeLens(at center: CGPoint) {
         guard imagePixelSize.width > 0, imagePixelSize.height > 0,
-              (0...1).contains(center.x), (0...1).contains(center.y) else { return }
+              (0...1).contains(center.x), (0...1).contains(center.y), isInsideVisibleFrame(center) else { return }
         let rect = MagnifyLens.place(at: center, percent: lensSizeDefault, imageSize: imagePixelSize)
         commitAnnotation(ScreenshotAnnotation(tool: .magnify, rect: rect, color: .clear,
                                               lineWidth: 0, text: "", points: [], lens: lensDefault))
@@ -829,14 +924,20 @@ class ScreenshotEditorViewModel: ObservableObject {
     @discardableResult
     func placeLensAtCenter() -> Bool {
         guard selectedTool == .magnify, canvasDrag == nil, originalImage != nil else { return false }
-        placeLens(at: CGPoint(x: 0.5, y: 0.5))
+        placeLens(at: visibleCenter)
         return true
+    }
+
+    /// The center of what Copy and Save include, where keyboard-placed objects land.
+    var visibleCenter: CGPoint {
+        let frame = visibleNormalizedRect
+        return CGPoint(x: frame.midX, y: frame.midY)
     }
 
     @discardableResult
     func cycleLensSelection(backwards: Bool = false) -> Bool {
         guard canvasDrag == nil else { return false }
-        let lenses = annotations.indices.filter { annotations[$0].tool == .magnify }
+        let lenses = annotations.indices.filter { annotations[$0].tool == .magnify && !isAnnotationHidden(annotations[$0]) }
         guard !lenses.isEmpty else { return false }
         if let index = selectedLensIndex, let current = lenses.firstIndex(of: index) {
             let step = backwards ? -1 : 1
@@ -884,7 +985,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     func lensHandle(_ rect: CGRect) -> CGPoint {
-        CGPoint(x: !expandsCanvasForAnnotations && rect.maxX > 1 ? rect.minX : rect.maxX, y: rect.midY)
+        CGPoint(x: !effectiveExpandsCanvasForAnnotations && rect.maxX > visibleNormalizedRect.maxX ? rect.minX : rect.maxX, y: rect.midY)
     }
 
     private var selectedPointerIndex: Int? {
@@ -965,7 +1066,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     func placePointerAtCenter() {
-        placePointerAnnotation(at: CGPoint(x: 0.5, y: 0.5))
+        placePointerAnnotation(at: visibleCenter)
     }
 
     private func normalizedPointerRect(_ rect: CGRect) -> CGRect {
@@ -1120,6 +1221,13 @@ class ScreenshotEditorViewModel: ObservableObject {
         cropRect != nil
     }
 
+    /// True when the crop draft differs from the applied frame, so Apply would change the output.
+    var hasCropDraftChanges: Bool {
+        guard cropRect != nil else { return false }
+        guard let pixels = cropSelectionPixelRect else { return true }
+        return pixels != (appliedCropPixelRect ?? fullImagePixelRect)
+    }
+
     /// The pending selection in image pixels, exactly as Apply Crop would cut it.
     var cropSelectionPixelRect: CGRect? {
         guard let cropRect else { return nil }
@@ -1136,11 +1244,11 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     var canApplyCrop: Bool {
-        !isEditingText && !isAdjustingCropSelection && cropSelectionPixelSize != nil
+        !isEditingText && !isAdjustingCropSelection && cropSelectionPixelSize != nil && hasCropDraftChanges
     }
 
     var hasUnsavedChanges: Bool {
-        if hasPendingChanges || hasCropSelection {
+        if hasPendingChanges || hasCropDraftChanges {
             return true
         }
 
@@ -1175,7 +1283,8 @@ class ScreenshotEditorViewModel: ObservableObject {
         }
 
         // The toggle only changes the export when there are annotations it could expand or clip.
-        if expandsCanvasForAnnotations != initialExpandsCanvasForAnnotations && !annotations.isEmpty {
+        if effectiveExpandsCanvasForAnnotations != (initialExpandsCanvasForAnnotations && appliedCropPixelRect == nil)
+            && !annotations.isEmpty {
             return true
         }
 
@@ -1655,6 +1764,8 @@ class ScreenshotEditorViewModel: ObservableObject {
     private func dragOwner(at point: CGPoint, displaySize: CGSize) -> CanvasDrag {
         guard textEditPosition == nil else { return .ignored }
         if selectedTool == .crop { return .tool(.crop) }
+        // Outside an applied crop nothing is shown, so nothing there responds, handles included.
+        if appliedCropPixelRect != nil, !isInsideVisibleFrame(point) { return .ignored }
         if let index = editableSelectionIndex {
             let annotation = annotations[index]
             if let handle = handleTarget(at: point, for: annotation, displaySize: displaySize, selected: true) {
@@ -2269,38 +2380,27 @@ class ScreenshotEditorViewModel: ObservableObject {
     @discardableResult
     func applyCrop() -> Bool {
         guard canApplyCrop,
-              let selectedCropRect = cropRect,
-              let cropPixelRect = ScreenshotEditorCropMath.pixelRect(for: selectedCropRect, imageSize: imagePixelSize),
-              let flattenedCrop = renderFinalImage(
-                croppingTo: cropPixelRect,
-                includesExportDecorations: false
-              ) else {
+              let cropPixelRect = cropSelectionPixelRect,
+              let fullRect = fullImagePixelRect else {
             return false
         }
+        // Selecting the whole source removes the crop.
+        let newCrop: CGRect? = cropPixelRect == fullRect ? nil : cropPixelRect
+        guard newCrop != appliedCropPixelRect else { return false }
 
-        // Snapshot the uncropped image together with its annotations so Undo can bring both back.
+        // One history step per changed Apply; the source pixels and every mark stay as they are.
         pendingDragHistoryState = nil
         didChangePendingDrag = false
         recordHistory()
-
-        let croppedImage = NSImage(
-            size: ImagePixelDensity.logicalSize(
-                pixelWidth: flattenedCrop.pixelsWide,
-                pixelHeight: flattenedCrop.pixelsHigh,
-                scaleFactor: sourcePixelScale
-            )
-        )
-        flattenedCrop.size = croppedImage.size
-        croppedImage.addRepresentation(flattenedCrop)
-        originalImage = croppedImage
-        imagePixelSize = CGSize(width: flattenedCrop.pixelsWide, height: flattenedCrop.pixelsHigh)
-
-        annotations.removeAll()
+        appliedCropPixelRect = newCrop
         currentAnnotation = nil
-        selectedAnnotationIndex = nil
         pencilPoints = []
-        clearCropSelection()
+        if let index = selectedAnnotationIndex,
+           !annotations.indices.contains(index) || isAnnotationHidden(annotations[index]) {
+            selectedAnnotationIndex = nil
+        }
         selectedTool = .move
+        clearCropSelection()
         cancelTextAnnotation()
         markDirty()
         return true
@@ -2308,12 +2408,14 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     // MARK: - Crop selection
 
+    /// Returns the draft to the applied frame: preselected while Crop is open, otherwise none.
     func clearCropSelection() {
         if case .tool(.crop) = canvasDrag { canvasDrag = .ignored }
         cropDragMode = nil
         cropDragOriginalRect = nil
-        if cropRect != nil {
-            cropRect = nil
+        let draft: CGRect? = selectedTool == .crop && appliedCropPixelRect != nil ? visibleNormalizedRect : nil
+        if cropRect != draft {
+            cropRect = draft
         }
         if isAdjustingCropSelection {
             isAdjustingCropSelection = false
@@ -2461,21 +2563,18 @@ class ScreenshotEditorViewModel: ObservableObject {
         EditorCanvasState(
             annotations: annotations,
             nextNumberLabel: nextNumberLabel,
-            image: originalImage,
-            imagePixelSize: imagePixelSize
+            appliedCropPixelRect: appliedCropPixelRect
         )
     }
 
     private func restoreCanvasState(_ state: EditorCanvasState) {
-        // Annotations are normalized to the image they were drawn on, so both are restored together.
-        if originalImage !== state.image {
-            imagePixelSize = state.imagePixelSize
-            originalImage = state.image
-        }
         let selectedID = selectedAnnotationIsText || selectedLensIndex != nil ? selectedAnnotationIndex.map { annotations[$0].id } : nil
+        appliedCropPixelRect = state.appliedCropPixelRect
         annotations = state.annotations
         nextNumberLabel = state.nextNumberLabel
-        selectedAnnotationIndex = selectedID.flatMap { id in annotations.firstIndex { $0.id == id } }
+        selectedAnnotationIndex = selectedID.flatMap { id in
+            annotations.firstIndex { $0.id == id && !isAnnotationHidden($0) }
+        }
         calloutError = nil
         currentAnnotation = nil
         pencilPoints = []
@@ -2592,7 +2691,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     // MARK: - Private
 
     private func exportBasePixelSize() -> CGSize {
-        guard let imagePixelRect = fullImagePixelRect else { return .zero }
+        guard let imagePixelRect = visiblePixelRect else { return .zero }
         return exportLayout(for: imagePixelRect.size, overflow: liveAnnotationOverflow).frameSize
     }
 
@@ -2603,7 +2702,7 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     /// Room the current annotations need past each image edge, in image pixels.
     var liveAnnotationOverflow: AnnotationOverflowInsets {
-        guard expandsCanvasForAnnotations, imagePixelSize.width > 0, imagePixelSize.height > 0 else { return .zero }
+        guard effectiveExpandsCanvasForAnnotations, imagePixelSize.width > 0, imagePixelSize.height > 0 else { return .zero }
         var bounds = CGRect.null
         for annotation in annotations where annotation.tool.canOverflowImage {
             bounds = bounds.union(annotationPixelBounds(annotation))
@@ -2615,7 +2714,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     /// can grow on every side.
     var annotationReach: CGRect {
         let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
-        guard expandsCanvasForAnnotations, imagePixelSize.width > 0, imagePixelSize.height > 0 else { return unit }
+        guard effectiveExpandsCanvasForAnnotations, imagePixelSize.width > 0, imagePixelSize.height > 0 else { return unit }
         let reach = AnnotationOverflowInsets.maximumPixels(for: imagePixelSize)
         return unit.insetBy(dx: -reach / imagePixelSize.width, dy: -reach / imagePixelSize.height)
     }
@@ -2640,15 +2739,19 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     private func clampedToReach(_ point: CGPoint, for tool: EditTool) -> CGPoint {
-        let area = tool.canOverflowImage ? annotationReach : CGRect(x: 0, y: 0, width: 1, height: 1)
+        let area = appliedCropPixelRect != nil
+            ? visibleNormalizedRect
+            : tool.canOverflowImage ? annotationReach : CGRect(x: 0, y: 0, width: 1, height: 1)
         return CGPoint(x: min(area.maxX, max(area.minX, point.x)), y: min(area.maxY, max(area.minY, point.y)))
     }
 
     /// Where a press may start drawing or select something: the image, or, when the canvas
     /// grows to fit annotations, the whole visible canvas for tools that may leave the image.
+    /// With a crop applied, only the applied frame is shown, so only it accepts presses.
     private func acceptsPress(at point: CGPoint, for tool: EditTool) -> Bool {
+        if appliedCropPixelRect != nil, selectedTool != .crop { return isInsideVisibleFrame(point) }
         if (0...1).contains(point.x) && (0...1).contains(point.y) { return true }
-        guard expandsCanvasForAnnotations, tool.canOverflowImage || tool == .move else { return false }
+        guard effectiveExpandsCanvasForAnnotations, tool.canOverflowImage || tool == .move else { return false }
         return visibleCanvasArea.contains(point)
     }
 
@@ -2794,7 +2897,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     func beginTextAtCenter() {
-        beginText(at: CGPoint(x: 0.5, y: 0.5), centered: true)
+        beginText(at: visibleCenter, centered: true)
     }
 
     private func beginText(at point: CGPoint, centered: Bool = false) {
@@ -3358,7 +3461,8 @@ class ScreenshotEditorViewModel: ObservableObject {
         let limit = preview ? (adjusting ? Self.inlineLensPreviewSide : 2048) : Int.max
         return MagnifyRaster(bounds: bounds, lens: annotation.lens,
                              masks: masks.map { scaledRect($0.standardized, imageSize: imagePixelSize, origin: .zero) },
-                             side: min(limit, Int(ceil(MagnifyLens.visualBounds(bounds).width))))
+                             side: min(limit, Int(ceil(MagnifyLens.visualBounds(bounds).width))),
+                             sourceBounds: appliedCropPixelRect)
     }
 
     func lensPreview(for annotation: ScreenshotAnnotation) -> CGImage? {
@@ -3427,7 +3531,9 @@ class ScreenshotEditorViewModel: ObservableObject {
         if let currentAnnotation {
             preview.append(currentAnnotation)
         }
-        return preview.drawOrderIndices.map { preview[$0] }
+        // Crop mode shows the whole source, so marks outside the applied frame appear there too.
+        let showsHidden = selectedTool == .crop || appliedCropPixelRect == nil
+        return preview.drawOrderIndices.map { preview[$0] }.filter { showsHidden || !isAnnotationHidden($0) }
     }
 
     /// Everything below the opaque redactions, in the order the export stacks it.
@@ -3447,7 +3553,8 @@ class ScreenshotEditorViewModel: ObservableObject {
                 source: source,
                 preset: annotation.redactionBlurPreset,
                 isPixelated: annotation.isPixelatedRedaction,
-                pixelDensity: sourcePixelScale
+                pixelDensity: sourcePixelScale,
+                sourceBounds: appliedCropPixelRect
               ) else {
             return nil
         }
@@ -3497,12 +3604,12 @@ class ScreenshotEditorViewModel: ObservableObject {
         guard let original = originalImage, imagePixelSize.width > 0 else { return nil }
 
         // A pending crop selection never changes the output; only an applied crop does.
-        guard let cropPixelRect = explicitCropPixelRect ?? fullImagePixelRect else {
+        guard let cropPixelRect = explicitCropPixelRect ?? visiblePixelRect else {
             return nil
         }
         // Annotations past the image edges are drawn over the whole canvas, which grows to fit them.
         let drawsAnnotationsOverCanvas = includesExportDecorations && explicitCropPixelRect == nil
-            && expandsCanvasForAnnotations
+            && effectiveExpandsCanvasForAnnotations
         let layout = includesExportDecorations
             ? exportLayout(for: cropPixelRect.size,
                            overflow: drawsAnnotationsOverCanvas ? liveAnnotationOverflow : .zero)
@@ -3616,7 +3723,8 @@ class ScreenshotEditorViewModel: ObservableObject {
 
         // Draw annotations
         func drawAnnotations() -> Bool {
-            for annotation in annotations.drawOrderIndices.map({ annotations[$0] }) {
+            for annotation in annotations.drawOrderIndices.map({ annotations[$0] })
+            where !isAnnotation(annotation, outside: cropPixelRect) {
                 let clipsToImage = drawsAnnotationsOverCanvas && !annotation.tool.canOverflowImage
                 if clipsToImage {
                     context.saveGState()

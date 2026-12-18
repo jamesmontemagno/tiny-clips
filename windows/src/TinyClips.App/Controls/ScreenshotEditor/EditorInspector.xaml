@@ -67,8 +67,27 @@
                     <TextBlock
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="Drag an edge or corner to trim, or draw a selection from the image or margin. Drag inside a selection to move it. With canvas focus, Alt+arrows resize, arrows move, and Shift steps 10 pixels. Enter applies, Esc clears."
+                        Text="Drag an edge or corner to trim, or draw a selection from the image or margin. Drag inside a selection to move it. With canvas focus, Alt+arrows resize, arrows move, and Shift steps 10 pixels. Enter applies, Esc resets. Reopen Crop to reframe; markup stays editable."
                         TextWrapping="Wrap" />
+                    <TextBlock
+                        x:Name="CropOutputNote"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="Copy and Save use the last applied crop."
+                        TextWrapping="Wrap" />
+                    <Button
+                        x:Name="SelectAllCropButton"
+                        HorizontalAlignment="Stretch"
+                        AutomationProperties.AutomationId="EditorSelectAllCropButton"
+                        AutomationProperties.HelpText="Selects the whole original. Apply it to remove the crop."
+                        AutomationProperties.Name="Select all"
+                        Click="OnSelectAllCropClick"
+                        ToolTipService.ToolTip="Select the whole original; apply to remove the crop">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="16" Glyph="&#xE8B3;" />
+                            <TextBlock Text="Select all" />
+                        </StackPanel>
+                    </Button>
                     <Button
                         x:Name="ApplyCropButton"
                         HorizontalAlignment="Stretch"

@@ -41,6 +41,7 @@ public sealed partial class EditorInspector : UserControl
     internal event EventHandler? BackgroundImageRequested;
     internal event EventHandler<Models.BackgroundGalleryItem>? GalleryImageRequested;
     internal event EventHandler? ApplyCropRequested;
+    internal event EventHandler? SelectAllCropRequested;
     internal event EventHandler? TextActionRequested;
 
     private void OnTextActionClick(object sender, RoutedEventArgs e) =>
@@ -69,6 +70,21 @@ public sealed partial class EditorInspector : UserControl
 
     private void OnApplyCropClick(object sender, RoutedEventArgs e) =>
         ApplyCropRequested?.Invoke(this, EventArgs.Empty);
+
+    private void OnSelectAllCropClick(object sender, RoutedEventArgs e) =>
+        SelectAllCropRequested?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>An applied crop clips markup to it, so it suspends canvas growth without changing the setting.</summary>
+    private void SyncExpandCanvasCheck()
+    {
+        ExpandCanvasCheck.IsChecked = _controller.ExpandCanvasForAnnotations;
+        ExpandCanvasCheck.IsEnabled = !_controller.HasAppliedCrop;
+        var help = _controller.HasAppliedCrop
+            ? "Off while a crop is applied: markup is clipped to the crop. Remove the crop to expand the canvas again."
+            : "Adds space on the sides where annotations reach past the screenshot.";
+        ToolTipService.SetToolTip(ExpandCanvasCheck, help);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(ExpandCanvasCheck, help);
+    }
 
     internal void SetBackgroundSelectionBusy(bool busy)
     {
@@ -407,7 +423,7 @@ public sealed partial class EditorInspector : UserControl
         BackgroundStyleChoice.SelectedIndex = 0;
         GradientDirectionSlider.Value = _controller.GradientDirectionDegrees;
         PaddingSlider.Value = _controller.CanvasPadding;
-        ExpandCanvasCheck.IsChecked = _controller.ExpandCanvasForAnnotations;
+        SyncExpandCanvasCheck();
         CornerSlider.Value = _controller.CanvasCornerRadius;
         ShadowSlider.Value = _controller.CanvasShadow;
         ExportFrameCombo.SelectedIndex = (int)_controller.FramePreset;
@@ -1458,7 +1474,7 @@ public sealed partial class EditorInspector : UserControl
             BackgroundImagePlacementChoice.IsEnabled = !_backgroundSelectionBusy && _controller.HasBackgroundImage;
             RemoveBackgroundImageButton.IsEnabled = !_backgroundSelectionBusy && _controller.HasBackgroundImage;
             BackgroundImageName.Text = _backgroundSelectionBusy ? "Choosing image..." : _controller.BackgroundFileName ?? "No image selected";
-            ExpandCanvasCheck.IsChecked = _controller.ExpandCanvasForAnnotations;
+            SyncExpandCanvasCheck();
             UpdateBackgroundStyleUi();
         }
         finally

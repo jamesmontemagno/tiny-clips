@@ -10,6 +10,7 @@ own `CHANGELOG.md` at the repository root.
 - **Settings → About** now has **Update now** when an update is found. Nightly installs and direct App Installer installs download it there, and Windows closes and reopens Tiny Clips. This is UI-only.
 
 ### Changed
+- Screenshot editor crops are now editable. Choose **Crop** again to see the whole original dimmed with handles on the applied crop, then widen, move, or shrink it; **Select all** and **Apply crop** remove it, and `Esc` resets the selection without uncropping. Annotations stay editable, marks outside the crop are hidden rather than deleted, and undo steps through crops and annotation edits in order. **Copy** and **Save** use the last applied crop, and **Expand canvas to fit annotations** is paused while a crop is applied. Editor-only; no Agent API change.
 - With the countdown off, **Screenshot region** now freezes all eligible displays before the selector takes focus, preserving menus and tooltips. Snap and magnify still work. The **Re-capture screen after region selection** setting was removed. To capture later, use a countdown after selection. (#825)
 - The centered countdown stays circular even when Windows widens its window. It fades out during the final second and clears before capture so the last number stays out of screenshots and recordings.
 - Settings has dedicated **Capture Behavior** and **Files & Saving** pages. Temporary files and their purge action are in **Files & Saving**; **Reset all settings** stays in **General**. Saved preferences and Agent Control are unchanged.

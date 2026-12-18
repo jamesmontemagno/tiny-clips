@@ -1273,8 +1273,13 @@ struct ScreenshotEditorView: View {
         .onChange(of: viewModel.canvasPadding) { _, _ in updateZoomForLayoutChange() }
         .onChange(of: viewModel.annotationOverflow) { _, _ in updateZoomForLayoutChange() }
         .onChange(of: viewModel.expandsCanvasForAnnotations) { _, _ in updateZoomForLayoutChange() }
-        // Applying, undoing, or redoing a crop swaps the image, so the old zoom and pan no longer fit.
+        // Applying, undoing, or redoing a crop changes the shown frame, so the old zoom and pan no longer fit.
         .onChange(of: viewModel.originalImage) { _, _ in updateZoomAfterImageChange() }
+        .onChange(of: viewModel.appliedCropPixelRect) { _, _ in updateZoomAfterImageChange() }
+        // Crop mode shows the whole source around an applied crop.
+        .onChange(of: viewModel.selectedTool == .crop) { _, _ in
+            if viewModel.appliedCropPixelRect != nil { updateZoomAfterImageChange() }
+        }
         .onChange(of: viewModel.selectedSensitiveTextID) { _, _ in revealSensitiveTextSuggestion() }
         .onChange(of: viewModel.exportFramePreset) { _, _ in updateZoomForLayoutChange() }
         .onChange(of: viewModel.horizontalExportAlignment) { _, _ in updateZoomForLayoutChange() }
@@ -1508,24 +1513,29 @@ struct ScreenshotEditorView: View {
             }
             .buttonStyle(.borderedProminent)
             .disabled(!viewModel.canApplyCrop)
-            .help("Crop the image to the selection (Return).")
-            .accessibilityHint("Crops the image to the selected area and flattens existing annotations.")
+            .help("Show only the selection (Return). Annotations stay editable.")
+            .accessibilityHint("Shows only the selected area. Annotations stay editable, and Undo restores the previous crop.")
+
+            Text("Copy and Save use the last applied crop.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 8) {
                 Button("Select All") {
                     viewModel.selectEntireImageForCrop()
                 }
                 .buttonStyle(.bordered)
-                .help("Select the whole image, then adjust the selection with the arrow keys.")
+                .help("Select the whole image, then adjust the selection with the arrow keys. Apply to remove the crop.")
                 .accessibilityLabel("Select entire image for cropping")
 
-                Button("Clear") {
+                Button("Reset") {
                     viewModel.clearCropSelection()
                 }
                 .buttonStyle(.bordered)
-                .disabled(!viewModel.hasCropSelection)
-                .help("Remove the selection without cropping (Esc).")
-                .accessibilityLabel("Clear crop selection")
+                .disabled(!viewModel.hasCropDraftChanges)
+                .help("Return the selection to the applied crop without changing it (Esc).")
+                .accessibilityLabel("Reset crop selection")
             }
         }
     }
@@ -2233,15 +2243,26 @@ struct ScreenshotEditorView: View {
             }
 
             Toggle("Expand canvas to fit annotations", isOn: Binding(
-                get: { viewModel.expandsCanvasForAnnotations },
+                get: { viewModel.effectiveExpandsCanvasForAnnotations },
                 set: { expands in
                     viewModel.expandsCanvasForAnnotations = expands
                     CaptureSettings.shared.screenshotEditorExpandCanvasForAnnotations = expands
                 }
             ))
             .toggleStyle(.checkbox)
+            .disabled(viewModel.appliedCropPixelRect != nil)
             .help("Grow the canvas on any side where an annotation is drawn past the screenshot's edge.")
-            .accessibilityHint("When on, annotations drawn past the screenshot's edge add space on that side of the export.")
+            .accessibilityHint(viewModel.appliedCropPixelRect != nil
+                ? "Off while a crop is applied. Remove the crop to expand the canvas."
+                : "When on, annotations drawn past the screenshot's edge add space on that side of the export.")
+
+            if viewModel.appliedCropPixelRect != nil {
+                Text("Off while a crop is applied. Remove the crop to expand the canvas.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHidden(true)
+            }
 
             Picker("Frame", selection: $viewModel.exportFramePreset) {
                 ForEach(ExportFramePreset.allCases) { preset in
@@ -2489,7 +2510,9 @@ struct ScreenshotEditorView: View {
         let croppedSize = viewModel.cropSelectionPixelSize
         guard viewModel.applyCrop() else { return }
         updateZoomAfterImageChange()
-        if let croppedSize {
+        if viewModel.appliedCropPixelRect == nil {
+            AccessibilityAnnouncementService.shared.announce("Crop removed. Showing the full image.", priority: .medium)
+        } else if let croppedSize {
             AccessibilityAnnouncementService.shared.announce(
                 "Cropped to \(Int(croppedSize.width)) by \(Int(croppedSize.height)) pixels.",
                 priority: .medium
@@ -2785,7 +2808,8 @@ struct ScreenshotEditorView: View {
         switch ScreenshotEditorEscapeAction.resolve(
             isEditingTextAnnotation: viewModel.textEditPosition != nil,
             textFieldHasFocus: textFieldHasFocus,
-            hasCropSelection: viewModel.hasCropSelection,
+            hasCropSelection: viewModel.hasCropDraftChanges
+                || (viewModel.hasCropSelection && viewModel.appliedCropPixelRect == nil),
             hasAnnotationSelection: viewModel.editableSelectionIndex != nil
         ) {
         case .cancelTextAnnotation:
