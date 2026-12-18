@@ -3880,6 +3880,8 @@ public partial class App : Application
             }
             else if (gif.IsRecording)
             {
+                // Fix the end where Stop landed, before hiding windows or showing progress.
+                gif.FreezeStopBoundary();
                 stoppedType = CaptureType.Gif;
                 // A second stop (the limit and Stop together) joins the first one's finish.
                 var alreadyFinishing = _gifFinalizing;

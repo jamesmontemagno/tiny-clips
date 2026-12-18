@@ -188,4 +188,40 @@ public sealed class GifTakeLimitsTests
         Assert.Equal("5 s complete", GifTakeText.FinishingTitle(GifLimitReason.Duration, GifTakeDuration.FiveSeconds));
         Assert.Equal("GIF limit reached", GifTakeText.FinishingTitle(GifLimitReason.Capacity, GifTakeDuration.Manual));
     }
+
+    [Fact]
+    public void ManualStop_FreezesTheBoundaryBeforeAnyStopUi()
+    {
+        var source = ReadSource("Tray.App.cs");
+        var stop = source.IndexOf("private async Task StopActiveRecordingAsync(", StringComparison.Ordinal);
+        var branch = source.IndexOf("else if (gif.IsRecording)", stop, StringComparison.Ordinal);
+        var freeze = source.IndexOf("gif.FreezeStopBoundary();", branch, StringComparison.Ordinal);
+        var hide = source.IndexOf("HideRecordingIndicator();", branch, StringComparison.Ordinal);
+        var processing = source.IndexOf("ShowProcessingIndicator(CaptureType.Gif", branch, StringComparison.Ordinal);
+
+        Assert.True(branch > stop && freeze > branch, "The GIF stop branch must freeze its boundary.");
+        Assert.True(freeze < hide && freeze < processing, "Stop UI work must not lengthen the GIF.");
+    }
+
+    [Fact]
+    public void Take_StartsAtEmissionAfterHookAndBrandingSetup()
+    {
+        var source = ReadSource("Gif.RecordingService.cs");
+        var start = source.IndexOf("public async Task StartAsync(", StringComparison.Ordinal);
+        var hooks = source.IndexOf("StartMouseClickOverlay(captureTarget);", start, StringComparison.Ordinal);
+        var branding = source.IndexOf("new BrandingOverlayCompositor()", start, StringComparison.Ordinal);
+        var clock = source.IndexOf("RecordingTimeline.StartNow()", start, StringComparison.Ordinal);
+        var deadline = source.IndexOf("new Timer(OnDeadline", start, StringComparison.Ordinal);
+        var emit = source.IndexOf("_capture.BeginEmitting(timeline);", start, StringComparison.Ordinal);
+
+        Assert.True(hooks > start && branding > hooks, "Hooks and branding are set up in StartAsync.");
+        Assert.True(clock > branding && deadline > clock && emit > deadline, "The take clock starts after setup, right before emission.");
+    }
+
+    private static string ReadSource(string name)
+    {
+        using var stream = typeof(GifTakeLimitsTests).Assembly.GetManifestResourceStream(name)!;
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
 }

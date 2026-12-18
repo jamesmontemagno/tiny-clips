@@ -225,7 +225,10 @@ struct GifFrameGate {
         interval = 1 / plan.framesPerSecond
     }
 
-    mutating func offer(activeTime t: TimeInterval, frameBytes: Int64) -> GifFrameDecision {
+    /// Decides whether a frame arriving at `t` gets the next slot, without taking it. `.accept`
+    /// carries the stamp to pass to `commit` once the frame is converted; nothing is consumed if
+    /// conversion fails.
+    mutating func propose(activeTime t: TimeInterval) -> GifFrameDecision {
         guard !isClosed else { return .reject }
 
         if t >= plan.limitSeconds {
@@ -238,14 +241,19 @@ struct GifFrameGate {
         if count > 0, t < due - interval / 2 || t - lastStamp < interval / 2 {
             return .reject
         }
+        return .accept(count == 0 ? 0 : (t < due + interval / 2 ? max(due, lastStamp) : t))
+    }
+
+    /// Takes the proposed slot with the frame's actual retained size. When the bytes don't fit,
+    /// the take ends at `t`, holding the last kept frame.
+    mutating func commit(stamp: TimeInterval, activeTime t: TimeInterval, frameBytes: Int64) -> GifFrameDecision {
+        guard !isClosed else { return .reject }
 
         if frameBytes > plan.byteBudget - bytesUsed {
-            // Hold the last kept frame up to now and stop here.
             isClosed = true
-            return .limitReached(.capacity, boundary: t)
+            return .limitReached(.capacity, boundary: max(t, lastStamp))
         }
 
-        let stamp = count == 0 ? 0 : (t < due + interval / 2 ? max(due, lastStamp) : t)
         lastStamp = stamp
         bytesUsed += frameBytes
         count += 1
@@ -254,6 +262,13 @@ struct GifFrameGate {
             isClosed = true
         }
         return .accept(stamp)
+    }
+
+    /// `propose` then `commit` for a frame whose size is known up front.
+    mutating func offer(activeTime t: TimeInterval, frameBytes: Int64) -> GifFrameDecision {
+        let proposed = propose(activeTime: t)
+        guard case .accept(let stamp) = proposed else { return proposed }
+        return commit(stamp: stamp, activeTime: t, frameBytes: frameBytes)
     }
 }
 

@@ -70,6 +70,12 @@ public interface IGifRecordingService
     /// </summary>
     Task<string?> StopAsync();
 
+    /// <summary>
+    /// Fixes where the take ends as Stop is pressed, before any UI or finishing work runs.
+    /// <see cref="StopAsync"/> keeps an earlier boundary; a limit already reached keeps its own.
+    /// </summary>
+    void FreezeStopBoundary();
+
     Task PauseAsync();
 
     Task ResumeAsync();

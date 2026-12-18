@@ -361,39 +361,56 @@ extension GifWriter: SCStreamOutput, SCStreamDelegate {
 
         // Arrival time on the host clock; the same clock pauses, Stop and the deadline use.
         let hostTime = Self.hostNow()
-        let frameBytes = GifCapacity.estimatedBytesPerFrame(
-            pixelWidth: CVPixelBufferGetWidth(pixelBuffer),
-            pixelHeight: CVPixelBufferGetHeight(pixelBuffer)
-        )
 
         // Decide before converting so frames that won't be kept cost nothing.
         var reached: GifLimitReason?
-        let stamp: TimeInterval? = locked {
+        let proposal: (stamp: TimeInterval, activeTime: TimeInterval)? = locked {
             guard boundary == nil, pauseStartedAt == nil, plan != nil else { return nil }
             if clockStart == nil {
                 // A frame that beats startCapture() returning starts the take.
                 clockStart = hostTime
             }
             guard var gate else { return nil }
-            let decision = gate.offer(activeTime: activeTimeLocked(now: hostTime), frameBytes: frameBytes)
+            let activeTime = activeTimeLocked(now: hostTime)
+            let decision = gate.propose(activeTime: activeTime)
             self.gate = gate
             switch decision {
             case .reject:
                 return nil
             case .accept(let stamp):
-                return stamp
+                return (stamp, activeTime)
             case .limitReached(let reason, let boundary):
                 reached = finishLocked(reason, boundary: boundary)
                 return nil
             }
         }
         if let reached { notifyLimit(reached) }
-        guard let stamp else { return }
+        guard let proposal else { return }
 
+        // A failed conversion takes no slot and no bytes.
         let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
         guard let cgImage = ciContext.createCGImage(ciImage, from: ciImage.extent) else { return }
+
+        // Charge what the kept image actually holds, row padding included.
+        let retainedBytes = Int64(cgImage.bytesPerRow) * Int64(cgImage.height)
+        let kept: Bool = locked {
+            guard var gate else { return false }
+            let decision = gate.commit(stamp: proposal.stamp, activeTime: proposal.activeTime, frameBytes: retainedBytes)
+            self.gate = gate
+            switch decision {
+            case .accept:
+                return true
+            case .limitReached(let reason, let boundary):
+                reached = finishLocked(reason, boundary: boundary)
+                return false
+            case .reject:
+                return false
+            }
+        }
+        if let reached { notifyLimit(reached) }
+        guard kept else { return }
         frames.append(cgImage)
-        frameStarts.append(stamp)
+        frameStarts.append(proposal.stamp)
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {

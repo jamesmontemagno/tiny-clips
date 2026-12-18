@@ -92,16 +92,23 @@ internal sealed class ContinuousCaptureSession : IDisposable
     /// it must copy into encoder-owned memory before queueing or handing off a sample.
     /// Ordinary event subscribers always receive independently owned snapshots instead.
     /// </param>
-    public ContinuousCaptureSession(CaptureTarget target, PixelRect? region, int targetFps, bool includeCursor, RecordingPerformanceMonitor? perf = null, Action<CapturedFrame, TimeSpan>? processBorrowedFrame = null)
+    public ContinuousCaptureSession(CaptureTarget target, PixelRect? region, int targetFps, bool includeCursor, RecordingPerformanceMonitor? perf = null, Action<CapturedFrame, TimeSpan>? processBorrowedFrame = null, TimeSpan sourceLockWait = default)
     {
         _target = target;
         _region = region;
         _includeCursor = includeCursor;
         _perf = perf;
         _processBorrowedFrame = processBorrowedFrame;
+        _sourceLockWait = sourceLockWait;
         var fps = Math.Clamp(targetFps, 1, 120);
         _frameInterval = TimeSpan.FromSeconds(1.0 / fps);
     }
+
+    /// <summary>
+    /// How long a pump tick may wait for a readback that holds the latest frame. Zero (video)
+    /// skips the tick instead, keeping encoder pacing tight.
+    /// </summary>
+    private readonly TimeSpan _sourceLockWait;
 
     private readonly RecordingPerformanceMonitor? _perf;
 
@@ -358,7 +365,7 @@ internal sealed class ContinuousCaptureSession : IDisposable
         TimeSpan pts;
         long sourceVersion;
 
-        if (!Monitor.TryEnter(_sync))
+        if (!Monitor.TryEnter(_sync, _sourceLockWait))
         {
             _perf?.CpuSkippedTick();
             return;

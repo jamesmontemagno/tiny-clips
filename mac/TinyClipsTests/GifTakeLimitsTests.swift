@@ -106,6 +106,31 @@ final class GifTakeLimitsTests: XCTestCase {
         XCTAssertEqual(gate.offer(activeTime: 0.3, frameBytes: 1), .reject)
     }
 
+    func testAProposalThatIsNeverCommittedLeavesTheSlotOpen() {
+        let plan = GifTakePlan(duration: .manual, limitSeconds: 90, maxFrames: 2, framesPerSecond: 10, byteBudget: 1_000)
+        var gate = GifFrameGate(plan: plan)
+
+        // The frame fails to convert, so it is proposed but never committed.
+        XCTAssertEqual(gate.propose(activeTime: 0), .accept(0))
+        XCTAssertEqual(gate.count, 0)
+        XCTAssertEqual(gate.propose(activeTime: 0.01), .accept(0))
+        XCTAssertEqual(gate.commit(stamp: 0, activeTime: 0.01, frameBytes: 100), .accept(0))
+        XCTAssertEqual(gate.offer(activeTime: 0.1, frameBytes: 100), .accept(0.1))
+        XCTAssertTrue(gate.isClosed)
+    }
+
+    func testCommitChargesTheActualRetainedBytesRatherThanTheEstimate() {
+        // Each frame was planned at 100 bytes, but the converted image holds 160 with row padding.
+        let plan = GifTakePlan(duration: .manual, limitSeconds: 90, maxFrames: 900, framesPerSecond: 10, byteBudget: 300)
+        var gate = GifFrameGate(plan: plan)
+
+        XCTAssertEqual(gate.commit(stamp: 0, activeTime: 0, frameBytes: 160), .accept(0))
+        XCTAssertEqual(gate.propose(activeTime: 0.1), .accept(0.1))
+        XCTAssertEqual(gate.commit(stamp: 0.1, activeTime: 0.12, frameBytes: 160), .limitReached(.capacity, boundary: 0.12))
+        XCTAssertEqual(gate.count, 1)
+        XCTAssertEqual(gate.propose(activeTime: 0.2), .reject)
+    }
+
     func testFrameAfterTheEndReportsTheLimitAtThePlannedEnd() throws {
         let plan = try XCTUnwrap(
             GifCapacity.calculate(pixelWidth: 640, pixelHeight: 360, framesPerSecond: 10, physicalMemory: 16 * gib).plan(for: .fiveSeconds)
