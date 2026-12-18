@@ -765,11 +765,11 @@ private struct StudioChapterReviewPopover: View {
                                 .accessibilityLabel("Jump to chapter \(row.number) at \(row.chapter.timeText)")
                                 TextField("Public title", text: $row.title)
                                     .accessibilityLabel("Public title for chapter \(row.number)")
-                                    .onChange(of: row.title) { _ in status = nil }
+                                    .onChange(of: row.title) { status = nil }
                                 Toggle("Include in copy", isOn: $row.included)
                                     .toggleStyle(.checkbox)
                                     .accessibilityLabel("Include chapter \(row.number) in copy")
-                                    .onChange(of: row.included) { _ in status = nil }
+                                    .onChange(of: row.included) { status = nil }
                             }
                         }
                     }
@@ -800,7 +800,7 @@ private struct StudioChapterReviewPopover: View {
         .padding(16)
         .frame(width: 440)
         .onAppear { reload(viewModel.chapterReview) }
-        .onChange(of: viewModel.chapterReview) { updated in
+        .onChange(of: viewModel.chapterReview) { _, updated in
             reload(updated)
             status = "The cut or plan changed. Review the refreshed chapters before copying."
         }
