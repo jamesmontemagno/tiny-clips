@@ -179,6 +179,85 @@ jobs:
           fail_on_unmatched_files: true
           prerelease: ${{ contains(needs.version.outputs.version, '-') }}
 
+  publish-registry:
+    name: Publish to the official MCP Registry
+    needs: [version, publish]
+    if: ${{ github.repository == 'jamesmontemagno/tiny-clips' && !contains(needs.version.outputs.version, '-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.37
+      REGISTRY_MANIFEST: agent/src/TinyClips.Cli/.mcp/server.json
+      PACKAGE_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Wait for the public NuGet README and verify ownership
+        shell: bash
+        run: |
+          readme="$RUNNER_TEMP/tinyclips-nuget-readme"
+          url="https://api.nuget.org/v3-flatcontainer/tinyclips/$PACKAGE_VERSION/readme"
+          for attempt in {1..12}; do
+            status="$(curl --silent --show-error --max-time 10 --output "$readme" --write-out '%{http_code}' "$url")"
+            case "$status" in
+              200) break ;;
+              404|429|500|502|503|504)
+                if [[ "$attempt" == 12 ]]; then
+                  echo "::error::TinyClips $PACKAGE_VERSION README did not become available on NuGet.org (HTTP $status). Rerun the Registry job after propagation."
+                  exit 1
+                fi
+                echo "Waiting for TinyClips $PACKAGE_VERSION on NuGet.org (HTTP $status)."
+                sleep 10
+                ;;
+              *) echo "::error::Cannot read TinyClips $PACKAGE_VERSION README from NuGet.org (HTTP $status)."; exit 1 ;;
+            esac
+          done
+          name="$(jq -er '.name' "$REGISTRY_MANIFEST")"
+          if ! grep -Fq "<!-- mcp-name: $name -->" "$readme"; then
+            echo "::error::The published TinyClips $PACKAGE_VERSION README does not contain the MCP Registry ownership marker for $name."
+            exit 1
+          fi
+      - name: Install cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Download and verify the official MCP publisher
+        shell: bash
+        run: |
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/$MCP_PUBLISHER_VERSION"
+          cd "$RUNNER_TEMP"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/$MCP_PUBLISHER_VERSION" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+      - name: Validate and publish the version-matched listing
+        shell: bash
+        run: |
+          publisher="$RUNNER_TEMP/mcp-publisher"
+          "$publisher" validate "$REGISTRY_MANIFEST"
+          "$publisher" login github-oidc
+          "$publisher" publish --skip-existing "$REGISTRY_MANIFEST"
+      - name: Verify the public Registry entry
+        shell: bash
+        run: |
+          name="$(jq -er '.name | @uri' "$REGISTRY_MANIFEST")"
+          url="https://registry.modelcontextprotocol.io/v0.1/servers/$name/versions/$PACKAGE_VERSION"
+          entry="$RUNNER_TEMP/tinyclips-mcp-registry-entry.json"
+          if ! curl --fail --silent --show-error --max-time 10 --retry 5 --retry-delay 2 --retry-all-errors --output "$entry" "$url" ||
+            ! jq -e --slurpfile manifest "$REGISTRY_MANIFEST" \
+              '._meta["io.modelcontextprotocol.registry/official"].status == "active" and .server == $manifest[0]' "$entry" >/dev/null; then
+            echo "::error::Could not confirm an active Registry entry matching the release manifest at $url."
+            exit 1
+          fi
+          echo "Verified MCP Registry listing: $url"
+
   update-marketplace:
     name: Open marketplace update PR
     needs: [version, validate, publish]

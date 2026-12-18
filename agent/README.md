@@ -1,5 +1,7 @@
 # Tiny Clips CLI, MCP server, and Skills
 
+<!-- mcp-name: io.github.jamesmontemagno/tinyclips -->
+
 Lets scripts and AI agents control Tiny Clips on macOS and Windows. Ships as the `TinyClips` .NET 10 tool on NuGet. Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) for the `dnx` and `dotnet tool` commands below, and keep Tiny Clips running with **Settings → Agent control** turned on. See the [setup guide, example prompts, and security model](../docs/agent-integration.md).
 
 ## Run
@@ -34,6 +36,8 @@ Studio workflows can list/read projects, open a stored project by ID, atomically
 CLI and MCP requests normally time out after 150 seconds; `studio.export` and `editor.trim` default to two hours. Set `TINYCLIPS_REQUEST_TIMEOUT_SECONDS` for a different deadline, or `0` for no request deadline. Caller cancellation still stops the request.
 
 ## MCP
+
+In a client that supports official MCP Registry listings for local NuGet servers, look for `io.github.jamesmontemagno/tinyclips` after a Registry-enabled stable release. The listing installs only the MCP server, not the desktop app or Skills. Install the .NET 10 SDK and pair from the same OS account as the local client. Use the plugin below for bundled Skills, or use the manual configuration if your client can't install from the listing.
 
 The package is also an MCP server (`tinyclips mcp`, stdio):
 
@@ -110,6 +114,8 @@ Configure [NuGet.org Trusted Publishing](https://learn.microsoft.com/nuget/nuget
 | Allowed publishing scopes | New packages and new versions (the first release creates the package) |
 
 The workflow uses `NuGet/login@v1` to obtain a short-lived key immediately before pushing; no stored NuGet API key is needed. Protect agent release tags and require reviewed workflow changes. After the workflow is merged and the NuGet policy is configured, push a tag such as `agent-v0.1.0` on the reviewed commit to publish. This documentation does not itself create or push a release tag.
+
+After NuGet publication on a stable Agent tag, the **Publish to the official MCP Registry** job waits for the matching public package README and publishes its version-matched listing using GitHub Actions OIDC. It does not publish prereleases or nightlies. If only the Registry job fails, rerun that job from the same Actions run; the NuGet package, GitHub release, and marketplace update do not depend on it. A rerun accepts an identical active entry, but changed metadata or a missing ownership marker in an already published package requires a new Agent version. Verify the listing in the [official MCP Registry](https://registry.modelcontextprotocol.io/) by searching for `io.github.jamesmontemagno/tinyclips` and checking the version. Downstream client catalogs may update independently.
 
 ## Changelog
 

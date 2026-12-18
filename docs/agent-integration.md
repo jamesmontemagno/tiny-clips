@@ -43,7 +43,9 @@ For scripts and terminal use, optionally install the standalone CLI with `dotnet
 
 ### Connect an MCP-capable agent
 
-**Manual alternative for agents without plugin support.** Skip this if you installed the plugin, which already configures the MCP server. Install the .NET 10 SDK and pair as above, then add a **local stdio** server to your agent's MCP settings:
+**Registry alternative.** If your client supports installing local NuGet servers from the official MCP Registry, look for `io.github.jamesmontemagno/tinyclips` after a Registry-enabled stable release. You'll still need the .NET 10 SDK and Tiny Clips running locally on macOS or Windows with Agent Control enabled. Pair as above using the same OS account as your client. The listing doesn't install the desktop app or bundle Skills; use the Agent Plugin for Skills.
+
+**Manual alternative.** If you haven't installed the plugin or the Registry listing, install the .NET 10 SDK and pair as above, then add a **local stdio** server to your agent's MCP settings:
 
 ```json
 {
