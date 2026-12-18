@@ -51,10 +51,34 @@ public sealed class RegionDragGeometryTests
     }
 
     [Fact]
-    public void MoveAnchorFollowsThePointerAndStopsAtTheFrame()
+    public void MoveRegionMovesAnchorAndCornerTogether()
     {
-        Assert.Equal((15, 18), RegionDragGeometry.MoveAnchor((10, 20), (50, 50), (55, 48), 100, 100));
-        Assert.Equal((0, 100), RegionDragGeometry.MoveAnchor((10, 95), (50, 50), (30, 70), 100, 100));
+        var moved = RegionDragGeometry.MoveRegion(new PixelRect(10, 20, 30, 40), (10, 20), (40, 60), 5, -2, 100, 100);
+        Assert.Equal((15, 18), moved.Anchor);
+        Assert.Equal((45, 58), moved.Corner);
+    }
+
+    [Fact]
+    public void MoveRegionKeepsItsSizeAtTheFrameOnEitherSide()
+    {
+        // Towards the anchor's side: the anchor reaches the frame first, and the corner must stop too.
+        var towardsAnchor = RegionDragGeometry.MoveRegion(new PixelRect(10, 20, 30, 40), (10, 20), (40, 60), -50, -50, 100, 100);
+        Assert.Equal((0, 0), towardsAnchor.Anchor);
+        Assert.Equal((30, 40), towardsAnchor.Corner);
+        Assert.Equal(new PixelRect(0, 0, 30, 40), RegionDragGeometry.Region(towardsAnchor.Anchor, towardsAnchor.Corner, false, null, 100, 100));
+        // Towards the corner's side.
+        var towardsCorner = RegionDragGeometry.MoveRegion(new PixelRect(10, 20, 30, 40), (10, 20), (40, 60), 80, 80, 100, 100);
+        Assert.Equal(new PixelRect(70, 60, 30, 40), RegionDragGeometry.Region(towardsCorner.Anchor, towardsCorner.Corner, false, null, 100, 100));
+    }
+
+    [Fact]
+    public void MoveRegionUsesTheShapedRegionForTheFrame()
+    {
+        // From the centre the region reaches past the corner on the far side of the anchor.
+        var shaped = RegionDragGeometry.Region((30, 50), (50, 60), true, null, 100, 100);
+        Assert.Equal(new PixelRect(10, 40, 40, 20), shaped);
+        var moved = RegionDragGeometry.MoveRegion(shaped, (30, 50), (50, 60), -30, 0, 100, 100);
+        Assert.Equal(new PixelRect(0, 40, 40, 20), RegionDragGeometry.Region(moved.Anchor, moved.Corner, true, null, 100, 100));
     }
 
     [Fact]

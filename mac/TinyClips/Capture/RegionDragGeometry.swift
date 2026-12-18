@@ -89,15 +89,18 @@ enum RegionDragGeometry {
         )
     }
 
-    /// Moves the anchor with the pointer while the whole region is being moved, so the region
-    /// keeps its size and the corner under the pointer stays there. The anchor stops at the frame.
-    static func moveAnchor(
-        _ anchor: RegionPixelPoint, previousPointer: RegionPixelPoint, pointer: RegionPixelPoint,
-        frameWidth: Int, frameHeight: Int
-    ) -> RegionPixelPoint {
-        RegionPixelPoint(
-            x: clamp(anchor.x + pointer.x - previousPointer.x, 0, frameWidth),
-            y: clamp(anchor.y + pointer.y - previousPointer.y, 0, frameHeight)
+    /// Moves the whole region by the pointer's move while Space is held. The move stops where the
+    /// region meets the frame, so the region keeps its size; the dragged corner then stays behind
+    /// the pointer instead of following it.
+    static func moveRegion(
+        _ region: RegionPixelRect, anchor: RegionPixelPoint, corner: RegionPixelPoint,
+        dx: Int, dy: Int, frameWidth: Int, frameHeight: Int
+    ) -> (anchor: RegionPixelPoint, corner: RegionPixelPoint) {
+        let moveX = clamp(dx, -region.x, max(-region.x, frameWidth - region.x - region.width))
+        let moveY = clamp(dy, -region.y, max(-region.y, frameHeight - region.y - region.height))
+        return (
+            RegionPixelPoint(x: anchor.x + moveX, y: anchor.y + moveY),
+            RegionPixelPoint(x: corner.x + moveX, y: corner.y + moveY)
         )
     }
 

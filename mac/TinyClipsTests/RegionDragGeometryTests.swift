@@ -77,19 +77,35 @@ final class RegionDragGeometryTests: XCTestCase {
         }
     }
 
-    func testMoveAnchorFollowsThePointerAndStopsAtTheFrame() {
-        XCTAssertEqual(
-            RegionDragGeometry.moveAnchor(
-                point(10, 20), previousPointer: point(50, 50), pointer: point(55, 48), frameWidth: 100, frameHeight: 100
-            ),
-            point(15, 18)
-        )
-        XCTAssertEqual(
-            RegionDragGeometry.moveAnchor(
-                point(10, 95), previousPointer: point(50, 50), pointer: point(30, 70), frameWidth: 100, frameHeight: 100
-            ),
-            point(0, 100)
-        )
+    private func move(
+        _ region: RegionPixelRect, _ anchor: RegionPixelPoint, _ corner: RegionPixelPoint, _ dx: Int, _ dy: Int
+    ) -> (anchor: RegionPixelPoint, corner: RegionPixelPoint) {
+        RegionDragGeometry.moveRegion(region, anchor: anchor, corner: corner, dx: dx, dy: dy, frameWidth: 100, frameHeight: 100)
+    }
+
+    func testMoveRegionMovesAnchorAndCornerTogether() {
+        let moved = move(rect(10, 20, 30, 40), point(10, 20), point(40, 60), 5, -2)
+        XCTAssertEqual(moved.anchor, point(15, 18))
+        XCTAssertEqual(moved.corner, point(45, 58))
+    }
+
+    func testMoveRegionKeepsItsSizeAtTheFrameOnEitherSide() {
+        // Towards the anchor's side: the anchor reaches the frame first, and the corner must stop too.
+        let towardsAnchor = move(rect(10, 20, 30, 40), point(10, 20), point(40, 60), -50, -50)
+        XCTAssertEqual(towardsAnchor.anchor, point(0, 0))
+        XCTAssertEqual(towardsAnchor.corner, point(30, 40))
+        XCTAssertEqual(region(towardsAnchor.anchor, towardsAnchor.corner), rect(0, 0, 30, 40))
+        // Towards the corner's side.
+        let towardsCorner = move(rect(10, 20, 30, 40), point(10, 20), point(40, 60), 80, 80)
+        XCTAssertEqual(region(towardsCorner.anchor, towardsCorner.corner), rect(70, 60, 30, 40))
+    }
+
+    func testMoveRegionUsesTheShapedRegionForTheFrame() {
+        // From the centre the region reaches past the corner on the far side of the anchor.
+        let shaped = region(point(30, 50), point(50, 60), fromCenter: true)
+        XCTAssertEqual(shaped, rect(10, 40, 40, 20))
+        let moved = move(shaped, point(30, 50), point(50, 60), -30, 0)
+        XCTAssertEqual(region(moved.anchor, moved.corner, fromCenter: true), rect(0, 40, 40, 20))
     }
 
     func testOppositeCornerIsDiagonalFromThePointerWithThePixelInside() {

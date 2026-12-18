@@ -1649,6 +1649,8 @@ private class RegionSelectionView: NSView {
     /// The drag's anchor corner (or centre with Option) in display-local capture-pixel edges.
     private var dragAnchor: RegionPixelPoint?
     private var lastPointerEdge: RegionPixelPoint?
+    /// How far the dragged corner is from the pointer, after Space moved the region into the frame.
+    private var cornerOffset = RegionPixelPoint(x: 0, y: 0)
     private var modifiers: NSEvent.ModifierFlags = []
     private(set) var moveHeld = false
     /// The region the drag selects; release captures exactly this.
@@ -1709,7 +1711,7 @@ private class RegionSelectionView: NSView {
     /// The region corner opposite the pointer while Space moves the region, for a second magnifier.
     var moveMagnifierCorner: (edge: RegionPixelPoint, pixel: RegionPixelPoint)? {
         guard moveHeld, freeform, let region = dragRegion, let pointer = lastPointerEdge else { return nil }
-        return RegionDragGeometry.oppositeCorner(of: region, pointer: pointer)
+        return RegionDragGeometry.oppositeCorner(of: region, pointer: dragCorner(for: pointer))
     }
 
     /// The pointer for a mouse event: slowed while Command is held, and kept on the capture pixel
@@ -1746,8 +1748,32 @@ private class RegionSelectionView: NSView {
     func setMoveHeld(_ held: Bool) {
         guard held != moveHeld, !held || (isMouseDragging && freeform) else { return }
         moveHeld = held
+        if !held {
+            movePointerToCorner()
+        }
         refreshDrag()
         onMoveHeldChanged?(held)
+    }
+
+    /// After Space stopped the region at the frame, puts the pointer back on the dragged corner,
+    /// so the drag carries on from where the region is.
+    private func movePointerToCorner() {
+        guard cornerOffset != RegionPixelPoint(x: 0, y: 0), let pointer = lastPointerEdge,
+              let cursorController, let window, let geometry = pointerGeometry else { return }
+        let corner = dragCorner(for: pointer)
+        let global = cursorController.move(to: corner, frame: geometry.screenFrame, scale: geometry.scale)
+        let point = clampedPoint(convert(window.convertPoint(fromScreen: global), from: nil))
+        let moved = geometry.selectionPoint(forViewPoint: point)
+        cornerOffset = RegionPixelPoint(x: corner.x - moved.x, y: corner.y - moved.y)
+        lastPointerEdge = moved
+        currentPoint = point
+        if cursorController.isSlowing {
+            slowPointerPoint = point
+        }
+    }
+
+    private func dragCorner(for pointer: RegionPixelPoint) -> RegionPixelPoint {
+        RegionPixelPoint(x: pointer.x + cornerOffset.x, y: pointer.y + cornerOffset.y)
     }
 
     /// Moves the real cursor by whole capture pixels during a drag, so arrows fine-tune the corner
@@ -1779,8 +1805,8 @@ private class RegionSelectionView: NSView {
         needsDisplay = true
     }
 
-    /// Builds the region from the anchor and the pointer. Space moves the anchor with the pointer,
-    /// Shift locks the ratio and Option makes the anchor the centre.
+    /// Builds the region from the anchor and the dragged corner under the pointer. Space moves the
+    /// whole region, Shift locks the ratio and Option makes the anchor the centre.
     private func updateDragRegion() {
         guard let point = currentPoint, let geometry = pointerGeometry else { return }
         let pointer = geometry.selectionPoint(forViewPoint: point)
@@ -1789,15 +1815,27 @@ private class RegionSelectionView: NSView {
             return
         }
         let size = geometry.selectionSize
+        var corner = dragCorner(for: pointer)
         if moveHeld, let previous = lastPointerEdge {
-            anchor = RegionDragGeometry.moveAnchor(
-                anchor, previousPointer: previous, pointer: pointer, frameWidth: size.width, frameHeight: size.height
+            let previousCorner = dragCorner(for: previous)
+            let current = dragRegion ?? shapedRegion(anchor: anchor, corner: previousCorner, size: size)
+            (anchor, corner) = RegionDragGeometry.moveRegion(
+                current, anchor: anchor, corner: previousCorner,
+                dx: pointer.x - previous.x, dy: pointer.y - previous.y,
+                frameWidth: size.width, frameHeight: size.height
             )
             dragAnchor = anchor
+            cornerOffset = RegionPixelPoint(x: corner.x - pointer.x, y: corner.y - pointer.y)
         }
         lastPointerEdge = pointer
-        dragRegion = RegionDragGeometry.region(
-            anchor: anchor, pointer: pointer,
+        dragRegion = shapedRegion(anchor: anchor, corner: corner, size: size)
+    }
+
+    private func shapedRegion(
+        anchor: RegionPixelPoint, corner: RegionPixelPoint, size: (width: Int, height: Int)
+    ) -> RegionPixelRect {
+        RegionDragGeometry.region(
+            anchor: anchor, pointer: corner,
             fromCenter: modifiers.contains(.option),
             ratio: modifiers.contains(.shift) ? aspectRatio : nil,
             frameWidth: size.width, frameHeight: size.height
@@ -2519,6 +2557,7 @@ private class RegionSelectionView: NSView {
         modifiers = event.modifierFlags
         dragAnchor = pointerGeometry?.selectionPoint(forViewPoint: point)
         lastPointerEdge = dragAnchor
+        cornerOffset = RegionPixelPoint(x: 0, y: 0)
         dragRegion = nil
         moveHeld = false
         // Keep an anchored corner or snap target until the press becomes a freeform drag.
@@ -2611,6 +2650,7 @@ private class RegionSelectionView: NSView {
         currentPoint = nil
         dragAnchor = nil
         lastPointerEdge = nil
+        cornerOffset = RegionPixelPoint(x: 0, y: 0)
         dragRegion = nil
         moveHeld = false
         if wasMoving {

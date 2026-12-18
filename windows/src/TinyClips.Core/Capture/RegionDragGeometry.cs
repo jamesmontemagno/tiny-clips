@@ -110,14 +110,18 @@ public static class RegionDragGeometry
     }
 
     /// <summary>
-    /// Moves the anchor with the pointer while the whole region is being moved, so the region
-    /// keeps its size and the corner under the pointer stays there. The anchor stops at the frame.
+    /// Moves the whole region by the pointer's move while Space is held. The move stops where the
+    /// region meets the frame, so the region keeps its size; the dragged corner then stays behind
+    /// the pointer instead of following it.
     /// </summary>
-    public static (int X, int Y) MoveAnchor(
-        (int X, int Y) anchor, (int X, int Y) previousPointer, (int X, int Y) pointer,
-        int frameWidth, int frameHeight) =>
-        (Math.Clamp(anchor.X + pointer.X - previousPointer.X, 0, frameWidth),
-            Math.Clamp(anchor.Y + pointer.Y - previousPointer.Y, 0, frameHeight));
+    public static ((int X, int Y) Anchor, (int X, int Y) Corner) MoveRegion(
+        PixelRect region, (int X, int Y) anchor, (int X, int Y) corner, int deltaX, int deltaY,
+        int frameWidth, int frameHeight)
+    {
+        var moveX = Math.Clamp(deltaX, -region.X, Math.Max(-region.X, frameWidth - region.X - region.Width));
+        var moveY = Math.Clamp(deltaY, -region.Y, Math.Max(-region.Y, frameHeight - region.Y - region.Height));
+        return ((anchor.X + moveX, anchor.Y + moveY), (corner.X + moveX, corner.Y + moveY));
+    }
 
     /// <summary>
     /// The region corner diagonally opposite the pointer, and the capture pixel just inside the

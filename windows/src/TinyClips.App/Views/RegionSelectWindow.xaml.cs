@@ -86,6 +86,8 @@ public sealed partial class RegionSelectWindow : Window
     private bool _cursorHidden;
     private (int X, int Y) _anchorEdge;
     private (int X, int Y)? _lastPointerEdge;
+    /// <summary>How far the dragged corner is from the pointer, after Space moved the region into the frame.</summary>
+    private (int X, int Y) _cornerOffset;
     private bool _moveHeld;
     private RegionAspectRatio _aspect;
 
@@ -365,6 +367,7 @@ public sealed partial class RegionSelectWindow : Window
         _current = _start;
         _anchorEdge = ToEdge(_start);
         _lastPointerEdge = null;
+        _cornerOffset = (0, 0);
         _moveHeld = false;
         _dragging = true;
         RootGrid.CapturePointer(e.Pointer);
@@ -484,26 +487,62 @@ public sealed partial class RegionSelectWindow : Window
             BeginFreeform();
         }
 
-        // Space moves the whole region: the anchor follows the pointer, so the region keeps its
-        // size and the corner under the pointer stays there.
+        // Space moves the whole region with the pointer; at the frame it stops and keeps its size.
+        var corner = DragCorner(pointerEdge);
         if (_moveHeld && _lastPointerEdge is { } previous)
         {
-            _anchorEdge = RegionDragGeometry.MoveAnchor(
-                _anchorEdge, previous, pointerEdge, _monitor.Width, _monitor.Height);
+            var previousCorner = DragCorner(previous);
+            var current = _mouseRegion ?? ShapedRegion(_anchorEdge, previousCorner);
+            (_anchorEdge, corner) = RegionDragGeometry.MoveRegion(
+                current, _anchorEdge, previousCorner, pointerEdge.X - previous.X, pointerEdge.Y - previous.Y,
+                _monitor.Width, _monitor.Height);
+            _cornerOffset = (corner.X - pointerEdge.X, corner.Y - pointerEdge.Y);
         }
 
         _lastPointerEdge = pointerEdge;
-        var region = RegionDragGeometry.Region(
-            _anchorEdge, pointerEdge,
-            fromCenter: IsKeyDown(VirtualKey.Menu),
-            ratio: IsKeyDown(VirtualKey.Shift) ? _aspect : null,
-            _monitor.Width, _monitor.Height);
+        var region = ShapedRegion(_anchorEdge, corner);
         _mouseRegion = region;
         RenderSelection(region);
         UpdateCoordinateReadout(region);
         UpdateCrosshair();
         UpdateSelectionHint();
         RefreshMagnifiers();
+    }
+
+    private PixelRect ShapedRegion((int X, int Y) anchor, (int X, int Y) corner) =>
+        RegionDragGeometry.Region(
+            anchor, corner,
+            fromCenter: IsKeyDown(VirtualKey.Menu),
+            ratio: IsKeyDown(VirtualKey.Shift) ? _aspect : null,
+            _monitor.Width, _monitor.Height);
+
+    private (int X, int Y) DragCorner((int X, int Y) pointer) =>
+        (pointer.X + _cornerOffset.X, pointer.Y + _cornerOffset.Y);
+
+    /// <summary>
+    /// After Space stopped the region at the frame, puts the pointer back on the dragged corner,
+    /// so the drag carries on from where the region is.
+    /// </summary>
+    private void MovePointerToCorner()
+    {
+        if (_cornerOffset == (0, 0) || _lastPointerEdge is not { } pointer)
+        {
+            return;
+        }
+
+        var corner = DragCorner(pointer);
+        var x = _monitor.X + Math.Clamp(corner.X, 0, _monitor.Width - 1);
+        var y = _monitor.Y + Math.Clamp(corner.Y, 0, _monitor.Height - 1);
+        if (!SetCursorPos(x, y))
+        {
+            return;
+        }
+
+        _precision.Rebase(x, y);
+        _current = ScreenToOverlay(x, y);
+        var moved = ToEdge(_current);
+        _cornerOffset = (corner.X - moved.X, corner.Y - moved.Y);
+        _lastPointerEdge = moved;
     }
 
     private static bool IsKeyDown(VirtualKey key) =>
@@ -1130,6 +1169,7 @@ public sealed partial class RegionSelectWindow : Window
                 _moveHeld = false;
                 if (IsMouseDragging)
                 {
+                    MovePointerToCorner();
                     UpdateDrag();
                 }
                 break;
@@ -1333,7 +1373,7 @@ public sealed partial class RegionSelectWindow : Window
             return;
         }
 
-        var corner = RegionDragGeometry.OppositeCorner(region, ToEdge(_current)).Edge;
+        var corner = RegionDragGeometry.OppositeCorner(region, DragCorner(ToEdge(_current))).Edge;
         var point = PointForEdge(corner);
         var location = RegionSelectionGeometry.PlaceMagnifier(
             point.X, point.Y, OverlayCanvas.ActualWidth, OverlayCanvas.ActualHeight,
@@ -1412,7 +1452,7 @@ public sealed partial class RegionSelectWindow : Window
             return;
         }
 
-        var corner = RegionDragGeometry.OppositeCorner(region, ToEdge(_current));
+        var corner = RegionDragGeometry.OppositeCorner(region, DragCorner(ToEdge(_current)));
         var pixel = (
             Math.Clamp(corner.Pixel.X, 0, frame.Width - 1),
             Math.Clamp(corner.Pixel.Y, 0, frame.Height - 1));
