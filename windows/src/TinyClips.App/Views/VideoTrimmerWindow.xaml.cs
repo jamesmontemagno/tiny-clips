@@ -1,57 +1,67 @@
 using System;
+using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using TinyClips.Core.Editing;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
+using TinyClips.Core.Studio;
 using Windows.Graphics.Imaging;
 using Windows.Media.Core;
 using Windows.Media.Editing;
-using Windows.Media.MediaProperties;
 using Windows.Media.Playback;
+using Windows.Media.Transcoding;
 using Windows.Storage;
+using Windows.System;
 
 namespace TinyClips.App;
 
 /// <summary>
-/// Lightweight video trimmer: previews the recorded MP4 and lets the user pick a start/end
-/// range with two sliders, then renders a trimmed copy via <see cref="MediaComposition"/>.
-/// "Keep original" closes without trimming. The original file is never modified in place.
+/// Trims a saved recording. One In and one Out on the source clock choose what to keep; the footer
+/// describes the MP4 that the primary button will write. The original is never modified: edits are
+/// saved as a new, uniquely named copy, and a failed save keeps the window, selection and original
+/// so the user can retry. Preview speed only changes playback here; the saved video plays at 1x.
 /// </summary>
 public sealed partial class VideoTrimmerWindow : Window
 {
-    // Minimum dimensions chosen to keep the trim bar, playback controls, and footer legible.
-    // The footer uses separate rows for settings and actions to fit at 720 DIP.
-    private const int MinimumWidthDip  = 720;
-    private const int MinimumHeightDip = 560;
+    // Minimum dimensions chosen to keep the trim bar, marks, and footer legible.
+    private const int MinimumWidthDip = 720;
+    private const int MinimumHeightDip = 620;
+
+    private static readonly double[] PreviewSpeeds = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
 
     private readonly string _filePath;
-    private TimeSpan _duration = TimeSpan.Zero;
-    private double _startSeconds;
-    private double _endSeconds;
-    private double _speed = 1.0;
+    private readonly string _destinationFolder;
+    private readonly VideoFrameCopyOperation _frameCopy = new();
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _seekTimer;
+    private readonly WindowChromeController _chromeController;
+
+    private double _duration;
+    private double _start;
+    private double _end;
+    private double _position;
+    private double _frameDuration = VideoTrimRange.FallbackFrameDuration;
+    private double _previewSpeed = 1.0;
+    private bool _hasAudioTrack;
     private bool _ready;
     private bool _suppressToggle;
     private bool _isDeletingSource;
     private bool _isEscapePromptOpen;
     private bool _isClosed;
+    private bool _isSaving;
     private int _exportsInFlight;
     private bool _isDeletePromptOpen;
     private bool _isOpeningStudio;
-    private readonly VideoFrameCopyOperation _frameCopy = new();
-
-    // Handles snap back to the exact ends, so anything beyond rounding noise is a real trim.
-    private const double TrimToleranceSeconds = 0.001;
-
-    // Step a 1/30s "frame" since the recorded fps isn't exposed by the WinRT clip API.
-    private static readonly TimeSpan FrameStep = TimeSpan.FromSeconds(1.0 / 30.0);
-
-    private readonly WindowChromeController _chromeController;
+    private double? _pendingSeek;
+    private VideoTrimLimit _lastLimit;
+    private CancellationTokenSource? _peaksCancellation;
 
     public VideoTrimmerWindow(string filePath)
     {
@@ -60,16 +70,12 @@ public sealed partial class VideoTrimmerWindow : Window
         InitializeComponent();
         WindowCaptureVisibility.Register(this);
 
-        // Default to 1x (the "1x" preset item).
-        SpeedCombo.SelectedIndex = 4;
-
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
         AppWindowPlacement.CenterInCurrentWorkAreaAtHalfSize(AppWindow);
 
         // WindowChromeController owns: icon-on-activation, DIP minimum enforcement, XamlRoot
-        // scale tracking, and cleanup of all three on Closed. The Closed subscription is
-        // additive; both the controller's cleanup and the existing OnWindowClosed handler run.
+        // scale tracking, and cleanup of all three on Closed.
         _chromeController = new WindowChromeController(this, RootGrid, MinimumWidthDip, MinimumHeightDip);
 
         var settings = App.Services.GetRequiredService<ICaptureSettings>();
@@ -80,50 +86,619 @@ public sealed partial class VideoTrimmerWindow : Window
             _ => ElementTheme.Default,
         };
 
+        _destinationFolder = DescribeFolder(App.Services.GetRequiredService<IClipStorageService>().OutputDirectory(CaptureType.Video));
+        SourceLabel.Text = $"{Path.GetFileName(filePath)} · Saved";
+        BuildSpeedMenu();
+
+        TrimBar.ValueFormatter = fraction => VideoTrimRange.FormatTime(fraction * _duration);
+        InValue.ValueRequested += (_, seconds) => SetIn(seconds, announce: true);
+        OutValue.ValueRequested += (_, seconds) => SetOut(seconds, announce: true);
+
+        // Scrubbing can ask for many positions per frame; only the latest one is sent to the player.
+        _seekTimer = DispatcherQueue.CreateTimer();
+        _seekTimer.Interval = TimeSpan.FromMilliseconds(33);
+        _seekTimer.IsRepeating = false;
+        _seekTimer.Tick += (_, _) => FlushSeek();
+
         RootGrid.KeyDown += OnRootKeyDown;
         Closed += OnWindowClosed;
-        AppWindow.Closing += (_, args) => args.Cancel = _isOpeningStudio;
+        AppWindow.Closing += (_, args) => args.Cancel = _isOpeningStudio || _isSaving;
+        UpdateEditState();
         _ = LoadAsync();
     }
 
-    // -- Esc to close ---------------------------------------------------------
+    /// <summary>Raised once when the window closes. Carries the new copy's path, or null when none was made.</summary>
+    public event EventHandler<string?>? Completed;
 
     /// <summary>
-    /// Whether a trimmed export would differ from the recording as it was opened. Speed is left
-    /// out because it only changes the preview, never the exported file.
+    /// Raised instead of <see cref="Completed"/> when the user deletes the source recording, so the
+    /// caller skips all save handling for the file that no longer exists.
     /// </summary>
-    private bool HasUnexportedChanges =>
-        RemoveAudioCheck.IsChecked == true ||
-        (_ready && _duration > TimeSpan.Zero &&
-         (_startSeconds > TrimToleranceSeconds ||
-          _endSeconds < _duration.TotalSeconds - TrimToleranceSeconds));
+    public event EventHandler? Discarded;
 
-    private void OnRootKeyDown(object sender, KeyRoutedEventArgs e)
+    private VideoTrimSnapshot Snapshot() =>
+        VideoTrimSnapshot.Create(_duration, _start, _end, RemoveAudioCheck.IsChecked == true, _hasAudioTrack);
+
+    private bool IsBusy =>
+        _isClosed || _isDeletingSource || _isDeletePromptOpen || _isEscapePromptOpen ||
+        _isOpeningStudio || _isSaving || _exportsInFlight != 0;
+
+    // -- Loading --------------------------------------------------------------
+
+    private async Task LoadAsync()
     {
-        // An open speed list or a text input uses Esc itself.
-        if (!EditorEscapeConfirmation.IsUnmodifiedEscape(e) ||
-            SpeedCombo.IsDropDownOpen ||
-            e.OriginalSource is TextBox)
+        try
+        {
+            var file = await StorageFile.GetFileFromPathAsync(_filePath);
+            var clip = await MediaClip.CreateFromFileAsync(file);
+            _duration = clip.OriginalDuration.TotalSeconds;
+            _start = 0;
+            _end = _duration;
+            _hasAudioTrack = clip.EmbeddedAudioTracks.Count > 0;
+            try
+            {
+                var rate = clip.GetVideoEncodingProperties().FrameRate;
+                _frameDuration = VideoTrimRange.FrameDuration(rate.Numerator, rate.Denominator);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Video trimmer frame rate unavailable: {ex.Message}");
+            }
+
+            if (_isClosed)
+            {
+                return;
+            }
+
+            Player.SetMediaPlayer(CreatePlayer(file));
+            _ready = _duration > 0;
+            TrimBar.KeyboardStep = _duration > 0 ? Math.Min(1, _frameDuration / _duration) : 0.01;
+            UpdateEditState();
+            UpdatePosition(0);
+            StartWaveform();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Video trimmer load failed: {ex}");
+            if (!_isClosed)
+            {
+                SetStatus("This recording could not be opened for trimming.");
+            }
+        }
+    }
+
+    private MediaPlayer CreatePlayer(StorageFile file)
+    {
+        var player = new MediaPlayer { Source = MediaSource.CreateFromStorageFile(file) };
+        player.PlaybackRate = _previewSpeed;
+        player.IsMuted = RemoveAudioCheck.IsChecked == true;
+        player.PlaybackSession.PositionChanged += OnPositionChanged;
+        player.PlaybackSession.PlaybackStateChanged += OnPlaybackStateChanged;
+        return player;
+    }
+
+    private void StartWaveform()
+    {
+        if (!_hasAudioTrack)
+        {
+            ShowWaveformStatus("No audio recorded");
+            return;
+        }
+
+        ShowWaveformStatus("Reading audio…");
+        _peaksCancellation?.Cancel();
+        var cancellation = new CancellationTokenSource();
+        _peaksCancellation = cancellation;
+        _ = LoadWaveformAsync(cancellation);
+    }
+
+    private async Task LoadWaveformAsync(CancellationTokenSource cancellation)
+    {
+        try
+        {
+            var peaks = await StudioSourceAudioPeaks.ReadAsync(_filePath, _duration, cancellation.Token);
+            if (_isClosed || !ReferenceEquals(_peaksCancellation, cancellation))
+            {
+                return;
+            }
+
+            TrimBar.SetWaveform(peaks.Envelope(2048));
+            ShowWaveformStatus(null);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Video trimmer waveform failed: {ex.Message}");
+            if (!_isClosed && ReferenceEquals(_peaksCancellation, cancellation))
+            {
+                ShowWaveformStatus("Waveform unavailable");
+            }
+        }
+    }
+
+    private void ShowWaveformStatus(string? text)
+    {
+        WaveformStatus.Text = text ?? string.Empty;
+        WaveformStatus.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    // -- Edit state -----------------------------------------------------------
+
+    /// <summary>Refreshes every label and enabled state from one snapshot of the selection.</summary>
+    private void UpdateEditState()
+    {
+        var snapshot = Snapshot();
+        TrimBar.StartFraction = _duration > 0 ? _start / _duration : 0;
+        TrimBar.EndFraction = _duration > 0 ? _end / _duration : 1;
+        TrimBar.IsWaveformSubdued = snapshot.RemoveAudio;
+
+        InLabel.Text = VideoTrimRange.FormatTime(_start);
+        OutLabel.Text = VideoTrimRange.FormatTime(_end);
+        var minimum = VideoTrimRange.MinimumLength(_duration);
+        InValue.Update(0, Math.Max(0, _end - minimum), _start, _frameDuration, 1, VideoTrimRange.FormatTime(_start));
+        OutValue.Update(Math.Min(_duration, _start + minimum), _duration, _end, _frameDuration, 1, VideoTrimRange.FormatTime(_end));
+        SelectionLabel.Text = $"{VideoTrimRange.FormatLength(snapshot.SelectionLength)} selected";
+
+        ResultSummary.Text = snapshot.ResultSummary;
+        OriginalPolicy.Text = snapshot.OriginalPolicy(_destinationFolder);
+        PrimaryButton.Content = _isSaving ? "Saving…" : snapshot.PrimaryLabel;
+        ToolTipService.SetToolTip(PrimaryButton, snapshot.PrimaryHelp);
+        AutomationProperties.SetHelpText(PrimaryButton, $"{snapshot.ResultSummary}. {OriginalPolicy.Text}");
+
+        var idle = _ready && !IsBusy;
+        PrimaryButton.IsEnabled = idle;
+        CancelButton.IsEnabled = !_isSaving && !_isDeletingSource && !_isOpeningStudio;
+        ResetButton.IsEnabled = idle && (snapshot.IsEdited || _previewSpeed != 1);
+        RemoveAudioCheck.IsEnabled = idle && _hasAudioTrack;
+        RemoveAudioCheck.Content = _ready && !_hasAudioTrack ? "No audio recorded" : "Remove audio from MP4";
+        SetInButton.IsEnabled = idle;
+        SetOutButton.IsEnabled = idle;
+        InValue.IsEnabled = idle;
+        OutValue.IsEnabled = idle;
+        TrimBar.IsEnabled = _ready && !_isSaving && !_isDeletingSource;
+        SelectionMenuButton.IsEnabled = idle;
+        MoreButton.IsEnabled = idle;
+        OpenInStudioButton.IsEnabled = idle && !_frameCopy.IsBusy;
+        CopyFrameButton.IsEnabled = _ready && !_isClosed && !_isDeletingSource && !_isSaving && !_isOpeningStudio;
+        ExportFrameButton.IsEnabled = idle;
+        SavingRing.IsActive = _isSaving;
+        SavingRing.Visibility = _isSaving ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void SetIn(double seconds, bool announce)
+    {
+        if (!_ready || _isSaving)
         {
             return;
         }
 
-        e.Handled = true;
-        _ = CloseFromEscapeAsync();
+        var mark = VideoTrimRange.ClampStart(seconds, _end, _duration);
+        _start = mark.Seconds;
+        UpdateEditState();
+        Report(mark.Limit, announce ? $"In set to {VideoTrimRange.FormatTime(_start)}." : null);
     }
 
-    private bool CanCloseFromEscape =>
-        !_isClosed && !_isDeletingSource && !_isEscapePromptOpen && !_isOpeningStudio && _exportsInFlight == 0;
+    private void SetOut(double seconds, bool announce)
+    {
+        if (!_ready || _isSaving)
+        {
+            return;
+        }
+
+        var mark = VideoTrimRange.ClampEnd(seconds, _start, _duration);
+        _end = mark.Seconds;
+        UpdateEditState();
+        Report(mark.Limit, announce ? $"Out set to {VideoTrimRange.FormatTime(_end)}." : null);
+    }
+
+    /// <summary>Announces a committed mark, and a limit once each time it is first reached.</summary>
+    private void Report(VideoTrimLimit limit, string? committed)
+    {
+        var limitText = limit switch
+        {
+            VideoTrimLimit.SourceStart => "In is at the start of the recording.",
+            VideoTrimLimit.SourceEnd => "Out is at the end of the recording.",
+            VideoTrimLimit.MinimumLength =>
+                $"The selection can't be shorter than {VideoTrimRange.FormatLength(VideoTrimRange.MinimumLength(_duration))}.",
+            _ => null,
+        };
+
+        if (limitText is not null && (committed is not null || limit != _lastLimit))
+        {
+            SetStatus(committed is null ? limitText : $"{committed} {limitText}");
+        }
+        else if (committed is not null)
+        {
+            SetStatus($"{committed} {VideoTrimRange.FormatLength(_end - _start)} selected.");
+        }
+
+        _lastLimit = limit;
+    }
+
+    private void OnSetIn(object sender, RoutedEventArgs e) => MarkIn();
+
+    private void OnSetOut(object sender, RoutedEventArgs e) => MarkOut();
+
+    private void MarkIn()
+    {
+        if (_ready && !IsBusy)
+        {
+            StopPlayback();
+            SetIn(_position, announce: true);
+        }
+    }
+
+    private void MarkOut()
+    {
+        if (_ready && !IsBusy)
+        {
+            StopPlayback();
+            SetOut(_position, announce: true);
+        }
+    }
+
+    private void OnResetEdits(object sender, RoutedEventArgs e)
+    {
+        if (!_ready || IsBusy)
+        {
+            return;
+        }
+
+        _start = 0;
+        _end = _duration;
+        RemoveAudioCheck.IsChecked = false;
+        SetPreviewSpeed(1);
+        UpdateEditState();
+        SetStatus("Edits reset. The full recording is selected with its original sound.");
+    }
+
+    private void OnRemoveAudioChanged(object sender, RoutedEventArgs e)
+    {
+        var remove = RemoveAudioCheck.IsChecked == true;
+        if (Player.MediaPlayer is { } player)
+        {
+            player.IsMuted = remove;
+        }
+
+        UpdateEditState();
+        if (_ready)
+        {
+            SetStatus(remove ? "Audio will be removed from the saved MP4. Preview muted." : "Audio will be included.");
+        }
+    }
+
+    private void OnPlaySelection(object sender, RoutedEventArgs e)
+    {
+        if (_ready && !IsBusy)
+        {
+            StartPlayback();
+        }
+    }
+
+    private void OnGoToIn(object sender, RoutedEventArgs e) => SeekFromUser(_start);
+
+    private void OnGoToOut(object sender, RoutedEventArgs e) => SeekFromUser(_end);
+
+    private void OnClearIn(object sender, RoutedEventArgs e) => SetIn(0, announce: true);
+
+    private void OnClearOut(object sender, RoutedEventArgs e) => SetOut(_duration, announce: true);
+
+    // -- Trim bar -------------------------------------------------------------
+
+    private void OnTrimStartChanged(object sender, double fraction)
+    {
+        if (_ready && !_isSaving)
+        {
+            SetIn(fraction * _duration, announce: false);
+            SeekFromUser(_start);
+        }
+    }
+
+    private void OnTrimEndChanged(object sender, double fraction)
+    {
+        if (_ready && !_isSaving)
+        {
+            SetOut(fraction * _duration, announce: false);
+            SeekFromUser(_end);
+        }
+    }
+
+    private void OnTrimRangeChanged(object sender, (double Start, double End) range)
+    {
+        if (!_ready || _isSaving)
+        {
+            return;
+        }
+
+        var length = _end - _start;
+        _start = Math.Clamp(range.Start * _duration, 0, Math.Max(0, _duration - length));
+        _end = Math.Min(_duration, _start + length);
+        UpdateEditState();
+        SeekFromUser(_start);
+    }
+
+    private void OnTrimSeek(object sender, double fraction)
+    {
+        if (_ready)
+        {
+            SeekFromUser(fraction * _duration);
+        }
+    }
+
+    // -- Playhead -------------------------------------------------------------
+
+    /// <summary>Moves the playhead at once and sends the newest position to the player shortly after.</summary>
+    private void SeekFromUser(double seconds)
+    {
+        if (!_ready)
+        {
+            return;
+        }
+
+        StopPlayback();
+        _pendingSeek = Math.Clamp(seconds, 0, _duration);
+        UpdatePosition(_pendingSeek.Value);
+        if (!_seekTimer.IsRunning)
+        {
+            _seekTimer.Start();
+        }
+    }
+
+    private void FlushSeek()
+    {
+        _seekTimer.Stop();
+        if (_pendingSeek is not { } target)
+        {
+            return;
+        }
+
+        _pendingSeek = null;
+        if (Player.MediaPlayer?.PlaybackSession is { } session)
+        {
+            session.Position = TimeSpan.FromSeconds(target);
+        }
+    }
+
+    private void OnPrevFrame(object sender, RoutedEventArgs e) => StepFrame(-1);
+
+    private void OnNextFrame(object sender, RoutedEventArgs e) => StepFrame(1);
+
+    private void StepFrame(int direction)
+    {
+        if (_ready && !_isSaving)
+        {
+            SeekFromUser(VideoTrimRange.StepFrame(_position, _frameDuration, direction, _duration));
+        }
+    }
+
+    private void OnPositionChanged(MediaPlaybackSession sender, object args)
+    {
+        var position = sender.Position.TotalSeconds;
+        var playing = sender.PlaybackState == MediaPlaybackState.Playing;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_isClosed || _pendingSeek is not null)
+            {
+                return;
+            }
+
+            // Playback stops at Out, which is exclusive.
+            if (playing && _ready && position >= _end)
+            {
+                Player.MediaPlayer?.Pause();
+                if (Player.MediaPlayer?.PlaybackSession is { } session)
+                {
+                    session.Position = TimeSpan.FromSeconds(_end);
+                }
+
+                UpdatePosition(_end);
+                return;
+            }
+
+            UpdatePosition(position);
+        });
+    }
+
+    private void UpdatePosition(double seconds)
+    {
+        _position = Math.Clamp(seconds, 0, Math.Max(0, _duration));
+        PositionLabel.Text = $"{VideoTrimRange.FormatTime(_position)} / {VideoTrimRange.FormatTime(_duration)}";
+        if (_duration > 0)
+        {
+            TrimBar.PlayheadFraction = _position / _duration;
+        }
+    }
+
+    // -- Play / pause ---------------------------------------------------------
+
+    private void OnPlayToggled(object sender, RoutedEventArgs e)
+    {
+        if (_suppressToggle)
+        {
+            return;
+        }
+
+        if (PlayToggle.IsChecked == true)
+        {
+            StartPlayback();
+        }
+        else
+        {
+            StopPlayback();
+        }
+    }
+
+    private void TogglePlayback()
+    {
+        if (Player.MediaPlayer?.PlaybackSession.PlaybackState == MediaPlaybackState.Playing)
+        {
+            StopPlayback();
+        }
+        else
+        {
+            StartPlayback();
+        }
+    }
+
+    /// <summary>Plays the selection: from the playhead when it is inside, otherwise from In.</summary>
+    private void StartPlayback()
+    {
+        if (!_ready || _isSaving || Player.MediaPlayer is not { } player)
+        {
+            SyncPlayToggle(false);
+            return;
+        }
+
+        FlushSeek();
+        var from = VideoTrimRange.PlaybackStart(_position, _start, _end);
+        if (Math.Abs(from - _position) > VideoTrimRange.Tolerance)
+        {
+            player.PlaybackSession.Position = TimeSpan.FromSeconds(from);
+            UpdatePosition(from);
+        }
+
+        player.Play();
+    }
+
+    private void OnPlaybackStateChanged(MediaPlaybackSession sender, object args)
+    {
+        var playing = sender.PlaybackState == MediaPlaybackState.Playing;
+        DispatcherQueue.TryEnqueue(() => SyncPlayToggle(playing));
+    }
+
+    private void SyncPlayToggle(bool playing)
+    {
+        if (_isClosed)
+        {
+            return;
+        }
+
+        _suppressToggle = true;
+        PlayToggle.IsChecked = playing;
+        PlayIcon.Glyph = playing ? "\uE769" : "\uE768"; // Pause : Play
+        var name = playing ? "Pause" : "Play selection";
+        AutomationProperties.SetName(PlayToggle, name);
+        ToolTipService.SetToolTip(PlayToggle, $"{name} (Space)");
+        _suppressToggle = false;
+    }
+
+    private void StopPlayback() => Player.MediaPlayer?.Pause();
+
+    // -- Preview speed --------------------------------------------------------
+
+    private void BuildSpeedMenu()
+    {
+        foreach (var speed in PreviewSpeeds)
+        {
+            var item = new RadioMenuFlyoutItem
+            {
+                Text = FormatSpeed(speed),
+                GroupName = "VideoPreviewSpeed",
+                IsChecked = speed == 1,
+                Tag = speed,
+            };
+            AutomationProperties.SetAutomationId(item, $"VideoPreviewSpeed{FormatSpeed(speed)}");
+            item.Click += (_, _) => SetPreviewSpeed(speed);
+            SpeedMenu.Items.Add(item);
+        }
+    }
+
+    private void SetPreviewSpeed(double speed)
+    {
+        _previewSpeed = speed;
+        foreach (var item in SpeedMenu.Items)
+        {
+            if (item is RadioMenuFlyoutItem { Tag: double value } radio)
+            {
+                radio.IsChecked = value == speed;
+            }
+        }
+
+        SpeedButton.Content = $"Preview speed: {FormatSpeed(speed)}";
+        AutomationProperties.SetName(SpeedButton, $"Preview speed, {FormatSpeed(speed)}");
+        if (Player.MediaPlayer is { } player)
+        {
+            player.PlaybackRate = speed;
+        }
+
+        UpdateEditState();
+    }
+
+    private static string FormatSpeed(double speed) =>
+        speed.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "x";
+
+    // -- Keyboard -------------------------------------------------------------
+
+    private void OnRootKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.OriginalSource is TextBox or ComboBox or Slider)
+        {
+            return;
+        }
+
+        if (EditorEscapeConfirmation.IsUnmodifiedEscape(e))
+        {
+            e.Handled = true;
+            _ = CloseFromEscapeAsync();
+            return;
+        }
+
+        if (HasModifier())
+        {
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case VirtualKey.I:
+                MarkIn();
+                break;
+            case VirtualKey.O:
+                MarkOut();
+                break;
+            case VirtualKey.Space when e.OriginalSource is not ButtonBase:
+                if (_ready && !IsBusy)
+                {
+                    TogglePlayback();
+                }
+
+                break;
+            case VirtualKey.Left:
+                StepFrame(-1);
+                break;
+            case VirtualKey.Right:
+                StepFrame(1);
+                break;
+            default:
+                return;
+        }
+
+        e.Handled = true;
+    }
+
+    private static bool HasModifier()
+    {
+        static bool Down(VirtualKey key) =>
+            Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key)
+                .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+
+        return Down(VirtualKey.Control) || Down(VirtualKey.Shift) || Down(VirtualKey.Menu) ||
+            Down(VirtualKey.LeftWindows) || Down(VirtualKey.RightWindows);
+    }
+
+    // -- Closing --------------------------------------------------------------
 
     private async Task CloseFromEscapeAsync()
     {
-        if (!CanCloseFromEscape)
+        if (IsBusy)
         {
             return;
         }
 
         var confirmOnEscape = App.Services.GetRequiredService<ICaptureSettings>().ConfirmEditorEscape;
-        if (EditorEscape.ResolvePrompt(confirmOnEscape, HasUnexportedChanges) is { } prompt)
+        if (EditorEscape.ResolvePrompt(confirmOnEscape, Snapshot().IsEdited) is { } prompt)
         {
             StopPlayback();
             _isEscapePromptOpen = true;
@@ -137,7 +712,7 @@ public sealed partial class VideoTrimmerWindow : Window
                 _isEscapePromptOpen = false;
             }
 
-            if (!confirmed || !CanCloseFromEscape)
+            if (!confirmed || IsBusy)
             {
                 return;
             }
@@ -146,49 +721,15 @@ public sealed partial class VideoTrimmerWindow : Window
         CloseKeepingOriginal();
     }
 
-    private async void OnOpenInStudio(object sender, RoutedEventArgs e)
+    private void OnDone(object sender, RoutedEventArgs e)
     {
-        if (!_ready || !CanCloseFromEscape || _isDeletePromptOpen || _frameCopy.IsBusy || Application.Current is not App app)
+        if (!_isDeletingSource && !_isOpeningStudio && !_isSaving)
         {
-            return;
-        }
-
-        StopPlayback();
-        _isOpeningStudio = true;
-        try
-        {
-            if (HasUnexportedChanges || _speed != 1)
-            {
-                var confirmation = new ContentDialog
-                {
-                    XamlRoot = RootGrid.XamlRoot,
-                    RequestedTheme = RootGrid.ActualTheme,
-                    Title = "Open original video in Studio?",
-                    Content = "Trim, speed, and audio changes made here will not carry over. You can make these edits in Studio.",
-                    PrimaryButtonText = "Open original",
-                    CloseButtonText = "Cancel",
-                    DefaultButton = ContentDialogButton.Close,
-                };
-                if (await confirmation.ShowAsync() != ContentDialogResult.Primary)
-                {
-                    return;
-                }
-            }
-            SetStudioHandoffControlsEnabled(false);
-            if (await app.OpenVideoInStudioAsync(_filePath) && !_isClosed && _exportsInFlight == 0 && !_isDeletingSource)
-            {
-                _isOpeningStudio = false;
-                CloseKeepingOriginal();
-            }
-        }
-        finally
-        {
-            _isOpeningStudio = false;
-            SetStudioHandoffControlsEnabled(true);
+            CloseKeepingOriginal();
         }
     }
 
-    /// <summary>Closes the trimmer the way Cancel does: nothing is exported and the original is kept.</summary>
+    /// <summary>Closes without writing anything: the saved original stays as it is.</summary>
     private void CloseKeepingOriginal()
     {
         StopPlayback();
@@ -196,280 +737,167 @@ public sealed partial class VideoTrimmerWindow : Window
         Close();
     }
 
-    private async Task LoadAsync()
+    // -- Saving ---------------------------------------------------------------
+
+    private void OnPrimary(object sender, RoutedEventArgs e) => _ = SaveAsync();
+
+    private void OnRetrySave(object sender, RoutedEventArgs e) => _ = SaveAsync();
+
+    private async Task SaveAsync()
     {
+        if (!_ready || IsBusy || _frameCopy.IsBusy)
+        {
+            return;
+        }
+
+        // One snapshot drives both the label the user pressed and the file that gets written.
+        var snapshot = Snapshot();
+        if (snapshot.Action == VideoTrimAction.Done)
+        {
+            CloseKeepingOriginal();
+            return;
+        }
+
+        StopPlayback();
+        FlushSeek();
+        SaveErrorBar.IsOpen = false;
+        _isSaving = true;
+        UpdateEditState();
+        SetStatus("Saving a copy…");
+
+        VideoTrimSaveResult result;
         try
         {
-            var file = await StorageFile.GetFileFromPathAsync(_filePath);
+            result = await RenderCopyAsync(snapshot);
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+
+        if (_isClosed)
+        {
+            return;
+        }
+
+        if (result.Path is { } path)
+        {
+            Completed?.Invoke(this, path);
+            Close();
+            return;
+        }
+
+        UpdateEditState();
+        SaveErrorBar.Message = $"{result.Error} Your selection and the original recording are unchanged.";
+        SaveErrorBar.IsOpen = true;
+        SetStatus($"The copy was not saved. {result.Error}");
+    }
+
+    private readonly record struct VideoTrimSaveResult(string? Path, string? Error);
+
+    /// <summary>
+    /// Writes the snapshot to a new, uniquely named MP4 and confirms it landed. On any failure only
+    /// this attempt's partial file is removed; the source is never touched.
+    /// </summary>
+    private async Task<VideoTrimSaveResult> RenderCopyAsync(VideoTrimSnapshot snapshot)
+    {
+        StorageFile? outFile = null;
+        try
+        {
+            StorageFile file;
+            try
+            {
+                file = await StorageFile.GetFileFromPathAsync(_filePath);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return new(null, "The original recording could not be found.");
+            }
+
             var clip = await MediaClip.CreateFromFileAsync(file);
-            _duration = clip.OriginalDuration;
-            _startSeconds = 0;
-            _endSeconds = _duration.TotalSeconds;
+            clip.TrimTimeFromStart = TimeSpan.FromSeconds(snapshot.Start);
+            clip.TrimTimeFromEnd = TimeSpan.FromSeconds(Math.Max(0, clip.OriginalDuration.TotalSeconds - snapshot.End));
+            var composition = new MediaComposition();
+            composition.Clips.Add(clip);
 
-            var player = new MediaPlayer { Source = MediaSource.CreateFromStorageFile(file) };
-            player.PlaybackRate = _speed;
-            player.PlaybackSession.PositionChanged += OnPositionChanged;
-            player.PlaybackSession.PlaybackStateChanged += OnPlaybackStateChanged;
-            Player.SetMediaPlayer(player);
+            var storage = App.Services.GetRequiredService<IClipStorageService>();
+            var outputPath = storage.GenerateFilePath(CaptureType.Video, ".mp4", snapshot.FileNameSuffix);
+            var folder = await StorageFolder.GetFolderFromPathAsync(Path.GetDirectoryName(outputPath)!);
+            outFile = await folder.CreateFileAsync(Path.GetFileName(outputPath), CreationCollisionOption.GenerateUniqueName);
 
-            _ready = true;
-            CopyFrameButton.IsEnabled = true;
-            TrimBar.StartFraction = 0;
-            TrimBar.EndFraction = 1;
-            TrimBar.PlayheadFraction = 0;
-            TrimBar.KeyboardStep = Math.Min(1, FrameStep.TotalSeconds / _duration.TotalSeconds);
-            UpdateLabels();
-            UpdatePositionLabel(TimeSpan.Zero);
+            // MediaComposition has no retiming, so the saved video is always 1x, whatever the preview speed.
+            var profile = composition.CreateDefaultEncodingProfile();
+            if (snapshot.RemoveAudio)
+            {
+                profile.Audio = null;
+            }
+
+            var failure = await composition.RenderToFileAsync(outFile, MediaTrimmingPreference.Precise, profile);
+            if (failure != TranscodeFailureReason.None)
+            {
+                await DeletePartialAsync(outFile);
+                return new(null, failure switch
+                {
+                    TranscodeFailureReason.CodecNotFound => "Windows doesn't have an encoder for this video.",
+                    TranscodeFailureReason.InvalidProfile => "Windows couldn't encode this video in its current format.",
+                    _ => "Windows couldn't encode the video.",
+                });
+            }
+
+            var properties = await outFile.GetBasicPropertiesAsync();
+            if (properties.Size == 0 || !File.Exists(outFile.Path))
+            {
+                await DeletePartialAsync(outFile);
+                return new(null, "The new file was empty after encoding.");
+            }
+
+            return new(outFile.Path, null);
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"Video trimmer load failed: {ex}");
-        }
-    }
-
-    // -- Range handling -------------------------------------------------------
-
-    private void OnTrimStartChanged(object sender, double fraction)
-    {
-        if (!_ready || _duration <= TimeSpan.Zero)
-        {
-            return;
-        }
-
-        var dur = _duration.TotalSeconds;
-        var start = Math.Clamp(fraction * dur, 0, _endSeconds - 0.1);
-        _startSeconds = start;
-        TrimBar.StartFraction = start / dur;
-        TrimBar.PlayheadFraction = start / dur;
-        SeekTo(start);
-        UpdateLabels();
-    }
-
-    private void OnTrimEndChanged(object sender, double fraction)
-    {
-        if (!_ready || _duration <= TimeSpan.Zero)
-        {
-            return;
-        }
-
-        var dur = _duration.TotalSeconds;
-        var end = Math.Clamp(fraction * dur, _startSeconds + 0.1, dur);
-        _endSeconds = end;
-        TrimBar.EndFraction = end / dur;
-        TrimBar.PlayheadFraction = end / dur;
-        SeekTo(end);
-        UpdateLabels();
-    }
-
-    private void OnTrimRangeChanged(object sender, (double Start, double End) range)
-    {
-        if (!_ready || _duration <= TimeSpan.Zero)
-        {
-            return;
-        }
-
-        var dur = _duration.TotalSeconds;
-        _startSeconds = Math.Clamp(range.Start * dur, 0, dur);
-        _endSeconds = Math.Clamp(range.End * dur, _startSeconds + 0.1, dur);
-        TrimBar.StartFraction = _startSeconds / dur;
-        TrimBar.EndFraction = _endSeconds / dur;
-        TrimBar.PlayheadFraction = _startSeconds / dur;
-        SeekTo(_startSeconds);
-        UpdateLabels();
-    }
-
-    private void OnTrimSeek(object sender, double fraction)
-    {
-        if (!_ready || _duration <= TimeSpan.Zero)
-        {
-            return;
-        }
-
-        var seconds = fraction * _duration.TotalSeconds;
-        TrimBar.PlayheadFraction = fraction;
-        SeekTo(seconds);
-        UpdatePositionLabel(TimeSpan.FromSeconds(seconds));
-    }
-
-    private void SeekTo(double seconds)
-    {
-        var player = Player.MediaPlayer;
-        if (player?.PlaybackSession is { } session && _duration > TimeSpan.Zero)
-        {
-            session.Position = TimeSpan.FromSeconds(Math.Clamp(seconds, 0, _duration.TotalSeconds));
-        }
-    }
-
-    // -- Frame stepper --------------------------------------------------------
-
-    private void OnPrevFrame(object sender, RoutedEventArgs e) => StepFrame(-1);
-
-    private void OnNextFrame(object sender, RoutedEventArgs e) => StepFrame(1);
-
-    private void StepFrame(int direction)
-    {
-        if (!_ready || _duration <= TimeSpan.Zero)
-        {
-            return;
-        }
-
-        var player = Player.MediaPlayer;
-        if (player?.PlaybackSession is not { } session)
-        {
-            return;
-        }
-
-        player.Pause();
-        var target = session.Position + TimeSpan.FromTicks(FrameStep.Ticks * direction);
-        if (target < TimeSpan.Zero)
-        {
-            target = TimeSpan.Zero;
-        }
-        else if (target > _duration)
-        {
-            target = _duration;
-        }
-
-        session.Position = target;
-        UpdatePositionLabel(target);
-    }
-
-    private void OnPositionChanged(MediaPlaybackSession sender, object args)
-    {
-        var position = sender.Position;
-
-        // Stop playback at the trim end so previewing stays within the selected range.
-        if (sender.PlaybackState == MediaPlaybackState.Playing &&
-            _ready && _endSeconds > 0 && position.TotalSeconds >= _endSeconds)
-        {
-            sender.Position = TimeSpan.FromSeconds(_endSeconds);
-            DispatcherQueue.TryEnqueue(() =>
+            System.Diagnostics.Debug.WriteLine($"Video trim failed: {ex}");
+            if (outFile is not null)
             {
-                Player.MediaPlayer?.Pause();
-                UpdatePositionLabel(TimeSpan.FromSeconds(_endSeconds));
-            });
-            return;
-        }
-
-        DispatcherQueue.TryEnqueue(() => UpdatePositionLabel(position));
-    }
-
-    // -- Play / pause ---------------------------------------------------------
-
-    private void OnPlayToggled(object sender, RoutedEventArgs e)
-    {
-        if (_suppressToggle || !_ready)
-        {
-            return;
-        }
-
-        var player = Player.MediaPlayer;
-        if (player is null)
-        {
-            return;
-        }
-
-        if (PlayToggle.IsChecked == true)
-        {
-            // Restart from the trim start if the playhead is at (or past) the trim end.
-            if (player.PlaybackSession is { } session &&
-                session.Position.TotalSeconds >= _endSeconds - 0.05)
-            {
-                session.Position = TimeSpan.FromSeconds(_startSeconds);
+                await DeletePartialAsync(outFile);
             }
 
-            player.Play();
+            return new(null, ex switch
+            {
+                UnauthorizedAccessException => $"Tiny Clips can't write to {_destinationFolder}.",
+                IOException io when (io.HResult & 0xFFFF) is 0x70 or 0x27 => "There isn't enough disk space for the new file.",
+                IOException io => $"The new file couldn't be written: {io.Message}",
+                _ => $"Windows couldn't encode the video: {ex.Message}",
+            });
         }
-        else
+    }
+
+    private static async Task DeletePartialAsync(StorageFile file)
+    {
+        try
         {
-            player.Pause();
+            await file.DeleteAsync(StorageDeleteOption.PermanentDelete);
         }
-    }
-
-    private void OnPlaybackStateChanged(MediaPlaybackSession sender, object args)
-    {
-        var playing = sender.PlaybackState == MediaPlaybackState.Playing;
-        DispatcherQueue.TryEnqueue(() => SyncPlayToggle(playing));
-    }
-
-    private void SyncPlayToggle(bool playing)
-    {
-        _suppressToggle = true;
-        PlayToggle.IsChecked = playing;
-        PlayIcon.Glyph = playing ? "\uE769" : "\uE768"; // Pause : Play
-        var name = playing ? "Pause preview" : "Play preview";
-        PlayToggle.SetValue(AutomationProperties.NameProperty, name);
-        ToolTipService.SetToolTip(PlayToggle, name);
-        _suppressToggle = false;
-    }
-
-    private void UpdatePositionLabel(TimeSpan position)
-    {
-        PositionLabel.Text = $"Position: {Format(position.TotalSeconds)}";
-        if (_ready && _duration > TimeSpan.Zero)
+        catch (Exception ex)
         {
-            TrimBar.PlayheadFraction = position.TotalSeconds / _duration.TotalSeconds;
+            System.Diagnostics.Debug.WriteLine($"Could not remove a partial trim: {ex.Message}");
         }
     }
 
-    private void UpdateLabels()
-    {
-        StartLabel.Text = Format(_startSeconds);
-        EndLabel.Text = Format(_endSeconds);
-        DurationLabel.Text = $"Duration: {Format(_endSeconds - _startSeconds)}";
-    }
-
-    private static string Format(double seconds)
-    {
-        seconds = Math.Max(0, seconds);
-        var ts = TimeSpan.FromSeconds(seconds);
-        return $"{(int)ts.TotalMinutes}:{ts.Seconds:D2}.{ts.Milliseconds / 100}";
-    }
-
-    // -- Speed ----------------------------------------------------------------
-
-    private void OnSpeedChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (SpeedCombo.SelectedItem is ComboBoxItem { Tag: string tag } &&
-            double.TryParse(tag, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var rate))
-        {
-            _speed = rate;
-        }
-
-        // Preview speed: MediaPlayer.PlaybackRate fully supports speeding up / slowing down
-        // the on-screen preview in real time.
-        if (Player.MediaPlayer is { } player)
-        {
-            player.PlaybackRate = _speed;
-        }
-    }
-
-    // -- Output ---------------------------------------------------------------
+    // -- Frame actions (always at the playhead; never save the video) ---------
 
     private async void OnCopyFrame(object sender, RoutedEventArgs e)
     {
-        if (!_ready || _isClosed || _isDeletingSource || _isDeletePromptOpen ||
-            _isEscapePromptOpen || _isOpeningStudio || _exportsInFlight != 0 || _frameCopy.IsBusy)
+        if (!_ready || IsBusy || _frameCopy.IsBusy)
         {
             return;
         }
 
-        var player = Player.MediaPlayer;
-        if (player?.PlaybackSession is not { } session)
-        {
-            return;
-        }
-
-        player.Pause();
-        var position = session.Position;
+        StopPlayback();
+        FlushSeek();
+        var position = TimeSpan.FromSeconds(_position);
         _exportsInFlight++;
-        BusyBar.Visibility = Visibility.Visible;
-        ExportFrameButton.IsEnabled = false;
-        SaveOriginalButton.IsEnabled = false;
-        SaveTrimmedButton.IsEnabled = false;
-        // Keep the focused Copy button enabled; the operation gate rejects repeated presses.
-        AutomationProperties.SetHelpText(CopyFrameButton, "Copying the current frame. Please wait.");
-        SetFrameCopyStatus("Copying frame\u2026");
+        UpdateEditState();
+        SetStatus("Copying frame…");
         try
         {
             var request = ClipboardService.BeginCopy();
@@ -480,7 +908,7 @@ public sealed partial class VideoTrimmerWindow : Window
                 (stream, token) => ClipboardService.SetBitmapContentAsync(stream, token, request: request));
             if (!_isClosed)
             {
-                SetFrameCopyStatus(copied ? "Frame copied to clipboard." : "Frame copy canceled.");
+                SetStatus(copied ? "Frame copied to clipboard." : "Frame copy canceled.");
             }
         }
         catch (Exception ex)
@@ -488,8 +916,8 @@ public sealed partial class VideoTrimmerWindow : Window
             System.Diagnostics.Debug.WriteLine($"Video frame copy failed: {ex}");
             if (!_isClosed)
             {
-                SetFrameCopyStatus("Could not copy the frame to the clipboard.");
-                App.ShowClipboardFailureNotification(System.IO.Path.GetFileName(_filePath));
+                SetStatus("Could not copy the frame to the clipboard.");
+                App.ShowClipboardFailureNotification(Path.GetFileName(_filePath));
             }
         }
         finally
@@ -497,21 +925,9 @@ public sealed partial class VideoTrimmerWindow : Window
             _exportsInFlight--;
             if (!_isClosed)
             {
-                BusyBar.Visibility = Visibility.Collapsed;
-                AutomationProperties.SetHelpText(CopyFrameButton, string.Empty);
-                ExportFrameButton.IsEnabled = !_isDeletingSource;
-                SaveOriginalButton.IsEnabled = !_isDeletingSource;
-                SaveTrimmedButton.IsEnabled = !_isDeletingSource;
+                UpdateEditState();
             }
         }
-    }
-
-    private void SetFrameCopyStatus(string message)
-    {
-        FrameCopyStatus.Text = message;
-        var peer = FrameworkElementAutomationPeer.FromElement(FrameCopyStatus)
-            ?? FrameworkElementAutomationPeer.CreatePeerForElement(FrameCopyStatus);
-        peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     private async Task<SoftwareBitmap> CaptureFrameAsync(TimeSpan position)
@@ -521,7 +937,7 @@ public sealed partial class VideoTrimmerWindow : Window
         var composition = new MediaComposition();
         composition.Clips.Add(clip);
 
-        // 0,0 preserves source resolution; both Copy and Export select the same source frame.
+        // 0,0 preserves source resolution; both Copy and Save select the same source frame.
         using var thumb = await composition.GetThumbnailAsync(position, 0, 0, VideoFramePrecision.NearestFrame);
         var decoder = await BitmapDecoder.CreateAsync(thumb);
         return await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
@@ -529,24 +945,16 @@ public sealed partial class VideoTrimmerWindow : Window
 
     private async void OnExportFrame(object sender, RoutedEventArgs e)
     {
-        if (!_ready || _isClosed || _isDeletingSource || _isDeletePromptOpen || _isOpeningStudio || _exportsInFlight != 0)
+        if (!_ready || IsBusy || _frameCopy.IsBusy)
         {
             return;
         }
 
-        var session = Player.MediaPlayer?.PlaybackSession;
-        if (session is null)
-        {
-            return;
-        }
-
-        var position = session.Position;
-        Player.MediaPlayer?.Pause();
-
-        BusyBar.Visibility = Visibility.Visible;
-        ExportFrameButton.IsEnabled = false;
-        CopyFrameButton.IsEnabled = false;
+        StopPlayback();
+        FlushSeek();
+        var position = TimeSpan.FromSeconds(_position);
         _exportsInFlight++;
+        UpdateEditState();
         string? outputPath = null;
 
         try
@@ -555,9 +963,8 @@ public sealed partial class VideoTrimmerWindow : Window
 
             var storage = App.Services.GetRequiredService<IClipStorageService>();
             outputPath = storage.GenerateFilePath(CaptureType.Screenshot, ".png", "(frame)");
-            var folder = await StorageFolder.GetFolderFromPathAsync(System.IO.Path.GetDirectoryName(outputPath)!);
-            var outFile = await folder.CreateFileAsync(
-                System.IO.Path.GetFileName(outputPath), CreationCollisionOption.GenerateUniqueName);
+            var folder = await StorageFolder.GetFolderFromPathAsync(Path.GetDirectoryName(outputPath)!);
+            var outFile = await folder.CreateFileAsync(Path.GetFileName(outputPath), CreationCollisionOption.GenerateUniqueName);
 
             using (var outStream = await outFile.OpenAsync(FileAccessMode.ReadWrite))
             {
@@ -567,147 +974,104 @@ public sealed partial class VideoTrimmerWindow : Window
             }
 
             App.ShowSaveNotification(outFile.Path);
+            if (!_isClosed)
+            {
+                SetStatus($"Frame saved as {outFile.Name}.");
+            }
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"Video frame export failed: {ex}");
-            App.ShowSaveFailureNotification(System.IO.Path.GetFileName(outputPath ?? "video frame export"));
+            App.ShowSaveFailureNotification(Path.GetFileName(outputPath ?? "video frame export"));
+            if (!_isClosed)
+            {
+                SetStatus("Could not save the frame.");
+            }
         }
         finally
         {
             _exportsInFlight--;
-            BusyBar.Visibility = Visibility.Collapsed;
-            ExportFrameButton.IsEnabled = true;
-            CopyFrameButton.IsEnabled = !_isClosed && !_isDeletingSource;
+            if (!_isClosed)
+            {
+                UpdateEditState();
+            }
         }
     }
 
-    private async void OnSaveTrimmed(object sender, RoutedEventArgs e)
+    private void SetStatus(string message)
     {
-        if (!_ready || _isDeletingSource || _isOpeningStudio || _frameCopy.IsBusy)
+        StatusText.Text = message;
+        var peer = FrameworkElementAutomationPeer.FromElement(StatusText)
+            ?? FrameworkElementAutomationPeer.CreatePeerForElement(StatusText);
+        peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
+    // -- Studio ---------------------------------------------------------------
+
+    private async void OnOpenInStudio(object sender, RoutedEventArgs e)
+    {
+        if (!_ready || IsBusy || _frameCopy.IsBusy || Application.Current is not App app)
         {
             return;
         }
 
         StopPlayback();
-        var outputPath = await ExportVideoAsync(trimmed: true);
-        Completed?.Invoke(this, outputPath);
-        Close();
-    }
-
-    private async void OnSaveOriginal(object sender, RoutedEventArgs e)
-    {
-        if (_isDeletingSource || _isOpeningStudio || _frameCopy.IsBusy)
-        {
-            return;
-        }
-
-        StopPlayback();
-        if (RemoveAudioCheck.IsChecked == true)
-        {
-            var outputPath = await ExportVideoAsync(trimmed: false);
-            Completed?.Invoke(this, outputPath);
-        }
-        else
-        {
-            Completed?.Invoke(this, null);
-        }
-
-        Close();
-    }
-
-    private async Task<string?> ExportVideoAsync(bool trimmed)
-    {
-        BusyBar.Visibility = Visibility.Visible;
-        SaveOriginalButton.IsEnabled = false;
-        SaveTrimmedButton.IsEnabled = false;
-        RemoveAudioCheck.IsEnabled = false;
-        PlayToggle.IsEnabled = false;
-        CopyFrameButton.IsEnabled = false;
-        _exportsInFlight++;
-        string? outputPath = null;
-
+        _isOpeningStudio = true;
         try
         {
-            Player.MediaPlayer?.Pause();
-
-            var file = await StorageFile.GetFileFromPathAsync(_filePath);
-            var clip = await MediaClip.CreateFromFileAsync(file);
-            if (trimmed)
+            if (Snapshot().IsEdited)
             {
-                clip.TrimTimeFromStart = TimeSpan.FromSeconds(_startSeconds);
-                clip.TrimTimeFromEnd = TimeSpan.FromSeconds(Math.Max(0, _duration.TotalSeconds - _endSeconds));
+                var confirmation = new ContentDialog
+                {
+                    XamlRoot = RootGrid.XamlRoot,
+                    RequestedTheme = RootGrid.ActualTheme,
+                    Title = "Open original video in Studio?",
+                    Content = "Trim and audio changes made here will not carry over. You can make these edits in Studio.",
+                    PrimaryButtonText = "Open original",
+                    CloseButtonText = "Cancel",
+                    DefaultButton = ContentDialogButton.Close,
+                };
+                if (await confirmation.ShowAsync() != ContentDialogResult.Primary)
+                {
+                    return;
+                }
             }
 
-            var composition = new MediaComposition();
-            composition.Clips.Add(clip);
-
-            // NOTE: Speed is applied to the PREVIEW only (MediaPlayer.PlaybackRate). The
-            // Windows.Media.Editing MediaComposition/MediaClip API exposes no playback-rate or
-            // re-timing knob, and RenderToFileAsync ignores MediaPlayer.PlaybackRate, so the
-            // rendered MP4 keeps its original timing. Re-timing the output would require a
-            // frame-level pipeline (e.g. FFmpeg) that is outside this WinRT-only trimmer.
-            var storage = App.Services.GetRequiredService<IClipStorageService>();
-            var removeAudio = RemoveAudioCheck.IsChecked == true;
-            var suffix = trimmed
-                ? (removeAudio ? " (trimmed, no audio)" : " (trimmed)")
-                : " (no audio)";
-            outputPath = storage.GenerateFilePath(CaptureType.Video, ".mp4", suffix);
-            var folder = await StorageFolder.GetFolderFromPathAsync(System.IO.Path.GetDirectoryName(outputPath)!);
-            var outFile = await folder.CreateFileAsync(
-                System.IO.Path.GetFileName(outputPath), CreationCollisionOption.GenerateUniqueName);
-
-            if (removeAudio)
+            SetStudioHandoffControlsEnabled(false);
+            if (await app.OpenVideoInStudioAsync(_filePath) && !_isClosed && _exportsInFlight == 0 && !_isDeletingSource)
             {
-                var profile = composition.CreateDefaultEncodingProfile();
-                profile.Audio = null;
-                await composition.RenderToFileAsync(outFile, MediaTrimmingPreference.Precise, profile);
+                _isOpeningStudio = false;
+                CloseKeepingOriginal();
             }
-            else
-            {
-                await composition.RenderToFileAsync(outFile, MediaTrimmingPreference.Precise);
-            }
-
-            outputPath = outFile.Path;
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"Video trim failed: {ex}");
-            App.ShowSaveFailureNotification(System.IO.Path.GetFileName(outputPath ?? _filePath));
-            outputPath = null;
         }
         finally
         {
-            _exportsInFlight--;
-            BusyBar.Visibility = Visibility.Collapsed;
-            SaveOriginalButton.IsEnabled = true;
-            SaveTrimmedButton.IsEnabled = true;
-            RemoveAudioCheck.IsEnabled = true;
-            PlayToggle.IsEnabled = true;
-            CopyFrameButton.IsEnabled = !_isClosed && !_isDeletingSource;
+            _isOpeningStudio = false;
+            if (!_isClosed)
+            {
+                SetStudioHandoffControlsEnabled(true);
+            }
         }
-
-        return outputPath;
     }
 
-    private void OnDone(object sender, RoutedEventArgs e)
+    private void SetStudioHandoffControlsEnabled(bool enabled)
     {
-        if (_isDeletingSource || _isOpeningStudio)
-        {
-            return;
-        }
-
-        CloseKeepingOriginal();
+        RootGrid.IsHitTestVisible = enabled;
+        PlayToggle.IsEnabled = enabled;
+        SpeedButton.IsEnabled = enabled;
+        FrameMenuButton.IsEnabled = enabled;
+        UpdateEditState();
     }
+
+    // -- Delete original ------------------------------------------------------
 
     /// <summary>
-    /// Discards the recording entirely: once the user confirms, the source file is deleted and the
-    /// trimmer closes immediately without raising <see cref="Completed"/>, so the deleted clip is
-    /// never copied to the clipboard, revealed, or announced as saved.
+    /// Deletes the saved recording after a confirmation that names it, then closes without raising
+    /// <see cref="Completed"/>, so the deleted clip is never copied, revealed, or announced as saved.
     /// </summary>
     private async void OnDeleteVideo(object sender, RoutedEventArgs e)
     {
-        if (_isDeletingSource || _isDeletePromptOpen || _isOpeningStudio || _isClosed)
+        if (IsBusy)
         {
             return;
         }
@@ -715,6 +1079,7 @@ public sealed partial class VideoTrimmerWindow : Window
         StopPlayback();
         _isDeletePromptOpen = true;
         _frameCopy.Cancel();
+        UpdateEditState();
         bool confirmed;
         try
         {
@@ -724,34 +1089,37 @@ public sealed partial class VideoTrimmerWindow : Window
         {
             _isDeletePromptOpen = false;
         }
+
         if (!confirmed || _isClosed)
         {
+            if (!_isClosed)
+            {
+                UpdateEditState();
+            }
+
             return;
         }
 
-        // Every path that raises Completed stays disabled until the delete resolves, so a save can
-        // never race the deletion.
+        // Every path that raises Completed stays disabled until the delete resolves.
         _isDeletingSource = true;
-        CopyFrameButton.IsEnabled = false;
-        SetCompletionActionsEnabled(false);
+        UpdateEditState();
         await _frameCopy.WhenIdle;
         if (_isClosed)
         {
             return;
         }
 
-        // The media player keeps a handle on the MP4; release it before deleting the file.
+        // The media player and waveform reader hold the MP4; release them before deleting the file.
+        _peaksCancellation?.Cancel();
         ReleasePlayer();
 
         var error = await EditorSourceDeletion.TryDeleteAsync(_filePath);
         if (error is not null)
         {
-            // The file survived, so put the preview back before handing the window to the user.
             await RestorePlayerAsync();
             await EditorSourceDeletion.ShowFailureAsync(RootGrid, _filePath, error);
             _isDeletingSource = false;
-            CopyFrameButton.IsEnabled = _ready;
-            SetCompletionActionsEnabled(true);
+            UpdateEditState();
             return;
         }
 
@@ -759,49 +1127,26 @@ public sealed partial class VideoTrimmerWindow : Window
         Close();
     }
 
-    private void SetCompletionActionsEnabled(bool enabled)
-    {
-        DeleteVideoButton.IsEnabled = enabled;
-        CancelButton.IsEnabled = enabled;
-        SaveOriginalButton.IsEnabled = enabled;
-        SaveTrimmedButton.IsEnabled = enabled;
-    }
-
-    private void SetStudioHandoffControlsEnabled(bool enabled)
-    {
-        SetCompletionActionsEnabled(enabled);
-        OpenInStudioButton.IsEnabled = enabled;
-        CopyFrameButton.IsEnabled = enabled;
-        ExportFrameButton.IsEnabled = enabled;
-        PlayToggle.IsEnabled = enabled;
-        SpeedCombo.IsEnabled = enabled;
-        RemoveAudioCheck.IsEnabled = enabled;
-        RootGrid.IsHitTestVisible = enabled;
-        BusyBar.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
-    }
-
     private void OnWindowClosed(object sender, WindowEventArgs e)
     {
         _isClosed = true;
+        _seekTimer.Stop();
+        _peaksCancellation?.Cancel();
         _frameCopy.Close();
         ReleasePlayer();
     }
 
     /// <summary>
     /// Re-attaches a media player to the existing source after <see cref="ReleasePlayer"/>, keeping
-    /// the current trim range and speed. Used when a delete attempt fails and the window stays open.
+    /// the current selection and speed. Used when a delete attempt fails and the window stays open.
     /// </summary>
     private async Task RestorePlayerAsync()
     {
         try
         {
             var file = await StorageFile.GetFileFromPathAsync(_filePath);
-            var player = new MediaPlayer { Source = MediaSource.CreateFromStorageFile(file) };
-            player.PlaybackRate = _speed;
-            player.PlaybackSession.PositionChanged += OnPositionChanged;
-            player.PlaybackSession.PlaybackStateChanged += OnPlaybackStateChanged;
-            Player.SetMediaPlayer(player);
-            SeekTo(_startSeconds);
+            Player.SetMediaPlayer(CreatePlayer(file));
+            SeekFromUser(_position);
         }
         catch (Exception ex)
         {
@@ -818,7 +1163,7 @@ public sealed partial class VideoTrimmerWindow : Window
             return;
         }
 
-        StopPlayback();
+        player.Pause();
         if (player.PlaybackSession is { } session)
         {
             session.PositionChanged -= OnPositionChanged;
@@ -829,17 +1174,19 @@ public sealed partial class VideoTrimmerWindow : Window
         player.Dispose();
     }
 
-    private void StopPlayback()
+    /// <summary>"Videos / Tiny Clips" style wording for a folder: its parent and its own name.</summary>
+    private static string DescribeFolder(string path)
     {
-        Player.MediaPlayer?.Pause();
+        try
+        {
+            var trimmed = path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var name = Path.GetFileName(trimmed);
+            var parent = Path.GetFileName(Path.GetDirectoryName(trimmed) ?? string.Empty);
+            return string.IsNullOrEmpty(parent) ? (string.IsNullOrEmpty(name) ? trimmed : name) : $"{parent} / {name}";
+        }
+        catch (ArgumentException)
+        {
+            return path;
+        }
     }
-
-    /// <summary>Raised once when the window closes. Carries the trimmed file path, or null if untrimmed.</summary>
-    public event EventHandler<string?>? Completed;
-
-    /// <summary>
-    /// Raised instead of <see cref="Completed"/> when the user deletes the source recording, so the
-    /// caller skips all save handling for the file that no longer exists.
-    /// </summary>
-    public event EventHandler? Discarded;
 }

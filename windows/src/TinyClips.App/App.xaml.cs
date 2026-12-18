@@ -4419,7 +4419,7 @@ public partial class App : Application
         _recordingTimer = null;
     }
 
-    private async Task FinalizeClipAsync(string path, CaptureType type)
+    private async Task FinalizeClipAsync(string path, CaptureType type, string? detail = null)
     {
         await CopyToClipboardAsync(path, type);
         var settings = Services.GetRequiredService<ICaptureSettings>();
@@ -4427,7 +4427,7 @@ public partial class App : Application
         {
             RevealInExplorer(path);
         }
-        ShowSaveToast(path);
+        ShowSaveNotification(path, detail);
     }
 
     private void OpenTrimmer(
@@ -4525,7 +4525,11 @@ public partial class App : Application
                     var type = Path.GetExtension(path).Equals(".gif", StringComparison.OrdinalIgnoreCase)
                         ? CaptureType.Gif
                         : CaptureType.Video;
-                    await FinalizeClipAsync(path, type);
+                    // A video trimmer result is always a new copy; its original is never changed.
+                    var detail = type == CaptureType.Video && !string.IsNullOrEmpty(trimmedPath)
+                        ? "New copy. Original kept unchanged."
+                        : null;
+                    await FinalizeClipAsync(path, type, detail);
                     if (!string.IsNullOrEmpty(trimmedPath))
                     {
                         Services.GetRequiredService<IRecentCaptureService>().Record(path, type);
@@ -4722,7 +4726,7 @@ public partial class App : Application
     /// Shows a "Saved to Tiny Clips" toast for a freshly written file (honoring the user's
     /// notification preference). Safe to call from any window (e.g. the trimmers' frame export).
     /// </summary>
-    internal static void ShowSaveNotification(string path)
+    internal static void ShowSaveNotification(string path, string? detail = null)
     {
         AnnounceCaptureSaved(path);
 
@@ -4735,10 +4739,15 @@ public partial class App : Application
             }
 
             EnsureNotificationsRegistered();
-            var notification = new AppNotificationBuilder()
+            var builder = new AppNotificationBuilder()
                 .AddText("Saved to Tiny Clips")
-                .AddText(Path.GetFileName(path))
-                .BuildNotification();
+                .AddText(Path.GetFileName(path));
+            if (!string.IsNullOrEmpty(detail))
+            {
+                builder.AddText(detail);
+            }
+
+            var notification = builder.BuildNotification();
 
             AppNotificationManager.Default.Show(notification);
         }
