@@ -1,5 +1,11 @@
 namespace TinyClips.Core.Studio.Preview;
 
+/// <summary>A flat preview that can confirm the picture, not just the requested position.</summary>
+internal interface IStudioInitialSeek
+{
+    Task SeekAndConfirmAsync(double sourceTime, CancellationToken cancellationToken);
+}
+
 /// <summary>
 /// The live preview of one Studio project: it decodes the recording, draws the scene for the
 /// current project, and shows it. V1 times are source seconds; v2 times are project seconds.

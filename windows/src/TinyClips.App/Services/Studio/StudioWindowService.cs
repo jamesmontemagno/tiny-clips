@@ -24,6 +24,8 @@ namespace TinyClips.App.Services.Studio;
 /// </param>
 public sealed record StudioProjectOpenResult(Window? Window, string? Failure);
 
+internal enum StudioTrimmerChoice { Cancel, NewDraft, OpenExisting }
+
 /// <summary>
 /// What an editor window asks of the app for the project as a whole: another project opened,
 /// the system's pickers, and a folder shown in Explorer. <see cref="StudioWindowService"/> is
@@ -504,7 +506,9 @@ public sealed class StudioWindowService : IStudioProjectHost
     /// The window, or null when none was opened: the app is exiting, or the project is being
     /// deleted.
     /// </returns>
-    public Window? Open(string projectId)
+    public Window? Open(string projectId) => OpenEditor(projectId);
+
+    private StudioWindow? OpenEditor(string projectId, StudioTrimmerDraft? draft = null, double initialSourceTime = 0)
     {
         ArgumentException.ThrowIfNullOrEmpty(projectId);
         if (_isExiting || _deletingProjectIds.Contains(projectId))
@@ -538,8 +542,16 @@ public sealed class StudioWindowService : IStudioProjectHost
             // The preview opens on worker threads and only comes back to this thread through a
             // post, so it can open while the window below is built, which takes this thread for
             // a second or more. The window's own call to LoadAsync gets this same task.
-            _ = viewModel.LoadAsync();
-            window = new StudioWindow(viewModel, _previewViews, _settings, this, OnWindowClosed);
+            _ = draft is null ? viewModel.LoadAsync() : viewModel.LoadFromTrimmerAsync(draft, initialSourceTime);
+            try
+            {
+                window = new StudioWindow(viewModel, _previewViews, _settings, this, OnWindowClosed);
+            }
+            catch
+            {
+                _ = viewModel.CloseAsync(deleteProject: false);
+                throw;
+            }
             global::TinyClips.Core.Capture.CaptureFlowTrace.Mark("studio window: window constructed");
             _windows[projectId] = window;
             _tracker.MarkOpened(projectId);
@@ -553,6 +565,66 @@ public sealed class StudioWindowService : IStudioProjectHost
     /// <summary>Returns the live editor for agent reads and undoable edits, if one is open.</summary>
     internal StudioViewModel? FindOpenViewModel(string projectId) =>
         _windows.TryGetValue(projectId, out var window) ? window.ViewModel : null;
+
+    /// <summary>Only a new, ready draft completes the transfer. Focusing an existing project never does.</summary>
+    internal async Task<Window?> ContinueTrimmerAsync(
+        StudioTrimmerHandoff handoff, StudioTrimmerDraft? draft,
+        Func<string, CancellationToken, Task<StudioTrimmerChoice>> chooseDraft,
+        Action<StudioTrimmerDraft> rememberDraft, CancellationToken token)
+    {
+        if (_store is not StudioProjectStore store)
+            throw new InvalidOperationException("This Studio store cannot import a trimmer selection.");
+        if (draft is not null && !store.Exists(draft.Project.Id)) draft = null;
+
+        while (draft is null)
+        {
+            var match = await Task.Run(() => store.FindTrimmerMatch(handoff), token);
+            token.ThrowIfCancellationRequested();
+            if (_isExiting) return null;
+            if (match is not null)
+            {
+                var choice = await chooseDraft(match.Name, token);
+                token.ThrowIfCancellationRequested();
+                if (choice == StudioTrimmerChoice.Cancel || _isExiting) return null;
+                if (choice == StudioTrimmerChoice.OpenExisting)
+                {
+                    if (await Task.Run(() => store.FindTrimmerMatch(handoff)?.Id, token) != match.Id) continue;
+                    token.ThrowIfCancellationRequested();
+                    if (Open(match.Id) is null) throw new IOException("That Studio project is no longer available.");
+                    return null;
+                }
+            }
+
+            var version = AppVersionInfo.GetCurrentVersionText();
+            draft = await Task.Run(() => store.TryCreateTrimmerDraft(handoff, version, match?.Id, token), token);
+            if (draft is not null) rememberDraft(draft);
+        }
+
+        var id = draft.Project.Id;
+        using var use = store.AcquireProjectUse(id);
+        using var media = await Task.Run(() => store.HoldTrimmerMedia(draft), token);
+        token.ThrowIfCancellationRequested();
+        if (_windows.TryGetValue(id, out var current))
+        {
+            ActivateWindow(current);
+            return null;
+        }
+
+        var editor = OpenEditor(id, draft, handoff.InitialSourceTime)
+            ?? throw new IOException("The Studio editor could not open.");
+        await editor.ViewModel.LoadAsync();
+        if (!editor.HasTrimmerPreview || _isExiting || token.IsCancellationRequested)
+        {
+            var reason = editor.ViewModel.UnavailableMessage;
+            if (!editor.IsClosing && !editor.HasTrimmerPreview) await editor.CloseForExit();
+            token.ThrowIfCancellationRequested();
+            throw new IOException(string.IsNullOrEmpty(reason) ? "The Studio preview didn't open." : reason);
+        }
+
+        editor.ShowTrimmerNotice(handoff);
+        ActivateWindow(editor);
+        return editor;
+    }
 
     internal async Task OpenLibraryFolderAsync(string projectId)
     {

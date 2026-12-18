@@ -614,37 +614,39 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
                 }
             }
 
-            var now = _timeProvider.GetUtcNow().ToUniversalTime();
             var projectId = Guid.NewGuid().ToString("D");
-            var project = new StudioProject
-            {
-                Id = projectId,
-                Name = Path.GetFileNameWithoutExtension(normalizedVideoPath),
-                CreatedAt = now,
-                ModifiedAt = now,
-                LastOpenedAt = now,
-                App = new StudioAppInfo { Platform = "windows", Version = appVersion ?? string.Empty },
-                Canvas = new StudioCanvas { Size = StudioCanvasDimensions.FullHD },
-                Sources = new StudioSources
-                {
-                    Screen = new StudioScreenSource
-                    {
-                        File = normalizedVideoPath,
-                        External = true,
-                        Width = video.Width,
-                        Height = video.Height,
-                        Duration = video.Duration,
-                        FrameRate = video.FrameRate,
-                    },
-                    Camera = null,
-                    Events = null,
-                },
-                Scenes = [new StudioScene { Layout = StudioLayout.Screen }],
-            };
-
+            var project = BuildFlatProject(projectId, normalizedVideoPath, video, appVersion);
             SaveProjectFile(ProjectDirectory(projectId), project);
             return project;
         }
+    }
+
+    private StudioProject BuildFlatProject(string projectId, string videoPath, StudioRecordingSourceInfo video, string appVersion)
+    {
+        var now = _timeProvider.GetUtcNow().ToUniversalTime();
+        return new StudioProject
+        {
+            Id = projectId,
+            Name = Path.GetFileNameWithoutExtension(videoPath),
+            CreatedAt = now,
+            ModifiedAt = now,
+            LastOpenedAt = now,
+            App = new StudioAppInfo { Platform = "windows", Version = appVersion ?? string.Empty },
+            Canvas = new StudioCanvas { Size = StudioCanvasDimensions.FullHD },
+            Sources = new StudioSources
+            {
+                Screen = new StudioScreenSource
+                {
+                    File = videoPath,
+                    External = true,
+                    Width = video.Width,
+                    Height = video.Height,
+                    Duration = video.Duration,
+                    FrameRate = video.FrameRate,
+                },
+            },
+            Scenes = [new StudioScene { Layout = StudioLayout.Screen }],
+        };
     }
 
     public StudioEvents LoadEvents(string projectId)

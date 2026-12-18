@@ -474,6 +474,10 @@ public sealed partial class StudioPreviewEngine
                 // Draw before telling anyone, so that a handler finds the picture its position names.
                 Render();
                 FlushEvents();
+                if (Volatile.Read(ref _initialFrame) is { } arrival && !_position.IsPending)
+                {
+                    arrival.TrySetResult(_policy.ConfirmedFrame);
+                }
             }
         }
         while (more);

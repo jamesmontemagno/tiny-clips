@@ -3632,7 +3632,7 @@ public partial class App : Application
     }
 
     /// <summary>The service that opens Studio editors, wired to the app the first time it is asked for.</summary>
-    private StudioWindowService StudioWindows()
+    internal StudioWindowService StudioWindows()
     {
         if (_studioWindows is null)
         {
@@ -4457,6 +4457,13 @@ public partial class App : Application
             var videoTrimmer = new VideoTrimmerWindow(path);
             videoTrimmer.Completed += (sender, result) =>
                 finalizationTask = OnTrimmerCompleted(path, result, isRecentCapture);
+            videoTrimmer.ContinuedInStudio += (_, editor) =>
+            {
+                // No movie was saved. This editor, not the trimmer, now owns the picker return.
+                var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                editor.Closed += (_, _) => closed.TrySetResult();
+                finalizationTask = closed.Task;
+            };
             _trimmerWindow = videoTrimmer;
         }
 

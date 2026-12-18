@@ -72,6 +72,45 @@ final class VideoTrimPlanTests: XCTestCase {
         XCTAssertEqual(VideoTrimPlan.speedOptions.map(VideoTrimPlan.speedLabel), ["0.5x", "0.75x", "1x", "1.25x", "1.5x", "2x"])
     }
 
+    private func handoff(_ plan: VideoTrimPlan, at playhead: Double = 5) throws -> StudioTrimmerHandoff {
+        let url = URL(fileURLWithPath: "/video.mp4")
+        let source = StudioVideoSourceIdentity(path: url.path, size: 42, modifiedAt: Date(timeIntervalSince1970: 0))
+        return try StudioTrimmerHandoff(url: url, source: source, plan: plan, playhead: playhead, frame: 1.0 / 30)
+    }
+
+    func testStudioSpeedChoiceUsesSourceClockAndDoesNotInferMuteFromPreview() throws {
+        var selection = plan(start: 2, end: 8, speed: 2)
+        let transfer = try handoff(selection)
+        XCTAssertTrue(transfer.needsSoundChoice)
+        let sound = StudioTimeMap(sourceDuration: selection.duration, edits: transfer.edits(useSelectedSpeed: false))
+        let fast = StudioTimeMap(sourceDuration: selection.duration, edits: transfer.edits(useSelectedSpeed: true))
+        XCTAssertEqual(sound.outputDuration, 6)
+        XCTAssertEqual(sound.sourceToOutput(transfer.initialSourceTime), 3)
+        XCTAssertEqual(fast.outputDuration, 3)
+        XCTAssertEqual(fast.sourceToOutput(transfer.initialSourceTime), 1.5)
+
+        selection.audioKnown = false
+        XCTAssertTrue(try handoff(selection).needsSoundChoice)
+        selection.removeAudio = true
+        XCTAssertFalse(try handoff(selection).needsSoundChoice)
+        let silent = try handoff(plan(start: 2.0005, end: 8, speed: 1.1, hasAudioTrack: false))
+        XCTAssertFalse(silent.needsSoundChoice)
+        XCTAssertEqual(silent.edits(useSelectedSpeed: true).speed, [StudioSpeedRange(start: 2.0005, end: 8, rate: 1.1)])
+        XCTAssertFalse(try handoff(plan(start: 2, end: 2.1, speed: 2)).canKeepSpeed)
+    }
+
+    func testStudioPlayheadRespectsExclusiveOutEvenAtTheEndOfTheVideo() throws {
+        let selection = plan(start: 2, end: 8)
+        XCTAssertEqual(try handoff(plan()).initialSourceTime, 5)
+        XCTAssertEqual(try handoff(selection, at: 1).initialSourceTime, 2)
+        XCTAssertEqual(try handoff(selection, at: 8).initialSourceTime, 8 - 1.0 / 30, accuracy: 1e-9)
+        XCTAssertEqual(try handoff(selection, at: 20).initialSourceTime, 8 - 1.0 / 30, accuracy: 1e-9)
+        XCTAssertEqual(try handoff(plan(end: 8.01), at: 9).initialSourceTime, 8, accuracy: 1e-9)
+        XCTAssertThrowsError(try handoff(selection, at: .nan))
+        XCTAssertThrowsError(try handoff(plan(start: 2, end: 2.01)))
+        XCTAssertThrowsError(try handoff(plan(speed: .infinity)))
+    }
+
     func testRemovingAudioWithoutATrackIsNotAnEdit() {
         let plan = plan(removeAudio: true, hasAudioTrack: false)
         XCTAssertFalse(plan.isEdited)

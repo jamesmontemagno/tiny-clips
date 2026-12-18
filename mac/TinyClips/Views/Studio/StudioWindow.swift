@@ -244,6 +244,72 @@ final class StudioWindowRegistry {
         NSApp.orderedWindows.compactMap { ($0 as? StudioWindow)?.projectID }.first
     }
 
+    /// Only a new draft whose preview has landed takes over from the trimmer.
+    func continueTrimmer(_ handoff: StudioTrimmerHandoff, from trimmer: VideoTrimmerWindow) async throws -> String? {
+        let store = StudioProjectStore.shared
+        var draft = trimmer.committedDraft.flatMap {
+            $0.matches(handoff) && store.exists(id: $0.project.id) ? $0 : nil
+        }
+        if draft == nil {
+            var request = try await Self.flatProjectRequest(for: handoff.url)
+            guard request.identityBeforeReadingMetadata == handoff.source else {
+                throw StudioEditorInputError("The video changed since it was opened. Reopen it before continuing.")
+            }
+            while draft == nil {
+                try Task.checkCancellation()
+                guard trimmer.isContinuing else { return nil }
+                let match = try store.trimmerMatch(request: request, preferredID: frontmostStudioID)
+                let choice = await trimmer.chooseStudioDraft(for: handoff, match: match)
+                guard trimmer.isContinuing else { return nil }
+                switch choice {
+                case .back:
+                    return nil
+                case .openExisting:
+                    guard let match,
+                          try store.trimmerMatch(request: request, preferredID: frontmostStudioID)?.id == match.id
+                    else { continue }
+                    open(projectID: match.id)
+                    return nil
+                case .newDraft(let useSpeed):
+                    request.copyVideo = !handoff.plan.sourceIsSaved || match != nil || StudioVideoFile.needsOwnedSource
+                    let copyRequest = request
+                    let prepared = try await Task.detached(priority: .userInitiated) {
+                        try StudioProjectStore.shared.prepareFlatVideo(request: copyRequest, forTrimmer: true)
+                    }.value
+                    guard trimmer.isContinuing else { return nil }
+                    draft = try store.commitTrimmerDraft(prepared, handoff: handoff, useSelectedSpeed: useSpeed,
+                                                         expectedMatchID: match?.id, preferredID: frontmostStudioID)
+                    if let draft { trimmer.committedDraft = draft }
+                }
+            }
+        }
+
+        guard let draft else { return nil }
+        let id = draft.project.id
+        if windows[id] != nil {
+            open(projectID: id)
+            return nil
+        }
+        let window = showEditor(projectID: id, loadsOnAppear: false)
+        let model = window.automationViewModel
+        await model.load(from: (draft, handoff.initialSourceTime))
+        guard windows[id] === window else {
+            throw StudioEditorInputError("The Studio window closed before the preview was ready.")
+        }
+        guard model.isReady, model.player?.currentItem?.status == .readyToPlay else {
+            window.close()
+            if case .unavailable(let message) = model.state { throw StudioEditorInputError(message) }
+            throw StudioEditorInputError("The Studio preview didn't open.")
+        }
+        guard trimmer.isContinuing else { return nil }
+        // The host removes the disposable take on completion. Never discard a replacement.
+        if !handoff.plan.sourceIsSaved, try store.videoSourceIdentity(at: handoff.url) != handoff.source {
+            throw StudioEditorInputError("The temporary recording changed while Studio was opening.")
+        }
+        WindowPresenter.shared.present(window)
+        return id
+    }
+
     private static func flatProjectRequest(for url: URL) async throws -> StudioFlatProjectRequest {
         let source = try StudioProjectStore.shared.videoSourceIdentity(at: url)
         let asset = AVURLAsset(url: url)
@@ -277,6 +343,17 @@ final class StudioWindowRegistry {
     /// Opens the editor for a project, or brings its window forward when it is already open.
     /// `onClose` runs once after that window has closed.
     func open(projectID: String, onClose: (@MainActor () -> Void)? = nil) {
+        _ = showEditor(projectID: projectID, loadsOnAppear: true)
+        if let onClose { afterClose(projectID: projectID, perform: onClose) }
+    }
+
+    func afterClose(projectID: String, perform: @escaping @MainActor () -> Void) {
+        guard windows[projectID] != nil else { perform(); return }
+        let previous = closeHandlers[projectID]
+        closeHandlers[projectID] = { previous?(); perform() }
+    }
+
+    private func showEditor(projectID: String, loadsOnAppear: Bool) -> StudioWindow {
         let window: StudioWindow
         if let existing = windows[projectID] {
             window = existing
@@ -284,7 +361,7 @@ final class StudioWindowRegistry {
             // Said before the window reads its project, so that a storage cleanup that is
             // under way cannot take the project's folder from under it.
             StudioProjectStore.shared.beginUse(id: projectID)
-            window = StudioWindow(projectID: projectID) { [weak self] id in
+            window = StudioWindow(projectID: projectID, loadsOnAppear: loadsOnAppear) { [weak self] id in
                 self?.windowDidClose(projectID: id)
             }
             windows[projectID] = window
@@ -292,15 +369,12 @@ final class StudioWindowRegistry {
             TinyClipsActivationPolicy.applyCurrent()
             NotificationCenter.default.post(name: .studioProjectsDidChange, object: nil)
         }
-        if let onClose {
-            closeHandlers[projectID] = onClose
-        }
-
         // Shown on the next run loop turn so it does not fight menu tracking or a closing panel.
         DispatchQueue.main.async { [weak self] in
-            guard self?.editorHiddenForRecording !== window else { return }
+            guard self?.windows[projectID] === window, self?.editorHiddenForRecording !== window else { return }
             WindowPresenter.shared.present(window)
         }
+        return window
     }
 
     // MARK: Project files
@@ -603,7 +677,7 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
     private var onClose: ((String) -> Void)?
     var automationViewModel: StudioViewModel { viewModel }
 
-    init(projectID: String, onClose: @escaping (String) -> Void) {
+    init(projectID: String, loadsOnAppear: Bool = true, onClose: @escaping (String) -> Void) {
         self.projectID = projectID
         self.onClose = onClose
         self.viewModel = StudioViewModel(projectID: projectID)
@@ -629,7 +703,7 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
             guard let self else { return false }
             return NSApp.isActive && (isKeyWindow || isMainWindow)
         }
-        contentView = NSHostingView(rootView: StudioRootView(viewModel: viewModel))
+        contentView = NSHostingView(rootView: StudioRootView(viewModel: viewModel, loadsOnAppear: loadsOnAppear))
     }
 
     // MARK: NSWindowDelegate

@@ -912,6 +912,7 @@ final class StudioProjectStore {
         fileprivate let request: StudioFlatProjectRequest
         fileprivate let source: StudioVideoSourceIdentity?
         fileprivate let staging: URL?
+        fileprivate var stagedIdentity: StudioVideoSourceIdentity?
         private let discard: () -> Void
 
         fileprivate init(_ request: StudioFlatProjectRequest, source: StudioVideoSourceIdentity?,
@@ -925,7 +926,7 @@ final class StudioProjectStore {
         deinit { discard() }
     }
 
-    func prepareFlatVideo(request: StudioFlatProjectRequest) throws -> PreparedFlatVideo {
+    func prepareFlatVideo(request: StudioFlatProjectRequest, forTrimmer: Bool = false) throws -> PreparedFlatVideo {
         _ = try StudioJSON.requirePositive(request.width, "sources.screen.width")
         _ = try StudioJSON.requirePositive(request.height, "sources.screen.height")
         _ = try StudioJSON.requireNonNegative(request.duration, "sources.screen.duration")
@@ -939,7 +940,12 @@ final class StudioProjectStore {
             self.endUse(id: staging.id)
         }
         let file = staging.projectDirectory.appendingPathComponent(Self.copiedScreenFileName(for: request.videoURL))
-        try fileManager.copyItem(at: request.videoURL.resolvingSymlinksInPath(), to: file)
+        if forTrimmer {
+            try copyAuthorizedFile(request.videoURL.resolvingSymlinksInPath(), to: file, version: source)
+            prepared.stagedIdentity = try videoSourceIdentity(at: file)
+        } else {
+            try fileManager.copyItem(at: request.videoURL.resolvingSymlinksInPath(), to: file)
+        }
         guard try isPlainFile(file), try videoSourceIdentity(at: request.videoURL) == source else {
             throw CocoaError(.fileReadUnknown)
         }
@@ -1009,43 +1015,109 @@ final class StudioProjectStore {
                 return existing
             }
 
-            let id = UUID().uuidString.lowercased()
-            let date = now()
-            let directory = projectDirectoryUnchecked(for: id)
-            let project = StudioProject(
-                id: id,
-                name: request.name.isEmpty ? request.videoURL.deletingPathExtension().lastPathComponent : request.name,
-                createdAt: date,
-                modifiedAt: date,
-                lastOpenedAt: date,
-                app: StudioAppInfo(platform: "macos", version: request.appVersion),
-                sources: StudioSources(
-                    screen: StudioScreenSource(
-                        file: screenFile,
-                        width: request.width,
-                        height: request.height,
-                        frameRate: request.frameRate,
-                        duration: request.duration,
-                        external: !request.copyVideo
-                    ),
-                    camera: nil,
-                    events: nil
+            let project = makeFlatProject(request, screenFile: screenFile)
+            return try publishFlatProjectUnlocked(project, staging: prepared.staging, receipt: source)
+        }
+    }
+
+    private func makeFlatProject(_ request: StudioFlatProjectRequest, screenFile: String) -> StudioProject {
+        let date = now()
+        return StudioProject(
+            id: UUID().uuidString.lowercased(),
+            name: request.name.isEmpty ? request.videoURL.deletingPathExtension().lastPathComponent : request.name,
+            createdAt: date,
+            modifiedAt: date,
+            lastOpenedAt: date,
+            app: StudioAppInfo(platform: "macos", version: request.appVersion),
+            sources: StudioSources(
+                screen: StudioScreenSource(
+                    file: screenFile,
+                    width: request.width,
+                    height: request.height,
+                    frameRate: request.frameRate,
+                    duration: request.duration,
+                    external: !request.copyVideo
                 ),
-                canvas: StudioCanvas(size: .fullHD),
-                scenes: [StudioScene(start: 0, layout: .screen)]
-            )
-            if let staging = prepared.staging {
-                try fileManager.moveItem(at: staging, to: directory)
-            } else {
-                try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+                camera: nil,
+                events: nil
+            ),
+            canvas: StudioCanvas(size: .fullHD),
+            scenes: [StudioScene(start: 0, layout: .screen)]
+        )
+    }
+
+    private func publishFlatProjectUnlocked(
+        _ project: StudioProject, staging: URL?, receipt: StudioVideoSourceIdentity?
+    ) throws -> StudioProject {
+        let directory = projectDirectoryUnchecked(for: project.id)
+        if let staging {
+            try fileManager.moveItem(at: staging, to: directory)
+        } else {
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        do {
+            if let receipt { try saveSourceIdentity(receipt, for: project) }
+            return try saveUnlocked(project, updatingModifiedAt: false)
+        } catch {
+            try? fileManager.removeItem(at: directory)
+            throw error
+        }
+    }
+
+    func trimmerMatch(request: StudioFlatProjectRequest, preferredID: String? = nil) throws -> StudioProject? {
+        try withLock {
+            let source = try importIdentity(for: request)
+            return try flatProjectUnlocked(request: request, source: source, preferredID: preferredID, includingExports: true)
+        }
+    }
+
+    /// A match only authorizes a separate, owned copy. Never promote or edit the matching project.
+    /// Nil means that the user must choose again because the match changed during preparation.
+    func commitTrimmerDraft(
+        _ prepared: PreparedFlatVideo, handoff: StudioTrimmerHandoff, useSelectedSpeed: Bool,
+        expectedMatchID: String?, preferredID: String? = nil
+    ) throws -> StudioTrimmerDraft? {
+        defer { withExtendedLifetime(prepared) {} }
+        let request = prepared.request
+        let separate = expectedMatchID != nil || !handoff.plan.sourceIsSaved
+        guard let source = prepared.source, source == handoff.source, request.videoURL == handoff.url,
+              request.identityBeforeReadingMetadata == source, !separate || request.copyVideo,
+              request.frameRate.isFinite, request.frameRate > 0, request.duration.isFinite,
+              abs(request.duration - handoff.plan.duration) <= VideoTrimRange.tolerance else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        guard !useSelectedSpeed || handoff.canKeepSpeed else {
+            throw StudioEditorInputError("This selection is too short for Studio at the selected speed.")
+        }
+        return try withLock {
+            let match = try flatProjectUnlocked(request: request, source: source, preferredID: preferredID, includingExports: true)
+            guard try videoSourceIdentity(at: request.videoURL) == source else { throw CocoaError(.fileReadUnknown) }
+            guard match?.id == expectedMatchID else { return nil }
+
+            let file = request.copyVideo ? Self.copiedScreenFileName(for: request.videoURL) : request.videoURL.path
+            var project = makeFlatProject(request, screenFile: file)
+            var media = source
+            if request.copyVideo {
+                guard let staged = prepared.staging?.appendingPathComponent(file),
+                      let identity = prepared.stagedIdentity, try isPlainFile(staged),
+                      try videoSourceIdentity(at: staged) == identity, identity.size == source.size else {
+                    throw CocoaError(.fileReadUnknown)
+                }
+                media = identity
+                media.path = normalizedPath(projectDirectoryUnchecked(for: project.id).appendingPathComponent(file).path)
             }
-            do {
-                if let source { try saveSourceIdentity(source, for: project) }
-                return try saveUnlocked(project, updatingModifiedAt: false)
-            } catch {
-                try? fileManager.removeItem(at: directory)
-                throw error
+            if !handoff.plan.sourceIsSaved {
+                project.name = "Recording \(project.createdAt.formatted(date: .abbreviated, time: .standard))"
+            } else if separate {
+                project.name += " (Studio copy \(project.id.prefix(8)))"
             }
+            project.sources.extra["mediaKind"] = .string("flatVideo")
+            project.sources.screen.duration = handoff.plan.duration
+            project.edits = handoff.edits(useSelectedSpeed: useSelectedSpeed)
+            project.audio.muted = handoff.plan.removesAudio
+            try Task.checkCancellation()
+            let saved = try publishFlatProjectUnlocked(project, staging: prepared.staging, receipt: separate ? nil : source)
+            return StudioTrimmerDraft(project: saved, media: media, source: source, requestedSpeed: handoff.plan.speed)
         }
     }
 
@@ -1088,7 +1160,7 @@ final class StudioProjectStore {
     }
 
     private func flatProjectUnlocked(request: StudioFlatProjectRequest, source: StudioVideoSourceIdentity?,
-                                     preferredID: String?) throws -> StudioProject? {
+                                     preferredID: String?, includingExports: Bool = false) throws -> StudioProject? {
         guard fileManager.fileExists(atPath: rootURL.path) else { return nil }
         let needle = normalizedPath(request.videoURL.path)
         var best: StudioProject?
@@ -1101,6 +1173,9 @@ final class StudioProjectStore {
             let id = directory.lastPathComponent
             guard Self.isValidProjectID(id), (try? directory.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false,
                   let project = try? loadUnlocked(id: id) else { continue }
+            if includingExports, project.exports.contains(where: { normalizedPath($0.path) == needle }) {
+                return project
+            }
             let screen = project.sources.screen
             guard !ownedFiles(project).contains(where: { $0.caseInsensitiveCompare(Self.sourceRecord) == .orderedSame })
             else { continue }

@@ -315,9 +315,12 @@ public sealed partial class StudioEditorSession
     /// Opens the project and its preview. The returned task finishes when the session is ready or
     /// unavailable. It never fails. Calling it again returns the same task.
     /// </summary>
-    public Task LoadAsync() => _loadTask ??= LoadCoreAsync();
+    public Task LoadAsync() => _loadTask ??= LoadCoreAsync(null, null);
 
-    private async Task LoadCoreAsync()
+    public Task LoadFromTrimmerAsync(StudioTrimmerDraft draft, double initialSourceTime) =>
+        _loadTask ??= LoadCoreAsync(draft, initialSourceTime);
+
+    private async Task LoadCoreAsync(StudioTrimmerDraft? draft, double? initialSourceTime)
     {
         if (_isClosed)
         {
@@ -330,6 +333,8 @@ public sealed partial class StudioEditorSession
         try
         {
             var opened = _store.MarkOpened(ProjectId);
+            if (draft is not null && !draft.Matches(opened))
+                throw new StudioProjectStaleException();
             paths = _store.GetPaths(opened);
             // A v1 editor sorts scenes and clamps ranges for display. Those are not disk edits.
             _persisted = StudioEditableState.From(opened);
@@ -364,15 +369,22 @@ public sealed partial class StudioEditorSession
             return;
         }
 
-        IStudioPreview preview;
+        IStudioPreview? preview = null;
         try
         {
             _previewIsTimeline = model.IsTimeline;
             preview = await _previewFactory.OpenAsync(model.Manifest, _events, paths, _lifetime.Token).ConfigureAwait(false);
+            if (initialSourceTime is { } time)
+            {
+                if (preview is not IStudioInitialSeek seek)
+                    throw new InvalidOperationException("This preview can't confirm the selected frame.");
+                await seek.SeekAndConfirmAsync(time, _lifetime.Token).ConfigureAwait(false);
+            }
             global::TinyClips.Core.Capture.CaptureFlowTrace.Mark("studio load: preview opened");
         }
         catch (Exception ex)
         {
+            if (preview is not null) await DisposeQuietlyAsync(preview).ConfigureAwait(false);
             global::TinyClips.Core.Capture.CaptureFlowTrace.Mark($"studio load: preview failed to open ({ex.GetType().Name})");
             await PostAsync(() =>
             {
@@ -384,7 +396,7 @@ public sealed partial class StudioEditorSession
             return;
         }
 
-        await PostAsync(() => AttachPreview(preview, model)).ConfigureAwait(false);
+        await PostAsync(() => AttachPreview(preview, model, initialSourceTime)).ConfigureAwait(false);
     }
 
     // A single recording has one file to find. A timeline has one for every clip, wherever its
@@ -447,7 +459,7 @@ public sealed partial class StudioEditorSession
         preview.Failed += _failedHandler;
     }
 
-    private void AttachPreview(IStudioPreview preview, StudioEditorModel model)
+    private void AttachPreview(IStudioPreview preview, StudioEditorModel model, double? initialSourceTime)
     {
         if (_isClosed)
         {
@@ -461,7 +473,11 @@ public sealed partial class StudioEditorSession
         preview.UpdateProject(model.Manifest);
         _inspectorPanel = StudioInspectorPanels.GetInitial(model.HasCamera);
         State = StudioEditorLoadState.Ready;
-        if (model.IsTimeline)
+        if (initialSourceTime is { } time)
+        {
+            Playhead = time;
+        }
+        else if (model.IsTimeline)
         {
             SeekProject(0, null);
         }

@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 
 struct StudioRootView: View {
     @ObservedObject var viewModel: StudioViewModel
+    var loadsOnAppear = true
 
     var body: some View {
         Group {
@@ -21,7 +22,7 @@ struct StudioRootView: View {
         }
         .frame(minWidth: 980, maxWidth: .infinity, minHeight: 672, maxHeight: .infinity)
         .task {
-            await viewModel.load()
+            if loadsOnAppear { await viewModel.load() }
         }
     }
 }
@@ -201,8 +202,10 @@ private struct StudioTakeNoticeView: View {
                 .font(.callout)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("Show in Library") { viewModel.showTakeInLibrary(notice) }
-                .help("Show the take's draft in the Clips Library. Deleting it there does not change this project.")
+            if notice.trimmerMessage == nil {
+                Button("Show in Library") { viewModel.showTakeInLibrary(notice) }
+                    .help("Show the take's draft in the Clips Library. Deleting it there does not change this project.")
+            }
             Button {
                 viewModel.dismissTakeNotice()
             } label: {

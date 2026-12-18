@@ -11,9 +11,10 @@ import UniformTypeIdentifiers
 struct StudioTakeNotice: Equatable {
     let projectID: String
     let name: String
+    var trimmerMessage: String?
 
     var libraryName: String { StudioTakeDestination(projectID: projectID, name: name).libraryName }
-    var message: String { "Take also saved as draft “\(libraryName)” in the Library." }
+    var message: String { trimmerMessage ?? "Take also saved as draft “\(libraryName)” in the Library." }
 }
 
 /// Only the annotation inspector and preview handles need to follow intermediate slider values.
@@ -677,8 +678,8 @@ final class StudioViewModel: ObservableObject {
         return assemblyTask
     }
 
-    private func showTakeNotice(for take: StudioProject) {
-        let notice = StudioTakeNotice(projectID: take.id, name: take.name)
+    private func showTakeNotice(for take: StudioProject, trimmerMessage: String? = nil) {
+        let notice = StudioTakeNotice(projectID: take.id, name: take.name, trimmerMessage: trimmerMessage)
         takeNotice = notice
         AccessibilityAnnouncementService.shared.announce(notice.message, priority: .medium)
         takeNoticeTask?.cancel()
@@ -1140,11 +1141,18 @@ final class StudioViewModel: ObservableObject {
         refreshPreview()
     }
 
-    func load() async {
+    func load(from trimmer: (draft: StudioTrimmerDraft, sourceTime: Double)? = nil) async {
         guard !isTornDown, state == .loading, editor == nil else { return }
         do {
             let opened = try store.markOpened(id: projectID)
             let openedPaths = try store.paths(for: opened)
+            if let draft = trimmer?.draft {
+                guard opened.sources == draft.project.sources,
+                      StudioEditableState(project: opened) == StudioEditableState(project: draft.project),
+                      try store.videoSourceIdentity(at: openedPaths.screenURL) == draft.media else {
+                    throw StudioProjectFolderError.staleEdit
+                }
+            }
             let model = StudioEditorModel(project: opened)
             try updateTimeline(StudioTimelineMap(project: opened), for: opened)
             diskState = StudioEditableState(project: opened)
@@ -1179,15 +1187,28 @@ final class StudioViewModel: ObservableObject {
             guard !isTornDown else { return }
 
             attach(newPlayback, for: model)
+            if let trimmer {
+                try await newPlayback.prepareTrimmerFrame(at: trimmer.sourceTime, frameDuration: model.frameDuration)
+                guard !isTornDown else { return }
+                guard try store.videoSourceIdentity(at: openedPaths.screenURL) == trimmer.draft.media else {
+                    throw StudioProjectFolderError.staleEdit
+                }
+                playhead = trimmer.sourceTime
+            }
             inspectorPanel = StudioInspectorPanel.initial(hasCamera: model.hasCamera)
             state = .ready
             if pendingPlaybackPaths != nil { refreshPreview() }
             refreshRecentProjects()
-            seek(to: model.trimStart)
+            if let trimmer {
+                showTakeNotice(for: opened, trimmerMessage: trimmer.draft.notice)
+            } else {
+                seek(to: model.trimStart)
+            }
             // A plan opens on what is still to record.
             if model.isPlanned, let next = opened.nextOpenSegmentID(after: nil) { rememberFocus(next) }
         } catch {
-            if pendingPlaybackPaths != nil && !isTornDown {
+            guard !isTornDown else { return }
+            if pendingPlaybackPaths != nil && trimmer == nil {
                 retryInitialLoadFromCopy()
             } else {
                 becomeUnavailable(error.localizedDescription)

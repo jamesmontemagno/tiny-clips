@@ -278,7 +278,7 @@ public abstract class StudioEditorSessionTestBase : IDisposable
 }
 
 /// <summary>A preview that records what it is told and raises events only when a test says so.</summary>
-internal sealed class FakePreview(List<string> log) : IStudioPreview
+internal sealed class FakePreview(List<string> log) : IStudioPreview, IStudioInitialSeek
 {
     public event EventHandler? PositionChanged;
 
@@ -294,6 +294,14 @@ internal sealed class FakePreview(List<string> log) : IStudioPreview
     public List<string> Calls { get; } = [];
 
     public List<double> Seeks { get; } = [];
+
+    public TaskCompletionSource InitialFrame { get; } = new();
+
+    public Task SeekAndConfirmAsync(double sourceTime, CancellationToken cancellationToken)
+    {
+        Seek(sourceTime);
+        return InitialFrame.Task.WaitAsync(cancellationToken);
+    }
 
     /// <summary>Every rate the preview was told to play at, in order.</summary>
     public List<double> Rates { get; } = [];

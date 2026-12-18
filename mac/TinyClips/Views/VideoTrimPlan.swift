@@ -115,7 +115,7 @@ enum VideoTrimAction: Equatable {
 }
 
 /// One snapshot of the trimmer, used for every label, the enabled state and the export itself.
-struct VideoTrimPlan: Equatable {
+struct VideoTrimPlan: Equatable, Sendable {
     static let speedOptions: [Double] = [0.5, 0.75, 1, 1.25, 1.5, 2]
 
     var duration: Double
@@ -227,14 +227,85 @@ struct VideoTrimPlan: Equatable {
     }
 }
 
-/// The permanent files a trimmer session produced, for save feedback.
+/// A trimmer's paused source clock. Only the edits are serialized, never the cursor or a temporary URL.
+struct StudioTrimmerHandoff: Sendable {
+    let url: URL
+    let source: StudioVideoSourceIdentity
+    let plan: VideoTrimPlan
+    let initialSourceTime: Double
+
+    init(url: URL, source: StudioVideoSourceIdentity, plan: VideoTrimPlan, playhead: Double, frame: Double) throws {
+        guard plan.duration.isFinite, plan.duration > 0,
+              plan.start.isFinite, plan.end.isFinite, plan.start >= 0, plan.end <= plan.duration,
+              plan.start < plan.end, playhead.isFinite, frame.isFinite, frame > 0,
+              plan.speed.isFinite, (StudioTimeMap.slowestRate...StudioTimeMap.fastestRate).contains(plan.speed),
+              plan.selectionLength >= min(StudioEditorModel.minimumDuration, plan.duration) - 1e-9 else {
+            throw StudioEditorInputError("Studio can't play this selection. Check the video and the In and Out marks.")
+        }
+        self.url = url
+        self.source = source
+        self.plan = plan
+        let lastFrame = (ceil(plan.end / frame - 1e-9) - 1) * frame
+        initialSourceTime = max(plan.start, playhead >= plan.end ? lastFrame : playhead)
+    }
+
+    var needsSoundChoice: Bool {
+        plan.speed != 1 && !plan.removesAudio && (plan.hasAudioTrack || !plan.audioKnown) && canKeepSpeed
+    }
+
+    var canKeepSpeed: Bool {
+        let map = StudioTimeMap(sourceDuration: plan.duration, edits: edits(useSelectedSpeed: true))
+        return map.outputDuration >= min(StudioEditorModel.minimumDuration, plan.duration) - 1e-9
+    }
+
+    func edits(useSelectedSpeed: Bool) -> StudioEdits {
+        let speed = StudioSpeedRange(start: plan.start, end: plan.end, rate: plan.speed)
+        return StudioEdits(trimStart: plan.start, trimEnd: plan.end,
+                           speed: useSelectedSpeed && plan.speed != 1 ? [speed] : [])
+    }
+}
+
+enum StudioTrimmerChoice {
+    case newDraft(useSelectedSpeed: Bool)
+    case openExisting
+    case back
+}
+
+/// Held by one trimmer after commit so a failed preview can retry the same draft.
+struct StudioTrimmerDraft: Sendable {
+    let project: StudioProject
+    let media: StudioVideoSourceIdentity
+    let source: StudioVideoSourceIdentity
+    let requestedSpeed: Double
+
+    func matches(_ handoff: StudioTrimmerHandoff) -> Bool {
+        source == handoff.source && requestedSpeed == handoff.plan.speed
+            && project.edits.trimStart == handoff.plan.start && project.edits.trimEnd == handoff.plan.end
+            && project.audio.muted == handoff.plan.removesAudio
+    }
+
+    var notice: String {
+        let start = VideoTrimRange.formatTime(project.edits.trimStart)
+        let end = VideoTrimRange.formatTime(project.edits.trimEnd ?? project.sources.screen.duration)
+        var message = "Single video layer · \(start)–\(end)"
+        if let speed = project.edits.speed.first {
+            message += " · \(VideoTrimPlan.speedLabel(speed.rate))"
+            if !project.audio.muted { message += " (silent at this speed)" }
+        }
+        if project.audio.muted { message += " · Muted in Audio" }
+        return message
+    }
+}
+
+/// A continuation is neither a saved movie nor a discarded take.
 struct VideoTrimmerResult: Equatable {
     /// The new edited MP4, preferred for the clipboard and Finder.
     var editedURL: URL?
     /// An unsaved take that this trimmer moved into the save folder.
     var savedTakeURL: URL?
+    var studioProjectID: String?
 
     static let none = VideoTrimmerResult()
 
-    var isEmpty: Bool { editedURL == nil && savedTakeURL == nil }
+    var isEmpty: Bool { editedURL == nil && savedTakeURL == nil && studioProjectID == nil }
 }

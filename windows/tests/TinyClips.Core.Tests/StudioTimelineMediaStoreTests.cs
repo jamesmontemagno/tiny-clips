@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Text.Json;
+using TinyClips.Core.Editing;
 using TinyClips.Core.Studio;
 
 namespace TinyClips.Core.Tests;
@@ -19,6 +20,97 @@ public sealed class StudioTimelineMediaStoreTests : StudioProjectFolderTestBase
         var path = Path.Combine(Outside, name + ".mp4");
         File.WriteAllText(path, content);
         return path;
+    }
+
+    private static StudioTrimmerHandoff FromTrimmer(string path) =>
+        new(path, StudioMediaFileIdentity.Capture(path), VideoTrimSnapshot.Create(10, 2, 8, true, true), 5, 1d / 24, 2);
+
+    [Fact]
+    public void TrimmerDraftReopensOnFullSourceWithReversibleTrimAndMuteNotPreviewSpeed()
+    {
+        var store = FakeStore(_ => new(640, 360, 10, 24) { RotationDegrees = 90 });
+        var handoff = FromTrimmer(Video("Take"));
+        Assert.Null(store.FindTrimmerMatch(handoff));
+        var draft = store.TryCreateTrimmerDraft(handoff, "1", null, Token)!;
+        var loaded = store.Load(draft.Project.Id);
+        Assert.True(draft.Matches(loaded));
+        Assert.Equal(1, loaded.SchemaVersion);
+        Assert.Equal("flatVideo", loaded.Sources.ExtensionData["mediaKind"].GetString());
+        Assert.True(loaded.Sources.Screen.External);
+        Assert.Equal(90, loaded.Sources.Screen.RotationDegrees);
+        Assert.Equal((360, 640), (loaded.Sources.Screen.Width, loaded.Sources.Screen.Height));
+        Assert.Equal(10, loaded.Sources.Screen.Duration);
+        Assert.Equal(handoff.VideoPath, loaded.Sources.Screen.File);
+        Assert.Null(loaded.Sources.Camera);
+        Assert.Null(loaded.Sources.Events);
+        Assert.Empty(loaded.Edits.Speed);
+        Assert.True(loaded.Audio.Muted);
+        var model = new StudioEditorModel(loaded);
+        Assert.Equal(2, model.TrimStart);
+        Assert.Equal(8, model.TrimEnd);
+        Assert.Equal(6, model.ProjectDuration);
+        Assert.Equal(3, model.GetProjectTime(handoff.InitialSourceTime));
+        Assert.Equal(2, (handoff with { Playhead = 1 }).InitialSourceTime);
+        Assert.Equal(8 - 1d / 24, (handoff with { Playhead = 8 }).InitialSourceTime, 9);
+        Assert.Equal(8 - 1d / 24, (handoff with { Playhead = 10 }).InitialSourceTime, 9);
+        var betweenFrames = handoff with { Selection = VideoTrimSnapshot.Create(10, 2, 8.01, true, true), Playhead = 9 };
+        Assert.Equal(8, betweenFrames.InitialSourceTime);
+        model.SetMuted(false);
+        model.SetTrim(0, null);
+        Assert.False(model.Project.Audio.Muted);
+        Assert.Equal(10, model.ProjectDuration);
+        Assert.Equal("video", File.ReadAllText(handoff.VideoPath));
+    }
+
+    [Fact]
+    public void TrimmerRechecksMatchesAndCopiesOnlyIntoSeparateDraftEvenForTimelineExports()
+    {
+        var store = FakeStore();
+        var handoff = FromTrimmer(Video("Movie"));
+        var existing = store.GetOrCreateFlatProject(handoff.VideoPath, new(640, 360, 10, 24), "1");
+        Assert.Null(store.TryCreateTrimmerDraft(handoff, "1", null, Token));
+        Assert.Equal(existing.Id, store.FindTrimmerMatch(handoff)!.Id);
+        var linked = StudioTimelineEditing.ToTimelineProject(store.Load(MakeProject(camera: true)));
+        var timeline = linked.Timeline!;
+        var split = StudioTimelineEditing.Split(timeline, timeline.Clips[0].Id, 2);
+        Assert.NotNull(split);
+        store.Save(linked with { Timeline = split });
+        store.RecordExport(linked.Id, handoff.VideoPath);
+        var before = File.ReadAllBytes(store.GetPaths(linked).ProjectJsonPath);
+        Assert.Null(store.TryCreateTrimmerDraft(handoff, "1", existing.Id, Token));
+        Assert.Equal(linked.Id, store.FindTrimmerMatch(handoff)!.Id);
+        var copy = store.TryCreateTrimmerDraft(handoff, "1", linked.Id, Token)!;
+        var draft = store.Load(copy.Project.Id);
+        Assert.NotEqual(existing.Name, draft.Name);
+        Assert.False(draft.Sources.Screen.External);
+        Assert.Empty(draft.Exports);
+        Assert.Null(draft.Timeline);
+        Assert.Null(draft.Sources.Camera);
+        Assert.True(draft.Audio.Muted);
+        Assert.False(store.Load(existing.Id).Audio.Muted);
+        Assert.Equal(before, File.ReadAllBytes(store.GetPaths(linked).ProjectJsonPath));
+        Assert.Equal(linked.Id, store.FindProjectIdByExportPath(handoff.VideoPath));
+        Assert.Equal(existing.Id, store.GetOrCreateFlatProject(handoff.VideoPath, new(640, 360, 10), "1").Id);
+        File.Delete(handoff.VideoPath);
+        using var held = store.HoldTrimmerMedia(copy);
+        Assert.Equal("video", File.ReadAllText(store.GetPaths(draft).ScreenPath));
+        Assert.Equal(3, Directory.GetDirectories(StoreRoot).Length);
+    }
+
+    [Fact]
+    public void TrimmerRejectsReplacedFilesAndInvalidSelectionsBeforePublishing()
+    {
+        var store = FakeStore();
+        var handoff = FromTrimmer(Video("Movie"));
+        Assert.Throws<StudioProjectInvalidException>(() =>
+            store.TryCreateTrimmerDraft(handoff with { Playhead = double.NaN }, "1", null, Token));
+        Assert.Throws<StudioProjectInvalidException>(() => store.TryCreateTrimmerDraft(
+            handoff with { Selection = VideoTrimSnapshot.Create(10, 2, 2.01, false, true) }, "1", null, Token));
+        File.Move(handoff.VideoPath, handoff.VideoPath + ".old");
+        File.WriteAllText(handoff.VideoPath, "video");
+        Assert.Throws<StudioMediaFileChangedException>(() => store.FindTrimmerMatch(handoff));
+        Assert.Throws<StudioMediaFileChangedException>(() => store.TryCreateTrimmerDraft(handoff, "1", null, Token));
+        Assert.Empty(store.ListSummaries());
     }
 
     [Fact]

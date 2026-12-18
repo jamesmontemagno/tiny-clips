@@ -226,6 +226,8 @@ final class VideoTrimmerWindow: NSWindow, NSWindowDelegate {
     private var didComplete = false
     private let menuActions = TrimmerMenuActions()
     fileprivate var isOpeningStudio = false
+    var isContinuing: Bool { isOpeningStudio && !didComplete }
+    var committedDraft: StudioTrimmerDraft?
     /// Asked before the window closes. Returns false when the trimmer is saving or must confirm first.
     fileprivate var shouldClose: (() -> Bool)?
 
@@ -272,10 +274,52 @@ final class VideoTrimmerWindow: NSWindow, NSWindowDelegate {
         callback(result)
         orderOut(nil)
 #if APPSTORE
-        DispatchQueue.main.async {
-            StoreReviewPromptCoordinator.shared.editorWindowClosed()
+        if result.studioProjectID == nil {
+            DispatchQueue.main.async {
+                StoreReviewPromptCoordinator.shared.editorWindowClosed()
+            }
         }
 #endif
+    }
+
+    func chooseStudioDraft(for handoff: StudioTrimmerHandoff, match: StudioProject?) async -> StudioTrimmerChoice {
+        let unsaved = !handoff.plan.sourceIsSaved
+        guard unsaved || match != nil || handoff.needsSoundChoice || !handoff.canKeepSpeed else {
+            return .newDraft(useSelectedSpeed: true)
+        }
+
+        let alert = NSAlert()
+        alert.messageText = unsaved ? "Keep take in Studio?" : "Continue in Studio?"
+        var details: [String] = []
+        if let match {
+            details.append("Open “\(match.name)” with its own edits and layers, leaving this trimmer open, or create a new draft from this video.")
+        }
+        if unsaved || match != nil {
+            details.append("A new draft keeps the full original, including trimmed-out footage and any recorded audio, inside Studio. No separate movie is saved.")
+        }
+        var choices: [StudioTrimmerChoice] = []
+        func add(_ title: String, _ choice: StudioTrimmerChoice) {
+            alert.addButton(withTitle: title)
+            choices.append(choice)
+        }
+        let speed = VideoTrimPlan.speedLabel(handoff.plan.speed)
+        if !handoff.canKeepSpeed {
+            details.append("At \(speed) the selection is too short for Studio. Continue at 1x or go back to adjust it.")
+            add("New draft at 1x", .newDraft(useSelectedSpeed: false))
+        } else if handoff.needsSoundChoice {
+            details.append("Studio silences original audio at \(speed). Choose how to start the new draft, or save from the trimmer for retimed sound.")
+            add("Keep sound at 1x", .newDraft(useSelectedSpeed: false))
+            add("Use \(speed) without sound", .newDraft(useSelectedSpeed: true))
+        } else {
+            add(unsaved ? "Keep take in Studio" : "New draft from this video", .newDraft(useSelectedSpeed: true))
+        }
+        if match != nil { add("Open existing project unchanged", .openExisting) }
+        add(unsaved || handoff.needsSoundChoice || !handoff.canKeepSpeed ? "Back to trimmer" : "Cancel", .back)
+        alert.buttons.last?.keyEquivalent = "\u{1b}"
+        alert.informativeText = details.joined(separator: "\n\n")
+        let response = await alert.beginSheetModal(for: self)
+        let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        return choices.indices.contains(index) ? choices[index] : .back
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -328,7 +372,6 @@ private struct VideoTrimmerView: View {
     @State private var showDeleteConfirmation = false
     @State private var showEscapeConfirmation = false
     @State private var showDiscardConfirmation = false
-    @State private var showStudioConfirmation = false
     @State private var isOpeningStudio = false
     @State private var escapePrompt: TrimmerEscapePrompt = .closeTrimmer
 
@@ -396,12 +439,6 @@ private struct VideoTrimmerView: View {
         }
         .frame(minWidth: 700, minHeight: 600)
         .disabled(isOpeningStudio)
-        .confirmationDialog("Open original video in Studio?", isPresented: $showStudioConfirmation, titleVisibility: .visible) {
-            Button("Open Original") { openInStudio() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Trim, speed, and audio changes made here will not carry over. You can make these edits in Studio.")
-        }
         .confirmationDialog("Discard unsaved recording?", isPresented: $showDiscardConfirmation, titleVisibility: .visible) {
             Button("Discard Recording", role: .destructive) { finish() }
             Button("Keep Editing", role: .cancel) {}
@@ -450,21 +487,15 @@ private struct VideoTrimmerView: View {
                 .truncationMode(.middle)
                 .accessibilityLabel("Source: \(viewModel.sourceLabel)")
             Spacer()
-            if viewModel.openedSaved {
-                Button {
-                    viewModel.stopPlayback()
-                    if plan.isEdited {
-                        showStudioConfirmation = true
-                    } else {
-                        openInStudio()
-                    }
-                } label: {
-                    Label("Open in Studio", systemImage: "wand.and.stars")
-                }
-                .help("Edit this video in Studio with zooms, backgrounds, cuts, and speed. Trim changes made here are not carried over.")
-                .accessibilityHint("Closes the trimmer and opens the video in Studio.")
-                .disabled(!isReady || viewModel.isSaving)
+            if isOpeningStudio {
+                ProgressView().controlSize(.small).accessibilityLabel("Opening Studio")
             }
+            Button(action: continueInStudio) {
+                Label("Continue in Studio", systemImage: "wand.and.stars")
+            }
+            .help("Start an editable Studio draft with this selection and the full video in one layer.")
+            .accessibilityHint("Keeps the full video with editable trim and audio settings.")
+            .disabled(!isReady || viewModel.isSaving || viewModel.isBusy)
         }
         .padding(.horizontal)
         .padding(.vertical, 10)
@@ -721,19 +752,21 @@ private struct VideoTrimmerView: View {
     // MARK: Actions
 
     private func save() {
+        guard !isOpeningStudio else { return }
         viewModel.save { result in
             onDone(result)
         }
     }
 
     private func finish() {
-        guard !viewModel.isSaving else { return }
+        guard !isOpeningStudio, !viewModel.isSaving else { return }
         viewModel.cleanup()
         onDone(viewModel.result)
     }
 
     /// Returns whether the window may close now. An unsaved take always confirms first.
     private func requestClose(fromEscape: Bool, fromButton: Bool = false) -> Bool {
+        guard !isOpeningStudio else { return false }
         if viewModel.isSaving {
             viewModel.announce("Saving. The trimmer closes when the video is saved.")
             return false
@@ -761,6 +794,7 @@ private struct VideoTrimmerView: View {
 
     /// Deletes the opened recording and closes the trimmer, discarding any pending edits.
     private func deleteSource() {
+        guard !isOpeningStudio, !viewModel.isSaving else { return }
         let url = viewModel.sourceURL
         do {
             try FileManager.default.removeItem(at: url)
@@ -777,23 +811,45 @@ private struct VideoTrimmerView: View {
         onDone(.none)
     }
 
-    private func openInStudio() {
-        guard !isOpeningStudio, !viewModel.isSaving else { return }
-        viewModel.stopPlayback()
+    private func continueInStudio() {
+        guard let window, window.attachedSheet == nil, !window.isOpeningStudio,
+              isReady, !viewModel.isBusy, !viewModel.isSaving else { return }
+        let handoff: StudioTrimmerHandoff
+        do {
+            handoff = try viewModel.pauseForStudio()
+        } catch {
+            viewModel.statusMessage = error.localizedDescription
+            viewModel.announce(viewModel.statusMessage)
+            return
+        }
         isOpeningStudio = true
-        window?.isOpeningStudio = true
+        window.isOpeningStudio = true
         menuActions.clear()
-        let url = viewModel.sourceURL
+        viewModel.statusMessage = plan.previewNote ?? ""
         Task { @MainActor in
-            var opened = false
             defer {
-                isOpeningStudio = false
-                window?.isOpeningStudio = false
-                if !opened { configureMenuActions() }
+                if window.isContinuing {
+                    isOpeningStudio = false
+                    window.isOpeningStudio = false
+                    configureMenuActions()
+                }
             }
-            opened = await StudioWindowRegistry.shared.openVideo(at: url)
-            if opened {
-                finish()
+            do {
+                guard let id = try await StudioWindowRegistry.shared.continueTrimmer(handoff, from: window),
+                      window.isContinuing else { return }
+                viewModel.cleanup()
+                onDone(VideoTrimmerResult(studioProjectID: id))
+            } catch {
+                guard window.isContinuing else { return }
+                let retry: String
+                if let draft = window.committedDraft, draft.matches(handoff) {
+                    retry = "Draft “\(draft.project.name)” was kept. Continue in Studio retries that draft."
+                } else {
+                    retry = "Your selection and recording are still here."
+                }
+                viewModel.statusMessage = "Could not continue in Studio: \(error.localizedDescription) \(retry)"
+                viewModel.announce(viewModel.statusMessage)
+                WindowPresenter.shared.present(window)
             }
         }
     }
@@ -813,7 +869,7 @@ private struct VideoTrimmerView: View {
     private func installKeyMonitor() {
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak window = self.window, viewModel] event in
-            guard let window, event.window === window, window.attachedSheet == nil,
+            guard let window, event.window === window, !window.isOpeningStudio, window.attachedSheet == nil,
                   !viewModel.isSaving, viewModel.duration > 0 else { return event }
             let responder = window.firstResponder
             if responder is NSText || responder is NSTextView { return event }
@@ -1056,6 +1112,7 @@ private final class TrimmerViewModel: ObservableObject {
     private let asset: AVURLAsset
     /// The file the trimmer reads. An unsaved take stays here until the trimmer closes.
     private let assetURL: URL
+    private var studioSource: Result<StudioVideoSourceIdentity, Error>
     let openedSaved: Bool
     private var takeProtection: TemporaryEditorFileProtection?
 
@@ -1089,6 +1146,7 @@ private final class TrimmerViewModel: ObservableObject {
 
     init(url: URL, isUnsavedTake: Bool) {
         assetURL = url
+        studioSource = Result { try StudioProjectStore.shared.videoSourceIdentity(at: url) }
         openedSaved = !isUnsavedTake
         let asset = AVURLAsset(url: url)
         self.asset = asset
@@ -1249,6 +1307,14 @@ private final class TrimmerViewModel: ObservableObject {
         isPlaying = false
     }
 
+    func pauseForStudio() throws -> StudioTrimmerHandoff {
+        let wasPlaying = isPlaying
+        stopPlayback()
+        if wasPlaying && !isSeeking { currentTime = player.currentTime().seconds }
+        return try StudioTrimmerHandoff(url: sourceURL, source: studioSource.get(), plan: plan,
+                                       playhead: currentTime, frame: frameStepDuration)
+    }
+
     /// Coalesces scrubbing: while a precise seek is running, only the newest position waits.
     func seek(to time: Double) {
         let clamped = min(max(0, time), duration)
@@ -1368,7 +1434,16 @@ private final class TrimmerViewModel: ObservableObject {
                     result.savedTakeURL = try Self.moveIntoPlace(assetURL, suffix: nil)
                 case .saveBoth:
                     // Secure the full take first. If the edit then fails, a retry only saves the edit.
-                    result.savedTakeURL = try Self.copyIntoPlace(assetURL)
+                    let saved = try Self.copyIntoPlace(assetURL)
+                    result.savedTakeURL = saved
+                    // A failed edit can leave the trimmer open on the now-saved full take.
+                    studioSource = Result {
+                        let store = StudioProjectStore.shared
+                        guard try store.videoSourceIdentity(at: assetURL) == studioSource.get() else {
+                            throw StudioEditorInputError("The recording changed. Reopen the saved video before continuing.")
+                        }
+                        return try store.videoSourceIdentity(at: saved)
+                    }
                     tookSaved = true
                     result.editedURL = try await exportEdit(plan)
                 case .saveCopy, .saveSelectionOnly, .saveEditedOnly:

@@ -10,7 +10,7 @@ namespace TinyClips.Tools.StudioPreviewCheck;
 
 internal static class Program
 {
-    private static readonly string[] HeadlessGroups = ["open", "seek", "step", "seekplay", "position", "editor", "play", "pause", "stalls", "zoom", "cuts", "scenes", "end", "update", "camera", "mute", "surface", "dispose", "device", "software", "recordings", "people"];
+    private static readonly string[] HeadlessGroups = ["open", "seek", "step", "seekplay", "position", "editor", "play", "pause", "stalls", "zoom", "cuts", "scenes", "end", "update", "camera", "mute", "surface", "dispose", "device", "software", "recordings", "people", "trimmer"];
     private static readonly string[] WindowGroups = ["window-exact", "window-playback", "window-resize", "window-scale", "window-blocked", "window-reload", "window-engines", "window-devicelost"];
 
     // STA because the window checks start XAML on this thread. Everything else runs on a thread of
@@ -122,7 +122,7 @@ internal static class Program
             }
 
             report.Line($"{Environment.OSVersion}, .NET {Environment.Version}, {Environment.ProcessorCount} logical processors, {AdapterName()}");
-            report.Line("Every player is muted and at volume zero for the whole run. The one exception is named in the mute checks.");
+            report.Line("All players stay at volume zero. Only the mute and trimmer checks allow the screen player to unmute.");
             report.Section("Test clips");
             OnWorkerThread(() => TestMedia.Ensure(media, report));
 
@@ -306,7 +306,7 @@ internal static class Program
             Groups without a window: open seek step seekplay position editor play pause stalls zoom cuts scenes
                                      end update camera mute surface dispose device software
                                      and, only when named with --only: recordings [--clip name,name],
-                                     people [--stalls a,b] [--count N]
+                                     people [--stalls a,b] [--count N], trimmer
             Groups with a window:    window-exact window-playback window-resize window-scale window-blocked
                                      window-reload window-engines window-devicelost
 
