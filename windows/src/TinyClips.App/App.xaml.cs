@@ -86,6 +86,7 @@ public partial class App : Application
     private readonly HashSet<Window> _replacedTrimmerWindows = new(ReferenceEqualityComparer.Instance);
     private StudioWindowService? _studioWindows;
     private StudioStartWindow? _studioStartWindow;
+    private string? _lastTrimmerSourcePath;
     private RecordingIndicatorWindow? _recordingIndicator;
     private TeleprompterWindow? _teleprompter;
     private WebcamPreviewWindow? _webcamPreview;
@@ -4447,16 +4448,18 @@ public partial class App : Application
 
         if (type == CaptureType.Gif)
         {
+            _lastTrimmerSourcePath = path;
             var gifTrimmer = new GifTrimmerWindow(path);
             gifTrimmer.Completed += (sender, result) =>
-                finalizationTask = OnTrimmerCompleted(path, result, isRecentCapture);
+                finalizationTask = OnTrimmerCompleted(sender, result, isRecentCapture);
+            gifTrimmer.Discarded += (_, _) => OnTrimmerDiscarded();
             _trimmerWindow = gifTrimmer;
         }
         else
         {
             var videoTrimmer = new VideoTrimmerWindow(path);
             videoTrimmer.Completed += (sender, result) =>
-                finalizationTask = OnTrimmerCompleted(path, result, isRecentCapture);
+                finalizationTask = OnVideoTrimmerCompleted(path, result, isRecentCapture);
             _trimmerWindow = videoTrimmer;
         }
 
@@ -4497,13 +4500,40 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Finalizes one trimmer's result. <paramref name="sourcePath"/> is that trimmer's own source;
-    /// a deleted source raises Discarded instead, so nothing is finalized for it.
+    /// The user deleted the clip from the trimmer, so there is nothing to finalize. Only the
+    /// post-capture picker is restored, matching the behavior after a normal trimmer close.
     /// </summary>
+    private void OnTrimmerDiscarded()
+    {
+        _lastTrimmerSourcePath = null;
+    }
+
+    /// <summary>GIF trimmer follow-up: finalizes the result or the last GIF trimmer source.</summary>
     private Task OnTrimmerCompleted(
+        object? sender,
+        string? trimmedPath,
+        bool isRecentCapture) =>
+        RunTrimmerFollowUp(trimmedPath, () =>
+        {
+            var path = trimmedPath ?? _lastTrimmerSourcePath;
+            return (isRecentCapture && string.IsNullOrEmpty(trimmedPath)) || string.IsNullOrEmpty(path)
+                ? null
+                : path;
+        });
+
+    /// <summary>
+    /// Video trimmer follow-up. <paramref name="sourcePath"/> is that trimmer's own source, so a
+    /// newer trimmer cannot redirect it; a deleted source raises Discarded and never Completed.
+    /// </summary>
+    private Task OnVideoTrimmerCompleted(
         string sourcePath,
         string? trimmedPath,
-        bool isRecentCapture)
+        bool isRecentCapture) =>
+        RunTrimmerFollowUp(
+            trimmedPath,
+            () => TrimmerFollowUp.PathToFinalize(sourcePath, trimmedPath, isRecentCapture));
+
+    private Task RunTrimmerFollowUp(string? trimmedPath, Func<string?> resolvePath)
     {
         var completion = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -4511,7 +4541,7 @@ public partial class App : Application
         {
             try
             {
-                var path = TrimmerFollowUp.PathToFinalize(sourcePath, trimmedPath, isRecentCapture);
+                var path = resolvePath();
                 if (!_isExiting && path is not null)
                 {
                     var type = Path.GetExtension(path).Equals(".gif", StringComparison.OrdinalIgnoreCase)

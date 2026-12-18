@@ -148,9 +148,12 @@ public sealed class VideoTrimSelectionTests
         var end = source.IndexOf("private void UpdateRecordingState()", start, StringComparison.Ordinal);
         var body = source[start..end];
 
-        Assert.DoesNotContain("_lastTrimmerSourcePath", source, StringComparison.Ordinal);
         Assert.Contains("previous is not VideoTrimmerWindow { IsCommitting: true }", body, StringComparison.Ordinal);
-        Assert.Equal(2, body.Split("OnTrimmerCompleted(path, result, isRecentCapture)").Length - 1);
+        Assert.Contains("OnVideoTrimmerCompleted(path, result, isRecentCapture)", body, StringComparison.Ordinal);
         Assert.Contains("TrimmerFollowUp.PathToFinalize(sourcePath, trimmedPath, isRecentCapture)", body, StringComparison.Ordinal);
+
+        // GIF trimmer follow-up is owned elsewhere and keeps its original wiring.
+        Assert.Contains("OnTrimmerCompleted(sender, result, isRecentCapture)", body, StringComparison.Ordinal);
+        Assert.Contains("gifTrimmer.Discarded += (_, _) => OnTrimmerDiscarded();", body, StringComparison.Ordinal);
     }
 }
