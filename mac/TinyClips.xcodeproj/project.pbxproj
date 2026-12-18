@@ -96,6 +96,8 @@
 		D61700000000000000000002 /* GifTiming.swift in Sources */ = {isa = PBXBuildFile; fileRef = D61700000000000000000003 /* GifTiming.swift */; };
 		D6170000000000000000F101 /* GifEditorSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6170000000000000000F103 /* GifEditorSource.swift */; };
 		D6170000000000000000F102 /* GifEditorSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6170000000000000000F103 /* GifEditorSource.swift */; };
+		D6210000000000000000F101 /* VideoEditorInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6210000000000000000F103 /* VideoEditorInput.swift */; };
+		D6210000000000000000F102 /* VideoEditorInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6210000000000000000F103 /* VideoEditorInput.swift */; };
 		D6170000000000000000F201 /* GifFitter.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6170000000000000000F203 /* GifFitter.swift */; };
 		D6170000000000000000F202 /* GifFitter.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6170000000000000000F203 /* GifFitter.swift */; };
 		D61800000000000000000001 /* GifTakeLimits.swift in Sources */ = {isa = PBXBuildFile; fileRef = D61800000000000000000003 /* GifTakeLimits.swift */; };
@@ -438,6 +440,7 @@
 		A10000000000000000000008 /* GifWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifWriter.swift; sourceTree = "<group>"; };
 		D61700000000000000000003 /* GifTiming.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifTiming.swift; sourceTree = "<group>"; };
 		D6170000000000000000F103 /* GifEditorSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifEditorSource.swift; sourceTree = "<group>"; };
+		D6210000000000000000F103 /* VideoEditorInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoEditorInput.swift; sourceTree = "<group>"; };
 		D6170000000000000000F203 /* GifFitter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifFitter.swift; sourceTree = "<group>"; };
 		D61800000000000000000003 /* GifTakeLimits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifTakeLimits.swift; sourceTree = "<group>"; };
 		A10000000000000000000009 /* SaveService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaveService.swift; sourceTree = "<group>"; };
@@ -762,6 +765,7 @@
 				A10000000000000000000008 /* GifWriter.swift */,
 				D61700000000000000000003 /* GifTiming.swift */,
 				D6170000000000000000F103 /* GifEditorSource.swift */,
+				D6210000000000000000F103 /* VideoEditorInput.swift */,
 				D6170000000000000000F203 /* GifFitter.swift */,
 				D61800000000000000000003 /* GifTakeLimits.swift */,
 				A10000000000000000000023 /* MouseClickOverlayProcessor.swift */,
@@ -1101,6 +1105,7 @@
 				B10000000000000000000008 /* GifWriter.swift in Sources */,
 				D61700000000000000000001 /* GifTiming.swift in Sources */,
 				D6170000000000000000F101 /* GifEditorSource.swift in Sources */,
+				D6210000000000000000F101 /* VideoEditorInput.swift in Sources */,
 				D6170000000000000000F201 /* GifFitter.swift in Sources */,
 				D61800000000000000000001 /* GifTakeLimits.swift in Sources */,
 				B10000000000000000000009 /* SaveService.swift in Sources */,
@@ -1260,6 +1265,7 @@
 				B20000000000000000000008 /* GifWriter.swift in Sources */,
 				D61700000000000000000002 /* GifTiming.swift in Sources */,
 				D6170000000000000000F102 /* GifEditorSource.swift in Sources */,
+				D6210000000000000000F102 /* VideoEditorInput.swift in Sources */,
 				D6170000000000000000F202 /* GifFitter.swift in Sources */,
 				D61800000000000000000002 /* GifTakeLimits.swift in Sources */,
 				B20000000000000000000009 /* SaveService.swift in Sources */,

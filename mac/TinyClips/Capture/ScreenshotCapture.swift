@@ -263,7 +263,9 @@ struct ScreenshotEncodingOptions {
     let format: ImageFormat
     let quality: Double
     let brandingEnabled: Bool
+}
 
+extension ScreenshotEncodingOptions {
     init(settings: CaptureSettings) {
         format = settings.imageFormat
         quality = settings.jpegQuality

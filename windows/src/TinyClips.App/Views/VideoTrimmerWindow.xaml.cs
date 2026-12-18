@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,6 +15,7 @@ using TinyClips.Core.Editing;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
 using TinyClips.Core.Studio;
+using TinyClips.Core.Studio.Rendering;
 using Windows.Graphics.Imaging;
 using Windows.Media.Core;
 using Windows.Media.Editing;
@@ -50,6 +52,7 @@ public sealed partial class VideoTrimmerWindow : Window
     private double _position;
     private double _frameDuration = VideoTrimRange.FallbackFrameDuration;
     private double _previewSpeed = 1.0;
+    private bool _hasVideoTrack;
     private bool _hasAudioTrack;
     private bool _ready;
     private bool _suppressToggle;
@@ -60,10 +63,15 @@ public sealed partial class VideoTrimmerWindow : Window
     private int _exportsInFlight;
     private bool _isDeletePromptOpen;
     private bool _isOpeningStudio;
+    private CancellationTokenSource? _preparing;
+    private Window? _child;
+    private Task _editorOperation = Task.CompletedTask;
+    private bool _exiting;
     private StudioMediaFileIdentity? _loadedSource;
     private StudioTrimmerDraft? _committedDraft;
     private readonly CancellationTokenSource _lifetime = new();
     private double? _pendingSeek;
+    private bool _seeking;
     private VideoTrimLimit _lastLimit;
     private CancellationTokenSource? _peaksCancellation;
 
@@ -106,7 +114,17 @@ public sealed partial class VideoTrimmerWindow : Window
 
         RootGrid.KeyDown += OnRootKeyDown;
         Closed += OnWindowClosed;
-        AppWindow.Closing += (_, args) => args.Cancel = _isOpeningStudio || _isSaving;
+        Activated += (_, args) =>
+        {
+            if (args.WindowActivationState != WindowActivationState.Deactivated && _child is not null)
+                DispatcherQueue.TryEnqueue(FocusChild);
+        };
+        AppWindow.Closing += (_, args) =>
+        {
+            args.Cancel = IsCommitting;
+            if (_preparing is not null) _preparing.Cancel();
+            else FocusChild();
+        };
         UpdateEditState();
         _ = LoadAsync();
     }
@@ -127,10 +145,18 @@ public sealed partial class VideoTrimmerWindow : Window
 
     private bool IsBusy =>
         _isClosed || _isDeletingSource || _isDeletePromptOpen || _isEscapePromptOpen ||
-        _isOpeningStudio || _isSaving || _exportsInFlight != 0;
+        IsCommitting || _exiting || _exportsInFlight != 0;
 
-    /// <summary>Saving or opening Studio: the window vetoes closing until that finishes.</summary>
-    public bool IsCommitting => _isSaving || _isOpeningStudio;
+    internal bool HasReturningAction => _preparing is not null || _child is not null;
+
+    internal bool IsEditingVideo(string path) =>
+        HasReturningAction && string.Equals(_filePath, path, StringComparison.OrdinalIgnoreCase);
+
+    private bool CanReadFrame => _ready && _hasVideoTrack && _pendingSeek is null && !_seeking &&
+        !IsBusy && !_frameCopy.IsBusy && Player.MediaPlayer is not null;
+
+    /// <summary>These actions retain the recording and veto closing or replacing the trimmer.</summary>
+    public bool IsCommitting => _isSaving || _isOpeningStudio || HasReturningAction;
 
     // -- Loading --------------------------------------------------------------
 
@@ -154,7 +180,9 @@ public sealed partial class VideoTrimmerWindow : Window
             _hasAudioTrack = clip.EmbeddedAudioTracks.Count > 0;
             try
             {
-                var rate = clip.GetVideoEncodingProperties().FrameRate;
+                var properties = clip.GetVideoEncodingProperties();
+                _hasVideoTrack = properties is { Width: > 0, Height: > 0 };
+                var rate = properties.FrameRate;
                 _frameDuration = VideoTrimRange.FrameDuration(rate.Numerator, rate.Denominator);
             }
             catch (Exception ex)
@@ -191,6 +219,7 @@ public sealed partial class VideoTrimmerWindow : Window
         player.IsMuted = RemoveAudioCheck.IsChecked == true;
         player.PlaybackSession.PositionChanged += OnPositionChanged;
         player.PlaybackSession.PlaybackStateChanged += OnPlaybackStateChanged;
+        player.PlaybackSession.SeekCompleted += OnSeekCompleted;
         return player;
     }
 
@@ -266,7 +295,8 @@ public sealed partial class VideoTrimmerWindow : Window
 
         var idle = _ready && !IsBusy;
         PrimaryButton.IsEnabled = idle;
-        CancelButton.IsEnabled = !_isSaving && !_isDeletingSource && !_isOpeningStudio;
+        CancelButton.IsEnabled = !_isSaving && !_isDeletingSource && !_isOpeningStudio && _child is null;
+        CancelButton.Content = _preparing is null ? "Close" : "Cancel";
         ResetButton.IsEnabled = idle && (snapshot.IsEdited || _previewSpeed != 1);
         RemoveAudioCheck.IsEnabled = idle && _hasAudioTrack;
         RemoveAudioCheck.Content = _ready && !_hasAudioTrack ? "No audio recorded" : "Remove audio from MP4";
@@ -282,10 +312,24 @@ public sealed partial class VideoTrimmerWindow : Window
             + (_previewSpeed == 1 ? "" : " Preview speed only. Studio opens at 1×.");
         ToolTipService.SetToolTip(OpenInStudioButton, studioHelp);
         AutomationProperties.SetHelpText(OpenInStudioButton, studioHelp);
-        CopyFrameButton.IsEnabled = _ready && !_isClosed && !_isDeletingSource && !_isSaving && !_isOpeningStudio;
-        ExportFrameButton.IsEnabled = idle;
-        SavingRing.IsActive = _isSaving;
-        SavingRing.Visibility = _isSaving ? Visibility.Visible : Visibility.Collapsed;
+        UpdateFrameActions();
+        var problem = _ready ? VideoEditorInput.SelectionProblem(_start, _end, _duration) : null;
+        GifLimitReason.Text = problem ?? string.Empty;
+        GifLimitReason.Visibility = problem is null ? Visibility.Collapsed : Visibility.Visible;
+        AutomationProperties.SetHelpText(MakeGifButton, problem ?? "Open the silent selection at 1x in the GIF editor.");
+        AutomationProperties.SetHelpText(SelectionMenuButton, problem ?? string.Empty);
+        SavingRing.IsActive = _isSaving || _preparing is not null;
+        AutomationProperties.SetName(SavingRing, _preparing is null ? "Saving" : "Preparing editor");
+        SavingRing.Visibility = SavingRing.IsActive ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void UpdateFrameActions()
+    {
+        var canRead = CanReadFrame;
+        CopyFrameButton.IsEnabled = canRead;
+        ExportFrameButton.IsEnabled = canRead;
+        AnnotateFrameButton.IsEnabled = canRead;
+        MakeGifButton.IsEnabled = canRead && VideoEditorInput.SelectionProblem(_start, _end, _duration) is null;
     }
 
     private void SetIn(double seconds, bool announce)
@@ -453,7 +497,7 @@ public sealed partial class VideoTrimmerWindow : Window
     /// <summary>Moves the playhead at once and sends the newest position to the player shortly after.</summary>
     private void SeekFromUser(double seconds)
     {
-        if (!_ready || _isOpeningStudio)
+        if (!_ready || _isOpeningStudio || HasReturningAction)
         {
             return;
         }
@@ -463,6 +507,7 @@ public sealed partial class VideoTrimmerWindow : Window
         UpdatePosition(_pendingSeek.Value);
         if (!_seekTimer.IsRunning)
         {
+            UpdateFrameActions();
             _seekTimer.Start();
         }
     }
@@ -477,9 +522,37 @@ public sealed partial class VideoTrimmerWindow : Window
 
         _pendingSeek = null;
         if (Player.MediaPlayer?.PlaybackSession is { } session)
+            SeekPlayer(session, target);
+    }
+
+    private void SeekPlayer(MediaPlaybackSession session, double seconds)
+    {
+        // SeekCompleted doesn't identify the request. Keep just one seek in flight so an
+        // earlier completion can't re-enable frame actions during a later scrub.
+        if (_seeking)
         {
-            session.Position = TimeSpan.FromSeconds(target);
+            _pendingSeek = seconds;
+            return;
         }
+
+        var target = TimeSpan.FromTicks(StudioRenderingMath.SecondsToMfTicks(seconds));
+        if (session.Position != target)
+        {
+            _seeking = session.CanSeek;
+            session.Position = target;
+        }
+        UpdateFrameActions();
+    }
+
+    private void OnSeekCompleted(MediaPlaybackSession sender, object args)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_isClosed || !_seeking || sender != Player.MediaPlayer?.PlaybackSession) return;
+            _seeking = false;
+            if (_pendingSeek is not null) FlushSeek();
+            else UpdateFrameActions();
+        });
     }
 
     private void OnPrevFrame(object sender, RoutedEventArgs e) => StepFrame(-1);
@@ -500,7 +573,8 @@ public sealed partial class VideoTrimmerWindow : Window
         var playing = sender.PlaybackState == MediaPlaybackState.Playing;
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (_isClosed || _isOpeningStudio || _pendingSeek is not null)
+            if (_isClosed || _isOpeningStudio || HasReturningAction || _pendingSeek is not null ||
+                _seeking || sender != Player.MediaPlayer?.PlaybackSession)
             {
                 return;
             }
@@ -511,7 +585,7 @@ public sealed partial class VideoTrimmerWindow : Window
                 Player.MediaPlayer?.Pause();
                 if (Player.MediaPlayer?.PlaybackSession is { } session)
                 {
-                    session.Position = TimeSpan.FromSeconds(_end);
+                    SeekPlayer(session, _end);
                 }
 
                 UpdatePosition(_end);
@@ -576,7 +650,7 @@ public sealed partial class VideoTrimmerWindow : Window
         var from = VideoTrimRange.PlaybackStart(_position, _start, _end);
         if (Math.Abs(from - _position) > VideoTrimRange.Tolerance)
         {
-            player.PlaybackSession.Position = TimeSpan.FromSeconds(from);
+            SeekPlayer(player.PlaybackSession, from);
             UpdatePosition(from);
         }
 
@@ -628,7 +702,7 @@ public sealed partial class VideoTrimmerWindow : Window
 
     private void SetPreviewSpeed(double speed)
     {
-        if (_isOpeningStudio) return;
+        if (_isOpeningStudio || HasReturningAction) return;
         _previewSpeed = speed;
         foreach (var item in SpeedMenu.Items)
         {
@@ -655,6 +729,16 @@ public sealed partial class VideoTrimmerWindow : Window
 
     private void OnRootKeyDown(object sender, KeyRoutedEventArgs e)
     {
+        if (HasReturningAction)
+        {
+            if (EditorEscapeConfirmation.IsUnmodifiedEscape(e))
+            {
+                e.Handled = true;
+                _preparing?.Cancel();
+            }
+            return;
+        }
+
         if (_isOpeningStudio || e.OriginalSource is TextBox or ComboBox or Slider)
         {
             return;
@@ -745,7 +829,8 @@ public sealed partial class VideoTrimmerWindow : Window
 
     private void OnDone(object sender, RoutedEventArgs e)
     {
-        if (!_isDeletingSource && !_isOpeningStudio && !_isSaving)
+        if (_preparing is not null) _preparing.Cancel();
+        else if (!_isDeletingSource && !IsCommitting)
         {
             CloseKeepingOriginal();
         }
@@ -909,14 +994,12 @@ public sealed partial class VideoTrimmerWindow : Window
 
     private async void OnCopyFrame(object sender, RoutedEventArgs e)
     {
-        if (!_ready || IsBusy || _frameCopy.IsBusy)
+        if (!CanReadFrame)
         {
             return;
         }
 
-        StopPlayback();
-        FlushSeek();
-        var position = TimeSpan.FromSeconds(_position);
+        var position = PauseAtFrame();
         _exportsInFlight++;
         UpdateEditState();
         SetStatus("Copying frame…");
@@ -954,27 +1037,28 @@ public sealed partial class VideoTrimmerWindow : Window
 
     private async Task<SoftwareBitmap> CaptureFrameAsync(TimeSpan position)
     {
-        var file = await StorageFile.GetFileFromPathAsync(_filePath);
-        var clip = await MediaClip.CreateFromFileAsync(file);
-        var composition = new MediaComposition();
-        composition.Clips.Add(clip);
+        var identity = _loadedSource ?? throw new IOException("Reopen the recording to verify its source.");
+        var frame = await VideoEditorInput.ReadFrameAsync(identity, position, _lifetime.Token);
+        return SoftwareBitmap.CreateCopyFromBuffer(frame.BgraPixels.AsBuffer(), BitmapPixelFormat.Bgra8,
+            frame.Width, frame.Height, BitmapAlphaMode.Premultiplied);
+    }
 
-        // 0,0 preserves source resolution; both Copy and Save select the same source frame.
-        using var thumb = await composition.GetThumbnailAsync(position, 0, 0, VideoFramePrecision.NearestFrame);
-        var decoder = await BitmapDecoder.CreateAsync(thumb);
-        return await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+    private TimeSpan PauseAtFrame()
+    {
+        StopPlayback();
+        var position = Player.MediaPlayer.PlaybackSession.Position;
+        UpdatePosition(position.TotalSeconds);
+        return position;
     }
 
     private async void OnExportFrame(object sender, RoutedEventArgs e)
     {
-        if (!_ready || IsBusy || _frameCopy.IsBusy)
+        if (!CanReadFrame)
         {
             return;
         }
 
-        StopPlayback();
-        FlushSeek();
-        var position = TimeSpan.FromSeconds(_position);
+        var position = PauseAtFrame();
         _exportsInFlight++;
         UpdateEditState();
         string? outputPath = null;
@@ -1028,6 +1112,121 @@ public sealed partial class VideoTrimmerWindow : Window
         peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
+    // -- Editors that return to this trimmer ----------------------------------
+
+    private void OnAnnotateFrame(object sender, RoutedEventArgs e) => StartEditor(makeGif: false);
+    private void OnMakeGif(object sender, RoutedEventArgs e) => StartEditor(makeGif: true);
+
+    private void StartEditor(bool makeGif)
+    {
+        if (!CanReadFrame || Application.Current is not App app) return;
+        if (_loadedSource is not { } identity)
+        {
+            SetStatus("Couldn't verify this file. Reopen the recording and try again.");
+            return;
+        }
+        if (makeGif && VideoEditorInput.SelectionProblem(_start, _end, _duration) is { } problem)
+        {
+            SetStatus(problem);
+            return;
+        }
+        _editorOperation = RunEditorAsync(app, identity, makeGif);
+    }
+
+    private async Task RunEditorAsync(App app, StudioMediaFileIdentity identity, bool makeGif)
+    {
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _preparing = request;
+        var message = "Back to the video. Your selection is unchanged.";
+        try
+        {
+            var position = PauseAtFrame();
+            var (start, end, duration) = (_start, _end, _duration);
+            var settings = App.Services.GetRequiredService<ICaptureSettings>();
+            var (rate, width) = (settings.GifFrameRate, settings.GifMaxWidth);
+            SetHandoffControlsEnabled(false);
+            SetStatus(makeGif ? "Preparing silent GIF at 1x… Esc to cancel." : "Preparing frame… Esc to cancel.");
+            CancelButton.Focus(FocusState.Programmatic);
+
+            Task closed;
+            if (makeGif)
+            {
+                GifEditorSource? source = await VideoEditorInput.PrepareGifAsync(
+                    identity, start, end, duration, rate, width, request.Token);
+                try
+                {
+                    request.Token.ThrowIfCancellationRequested();
+                    if (!App.OpenGifSelection(source, out var gif))
+                        throw new InvalidOperationException("The GIF editor couldn't open.");
+                    source = null;
+                    _child = gif;
+                    closed = gif.InputReleased;
+                }
+                finally
+                {
+                    if (source is not null) await source.DisposeAsync();
+                }
+            }
+            else
+            {
+                using var image = await VideoEditorInput.PrepareAnnotationAsync(identity, position,
+                    App.Services.GetRequiredService<ScreenshotTemporaryFileStore>(), request.Token);
+                request.Token.ThrowIfCancellationRequested();
+                var dismissed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _child = app.OpenFrameAnnotation(image, () => dismissed.TrySetResult())
+                    ?? throw new InvalidOperationException("The screenshot editor couldn't open.");
+                closed = dismissed.Task;
+            }
+
+            _preparing = null;
+            UpdateEditState();
+            SetStatus(makeGif ? "Close the GIF editor to return." : "Close the screenshot editor to return.");
+            await closed;
+            if (_child is ScreenshotEditorWindow editor)
+            {
+                await editor.DrainFrameReadsAsync();
+                if (editor.HasImageLoadFailure)
+                    message = "Couldn't load the frame. Try Annotate this frame again.";
+            }
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested)
+        {
+            message = "Preparation canceled. Your selection is unchanged.";
+        }
+        catch (Exception ex)
+        {
+            CrashDiagnostics.Log("VideoEditorInput", ex, handled: true);
+            message = makeGif ? "Couldn't open the selection. Check the video and try again."
+                              : "Couldn't open the frame. Check the video and try again.";
+        }
+        finally
+        {
+            _preparing = null;
+            _child = null;
+            if (!_isClosed && !_exiting)
+            {
+                SetHandoffControlsEnabled(true);
+                SetStatus(message);
+                Activate();
+                (makeGif ? SelectionMenuButton : FrameMenuButton).Focus(FocusState.Keyboard);
+            }
+        }
+    }
+
+    internal void FocusChild()
+    {
+        if (_isClosed || _exiting) return;
+        if (_child is ScreenshotEditorWindow { IsClosed: false } or GifTrimmerWindow { IsClosed: false })
+            _child.Activate();
+    }
+
+    internal Task BeginExit()
+    {
+        _exiting = true;
+        _preparing?.Cancel();
+        return _editorOperation;
+    }
+
     // -- Studio ---------------------------------------------------------------
 
     private async void OnOpenInStudio(object sender, RoutedEventArgs e)
@@ -1054,7 +1253,7 @@ public sealed partial class VideoTrimmerWindow : Window
             FlushSeek();
             var handoff = new StudioTrimmerHandoff(_filePath, _loadedSource, Snapshot(), _position, _frameDuration, _previewSpeed);
             if (_committedDraft?.HasSelection(handoff) == false) _committedDraft = null;
-            SetStudioHandoffControlsEnabled(false);
+            SetHandoffControlsEnabled(false);
             SetStatus(_previewSpeed == 1 ? "Opening Studio…" : "Preview speed only. Studio opens at 1×.");
             var editor = await app.StudioWindows().ContinueTrimmerAsync(
                 handoff, _committedDraft, ChooseStudioDraftAsync, draft => _committedDraft = draft, _lifetime.Token);
@@ -1089,7 +1288,7 @@ public sealed partial class VideoTrimmerWindow : Window
             _isOpeningStudio = false;
             if (!_isClosed)
             {
-                SetStudioHandoffControlsEnabled(true);
+                SetHandoffControlsEnabled(true);
                 OpenInStudioButton.Focus(FocusState.Programmatic);
             }
         }
@@ -1124,7 +1323,7 @@ public sealed partial class VideoTrimmerWindow : Window
         return choice;
     }
 
-    private void SetStudioHandoffControlsEnabled(bool enabled)
+    private void SetHandoffControlsEnabled(bool enabled)
     {
         PlayToggle.IsEnabled = enabled;
         PrevFrameButton.IsEnabled = enabled;
@@ -1237,10 +1436,12 @@ public sealed partial class VideoTrimmerWindow : Window
         }
 
         player.Pause();
+        _seeking = false;
         if (player.PlaybackSession is { } session)
         {
             session.PositionChanged -= OnPositionChanged;
             session.PlaybackStateChanged -= OnPlaybackStateChanged;
+            session.SeekCompleted -= OnSeekCompleted;
         }
 
         Player.SetMediaPlayer(null);

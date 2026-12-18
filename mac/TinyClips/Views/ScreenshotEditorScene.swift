@@ -4,7 +4,7 @@ import SwiftUI
 
 struct ScreenshotEditorCommandActions {
     let close: () -> Void
-    let deleteSource: () -> Void
+    let deleteSource: (() -> Void)?
     let save: () -> Void
     let saveAs: () -> Void
     let revealInFinder: () -> Void
@@ -101,9 +101,9 @@ private struct ScreenshotEditorMenuCommands: Commands {
 
         CommandGroup(after: .saveItem) {
             Button("Delete Screenshot…", role: .destructive) {
-                editor?.deleteSource()
+                editor?.deleteSource?()
             }
-            .disabled(editor == nil)
+            .disabled(editor?.deleteSource == nil)
         }
 
         CommandGroup(replacing: .undoRedo) {
@@ -394,10 +394,13 @@ final class ScreenshotEditorLifecycle: ObservableObject {
     weak var window: (any WindowPresentationTarget)?
     private weak var viewModel: ScreenshotEditorViewModel?
     private let deleteSourceAfterSave: Bool
+    let isVideoFrame: Bool
+    var frameLoadFailed = false
     private var completion: CheckedContinuation<CloseOutcome, Never>?
 
-    init(deleteSourceAfterSave: Bool) {
+    init(deleteSourceAfterSave: Bool, isVideoFrame: Bool = false) {
         self.deleteSourceAfterSave = deleteSourceAfterSave
+        self.isVideoFrame = isVideoFrame
     }
 
     func attach(_ viewModel: ScreenshotEditorViewModel) {
@@ -504,22 +507,24 @@ final class ScreenshotEditorRegistry: ObservableObject {
         }
     }
 
+    @discardableResult
     func present(
         imageURL: URL,
         initialSaveURL: URL? = nil,
         deleteSourceAfterSave: Bool = false,
+        isVideoFrame: Bool = false,
         onSaved: ((URL) -> Void)? = nil,
         onPresentationFailure: (() -> Void)? = nil,
         onPresentationSuccess: (() -> Void)? = nil,
         onUnexpectedClose: (() -> Void)? = nil,
         onComplete: @escaping (URL?) -> Void
-    ) {
+    ) -> UUID {
         let identity = imageURL.standardizedFileURL.resolvingSymlinksInPath()
-        if let session = sessions.values.first(where: { $0.identity == identity && !$0.lifecycle.isFinishing }) {
+        if let (id, session) = sessions.first(where: { $0.value.identity == identity && !$0.value.lifecycle.isFinishing }) {
             if let window = session.lifecycle.window {
                 presentWindow(window)
             }
-            return
+            return id
         }
         let id = UUID()
         sessions[id] = Session(
@@ -532,7 +537,7 @@ final class ScreenshotEditorRegistry: ObservableObject {
             onPresentationSuccess: onPresentationSuccess,
             onUnexpectedClose: onUnexpectedClose,
             onComplete: onComplete,
-            lifecycle: ScreenshotEditorLifecycle(deleteSourceAfterSave: deleteSourceAfterSave),
+            lifecycle: ScreenshotEditorLifecycle(deleteSourceAfterSave: deleteSourceAfterSave, isVideoFrame: isVideoFrame),
             sourceProtection: TinyClipsTemporaryFiles.protectEditorFile(imageURL)
         )
         sessionOrder.append(id)
@@ -549,6 +554,7 @@ final class ScreenshotEditorRegistry: ObservableObject {
                 self?.failPendingPresentation(id)
             }
         }
+        return id
     }
 
     func session(for id: UUID) -> Session? {
@@ -624,10 +630,15 @@ final class ScreenshotEditorRegistry: ObservableObject {
             session.onUnexpectedClose?()
         }
         session.lifecycle.finish()
-        session.onComplete(result)
+        if session.lifecycle.frameLoadFailed, let failure = session.onPresentationFailure {
+            failure()
+        } else {
+            session.onComplete(result)
+        }
         session.sourceProtection.release()
         applyActivationPolicy()
 #if APPSTORE
+        guard !session.lifecycle.isVideoFrame else { return }
         DispatchQueue.main.async {
             StoreReviewPromptCoordinator.shared.editorWindowClosed()
         }
@@ -636,7 +647,7 @@ final class ScreenshotEditorRegistry: ObservableObject {
 
     func listEditors() -> [[String: Any]] {
         sessionOrder.compactMap { id in
-            guard let session = sessions[id] else { return nil }
+            guard let session = sessions[id], !session.lifecycle.isVideoFrame else { return nil }
             let reason = session.lifecycle.blockReason
             var result: [String: Any] = [
                 "id": id.uuidString,
@@ -663,6 +674,7 @@ final class ScreenshotEditorRegistry: ObservableObject {
         for id in targets {
             try validateAccess()
             guard let session = sessions[id] else { continue }
+            if mode == .safeOnly && session.lifecycle.isVideoFrame { continue }
             if mode == .interactive, let window = session.lifecycle.window,
                session.lifecycle.blockReason?.needsConfirmation == true {
                 // The prompt is attached to this window, which may be minimized or behind others.

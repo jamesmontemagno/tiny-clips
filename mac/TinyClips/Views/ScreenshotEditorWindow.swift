@@ -1379,7 +1379,7 @@ struct ScreenshotEditorView: View {
     private var commandActions: ScreenshotEditorCommandActions {
         ScreenshotEditorCommandActions(
             close: requestClose,
-            deleteSource: { showDeleteConfirmation = true },
+            deleteSource: lifecycle.isVideoFrame ? nil : { showDeleteConfirmation = true },
             save: saveCurrentImage,
             saveAs: beginSaveAs,
             revealInFinder: openSaveFolder,
@@ -1425,6 +1425,10 @@ struct ScreenshotEditorView: View {
         .disabled(lifecycle.isFinishing)
         .onAppear {
             lifecycle.attach(viewModel)
+            if lifecycle.isVideoFrame && viewModel.originalImage == nil {
+                lifecycle.frameLoadFailed = true
+                onDone(nil)
+            }
         }
         .onChange(of: lifecycle.closeRequest) { _, request in
             guard let request else { return }
@@ -1541,14 +1545,16 @@ struct ScreenshotEditorView: View {
                     }
                 }
 
-                Button(role: .destructive) {
-                    showDeleteConfirmation = true
-                } label: {
-                    Label("Delete Screenshot", systemImage: "trash")
+                if !lifecycle.isVideoFrame {
+                    Button(role: .destructive) {
+                        showDeleteConfirmation = true
+                    } label: {
+                        Label("Delete Screenshot", systemImage: "trash")
+                    }
+                    .help("Delete the original screenshot.")
+                    .accessibilityLabel("Delete original screenshot")
+                    .accessibilityHint("Permanently deletes the original screenshot after confirmation.")
                 }
-                .help("Delete the original screenshot.")
-                .accessibilityLabel("Delete original screenshot")
-                .accessibilityHint("Permanently deletes the original screenshot after confirmation.")
             }
         }
         .onChange(of: viewModel.canvasPadding) { _, _ in updateZoomForLayoutChange() }
@@ -2950,7 +2956,7 @@ struct ScreenshotEditorView: View {
                         fileExtension: viewModel.saveFormat.rawValue
                     )
                 }
-            ) else {
+            ), !lifecycle.isVideoFrame || isPermanentSaveLocation(saveURL) else {
                 SaveService.shared.showError("Choose a screenshot save folder outside the temporary screenshot folder.")
                 lifecycle.isSaving = false
                 return
@@ -3044,6 +3050,9 @@ struct ScreenshotEditorView: View {
 
     private func isPermanentSaveLocation(_ url: URL) -> Bool {
         TinyClipsTemporaryFiles.canSaveScreenshotPermanently(at: url)
+            && (!lifecycle.isVideoFrame || !TinyClipsTemporaryFiles.isInsideAnyDirectory(
+                url, directories: [TinyClipsTemporaryFiles.directoryURL]
+            ))
     }
 
     private func requestClose() {

@@ -153,7 +153,13 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   original is kept. Preview speed changes playback only; the MP4 is always 1x. If a save fails,
   the trimmer stays open with your selection and offers **Retry**. The **Frame** menu's
   **Copy frame** copies the frame at the playhead at source resolution without saving a file;
-  **Save frame as PNG** saves an image.
+  **Save frame as PNG** saves an image. **Annotate this frame** opens the screenshot editor at
+  source resolution, even outside the selection. Copy or save there to keep the image.
+  **Selection actions → Make GIF from selection** opens the silent interval from In up to (but not
+  including) Out at 1x in the GIF editor. Select up to 30 seconds (900 frames). Tiny Clips uses
+  your GIF frame rate (up to 30 fps) and maximum width, without upscaling. Both actions are
+  UI-only. Press `Esc` to cancel preparation or close the editor to return to the paused video
+  with its marks, preview speed and audio choice unchanged.
   **Continue in Studio** opens a single video layer at 1x, paused at the playhead or the nearest
   frame in the selection. You can extend the trim and unmute the original in **Audio**. Keep the
   source file in place. If the video already has a draft or is a Studio export, choose **New draft

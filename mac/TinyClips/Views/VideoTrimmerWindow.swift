@@ -8,6 +8,9 @@ import Carbon.HIToolbox
 final class TrimmerMenuActions {
     var saveFrame: (() -> Void)?
     var copyFrame: (() -> Void)?
+    var annotateFrame: (() -> Void)?
+    var makeGif: (() -> Void)?
+    var canUseVideoCommand: ((Selector?) -> Bool)?
     var saveTrimmed: (() -> Void)?
     var saveAllFrames: (() -> Void)?
     /// The video trimmer's one primary save action.
@@ -25,6 +28,8 @@ final class TrimmerMenuActions {
         switch action {
         case NSSelectorFromString("trimmerSaveFrame:"),
             NSSelectorFromString("trimmerCopyFrame:"),
+            NSSelectorFromString("trimmerAnnotateFrame:"),
+            NSSelectorFromString("trimmerMakeGif:"),
             NSSelectorFromString("trimmerSaveTrimmed:"),
             NSSelectorFromString("trimmerSaveAllFrames:"),
             NSSelectorFromString("trimmerSaveVideo:"),
@@ -38,11 +43,16 @@ final class TrimmerMenuActions {
     }
 
     func canPerform(_ action: Selector?) -> Bool {
+        guard canUseVideoCommand?(action) != false else { return false }
         switch action {
         case NSSelectorFromString("trimmerSaveFrame:"):
             return saveFrame != nil
         case NSSelectorFromString("trimmerCopyFrame:"):
             return copyFrame != nil
+        case NSSelectorFromString("trimmerAnnotateFrame:"):
+            return annotateFrame != nil
+        case NSSelectorFromString("trimmerMakeGif:"):
+            return makeGif != nil
         case NSSelectorFromString("trimmerSaveTrimmed:"):
             return saveTrimmed != nil
         case NSSelectorFromString("trimmerSaveAllFrames:"):
@@ -63,6 +73,9 @@ final class TrimmerMenuActions {
     func clear() {
         saveFrame = nil
         copyFrame = nil
+        annotateFrame = nil
+        makeGif = nil
+        canUseVideoCommand = nil
         saveTrimmed = nil
         saveAllFrames = nil
         saveVideo = nil
@@ -193,7 +206,9 @@ enum TrimmerMenuCommands {
         trimMenu.delegate = visibility
         trimMenu.addItem(menuItem("Save Frame", action: "trimmerSaveFrame:"))
         trimMenu.addItem(menuItem("Copy Frame", action: "trimmerCopyFrame:"))
+        trimMenu.addItem(menuItem("Annotate This Frame", action: "trimmerAnnotateFrame:", tag: videoOnlyTag))
         trimMenu.addItem(.separator())
+        trimMenu.addItem(menuItem("Make GIF from Selection", action: "trimmerMakeGif:", tag: videoOnlyTag))
         trimMenu.addItem(menuItem("Save Video", action: "trimmerSaveVideo:", tag: videoOnlyTag))
         trimMenu.addItem(menuItem("Save Trimmed", action: "trimmerSaveTrimmed:", tag: gifOnlyTag))
         trimMenu.addItem(menuItem("Save All Frames", action: "trimmerSaveAllFrames:", tag: gifOnlyTag))
@@ -225,6 +240,7 @@ final class VideoTrimmerWindow: NSWindow, NSWindowDelegate {
     private var onComplete: ((VideoTrimmerResult) -> Void)?
     private var didComplete = false
     private let menuActions = TrimmerMenuActions()
+    fileprivate let handoff = VideoEditorHandoff(registry: .shared)
     fileprivate var isOpeningStudio = false
     var isContinuing: Bool { isOpeningStudio && !didComplete }
     var committedDraft: StudioTrimmerDraft?
@@ -265,7 +281,7 @@ final class VideoTrimmerWindow: NSWindow, NSWindowDelegate {
     }
 
     private func completeWith(_ result: VideoTrimmerResult) {
-        guard !didComplete, let callback = onComplete else { return }
+        guard !didComplete, !handoff.isBusy, let callback = onComplete else { return }
         didComplete = true
         onComplete = nil
         shouldClose = nil
@@ -324,8 +340,33 @@ final class VideoTrimmerWindow: NSWindow, NSWindowDelegate {
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard !isOpeningStudio else { return false }
+        if handoff.isBusy {
+            handoff.cancelOrFocus()
+            return false
+        }
         if didComplete { return true }
         return shouldClose?() ?? true
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        if handoff.phase == .presented { handoff.cancelOrFocus() }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        _ = handoff.shutdown()
+    }
+
+    func drainEditorForQuit() -> Task<Void, Never>? {
+        handoff.shutdown()
+    }
+
+    static func focusReturningEditor(for url: URL) -> Bool {
+        guard let owner = NSApp.windows.compactMap({ $0 as? VideoTrimmerWindow }).first(where: {
+            $0.handoff.sourceURL == url.standardizedFileURL
+        }) else { return false }
+        if owner.handoff.phase == .presented { owner.handoff.cancelOrFocus() }
+        else { WindowPresenter.shared.present(owner) }
+        return true
     }
 
     /// Esc reaches the window because no control in the trimmer uses it as a key equivalent.
@@ -336,6 +377,8 @@ final class VideoTrimmerWindow: NSWindow, NSWindowDelegate {
 
     @objc func trimmerSaveFrame(_ sender: Any?) { menuActions.saveFrame?() }
     @objc func trimmerCopyFrame(_ sender: Any?) { menuActions.copyFrame?() }
+    @objc func trimmerAnnotateFrame(_ sender: Any?) { menuActions.annotateFrame?() }
+    @objc func trimmerMakeGif(_ sender: Any?) { menuActions.makeGif?() }
     @objc func trimmerSaveVideo(_ sender: Any?) { menuActions.saveVideo?() }
     @objc func trimmerTogglePlayback(_ sender: Any?) { menuActions.togglePlayback?() }
     @objc func trimmerPreviousFrame(_ sender: Any?) { menuActions.previousFrame?() }
@@ -346,17 +389,180 @@ final class VideoTrimmerWindow: NSWindow, NSWindowDelegate {
     }
 
     override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        if menuItem.action == NSSelectorFromString("copy:") {
-            return menuActions.copyFrame != nil
-        }
+        let copy = menuItem.action == NSSelectorFromString("copy:")
+        guard copy || menuActions.handles(menuItem.action) else { return super.validateMenuItem(menuItem) }
+        guard isKeyWindow, attachedSheet == nil, !didComplete, !isOpeningStudio, !handoff.isBusy else { return false }
         if menuItem.action == NSSelectorFromString("trimmerSaveVideo:"),
            let title = menuActions.saveVideoTitle?() {
             menuItem.title = title
         }
-        guard menuActions.handles(menuItem.action) else {
-            return super.validateMenuItem(menuItem)
+        return menuActions.canPerform(copy ? NSSelectorFromString("trimmerCopyFrame:") : menuItem.action)
+    }
+}
+
+/// One returning interaction belongs to one trimmer, whether opened from a take, Recent or the Library.
+@MainActor
+final class VideoEditorHandoff: ObservableObject {
+    enum Phase { case idle, preparing, presented, terminating }
+
+    private enum Draft: Sendable {
+        case frame(ScreenshotTemporaryFileLease)
+        case gif(GifEditorSource)
+
+        func release() {
+            switch self {
+            case .frame(let image): image.discard()
+            case .gif(let source): source.close()
+            }
         }
-        return menuActions.canPerform(menuItem.action)
+    }
+
+    @Published private(set) var phase = Phase.idle
+    var isBusy: Bool { phase != .idle }
+    private(set) var sourceURL: URL?
+    private let registry: ScreenshotEditorRegistry
+    private var requestID: UUID?
+    private var preparation: Task<Draft, Error>?
+    private var frameID: UUID?
+    private var gifWindow: GifTrimmerWindow?
+    private var onReturn: ((String) -> Void)?
+    private var cancelled = false
+
+    init(registry: ScreenshotEditorRegistry) {
+        self.registry = registry
+    }
+
+    func start(input: VideoEditorInput, position: CMTime, selection: VideoEditorInput.Selection?, maxWidth: Int,
+               onReturn: @escaping (String) -> Void) {
+        guard !isBusy else { return }
+        let id = UUID()
+        requestID = id
+        sourceURL = input.url.standardizedFileURL
+        self.onReturn = onReturn
+        cancelled = false
+        phase = .preparing
+        let afterRelease: @Sendable () -> Void = { [weak self] in
+            // The GIF editor closes the lease only after cancelling and draining preview and Fit reads.
+            Task { @MainActor in
+                guard let self, self.phase == .presented else { return }
+                self.finish(id)
+            }
+        }
+        let work = Task.detached(priority: .userInitiated) { () async throws -> Draft in
+            if let selection {
+                return .gif(try await input.gif(selection, maxWidth: maxWidth, onClose: afterRelease))
+            }
+            return .frame(try await input.annotation(at: position))
+        }
+        preparation = work
+        Task { [weak self] in
+            let result = await work.result
+            guard let self, self.requestID == id else { return }
+            self.preparation = nil
+            do {
+                let draft = try result.get()
+                if self.cancelled {
+                    draft.release()
+                    self.finish(id)
+                    return
+                }
+                switch draft {
+                case .frame(let image):
+                    self.presentFrame(image, id: id)
+                case .gif(let source):
+                    guard let manager = CaptureManager.current,
+                          manager.openGifSelection(source, onOpen: { self.gifWindow = $0 }) else {
+                        source.close()
+                        self.finish(id, error: "Could not open the GIF editor. Check the GIF save folder and try again.")
+                        return
+                    }
+                    self.phase = .presented
+                }
+            } catch let error as StudioEditorInputError {
+                self.finish(id, error: error.localizedDescription)
+            } catch {
+                let name = selection == nil ? "frame" : "selection"
+                self.finish(id, error: "Could not open the \(name). Check the recording and try again.")
+            }
+        }
+    }
+
+    private func presentFrame(_ image: ScreenshotTemporaryFileLease, id: UUID) {
+        let suggested = SaveService.shared.outputDirectoryURL(for: .screenshot).appendingPathComponent("Video frame.png")
+        frameID = registry.present(
+            imageURL: image.url, initialSaveURL: suggested, deleteSourceAfterSave: true, isVideoFrame: true,
+            onSaved: { SaveService.shared.handleSavedFile(url: $0, type: .screenshot) },
+            onPresentationFailure: { [weak self] in
+                image.discard()
+                DispatchQueue.main.async {
+                    self?.finish(id, error: "Could not open the screenshot editor. Try Annotate This Frame again.")
+                }
+            },
+            onPresentationSuccess: { [weak self] in
+                guard self?.requestID == id else { return }
+                self?.phase = .presented
+            }
+        ) { [weak self] _ in
+            image.discard()
+            // The registry completes on native windowWillClose, not on Save or a dismissed prompt.
+            DispatchQueue.main.async { self?.finish(id) }
+        }
+    }
+
+    private func finish(_ id: UUID, error: String? = nil) {
+        guard requestID == id else { return }
+        requestID = nil
+        sourceURL = nil
+        frameID = nil
+        gifWindow = nil
+        let callback = onReturn
+        onReturn = nil
+        phase = .idle
+        callback?(cancelled ? "Preparation cancelled. Your selection is unchanged." :
+                    error ?? "Back to the video. Your selection is unchanged.")
+    }
+
+    func cancelOrFocus() {
+        if phase == .preparing {
+            cancelled = true
+            preparation?.cancel()
+            if let frameID { registry.failPendingPresentation(frameID) }
+        } else if phase == .presented {
+            if let gifWindow, !gifWindow.didComplete {
+                WindowPresenter.shared.present(gifWindow)
+            } else if let frameID, let lifecycle = registry.session(for: frameID)?.lifecycle,
+                      !lifecycle.isFinishing, let window = lifecycle.window {
+                WindowPresenter.shared.present(window)
+            }
+        }
+    }
+
+    func shutdown() -> Task<Void, Never>? {
+        guard isBusy, phase != .terminating else { return nil }
+        phase = .terminating
+        requestID = nil
+        sourceURL = nil
+        onReturn = nil
+        let work = preparation
+        preparation = nil
+        work?.cancel()
+        if let frameID {
+            registry.failPendingPresentation(frameID)
+            if let lifecycle = registry.session(for: frameID)?.lifecycle {
+                lifecycle.isFinishing = true
+                if let window = lifecycle.window as? NSWindow { window.close() }
+                registry.finish(frameID, result: nil)
+            }
+            self.frameID = nil
+        }
+        if let drain = gifWindow?.stopSelectionForQuit() {
+            gifWindow = nil
+            return drain
+        }
+        guard let work else { return nil }
+        return Task.detached {
+            if case .success(let late) = await work.result { late.release() }
+        }
     }
 }
 
@@ -368,6 +574,9 @@ private struct VideoTrimmerView: View {
     let onDone: (VideoTrimmerResult) -> Void
 
     @StateObject private var viewModel: TrimmerViewModel
+    @ObservedObject private var handoff: VideoEditorHandoff
+    private enum EditorAction: Hashable { case frame, gif }
+    @FocusState private var editorFocus: EditorAction?
     @State private var keyMonitor: Any?
     @State private var showDeleteConfirmation = false
     @State private var showEscapeConfirmation = false
@@ -384,12 +593,13 @@ private struct VideoTrimmerView: View {
     ) {
         self.menuActions = menuActions
         self.window = window
+        self.handoff = window.handoff
         self.onDone = onDone
         _viewModel = StateObject(wrappedValue: TrimmerViewModel(url: videoURL, isUnsavedTake: isUnsavedTake))
     }
 
     private var plan: VideoTrimPlan { viewModel.plan }
-    private var isReady: Bool { viewModel.isReady }
+    private var isReady: Bool { viewModel.isReady && !handoff.isBusy }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -397,6 +607,8 @@ private struct VideoTrimmerView: View {
             PlayerView(player: viewModel.player)
                 .frame(minWidth: 400, minHeight: 240)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
+                .allowsHitTesting(!handoff.isBusy)
+                .disabled(handoff.isBusy)
                 .padding(.horizontal)
                 .task { await viewModel.load() }
                 .accessibilityLabel("Video preview")
@@ -438,7 +650,7 @@ private struct VideoTrimmerView: View {
             footer
         }
         .frame(minWidth: 700, minHeight: 600)
-        .disabled(isOpeningStudio)
+        .disabled(isOpeningStudio || handoff.phase == .presented || handoff.phase == .terminating)
         .confirmationDialog("Discard unsaved recording?", isPresented: $showDiscardConfirmation, titleVisibility: .visible) {
             Button("Discard Recording", role: .destructive) { finish() }
             Button("Keep Editing", role: .cancel) {}
@@ -473,7 +685,7 @@ private struct VideoTrimmerView: View {
         .onDisappear {
             menuActions.clear()
             removeKeyMonitor()
-            viewModel.cleanup()
+            if !handoff.isBusy { viewModel.cleanup() }
         }
     }
 
@@ -535,12 +747,15 @@ private struct VideoTrimmerView: View {
                     .help("Copy the frame at the playhead to the clipboard.")
                 Button("Save Frame as Image", systemImage: "square.and.arrow.down") { viewModel.exportCurrentFrame() }
                     .help("Save the frame at the playhead as an image. The video is not saved.")
+                Button("Annotate This Frame", systemImage: "pencil.tip") { openEditor(.frame) }
+                    .help("Open the picture at the playhead in the screenshot editor.")
             } label: {
                 Label("Frame", systemImage: "camera")
             }
+            .focused($editorFocus, equals: .frame)
             .fixedSize()
-            .help("Copy or save the frame at the playhead.")
-            .disabled(viewModel.isBusy)
+            .help("Copy, save or annotate the frame at the playhead.")
+            .disabled(!viewModel.canReadFrame)
         }
         .padding(.horizontal)
         .padding(.top, 8)
@@ -627,6 +842,9 @@ private struct VideoTrimmerView: View {
 
             Menu("Selection") {
                 Button("Play Selection") { viewModel.playSelection() }
+                Button("Make GIF from Selection", systemImage: "film") { openEditor(.gif) }
+                    .disabled(!viewModel.canReadFrame || viewModel.gifProblem != nil)
+                if let problem = viewModel.gifProblem { Text(problem) }
                 Divider()
                 Button("Go to In") { viewModel.seek(to: viewModel.trimStart) }
                 Button("Go to Out") { viewModel.seek(to: viewModel.trimEnd) }
@@ -636,6 +854,8 @@ private struct VideoTrimmerView: View {
                 Button("Move Out to End") { viewModel.adjustEnd(to: viewModel.duration) }
                     .disabled(viewModel.trimEnd >= viewModel.duration - VideoTrimRange.tolerance)
             }
+            .focused($editorFocus, equals: .gif)
+            .accessibilityHint(viewModel.gifProblem ?? "Open the silent selection at 1x in the GIF editor.")
             .fixedSize()
 
             Spacer()
@@ -689,7 +909,7 @@ private struct VideoTrimmerView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer()
             Button("Retry") { save() }
-                .disabled(viewModel.isSaving)
+                .disabled(viewModel.isSaving || handoff.isBusy)
         }
         .padding(10)
         .background(.yellow.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
@@ -709,7 +929,7 @@ private struct VideoTrimmerView: View {
                 .toggleStyle(.checkbox)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .help("Save the whole take, including excluded footage and its original sound, next to the edited video.")
-                .disabled(viewModel.isSaving)
+                .disabled(viewModel.isSaving || handoff.isBusy)
             }
 
             HStack(spacing: 10) {
@@ -725,22 +945,27 @@ private struct VideoTrimmerView: View {
 
                 Spacer(minLength: 12)
 
-                if viewModel.isSaving {
+                if viewModel.isSaving || handoff.phase == .preparing {
                     ProgressView()
                         .controlSize(.small)
-                        .accessibilityLabel("Saving")
+                        .accessibilityLabel(viewModel.isSaving ? "Saving" : "Preparing editor")
                 }
 
-                Button(viewModel.sourceIsSaved ? "Close" : "Discard…") {
-                    _ = requestClose(fromEscape: false, fromButton: true)
+                if handoff.phase == .preparing {
+                    Button("Cancel") { handoff.cancelOrFocus() }
+                        .help("Cancel preparation and return to the video (Esc).")
+                } else {
+                    Button(viewModel.sourceIsSaved ? "Close" : "Discard…") {
+                        _ = requestClose(fromEscape: false, fromButton: true)
+                    }
+                    .disabled(viewModel.isSaving)
+                    .help(viewModel.sourceIsSaved ? "Close the trimmer. The saved recording is kept." : "Discard this unsaved recording.")
                 }
-                .disabled(viewModel.isSaving)
-                .help(viewModel.sourceIsSaved ? "Close the trimmer. The saved recording is kept." : "Discard this unsaved recording.")
 
                 Button(plan.primaryTitle) { save() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!viewModel.canSave)
+                    .disabled(!viewModel.canSave || handoff.isBusy)
                     .help("\(plan.resultSummary). \(plan.originalPolicy)")
             }
         }
@@ -751,15 +976,46 @@ private struct VideoTrimmerView: View {
 
     // MARK: Actions
 
+    private func openEditor(_ action: EditorAction) {
+        guard let window, window.attachedSheet == nil, !window.isOpeningStudio,
+              !handoff.isBusy, viewModel.canReadFrame else { return }
+        do {
+            let settings = CaptureSettings.shared
+            let selection = action == .gif ? try VideoEditorInput.Selection(
+                start: viewModel.trimStart, end: viewModel.trimEnd, duration: viewModel.duration,
+                framesPerSecond: settings.gifFrameRate
+            ) : nil
+            let input = try viewModel.editorInput()
+            let position = viewModel.pauseAtFrame()
+            editorFocus = nil
+            viewModel.holdingForEditor = true
+            viewModel.statusMessage = action == .gif
+                ? "Preparing silent GIF at 1x… Esc to cancel."
+                : "Preparing frame… Esc to cancel."
+            viewModel.announce(viewModel.statusMessage)
+            handoff.start(input: input, position: position, selection: selection, maxWidth: settings.gifMaxWidth) { [weak window] message in
+                guard let window else { return }
+                viewModel.holdingForEditor = false
+                viewModel.statusMessage = message
+                WindowPresenter.shared.present(window)
+                editorFocus = action
+                viewModel.announce(message)
+            }
+        } catch {
+            viewModel.statusMessage = error.localizedDescription
+            viewModel.announce(viewModel.statusMessage)
+        }
+    }
+
     private func save() {
-        guard !isOpeningStudio else { return }
+        guard !isOpeningStudio, !handoff.isBusy else { return }
         viewModel.save { result in
             onDone(result)
         }
     }
 
     private func finish() {
-        guard !isOpeningStudio, !viewModel.isSaving else { return }
+        guard !isOpeningStudio, !handoff.isBusy, !viewModel.isSaving else { return }
         viewModel.cleanup()
         onDone(viewModel.result)
     }
@@ -767,6 +1023,10 @@ private struct VideoTrimmerView: View {
     /// Returns whether the window may close now. An unsaved take always confirms first.
     private func requestClose(fromEscape: Bool, fromButton: Bool = false) -> Bool {
         guard !isOpeningStudio else { return false }
+        if handoff.isBusy {
+            handoff.cancelOrFocus()
+            return false
+        }
         if viewModel.isSaving {
             viewModel.announce("Saving. The trimmer closes when the video is saved.")
             return false
@@ -794,7 +1054,7 @@ private struct VideoTrimmerView: View {
 
     /// Deletes the opened recording and closes the trimmer, discarding any pending edits.
     private func deleteSource() {
-        guard !isOpeningStudio, !viewModel.isSaving else { return }
+        guard !isOpeningStudio, !handoff.isBusy, !viewModel.isSaving else { return }
         let url = viewModel.sourceURL
         do {
             try FileManager.default.removeItem(at: url)
@@ -856,6 +1116,22 @@ private struct VideoTrimmerView: View {
 
     private func configureMenuActions() {
         menuActions.closeWithEscape = { _ = requestClose(fromEscape: true) }
+        menuActions.canUseVideoCommand = { [viewModel, handoff] action in
+            guard !handoff.isBusy, !viewModel.isSaving else { return false }
+            switch action {
+            case NSSelectorFromString("trimmerSaveVideo:"):
+                return viewModel.canSave
+            case NSSelectorFromString("trimmerMakeGif:"):
+                return viewModel.canReadFrame && viewModel.gifProblem == nil
+            case NSSelectorFromString("trimmerCopyFrame:"), NSSelectorFromString("trimmerSaveFrame:"),
+                 NSSelectorFromString("trimmerAnnotateFrame:"):
+                return viewModel.canReadFrame
+            default:
+                return viewModel.isReady
+            }
+        }
+        menuActions.annotateFrame = { openEditor(.frame) }
+        menuActions.makeGif = { openEditor(.gif) }
         menuActions.saveFrame = { [viewModel] in viewModel.exportCurrentFrame() }
         menuActions.copyFrame = { [viewModel] in viewModel.copyCurrentFrame() }
         menuActions.saveVideo = { save() }
@@ -871,6 +1147,13 @@ private struct VideoTrimmerView: View {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak window = self.window, viewModel] event in
             guard let window, event.window === window, !window.isOpeningStudio, window.attachedSheet == nil,
                   !viewModel.isSaving, viewModel.duration > 0 else { return event }
+            if window.handoff.isBusy {
+                if Int(event.keyCode) == kVK_Escape {
+                    window.handoff.cancelOrFocus()
+                    return nil
+                }
+                return event
+            }
             let responder = window.firstResponder
             if responder is NSText || responder is NSTextView { return event }
             let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
@@ -1139,7 +1422,9 @@ private final class TrimmerViewModel: ObservableObject {
     @Published private(set) var result = VideoTrimmerResult.none
 
     private var timeObserver: Any?
-    private var isSeeking = false
+    private var hasVideoTrack = false
+    var holdingForEditor = false
+    @Published private var isSeeking = false
     private var pendingSeek: Double?
     private var waveformTask: Task<[Float], Error>?
     private let folderName: String
@@ -1171,6 +1456,10 @@ private final class TrimmerViewModel: ObservableObject {
 
     /// Metadata is loaded and the video can be edited.
     var isReady: Bool { isLoaded && duration > 0 }
+    var canReadFrame: Bool { isReady && hasVideoTrack && !isBusy && !isSaving && !isSeeking && !holdingForEditor }
+    var gifProblem: String? {
+        VideoEditorInput.Selection.problem(start: trimStart, end: trimEnd, duration: duration)
+    }
 
     /// An unreadable unsaved take can still be saved as captured, so it is never stranded.
     var canSave: Bool {
@@ -1211,6 +1500,7 @@ private final class TrimmerViewModel: ObservableObject {
             let loaded = try await asset.load(.duration)
             guard loaded.seconds.isFinite, loaded.seconds > 0 else { throw CaptureError.saveFailed }
             if let track = try? await asset.loadTracks(withMediaType: .video).first {
+                hasVideoTrack = true
                 if let minFrameDuration = try? await track.load(.minFrameDuration),
                    minFrameDuration.isValid, minFrameDuration.seconds > 0 {
                     frameStepDuration = VideoTrimRange.frameDuration(minFrameDuration.seconds)
@@ -1286,7 +1576,7 @@ private final class TrimmerViewModel: ObservableObject {
     // MARK: Playback
 
     private func playerTimeChanged(_ seconds: Double) {
-        guard seconds.isFinite, isPlaying || !isSeeking else { return }
+        guard !holdingForEditor, seconds.isFinite, isPlaying || !isSeeking else { return }
         currentTime = seconds
         if isPlaying, seconds >= trimEnd - VideoTrimRange.tolerance {
             stopPlayback()
@@ -1307,6 +1597,21 @@ private final class TrimmerViewModel: ObservableObject {
         isPlaying = false
     }
 
+    func editorInput() throws -> VideoEditorInput {
+        guard case .success(let identity) = studioSource else {
+            throw StudioEditorInputError("Could not verify the recording. Reopen it and try again.")
+        }
+        return VideoEditorInput(url: sourceURL, identity: identity)
+    }
+
+    func pauseAtFrame() -> CMTime {
+        stopPlayback()
+        let paused = player.currentTime()
+        guard paused.isNumeric, paused >= .zero else { return VideoEditorInput.time(currentTime) }
+        currentTime = min(duration, paused.seconds)
+        return paused
+    }
+
     func pauseForStudio() throws -> StudioTrimmerHandoff {
         let wasPlaying = isPlaying
         stopPlayback()
@@ -1317,6 +1622,7 @@ private final class TrimmerViewModel: ObservableObject {
 
     /// Coalesces scrubbing: while a precise seek is running, only the newest position waits.
     func seek(to time: Double) {
+        guard !holdingForEditor else { return }
         let clamped = min(max(0, time), duration)
         currentTime = clamped
         if isSeeking {
@@ -1325,7 +1631,7 @@ private final class TrimmerViewModel: ObservableObject {
         }
         isSeeking = true
         player.seek(
-            to: CMTime(seconds: clamped, preferredTimescale: 600),
+            to: VideoEditorInput.time(clamped),
             toleranceBefore: .zero,
             toleranceAfter: .zero
         ) { [weak self] _ in
@@ -1347,7 +1653,7 @@ private final class TrimmerViewModel: ObservableObject {
     }
 
     func togglePlayback() {
-        guard duration > 0 else { return }
+        guard duration > 0, !holdingForEditor else { return }
         if isPlaying {
             stopPlayback()
             return
@@ -1554,16 +1860,14 @@ private final class TrimmerViewModel: ObservableObject {
     // MARK: Frames
 
     func exportCurrentFrame() {
-        guard duration > 0, !isBusy, !isSaving else { return }
+        guard canReadFrame else { return }
         isBusy = true
-        stopPlayback()
-
+        let requestedTime = pauseAtFrame()
         let outputURL = SaveService.shared.generateURL(for: .screenshot, stemSuffix: "Frame")
-        let requestedTime = CMTime(seconds: currentTime, preferredTimescale: 600)
 
         Task {
             do {
-                let frameCapture = try await captureFrame(at: requestedTime)
+                let frameCapture = try await editorInput().frame(at: requestedTime)
                 _ = try ScreenshotCapture.saveImage(frameCapture.image, to: outputURL)
                 seek(to: frameCapture.actualTime.seconds)
                 isBusy = false
@@ -1577,15 +1881,13 @@ private final class TrimmerViewModel: ObservableObject {
     }
 
     func copyCurrentFrame() {
-        guard duration > 0, !isBusy, !isSaving else { return }
+        guard canReadFrame else { return }
         isBusy = true
-        stopPlayback()
-
-        let requestedTime = CMTime(seconds: currentTime, preferredTimescale: 600)
+        let requestedTime = pauseAtFrame()
 
         Task {
             do {
-                let frameCapture = try await captureFrame(at: requestedTime)
+                let frameCapture = try await editorInput().frame(at: requestedTime)
                 seek(to: frameCapture.actualTime.seconds)
                 let copied = SaveService.shared.copyImageToClipboard(NSImage(cgImage: frameCapture.image, size: .zero))
                 isBusy = false
@@ -1599,22 +1901,6 @@ private final class TrimmerViewModel: ObservableObject {
         }
     }
 
-    private func captureFrame(at requestedTime: CMTime) async throws -> (image: CGImage, actualTime: CMTime) {
-        let generator = AVAssetImageGenerator(asset: asset)
-        generator.appliesPreferredTrackTransform = true
-        generator.requestedTimeToleranceBefore = .zero
-        generator.requestedTimeToleranceAfter = .zero
-
-        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<(image: CGImage, actualTime: CMTime), Error>) in
-            generator.generateCGImageAsynchronously(for: requestedTime) { image, actualTime, error in
-                if let image {
-                    continuation.resume(returning: (image, actualTime))
-                } else {
-                    continuation.resume(throwing: error ?? CaptureError.saveFailed)
-                }
-            }
-        }
-    }
 }
 
 // MARK: - Player View (AVPlayerView wrapper)

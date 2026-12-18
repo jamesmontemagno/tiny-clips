@@ -70,7 +70,7 @@ struct GifCaptureData: Sendable {
 
 final class GifTrimmerWindow: NSWindow, NSWindowDelegate {
     private var onComplete: ((URL?) -> Void)?
-    private var didComplete = false
+    private(set) var didComplete = false
     private let menuActions = TrimmerMenuActions()
     private var model: GifTrimmerViewModel?
     private var loadTask: Task<Void, Never>?
@@ -154,10 +154,22 @@ final class GifTrimmerWindow: NSWindow, NSWindowDelegate {
         callback(url)
         orderOut(nil)
 #if APPSTORE
+        guard model?.source.isVideo != true else { return }
         DispatchQueue.main.async {
             StoreReviewPromptCoordinator.shared.editorWindowClosed()
         }
 #endif
+    }
+
+    func stopSelectionForQuit() -> Task<Void, Never>? {
+        guard let model, model.source.isVideo else { return nil }
+        let drain = model.close()
+        completeWith(nil)
+        return drain
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if model?.source.isVideo == true { completeWith(nil) }
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -524,6 +536,10 @@ private struct GifTrimmerView: View {
     private func saveCurrentFrame() {
         guard let frame = model.currentFrameCGImage else { return }
         let url = SaveService.shared.generateURL(for: .screenshot, stemSuffix: "Frame")
+        if model.source.isVideo, TinyClipsTemporaryFiles.isInsideAnyDirectory(url, directories: [TinyClipsTemporaryFiles.directoryURL]) {
+            SaveService.shared.showError("Choose a screenshot save folder outside temporary storage.")
+            return
+        }
         do {
             _ = try ScreenshotCapture.saveImage(frame, to: url)
             SaveService.shared.handleSavedFile(url: url, type: .screenshot)

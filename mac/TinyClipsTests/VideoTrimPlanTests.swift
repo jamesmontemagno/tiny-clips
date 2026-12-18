@@ -1,5 +1,132 @@
+import AVFoundation
+import ImageIO
 import XCTest
 @testable import TinyClips
+
+final class VideoEditorInputTests: XCTestCase {
+    typealias Selection = VideoEditorInput.Selection
+    private var fixture: URL {
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/StudioRendering/held-frames.mp4")
+    }
+
+    func testExclusiveScheduleAndMediaLengthLimits() throws {
+        let selection = try Selection(start: 2.350, end: 3.383, duration: 3.7, framesPerSecond: 10)
+        XCTAssertEqual(selection.start, 2.35)
+        XCTAssertEqual(selection.starts, (0...10).map { Double($0) / 10 })
+        XCTAssertEqual(selection.duration - selection.starts[10], 0.033, accuracy: 1e-9)
+        let full = try Selection(start: 1.25, end: 31.25, duration: 45, framesPerSecond: 30)
+        XCTAssertEqual(full.starts.count, 900)
+        XCTAssertEqual(full.starts.last ?? 0, 899.0 / 30, accuracy: 1e-9)
+        let capped = try Selection(start: 1.25, end: 31.25, duration: 45, framesPerSecond: 60)
+        XCTAssertEqual(capped.starts, full.starts)
+        let single = try Selection(start: 0, end: 0.0000123, duration: 1, framesPerSecond: 10)
+        XCTAssertEqual(single.starts, [.zero])
+        XCTAssertEqual(single.duration, 0.0000123, accuracy: 1e-9)
+        XCTAssertThrowsError(try Selection(start: 1.25, end: 31.2500001, duration: 45, framesPerSecond: 10)) {
+            XCTAssertTrue($0.localizedDescription.contains("30 seconds or less"))
+        }
+        for end in [Double.nan, 1, 3] {
+            XCTAssertThrowsError(try Selection(start: 1, end: end, duration: 2, framesPerSecond: 10))
+        }
+    }
+
+    func testNoSampleAtOutWhenTheFramePeriodSpansFractionalTicks() throws {
+        let start = 2.0 / 7
+        let end = 4.0 / 7
+        let exact = try Selection(start: start, end: end, duration: 1, framesPerSecond: 7)
+        XCTAssertEqual(exact.starts, [0, 1.0 / 7])
+        let longer = try Selection(start: start, end: end + 0.0000001, duration: 1, framesPerSecond: 7)
+        XCTAssertEqual(longer.starts.count, 3)
+        let decimal = try Selection(start: 0.7, end: 0.8, duration: 1, framesPerSecond: 10)
+        XCTAssertEqual(decimal.starts, [0])
+    }
+
+    func testHeldFramesStayUprightAndReplayForFitWithoutIncludingOut() async throws {
+        let input = VideoEditorInput(url: fixture, identity: try StudioProjectStore.shared.videoSourceIdentity(at: fixture))
+        let held = try await input.frame(at: VideoEditorInput.time(2.399))
+        XCTAssertEqual(held.actualTime.seconds, 0.240, accuracy: 1e-6)
+        let last = try await input.frame(at: VideoEditorInput.time(3.7))
+        XCTAssertEqual(last.actualTime.seconds, 3.6, accuracy: 1e-6)
+        XCTAssertEqual(last.image.width, 32)
+        XCTAssertEqual(last.image.height, 64)
+
+        // The rotated VFR movie holds green from 0.240, blue from 2.400, yellow from 3.383.
+        let selection = try Selection(start: 2.350, end: 3.383, duration: 3.7, framesPerSecond: 10)
+        let source = try await input.gif(selection, maxWidth: 16, onClose: {})
+        defer { source.close() }
+        XCTAssertEqual(source.width, 16)
+        XCTAssertEqual(source.height, 32)
+        XCTAssertEqual(source.count, 11)
+        XCTAssertEqual(try XCTUnwrap(source.delays.last), 0.033, accuracy: 1e-9)
+        let reader = source.reader()
+        func dominantChannel(_ image: CGImage) throws -> Int {
+            let context = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                                space: CGColorSpaceCreateDeviceRGB(),
+                                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+            return try XCTUnwrap((0..<3).max { bytes[$0] < bytes[$1] })
+        }
+        XCTAssertEqual(try dominantChannel(reader.read(0)), 1)
+        XCTAssertEqual(try dominantChannel(reader.read(1)), 2)
+        XCTAssertEqual(try dominantChannel(reader.read(10)), 2)
+        XCTAssertEqual(try dominantChannel(source.reader().read(0)), 1)
+        XCTAssertEqual(try dominantChannel(reader.read(0)), 1)
+        let edit = GifEdit(source: source, range: 0...10, speed: 1, crop: nil)
+        guard case .winner(let gif) = try GifFitter.measure(edit, limit: .init(bytes: 1_000_000, priority: .sharpText)) else {
+            return XCTFail("The short selection should fit.")
+        }
+        XCTAssertTrue(gif.file.loops)
+        XCTAssertEqual(gif.file.frames.compactMap(\.delay), [10, 93])
+        let fitted = GifFrameReader(file: gif.file)
+        XCTAssertEqual(try dominantChannel(fitted.read(0)), 1)
+        XCTAssertEqual(try dominantChannel(fitted.read(1)), 2)
+        source.close()
+        XCTAssertThrowsError(try reader.read(0))
+
+        let beforeBlue = try Selection(start: 2.3999999996, end: 2.5, duration: 3.7, framesPerSecond: 10)
+        let boundary = try await input.gif(beforeBlue, maxWidth: 640, onClose: {})
+        defer { boundary.close() }
+        XCTAssertEqual(try dominantChannel(boundary.reader().read(0)), 1)
+    }
+
+    func testTemporaryRecordingAndPrivateAnnotationHaveIndependentLifetimes() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root) }
+        let url = root.appendingPathComponent(TinyClipsTemporaryFiles.makeURL(fileExtension: "mp4").lastPathComponent)
+        try files.copyItem(at: fixture, to: url)
+        let take = TinyClipsTemporaryFiles.protectEditorFile(url)
+        defer { take.release() }
+        let input = VideoEditorInput(url: url, identity: try StudioProjectStore.shared.videoSourceIdentity(at: url))
+        let png = try await input.annotation(at: VideoEditorInput.time(3.7), root: root)
+        defer { png.discard() }
+        let image = try XCTUnwrap(CGImageSourceCreateWithURL(png.url as CFURL, nil))
+        XCTAssertEqual(CGImageSourceGetType(image) as String?, "public.png")
+        let frame = try XCTUnwrap(CGImageSourceCreateImageAtIndex(image, 0, nil))
+        XCTAssertEqual(frame.width, 32)
+        XCTAssertEqual(frame.height, 64)
+        XCTAssertEqual(try TinyClipsTemporaryFiles.purge(root: root).protectedCount, 2)
+        png.discard()
+        XCTAssertFalse(files.fileExists(atPath: png.url.path))
+        let single = try Selection(start: 0, end: 0.02, duration: 3.7, framesPerSecond: 10)
+        let gif = try await input.gif(single, maxWidth: 640, onClose: {})
+        defer { gif.close() }
+        XCTAssertEqual(gif.count, 1)
+        XCTAssertEqual(gif.width, 32)
+        take.release()
+        XCTAssertEqual(try TinyClipsTemporaryFiles.purge(root: root).protectedCount, 1)
+        gif.close()
+        XCTAssertEqual(try TinyClipsTemporaryFiles.purge(root: root).removedCount, 1)
+        try Data([1]).write(to: url)
+        do {
+            _ = try await input.frame(at: .zero)
+            XCTFail("Replaced media must not be decoded.")
+        } catch is StudioEditorInputError {}
+    }
+}
 
 final class VideoTrimPlanTests: XCTestCase {
     private func plan(
