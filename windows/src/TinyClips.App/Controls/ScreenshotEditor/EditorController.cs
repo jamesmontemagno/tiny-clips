@@ -44,6 +44,7 @@ internal sealed class EditorController : IDisposable
     private PixelRect? _appliedCrop;
     private PixelRect _view;
     private int _viewRequest;
+    private int _viewFailures;
     private CancellationTokenSource _viewCancellation = new();
     private SoftwareBitmap? _bitmap;
     private SharedResource<EditorImage>? _imageOwner;
@@ -471,6 +472,9 @@ internal sealed class EditorController : IDisposable
     /// <summary>The applied crop changed (apply, undo, redo or load). Crop drafts restart from it.</summary>
     public event EventHandler? CropChanged;
 
+    /// <summary>Raised with a user-facing message when the editor could not switch to the requested view.</summary>
+    public event EventHandler<string>? ViewSwitchFailed;
+
     // -- Applied crop -------------------------------------------------------------------------
 
     /// <summary>The crop Copy and Save use, in source pixels; <c>null</c> for the full image.</summary>
@@ -488,8 +492,11 @@ internal sealed class EditorController : IDisposable
     /// </summary>
     public bool IsCropViewReady => Tool == EditTool.Crop && _source is not null && _view == SourceRect;
 
-    /// <summary>True while Crop is showing parts of the original outside the applied crop.</summary>
-    public bool IsReframing => Tool == EditTool.Crop && _appliedCrop is not null;
+    /// <summary>
+    /// True while the display is not the applied output: Crop showing the whole original, or the
+    /// moment between applying a crop and installing its view. Lenses must not sample then.
+    /// </summary>
+    public bool IsReframing => _source is not null && _view != OutputRect;
 
     /// <summary>True when the display is the applied crop, so markup outside it is hidden.</summary>
     public bool ClipsToAppliedCrop => _appliedCrop is not null && _view == _appliedCrop.Value;
@@ -2562,7 +2569,11 @@ internal sealed class EditorController : IDisposable
         var request = ++_viewRequest;
         if (_isDisposed || _source is null || _sourceOwner is null) return;
         var target = DesiredView;
-        if (target == _view) return;
+        if (target == _view)
+        {
+            _viewFailures = 0;
+            return;
+        }
         var document = _revision.Current;
         SharedResource<EditorImage>? owner = null;
         SoftwareBitmapSource? preview = null;
@@ -2593,6 +2604,13 @@ internal sealed class EditorController : IDisposable
         catch (Exception ex) when (!_isDisposed)
         {
             System.Diagnostics.Debug.WriteLine($"Crop view failed: {ex}");
+            if (request != _viewRequest || DesiredView != target) return;
+            // Keep the picture and the tool consistent: if the crop can't be shown on its own, stay in
+            // Crop over the whole original (the crop is still applied); otherwise keep the current view.
+            if (++_viewFailures == 1) SetTool(target == SourceRect ? EditTool.Select : EditTool.Crop);
+            ViewSwitchFailed?.Invoke(this, target == SourceRect
+                ? "Couldn't show the whole screenshot. Try Crop again."
+                : "Couldn't show the cropped image. The crop is still applied; Copy and Save use it.");
         }
         finally
         {
@@ -2603,6 +2621,7 @@ internal sealed class EditorController : IDisposable
 
     private void InstallView(PixelRect view, SoftwareBitmap bitmap, SharedResource<EditorImage> owner, SoftwareBitmapSource preview)
     {
+        _viewFailures = 0;
         CancelActiveAnnotation();
         CancelRedactPreviews();
         ResetViewCancellation();
@@ -2775,7 +2794,11 @@ internal sealed class EditorController : IDisposable
             if (!state.IncludeBackground)
             {
                 ds.DrawImage(source);
-                foreach (var ann in annotations) DrawAnnotation(ds, source, ann, masks, cancellationToken);
+                foreach (var ann in annotations)
+                {
+                    if (!ScreenshotCropFrame.ShouldRender(ann, imgW, imgH, clipsToImage: true)) continue;
+                    DrawAnnotation(ds, source, ann, masks, cancellationToken);
+                }
             }
             else
             {
@@ -2815,8 +2838,9 @@ internal sealed class EditorController : IDisposable
 
                 foreach (var ann in annotations)
                 {
-                    using var clip = state.AllowsAnnotationOverflow && ann.Tool.CanOverflowImage()
-                        ? null : ds.CreateLayer(1f, cardGeo);
+                    var clipsToImage = !(state.AllowsAnnotationOverflow && ann.Tool.CanOverflowImage());
+                    if (!ScreenshotCropFrame.ShouldRender(ann, imgW, imgH, clipsToImage)) continue;
+                    using var clip = clipsToImage ? ds.CreateLayer(1f, cardGeo) : null;
                     ds.Transform = imageTransform;
                     DrawAnnotation(ds, source, ann, masks, cancellationToken);
                     ds.Transform = Matrix3x2.Identity;
@@ -3162,7 +3186,10 @@ internal sealed class EditorController : IDisposable
 
     internal async Task<byte[]> RenderLensPreviewAsync(LensPreview request)
     {
-        using var image = _imageOwner!.Acquire();
+        // A request from an earlier view must not read the bitmap that replaced it.
+        request.Document.ThrowIfCancellationRequested();
+        if (IsReframing || _imageOwner is null) throw new OperationCanceledException(request.Document);
+        using var image = _imageOwner.Acquire();
         var token = request.Document;
         await _renderGate.WaitAsync(token).ConfigureAwait(false);
         try
@@ -3181,7 +3208,10 @@ internal sealed class EditorController : IDisposable
     {
         var size = source.SizeInPixels;
         var region = lens.SampleRegion(bounds, (int)size.Width, (int)size.Height);
-        var pixels = source.GetPixelBytes((int)region.X, (int)region.Y, (int)region.Width, (int)region.Height);
+        // A lens past the image (or the applied crop) has nothing to read; its glass renders empty.
+        var pixels = region.Width < 1 || region.Height < 1
+            ? []
+            : source.GetPixelBytes((int)region.X, (int)region.Y, (int)region.Width, (int)region.Height);
         return lens.Render(pixels, region, bounds, masks, side, token);
     }
 

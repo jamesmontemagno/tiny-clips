@@ -91,6 +91,61 @@ public sealed class ScreenshotCropFrameTests
         Assert.False(ScreenshotCropFrame.IsVisible(redaction.CaptureSnapshot(), 400, 200));
     }
 
+    [Theory]
+    [InlineData(500, 50)]
+    [InlineData(-150, -150)]
+    public void HiddenLens_IsSkippedOnClippedOutputs(double x, double y)
+    {
+        var lens = new ScreenshotAnnotation { Tool = EditTool.Magnify, Bounds = new Rect(x, y, 100, 100), Lens = MagnifyLens.Default };
+        var snapshot = lens.CaptureSnapshot();
+        // Undecorated output and decorated output without canvas expansion both clip to the crop.
+        Assert.False(ScreenshotCropFrame.ShouldRender(snapshot, 400, 200, clipsToImage: true));
+        // Only an expanded canvas (never while a crop is applied) draws marks past the image.
+        Assert.True(ScreenshotCropFrame.ShouldRender(snapshot, 400, 200, clipsToImage: false));
+        var region = MagnifyLens.Default.SampleRegion(lens.Bounds, 400, 200);
+        Assert.True(region.Width == 0 || region.Height == 0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LensWithOnlyItsRimInside_RendersEmptyGlassWithoutReading(bool glassOptics)
+    {
+        var bounds = new Rect(404, 50, 100, 100);
+        var lens = new ScreenshotAnnotation { Tool = EditTool.Magnify, Bounds = bounds, Lens = new MagnifyLens(2, glassOptics) };
+        Assert.True(ScreenshotCropFrame.ShouldRender(lens.CaptureSnapshot(), 400, 200, clipsToImage: true));
+
+        var region = lens.Lens.SampleRegion(bounds, 400, 200);
+        Assert.Equal(0, region.Width);
+        var side = (int)MagnifyLens.VisualBounds(bounds).Width;
+        var pixels = lens.Lens.Render([], region, bounds, [new Rect(390, 40, 20, 20)], side, TestContext.Current.CancellationToken);
+
+        var center = (side / 2 * side + side / 2) * 4;
+        Assert.Equal([0, 0, 0, 0], pixels[center..(center + 4)]);
+        if (!glassOptics)
+        {
+            // Without the rim highlight, nothing but the shadow's alpha is painted.
+            for (var i = 0; i < pixels.Length; i += 4)
+                Assert.True(pixels[i] == 0 && pixels[i + 1] == 0 && pixels[i + 2] == 0);
+        }
+    }
+
+    [Fact]
+    public void LensAcrossTheCropEdge_ShowsOnlyPixelsInsideIt()
+    {
+        var bounds = new Rect(350, 50, 100, 100);
+        var lens = new MagnifyLens(2, false);
+        var region = lens.SampleRegion(bounds, 400, 200);
+        Assert.Equal(400, region.Right);
+        var source = Enumerable.Repeat((byte)255, (int)(region.Width * region.Height * 4)).ToArray();
+        var side = (int)MagnifyLens.VisualBounds(bounds).Width;
+        var pixels = lens.Render(source, region, bounds, [], side, TestContext.Current.CancellationToken);
+
+        byte Alpha(int dx) => pixels[(side / 2 * side + side / 2 + dx) * 4 + 3];
+        Assert.Equal(255, Alpha(-20));
+        Assert.Equal(0, Alpha(20));
+    }
+
     [Fact]
     public void AppliedCropSizesTheFramedOutputBeforeScaling()
     {

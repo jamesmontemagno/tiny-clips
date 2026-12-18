@@ -75,6 +75,13 @@ public static class ScreenshotCropFrame
         }
         return bounds.Right > 0 && bounds.Bottom > 0 && bounds.Left < width && bounds.Top < height;
     }
+
+    /// <summary>
+    /// Whether an export should draw an annotation. Marks clipped to the image are skipped when no
+    /// part of them reaches it, so a mark hidden by a crop never samples or paints anything.
+    /// </summary>
+    public static bool ShouldRender(AnnotationSnapshot snapshot, double width, double height, bool clipsToImage) =>
+        !clipsToImage || IsVisible(snapshot, width, height);
 }
 
 /// <summary>The same crop in unzoomed canvas DIPs and source-image pixels.</summary>

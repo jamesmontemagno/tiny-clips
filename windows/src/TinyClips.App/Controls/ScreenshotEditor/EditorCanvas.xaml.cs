@@ -187,6 +187,14 @@ public sealed partial class EditorCanvas : UserControl
             if (_controller.Tool == EditTool.Crop) ClearCropSelection();
         };
         _controller.CalloutLayoutError += (_, message) => HintText.Text = message;
+        _controller.ViewSwitchFailed += (_, message) =>
+        {
+            HintText.Text = message;
+            var peer = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.FromElement(HintText)
+                ?? Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(HintText);
+            peer?.RaiseNotificationEvent(Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationKind.Other,
+                Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationProcessing.ImportantMostRecent, message, "ScreenshotEditorViewSwitchFailed");
+        };
 
         // Sync the hint text to the controller's initial tool.
         OnControllerToolChanged(this, _controller.Tool);
@@ -1336,24 +1344,38 @@ public sealed partial class EditorCanvas : UserControl
         visual.LensRequest = next;
         if (visual.RenderingLens) return;
         visual.RenderingLens = true;
+        var request = next;
         try
         {
-            // One worker per visible lens, with just the latest drag position queued behind it.
-            do
+            // One worker per visible lens, with just the latest drag position queued behind it. A
+            // result is published only if it still matches the visual's latest request and view.
+            while (true)
             {
-                next = visual.LensRequest;
-                var pixels = await _controller.RenderLensPreviewAsync(next);
-                if (next.Document.IsCancellationRequested || _visuals.GetValueOrDefault(ann) != visual) return;
-                if (!next.SameSource(visual.LensRequest)) continue;
-                if (image.Source is not WriteableBitmap bitmap || bitmap.PixelWidth != next.Side)
-                    bitmap = new WriteableBitmap(next.Side, next.Side);
-                using (var stream = bitmap.PixelBuffer.AsStream()) stream.Write(pixels);
-                bitmap.Invalidate();
-                image.Source = bitmap;
+                byte[]? pixels = null;
+                try
+                {
+                    pixels = await _controller.RenderLensPreviewAsync(request);
+                }
+                catch (OperationCanceledException) when (request.Document.IsCancellationRequested || _controller.IsReframing)
+                {
+                }
+                if (_visuals.GetValueOrDefault(ann) != visual) return;
+                var latest = visual.LensRequest;
+                if (pixels is not null && latest is not null && !_controller.IsReframing
+                    && !request.Document.IsCancellationRequested && request.SameSource(latest))
+                {
+                    if (image.Source is not WriteableBitmap bitmap || bitmap.PixelWidth != request.Side)
+                        bitmap = new WriteableBitmap(request.Side, request.Side);
+                    using (var stream = bitmap.PixelBuffer.AsStream()) stream.Write(pixels);
+                    bitmap.Invalidate();
+                    image.Source = bitmap;
+                }
+                // Stop when hidden, when caught up, or when the latest request belongs to a view that
+                // has already been replaced (the next layout pass posts a fresh one).
+                if (latest is null || ReferenceEquals(latest, request) || latest.Document.IsCancellationRequested) return;
+                request = latest;
             }
-            while (!ReferenceEquals(next, visual.LensRequest));
         }
-        catch (OperationCanceledException) when (next.Document.IsCancellationRequested) { }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or IOException or ArgumentException or OutOfMemoryException)
         {
             image.Source = null;
