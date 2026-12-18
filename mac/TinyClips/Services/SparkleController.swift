@@ -51,6 +51,10 @@ final class SparkleController: NSObject, ObservableObject {
     nonisolated(unsafe) private var updateStateSequence: Int = 0
     private let stateQueue = DispatchQueue(label: "com.tinyclips.sparkle.state")
 
+    /// An install held back until capture (and, for a silent install, editing) is over.
+    private var deferredInstall: (block: () -> Void, waitsForEditors: Bool)?
+    private var deferredInstallTimer: Timer?
+
     var canCheckForUpdates: Bool {
         updater.isAvailable
     }
@@ -113,6 +117,59 @@ final class SparkleController: NSObject, ObservableObject {
         automaticallyChecksForUpdates = defaultAutomaticallyChecksForUpdates
     }
 
+    /// A recording, screenshot, or other capture is being set up, running, or saved.
+    var isCaptureActive: Bool {
+        guard let manager = CaptureManager.current else { return false }
+        return manager.isAnyCaptureInProgress
+            || manager.isCaptureWorkActive
+            || manager.isScreenshotRecoveryInProgress
+    }
+
+    /// An editor is open whose work a relaunch would close.
+    private var hasOpenCaptureEditor: Bool {
+        if ScreenshotEditorRegistry.shared.hasOpenSessions || StudioWindowRegistry.shared.hasOpenWindows {
+            return true
+        }
+        return NSApp.windows.contains { window in
+            window.isVisible && (window is VideoTrimmerWindow || window is GifTrimmerWindow)
+        }
+    }
+
+    private func isInstallBlocked(waitsForEditors: Bool) -> Bool {
+        isCaptureActive || (waitsForEditors && hasOpenCaptureEditor)
+    }
+
+    /// Runs `install` now, or once nothing it would interrupt is happening.
+    private func installWhenIdle(waitsForEditors: Bool, _ install: @escaping () -> Void) {
+        guard isInstallBlocked(waitsForEditors: waitsForEditors) else {
+            install()
+            return
+        }
+
+        print("[SparkleController] Deferring update install until capture work is finished")
+        deferredInstall = (install, waitsForEditors)
+        guard deferredInstallTimer == nil else { return }
+        deferredInstallTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.runDeferredInstallIfIdle()
+            }
+        }
+    }
+
+    private func runDeferredInstallIfIdle() {
+        guard let pending = deferredInstall else {
+            deferredInstallTimer?.invalidate()
+            deferredInstallTimer = nil
+            return
+        }
+        guard !isInstallBlocked(waitsForEditors: pending.waitsForEditors) else { return }
+
+        deferredInstall = nil
+        deferredInstallTimer?.invalidate()
+        deferredInstallTimer = nil
+        pending.block()
+    }
+
     private static func isDevelopmentBuild(bundleURL: URL) -> Bool {
         let path = bundleURL.path
         return path.contains("DerivedData") ||
@@ -147,6 +204,30 @@ final class SparkleController: NSObject, ObservableObject {
 
 #if canImport(Sparkle)
 extension SparkleController: SPUUpdaterDelegate {
+    /// Never checks while a capture is happening; a scheduled check is simply tried again later.
+    nonisolated func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
+        let isCaptureActive = MainActor.assumeIsolated { self.isCaptureActive }
+        guard isCaptureActive else { return }
+        throw NSError(
+            domain: "com.tinyclips.updates",
+            code: 1,
+            userInfo: [NSLocalizedDescriptionKey: "Finish the current capture, then check for updates."]
+        )
+    }
+
+    /// Someone chose to install and relaunch: wait for a capture that started meanwhile to finish.
+    nonisolated func updater(
+        _ updater: SPUUpdater,
+        shouldPostponeRelaunchForUpdate item: SUAppcastItem,
+        untilInvokingBlock installHandler: @escaping () -> Void
+    ) -> Bool {
+        MainActor.assumeIsolated {
+            guard self.isCaptureActive else { return false }
+            self.installWhenIdle(waitsForEditors: false, installHandler)
+            return true
+        }
+    }
+
     nonisolated func updater(_ updater: SPUUpdater, didDownloadUpdate item: SUAppcastItem) {
         let sequence = self.stateQueue.sync { () -> Int in
             self.updateStateSequence += 1
@@ -211,10 +292,14 @@ extension SparkleController: SPUUpdaterDelegate {
     nonisolated func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem, immediateInstallationBlock: @escaping () -> Void) -> Bool {
         let autoUpdateEnabled = UserDefaults.standard.bool(forKey: defaultsKey)
         guard autoUpdateEnabled else { return true }
+        // A silent install relaunches the app, so it waits for captures and open editors.
+        // Returning true takes over the install, so Sparkle doesn't present it mid-capture instead.
         DispatchQueue.main.async {
-            immediateInstallationBlock()
+            MainActor.assumeIsolated {
+                self.installWhenIdle(waitsForEditors: true, immediateInstallationBlock)
+            }
         }
-        return false
+        return true
     }
 
     nonisolated func updater(_ updater: SPUUpdater, willInstallUpdate item: SUAppcastItem) {

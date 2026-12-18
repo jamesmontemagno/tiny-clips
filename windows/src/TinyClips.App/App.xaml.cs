@@ -3276,6 +3276,12 @@ public partial class App : Application
 
     private async Task RunStartupUpdateCheckAsync()
     {
+        // A capture can start before this runs; never check during one.
+        if (GetUpdateBlockedReason(forInstall: false) is not null)
+        {
+            return;
+        }
+
         var result = await CheckForUpdatesAsync(isManualCheck: false);
         if (result.Status == AppUpdateStatus.UpdateAvailable)
         {
@@ -3287,6 +3293,12 @@ public partial class App : Application
 
     private async Task CheckForUpdatesFromTrayAsync()
     {
+        if (GetUpdateBlockedReason(forInstall: false) is { } reason)
+        {
+            ShowUpdateCheckNotification("Couldn't check for updates", reason);
+            return;
+        }
+
         var result = await CheckForUpdatesAsync(isManualCheck: true);
         switch (result.Status)
         {

@@ -289,8 +289,11 @@ https://github.com/jamesmontemagno/tiny-clips/releases/download/windows-nightly/
 ```
 
 Nightlies update only through App Installer. They are not submitted to winget or the Store.
-In **Settings → About**, **Check for updates** queries the registered App Installer feed without
-installing anything. **Get Nightly installer** opens the Nightly release page for a manual update
+In **Settings → About**, **Check for updates** queries the registered App Installer feed. When an
+update is available, **Update now** installs it from that feed with
+`PackageManager.AddPackageByAppInstallerFileAsync`. The app registers for restart, so Windows closes
+and reopens it. Checks wait for any capture to finish, and installs also wait until editors and
+Studio are closed. **Get Nightly installer** opens the Nightly release page for a manual update
 or to set up automatic updates if the app was installed from a standalone MSIX. The job runs in
 the `windows-nightly` GitHub environment, whose federated credential on the Azure signing identity has the subject
 `repo:jamesmontemagno/tiny-clips:environment:windows-nightly`. A run from a branch other than the
