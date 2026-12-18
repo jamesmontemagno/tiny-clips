@@ -223,8 +223,9 @@ private struct GuideWindowView: View {
                 feature("Teleprompter", "In Settings → Teleprompter, enter or load a script, choose its scroll speed, and preview it. The script panel stays on your screen and out of the recording.")
             }
             sectionCard(title: "Trim or take a frame", icon: "scissors") {
-                feature("Keep only what matters", "Enable the video or GIF trimmer in Settings, or reopen a capture from the library. Adjust the range and playback speed; video can be saved without audio.")
-                feature("Still images", "Step through frames and save a frame as an image. The video trimmer can also copy the current frame to the clipboard without saving a file.")
+                feature("Keep only what matters", "Enable the video or GIF trimmer in Settings, or reopen a capture from the library. In the video trimmer, press I and O to set In and Out at the playhead, or drag the handles over the waveform. The footer shows what will be saved: a saved recording gets a new copy and the original is kept. Output speed changes the saved video's length, and video can be saved without audio.")
+                feature("Unsaved recordings", "With Save immediately off, the trimmer holds the only copy. Save the selection only, or turn on Also keep full recording to save both. Closing always asks before discarding it.")
+                feature("Still images", "Step through frames, then use the Frame menu to copy the frame at the playhead or save it as an image, without saving the video.")
                 feature("Need editable layers?", "Record Video always makes an ordinary recording. Start Studio Recording… instead when you want to change the camera layout or add timeline edits afterward.")
             }
         }

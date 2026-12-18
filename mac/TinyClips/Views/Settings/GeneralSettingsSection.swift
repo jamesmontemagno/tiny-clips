@@ -37,7 +37,7 @@ struct GeneralSettingsSection: View {
                 title: "Confirm before closing editors with Esc",
                 description: "Ask before Esc closes an editor with unsaved work.",
                 isOn: $settings.confirmEditorEscape,
-                help: "Ask before Esc closes the screenshot editor, video trimmer, or GIF trimmer. Turn off to close them right away, discarding anything unsaved."
+                help: "Ask before Esc closes the screenshot editor, video trimmer, or GIF trimmer. Turn off to close them right away, discarding unsaved edits. An unsaved video recording always asks before it is discarded."
             )
         }
 

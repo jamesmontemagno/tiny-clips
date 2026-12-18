@@ -1073,7 +1073,10 @@ private class ClipsViewModel: ObservableObject {
 
     private func presentVideoTrimmer(_ item: ClipItem) {
         var windowRef: VideoTrimmerWindow?
-        let window = VideoTrimmerWindow(videoURL: item.url) { [weak self] _ in
+        let window = VideoTrimmerWindow(videoURL: item.url) { [weak self] result in
+            if let editedURL = result.editedURL {
+                SaveService.shared.handleSavedFile(url: editedURL, type: .video, detail: "New copy. Original kept unchanged.")
+            }
             DispatchQueue.main.async {
                 if let windowRef {
                     self?.releaseEditorWindow(windowRef)

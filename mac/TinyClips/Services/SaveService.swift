@@ -634,7 +634,7 @@ class SaveService: NSObject, UNUserNotificationCenterDelegate {
 #endif
 
     @MainActor
-    func handleSavedFile(url: URL, type: CaptureType, copyToClipboard: Bool = true) {
+    func handleSavedFile(url: URL, type: CaptureType, copyToClipboard: Bool = true, detail: String? = nil) {
         let settings = CaptureSettings.shared
         RecentCaptureStore.shared.record(url: url, type: type)
 
@@ -649,7 +649,7 @@ class SaveService: NSObject, UNUserNotificationCenterDelegate {
         }
 
         if settings.showSaveNotifications {
-            showNotification(type: type, url: url)
+            showNotification(type: type, url: url, detail: detail)
         }
     }
 
@@ -750,10 +750,10 @@ class SaveService: NSObject, UNUserNotificationCenterDelegate {
         return true
     }
 
-    private func showNotification(type: CaptureType, url: URL) {
+    private func showNotification(type: CaptureType, url: URL, detail: String? = nil) {
         let content = UNMutableNotificationContent()
         content.title = "\(type.label) Saved"
-        content.body = url.lastPathComponent
+        content.body = detail.map { "\(url.lastPathComponent)\n\($0)" } ?? url.lastPathComponent
         content.sound = .default
         content.userInfo = [notificationURLKey: url.path]
 

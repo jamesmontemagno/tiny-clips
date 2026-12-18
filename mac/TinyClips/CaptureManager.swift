@@ -3943,7 +3943,6 @@ class CaptureManager: ObservableObject {
                 showTrimmer(
                     for: savedVideoURL,
                     saveImmediately: videoShouldSaveImmediately,
-                    webcamURL: studioCoordinatorAtStop == nil ? savedWebcamURL : nil,
                     reopenPickerAfterClose: shouldReturnToPickerAfterRecording
                 )
             } else {
@@ -4232,40 +4231,30 @@ class CaptureManager: ObservableObject {
     }
 
     private func showTrimmer(
-        for url: URL, saveImmediately: Bool, webcamURL: URL? = nil, reopenPickerAfterClose: Bool = false
+        for url: URL, saveImmediately: Bool, reopenPickerAfterClose: Bool = false
     ) {
         let window = VideoTrimmerWindow(
             videoURL: url,
-            discardsCaptureOnCancel: !saveImmediately
-        ) { [weak self] resultURL in
+            isUnsavedTake: !saveImmediately
+        ) { [weak self] result in
             guard let self else { return }
-            if let resultURL {
-                if saveImmediately {
-                    SaveService.shared.handleSavedFile(url: resultURL, type: .video)
-                } else {
-                    let finalURL = SaveService.shared.generateURL(for: .video)
-                    try? FileManager.default.removeItem(at: finalURL)
-                    do {
-                        try FileManager.default.moveItem(at: resultURL, to: finalURL)
-                        SaveService.shared.handleSavedFile(url: finalURL, type: .video)
-                    } catch {
-                        let details = error.localizedDescription
-                        if let webcamURL {
-                            Task {
-                                let webcam = await self.recoverWebcam(at: webcamURL, fromStudio: false, beside: finalURL)
-                                SaveService.shared.showRecordingError(KeptUnfinishedRecording.saveFailureMessage(
-                                    details: details, stoppedByFailure: false, kept: nil, webcam: webcam
-                                ))
-                            }
-                        } else {
-                            SaveService.shared.showError("Video save failed: \(details)")
-                        }
-                    }
+            // The trimmer saves in place and retries its own failures, so only permanent files
+            // arrive here. A recording that was already announced is not announced again.
+            if let editedURL = result.editedURL {
+                SaveService.shared.handleSavedFile(
+                    url: editedURL,
+                    type: .video,
+                    detail: saveImmediately || result.savedTakeURL != nil ? "New copy. Original kept unchanged." : nil
+                )
+                if let takeURL = result.savedTakeURL {
+                    RecentCaptureStore.shared.record(url: takeURL, type: .video)
                 }
-            } else {
-                if !saveImmediately {
-                    try? FileManager.default.removeItem(at: url)
-                }
+            } else if let takeURL = result.savedTakeURL {
+                SaveService.shared.handleSavedFile(url: takeURL, type: .video)
+            }
+            if !saveImmediately {
+                // The unsaved take was moved, copied, or discarded; its temporary file is no longer needed.
+                try? FileManager.default.removeItem(at: url)
             }
             // Defer release so the window isn't deallocated mid-callback
             DispatchQueue.main.async { [self] in
