@@ -2436,6 +2436,14 @@ public partial class App : Application
             return;
         }
 
+        // Agent scrolling captures start here without the capture flow.
+        if (isAutomation && _isInstallingPackageUpdate)
+        {
+            throw new InvalidOperationException("An update is being installed. Try again after Tiny Clips restarts.");
+        }
+
+        CancelUpdateChecks();
+
         if (!isAutomation && !ScreenshotOutputPolicy.Read(settings).HasAnyOutput)
         {
             ReportScreenshotOutputProblem(NoScreenshotOutputMessage);
@@ -3326,6 +3334,8 @@ public partial class App : Application
         {
             var updateService = Services.GetRequiredService<IAppUpdateService>();
             var result = await updateService.CheckForUpdatesAsync(currentVersion, cancellationToken);
+            // The request can finish just before a capture starts and cancels the check.
+            cancellationToken.ThrowIfCancellationRequested();
             Debug.WriteLine($"Update check ({(isManualCheck ? "manual" : "startup")}): {result.Status}, current={result.CurrentVersion}, latest={result.LatestVersion}");
             return result;
         }

@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -13,6 +14,8 @@ internal enum PackageUpdateInstallStatus
 {
     /// <summary>Windows registered the update without closing Tiny Clips; a restart finishes it.</summary>
     Installed,
+    /// <summary>The feed has nothing newer than this install, so nothing was installed.</summary>
+    UpToDate,
     Blocked,
     Failed,
 }
@@ -25,6 +28,56 @@ public partial class App
 
     // Shared by every update check in flight; a capture starting cancels them all.
     private CancellationTokenSource? _updateChecks;
+
+    // Agent screenshots and OCR that are capturing or saving; they don't use the capture flow.
+    private int _automationCaptureWork;
+
+    /// <summary>
+    /// Marks agent capture work for its whole lifetime, including saving, so no update check or
+    /// install overlaps it. Throws while an update installs, since that closes the app.
+    /// </summary>
+    private IDisposable BeginAutomationCaptureWork()
+    {
+        if (_isInstallingPackageUpdate)
+        {
+            throw new InvalidOperationException("An update is being installed. Try again after Tiny Clips restarts.");
+        }
+
+        Interlocked.Increment(ref _automationCaptureWork);
+        CancelUpdateChecks();
+        return new AutomationCaptureWork(this);
+    }
+
+    private sealed class AutomationCaptureWork(App app) : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                Interlocked.Decrement(ref app._automationCaptureWork);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Capture work an update must wait for, beyond <see cref="HasActiveCaptureWork"/>: a recording
+    /// or screenshot that is still being finalized or saved, and agent captures.
+    /// </summary>
+    private bool HasCaptureWorkForUpdates() =>
+        HasActiveCaptureWork()
+        || _activeRecordingType is not null
+        || HasPendingStudioDraftCompletion
+        || _pendingScreenshotPresentations.Count != 0
+        || _scrollingStopping
+        || Volatile.Read(ref _automationCaptureWork) > 0;
+
+    /// <summary>A screenshot held only in memory until it is saved, retried, or discarded.</summary>
+    private bool HasRetainedScreenshot() =>
+        _deferredScreenshotRecoveries.Count > 0
+        || _screenshotRecoveryWindows.Count > 0
+        || _editorWindows.Any(static window => window.HasUnsavedUnbackedScreenshot);
 
     /// <summary>
     /// Starts an update check: returns the token that cancels it once a capture starts, or null
@@ -45,12 +98,11 @@ public partial class App
     /// <summary>Cancels update checks in flight. Every capture start calls this.</summary>
     private void CancelUpdateChecks()
     {
-        if (_updateChecks is not { } checks)
+        if (Interlocked.Exchange(ref _updateChecks, null) is not { } checks)
         {
             return;
         }
 
-        _updateChecks = null;
         try
         {
             checks.Cancel();
@@ -77,11 +129,16 @@ public partial class App
             return "An update is already being installed.";
         }
 
-        if (HasActiveCaptureWork())
+        if (HasCaptureWorkForUpdates())
         {
             return forInstall
                 ? "Finish the current capture, then update."
                 : "Finish the current capture, then check for updates.";
+        }
+
+        if (forInstall && HasRetainedScreenshot())
+        {
+            return "Save, retry, or discard the retained screenshot, then update.";
         }
 
         if (forInstall && HasOpenCaptureEditor())
@@ -121,6 +178,13 @@ public partial class App
         var restartRegistered = false;
         try
         {
+            // The Direct card offers Update now from GitHub Releases; the feed may not have it yet.
+            if (FindAppInstallerPackage() is { } package
+                && (await package.CheckUpdateAvailabilityAsync()).Availability == PackageUpdateAvailability.NoUpdates)
+            {
+                return new(PackageUpdateInstallStatus.UpToDate);
+            }
+
             restartRegistered = RegisterApplicationRestart(null, 0) == 0;
             var packageManager = new PackageManager();
             var operation = packageManager.AddPackageByAppInstallerFileAsync(

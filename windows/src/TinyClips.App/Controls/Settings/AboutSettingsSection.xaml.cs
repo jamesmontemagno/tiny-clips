@@ -170,6 +170,9 @@ public sealed partial class AboutSettingsSection : UserControl
                 OpenLatestReleaseButton.Visibility = Visibility.Collapsed;
                 break;
         }
+
+        FrameworkElementAutomationPeer.CreatePeerForElement(UpdateStatusText)
+            ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     private async void OnCheckForUpdatesClicked(object sender, RoutedEventArgs e)
@@ -310,6 +313,10 @@ public sealed partial class AboutSettingsSection : UserControl
                 case PackageUpdateInstallStatus.Installed:
                     installButton.Visibility = Visibility.Collapsed;
                     SetStatus(status, "The update is installed. Restart Tiny Clips to finish.");
+                    break;
+                case PackageUpdateInstallStatus.UpToDate:
+                    installButton.Visibility = Visibility.Collapsed;
+                    SetStatus(status, "The update feed has nothing newer yet. Try again later, or use winget or the latest release.");
                     break;
                 case PackageUpdateInstallStatus.Blocked:
                     SetStatus(status, result.Message ?? "The update can't be installed right now.");

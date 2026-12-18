@@ -217,7 +217,8 @@ extension SparkleController: SPUUpdaterDelegate {
 
     /// A capture can start while the appcast loads; Sparkle can't cancel that request, so the
     /// session ends here instead: nothing is shown, downloaded, or installed, and a scheduled
-    /// check is tried again later.
+    /// check is tried again later. Sparkle ends a session quietly, even a manual one, only for
+    /// its installation-cancelled error (`SUInstallationCanceledError`).
     nonisolated func updater(
         _ updater: SPUUpdater,
         shouldProceedWithUpdate updateItem: SUAppcastItem,
@@ -226,8 +227,8 @@ extension SparkleController: SPUUpdaterDelegate {
         let isCaptureActive = MainActor.assumeIsolated { self.isCaptureActive }
         guard isCaptureActive else { return }
         throw NSError(
-            domain: "com.tinyclips.updates",
-            code: 2,
+            domain: SUSparkleErrorDomain,
+            code: 4007,
             userInfo: [NSLocalizedDescriptionKey: "A capture started, so the update check stopped. Check again when it's finished."]
         )
     }

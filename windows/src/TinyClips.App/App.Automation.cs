@@ -271,6 +271,7 @@ public partial class App : IAutomationAppActions
         CaptureTarget target, PixelRect? region, CancellationToken cancellationToken)
     {
         var settings = Services.GetRequiredService<ICaptureSettings>();
+        using var captureWork = BeginAutomationCaptureWork();
         WindowCaptureVisibility.Policy.BeginCapture(settings.IncludeTinyClipsInCapture, IsAnyRecordingActive());
         var frame = await Services.GetRequiredService<IScreenCaptureService>()
             .CaptureAsync(target, region, includeCursor: false, cancellationToken);
@@ -287,12 +288,13 @@ public partial class App : IAutomationAppActions
         return (path, width, height);
     }
 
-    Task<string> IAutomationAppActions.RecognizeTextForAutomationAsync(
+    async Task<string> IAutomationAppActions.RecognizeTextForAutomationAsync(
         CaptureTarget target, PixelRect? region, CancellationToken cancellationToken)
     {
         var settings = Services.GetRequiredService<ICaptureSettings>();
+        using var captureWork = BeginAutomationCaptureWork();
         WindowCaptureVisibility.Policy.BeginCapture(settings.IncludeTinyClipsInCapture, IsAnyRecordingActive());
-        return Services.GetRequiredService<IOcrService>().RecognizeAsync(target, region, cancellationToken);
+        return await Services.GetRequiredService<IOcrService>().RecognizeAsync(target, region, cancellationToken);
     }
 
     void IAutomationAppActions.RecordAutomationScreenshot(string path)
