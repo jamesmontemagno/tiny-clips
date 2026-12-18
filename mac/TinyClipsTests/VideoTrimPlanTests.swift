@@ -12,23 +12,34 @@ final class VideoEditorInputTests: XCTestCase {
 
     func testExclusiveScheduleAndMediaLengthLimits() throws {
         let selection = try Selection(start: 2.350, end: 3.383, duration: 3.7, framesPerSecond: 10)
-        XCTAssertEqual(selection.start.seconds, 2.35)
-        XCTAssertEqual(selection.starts.map(\.seconds), (0...10).map { Double($0) / 10 })
-        XCTAssertEqual((selection.duration - selection.starts[10]).seconds, 0.033, accuracy: 1e-9)
+        XCTAssertEqual(selection.start, 2.35)
+        XCTAssertEqual(selection.starts, (0...10).map { Double($0) / 10 })
+        XCTAssertEqual(selection.duration - selection.starts[10], 0.033, accuracy: 1e-9)
         let full = try Selection(start: 1.25, end: 31.25, duration: 45, framesPerSecond: 30)
         XCTAssertEqual(full.starts.count, 900)
-        XCTAssertEqual(full.starts.last?.seconds ?? 0, 899.0 / 30, accuracy: 1e-9)
+        XCTAssertEqual(full.starts.last ?? 0, 899.0 / 30, accuracy: 1e-9)
         let capped = try Selection(start: 1.25, end: 31.25, duration: 45, framesPerSecond: 60)
         XCTAssertEqual(capped.starts, full.starts)
         let single = try Selection(start: 0, end: 0.0000123, duration: 1, framesPerSecond: 10)
         XCTAssertEqual(single.starts, [.zero])
-        XCTAssertEqual(single.duration.seconds, 0.0000123, accuracy: 1e-9)
+        XCTAssertEqual(single.duration, 0.0000123, accuracy: 1e-9)
         XCTAssertThrowsError(try Selection(start: 1.25, end: 31.2500001, duration: 45, framesPerSecond: 10)) {
             XCTAssertTrue($0.localizedDescription.contains("30 seconds or less"))
         }
         for end in [Double.nan, 1, 3] {
             XCTAssertThrowsError(try Selection(start: 1, end: end, duration: 2, framesPerSecond: 10))
         }
+    }
+
+    func testNoSampleAtOutWhenTheFramePeriodSpansFractionalTicks() throws {
+        let start = 2.0 / 7
+        let end = 4.0 / 7
+        let exact = try Selection(start: start, end: end, duration: 1, framesPerSecond: 7)
+        XCTAssertEqual(exact.starts, [0, 1.0 / 7])
+        let longer = try Selection(start: start, end: end + 0.0000001, duration: 1, framesPerSecond: 7)
+        XCTAssertEqual(longer.starts.count, 3)
+        let decimal = try Selection(start: 0.7, end: 0.8, duration: 1, framesPerSecond: 10)
+        XCTAssertEqual(decimal.starts, [0])
     }
 
     func testHeldFramesStayUprightAndReplayForFitWithoutIncludingOut() async throws {
@@ -73,6 +84,11 @@ final class VideoEditorInputTests: XCTestCase {
         XCTAssertEqual(try dominantChannel(fitted.read(1)), 2)
         source.close()
         XCTAssertThrowsError(try reader.read(0))
+
+        let beforeBlue = try Selection(start: 2.3999999996, end: 2.5, duration: 3.7, framesPerSecond: 10)
+        let boundary = try await input.gif(beforeBlue, maxWidth: 640, onClose: {})
+        defer { boundary.close() }
+        XCTAssertEqual(try dominantChannel(boundary.reader().read(0)), 1)
     }
 
     func testTemporaryRecordingAndPrivateAnnotationHaveIndependentLifetimes() async throws {

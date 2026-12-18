@@ -29,27 +29,31 @@ public static class VideoEditorInput
         return end > start + 30 ? ShorterSelection : null;
     }
 
-    internal static (TimeSpan Start, TimeSpan Duration, TimeSpan[] Starts) Schedule(
+    internal static (TimeSpan Duration, TimeSpan[] Starts, TimeSpan[] SourceTimes) Schedule(
         double start, double end, double duration, double framesPerSecond)
     {
         if (SelectionProblem(start, end, duration) is { } reason) throw new ArgumentException(reason);
         if (!double.IsFinite(framesPerSecond) || framesPerSecond < 1)
             throw new ArgumentOutOfRangeException(nameof(framesPerSecond));
 
-        var first = StudioRenderingMath.SecondsToMfTicks(start);
-        var length = StudioRenderingMath.SecondsToMfTicks(end) - first;
+        var length = StudioRenderingMath.SecondsToMfTicks(end - start);
         if (length <= 0) throw new ArgumentException("The selection is shorter than one media tick.");
-        var rate = (decimal)Math.Min(framesPerSecond, 30);
+        var first = (decimal)start * TimeSpan.TicksPerSecond;
+        var rate = Math.Min(framesPerSecond, 30);
         var starts = new List<TimeSpan>();
-        // Compute each boundary independently. A fractional tick must never select a later picture.
-        for (int i = 0; ; i++)
+        var sourceTimes = new List<TimeSpan>();
+        // Exclude one-bit addition noise at Out before converting to ticks. Round down only
+        // after adding In so a fractional source position can't advance to the next picture.
+        var cutoff = Math.BitDecrement(end);
+        for (int i = 0; i == 0 || start + i / rate < cutoff; i++)
         {
-            var ticks = (long)(i * (long)TimeSpan.TicksPerSecond / rate);
+            var ticks = i * TimeSpan.TicksPerSecond / (decimal)rate;
             if (ticks >= length) break;
             if (i == GifCapacity.MaxFrames) throw new ArgumentException(ShorterSelection);
-            starts.Add(TimeSpan.FromTicks(ticks));
+            starts.Add(TimeSpan.FromTicks((long)ticks));
+            sourceTimes.Add(TimeSpan.FromTicks((long)(first + ticks)));
         }
-        return (TimeSpan.FromTicks(first), TimeSpan.FromTicks(length), starts.ToArray());
+        return (TimeSpan.FromTicks(length), starts.ToArray(), sourceTimes.ToArray());
     }
 
     public static Task<CapturedFrame> ReadFrameAsync(StudioMediaFileIdentity identity, TimeSpan position,
@@ -91,10 +95,10 @@ public static class VideoEditorInput
             try
             {
                 // Prime the decoder before handing off: a broken video is a retryable trimmer error.
-                reader.Prime(schedule.Start, token);
+                reader.Prime(schedule.SourceTimes[0], token);
                 return GifEditorSource.FromVideo(reader.Width, reader.Height, schedule.Starts, schedule.Duration,
                     "Video selection.gif", (index, cancellation) => new ValueTask<CapturedFrame>(Task.Run(
-                        () => reader.Read(schedule.Start + schedule.Starts[index], cancellation), cancellation)), reader);
+                        () => reader.Read(schedule.SourceTimes[index], cancellation), cancellation)), reader);
             }
             catch
             {

@@ -13,7 +13,7 @@ public sealed class VideoEditorInputTests
     public void ScheduleUsesExclusiveSourceTimeAndKeepsTheLastPartialHold()
     {
         var selection = VideoEditorInput.Schedule(2.350, 3.383, 3.7, 10);
-        Assert.Equal(TimeSpan.FromMilliseconds(2350), selection.Start);
+        Assert.Equal(TimeSpan.FromMilliseconds(2350), selection.SourceTimes[0]);
         Assert.Equal(Enumerable.Range(0, 11).Select(i => TimeSpan.FromMilliseconds(i * 100)), selection.Starts);
         Assert.Equal(TimeSpan.FromMilliseconds(33), selection.Duration - selection.Starts[^1]);
         Assert.Single(VideoEditorInput.Schedule(2.350, 2.450, 3.7, 10).Starts);
@@ -29,6 +29,18 @@ public sealed class VideoEditorInputTests
         Assert.NotNull(VideoEditorInput.SelectionProblem(0, double.NaN, 2));
         Assert.NotNull(VideoEditorInput.SelectionProblem(1, 1, 2));
         Assert.NotNull(VideoEditorInput.SelectionProblem(1, 3, 2));
+    }
+
+    [Fact]
+    public void ScheduleDoesNotAddASampleWhenOutFallsOnAFractionalTickBoundary()
+    {
+        const double start = 2.35;
+        var end = start + 2.0 / 30;
+        var selection = VideoEditorInput.Schedule(start, end, 3.7, 30);
+        Assert.Equal(2, selection.Starts.Length);
+        Assert.Equal(TimeSpan.FromTicks(333_334), selection.Duration - selection.Starts[^1]);
+        Assert.Equal(3, VideoEditorInput.Schedule(start, end + 0.0000001, 3.7, 30).Starts.Length);
+        Assert.Equal(2, VideoEditorInput.Schedule(0.7, 23.0 / 30, 1, 30).Starts.Length);
     }
 
     [Fact]
@@ -56,6 +68,10 @@ public sealed class VideoEditorInputTests
         AssertColor(await fitted.ReadAsync(1, token), red: false, green: false, blue: true);
         await using var single = await VideoEditorInput.PrepareGifAsync(identity, 0, 0.02, 3.7, 10, 640, token);
         Assert.Equal((32, 64, 1), (single.Width, single.Height, single.Count));
+
+        await using var beforeBlue = await VideoEditorInput.PrepareGifAsync(identity, 2.39999996, 2.5, 3.7, 10, 640, token);
+        using var boundary = beforeBlue.OpenReader();
+        AssertColor(await boundary.ReadAsync(0, token), red: false, green: true, blue: false);
     }
 
     [Fact]

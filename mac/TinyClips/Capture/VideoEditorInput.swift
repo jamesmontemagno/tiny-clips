@@ -12,9 +12,9 @@ struct VideoEditorInput: Sendable {
     }
 
     struct Selection: Sendable {
-        let start: CMTime
-        let duration: CMTime
-        let starts: [CMTime]
+        let start: Double
+        let duration: Double
+        let starts: [Double]
 
         static func problem(start: Double, end: Double, duration: Double) -> String? {
             guard start.isFinite, end.isFinite, duration.isFinite, start >= 0, start < end, end <= duration else {
@@ -29,14 +29,14 @@ struct VideoEditorInput: Sendable {
             }
             guard framesPerSecond.isFinite, framesPerSecond >= 1 else { throw GifEditorError.invalidVideo }
             let rate = min(framesPerSecond, 30)
-            self.start = VideoEditorInput.time(start)
-            self.duration = VideoEditorInput.time(end) - self.start
-            guard self.duration.isNumeric, self.duration > .zero else { throw GifEditorError.invalidVideo }
-            var times: [CMTime] = []
-            // Compute boundaries independently, so 30 seconds at 30 fps cannot grow a 901st frame.
+            self.start = start
+            self.duration = end - start
+            var times: [Double] = []
+            // Check Out before converting to media ticks. An apparent one-ulp hold at Out
+            // can be addition noise (0.7 + 0.1 falls just short of 0.8).
             for index in 0...GifCapacity.maxFrames {
-                let offset = VideoEditorInput.time(Double(index) / rate)
-                guard offset < self.duration else { break }
+                let offset = Double(index) / rate
+                guard index == 0 || start + offset < end.nextDown else { break }
                 guard index < GifCapacity.maxFrames else {
                     throw StudioEditorInputError("Choose a shorter selection to stay within 900 GIF frames.")
                 }
@@ -50,7 +50,7 @@ struct VideoEditorInput: Sendable {
         let reader = VideoFrameCursor(input: self, maxWidth: nil)
         defer { reader.close() }
         try await reader.open()
-        return try reader.frame(at: position)
+        return try reader.frame(at: position.seconds)
     }
 
     func annotation(at position: CMTime, root: URL = TinyClipsTemporaryFiles.directoryURL) async throws -> ScreenshotTemporaryFileLease {
@@ -76,7 +76,7 @@ struct VideoEditorInput: Sendable {
             let first = try reader.frame(at: selection.start).image
             return try GifEditorSource.video(
                 width: first.width, height: first.height,
-                starts: selection.starts.map(\.seconds), duration: selection.duration.seconds,
+                starts: selection.starts, duration: selection.duration,
                 suggestedName: "Video selection.gif",
                 readFrame: { index in
                     try reader.frame(at: selection.start + selection.starts[index]).image
@@ -152,7 +152,7 @@ private final class VideoFrameCursor: @unchecked Sendable {
 #endif
     }
 
-    private func restart(at time: CMTime) throws {
+    private func restart(at time: Double) throws {
         guard let track else { throw CancellationError() }
         reader?.cancelReading()
         current = nil
@@ -164,9 +164,9 @@ private final class VideoFrameCursor: @unchecked Sendable {
         output.alwaysCopiesSampleData = false
         guard reader.canAdd(output) else { throw GifEditorError.invalidVideo }
         reader.add(output)
-        if let cursor = track.makeSampleCursor(presentationTimeStamp: time) {
+        if let cursor = track.makeSampleCursor(presentationTimeStamp: VideoEditorInput.time(time)) {
             let stamp = cursor.presentationTimeStamp
-            if stamp.isNumeric, stamp > .zero, stamp <= time {
+            if stamp.isNumeric, stamp > .zero, stamp.seconds <= time {
                 reader.timeRange = CMTimeRange(start: stamp, duration: .positiveInfinity)
             }
         }
@@ -185,14 +185,14 @@ private final class VideoFrameCursor: @unchecked Sendable {
         return sample
     }
 
-    func frame(at time: CMTime) throws -> (image: CGImage, actualTime: CMTime) {
+    func frame(at time: Double) throws -> (image: CGImage, actualTime: CMTime) {
         try autoreleasepool {
             try checkSource()
-            guard time.isNumeric, time >= .zero else { throw GifEditorError.invalidVideo }
-            if current == nil || time < (current?.presentationTimeStamp ?? .zero) {
+            guard time.isFinite, time >= 0 else { throw GifEditorError.invalidVideo }
+            if current == nil || time < (current?.presentationTimeStamp.seconds ?? 0) {
                 try restart(at: time)
             }
-            while let sample = next, sample.presentationTimeStamp <= time {
+            while let sample = next, sample.presentationTimeStamp.seconds <= time {
                 try Task.checkCancellation()
                 current = sample
                 next = try readNext()
