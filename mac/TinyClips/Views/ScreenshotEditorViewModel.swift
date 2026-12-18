@@ -330,10 +330,11 @@ class ScreenshotEditorViewModel: ObservableObject {
         let frame = visibleNormalizedRect
         sensitiveTextTask = Task { [weak self] in
             do {
-                let suggestions = try await recognize(image).map {
-                    SensitiveTextSuggestion(kind: $0.kind, text: $0.text,
-                                            rect: Self.sourceNormalizedRect($0.rect, inFrame: frame),
-                                            isApproved: $0.isApproved)
+                let suggestions = try await recognize(image).map { suggestion in
+                    // Keep the suggestion's identity; only map its rect from the crop to the source.
+                    var mapped = suggestion
+                    mapped.rect = Self.sourceNormalizedRect(suggestion.rect, inFrame: frame)
+                    return mapped
                 }
                 guard !Task.isCancelled, let self, self.sensitiveTextRequestID == requestID else { return }
                 self.sensitiveTextSuggestions = suggestions
