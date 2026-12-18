@@ -1438,9 +1438,11 @@ public sealed partial class RegionSelectWindow : Window
         var edge = useStoredEdge
             ? _interaction.Aim
             : RegionSelectionGeometry.Boundary(_current.X, _current.Y, scale, frame.Width, frame.Height);
-        var pixel = useStoredEdge
-            ? RegionSelectionGeometry.PixelAtEdge(edge.X, edge.Y, frame.Width, frame.Height)
-            : RegionSelectionGeometry.PixelAt(_current.X, _current.Y, scale, frame.Width, frame.Height);
+        // The outlined pixel follows the edge, so it doesn't flip around the crosshair as the
+        // pointer moves within a pixel: inside the region at the dragged corner, else after the edge.
+        var pixel = !useStoredEdge && IsMouseDragging && _mouseRegion is { } region
+            ? RegionDragGeometry.CornerPixel(region, DragCorner(edge))
+            : RegionSelectionGeometry.PixelAtEdge(edge.X, edge.Y, frame.Width, frame.Height);
         DrawMagnifier(sender, args, frame, edge, pixel);
     }
 

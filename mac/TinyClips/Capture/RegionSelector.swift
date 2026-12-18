@@ -1854,6 +1854,18 @@ private class RegionSelectionView: NSView {
         )
     }
 
+    /// The pixel the magnifier outlines: inside the region at the dragged corner, else the one
+    /// after the edge. It follows the edge, so it doesn't flip around the crosshair as the pointer
+    /// moves within a pixel.
+    private func magnifierImagePixel(_ geometry: RegionMagnifierGeometry) -> CGPoint {
+        if !keyboardSelectionActive, isMouseDragging, freeform, let region = dragRegion, let pointer = lastPointerEdge {
+            let pixel = RegionDragGeometry.cornerPixel(of: region, at: dragCorner(for: pointer))
+            return geometry.imagePixel(forSelectionPixel: pixel)
+        }
+        let edge = magnifierImageBoundary(geometry)
+        return CGPoint(x: min(edge.x, CGFloat(geometry.pixelWidth - 1)), y: min(edge.y, CGFloat(geometry.pixelHeight - 1)))
+    }
+
     func magnifierImageBoundary(_ geometry: RegionMagnifierGeometry) -> CGPoint {
         guard keyboardSelectionActive, let point = keyboardSelection?.point else {
             return geometry.imageBoundary(forViewPoint: magnifierPoint)
@@ -2358,7 +2370,7 @@ private class RegionSelectionView: NSView {
         drawMagnifierPanel(
             at: magnifierPoint,
             sample: magnifierSample.map { ($0.bounds, $0.image) },
-            pixel: geometry?.imagePixel(forViewPoint: magnifierPoint),
+            pixel: geometry.map(magnifierImagePixel),
             edge: geometry.map(magnifierImageBoundary),
             labelEdge: labelEdge
         )

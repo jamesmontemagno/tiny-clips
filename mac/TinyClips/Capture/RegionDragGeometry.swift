@@ -121,6 +121,20 @@ enum RegionDragGeometry {
         return (edge, pixel)
     }
 
+    /// The capture pixel inside the region at its corner nearest `edge`, for the magnifier while
+    /// dragging. It changes only when the edge does, not with every sub-pixel move of the pointer.
+    static func cornerPixel(of region: RegionPixelRect, at edge: RegionPixelPoint) -> RegionPixelPoint {
+        RegionPixelPoint(
+            x: insidePixel(edge.x, start: region.x, length: region.width),
+            y: insidePixel(edge.y, start: region.y, length: region.height)
+        )
+    }
+
+    private static func insidePixel(_ edge: Int, start: Int, length: Int) -> Int {
+        guard length > 0 else { return start }
+        return clamp(edge > start ? edge - 1 : edge, start, start + length - 1)
+    }
+
     private static func clamp(_ value: Int, _ lower: Int, _ upper: Int) -> Int {
         min(max(value, lower), upper)
     }

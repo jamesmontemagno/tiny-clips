@@ -121,6 +121,16 @@ final class RegionDragGeometryTests: XCTestCase {
         XCTAssertEqual(topRight.pixel, point(39, 20))
     }
 
+    func testCornerPixelIsInsideTheRegionAtTheEdge() {
+        let region = rect(10, 20, 30, 40)
+        XCTAssertEqual(RegionDragGeometry.cornerPixel(of: region, at: point(40, 60)), point(39, 59))
+        XCTAssertEqual(RegionDragGeometry.cornerPixel(of: region, at: point(10, 20)), point(10, 20))
+        XCTAssertEqual(RegionDragGeometry.cornerPixel(of: region, at: point(40, 20)), point(39, 20))
+        // A pointer beyond the region (a locked ratio or the frame stopped it) stays inside.
+        XCTAssertEqual(RegionDragGeometry.cornerPixel(of: region, at: point(90, 5)), point(39, 20))
+        XCTAssertEqual(RegionDragGeometry.cornerPixel(of: rect(10, 20, 0, 0), at: point(10, 20)), point(10, 20))
+    }
+
     func testSavedRatioFallsBackToSquare() {
         let cases: [(String?, Int, Int)] = [("16:9", 16, 9), ("9:16", 9, 16), (nil, 1, 1), ("21:9", 1, 1)]
         for (id, width, height) in cases {

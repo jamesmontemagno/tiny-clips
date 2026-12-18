@@ -100,4 +100,16 @@ public sealed class RegionDragGeometryTests
         var ratio = RegionDragGeometry.AspectRatio(id);
         Assert.Equal((width, height), (ratio.Width, ratio.Height));
     }
+
+    [Fact]
+    public void CornerPixelIsInsideTheRegionAtTheEdge()
+    {
+        var region = new PixelRect(10, 20, 30, 40);
+        Assert.Equal((39, 59), RegionDragGeometry.CornerPixel(region, (40, 60)));
+        Assert.Equal((10, 20), RegionDragGeometry.CornerPixel(region, (10, 20)));
+        Assert.Equal((39, 20), RegionDragGeometry.CornerPixel(region, (40, 20)));
+        // A pointer beyond the region (a locked ratio or the frame stopped it) stays inside.
+        Assert.Equal((39, 20), RegionDragGeometry.CornerPixel(region, (90, 5)));
+        Assert.Equal((10, 20), RegionDragGeometry.CornerPixel(new PixelRect(10, 20, 0, 0), (10, 20)));
+    }
 }

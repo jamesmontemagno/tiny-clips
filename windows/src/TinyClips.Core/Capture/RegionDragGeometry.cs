@@ -124,6 +124,17 @@ public static class RegionDragGeometry
     }
 
     /// <summary>
+    /// The capture pixel inside the region at its corner nearest <paramref name="edge"/>, for the
+    /// magnifier while dragging. It changes only when the edge does, not with every sub-pixel move
+    /// of the pointer.
+    /// </summary>
+    public static (int X, int Y) CornerPixel(PixelRect region, (int X, int Y) edge) =>
+        (InsidePixel(edge.X, region.X, region.Width), InsidePixel(edge.Y, region.Y, region.Height));
+
+    private static int InsidePixel(int edge, int start, int length) =>
+        length <= 0 ? start : Math.Clamp(edge > start ? edge - 1 : edge, start, start + length - 1);
+
+    /// <summary>
     /// The region corner diagonally opposite the pointer, and the capture pixel just inside the
     /// region there, for the second magnifier while the region is moved.
     /// </summary>
