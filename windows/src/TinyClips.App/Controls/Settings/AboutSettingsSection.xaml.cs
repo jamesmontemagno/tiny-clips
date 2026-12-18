@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
@@ -173,9 +174,8 @@ public sealed partial class AboutSettingsSection : UserControl
 
     private async void OnCheckForUpdatesClicked(object sender, RoutedEventArgs e)
     {
-        if (AppInstance?.GetUpdateBlockedReason(forInstall: false) is { } reason)
+        if (!TryBeginUpdateCheck(UpdateStatusText, out var cancellationToken))
         {
-            SetStatus(UpdateStatusText, reason);
             return;
         }
 
@@ -184,8 +184,13 @@ public sealed partial class AboutSettingsSection : UserControl
             CheckForUpdatesButton.IsEnabled = false;
             UpdateStatusText.Text = "Checking for updates...";
 
-            var result = await _updateService.CheckForUpdatesAsync(AppVersionInfo.GetCurrentVersion());
+            var result = await _updateService.CheckForUpdatesAsync(AppVersionInfo.GetCurrentVersion(), cancellationToken);
             ApplyUpdateCheckResult(result);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            ApplyUpdateCheckResult(_updateService.LastResult);
+            SetStatus(UpdateStatusText, CheckStoppedByCaptureMessage);
         }
         catch (Exception ex)
         {
@@ -213,9 +218,8 @@ public sealed partial class AboutSettingsSection : UserControl
     private async void OnCheckForNightlyUpdatesClicked(object sender, RoutedEventArgs e)
     {
         InstallNightlyUpdateButton.Visibility = Visibility.Collapsed;
-        if (AppInstance?.GetUpdateBlockedReason(forInstall: false) is { } reason)
+        if (!TryBeginUpdateCheck(NightlyUpdateStatusText, out var cancellationToken))
         {
-            SetNightlyUpdateStatus(reason);
             return;
         }
 
@@ -231,7 +235,7 @@ public sealed partial class AboutSettingsSection : UserControl
                 return;
             }
 
-            var result = await package.CheckUpdateAvailabilityAsync();
+            var result = await package.CheckUpdateAvailabilityAsync().AsTask(cancellationToken);
             switch (result.Availability)
             {
                 case PackageUpdateAvailability.Available:
@@ -247,6 +251,10 @@ public sealed partial class AboutSettingsSection : UserControl
                     SetNightlyUpdateStatus("Couldn't check for Nightly updates. Try again or get the latest Nightly installer.");
                     break;
             }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            SetNightlyUpdateStatus(CheckStoppedByCaptureMessage);
         }
         catch (Exception ex)
         {
@@ -325,6 +333,29 @@ public sealed partial class AboutSettingsSection : UserControl
     }
 
     private static App? AppInstance => Application.Current as App;
+
+    private const string CheckStoppedByCaptureMessage = "A capture started, so the update check stopped. Check again when it's finished.";
+
+    /// <summary>
+    /// Starts a check that a capture starting meanwhile cancels, or shows why it can't run now.
+    /// </summary>
+    private static bool TryBeginUpdateCheck(TextBlock status, out CancellationToken cancellationToken)
+    {
+        cancellationToken = CancellationToken.None;
+        if (AppInstance is not { } app)
+        {
+            return true;
+        }
+
+        if (app.BeginUpdateCheck(out var reason) is not { } token)
+        {
+            SetStatus(status, reason ?? "Try again later.");
+            return false;
+        }
+
+        cancellationToken = token;
+        return true;
+    }
 
     private static Uri? TryGetAppInstallerFeed()
     {

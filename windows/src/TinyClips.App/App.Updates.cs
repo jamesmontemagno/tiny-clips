@@ -23,6 +23,44 @@ public partial class App
 {
     private bool _isInstallingPackageUpdate;
 
+    // Shared by every update check in flight; a capture starting cancels them all.
+    private CancellationTokenSource? _updateChecks;
+
+    /// <summary>
+    /// Starts an update check: returns the token that cancels it once a capture starts, or null
+    /// with the reason it can't run now. Call on the UI thread, where captures start too.
+    /// </summary>
+    internal CancellationToken? BeginUpdateCheck(out string? blockedReason)
+    {
+        blockedReason = GetUpdateBlockedReason(forInstall: false);
+        if (blockedReason is not null)
+        {
+            return null;
+        }
+
+        _updateChecks ??= new CancellationTokenSource();
+        return _updateChecks.Token;
+    }
+
+    /// <summary>Cancels update checks in flight. Every capture start calls this.</summary>
+    private void CancelUpdateChecks()
+    {
+        if (_updateChecks is not { } checks)
+        {
+            return;
+        }
+
+        _updateChecks = null;
+        try
+        {
+            checks.Cancel();
+        }
+        catch (AggregateException ex)
+        {
+            Debug.WriteLine($"Cancelling update checks failed: {ex}");
+        }
+    }
+
     /// <summary>
     /// Why an update can't be checked for or installed now, or null when it can. A check never
     /// runs during a capture; an install also waits for open editors, since Windows closes the app.

@@ -215,6 +215,23 @@ extension SparkleController: SPUUpdaterDelegate {
         )
     }
 
+    /// A capture can start while the appcast loads; Sparkle can't cancel that request, so the
+    /// session ends here instead: nothing is shown, downloaded, or installed, and a scheduled
+    /// check is tried again later.
+    nonisolated func updater(
+        _ updater: SPUUpdater,
+        shouldProceedWithUpdate updateItem: SUAppcastItem,
+        updateCheck: SPUUpdateCheck
+    ) throws {
+        let isCaptureActive = MainActor.assumeIsolated { self.isCaptureActive }
+        guard isCaptureActive else { return }
+        throw NSError(
+            domain: "com.tinyclips.updates",
+            code: 2,
+            userInfo: [NSLocalizedDescriptionKey: "A capture started, so the update check stopped. Check again when it's finished."]
+        )
+    }
+
     /// Someone chose to install and relaunch: wait for a capture that started meanwhile to finish.
     nonisolated func updater(
         _ updater: SPUUpdater,
