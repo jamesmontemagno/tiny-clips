@@ -1280,7 +1280,6 @@ struct ScreenshotEditorView: View {
         .onChange(of: viewModel.annotationOverflow) { _, _ in updateZoomForLayoutChange() }
         .onChange(of: viewModel.expandsCanvasForAnnotations) { _, _ in updateZoomForLayoutChange() }
         // Applying, undoing, or redoing a crop changes the shown frame, so the old zoom and pan no longer fit.
-        .onChange(of: viewModel.originalImage) { _, _ in updateZoomAfterImageChange() }
         // Crop mode shows the whole source around an applied crop.
         .onChange(of: shownCropFrame) { _, _ in updateZoomAfterImageChange() }
         .onChange(of: viewModel.selectedSensitiveTextID) { _, _ in revealSensitiveTextSuggestion() }
