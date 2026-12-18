@@ -4,6 +4,9 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 
 ## Unreleased
 
+### Added
+- Stable Agent releases publish Tiny Clips to the official MCP Registry as `io.github.jamesmontemagno/tinyclips`. The listing installs the local macOS and Windows MCP server from NuGet; existing Agent Control and pairing requirements still apply.
+
 ## 0.6.0 - 2026-12-17
 
 ### Added

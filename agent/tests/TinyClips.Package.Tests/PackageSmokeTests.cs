@@ -45,6 +45,27 @@ public class PackageSmokeTests
         }
     }
 
+    static string CreateNuGetConfig(string directory)
+    {
+        var path = Path.Combine(directory, "NuGet.Config");
+        new XDocument(new XElement("configuration", new XElement("packageSources",
+            new XElement("clear"), new XElement("add", new XAttribute("key", "smoke"),
+                new XAttribute("value", PackageDirectory))))).Save(path);
+        return path;
+    }
+
+    static Dictionary<string, string?> IsolatedEnvironment(string directory) => new()
+    {
+        ["DOTNET_CLI_HOME"] = Path.Combine(directory, "dotnet"),
+        ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1",
+        ["DOTNET_NOLOGO"] = "1",
+        ["NUGET_PACKAGES"] = Path.Combine(directory, "packages"),
+        ["NUGET_HTTP_CACHE_PATH"] = Path.Combine(directory, "http-cache"),
+        ["TINYCLIPS_AUTOMATION_ENDPOINT"] = null,
+        ["TINYCLIPS_AGENT_CONFIG"] = Path.Combine(directory, "pairing.json"),
+        ["TINYCLIPS_TOKEN"] = null,
+    };
+
     [Fact]
     public void PackageContainsTheToolAndMatchingRegistryMetadata()
     {
@@ -62,15 +83,73 @@ public class PackageSmokeTests
         Assert.Equal("dotnet", (string?)command.Attribute("Runner"));
         foreach (var file in new[] { "tinyclips.dll", "tinyclips.deps.json", "tinyclips.runtimeconfig.json" })
             Assert.NotNull(archive.GetEntry(toolDirectory + file));
-        Assert.NotEmpty(ReadEntry(archive, "README.md"));
 
         var registry = JsonNode.Parse(ReadEntry(archive, ".mcp/server.json"))!;
+        Assert.Contains($"<!-- mcp-name: {registry["name"]!.GetValue<string>()} -->", ReadEntry(archive, "README.md"));
+        Assert.InRange(registry["description"]!.GetValue<string>().EnumerateRunes().Count(), 1, 100);
         var sourceRegistry = JsonNode.Parse(File.ReadAllText(Path.Combine(RepoRoot, "agent", "src", "TinyClips.Cli", ".mcp", "server.json")));
         Assert.True(JsonNode.DeepEquals(sourceRegistry, registry), "Packaged MCP registry metadata differs from the source.");
         Assert.Equal(PackageVersion, (string?)registry["version"]);
         Assert.Equal(PackageVersion, (string?)registry["packages"]![0]!["version"]);
         var plugin = JsonNode.Parse(File.ReadAllText(Path.Combine(RepoRoot, "plugin.json")))!;
         Assert.Equal(PackageVersion, (string?)plugin["version"]);
+    }
+
+    [Fact]
+    public async Task PackagedRegistryLaunchKeepsColdRestoreOffProtocolStdout()
+    {
+        using var archive = ZipFile.OpenRead(PackagePath);
+        var registry = JsonNode.Parse(ReadEntry(archive, ".mcp/server.json"))!;
+        var package = Assert.Single(registry["packages"]!.AsArray())!;
+        var verbosity = Assert.Single(package["runtimeArguments"]!.AsArray())!;
+        var serverArgument = Assert.Single(package["packageArguments"]!.AsArray())!;
+        Assert.Equal("named", (string?)verbosity["type"]);
+        Assert.Equal("positional", (string?)serverArgument["type"]);
+
+        var directory = Directory.CreateTempSubdirectory("tc-registry-package-").FullName;
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            timeout.CancelAfter(TimeSpan.FromMinutes(3));
+            var cancellationToken = timeout.Token;
+            using var process = Start("dotnet",
+                [package["runtimeHint"]!.GetValue<string>(), verbosity["name"]!.GetValue<string>(),
+                    verbosity["value"]!.GetValue<string>(), $"{package["identifier"]}@{package["version"]}",
+                    "--yes", "--source", PackageDirectory, "--configfile", CreateNuGetConfig(directory),
+                    "--no-http-cache", "--", serverArgument["value"]!.GetValue<string>()],
+                IsolatedEnvironment(directory));
+            var stderr = process.StandardError.ReadToEndAsync(cancellationToken);
+            try
+            {
+                process.StandardInput.AutoFlush = true;
+                await process.StandardInput.WriteLineAsync(
+                    """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"registry-package-smoke","version":"1"}}}""".AsMemory(),
+                    cancellationToken);
+                var line = await process.StandardOutput.ReadLineAsync(cancellationToken);
+                Assert.True(line is not null, stderr.IsCompletedSuccessfully ? await stderr : "No initialize response on stdout.");
+                var initialized = JsonNode.Parse(line);
+                Assert.Equal(1, (int?)initialized?["id"]);
+                Assert.Equal(PackageVersion, (string?)initialized?["result"]?["serverInfo"]?["version"]);
+
+                await process.StandardInput.WriteLineAsync(
+                    """{"jsonrpc":"2.0","method":"notifications/initialized"}""".AsMemory(), cancellationToken);
+                await process.StandardInput.WriteLineAsync(
+                    """{"jsonrpc":"2.0","id":2,"method":"tools/list"}""".AsMemory(), cancellationToken);
+                var listed = JsonNode.Parse(Assert.IsType<string>(await process.StandardOutput.ReadLineAsync(cancellationToken)));
+                Assert.Equal(2, (int?)listed?["id"]);
+                var tools = Assert.IsType<JsonArray>(listed?["result"]?["tools"]);
+                Assert.Contains(tools, tool => (string?)tool?["name"] == "tinyclips_status");
+            }
+            finally
+            {
+                await StopAsync(process);
+                await stderr;
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     [Theory]
@@ -86,21 +165,10 @@ public class PackageSmokeTests
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
             timeout.CancelAfter(TimeSpan.FromMinutes(3));
             var cancellationToken = timeout.Token;
-            var config = Path.Combine(temporaryDirectory, "NuGet.Config");
-            new XDocument(new XElement("configuration", new XElement("packageSources",
-                new XElement("clear"), new XElement("add", new XAttribute("key", "smoke"),
-                    new XAttribute("value", PackageDirectory))))).Save(config);
-            var environment = new Dictionary<string, string?>
-            {
-                ["DOTNET_CLI_HOME"] = Path.Combine(temporaryDirectory, "dotnet"),
-                ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1",
-                ["DOTNET_NOLOGO"] = "1",
-                ["NUGET_PACKAGES"] = Path.Combine(temporaryDirectory, "packages"),
-                ["NUGET_HTTP_CACHE_PATH"] = Path.Combine(temporaryDirectory, "http-cache"),
-                ["TINYCLIPS_AUTOMATION_ENDPOINT"] = app.Endpoint,
-                ["TINYCLIPS_AGENT_CONFIG"] = app.ConfigPath,
-                ["TINYCLIPS_TOKEN"] = null,
-            };
+            var config = CreateNuGetConfig(temporaryDirectory);
+            var environment = IsolatedEnvironment(temporaryDirectory);
+            environment["TINYCLIPS_AUTOMATION_ENDPOINT"] = app.Endpoint;
+            environment["TINYCLIPS_AGENT_CONFIG"] = app.ConfigPath;
             var executable = "dotnet";
             string[] prefix;
             if (useDnx)

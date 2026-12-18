@@ -1,7 +1,9 @@
 {
-  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.jamesmontemagno/tinyclips",
-  "description": "Control the Tiny Clips screen capture app: screenshots, recordings, GIFs, editors, and the clips library.",
+  "title": "Tiny Clips",
+  "description": "Capture screens, record video, and edit clips in Tiny Clips on macOS and Windows.",
+  "websiteUrl": "https://github.com/jamesmontemagno/tiny-clips/blob/main/docs/agent-integration.md#set-up-your-agent",
   "version": "0.6.0",
   "packages": [
     {
@@ -9,6 +11,8 @@
       "identifier": "TinyClips",
       "version": "0.6.0",
       "transport": { "type": "stdio" },
+      "runtimeHint": "dnx",
+      "runtimeArguments": [ { "type": "named", "name": "--verbosity", "value": "quiet" } ],
       "packageArguments": [ { "type": "positional", "value": "mcp" } ]
     }
   ],
