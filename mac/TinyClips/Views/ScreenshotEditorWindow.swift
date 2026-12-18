@@ -1101,6 +1101,44 @@ struct ScreenshotEditorView: View {
         selectedTextDraft = viewModel.selectedTextAnnotation?.text ?? ""
     }
 
+    private var commandActions: ScreenshotEditorCommandActions {
+        ScreenshotEditorCommandActions(
+            close: requestClose,
+            deleteSource: { showDeleteConfirmation = true },
+            save: saveCurrentImage,
+            saveAs: beginSaveAs,
+            revealInFinder: openSaveFolder,
+            undo: viewModel.undo,
+            redo: viewModel.redo,
+            deleteSelectedAnnotation: { viewModel.deleteSelectedAnnotation() },
+            clearAnnotations: { showClearAnnotationsConfirmation = true },
+            applyCrop: applyCrop,
+            findSensitiveText: {
+                // Review controls live in the Redact tool's sidebar section.
+                viewModel.selectedTool = .blur
+                viewModel.findSensitiveText()
+            },
+            zoomIn: zoomIn,
+            zoomOut: zoomOut,
+            fitZoom: fitZoom,
+            nativeSizeZoom: nativeSizeZoom,
+            canUndo: viewModel.canUndo,
+            canRedo: viewModel.canRedo,
+            canDeleteSelectedAnnotation: viewModel.canDeleteSelectedAnnotation,
+            hasAnnotations: viewModel.hasAnnotations,
+            canApplyCrop: viewModel.canApplyCrop,
+            canFindSensitiveText: viewModel.canFindSensitiveText && !isSaving,
+            isEditingText: isTextInputActive,
+            canZoomIn: !isTextInputActive && zoomScale < ScreenshotEditorZoomMath.maximumScale,
+            canZoomOut: !isTextInputActive && zoomScale > ScreenshotEditorZoomMath.minimumScale
+        )
+    }
+
+    /// The applied crop, or `nil` while Crop mode shows the whole source around it.
+    private var shownCropFrame: CGRect? {
+        viewModel.selectedTool == .crop ? nil : viewModel.appliedCropPixelRect
+    }
+
     var body: some View {
         NavigationSplitView(columnVisibility: $splitVisibility) {
             sidebar
@@ -1126,39 +1164,7 @@ struct ScreenshotEditorView: View {
                 lifecycle.resolve(.cancelled)
             }
         }
-        .focusedSceneValue(
-            \.screenshotEditorCommandActions,
-            ScreenshotEditorCommandActions(
-                close: requestClose,
-                deleteSource: { showDeleteConfirmation = true },
-                save: saveCurrentImage,
-                saveAs: beginSaveAs,
-                revealInFinder: openSaveFolder,
-                undo: viewModel.undo,
-                redo: viewModel.redo,
-                deleteSelectedAnnotation: { viewModel.deleteSelectedAnnotation() },
-                clearAnnotations: { showClearAnnotationsConfirmation = true },
-                applyCrop: applyCrop,
-                findSensitiveText: {
-                    // Review controls live in the Redact tool's sidebar section.
-                    viewModel.selectedTool = .blur
-                    viewModel.findSensitiveText()
-                },
-                zoomIn: zoomIn,
-                zoomOut: zoomOut,
-                fitZoom: fitZoom,
-                nativeSizeZoom: nativeSizeZoom,
-                canUndo: viewModel.canUndo,
-                canRedo: viewModel.canRedo,
-                canDeleteSelectedAnnotation: viewModel.canDeleteSelectedAnnotation,
-                hasAnnotations: viewModel.hasAnnotations,
-                canApplyCrop: viewModel.canApplyCrop,
-                canFindSensitiveText: viewModel.canFindSensitiveText && !isSaving,
-                isEditingText: isTextInputActive,
-                canZoomIn: !isTextInputActive && zoomScale < ScreenshotEditorZoomMath.maximumScale,
-                canZoomOut: !isTextInputActive && zoomScale > ScreenshotEditorZoomMath.minimumScale
-            )
-        )
+        .focusedSceneValue(\.screenshotEditorCommandActions, commandActions)
         .confirmationDialog(closePrompt.title, isPresented: $showExitConfirmation, titleVisibility: .visible) {
             if closePrompt.isDestructive {
                 Button(closePrompt.confirmTitle) {
@@ -1275,11 +1281,8 @@ struct ScreenshotEditorView: View {
         .onChange(of: viewModel.expandsCanvasForAnnotations) { _, _ in updateZoomForLayoutChange() }
         // Applying, undoing, or redoing a crop changes the shown frame, so the old zoom and pan no longer fit.
         .onChange(of: viewModel.originalImage) { _, _ in updateZoomAfterImageChange() }
-        .onChange(of: viewModel.appliedCropPixelRect) { _, _ in updateZoomAfterImageChange() }
         // Crop mode shows the whole source around an applied crop.
-        .onChange(of: viewModel.selectedTool == .crop) { _, _ in
-            if viewModel.appliedCropPixelRect != nil { updateZoomAfterImageChange() }
-        }
+        .onChange(of: shownCropFrame) { _, _ in updateZoomAfterImageChange() }
         .onChange(of: viewModel.selectedSensitiveTextID) { _, _ in revealSensitiveTextSuggestion() }
         .onChange(of: viewModel.exportFramePreset) { _, _ in updateZoomForLayoutChange() }
         .onChange(of: viewModel.horizontalExportAlignment) { _, _ in updateZoomForLayoutChange() }
