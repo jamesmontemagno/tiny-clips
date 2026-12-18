@@ -27,6 +27,20 @@ struct StudioSourceAudioPeaks: Sendable {
         return result
     }
 
+    /// The loudest sample across every track, with no project edits applied.
+    func envelope(count: Int) -> [Float] {
+        guard count > 0 else { return [] }
+        var result = Array(repeating: Float.zero, count: count)
+        for track in tracks where !track.isEmpty {
+            for i in 0..<count {
+                let first = i * track.count / count
+                let last = max(first, (i + 1) * track.count / count - 1)
+                result[i] = max(result[i], min(1, track[first...min(last, track.count - 1)].max() ?? 0))
+            }
+        }
+        return result
+    }
+
     static func read(url: URL, duration: Double) async throws -> Self {
         guard duration.isFinite, duration > 0 else { throw StudioEditorInputError("The clip has no valid audio duration.") }
         let asset = AVURLAsset(url: url)

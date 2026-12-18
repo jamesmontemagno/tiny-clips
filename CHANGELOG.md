@@ -9,10 +9,19 @@ All notable changes to this project will be documented in this file.
 - Turn on **Freeze before selecting** in Screenshot settings or the countdown menu to freeze the displays when the centered countdown ends, then select a region, screen, or window area. Off by default. If the selected display moves or changes size, the capture cancels rather than saving the wrong area.
 
 ### Changed
+- The video trimmer was redesigned. A compact waveform shows the recorded sound. **I** and **O** set In and Out at the playhead, and **Space** plays the selection. The footer states the result before you save, including the MP4 length, **Output speed** (now exact presets from 0.5x to 2x), whether audio is included, and what happens to the original. One primary button matches the result:
+  - **Done** for an unchanged saved recording.
+  - **Save a Copy** for an edited one, which keeps the original.
+  - **Save Recording**, **Save Selection Only**, or **Save Both** for an unsaved take. To save both, turn on **Also keep full recording**.
+
+  Frame actions moved to a **Frame** menu, and **Delete Original…** moved to the **More** menu.
 - With the countdown off, the **Screenshot Region** shortcut now freezes the screen before you select so you can capture menus and tooltips. Snap and magnify still work on frozen selections. (#825)
 - Settings has dedicated **Capture Behavior** and **Files & Saving** pages. Temporary files and their purge action are in **Files & Saving**; **Reset all settings** stays in **General**. Saved preferences and Agent Control are unchanged.
 
 ### Fixed
+- Saving a trimmed copy of a saved video no longer deletes the original or replaces an earlier export with the same name. New files always get a unique name.
+- A failed video trimmer save now stays in the trimmer with your selection and a **Retry** button, and never reports success. If saving both fails after the full recording is saved, it says so and retries only the edit.
+- Closing an unsaved recording with Esc, the close button, or Command-W now always asks before discarding it, even with Esc confirmation turned off. **Keep Editing** is the default.
 - macOS nightlies no longer fail the exported app's identity check because its internal bundle name differs from the nightly display name.
 - Sparkle no longer checks for updates during a capture, and a check that is loading when a capture starts stops before showing or downloading anything. Automatic updates no longer install and relaunch Tiny Clips during a capture or while an editor or Studio is open; they wait until you finish.
 

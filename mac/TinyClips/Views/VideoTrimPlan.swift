@@ -1,0 +1,240 @@
+import Foundation
+
+/// Which edge of the selection stopped at a limit, so the trimmer can say why it did not move.
+enum VideoTrimLimit: Equatable {
+    case sourceStart
+    case sourceEnd
+    case minimumLength
+
+    var announcement: String {
+        switch self {
+        case .sourceStart: "In is at the start of the recording."
+        case .sourceEnd: "Out is at the end of the recording."
+        case .minimumLength: "The selection is at its minimum length."
+        }
+    }
+}
+
+/// Selection rules on the source clock. In is inclusive and Out is exclusive.
+enum VideoTrimRange {
+    static let tolerance = 0.001
+
+    static func minimumLength(duration: Double) -> Double {
+        min(0.1, max(0, duration))
+    }
+
+    /// Clamps only In, so the ends never swap.
+    static func clampStart(_ value: Double, end: Double, duration: Double) -> (value: Double, limit: VideoTrimLimit?) {
+        let latest = max(0, end - minimumLength(duration: duration))
+        if value < 0 { return (0, .sourceStart) }
+        if value > latest { return (latest, .minimumLength) }
+        return (value, nil)
+    }
+
+    /// Clamps only Out, so the ends never swap.
+    static func clampEnd(_ value: Double, start: Double, duration: Double) -> (value: Double, limit: VideoTrimLimit?) {
+        let earliest = min(duration, start + minimumLength(duration: duration))
+        if value > duration { return (duration, .sourceEnd) }
+        if value < earliest { return (earliest, .minimumLength) }
+        return (value, nil)
+    }
+
+    /// Space resumes inside the selection, or starts again at In from outside it or at Out.
+    static func playbackStart(position: Double, start: Double, end: Double) -> Double {
+        position >= start - tolerance && position < end - tolerance ? max(position, start) : start
+    }
+
+    static func frameDuration(_ seconds: Double?) -> Double {
+        guard let seconds, seconds.isFinite, seconds > 0 else { return 1.0 / 30.0 }
+        return seconds
+    }
+
+    /// Lands on frame starts, so stepping from between two frames reaches the nearer start first.
+    static func stepFrame(from position: Double, by offset: Int, frame: Double, duration: Double) -> Double {
+        guard duration > 0, frame > 0 else { return 0 }
+        let lastFrame = max(0, Int(((duration - tolerance) / frame).rounded(.down)))
+        let current = Int(((max(0, position) + tolerance) / frame).rounded(.down))
+        let onFrame = abs(Double(current) * frame - position) <= tolerance
+        let target: Int
+        if offset < 0 {
+            target = onFrame ? current + offset : current + offset + 1
+        } else {
+            target = current + offset
+        }
+        return Double(min(max(0, target), lastFrame)) * frame
+    }
+
+    /// "0:08.500", or "1:02:03.250" for long recordings.
+    static func formatTime(_ seconds: Double) -> String {
+        let millis = Int((max(0, seconds) * 1000).rounded())
+        let hours = millis / 3_600_000
+        let minutes = millis / 60_000 % 60
+        let secs = millis / 1000 % 60
+        let fraction = millis % 1000
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d.%03d", hours, minutes, secs, fraction)
+        }
+        return String(format: "%d:%02d.%03d", minutes, secs, fraction)
+    }
+
+    /// "8 s", "8.5 s" or "1 min 4.2 s".
+    static func formatLength(_ seconds: Double) -> String {
+        let tenths = (max(0, seconds) * 10).rounded() / 10
+        let minutes = Int(tenths / 60)
+        let rest = tenths - Double(minutes * 60)
+        let restText = rest == rest.rounded() ? String(Int(rest)) : String(format: "%.1f", rest)
+        return minutes > 0 ? "\(minutes) min \(restText) s" : "\(restText) s"
+    }
+}
+
+/// The primary action for the current source and edits.
+enum VideoTrimAction: Equatable {
+    /// A saved recording without edits: nothing to write.
+    case done
+    /// A saved recording with edits: a new MP4 beside the kept original.
+    case saveCopy
+    /// An unsaved take without edits: moved into the save folder without re-encoding.
+    case saveRecording
+    /// An unsaved take with a shorter selection: only the edit is kept.
+    case saveSelectionOnly
+    /// An unsaved take with only audio or speed changes: only the edit is kept.
+    case saveEditedOnly
+    /// An unsaved take with edits, keeping the full recording too.
+    case saveBoth
+
+    var writesEdit: Bool {
+        switch self {
+        case .saveCopy, .saveSelectionOnly, .saveEditedOnly, .saveBoth: true
+        case .done, .saveRecording: false
+        }
+    }
+
+    var keepsTake: Bool {
+        self == .saveRecording || self == .saveBoth
+    }
+}
+
+/// One snapshot of the trimmer, used for every label, the enabled state and the export itself.
+struct VideoTrimPlan: Equatable {
+    static let speedOptions: [Double] = [0.5, 0.75, 1, 1.25, 1.5, 2]
+
+    var duration: Double
+    var start: Double
+    var end: Double
+    var speed: Double = 1
+    var removeAudio = false
+    var hasAudioTrack = true
+    /// False when the audio metadata could not be read, so no result may claim or deny sound.
+    var audioKnown = true
+    var sourceIsSaved: Bool
+    var keepFullRecording = false
+    /// Where a new file goes, for example "Movies / TinyClips".
+    var folderName = "the save folder"
+
+    static func speedLabel(_ speed: Double) -> String {
+        var text = String(format: "%.2f", speed)
+        while text.hasSuffix("0") { text.removeLast() }
+        if text.hasSuffix(".") { text.removeLast() }
+        return "\(text)x"
+    }
+
+    var isRangeEdited: Bool {
+        start > VideoTrimRange.tolerance || end < duration - VideoTrimRange.tolerance
+    }
+
+    var removesAudio: Bool { removeAudio && hasAudioTrack }
+
+    var isEdited: Bool {
+        isRangeEdited || abs(speed - 1) > 0.0001 || removesAudio
+    }
+
+    var action: VideoTrimAction {
+        if sourceIsSaved { return isEdited ? .saveCopy : .done }
+        guard isEdited else { return .saveRecording }
+        if keepFullRecording { return .saveBoth }
+        return isRangeEdited ? .saveSelectionOnly : .saveEditedOnly
+    }
+
+    /// Whether the keep-both choice applies: only an unsaved take with edits can lose footage.
+    var offersKeepFullRecording: Bool { !sourceIsSaved && isEdited }
+
+    var selectionLength: Double { max(0, end - start) }
+
+    var outputDuration: Double {
+        speed > 0 ? selectionLength / speed : selectionLength
+    }
+
+    var primaryTitle: String {
+        switch action {
+        case .done: "Done"
+        case .saveCopy: "Save a Copy"
+        case .saveRecording: "Save Recording"
+        case .saveSelectionOnly: "Save Selection Only"
+        case .saveEditedOnly: "Save Edited Video Only"
+        case .saveBoth: "Save Both"
+        }
+    }
+
+    private var audioText: String {
+        if !audioKnown { return removeAudio ? "Audio removed" : "Audio as recorded" }
+        if !hasAudioTrack { return "No audio" }
+        return removeAudio ? "Audio removed" : "Audio included"
+    }
+
+    var resultSummary: String {
+        // Without readable metadata only the take itself can be saved, exactly as captured.
+        guard duration > 0 else {
+            return action == .done ? "MP4 · Already saved" : "MP4 · Saved as captured"
+        }
+        switch action {
+        case .done:
+            return "MP4 · \(VideoTrimRange.formatLength(duration)) · Already saved"
+        case .saveRecording:
+            return "MP4 · \(VideoTrimRange.formatLength(duration)) · \(audioText)"
+        default:
+            return "MP4 · \(VideoTrimRange.formatLength(outputDuration)) · \(Self.speedLabel(speed)) · \(audioText)"
+        }
+    }
+
+    var originalPolicy: String {
+        switch action {
+        case .done: "No duplicate or re-encode."
+        case .saveCopy: "Original kept. New file in \(folderName)."
+        case .saveRecording: "Saved once to \(folderName), without re-encoding."
+        case .saveSelectionOnly, .saveEditedOnly:
+            "Only the edited video is kept. The full take is discarded after it saves."
+        case .saveBoth: "Two files in \(folderName): the edit and the full recording with its original sound."
+        }
+    }
+
+    /// Distinguishes the edit's file name from the recording it came from.
+    var fileStemSuffix: String? {
+        guard action == .saveCopy || action == .saveBoth else { return nil }
+        if isRangeEdited { return removesAudio ? "trimmed, no audio" : "trimmed" }
+        if removesAudio { return abs(speed - 1) > 0.0001 ? "edited, no audio" : "no audio" }
+        return "edited"
+    }
+
+    /// The preview cannot play retimed sound, so say whether the saved file still has it.
+    var previewNote: String? {
+        if removesAudio { return "Audio will be removed from the saved video. Preview muted." }
+        if hasAudioTrack, abs(speed - 1) > 0.0001 {
+            return audioKnown
+                ? "Preview muted; saved video includes audio."
+                : "Preview muted; saved video keeps any recorded audio."
+        }
+        return nil
+    }
+}
+
+/// The permanent files a trimmer session produced, for save feedback.
+struct VideoTrimmerResult: Equatable {
+    /// The new edited MP4, preferred for the clipboard and Finder.
+    var editedURL: URL?
+    /// An unsaved take that this trimmer moved into the save folder.
+    var savedTakeURL: URL?
+
+    static let none = VideoTrimmerResult()
+
+    var isEmpty: Bool { editedURL == nil && savedTakeURL == nil }
+}

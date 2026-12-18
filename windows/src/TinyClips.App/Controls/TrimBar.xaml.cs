@@ -88,6 +88,15 @@ public sealed partial class TrimBar : UserControl
     /// </summary>
     public double KeyboardStep { get; set; } = 0.01;
 
+    /// <summary>
+    /// Optional wording for positions in the accessible name, such as a source time. When unset,
+    /// positions are read as percentages.
+    /// </summary>
+    public Func<double, string>? ValueFormatter { get; set; }
+
+    /// <summary>What the accessible name starts with when <see cref="ValueFormatter"/> is set.</summary>
+    public string AutomationLabel { get; set; } = "Playhead and trim range";
+
     public double StartFraction
     {
         get => _start;
@@ -166,6 +175,116 @@ public sealed partial class TrimBar : UserControl
         EndHandle.Height = TrackHeight;
         Canvas.SetLeft(EndHandle, ex - half);
         Canvas.SetTop(EndHandle, top);
+
+        LayoutWaveform(w, top, sx, ex);
+    }
+
+    // -- Optional waveform (used by the video trimmer only) --------------------
+
+    private float[]? _waveform;
+    private bool _waveformSubdued;
+    private double _waveformBuiltWidth = -1;
+    private double _waveformBuiltTop = -1;
+
+    /// <summary>
+    /// Draws a source-audio envelope behind the handles, or removes it when null. The envelope can
+    /// be any length; it is reduced to the display width here, so resizing never re-decodes audio.
+    /// </summary>
+    public void SetWaveform(float[]? envelope)
+    {
+        _waveform = envelope;
+        _waveformBuiltWidth = -1;
+        var visibility = envelope is null ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
+        SourceWave.Visibility = visibility;
+        KeptWave.Visibility = visibility;
+        LayoutParts();
+    }
+
+    /// <summary>Keeps only a faint trace, for when the saved video will not include the sound.</summary>
+    public bool IsWaveformSubdued
+    {
+        get => _waveformSubdued;
+        set
+        {
+            _waveformSubdued = value;
+            KeptWave.Opacity = value ? 0.3 : 0.8;
+            SourceWave.Opacity = value ? 0.2 : 0.45;
+        }
+    }
+
+    private void LayoutWaveform(double width, double top, double startX, double endX)
+    {
+        if (_waveform is not { } levels)
+        {
+            return;
+        }
+
+        // The shape only depends on the size, so playhead and handle moves reuse it.
+        if (_waveformBuiltWidth != width || _waveformBuiltTop != top)
+        {
+            SourceWave.Data = BuildWaveGeometry(levels, width, top);
+            KeptWave.Data = BuildWaveGeometry(levels, width, top);
+            _waveformBuiltWidth = width;
+            _waveformBuiltTop = top;
+        }
+
+        KeptWave.Clip = new Microsoft.UI.Xaml.Media.RectangleGeometry
+        {
+            Rect = new Windows.Foundation.Rect(startX, top, Math.Max(0, endX - startX), TrackHeight),
+        };
+    }
+
+    private static Microsoft.UI.Xaml.Media.Geometry BuildWaveGeometry(float[] levels, double width, double top)
+    {
+        var half = HandleWidth / 2.0;
+        var usable = Math.Max(1.0, width - HandleWidth);
+        var columns = Math.Max(1, (int)(usable / 2));
+        var middle = top + TrackHeight / 2.0;
+        var amplitude = TrackHeight / 2.0 - 4;
+        var heights = new double[columns];
+        var loudest = 0f;
+        foreach (var level in levels)
+        {
+            loudest = Math.Max(loudest, level);
+        }
+
+        // Scale to this clip's loudest moment so quiet recordings stay readable.
+        var scale = loudest > 0.001f ? 1.0 / loudest : 0.0;
+        for (var i = 0; i < columns; i++)
+        {
+            var first = (int)((long)i * levels.Length / columns);
+            var last = Math.Max(first, (int)((long)(i + 1) * levels.Length / columns) - 1);
+            float peak = 0;
+            for (var j = first; j <= last && j < levels.Length; j++)
+            {
+                peak = Math.Max(peak, levels[j]);
+            }
+
+            // A silent track still shows a flat baseline.
+            heights[i] = Math.Max(0.75, Math.Sqrt(Math.Clamp(peak * scale, 0, 1)) * amplitude);
+        }
+
+        var figure = new Microsoft.UI.Xaml.Media.PathFigure
+        {
+            StartPoint = new Windows.Foundation.Point(half, middle - heights[0]),
+            IsClosed = true,
+            IsFilled = true,
+        };
+        for (var i = 0; i < columns; i++)
+        {
+            var x = half + (i + 0.5) * usable / columns;
+            figure.Segments.Add(new Microsoft.UI.Xaml.Media.LineSegment { Point = new Windows.Foundation.Point(x, middle - heights[i]) });
+        }
+
+        for (var i = columns - 1; i >= 0; i--)
+        {
+            var x = half + (i + 0.5) * usable / columns;
+            figure.Segments.Add(new Microsoft.UI.Xaml.Media.LineSegment { Point = new Windows.Foundation.Point(x, middle + heights[i]) });
+        }
+
+        var geometry = new Microsoft.UI.Xaml.Media.PathGeometry();
+        geometry.Figures.Add(figure);
+        return geometry;
     }
 
     private double FractionFromX(double x) => Clamp01((x - HandleWidth / 2.0) / Usable);
@@ -329,7 +448,9 @@ public sealed partial class TrimBar : UserControl
 
     private void UpdateAutomationName(string? previousName = null)
     {
-        var name = $"Trim range. Start {FormatFraction(_start)}, end {FormatFraction(_end)}, current {FormatFraction(_play)}.";
+        var name = ValueFormatter is { } format
+            ? $"{AutomationLabel}. Playhead {format(_play)}. In {format(_start)}, out {format(_end)}."
+            : $"Trim range. Start {FormatFraction(_start)}, end {FormatFraction(_end)}, current {FormatFraction(_play)}.";
         var oldName = previousName ?? _automationName;
         _automationName = name;
         AutomationProperties.SetName(this, name);

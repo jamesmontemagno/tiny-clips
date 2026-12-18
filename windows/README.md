@@ -125,8 +125,14 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   pixels. Agent callouts keep the supplied width and minimum height, with a fixed red (`#E5342E`)
   as their style key unless colors are supplied. A legacy `screenshotEditorDefaultTool` of
   `callout` opens **Text** with **Rectangle**.
-  The video trimmer's **Copy frame** copies the selected frame at source resolution without
-  saving a file; **Export frame** still saves a PNG.
+  The video trimmer keeps one selection on the source clock: press `I` / `O` to set In and Out at
+  the playhead (Out is not included), `Space` to play the selection, and `Left` / `Right` to step
+  frames. A compact waveform shows the recorded sound. The footer states the result before you
+  save: **Done** for an unchanged saved recording, or **Save a copy** for a new MP4 while the
+  original is kept. Preview speed changes playback only; the MP4 is always 1x. If a save fails,
+  the trimmer stays open with your selection and offers **Retry**. The **Frame** menu's
+  **Copy frame** copies the frame at the playhead at source resolution without saving a file;
+  **Save frame as PNG** saves an image.
 - **Tiny Clips Studio** — records the screen and the camera as
   separate layers and opens a compositing editor when the recording ends: background and padding,
   a rounded screen card, camera shape and four layouts, a draggable camera bubble, scenes that

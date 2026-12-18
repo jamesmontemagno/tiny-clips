@@ -872,7 +872,7 @@ class CaptureManager: ObservableObject {
     private var pendingRecordingCountdownDuration: Int = 3
     private var pendingVideoTimeLimitMinutes: Int = 0
     private var recordPanelPosition: NSPoint?
-    private var trimmerWindow: VideoTrimmerWindow?
+    private var trimmerWindows: [VideoTrimmerWindow] = []
     private var gifTrimmerWindow: GifTrimmerWindow?
     @Published private var countdownWindow: CountdownWindow?
     private var processingIndicatorWindow: ProcessingIndicatorWindow?
@@ -3943,7 +3943,6 @@ class CaptureManager: ObservableObject {
                 showTrimmer(
                     for: savedVideoURL,
                     saveImmediately: videoShouldSaveImmediately,
-                    webcamURL: studioCoordinatorAtStop == nil ? savedWebcamURL : nil,
                     reopenPickerAfterClose: shouldReturnToPickerAfterRecording
                 )
             } else {
@@ -4232,44 +4231,39 @@ class CaptureManager: ObservableObject {
     }
 
     private func showTrimmer(
-        for url: URL, saveImmediately: Bool, webcamURL: URL? = nil, reopenPickerAfterClose: Bool = false
+        for url: URL, saveImmediately: Bool, reopenPickerAfterClose: Bool = false
     ) {
+        // Each trimmer owns its take. Opening another never closes or replaces a live one,
+        // which may hold the only copy of an unsaved recording or be saving it.
+        var windowRef: VideoTrimmerWindow?
         let window = VideoTrimmerWindow(
             videoURL: url,
-            discardsCaptureOnCancel: !saveImmediately
-        ) { [weak self] resultURL in
+            isUnsavedTake: !saveImmediately
+        ) { [weak self] result in
             guard let self else { return }
-            if let resultURL {
-                if saveImmediately {
-                    SaveService.shared.handleSavedFile(url: resultURL, type: .video)
-                } else {
-                    let finalURL = SaveService.shared.generateURL(for: .video)
-                    try? FileManager.default.removeItem(at: finalURL)
-                    do {
-                        try FileManager.default.moveItem(at: resultURL, to: finalURL)
-                        SaveService.shared.handleSavedFile(url: finalURL, type: .video)
-                    } catch {
-                        let details = error.localizedDescription
-                        if let webcamURL {
-                            Task {
-                                let webcam = await self.recoverWebcam(at: webcamURL, fromStudio: false, beside: finalURL)
-                                SaveService.shared.showRecordingError(KeptUnfinishedRecording.saveFailureMessage(
-                                    details: details, stoppedByFailure: false, kept: nil, webcam: webcam
-                                ))
-                            }
-                        } else {
-                            SaveService.shared.showError("Video save failed: \(details)")
-                        }
-                    }
+            // The trimmer saves in place and retries its own failures, so only permanent files
+            // arrive here. A recording that was already announced is not announced again.
+            if let editedURL = result.editedURL {
+                SaveService.shared.handleSavedFile(
+                    url: editedURL,
+                    type: .video,
+                    detail: saveImmediately || result.savedTakeURL != nil ? "New copy. Original kept unchanged." : nil
+                )
+                if let takeURL = result.savedTakeURL {
+                    RecentCaptureStore.shared.record(url: takeURL, type: .video)
                 }
-            } else {
-                if !saveImmediately {
-                    try? FileManager.default.removeItem(at: url)
-                }
+            } else if let takeURL = result.savedTakeURL {
+                SaveService.shared.handleSavedFile(url: takeURL, type: .video)
             }
-            // Defer release so the window isn't deallocated mid-callback
+            if !saveImmediately {
+                // The unsaved take was moved, copied, or discarded; its temporary file is no longer needed.
+                try? FileManager.default.removeItem(at: url)
+            }
+            // Defer release so the window isn't deallocated mid-callback. Only this window is
+            // released; a newer trimmer stays referenced.
+            let closed = windowRef
             DispatchQueue.main.async { [self] in
-                self.trimmerWindow = nil
+                self.trimmerWindows.removeAll { $0 === closed }
                 self.editorWindowClosed { [weak self] in
                     if reopenPickerAfterClose,
                        CaptureSettings.shared.shouldShowCapturePickerAfterCapture(for: .video) {
@@ -4278,7 +4272,8 @@ class CaptureManager: ObservableObject {
                 }
             }
         }
-        self.trimmerWindow = window
+        windowRef = window
+        trimmerWindows.append(window)
         // Defer showing to next run loop to avoid issues with menu tracking
         DispatchQueue.main.async {
             self.bringWindowToFront(window)

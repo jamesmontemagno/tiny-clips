@@ -9,8 +9,11 @@ final class TrimmerMenuActions {
     var saveFrame: (() -> Void)?
     var copyFrame: (() -> Void)?
     var saveTrimmed: (() -> Void)?
-    var saveWithoutTrimming: (() -> Void)?
     var saveAllFrames: (() -> Void)?
+    /// The video trimmer's one primary save action.
+    var saveVideo: (() -> Void)?
+    /// The current title of the video trimmer's primary action, for the Trim menu.
+    var saveVideoTitle: (() -> String)?
     var togglePlayback: (() -> Void)?
     var previousFrame: (() -> Void)?
     var nextFrame: (() -> Void)?
@@ -23,8 +26,8 @@ final class TrimmerMenuActions {
         case NSSelectorFromString("trimmerSaveFrame:"),
             NSSelectorFromString("trimmerCopyFrame:"),
             NSSelectorFromString("trimmerSaveTrimmed:"),
-            NSSelectorFromString("trimmerSaveWithoutTrimming:"),
             NSSelectorFromString("trimmerSaveAllFrames:"),
+            NSSelectorFromString("trimmerSaveVideo:"),
             NSSelectorFromString("trimmerTogglePlayback:"),
             NSSelectorFromString("trimmerPreviousFrame:"),
             NSSelectorFromString("trimmerNextFrame:"):
@@ -42,10 +45,10 @@ final class TrimmerMenuActions {
             return copyFrame != nil
         case NSSelectorFromString("trimmerSaveTrimmed:"):
             return saveTrimmed != nil
-        case NSSelectorFromString("trimmerSaveWithoutTrimming:"):
-            return saveWithoutTrimming != nil
         case NSSelectorFromString("trimmerSaveAllFrames:"):
             return saveAllFrames != nil
+        case NSSelectorFromString("trimmerSaveVideo:"):
+            return saveVideo != nil
         case NSSelectorFromString("trimmerTogglePlayback:"):
             return togglePlayback != nil
         case NSSelectorFromString("trimmerPreviousFrame:"):
@@ -61,8 +64,9 @@ final class TrimmerMenuActions {
         saveFrame = nil
         copyFrame = nil
         saveTrimmed = nil
-        saveWithoutTrimming = nil
         saveAllFrames = nil
+        saveVideo = nil
+        saveVideoTitle = nil
         togglePlayback = nil
         previousFrame = nil
         nextFrame = nil
@@ -160,6 +164,24 @@ extension View {
 
 enum TrimmerMenuCommands {
     private static var isInstalled = false
+    private static let videoOnlyTag = 1
+    private static let gifOnlyTag = 2
+
+    /// Shows each trimmer only the commands it has, so neither window lists the other's saves.
+    private final class Visibility: NSObject, NSMenuDelegate {
+        func menuNeedsUpdate(_ menu: NSMenu) {
+            let isVideo = NSApp.keyWindow is VideoTrimmerWindow
+            for item in menu.items {
+                switch item.tag {
+                case TrimmerMenuCommands.videoOnlyTag: item.isHidden = !isVideo
+                case TrimmerMenuCommands.gifOnlyTag: item.isHidden = isVideo
+                default: break
+                }
+            }
+        }
+    }
+
+    private static let visibility = Visibility()
 
     static func installIfNeeded() {
         guard !isInstalled,
@@ -168,12 +190,13 @@ enum TrimmerMenuCommands {
         }
 
         let trimMenu = NSMenu(title: "Trim")
+        trimMenu.delegate = visibility
         trimMenu.addItem(menuItem("Save Frame", action: "trimmerSaveFrame:"))
         trimMenu.addItem(menuItem("Copy Frame", action: "trimmerCopyFrame:"))
         trimMenu.addItem(.separator())
-        trimMenu.addItem(menuItem("Save Trimmed", action: "trimmerSaveTrimmed:"))
-        trimMenu.addItem(menuItem("Save Without Trimming", action: "trimmerSaveWithoutTrimming:"))
-        trimMenu.addItem(menuItem("Save All Frames", action: "trimmerSaveAllFrames:"))
+        trimMenu.addItem(menuItem("Save Video", action: "trimmerSaveVideo:", tag: videoOnlyTag))
+        trimMenu.addItem(menuItem("Save Trimmed", action: "trimmerSaveTrimmed:", tag: gifOnlyTag))
+        trimMenu.addItem(menuItem("Save All Frames", action: "trimmerSaveAllFrames:", tag: gifOnlyTag))
 
         let playbackMenu = NSMenu(title: "Playback")
         playbackMenu.addItem(menuItem("Play/Pause Preview", action: "trimmerTogglePlayback:"))
@@ -191,26 +214,30 @@ enum TrimmerMenuCommands {
         isInstalled = true
     }
 
-    private static func menuItem(_ title: String, action: String) -> NSMenuItem {
-        NSMenuItem(title: title, action: NSSelectorFromString(action), keyEquivalent: "")
+    private static func menuItem(_ title: String, action: String, tag: Int = 0) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: NSSelectorFromString(action), keyEquivalent: "")
+        item.tag = tag
+        return item
     }
 }
 
-class VideoTrimmerWindow: NSWindow, NSWindowDelegate {
-    private var onComplete: ((URL?) -> Void)?
+final class VideoTrimmerWindow: NSWindow, NSWindowDelegate {
+    private var onComplete: ((VideoTrimmerResult) -> Void)?
     private var didComplete = false
     private let menuActions = TrimmerMenuActions()
     fileprivate var isOpeningStudio = false
+    /// Asked before the window closes. Returns false when the trimmer is saving or must confirm first.
+    fileprivate var shouldClose: (() -> Bool)?
 
-    /// - Parameter discardsCaptureOnCancel: The recording is still a temporary file that is thrown
-    ///   away when the trimmer closes without saving.
+    /// - Parameter isUnsavedTake: The recording is still a temporary file. It is lost unless the
+    ///   trimmer saves it, so every way of closing confirms first.
     convenience init(
         videoURL: URL,
-        discardsCaptureOnCancel: Bool = false,
-        onComplete: @escaping (URL?) -> Void
+        isUnsavedTake: Bool = false,
+        onComplete: @escaping (VideoTrimmerResult) -> Void
     ) {
         self.init(
-            contentRect: NSRect(x: 0, y: 0, width: 700, height: 560),
+            contentRect: NSRect(x: 0, y: 0, width: 780, height: 660),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
@@ -219,28 +246,30 @@ class VideoTrimmerWindow: NSWindow, NSWindowDelegate {
         self.title = "Trim Video"
         self.isReleasedWhenClosed = false
         self.delegate = self
-        self.minSize = NSSize(width: 680, height: 540)
+        self.minSize = NSSize(width: 720, height: 620)
         self.center()
         TrimmerMenuCommands.installIfNeeded()
 
         let trimmerView = VideoTrimmerView(
             videoURL: videoURL,
-            discardsCaptureOnCancel: discardsCaptureOnCancel,
+            isUnsavedTake: isUnsavedTake,
             menuActions: menuActions,
-            onDone: { [weak self] resultURL in
-                self?.completeWith(resultURL)
+            window: self,
+            onDone: { [weak self] result in
+                self?.completeWith(result)
             }
         )
         self.contentView = NSHostingView(rootView: trimmerView)
     }
 
-    private func completeWith(_ url: URL?) {
+    private func completeWith(_ result: VideoTrimmerResult) {
         guard !didComplete, let callback = onComplete else { return }
         didComplete = true
         onComplete = nil
+        shouldClose = nil
         menuActions.stopPlayback?()
         TinyClipsActivationPolicy.endPresentation(of: self)
-        callback(url)
+        callback(result)
         orderOut(nil)
 #if APPSTORE
         DispatchQueue.main.async {
@@ -251,8 +280,8 @@ class VideoTrimmerWindow: NSWindow, NSWindowDelegate {
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard !isOpeningStudio else { return false }
-        completeWith(nil)
-        return true
+        if didComplete { return true }
+        return shouldClose?() ?? true
     }
 
     /// Esc reaches the window because no control in the trimmer uses it as a key equivalent.
@@ -263,8 +292,7 @@ class VideoTrimmerWindow: NSWindow, NSWindowDelegate {
 
     @objc func trimmerSaveFrame(_ sender: Any?) { menuActions.saveFrame?() }
     @objc func trimmerCopyFrame(_ sender: Any?) { menuActions.copyFrame?() }
-    @objc func trimmerSaveTrimmed(_ sender: Any?) { menuActions.saveTrimmed?() }
-    @objc func trimmerSaveWithoutTrimming(_ sender: Any?) { menuActions.saveWithoutTrimming?() }
+    @objc func trimmerSaveVideo(_ sender: Any?) { menuActions.saveVideo?() }
     @objc func trimmerTogglePlayback(_ sender: Any?) { menuActions.togglePlayback?() }
     @objc func trimmerPreviousFrame(_ sender: Any?) { menuActions.previousFrame?() }
     @objc func trimmerNextFrame(_ sender: Any?) { menuActions.nextFrame?() }
@@ -277,6 +305,10 @@ class VideoTrimmerWindow: NSWindow, NSWindowDelegate {
         if menuItem.action == NSSelectorFromString("copy:") {
             return menuActions.copyFrame != nil
         }
+        if menuItem.action == NSSelectorFromString("trimmerSaveVideo:"),
+           let title = menuActions.saveVideoTitle?() {
+            menuItem.title = title
+        }
         guard menuActions.handles(menuItem.action) else {
             return super.validateMenuItem(menuItem)
         }
@@ -287,419 +319,506 @@ class VideoTrimmerWindow: NSWindow, NSWindowDelegate {
 // MARK: - Trimmer View
 
 private struct VideoTrimmerView: View {
-    let videoURL: URL
-    let discardsCaptureOnCancel: Bool
     let menuActions: TrimmerMenuActions
-    let onDone: (URL?) -> Void
+    weak var window: VideoTrimmerWindow?
+    let onDone: (VideoTrimmerResult) -> Void
 
     @StateObject private var viewModel: TrimmerViewModel
     @State private var keyMonitor: Any?
-    @State private var trimmerWindow: NSWindow?
     @State private var showDeleteConfirmation = false
     @State private var showEscapeConfirmation = false
+    @State private var showDiscardConfirmation = false
     @State private var showStudioConfirmation = false
     @State private var isOpeningStudio = false
     @State private var escapePrompt: TrimmerEscapePrompt = .closeTrimmer
 
     init(
         videoURL: URL,
-        discardsCaptureOnCancel: Bool,
+        isUnsavedTake: Bool,
         menuActions: TrimmerMenuActions,
-        onDone: @escaping (URL?) -> Void
+        window: VideoTrimmerWindow,
+        onDone: @escaping (VideoTrimmerResult) -> Void
     ) {
-        self.videoURL = videoURL
-        self.discardsCaptureOnCancel = discardsCaptureOnCancel
         self.menuActions = menuActions
+        self.window = window
         self.onDone = onDone
-        _viewModel = StateObject(wrappedValue: TrimmerViewModel(url: videoURL))
+        _viewModel = StateObject(wrappedValue: TrimmerViewModel(url: videoURL, isUnsavedTake: isUnsavedTake))
     }
+
+    private var plan: VideoTrimPlan { viewModel.plan }
+    private var isReady: Bool { viewModel.isReady }
 
     var body: some View {
         VStack(spacing: 0) {
-            // Video preview
+            header
             PlayerView(player: viewModel.player)
-                .frame(minWidth: 400, minHeight: 260)
+                .frame(minWidth: 400, minHeight: 240)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
-                .padding([.top, .horizontal])
-                .task { await viewModel.loadDuration() }
+                .padding(.horizontal)
+                .task { await viewModel.load() }
+                .accessibilityLabel("Video preview")
 
-            HStack(spacing: 10) {
-                Text(formatTime(viewModel.currentTime))
-                    .monospacedDigit()
-                    .frame(width: 64, alignment: .leading)
+            transportRow
+            timeline
+            marksRow
+            editRow
 
-                Spacer(minLength: 8)
-
-                Button(action: { viewModel.stepFrame(by: -1) }) {
-                    Text("<")
-                }
-                .accessibilityLabel("Previous frame")
-                .help("Move to the previous frame (Left Arrow).")
-
-                Text("Frame \(viewModel.currentFrameNumber) of \(max(1, viewModel.totalFrameCount))")
-                    .monospacedDigit()
-                    .frame(minWidth: 140)
-                    .multilineTextAlignment(.center)
-
-                Button(action: { viewModel.stepFrame(by: 1) }) {
-                    Text(">")
-                }
-                .accessibilityLabel("Next frame")
-                .help("Move to the next frame (Right Arrow).")
-
-                Spacer(minLength: 8)
-
-                Text(formatTime(viewModel.duration))
-                    .monospacedDigit()
-                    .frame(width: 64, alignment: .trailing)
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 20)
-            .padding(.top, 6)
-            .disabled(viewModel.duration <= 0)
-
-            // Trim range control
-            TrimRangeSlider(
-                trimStart: $viewModel.trimStart,
-                trimEnd: $viewModel.trimEnd,
-                currentTime: viewModel.currentTime,
-                duration: viewModel.duration,
-                onSeek: { time in viewModel.seek(to: time) }
-            )
-            .frame(height: 44)
-            .padding(.horizontal, 16)
-            .padding(.top, 4)
-            .accessibilityLabel("Trim range")
-            .accessibilityHint("Adjust the start and end handles to choose the segment to save.")
-
-            // Trim time labels
-            HStack {
-                Label(formatTime(viewModel.trimStart), systemImage: "scissors")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                Spacer()
-                Text("Duration: \(formatTime(viewModel.trimmedOutputDuration))")
+            if let loadError = viewModel.loadError {
+                Text(loadError)
+                    .font(.callout)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 6)
+            } else if !viewModel.isLoaded {
+                Text("Reading video…")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Spacer()
-                Label(formatTime(viewModel.trimEnd), systemImage: "scissors")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 6)
+            }
+
+            if !viewModel.statusMessage.isEmpty {
+                Text(viewModel.statusMessage)
                     .font(.caption)
-                    .foregroundStyle(.orange)
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 2)
-
-            HStack(spacing: 12) {
-                let maxStart = max(0, viewModel.trimEnd - 0.1)
-                let minEnd = min(viewModel.duration, viewModel.trimStart + 0.1)
-
-                Stepper(
-                    value: Binding(
-                        get: { viewModel.trimStart },
-                        set: { newValue in
-                            let clamped = min(max(0, newValue), maxStart)
-                            viewModel.trimStart = clamped
-                            viewModel.seek(to: max(viewModel.currentTime, clamped))
-                        }
-                    ),
-                    in: 0...maxStart,
-                    step: 0.1
-                ) {
-                    Text("Start: \(formatTime(viewModel.trimStart))")
-                        .monospacedDigit()
-                }
-
-                Stepper(
-                    value: Binding(
-                        get: { viewModel.trimEnd },
-                        set: { newValue in
-                            let clamped = min(max(minEnd, newValue), viewModel.duration)
-                            viewModel.trimEnd = clamped
-                            viewModel.seek(to: min(viewModel.currentTime, clamped))
-                        }
-                    ),
-                    in: minEnd...max(minEnd, viewModel.duration),
-                    step: 0.1
-                ) {
-                    Text("End: \(formatTime(viewModel.trimEnd))")
-                        .monospacedDigit()
-                }
-
-                Text("Speed")
                     .foregroundStyle(.secondary)
-                Picker("", selection: $viewModel.speed) {
-                    ForEach(TrimmerViewModel.speedOptions, id: \.self) { speed in
-                        Text(TrimmerViewModel.speedLabel(for: speed)).tag(speed)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .frame(width: 120)
-                .accessibilityLabel("Playback speed")
-                .help("Choose the export playback speed.")
-
-                Toggle("Remove audio", isOn: $viewModel.removeAudio)
-                    .accessibilityLabel("Remove audio")
-                    .help("Remove the audio track from the exported video. Preview audio is unchanged.")
-                    .toggleStyle(.checkbox)
-
-                if viewModel.removeAudio {
-                    Text("Export will have no audio")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 6)
             }
-            .font(.caption)
-            .padding(.horizontal, 20)
-            .padding(.top, 6)
 
-            Divider()
-                .padding(.top, 10)
-
-            // Playback & action buttons
-            HStack {
-                Button(action: { viewModel.previewTrimmed() }) {
-                    Label("Preview", systemImage: viewModel.isPlaying ? "pause.fill" : "play.fill")
-                }
-                .help(viewModel.isPlaying ? "Pause the trimmed preview." : "Play the trimmed preview.")
-
-                if !discardsCaptureOnCancel {
-                    Button {
-                        viewModel.stopPlayback()
-                        if viewModel.hasUnsavedChanges {
-                            showStudioConfirmation = true
-                        } else {
-                            openInStudio()
-                        }
-                    } label: {
-                        Label("Open in Studio", systemImage: "wand.and.stars")
-                    }
-                    .help("Edit this video in Studio with zooms, backgrounds, cuts, and speed. Trim changes made here are not carried over.")
-                    .accessibilityHint("Closes the trimmer and opens the video in Studio.")
-                    .disabled(viewModel.duration <= 0 || viewModel.isExporting)
-                }
-
-                Spacer()
-
-                Menu {
-                    Button("Save Frame", systemImage: "square.and.arrow.down") {
-                        viewModel.exportCurrentFrame()
-                    }
-                    .help("Save the current frame as an image.")
-
-                    Button("Copy Frame", systemImage: "doc.on.doc") {
-                        viewModel.copyCurrentFrame()
-                    }
-                    .help("Copy the current frame to the clipboard.")
-
-                    Divider()
-
-                    Button("Save Without Trimming", systemImage: "film") {
-                        if viewModel.removeAudio {
-                            viewModel.exportVideo(trimmed: false) { resultURL in
-                                guard let resultURL else { return }
-                                DispatchQueue.main.async { onDone(resultURL) }
-                            }
-                        } else {
-                            viewModel.stopPlayback()
-                            onDone(videoURL)
-                        }
-                    }
-                    .help(viewModel.removeAudio ? "Export the full video without audio." : "Save the original video without trimming.")
-
-                    Button("Save Trimmed", systemImage: "scissors") {
-                        viewModel.exportVideo(trimmed: true) { resultURL in
-                            guard let resultURL else { return }
-                            DispatchQueue.main.async { onDone(resultURL) }
-                        }
-                    }
-                    .help("Export only the selected trimmed segment.")
-                } label: {
-                    Label("Save", systemImage: "square.and.arrow.down")
-                }
-                .help("Save the current frame or export the video.")
-                .disabled(viewModel.duration <= 0 || viewModel.isExporting)
-
-                Button(role: .destructive) {
-                    viewModel.stopPlayback()
-                    showDeleteConfirmation = true
-                } label: {
-                    Label("Delete", systemImage: "trash")
-                }
-                .help("Delete this recording and close the trimmer.")
-                .accessibilityLabel("Delete recording")
-                .accessibilityHint("Permanently deletes the recording after confirmation and closes the trimmer.")
-                .disabled(viewModel.isExporting)
-
-                Button("Done") {
-                    closeWithoutSaving()
-                }
-                .help("Close the trimmer.")
-                .tint(.accentColor)
-                .buttonStyle(.borderedProminent)
+            if let error = viewModel.saveError {
+                errorBanner(error)
             }
-            .padding()
+
+            Spacer(minLength: 8)
+            footer
         }
-        .frame(minWidth: 660, minHeight: 540)
+        .frame(minWidth: 700, minHeight: 600)
+        .disabled(isOpeningStudio)
         .confirmationDialog("Open original video in Studio?", isPresented: $showStudioConfirmation, titleVisibility: .visible) {
             Button("Open Original") { openInStudio() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Trim, speed, and audio changes made here will not carry over. You can make these edits in Studio.")
         }
+        .confirmationDialog("Discard unsaved recording?", isPresented: $showDiscardConfirmation, titleVisibility: .visible) {
+            Button("Discard Recording", role: .destructive) { finish() }
+            Button("Keep Editing", role: .cancel) {}
+                .keyboardShortcut(.defaultAction)
+        } message: {
+            Text("This recording has not been saved. Discarding it cannot be undone.")
+        }
         .trimmerEscapeConfirmation(
             escapePrompt,
             media: .video,
             isPresented: $showEscapeConfirmation,
-            onConfirm: closeWithoutSaving
+            onConfirm: finish
         )
         .confirmationDialog(
-            "Delete \(videoURL.lastPathComponent)?",
+            "Delete \(viewModel.sourceURL.lastPathComponent)?",
             isPresented: $showDeleteConfirmation,
             titleVisibility: .visible
         ) {
-            Button("Delete Recording") {
+            Button("Delete Recording", role: .destructive) {
                 deleteSource()
             }
             Button("Cancel", role: .cancel) {}
                 .keyboardShortcut(.defaultAction)
         } message: {
-            Text("This permanently deletes the recording and closes the trimmer without saving. This cannot be undone.")
+            Text("This permanently deletes \(viewModel.sourceURL.lastPathComponent) and closes the trimmer. This cannot be undone.")
         }
         .onAppear {
             configureMenuActions()
             installKeyMonitor()
+            window?.shouldClose = { requestClose(fromEscape: false) }
         }
         .onDisappear {
             menuActions.clear()
             removeKeyMonitor()
-        }
-        .onChange(of: viewModel.speed) { _, _ in
-            viewModel.applySpeedChange()
-        }
-        .disabled(viewModel.isExporting || isOpeningStudio)
-        .overlay {
-            if viewModel.isExporting {
-                ProgressOverlayView(title: "Saving…")
-            }
+            viewModel.cleanup()
         }
     }
 
-    /// Deletes the source recording and closes the trimmer, discarding any pending trim selection.
+    // MARK: Sections
+
+    private var header: some View {
+        HStack {
+            Text(viewModel.sourceLabel)
+                .font(.headline)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .accessibilityLabel("Source: \(viewModel.sourceLabel)")
+            Spacer()
+            if viewModel.openedSaved {
+                Button {
+                    viewModel.stopPlayback()
+                    if plan.isEdited {
+                        showStudioConfirmation = true
+                    } else {
+                        openInStudio()
+                    }
+                } label: {
+                    Label("Open in Studio", systemImage: "wand.and.stars")
+                }
+                .help("Edit this video in Studio with zooms, backgrounds, cuts, and speed. Trim changes made here are not carried over.")
+                .accessibilityHint("Closes the trimmer and opens the video in Studio.")
+                .disabled(!isReady || viewModel.isSaving)
+            }
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 10)
+    }
+
+    private var transportRow: some View {
+        HStack(spacing: 8) {
+            Button { viewModel.stepFrame(by: -1) } label: {
+                Image(systemName: "chevron.left")
+            }
+            .accessibilityLabel("Previous frame")
+            .help("Move to the previous frame (Left Arrow).")
+
+            Button { viewModel.togglePlayback() } label: {
+                Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
+                    .frame(width: 16)
+            }
+            .accessibilityLabel(viewModel.isPlaying ? "Pause" : "Play selection")
+            .help(viewModel.isPlaying ? "Pause (Space)." : "Play the selection from the playhead, or from In (Space).")
+
+            Button { viewModel.stepFrame(by: 1) } label: {
+                Image(systemName: "chevron.right")
+            }
+            .accessibilityLabel("Next frame")
+            .help("Move to the next frame (Right Arrow).")
+
+            Text("\(VideoTrimRange.formatTime(viewModel.currentTime)) / \(VideoTrimRange.formatTime(viewModel.duration))")
+                .font(.system(.callout, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Playhead \(VideoTrimRange.formatTime(viewModel.currentTime)) of \(VideoTrimRange.formatTime(viewModel.duration))")
+                .padding(.leading, 4)
+
+            Spacer()
+
+            Menu {
+                Button("Copy Frame", systemImage: "doc.on.doc") { viewModel.copyCurrentFrame() }
+                    .help("Copy the frame at the playhead to the clipboard.")
+                Button("Save Frame as Image", systemImage: "square.and.arrow.down") { viewModel.exportCurrentFrame() }
+                    .help("Save the frame at the playhead as an image. The video is not saved.")
+            } label: {
+                Label("Frame", systemImage: "camera")
+            }
+            .fixedSize()
+            .help("Copy or save the frame at the playhead.")
+            .disabled(viewModel.isBusy)
+        }
+        .padding(.horizontal)
+        .padding(.top, 8)
+        .disabled(!isReady || viewModel.isSaving)
+    }
+
+    private var timeline: some View {
+        VStack(spacing: 2) {
+            TrimRangeSlider(
+                trimStart: Binding(get: { viewModel.trimStart }, set: { viewModel.trimStart = $0 }),
+                trimEnd: Binding(get: { viewModel.trimEnd }, set: { viewModel.trimEnd = $0 }),
+                currentTime: viewModel.currentTime,
+                duration: viewModel.duration,
+                waveform: viewModel.waveform,
+                waveformSubdued: plan.removesAudio,
+                frameStep: viewModel.frameStepDuration,
+                onSeek: { viewModel.seek(to: $0) },
+                onLimit: { viewModel.announce($0.announcement) }
+            )
+            .frame(height: 44)
+            .padding(.horizontal, 16)
+
+            if let status = viewModel.waveformStatus {
+                Text(status)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+            }
+        }
+        .padding(.top, 6)
+        .disabled(!isReady || viewModel.isSaving)
+    }
+
+    private var marksRow: some View {
+        HStack(spacing: 10) {
+            Button("Set In") { viewModel.setIn() }
+                .help("Start the selection at the playhead (I).")
+                .accessibilityHint("Shortcut: I")
+
+            Stepper(
+                value: Binding(get: { viewModel.trimStart }, set: { viewModel.adjustStart(to: $0) }),
+                in: 0...max(0, viewModel.duration),
+                step: 0.1
+            ) {
+                Text(VideoTrimRange.formatTime(viewModel.trimStart))
+                    .font(.system(.callout, design: .monospaced))
+            }
+            .accessibilityLabel("In")
+            .accessibilityValue(VideoTrimRange.formatTime(viewModel.trimStart))
+            .help("Fine-tune In by 0.1 second.")
+
+            Spacer()
+            Text("\(VideoTrimRange.formatLength(plan.selectionLength)) selected")
+                .font(.callout.weight(.semibold))
+            Spacer()
+
+            Stepper(
+                value: Binding(get: { viewModel.trimEnd }, set: { viewModel.adjustEnd(to: $0) }),
+                in: 0...max(0, viewModel.duration),
+                step: 0.1
+            ) {
+                Text(VideoTrimRange.formatTime(viewModel.trimEnd))
+                    .font(.system(.callout, design: .monospaced))
+            }
+            .accessibilityLabel("Out")
+            .accessibilityValue(VideoTrimRange.formatTime(viewModel.trimEnd))
+            .help("Fine-tune Out by 0.1 second. Out is not included in the saved video.")
+
+            Button("Set Out") { viewModel.setOut() }
+                .help("End the selection at the playhead (O). The frame at Out is not included.")
+                .accessibilityHint("Shortcut: O")
+        }
+        .padding(.horizontal)
+        .padding(.top, 6)
+        .disabled(!isReady || viewModel.isSaving)
+    }
+
+    private var editRow: some View {
+        HStack(spacing: 10) {
+            Button("Reset Edits") { viewModel.resetEdits() }
+                .disabled(!plan.isEdited)
+                .help("Restore the full range, original sound, and normal speed.")
+
+            Menu("Selection") {
+                Button("Play Selection") { viewModel.playSelection() }
+                Divider()
+                Button("Go to In") { viewModel.seek(to: viewModel.trimStart) }
+                Button("Go to Out") { viewModel.seek(to: viewModel.trimEnd) }
+                Divider()
+                Button("Move In to Start") { viewModel.adjustStart(to: 0) }
+                    .disabled(viewModel.trimStart <= VideoTrimRange.tolerance)
+                Button("Move Out to End") { viewModel.adjustEnd(to: viewModel.duration) }
+                    .disabled(viewModel.trimEnd >= viewModel.duration - VideoTrimRange.tolerance)
+            }
+            .fixedSize()
+
+            Spacer()
+
+            Text("Output speed")
+                .foregroundStyle(.secondary)
+            Picker("Output speed", selection: Binding(get: { viewModel.speed }, set: { viewModel.speed = $0 })) {
+                ForEach(VideoTrimPlan.speedOptions, id: \.self) { speed in
+                    Text(VideoTrimPlan.speedLabel(speed)).tag(speed)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .fixedSize()
+            .accessibilityLabel("Output speed")
+            .help("Speed of the saved video. The saved length is the selection divided by this speed.")
+
+            Toggle("Remove audio", isOn: Binding(get: { viewModel.removeAudio }, set: { viewModel.removeAudio = $0 }))
+                .toggleStyle(.checkbox)
+                .disabled(!viewModel.hasAudioTrack)
+                .help(viewModel.hasAudioTrack ? "Save the video without its sound." : "This recording has no audio.")
+
+            if viewModel.openedSaved {
+                Menu {
+                    Button("Delete Original…", systemImage: "trash", role: .destructive) {
+                        viewModel.stopPlayback()
+                        showDeleteConfirmation = true
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel("More")
+                .help("More actions")
+            }
+        }
+        .font(.callout)
+        .padding(.horizontal)
+        .padding(.top, 8)
+        .disabled(!isReady || viewModel.isSaving)
+    }
+
+    private func errorBanner(_ message: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.yellow)
+                .accessibilityHidden(true)
+            Text(message)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Button("Retry") { save() }
+                .disabled(viewModel.isSaving)
+        }
+        .padding(10)
+        .background(.yellow.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal)
+        .padding(.top, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Save failed")
+    }
+
+    private var footer: some View {
+        VStack(spacing: 8) {
+            if plan.offersKeepFullRecording {
+                Toggle("Also keep full recording", isOn: Binding(
+                    get: { viewModel.keepFullRecording },
+                    set: { viewModel.keepFullRecording = $0 }
+                ))
+                .toggleStyle(.checkbox)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .help("Save the whole take, including excluded footage and its original sound, next to the edited video.")
+                .disabled(viewModel.isSaving)
+            }
+
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(plan.resultSummary)
+                        .font(.headline)
+                    Text(plan.originalPolicy)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+
+                Spacer(minLength: 12)
+
+                if viewModel.isSaving {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel("Saving")
+                }
+
+                Button(viewModel.sourceIsSaved ? "Close" : "Discard…") {
+                    _ = requestClose(fromEscape: false, fromButton: true)
+                }
+                .disabled(viewModel.isSaving)
+                .help(viewModel.sourceIsSaved ? "Close the trimmer. The saved recording is kept." : "Discard this unsaved recording.")
+
+                Button(plan.primaryTitle) { save() }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!viewModel.canSave)
+                    .help("\(plan.resultSummary). \(plan.originalPolicy)")
+            }
+        }
+        .padding(12)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+        .padding([.horizontal, .bottom])
+    }
+
+    // MARK: Actions
+
+    private func save() {
+        viewModel.save { result in
+            onDone(result)
+        }
+    }
+
+    private func finish() {
+        guard !viewModel.isSaving else { return }
+        viewModel.cleanup()
+        onDone(viewModel.result)
+    }
+
+    /// Returns whether the window may close now. An unsaved take always confirms first.
+    private func requestClose(fromEscape: Bool, fromButton: Bool = false) -> Bool {
+        if viewModel.isSaving {
+            viewModel.announce("Saving. The trimmer closes when the video is saved.")
+            return false
+        }
+        viewModel.stopPlayback()
+        if !viewModel.sourceIsSaved {
+            showDiscardConfirmation = true
+            return false
+        }
+        if fromEscape || (fromButton && plan.isEdited) {
+            let prompt = TrimmerEscapePrompt.resolve(
+                confirmOnEscape: CaptureSettings.shared.confirmEditorEscape,
+                hasUnsavedChanges: plan.isEdited,
+                discardsUnsavedCapture: false
+            )
+            if let prompt {
+                escapePrompt = prompt
+                showEscapeConfirmation = true
+                return false
+            }
+        }
+        finish()
+        return true
+    }
+
+    /// Deletes the opened recording and closes the trimmer, discarding any pending edits.
     private func deleteSource() {
+        let url = viewModel.sourceURL
         do {
-            try FileManager.default.removeItem(at: videoURL)
+            try FileManager.default.removeItem(at: url)
         } catch let error as CocoaError where error.code == .fileNoSuchFile {
             // Already gone; fall through and close.
         } catch {
-            // The trimmer stays open, so leave the player fully wired up.
-            SaveService.shared.showError("Could not delete \(videoURL.lastPathComponent): \(error.localizedDescription)")
+            viewModel.statusMessage = "Could not delete \(url.lastPathComponent): \(error.localizedDescription)"
+            viewModel.announce(viewModel.statusMessage)
             return
         }
 
+        RecentCaptureStore.shared.remove(url: url)
         viewModel.cleanup()
-        RecentCaptureStore.shared.remove(url: videoURL)
-        onDone(nil)
+        onDone(.none)
     }
 
     private func openInStudio() {
-        guard !isOpeningStudio, !viewModel.isExporting else { return }
+        guard !isOpeningStudio, !viewModel.isSaving else { return }
         viewModel.stopPlayback()
         isOpeningStudio = true
-        (trimmerWindow as? VideoTrimmerWindow)?.isOpeningStudio = true
+        window?.isOpeningStudio = true
         menuActions.clear()
-        let url = videoURL
+        let url = viewModel.sourceURL
         Task { @MainActor in
             var opened = false
             defer {
                 isOpeningStudio = false
-                (trimmerWindow as? VideoTrimmerWindow)?.isOpeningStudio = false
+                window?.isOpeningStudio = false
                 if !opened { configureMenuActions() }
             }
             opened = await StudioWindowRegistry.shared.openVideo(at: url)
             if opened {
-                closeWithoutSaving()
+                finish()
             }
         }
-    }
-
-    private func closeWithoutSaving() {
-        viewModel.cleanup()
-        onDone(nil)
-    }
-
-    private func handleEscape() {
-        guard !viewModel.isExporting else { return }
-        let prompt = TrimmerEscapePrompt.resolve(
-            confirmOnEscape: CaptureSettings.shared.confirmEditorEscape,
-            hasUnsavedChanges: viewModel.hasUnsavedChanges,
-            discardsUnsavedCapture: discardsCaptureOnCancel
-        )
-        guard let prompt else {
-            closeWithoutSaving()
-            return
-        }
-        viewModel.stopPlayback()
-        escapePrompt = prompt
-        showEscapeConfirmation = true
     }
 
     private func configureMenuActions() {
-        menuActions.closeWithEscape = handleEscape
-        menuActions.saveFrame = { [viewModel] in
-            guard !viewModel.isExporting else { return }
-            viewModel.exportCurrentFrame()
-        }
-        menuActions.copyFrame = { [viewModel] in
-            guard !viewModel.isExporting else { return }
-            viewModel.copyCurrentFrame()
-        }
-        menuActions.saveTrimmed = { [viewModel] in
-            guard !viewModel.isExporting else { return }
-            viewModel.exportVideo(trimmed: true) { resultURL in
-                guard let resultURL else { return }
-                DispatchQueue.main.async { onDone(resultURL) }
-            }
-        }
-        menuActions.saveWithoutTrimming = { [viewModel] in
-            guard !viewModel.isExporting else { return }
-            if viewModel.removeAudio {
-                viewModel.exportVideo(trimmed: false) { resultURL in
-                    guard let resultURL else { return }
-                    DispatchQueue.main.async { onDone(resultURL) }
-                }
-            } else {
-                viewModel.stopPlayback()
-                onDone(videoURL)
-            }
-        }
-        menuActions.togglePlayback = { [viewModel] in viewModel.previewTrimmed() }
+        menuActions.closeWithEscape = { _ = requestClose(fromEscape: true) }
+        menuActions.saveFrame = { [viewModel] in viewModel.exportCurrentFrame() }
+        menuActions.copyFrame = { [viewModel] in viewModel.copyCurrentFrame() }
+        menuActions.saveVideo = { save() }
+        menuActions.saveVideoTitle = { [viewModel] in viewModel.plan.primaryTitle }
+        menuActions.togglePlayback = { [viewModel] in viewModel.togglePlayback() }
         menuActions.previousFrame = { [viewModel] in viewModel.stepFrame(by: -1) }
         menuActions.nextFrame = { [viewModel] in viewModel.stepFrame(by: 1) }
         menuActions.stopPlayback = { [viewModel] in viewModel.stopPlayback() }
     }
 
-    private func formatTime(_ seconds: Double) -> String {
-        let mins = Int(seconds) / 60
-        let secs = Int(seconds) % 60
-        let frac = Int((seconds.truncatingRemainder(dividingBy: 1)) * 10)
-        return String(format: "%d:%02d.%d", mins, secs, frac)
-    }
-
     private func installKeyMonitor() {
         guard keyMonitor == nil else { return }
-        trimmerWindow = NSApp.keyWindow
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard event.window === trimmerWindow else { return event }
-            if let firstResponder = event.window?.firstResponder,
-               firstResponder is NSText || firstResponder is NSTextView {
-                return event
-            }
-            let relevantModifiers = event.modifierFlags.intersection([.command, .option, .control])
-            guard relevantModifiers.isEmpty else { return event }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak window = self.window, viewModel] event in
+            guard let window, event.window === window, window.attachedSheet == nil,
+                  !viewModel.isSaving, viewModel.duration > 0 else { return event }
+            let responder = window.firstResponder
+            if responder is NSText || responder is NSTextView { return event }
+            let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            guard modifiers.isEmpty else { return event }
 
             switch Int(event.keyCode) {
             case kVK_LeftArrow:
@@ -708,6 +827,22 @@ private struct VideoTrimmerView: View {
             case kVK_RightArrow:
                 viewModel.stepFrame(by: 1)
                 return nil
+            case kVK_Space:
+                // A focused button or menu uses Space to activate itself.
+                if responder is NSButton || responder is NSPopUpButton { return event }
+                viewModel.togglePlayback()
+                return nil
+            default:
+                break
+            }
+
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "i":
+                viewModel.setIn()
+                return nil
+            case "o":
+                viewModel.setOut()
+                return nil
             default:
                 return event
             }
@@ -715,7 +850,6 @@ private struct VideoTrimmerView: View {
     }
 
     private func removeKeyMonitor() {
-        trimmerWindow = nil
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)
             self.keyMonitor = nil
@@ -730,12 +864,17 @@ private struct TrimRangeSlider: View {
     @Binding var trimEnd: Double
     let currentTime: Double
     let duration: Double
+    let waveform: [Float]?
+    let waveformSubdued: Bool
+    let frameStep: Double
     let onSeek: (Double) -> Void
+    let onLimit: (VideoTrimLimit) -> Void
 
     @State private var dragStartValue: Double = 0
     @State private var dragEndValue: Double = 0
     @State private var draggingStart = false
     @State private var draggingEnd = false
+    @State private var dragLimit: VideoTrimLimit?
 
     private let handleWidth: CGFloat = 12
     private let trackHeight: CGFloat = 32
@@ -748,19 +887,37 @@ private struct TrimRangeSlider: View {
             let playheadX = duration > 0 ? handleWidth + (currentTime / duration) * usable : handleWidth
 
             ZStack(alignment: .leading) {
-                // Dimmed regions (trimmed out)
+                // Excluded footage stays visible but dimmed.
                 RoundedRectangle(cornerRadius: 4)
                     .fill(.primary.opacity(0.1))
                     .frame(height: trackHeight)
 
-                // Active region
                 RoundedRectangle(cornerRadius: 2)
-                    .fill(.orange.opacity(0.25))
+                    .fill(.orange.opacity(0.18))
                     .frame(width: max(0, endX - startX + handleWidth * 2), height: trackHeight)
                     .offset(x: startX)
 
-                // Start handle
-                trimHandle(color: .orange)
+                if let waveform {
+                    ZStack(alignment: .leading) {
+                        TrimWaveform(levels: waveform)
+                            .equatable()
+                            .foregroundStyle(.primary.opacity(waveformSubdued ? 0.12 : 0.25))
+                        TrimWaveform(levels: waveform)
+                            .equatable()
+                            .foregroundStyle(.orange.opacity(waveformSubdued ? 0.3 : 0.85))
+                            .mask(alignment: .leading) {
+                                Rectangle()
+                                    .frame(width: max(0, endX - startX))
+                                    .offset(x: startX)
+                            }
+                    }
+                    .frame(width: usable, height: trackHeight)
+                    .offset(x: handleWidth)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+
+                trimHandle
                     .offset(x: startX)
                     .gesture(
                         DragGesture()
@@ -770,15 +927,20 @@ private struct TrimRangeSlider: View {
                                     dragStartValue = trimStart
                                 }
                                 let delta = value.translation.width / usable * duration
-                                let newStart = max(0, min(dragStartValue + delta, trimEnd - 0.1))
-                                trimStart = newStart
-                                onSeek(newStart)
+                                let result = VideoTrimRange.clampStart(dragStartValue + delta, end: trimEnd, duration: duration)
+                                trimStart = result.value
+                                dragLimit = result.limit
+                                onSeek(result.value)
                             }
-                            .onEnded { _ in draggingStart = false }
+                            .onEnded { _ in
+                                draggingStart = false
+                                if let dragLimit { onLimit(dragLimit) }
+                                dragLimit = nil
+                            }
                     )
+                    .accessibilityHidden(true)
 
-                // End handle
-                trimHandle(color: .orange)
+                trimHandle
                     .offset(x: endX + handleWidth)
                     .gesture(
                         DragGesture()
@@ -788,19 +950,26 @@ private struct TrimRangeSlider: View {
                                     dragEndValue = trimEnd
                                 }
                                 let delta = value.translation.width / usable * duration
-                                let newEnd = max(trimStart + 0.1, min(dragEndValue + delta, duration))
-                                trimEnd = newEnd
-                                onSeek(newEnd)
+                                let result = VideoTrimRange.clampEnd(dragEndValue + delta, start: trimStart, duration: duration)
+                                trimEnd = result.value
+                                dragLimit = result.limit
+                                onSeek(result.value)
                             }
-                            .onEnded { _ in draggingEnd = false }
+                            .onEnded { _ in
+                                draggingEnd = false
+                                if let dragLimit { onLimit(dragLimit) }
+                                dragLimit = nil
+                            }
                     )
+                    .accessibilityHidden(true)
 
-                // Playhead
                 Rectangle()
                     .fill(.white)
                     .frame(width: 2, height: trackHeight + 8)
+                    .shadow(color: .black.opacity(0.5), radius: 1)
                     .offset(x: playheadX - 1)
                     .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
             .gesture(
@@ -813,6 +982,20 @@ private struct TrimRangeSlider: View {
                     }
             )
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Playhead")
+        .accessibilityValue("\(VideoTrimRange.formatTime(currentTime)) of \(VideoTrimRange.formatTime(duration))")
+        .accessibilityHint("Adjust to move by one frame. Use Set In and Set Out to mark the selection.")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment:
+                onSeek(min(duration, currentTime + frameStep))
+            case .decrement:
+                onSeek(max(0, currentTime - frameStep))
+            @unknown default:
+                break
+            }
+        }
     }
 
     private func seekPlayhead(to x: CGFloat, usable: CGFloat) {
@@ -821,128 +1004,244 @@ private struct TrimRangeSlider: View {
         onSeek(Double(normalized) * duration)
     }
 
-    private func trimHandle(color: Color) -> some View {
+    private var trimHandle: some View {
         RoundedRectangle(cornerRadius: 3)
-            .fill(color)
+            .fill(.orange)
             .frame(width: handleWidth, height: trackHeight)
             .overlay {
                 RoundedRectangle(cornerRadius: 2)
-                    .fill(.white.opacity(0.4))
+                    .fill(.white.opacity(0.6))
                     .frame(width: 3, height: 14)
             }
             .cursor(.resizeLeftRight)
     }
 }
 
+/// The recorded sound's outline. Equatable, so moving the playhead or handles does not redraw it.
+private struct TrimWaveform: View, Equatable {
+    let levels: [Float]
+
+    var body: some View {
+        Canvas { context, size in
+            guard !levels.isEmpty, size.width > 0 else { return }
+            // Scale to this clip's loudest moment so quiet recordings stay readable.
+            let loudest = max(levels.max() ?? 0, 0.001)
+            let columns = max(1, Int(size.width / 2))
+            let columnWidth = size.width / CGFloat(columns)
+            let middle = size.height / 2
+            let amplitude = size.height / 2 - 4
+            var path = Path()
+            for column in 0..<columns {
+                let first = column * levels.count / columns
+                let last = min(levels.count - 1, max(first, (column + 1) * levels.count / columns - 1))
+                let peak = levels[first...last].max() ?? 0
+                let height = max(0.75, CGFloat(sqrt(Double(min(1, peak / loudest)))) * amplitude)
+                path.addRect(CGRect(
+                    x: CGFloat(column) * columnWidth,
+                    y: middle - height,
+                    width: max(1, columnWidth - 0.5),
+                    height: height * 2
+                ))
+            }
+            context.fill(path, with: .foreground)
+        }
+    }
+}
+
 // MARK: - ViewModel
 
 @MainActor
-private class TrimmerViewModel: ObservableObject {
-    static let speedOptions: [Double] = [0.5, 0.75, 1.0, 1.1, 1.25, 1.5, 2.0]
-
-    static func speedLabel(for value: Double) -> String {
-        if value == value.rounded() {
-            return "\(Int(value))x"
-        }
-        return String(format: "%.1fx", value)
-    }
-
+private final class TrimmerViewModel: ObservableObject {
     let player: AVPlayer
-    let asset: AVAsset
-    let sourceURL: URL
+    private let asset: AVURLAsset
+    /// The file the trimmer reads. An unsaved take stays here until the trimmer closes.
+    private let assetURL: URL
+    let openedSaved: Bool
+    private var takeProtection: TemporaryEditorFileProtection?
 
-    @Published var duration: Double = 0
-    @Published var currentTime: Double = 0
+    @Published private(set) var duration: Double = 0
+    @Published private(set) var currentTime: Double = 0
     @Published var trimStart: Double = 0
     @Published var trimEnd: Double = 0
-    @Published var isPlaying = false
-    @Published var isExporting = false
-    @Published var speed: Double = 1.0
-    @Published var removeAudio = false
+    @Published private(set) var isPlaying = false
+    @Published private(set) var isBusy = false
+    @Published private(set) var isSaving = false
+    @Published var speed: Double = 1 { didSet { applyPreviewAudio() } }
+    @Published var removeAudio = false { didSet { applyPreviewAudio() } }
+    @Published var keepFullRecording = false
+    @Published private(set) var hasAudioTrack = false
+    @Published private(set) var audioKnown = true
+    @Published private(set) var isLoaded = false
+    @Published private(set) var loadError: String?
+    @Published private(set) var waveform: [Float]?
+    @Published private(set) var waveformStatus: String?
+    @Published var statusMessage = ""
+    @Published private(set) var saveError: String?
     @Published private(set) var frameStepDuration: Double = 1.0 / 30.0
-
-    func applySpeedChange() {
-        player.isMuted = speed != 1.0
-        if isPlaying {
-            player.rate = Float(speed)
-        }
-    }
-
-    var trimmedOutputDuration: Double {
-        max(0, (trimEnd - trimStart) / speed)
-    }
-
-    /// Whether the trim range, speed, or audio choice differs from the recording as it was opened.
-    var hasUnsavedChanges: Bool {
-        trimStart > 0 || trimEnd < duration || speed != 1.0 || removeAudio
-    }
-
-    var totalFrameCount: Int {
-        guard duration > 0, frameStepDuration > 0 else { return 0 }
-        return max(1, Int((duration / frameStepDuration).rounded(.up)))
-    }
-
-    var currentFrameNumber: Int {
-        guard totalFrameCount > 0 else { return 1 }
-        let currentIndex = Int((max(0, currentTime) / frameStepDuration).rounded())
-        return min(totalFrameCount, max(1, currentIndex + 1))
-    }
+    /// Permanent files written so far. Saving both keeps the full take even if the edit then fails.
+    @Published private(set) var result = VideoTrimmerResult.none
 
     private var timeObserver: Any?
+    private var isSeeking = false
+    private var pendingSeek: Double?
+    private var waveformTask: Task<[Float], Error>?
+    private let folderName: String
 
-    init(url: URL) {
-        self.sourceURL = url
+    init(url: URL, isUnsavedTake: Bool) {
+        assetURL = url
+        openedSaved = !isUnsavedTake
         let asset = AVURLAsset(url: url)
         self.asset = asset
-        let item = AVPlayerItem(asset: asset)
-        self.player = AVPlayer(playerItem: item)
+        player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+        if isUnsavedTake {
+            takeProtection = TinyClipsTemporaryFiles.protectEditorFile(url)
+        }
+        let folder = SaveService.shared.outputDirectoryURL(for: .video)
+        folderName = "\(folder.deletingLastPathComponent().lastPathComponent) / \(folder.lastPathComponent)"
 
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(value: 1, timescale: 30),
             queue: .main
         ) { [weak self] time in
             Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.currentTime = time.seconds
-                if self.isPlaying && time.seconds >= self.trimEnd {
-                    self.player.pause()
-                    self.isPlaying = false
+                self?.playerTimeChanged(time.seconds)
+            }
+        }
+    }
+
+    var sourceIsSaved: Bool { openedSaved || result.savedTakeURL != nil }
+
+    /// Metadata is loaded and the video can be edited.
+    var isReady: Bool { isLoaded && duration > 0 }
+
+    /// An unreadable unsaved take can still be saved as captured, so it is never stranded.
+    var canSave: Bool {
+        !isSaving && (isReady || (isLoaded && plan.action == .saveRecording))
+    }
+
+    /// The saved file the trimmer now stands for, or the take while it is still unsaved.
+    var sourceURL: URL { result.savedTakeURL ?? assetURL }
+
+    var sourceLabel: String {
+        sourceIsSaved ? "\(sourceURL.lastPathComponent) · Saved" : "Unsaved recording"
+    }
+
+    var plan: VideoTrimPlan {
+        VideoTrimPlan(
+            duration: duration,
+            start: trimStart,
+            end: trimEnd,
+            speed: speed,
+            removeAudio: removeAudio,
+            hasAudioTrack: hasAudioTrack,
+            audioKnown: audioKnown,
+            sourceIsSaved: sourceIsSaved,
+            keepFullRecording: keepFullRecording,
+            folderName: folderName
+        )
+    }
+
+    func announce(_ message: String) {
+        AccessibilityAnnouncementService.shared.announce(message, priority: .medium)
+    }
+
+    // MARK: Loading
+
+    func load() async {
+        guard !isLoaded else { return }
+        do {
+            let loaded = try await asset.load(.duration)
+            guard loaded.seconds.isFinite, loaded.seconds > 0 else { throw CaptureError.saveFailed }
+            if let track = try? await asset.loadTracks(withMediaType: .video).first {
+                if let minFrameDuration = try? await track.load(.minFrameDuration),
+                   minFrameDuration.isValid, minFrameDuration.seconds > 0 {
+                    frameStepDuration = VideoTrimRange.frameDuration(minFrameDuration.seconds)
+                } else if let rate = try? await track.load(.nominalFrameRate), rate > 0 {
+                    frameStepDuration = VideoTrimRange.frameDuration(1.0 / Double(rate))
                 }
             }
-        }
-    }
-
-    deinit {
-        if let obs = timeObserver {
-            player.removeTimeObserver(obs)
-        }
-    }
-
-    @MainActor
-    func loadDuration() async {
-        guard duration == 0 else { return }
-        if let dur = try? await asset.load(.duration) {
-            self.duration = dur.seconds
-            self.trimEnd = dur.seconds
-        }
-        if let track = try? await asset.loadTracks(withMediaType: .video).first {
-            if let minFrameDuration = try? await track.load(.minFrameDuration),
-               minFrameDuration.isValid,
-               minFrameDuration.seconds > 0 {
-                frameStepDuration = minFrameDuration.seconds
-            } else if let nominalFrameRate = try? await track.load(.nominalFrameRate),
-                      nominalFrameRate > 0 {
-                frameStepDuration = 1.0 / Double(nominalFrameRate)
+            do {
+                hasAudioTrack = !(try await asset.loadTracks(withMediaType: .audio)).isEmpty
+            } catch {
+                // Unknown is not silence: keep any sound and let removing it still work.
+                hasAudioTrack = true
+                audioKnown = false
             }
+            duration = loaded.seconds
+            trimEnd = loaded.seconds
+        } catch {
+            loadError = sourceIsSaved
+                ? "Could not read this video: \(error.localizedDescription) It has not been changed."
+                : "Could not read this recording: \(error.localizedDescription) You can still save it as captured, or discard it."
+        }
+        // Saving is offered only once every value the result describes is known.
+        isLoaded = true
+        applyPreviewAudio()
+        if let loadError {
+            announce(loadError)
+            return
+        }
+        if audioKnown {
+            await loadWaveform()
+        } else {
+            waveformStatus = "Waveform unavailable"
+        }
+    }
+
+    private func loadWaveform() async {
+        guard hasAudioTrack else {
+            waveformStatus = "No audio recorded"
+            return
+        }
+        guard duration > 0 else { return }
+        waveformStatus = "Reading audio…"
+        let url = assetURL
+        let duration = duration
+        let task = Task.detached(priority: .utility) {
+            try await StudioSourceAudioPeaks.read(url: url, duration: duration).envelope(count: 640)
+        }
+        waveformTask = task
+        do {
+            waveform = try await task.value
+            waveformStatus = nil
+        } catch is CancellationError {
+            waveformStatus = nil
+        } catch {
+            // Playback, marks, and saving do not depend on the outline.
+            waveformStatus = "Waveform unavailable"
         }
     }
 
     func cleanup() {
         stopPlayback()
-        if let obs = timeObserver {
-            player.removeTimeObserver(obs)
-            timeObserver = nil
+        waveformTask?.cancel()
+        waveformTask = nil
+        if let timeObserver {
+            player.removeTimeObserver(timeObserver)
+            self.timeObserver = nil
         }
+        player.replaceCurrentItem(with: nil)
+        takeProtection?.release()
+        takeProtection = nil
+    }
+
+    // MARK: Playback
+
+    private func playerTimeChanged(_ seconds: Double) {
+        guard seconds.isFinite, isPlaying || !isSeeking else { return }
+        currentTime = seconds
+        if isPlaying, seconds >= trimEnd - VideoTrimRange.tolerance {
+            stopPlayback()
+            seek(to: trimEnd)
+        }
+    }
+
+    private func applyPreviewAudio() {
+        player.isMuted = removeAudio || abs(speed - 1) > 0.0001
+        if isPlaying {
+            player.rate = Float(speed)
+        }
+        statusMessage = plan.previewNote ?? ""
     }
 
     func stopPlayback() {
@@ -950,96 +1249,282 @@ private class TrimmerViewModel: ObservableObject {
         isPlaying = false
     }
 
+    /// Coalesces scrubbing: while a precise seek is running, only the newest position waits.
     func seek(to time: Double) {
         let clamped = min(max(0, time), duration)
         currentTime = clamped
-        player.seek(to: CMTime(seconds: clamped, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-    }
-
-    func stepFrame(by offset: Int) {
-        guard duration > 0, frameStepDuration > 0 else { return }
-        player.pause()
-        isPlaying = false
-
-        let currentIndex = Int((max(0, currentTime) / frameStepDuration).rounded())
-        let targetIndex = max(0, min(currentIndex + offset, max(0, totalFrameCount - 1)))
-        seek(to: Double(targetIndex) * frameStepDuration)
-    }
-
-    func previewTrimmed() {
-        if isPlaying {
-            player.pause()
-            isPlaying = false
-        } else {
-            seek(to: trimStart)
-            player.isMuted = speed != 1.0
-            player.playImmediately(atRate: Float(speed))
-            isPlaying = true
+        if isSeeking {
+            pendingSeek = clamped
+            return
+        }
+        isSeeking = true
+        player.seek(
+            to: CMTime(seconds: clamped, preferredTimescale: 600),
+            toleranceBefore: .zero,
+            toleranceAfter: .zero
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isSeeking = false
+                if let next = self.pendingSeek {
+                    self.pendingSeek = nil
+                    self.seek(to: next)
+                }
+            }
         }
     }
 
-    func exportCurrentFrame() {
+    func stepFrame(by offset: Int) {
         guard duration > 0 else { return }
-        isExporting = true
-        player.pause()
-        isPlaying = false
+        stopPlayback()
+        seek(to: VideoTrimRange.stepFrame(from: currentTime, by: offset, frame: frameStepDuration, duration: duration))
+    }
+
+    func togglePlayback() {
+        guard duration > 0 else { return }
+        if isPlaying {
+            stopPlayback()
+            return
+        }
+        let from = VideoTrimRange.playbackStart(position: currentTime, start: trimStart, end: trimEnd)
+        if abs(from - currentTime) > VideoTrimRange.tolerance {
+            seek(to: from)
+        }
+        isPlaying = true
+        applyPreviewAudio()
+        player.playImmediately(atRate: Float(speed))
+    }
+
+    func playSelection() {
+        stopPlayback()
+        seek(to: trimStart)
+        togglePlayback()
+    }
+
+    // MARK: Marks
+
+    func setIn() {
+        stopPlayback()
+        adjustStart(to: currentTime, announceSuccess: true)
+    }
+
+    func setOut() {
+        stopPlayback()
+        adjustEnd(to: currentTime, announceSuccess: true)
+    }
+
+    func adjustStart(to value: Double, announceSuccess: Bool = false) {
+        let clamped = VideoTrimRange.clampStart(value, end: trimEnd, duration: duration)
+        trimStart = clamped.value
+        if let limit = clamped.limit {
+            announce(limit.announcement)
+        } else if announceSuccess {
+            announce("In set to \(VideoTrimRange.formatTime(clamped.value)). \(VideoTrimRange.formatLength(plan.selectionLength)) selected.")
+        }
+        if currentTime < trimStart { seek(to: trimStart) }
+        statusMessage = plan.previewNote ?? ""
+    }
+
+    func adjustEnd(to value: Double, announceSuccess: Bool = false) {
+        let clamped = VideoTrimRange.clampEnd(value, start: trimStart, duration: duration)
+        trimEnd = clamped.value
+        if let limit = clamped.limit {
+            announce(limit.announcement)
+        } else if announceSuccess {
+            announce("Out set to \(VideoTrimRange.formatTime(clamped.value)). \(VideoTrimRange.formatLength(plan.selectionLength)) selected.")
+        }
+        if currentTime > trimEnd { seek(to: trimEnd) }
+        statusMessage = plan.previewNote ?? ""
+    }
+
+    func resetEdits() {
+        stopPlayback()
+        trimStart = 0
+        trimEnd = duration
+        speed = 1
+        removeAudio = false
+        keepFullRecording = false
+        announce("Edits reset. Full recording selected.")
+    }
+
+    // MARK: Saving
+
+    /// Saves from one snapshot. On failure the trimmer stays open with the same selection and a retry.
+    func save(onFinished: @escaping (VideoTrimmerResult) -> Void) {
+        guard canSave else { return }
+        let plan = self.plan
+        stopPlayback()
+        saveError = nil
+        isSaving = true
+        announce("Saving…")
+
+        Task { @MainActor in
+            var tookSaved = false
+            do {
+                switch plan.action {
+                case .done:
+                    break
+                case .saveRecording:
+                    result.savedTakeURL = try Self.moveIntoPlace(assetURL, suffix: nil)
+                case .saveBoth:
+                    // Secure the full take first. If the edit then fails, a retry only saves the edit.
+                    result.savedTakeURL = try Self.copyIntoPlace(assetURL)
+                    tookSaved = true
+                    result.editedURL = try await exportEdit(plan)
+                case .saveCopy, .saveSelectionOnly, .saveEditedOnly:
+                    result.editedURL = try await exportEdit(plan)
+                }
+                isSaving = false
+                cleanup()
+                onFinished(result)
+            } catch {
+                isSaving = false
+                let details = error.localizedDescription
+                if tookSaved {
+                    saveError = "The full recording was saved, but the edited video could not be saved: \(details) Retry saves only the edit."
+                } else if plan.action == .saveRecording {
+                    saveError = "Could not save the recording: \(details) It is still open here."
+                } else {
+                    saveError = "Could not save the video: \(details) Your selection and the original recording are unchanged."
+                }
+                if let saveError { announce(saveError) }
+            }
+        }
+    }
+
+    private static func verify(_ url: URL) throws {
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0
+        guard size > 0 else { throw CaptureError.saveFailed }
+    }
+
+    /// Moves a file to a new, unique name in the save folder, never replacing an existing file.
+    private static func moveIntoPlace(_ url: URL, suffix: String?) throws -> URL {
+        let destination = SaveService.shared.generateURL(for: .video, stemSuffix: suffix)
+        try FileManager.default.moveItem(at: url, to: destination)
+        do {
+            try verify(destination)
+        } catch {
+            try? FileManager.default.moveItem(at: destination, to: url)
+            throw error
+        }
+        return destination
+    }
+
+    /// Copies the take so the trimmer can still read it to export the edit.
+    private static func copyIntoPlace(_ url: URL) throws -> URL {
+        let destination = SaveService.shared.generateURL(for: .video)
+        try FileManager.default.copyItem(at: url, to: destination)
+        do {
+            try verify(destination)
+        } catch {
+            try? FileManager.default.removeItem(at: destination)
+            throw error
+        }
+        return destination
+    }
+
+    /// Renders the selection to a staging file, then moves it into the save folder.
+    private func exportEdit(_ plan: VideoTrimPlan) async throws -> URL {
+        let staging = TinyClipsTemporaryFiles.makeURL(fileExtension: "mp4")
+        let protection = TinyClipsTemporaryFiles.protectEditorFile(staging)
+        defer {
+            try? FileManager.default.removeItem(at: staging)
+            protection.release()
+        }
+
+        let timeRange = CMTimeRange(
+            start: CMTime(seconds: plan.start, preferredTimescale: 600),
+            end: CMTime(seconds: plan.end, preferredTimescale: 600)
+        )
+        let composition = AVMutableComposition()
+        guard let track = try await asset.loadTracks(withMediaType: .video).first,
+              let compositionTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+            throw CaptureError.saveFailed
+        }
+        try compositionTrack.insertTimeRange(timeRange, of: track, at: .zero)
+        compositionTrack.preferredTransform = try await track.load(.preferredTransform)
+
+        let targetDuration = CMTimeMultiplyByFloat64(timeRange.duration, multiplier: 1.0 / plan.speed)
+        compositionTrack.scaleTimeRange(CMTimeRange(start: .zero, duration: timeRange.duration), toDuration: targetDuration)
+
+        // A recording with system audio and the microphone has a track for each. Every one is
+        // kept and mixed into a single track; one that cannot be added fails the save rather than
+        // producing a video that silently lost one of its sounds.
+        if !plan.removesAudio {
+            for audioTrack in try await asset.loadTracks(withMediaType: .audio) {
+                guard let compositionAudio = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+                    throw CaptureError.saveFailed
+                }
+                try compositionAudio.insertTimeRange(timeRange, of: audioTrack, at: .zero)
+                compositionAudio.scaleTimeRange(CMTimeRange(start: .zero, duration: timeRange.duration), toDuration: targetDuration)
+            }
+        }
+
+        let formatDescriptions = try await track.load(.formatDescriptions)
+        let codec: VideoCodec = formatDescriptions.first.map {
+            CMFormatDescriptionGetMediaSubType($0) == kCMVideoCodecType_HEVC ? .hevc : .h264
+        } ?? .h264
+        guard let session = AVAssetExportSession(
+            asset: composition,
+            presetName: RecordingVideoCodecResolver.exportPreset(for: codec)
+        ) else {
+            throw CaptureError.saveFailed
+        }
+        session.audioMix = RecordingAudioMixdown.audioMix(for: composition)
+        try await session.export(to: staging, as: .mp4)
+        try Self.verify(staging)
+        return try Self.moveIntoPlace(staging, suffix: plan.fileStemSuffix)
+    }
+
+    // MARK: Frames
+
+    func exportCurrentFrame() {
+        guard duration > 0, !isBusy, !isSaving else { return }
+        isBusy = true
+        stopPlayback()
 
         let outputURL = SaveService.shared.generateURL(for: .screenshot, stemSuffix: "Frame")
         let requestedTime = CMTime(seconds: currentTime, preferredTimescale: 600)
 
         Task {
             do {
-                let frameCapture = try await captureCurrentFrame(at: requestedTime)
+                let frameCapture = try await captureFrame(at: requestedTime)
                 _ = try ScreenshotCapture.saveImage(frameCapture.image, to: outputURL)
-
-                await MainActor.run {
-                    self.seek(to: frameCapture.actualTime.seconds)
-                    self.isExporting = false
-                    SaveService.shared.handleSavedFile(url: outputURL, type: .screenshot)
-                }
+                seek(to: frameCapture.actualTime.seconds)
+                isBusy = false
+                SaveService.shared.handleSavedFile(url: outputURL, type: .screenshot)
             } catch {
-                await MainActor.run {
-                    self.isExporting = false
-                    SaveService.shared.showError("Could not save the current frame: \(error.localizedDescription)")
-                }
+                isBusy = false
+                statusMessage = "Could not save the frame: \(error.localizedDescription)"
+                announce(statusMessage)
             }
         }
     }
 
     func copyCurrentFrame() {
-        guard duration > 0 else { return }
-        isExporting = true
-        player.pause()
-        isPlaying = false
+        guard duration > 0, !isBusy, !isSaving else { return }
+        isBusy = true
+        stopPlayback()
 
         let requestedTime = CMTime(seconds: currentTime, preferredTimescale: 600)
 
         Task {
             do {
-                let frameCapture = try await captureCurrentFrame(at: requestedTime)
-
-                let didCopy = await MainActor.run { () -> Bool in
-                    self.seek(to: frameCapture.actualTime.seconds)
-                    let image = NSImage(cgImage: frameCapture.image, size: .zero)
-                    return SaveService.shared.copyImageToClipboard(image)
-                }
-
-                await MainActor.run {
-                    self.isExporting = false
-                    if !didCopy {
-                        SaveService.shared.showError("Could not copy the current frame to the clipboard.")
-                    }
-                }
+                let frameCapture = try await captureFrame(at: requestedTime)
+                seek(to: frameCapture.actualTime.seconds)
+                let copied = SaveService.shared.copyImageToClipboard(NSImage(cgImage: frameCapture.image, size: .zero))
+                isBusy = false
+                statusMessage = copied ? "Frame copied to clipboard." : "Could not copy the frame to the clipboard."
+                announce(statusMessage)
             } catch {
-                await MainActor.run {
-                    self.isExporting = false
-                    SaveService.shared.showError("Could not copy the current frame: \(error.localizedDescription)")
-                }
+                isBusy = false
+                statusMessage = "Could not copy the frame: \(error.localizedDescription)"
+                announce(statusMessage)
             }
         }
     }
 
-    private func captureCurrentFrame(at requestedTime: CMTime) async throws -> (image: CGImage, actualTime: CMTime) {
+    private func captureFrame(at requestedTime: CMTime) async throws -> (image: CGImage, actualTime: CMTime) {
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.requestedTimeToleranceBefore = .zero
@@ -1052,88 +1537,6 @@ private class TrimmerViewModel: ObservableObject {
                 } else {
                     continuation.resume(throwing: error ?? CaptureError.saveFailed)
                 }
-            }
-        }
-    }
-
-    func exportVideo(trimmed: Bool, completion: @escaping (URL?) -> Void) {
-        isExporting = true
-        stopPlayback()
-
-        let outputSuffix = trimmed ? (removeAudio ? " (trimmed, no audio)" : " (trimmed)") : " (no audio)"
-        let outputURL = sourceURL.deletingLastPathComponent()
-            .appendingPathComponent(sourceURL.deletingPathExtension().lastPathComponent + "\(outputSuffix).mp4")
-
-        // Clean up any existing file at the destination
-        try? FileManager.default.removeItem(at: outputURL)
-
-        let startTime = CMTime(seconds: trimmed ? trimStart : 0, preferredTimescale: 600)
-        let endTime = CMTime(seconds: trimmed ? trimEnd : duration, preferredTimescale: 600)
-        let timeRange = CMTimeRange(start: startTime, end: endTime)
-
-        Task {
-            do {
-                let composition = AVMutableComposition()
-                guard let track = try await asset.loadTracks(withMediaType: .video).first,
-                      let compositionTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
-                    self.isExporting = false
-                    completion(nil)
-                    return
-                }
-                try compositionTrack.insertTimeRange(timeRange, of: track, at: .zero)
-                let preferredTransform = try await track.load(.preferredTransform)
-                compositionTrack.preferredTransform = preferredTransform
-
-                let targetDuration = CMTimeMultiplyByFloat64(timeRange.duration, multiplier: 1.0 / speed)
-                compositionTrack.scaleTimeRange(
-                    CMTimeRange(start: .zero, duration: timeRange.duration),
-                    toDuration: targetDuration
-                )
-
-                // A recording with system audio and the microphone has a track for each. Every
-                // one is kept, and the export mixes them into a single track. A track that cannot
-                // be added fails the export: the source is deleted after a successful one, and a
-                // video missing one of its sounds must not take its place.
-                if !removeAudio {
-                    for audioTrack in try await asset.loadTracks(withMediaType: .audio) {
-                        guard let compositionAudio = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
-                            throw CaptureError.saveFailed
-                        }
-                        try compositionAudio.insertTimeRange(timeRange, of: audioTrack, at: .zero)
-                        compositionAudio.scaleTimeRange(
-                            CMTimeRange(start: .zero, duration: timeRange.duration),
-                            toDuration: targetDuration
-                        )
-                    }
-                }
-
-                let formatDescriptions = try await track.load(.formatDescriptions)
-                let codec: VideoCodec = formatDescriptions.first.map {
-                    CMFormatDescriptionGetMediaSubType($0) == kCMVideoCodecType_HEVC ? .hevc : .h264
-                } ?? .h264
-                guard let session = AVAssetExportSession(
-                    asset: composition,
-                    presetName: RecordingVideoCodecResolver.exportPreset(for: codec)
-                ) else {
-                    self.isExporting = false
-                    completion(nil)
-                    return
-                }
-                session.outputURL = outputURL
-                session.outputFileType = .mp4
-                session.audioMix = RecordingAudioMixdown.audioMix(for: composition)
-
-                try await session.export(to: outputURL, as: .mp4)
-                try? FileManager.default.removeItem(at: self.sourceURL)
-                self.isExporting = false
-                completion(outputURL)
-            } catch {
-                try? FileManager.default.removeItem(at: outputURL)
-                self.isExporting = false
-                await MainActor.run {
-                    SaveService.shared.showError("Could not export the video: \(error.localizedDescription) The original recording was kept.")
-                }
-                completion(nil)
             }
         }
     }
@@ -1171,28 +1574,5 @@ private struct CursorModifier: ViewModifier {
 private extension View {
     func cursor(_ cursor: NSCursor) -> some View {
         modifier(CursorModifier(cursor: cursor))
-    }
-}
-
-private struct ProgressOverlayView: View {
-    let title: String
-
-    var body: some View {
-        ZStack {
-            Color.black.opacity(0.2)
-                .ignoresSafeArea()
-
-            VStack(spacing: 10) {
-                ProgressView()
-                    .controlSize(.regular)
-                Text(title)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 14)
-            .background(.ultraThinMaterial)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-        }
     }
 }

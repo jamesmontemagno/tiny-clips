@@ -103,6 +103,7 @@
 		B1000000000000000000000B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000000B /* Assets.xcassets */; };
 		B1000000000000000000000C /* SparkleController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000000F /* SparkleController.swift */; };
 		B1000000000000000000000D /* VideoTrimmerWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000010 /* VideoTrimmerWindow.swift */; };
+		D62000000000000000000001 /* VideoTrimPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = D62000000000000000000003 /* VideoTrimPlan.swift */; };
 		B1000000000000000000000E /* ScreenshotEditorWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000011 /* ScreenshotEditorWindow.swift */; };
 		B1000000000000000000000F /* GifTrimmerWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000012 /* GifTrimmerWindow.swift */; };
 		B10000000000000000000010 /* StartRecordingPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000013 /* StartRecordingPanel.swift */; };
@@ -163,6 +164,7 @@
 		B2000000000000000000000B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000000B /* Assets.xcassets */; };
 		B2000000000000000000000C /* SparkleController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000000F /* SparkleController.swift */; };
 		B2000000000000000000000D /* VideoTrimmerWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000010 /* VideoTrimmerWindow.swift */; };
+		D62000000000000000000002 /* VideoTrimPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = D62000000000000000000003 /* VideoTrimPlan.swift */; };
 		B2000000000000000000000E /* ScreenshotEditorWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000011 /* ScreenshotEditorWindow.swift */; };
 		B2000000000000000000000F /* GifTrimmerWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000012 /* GifTrimmerWindow.swift */; };
 		B20000000000000000000010 /* StartRecordingPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000013 /* StartRecordingPanel.swift */; };
@@ -242,6 +244,7 @@
 		B30000000000000000000001 /* CaptureMathTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000001 /* CaptureMathTests.swift */; };
 		D61700000000000000000004 /* GifTimingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D61700000000000000000005 /* GifTimingTests.swift */; };
 		D61700000000000000000006 /* GifTrimmerTimingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D61700000000000000000007 /* GifTrimmerTimingTests.swift */; };
+		D62000000000000000000004 /* VideoTrimPlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D62000000000000000000005 /* VideoTrimPlanTests.swift */; };
 		D51700000000000000000004 /* SensitiveTextDetectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D51700000000000000000005 /* SensitiveTextDetectionTests.swift */; };
 		7EDAC7000000000000000005 /* ScreenshotRedactionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EDAC7000000000000000004 /* ScreenshotRedactionTests.swift */; };
 		B30000000000000000000433 /* RecordingAudioMixdownTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000433 /* RecordingAudioMixdownTests.swift */; };
@@ -439,6 +442,7 @@
 		A1000000000000000000003E /* ScrollingPanoramaCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollingPanoramaCapture.swift; sourceTree = "<group>"; };
 		A1000000000000000000003F /* ScrollingCapturePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollingCapturePanel.swift; sourceTree = "<group>"; };
 		A10000000000000000000010 /* VideoTrimmerWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoTrimmerWindow.swift; sourceTree = "<group>"; };
+		D62000000000000000000003 /* VideoTrimPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoTrimPlan.swift; sourceTree = "<group>"; };
 		A10000000000000000000011 /* ScreenshotEditorWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotEditorWindow.swift; sourceTree = "<group>"; };
 		A10000000000000000000012 /* GifTrimmerWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifTrimmerWindow.swift; sourceTree = "<group>"; };
 		A10000000000000000000013 /* StartRecordingPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartRecordingPanel.swift; sourceTree = "<group>"; };
@@ -515,6 +519,7 @@
 		A30000000000000000000001 /* CaptureMathTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureMathTests.swift; sourceTree = "<group>"; };
 		D61700000000000000000005 /* GifTimingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifTimingTests.swift; sourceTree = "<group>"; };
 		D61700000000000000000007 /* GifTrimmerTimingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifTrimmerTimingTests.swift; sourceTree = "<group>"; };
+		D62000000000000000000005 /* VideoTrimPlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoTrimPlanTests.swift; sourceTree = "<group>"; };
 		D51700000000000000000005 /* SensitiveTextDetectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensitiveTextDetectionTests.swift; sourceTree = "<group>"; };
 		7EDAC7000000000000000004 /* ScreenshotRedactionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotRedactionTests.swift; sourceTree = "<group>"; };
 		A30000000000000000000433 /* RecordingAudioMixdownTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingAudioMixdownTests.swift; sourceTree = "<group>"; };
@@ -665,6 +670,7 @@
 				A10000000000000000000003 /* SettingsView.swift */,
 				A10000000000000000000004 /* StopRecordingPanel.swift */,
 				A10000000000000000000010 /* VideoTrimmerWindow.swift */,
+				D62000000000000000000003 /* VideoTrimPlan.swift */,
 				A10000000000000000000011 /* ScreenshotEditorWindow.swift */,
 				A10000000000000000000034 /* ScreenshotEditorScene.swift */,
 				A10000000000000000000035 /* ScreenshotEditorModels.swift */,
@@ -828,6 +834,7 @@
 				A30000000000000000000001 /* CaptureMathTests.swift */,
 				D61700000000000000000005 /* GifTimingTests.swift */,
 				D61700000000000000000007 /* GifTrimmerTimingTests.swift */,
+				D62000000000000000000005 /* VideoTrimPlanTests.swift */,
 				D51700000000000000000005 /* SensitiveTextDetectionTests.swift */,
 				7EDAC7000000000000000004 /* ScreenshotRedactionTests.swift */,
 				A30000000000000000000433 /* RecordingAudioMixdownTests.swift */,
@@ -1074,6 +1081,7 @@
 				B1000000000000000000000A /* PermissionManager.swift in Sources */,
 				B1000000000000000000000C /* SparkleController.swift in Sources */,
 				B1000000000000000000000D /* VideoTrimmerWindow.swift in Sources */,
+				D62000000000000000000001 /* VideoTrimPlan.swift in Sources */,
 				B1000000000000000000000E /* ScreenshotEditorWindow.swift in Sources */,
 				B10000000000000000000034 /* ScreenshotEditorScene.swift in Sources */,
 				B10000000000000000000035 /* ScreenshotEditorModels.swift in Sources */,
@@ -1226,6 +1234,7 @@
 				B2000000000000000000000A /* PermissionManager.swift in Sources */,
 				B2000000000000000000000C /* SparkleController.swift in Sources */,
 				B2000000000000000000000D /* VideoTrimmerWindow.swift in Sources */,
+				D62000000000000000000002 /* VideoTrimPlan.swift in Sources */,
 				B2000000000000000000000E /* ScreenshotEditorWindow.swift in Sources */,
 				B20000000000000000000034 /* ScreenshotEditorScene.swift in Sources */,
 				B20000000000000000000035 /* ScreenshotEditorModels.swift in Sources */,
@@ -1354,6 +1363,7 @@
 				B30000000000000000000001 /* CaptureMathTests.swift in Sources */,
 				D61700000000000000000004 /* GifTimingTests.swift in Sources */,
 				D61700000000000000000006 /* GifTrimmerTimingTests.swift in Sources */,
+				D62000000000000000000004 /* VideoTrimPlanTests.swift in Sources */,
 				D51700000000000000000004 /* SensitiveTextDetectionTests.swift in Sources */,
 				7EDAC7000000000000000005 /* ScreenshotRedactionTests.swift in Sources */,
 				B30000000000000000000433 /* RecordingAudioMixdownTests.swift in Sources */,

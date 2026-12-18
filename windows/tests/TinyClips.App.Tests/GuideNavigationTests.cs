@@ -175,7 +175,7 @@ public sealed class GuideNavigationTests
     [Theory]
     [InlineData("capture", "WebP|Scroll (P)|overlap|Recognize Text|clipboard")]
     [InlineData("editor", "curved arrows|Solid|Find sensitive text|Fill or Fit|9:16|Save a copy")]
-    [InlineData("recording", "system audio|microphone|GIF captures neither|Teleprompter|pause/resume|Copy frame|Export frame")]
+    [InlineData("recording", "system audio|microphone|GIF captures neither|Teleprompter|pause/resume|Frame menu|PNG|original")]
     [InlineData("studio", "editable layers|separate|0.25×|SRT|WebVTT|downloaded|.tinyclips|Drafts|Export")]
     [InlineData("library", "Smart Collections|notes|batch|Archive|Delete|Windows Share|earlier version|copy or open|not remote deletion")]
     [InlineData("agents", ".NET 10 SDK|same OS account|Scopes|approval|Revoke|audit log|tokens")]

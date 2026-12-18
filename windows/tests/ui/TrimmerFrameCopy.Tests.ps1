@@ -46,12 +46,31 @@ function Find-Control([string]$id) {
     $condition = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::AutomationIdProperty, $id)
     $element = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+    if ($null -eq $element) {
+        # Open menu flyouts are hosted in a popup outside the window subtree.
+        $inApp = [System.Windows.Automation.AndCondition]::new($condition,
+            [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $AppPid))
+        $element = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst(
+            [System.Windows.Automation.TreeScope]::Descendants, $inApp)
+    }
     if ($null -eq $element) { throw "Missing control: $id" }
     return $element
 }
 
+function Open-FrameMenu {
+    $menu = Find-Control 'VideoFrameMenuButton'
+    $menu.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $deadline = (Get-Date).AddSeconds(5)
+    do {
+        Start-Sleep -Milliseconds 100
+        try { return Find-Control $args[0] } catch { }
+    } while ((Get-Date) -lt $deadline)
+    throw "Frame menu did not show $($args[0])."
+}
+
 function Read-Controls {
-    # Covers the trim bar's accessible values, speed, audio choice and playback state.
+    # Covers the trim bar's accessible values, audio choice and playback state.
     $elements = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
         [System.Windows.Automation.Condition]::TrueCondition)
     @(
@@ -72,21 +91,21 @@ function Read-Controls {
     ) -join "`n"
 }
 
-$copy = Find-Control 'VideoCopyFrameButton'
-if (-not $copy.Current.IsEnabled -or $copy.Current.IsOffscreen) { throw 'Copy Frame is not ready/visible.' }
-if ($copy.Current.Name -ne 'Copy current frame to clipboard') { throw 'Copy Frame has an unexpected accessible name.' }
 $play = Find-Control 'VideoPlayToggle'
 $playPattern = $play.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
 if ($playPattern.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::Off) {
     throw 'Pause the video at a known fixture frame before running this check.'
 }
 $controlsBefore = Read-Controls
+$copy = Open-FrameMenu 'VideoCopyFrameButton'
+if (-not $copy.Current.IsEnabled -or $copy.Current.IsOffscreen) { throw 'Copy Frame is not ready/visible.' }
+if ($copy.Current.Name -ne 'Copy current frame to clipboard') { throw 'Copy Frame has an unexpected accessible name.' }
 [System.Windows.Forms.Clipboard]::Clear()
-Invoke-UI focus 'VideoCopyFrameButton' @target | Out-Null
+$copy.SetFocus()
 Invoke-UI send-keys 'enter' @target --via send-input | Out-Null
 $deadline = (Get-Date).AddSeconds(15)
 do {
-    $status = (Find-Control 'VideoFrameCopyStatus').Current.Name
+    $status = (Find-Control 'VideoTrimmerStatus').Current.Name
     if ($status -eq 'Frame copied to clipboard.') { break }
     if ($status -like 'Could not*') { throw $status }
     Start-Sleep -Milliseconds 100
@@ -107,12 +126,13 @@ try {
     if ($clipboard.Width -ne $ExpectedWidth -or $clipboard.Height -ne $ExpectedHeight) {
         throw 'Copied dimensions do not match the known source fixture resolution.'
     }
-    Invoke-UI invoke 'VideoExportFrameButton' @target | Out-Null
+    $export = Open-FrameMenu 'VideoExportFrameButton'
+    $export.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $deadline = (Get-Date).AddSeconds(15)
     do {
         $newFiles = @(Get-ChildItem -LiteralPath $ExportDirectory -Filter '*.png' -File |
             Where-Object { $_.FullName -notin $before })
-        if ($newFiles.Count -eq 1 -and (Find-Control 'VideoExportFrameButton').Current.IsEnabled) { break }
+        if ($newFiles.Count -eq 1 -and (Find-Control 'VideoFrameMenuButton').Current.IsEnabled) { break }
         Start-Sleep -Milliseconds 100
     } while ((Get-Date) -lt $deadline)
     if ($newFiles.Count -ne 1) { throw 'Expected exactly one exported PNG.' }

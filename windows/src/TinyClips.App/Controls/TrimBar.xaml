@@ -19,6 +19,21 @@
             x:Name="TrackBg"
             Background="{ThemeResource ControlStrongFillColorDefaultBrush}"
             CornerRadius="6" />
+        <!--  Optional source waveform (video only). Decorative: hidden from automation.  -->
+        <Path
+            x:Name="SourceWave"
+            AutomationProperties.AccessibilityView="Raw"
+            Fill="{ThemeResource TextFillColorTertiaryBrush}"
+            IsHitTestVisible="False"
+            Opacity="0.45"
+            Visibility="Collapsed" />
+        <Path
+            x:Name="KeptWave"
+            AutomationProperties.AccessibilityView="Raw"
+            Fill="{ThemeResource TextFillColorPrimaryBrush}"
+            IsHitTestVisible="False"
+            Opacity="0.8"
+            Visibility="Collapsed" />
         <Border
             x:Name="ActiveRegion"
             Background="{ThemeResource AccentFillColorDefaultBrush}"

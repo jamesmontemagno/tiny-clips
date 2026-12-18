@@ -6,6 +6,7 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:local="using:TinyClips.App"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:studio="using:TinyClips.App.Controls.Studio"
     Title="Tiny Clips — Trim Video"
     mc:Ignorable="d">
     <Window.SystemBackdrop>
@@ -14,6 +15,7 @@
 
     <Grid x:Name="RootGrid">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
@@ -26,16 +28,45 @@
             Grid.Row="0"
             AutomationProperties.AutomationId="VideoTrimmerTitleBar"
             IsPaneToggleButtonVisible="False"
-            Title="Trim Video">
+            Title="Trim video">
             <TitleBar.IconSource>
                 <ImageIconSource ImageSource="/Assets/AppIcon.ico" />
             </TitleBar.IconSource>
         </TitleBar>
 
-        <!--  Preview  -->
+        <!--  Header: which recording, and whether it is saved.  -->
         <Grid
             Grid.Row="1"
-            Margin="16,0,16,16"
+            Margin="16,0,16,8"
+            ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock
+                x:Name="SourceLabel"
+                VerticalAlignment="Center"
+                AutomationProperties.AutomationId="VideoSourceLabel"
+                Style="{StaticResource BodyStrongTextBlockStyle}"
+                TextTrimming="CharacterEllipsis" />
+            <Button
+                x:Name="OpenInStudioButton"
+                Grid.Column="1"
+                AutomationProperties.AutomationId="VideoOpenInStudioButton"
+                AutomationProperties.Name="Open in Studio"
+                Click="OnOpenInStudio"
+                ToolTipService.ToolTip="Edit this video in Studio with zooms, backgrounds, cuts, and speed. Trim changes made here are not carried over.">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon FontSize="14" Glyph="&#xE81E;" />
+                    <TextBlock Text="Open in Studio" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <!--  Preview: the largest element.  -->
+        <Grid
+            Grid.Row="2"
+            Margin="16,0,16,12"
             Background="{ThemeResource SubtleFillColorTertiaryBrush}"
             CornerRadius="{ThemeResource OverlayCornerRadius}">
             <MediaPlayerElement
@@ -46,227 +77,345 @@
                 Stretch="Uniform" />
         </Grid>
 
-        <!--  Trim range  -->
+        <!--  Transport, timeline and marks: all on the source clock.  -->
         <StackPanel
-            Grid.Row="2"
+            Grid.Row="3"
             Margin="16,0,16,12"
             Spacing="8">
-            <Grid ColumnSpacing="12">
+            <Grid ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBlock
+                <Button
+                    x:Name="PrevFrameButton"
                     Grid.Column="0"
-                    HorizontalAlignment="Left"
-                    Style="{StaticResource CaptionTextBlockStyle}">
-                    <Run Text="Start: " /><Run x:Name="StartLabel" Text="0:00.0" />
-                </TextBlock>
-                <TextBlock
-                    x:Name="DurationLabel"
-                    Grid.Column="1"
-                    HorizontalAlignment="Center"
-                    Style="{StaticResource BodyStrongTextBlockStyle}"
-                    Text="Duration: 0:00.0" />
-                <TextBlock
-                    Grid.Column="2"
-                    HorizontalAlignment="Right"
-                    Style="{StaticResource CaptionTextBlockStyle}">
-                    <Run Text="End: " /><Run x:Name="EndLabel" Text="0:00.0" />
-                </TextBlock>
-            </Grid>
-
-            <local:TrimBar
-                x:Name="TrimBar"
-                Margin="0,6,0,2"
-                AutomationProperties.AutomationId="VideoTrimBar"
-                AutomationProperties.Name="Trim range and playback position"
-                EndFractionChanged="OnTrimEndChanged"
-                RangeChanged="OnTrimRangeChanged"
-                SeekRequested="OnTrimSeek"
-                StartFractionChanged="OnTrimStartChanged" />
-
-            <!--  Playback + frame stepper: play/pause, nudge a frame at a time, export the current frame.  -->
-            <Grid Margin="0,4,0,0" ColumnSpacing="8">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+                    AutomationProperties.AutomationId="VideoPrevFrameButton"
+                    AutomationProperties.AcceleratorKey="Left"
+                    AutomationProperties.Name="Previous frame"
+                    Click="OnPrevFrame"
+                    ToolTipService.ToolTip="Previous frame (Left Arrow)">
+                    <FontIcon FontSize="14" Glyph="&#xE76B;" />
+                </Button>
                 <ToggleButton
                     x:Name="PlayToggle"
-                    Grid.Column="0"
+                    Grid.Column="1"
                     AutomationProperties.AutomationId="VideoPlayToggle"
-                    AutomationProperties.Name="Play preview"
+                    AutomationProperties.AcceleratorKey="Space"
+                    AutomationProperties.Name="Play selection"
                     Checked="OnPlayToggled"
-                    Unchecked="OnPlayToggled"
-                    ToolTipService.ToolTip="Play or pause the preview">
+                    ToolTipService.ToolTip="Play selection (Space)"
+                    Unchecked="OnPlayToggled">
                     <FontIcon x:Name="PlayIcon" FontSize="14" Glyph="&#xE768;" />
                 </ToggleButton>
                 <Button
-                    Grid.Column="1"
-                    AutomationProperties.AutomationId="VideoPrevFrameButton"
-                    AutomationProperties.Name="Step back one frame"
-                    Click="OnPrevFrame"
-                    ToolTipService.ToolTip="Step back one frame">
-                    <FontIcon FontSize="14" Glyph="&#xE76B;" />
-                </Button>
-                <Button
+                    x:Name="NextFrameButton"
                     Grid.Column="2"
                     AutomationProperties.AutomationId="VideoNextFrameButton"
-                    AutomationProperties.Name="Step forward one frame"
+                    AutomationProperties.AcceleratorKey="Right"
+                    AutomationProperties.Name="Next frame"
                     Click="OnNextFrame"
-                    ToolTipService.ToolTip="Step forward one frame">
+                    ToolTipService.ToolTip="Next frame (Right Arrow)">
                     <FontIcon FontSize="14" Glyph="&#xE76C;" />
                 </Button>
                 <TextBlock
                     x:Name="PositionLabel"
                     Grid.Column="3"
-                    HorizontalAlignment="Center"
+                    Margin="8,0"
                     VerticalAlignment="Center"
+                    AutomationProperties.AutomationId="VideoPositionLabel"
+                    FontFamily="Consolas"
                     Style="{StaticResource CaptionTextBlockStyle}"
-                    Text="Position: 0:00.0" />
-                <Button
-                    x:Name="ExportFrameButton"
+                    Text="00:00.000 / 00:00.000" />
+                <DropDownButton
+                    x:Name="SpeedButton"
                     Grid.Column="4"
-                    AutomationProperties.AutomationId="VideoExportFrameButton"
-                    AutomationProperties.Name="Export current frame as PNG"
-                    Click="OnExportFrame"
-                    ToolTipService.ToolTip="Export the current frame as a PNG image">
+                    AutomationProperties.AutomationId="VideoPreviewSpeedButton"
+                    AutomationProperties.Name="Preview speed, 1x"
+                    Content="Preview speed: 1x"
+                    ToolTipService.ToolTip="Changes playback in this window only. The saved video always plays at 1x.">
+                    <DropDownButton.Flyout>
+                        <MenuFlyout x:Name="SpeedMenu" Placement="Top" />
+                    </DropDownButton.Flyout>
+                </DropDownButton>
+                <DropDownButton
+                    x:Name="FrameMenuButton"
+                    Grid.Column="5"
+                    AutomationProperties.AutomationId="VideoFrameMenuButton"
+                    AutomationProperties.Name="Frame actions"
+                    ToolTipService.ToolTip="Copy or save the frame at the playhead">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <FontIcon FontSize="14" Glyph="&#xE722;" />
-                        <TextBlock Text="Export frame" />
+                        <TextBlock Text="Frame" />
                     </StackPanel>
-                </Button>
+                    <DropDownButton.Flyout>
+                        <MenuFlyout Placement="Top">
+                            <MenuFlyoutItem
+                                x:Name="CopyFrameButton"
+                                AutomationProperties.AutomationId="VideoCopyFrameButton"
+                                AutomationProperties.Name="Copy current frame to clipboard"
+                                Click="OnCopyFrame"
+                                IsEnabled="False"
+                                Text="Copy frame">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE8C8;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem
+                                x:Name="ExportFrameButton"
+                                AutomationProperties.AutomationId="VideoExportFrameButton"
+                                AutomationProperties.Name="Export current frame as PNG"
+                                Click="OnExportFrame"
+                                IsEnabled="False"
+                                Text="Save frame as PNG">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE74E;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                        </MenuFlyout>
+                    </DropDownButton.Flyout>
+                </DropDownButton>
+            </Grid>
+
+            <local:TrimBar
+                x:Name="TrimBar"
+                Margin="0,2"
+                AutomationProperties.AutomationId="VideoTrimBar"
+                AutomationProperties.Name="Playhead and trim range"
+                EndFractionChanged="OnTrimEndChanged"
+                RangeChanged="OnTrimRangeChanged"
+                SeekRequested="OnTrimSeek"
+                StartFractionChanged="OnTrimStartChanged" />
+            <TextBlock
+                x:Name="WaveformStatus"
+                AutomationProperties.AutomationId="VideoWaveformStatus"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                Visibility="Collapsed" />
+
+            <!--  In / Out marks.  -->
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
                 <Button
-                    x:Name="CopyFrameButton"
-                    Grid.Column="5"
-                    AutomationProperties.AutomationId="VideoCopyFrameButton"
-                    AutomationProperties.Name="Copy current frame to clipboard"
-                    Click="OnCopyFrame"
+                    x:Name="SetInButton"
+                    Grid.Column="0"
+                    AutomationProperties.AcceleratorKey="I"
+                    AutomationProperties.AutomationId="VideoSetInButton"
+                    Click="OnSetIn"
+                    Content="Set In (I)"
+                    ToolTipService.ToolTip="Start the selection at the playhead (I)" />
+                <studio:StudioTrimThumb
+                    x:Name="InValue"
+                    Grid.Column="1"
+                    Padding="8,4"
+                    VerticalAlignment="Center"
+                    AutomationProperties.AutomationId="VideoInValue"
+                    AutomationProperties.HelpText="Use Left and Right Arrow to move In by one frame."
+                    AutomationProperties.Name="In"
+                    CornerRadius="{ThemeResource ControlCornerRadius}">
+                    <TextBlock x:Name="InLabel" FontFamily="Consolas" Text="00:00.000" />
+                </studio:StudioTrimThumb>
+                <TextBlock
+                    x:Name="SelectionLabel"
+                    Grid.Column="2"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    AutomationProperties.AutomationId="VideoSelectionLabel"
+                    Style="{StaticResource BodyStrongTextBlockStyle}"
+                    Text="0 s selected" />
+                <studio:StudioTrimThumb
+                    x:Name="OutValue"
+                    Grid.Column="3"
+                    Padding="8,4"
+                    VerticalAlignment="Center"
+                    AutomationProperties.AutomationId="VideoOutValue"
+                    AutomationProperties.HelpText="Use Left and Right Arrow to move Out by one frame."
+                    AutomationProperties.Name="Out"
+                    CornerRadius="{ThemeResource ControlCornerRadius}">
+                    <TextBlock x:Name="OutLabel" FontFamily="Consolas" Text="00:00.000" />
+                </studio:StudioTrimThumb>
+                <Button
+                    x:Name="SetOutButton"
+                    Grid.Column="4"
+                    AutomationProperties.AcceleratorKey="O"
+                    AutomationProperties.AutomationId="VideoSetOutButton"
+                    Click="OnSetOut"
+                    Content="Set Out (O)"
+                    ToolTipService.ToolTip="End the selection at the playhead (O). The frame at the playhead is not included." />
+            </Grid>
+
+            <!--  Edit commands.  -->
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Button
+                    x:Name="ResetButton"
+                    Grid.Column="0"
+                    AutomationProperties.AutomationId="VideoResetEditsButton"
+                    Click="OnResetEdits"
+                    Content="Reset edits"
                     IsEnabled="False"
-                    ToolTipService.ToolTip="Copy the current frame to the clipboard without saving a file">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon FontSize="14" Glyph="&#xE8C8;" />
-                        <TextBlock Text="Copy frame" />
-                    </StackPanel>
-                </Button>
+                    ToolTipService.ToolTip="Select the full recording with its original sound and play at 1x" />
+                <DropDownButton
+                    x:Name="SelectionMenuButton"
+                    Grid.Column="1"
+                    AutomationProperties.AutomationId="VideoSelectionMenuButton"
+                    Content="Selection actions">
+                    <DropDownButton.Flyout>
+                        <MenuFlyout Placement="Top">
+                            <MenuFlyoutItem
+                                AutomationProperties.AutomationId="VideoPlaySelectionItem"
+                                Click="OnPlaySelection"
+                                Text="Play selection">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE768;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem
+                                AutomationProperties.AutomationId="VideoGoToInItem"
+                                Click="OnGoToIn"
+                                Text="Go to In" />
+                            <MenuFlyoutItem
+                                AutomationProperties.AutomationId="VideoGoToOutItem"
+                                Click="OnGoToOut"
+                                Text="Go to Out" />
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem
+                                AutomationProperties.AutomationId="VideoClearInItem"
+                                Click="OnClearIn"
+                                Text="Move In to start" />
+                            <MenuFlyoutItem
+                                AutomationProperties.AutomationId="VideoClearOutItem"
+                                Click="OnClearOut"
+                                Text="Move Out to end" />
+                        </MenuFlyout>
+                    </DropDownButton.Flyout>
+                </DropDownButton>
+                <CheckBox
+                    x:Name="RemoveAudioCheck"
+                    Grid.Column="3"
+                    VerticalAlignment="Center"
+                    AutomationProperties.AutomationId="VideoRemoveAudioCheck"
+                    AutomationProperties.Name="Remove audio from MP4"
+                    Checked="OnRemoveAudioChanged"
+                    Content="Remove audio from MP4"
+                    IsEnabled="False"
+                    ToolTipService.ToolTip="Save the video without its recorded sound. The preview is muted while this is on."
+                    Unchecked="OnRemoveAudioChanged" />
+                <DropDownButton
+                    x:Name="MoreButton"
+                    Grid.Column="4"
+                    AutomationProperties.AutomationId="VideoMoreButton"
+                    AutomationProperties.Name="More actions"
+                    ToolTipService.ToolTip="More actions">
+                    <FontIcon FontSize="14" Glyph="&#xE712;" />
+                    <DropDownButton.Flyout>
+                        <MenuFlyout Placement="Top">
+                            <MenuFlyoutItem
+                                x:Name="DeleteVideoButton"
+                                AutomationProperties.AutomationId="VideoDeleteButton"
+                                AutomationProperties.Name="Delete original recording"
+                                Click="OnDeleteVideo"
+                                Text="Delete original…">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE74D;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                        </MenuFlyout>
+                    </DropDownButton.Flyout>
+                </DropDownButton>
             </Grid>
 
             <TextBlock
-                x:Name="FrameCopyStatus"
-                AutomationProperties.AutomationId="VideoFrameCopyStatus"
+                x:Name="StatusText"
+                AutomationProperties.AutomationId="VideoTrimmerStatus"
                 AutomationProperties.LiveSetting="Polite"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                 Style="{StaticResource CaptionTextBlockStyle}"
                 TextWrapping="Wrap" />
-            <ProgressBar
-                x:Name="BusyBar"
-                Margin="0,4,0,0"
-                IsIndeterminate="True"
-                Visibility="Collapsed" />
+            <InfoBar
+                x:Name="SaveErrorBar"
+                AutomationProperties.AutomationId="VideoSaveErrorBar"
+                AutomationProperties.LiveSetting="Assertive"
+                IsClosable="True"
+                IsOpen="False"
+                Severity="Error"
+                Title="The copy was not saved">
+                <InfoBar.ActionButton>
+                    <Button
+                        x:Name="RetryButton"
+                        AutomationProperties.AutomationId="VideoSaveRetryButton"
+                        Click="OnRetrySave"
+                        Content="Retry" />
+                </InfoBar.ActionButton>
+            </InfoBar>
         </StackPanel>
 
-        <!--  Footer: speed + primary actions  -->
+        <!--  Footer: the result described as a file, and the one primary action.  -->
         <Grid
-            Grid.Row="3"
+            Grid.Row="4"
             Margin="16,0,16,16"
             Padding="16,12"
             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
             BorderThickness="1"
-            RowSpacing="12"
+            ColumnSpacing="12"
             CornerRadius="{ThemeResource OverlayCornerRadius}">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-
-            <StackPanel
-                Grid.Column="0"
-                VerticalAlignment="Center"
-                Orientation="Horizontal"
-                Spacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Spacing="2">
                 <TextBlock
-                    VerticalAlignment="Center"
+                    x:Name="ResultSummary"
+                    AutomationProperties.AutomationId="VideoResultSummary"
                     Style="{StaticResource BodyStrongTextBlockStyle}"
-                    Text="Speed" />
-                <ComboBox
-                    x:Name="SpeedCombo"
-                    MinWidth="96"
-                    AutomationProperties.AutomationId="VideoSpeedCombo"
-                    AutomationProperties.Name="Playback and output speed"
-                    SelectionChanged="OnSpeedChanged"
-                    ToolTipService.ToolTip="Adjusts preview speed (output speed is not supported for video).">
-                    <ComboBoxItem Content="0.1x" Tag="0.1" />
-                    <ComboBoxItem Content="0.25x" Tag="0.25" />
-                    <ComboBoxItem Content="0.5x" Tag="0.5" />
-                    <ComboBoxItem Content="0.75x" Tag="0.75" />
-                    <ComboBoxItem Content="1x" Tag="1" />
-                    <ComboBoxItem Content="1.25x" Tag="1.25" />
-                    <ComboBoxItem Content="1.5x" Tag="1.5" />
-                    <ComboBoxItem Content="1.75x" Tag="1.75" />
-                    <ComboBoxItem Content="2x" Tag="2" />
-                    <ComboBoxItem Content="2.5x" Tag="2.5" />
-                    <ComboBoxItem Content="3x" Tag="3" />
-                    <ComboBoxItem Content="4x" Tag="4" />
-                    <ComboBoxItem Content="5x" Tag="5" />
-                </ComboBox>
-                <CheckBox
-                    x:Name="RemoveAudioCheck"
-                    VerticalAlignment="Center"
-                    AutomationProperties.AutomationId="VideoRemoveAudioCheck"
-                    AutomationProperties.Name="Remove audio from export"
-                    Content="Remove audio"
-                    ToolTipService.ToolTip="Remove the audio track from the exported video." />
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    x:Name="OriginalPolicy"
+                    AutomationProperties.AutomationId="VideoOriginalPolicy"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    TextWrapping="Wrap" />
             </StackPanel>
-
             <StackPanel
-                Grid.Row="1"
-                HorizontalAlignment="Right"
+                Grid.Column="1"
                 VerticalAlignment="Center"
                 Orientation="Horizontal"
                 Spacing="8">
-                <Button
-                    x:Name="DeleteVideoButton"
-                    AutomationProperties.AutomationId="VideoDeleteButton"
-                    AutomationProperties.Name="Delete recording"
-                    Click="OnDeleteVideo"
-                    ToolTipService.ToolTip="Permanently delete this recording and close the trimmer">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon FontSize="14" Glyph="&#xE74D;" />
-                        <TextBlock Text="Delete" />
-                    </StackPanel>
-                </Button>
-                <Button
-                    x:Name="OpenInStudioButton"
-                    AutomationProperties.AutomationId="VideoOpenInStudioButton"
-                    AutomationProperties.Name="Open in Studio"
-                    Click="OnOpenInStudio"
-                    ToolTipService.ToolTip="Edit this video in Studio with zooms, backgrounds, cuts, and speed. Trim changes made here are not carried over.">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon FontSize="14" Glyph="&#xE81E;" />
-                        <TextBlock Text="Open in Studio" />
-                    </StackPanel>
-                </Button>
+                <ProgressRing
+                    x:Name="SavingRing"
+                    Width="20"
+                    Height="20"
+                    AutomationProperties.Name="Saving"
+                    IsActive="False"
+                    Visibility="Collapsed" />
                 <Button
                     x:Name="CancelButton"
                     AutomationProperties.AutomationId="VideoTrimmerCloseButton"
                     Click="OnDone"
-                    Content="Cancel" />
+                    Content="Close" />
                 <Button
-                    x:Name="SaveOriginalButton"
-                    AutomationProperties.AutomationId="VideoSaveOriginalButton"
-                    Click="OnSaveOriginal"
-                    Content="Keep original" />
-                <Button
-                    x:Name="SaveTrimmedButton"
-                    AutomationProperties.AutomationId="VideoSaveTrimmedButton"
-                    Click="OnSaveTrimmed"
-                    Content="Save trimmed"
+                    x:Name="PrimaryButton"
+                    AutomationProperties.AutomationId="VideoSaveButton"
+                    Click="OnPrimary"
+                    Content="Done"
+                    IsEnabled="False"
                     Style="{StaticResource AccentButtonStyle}" />
             </StackPanel>
         </Grid>
