@@ -337,6 +337,8 @@ internal sealed class StudioPreviewSeekPolicy
     /// <summary>The timeline frame every player is known to show, or -1 while that is not known.</summary>
     public long SettledFrame => _settled;
 
+    public long ConfirmedFrame => _settledConfirmed ? _settled : -1;
+
     /// <summary>Times the clock was given a position.</summary>
     public long SeeksIssued { get; private set; }
 

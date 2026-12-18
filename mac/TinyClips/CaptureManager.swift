@@ -4340,8 +4340,7 @@ class CaptureManager: ObservableObject {
             isUnsavedTake: !saveImmediately
         ) { [weak self] result in
             guard let self else { return }
-            // The trimmer saves in place and retries its own failures, so only permanent files
-            // arrive here. A recording that was already announced is not announced again.
+            // Studio takes over the picker return without a movie save or original-file follow-up.
             if let editedURL = result.editedURL {
                 SaveService.shared.handleSavedFile(
                     url: editedURL,
@@ -4355,7 +4354,7 @@ class CaptureManager: ObservableObject {
                 SaveService.shared.handleSavedFile(url: takeURL, type: .video)
             }
             if !saveImmediately {
-                // The unsaved take was moved, copied, or discarded; its temporary file is no longer needed.
+                // A Studio continuation arrives only after the owned copy and its preview are ready.
                 try? FileManager.default.removeItem(at: url)
             }
             // Defer release so the window isn't deallocated mid-callback. Only this window is
@@ -4363,11 +4362,18 @@ class CaptureManager: ObservableObject {
             let closed = windowRef
             DispatchQueue.main.async { [self] in
                 self.trimmerWindows.removeAll { $0 === closed }
-                self.editorWindowClosed { [weak self] in
-                    if reopenPickerAfterClose,
-                       CaptureSettings.shared.shouldShowCapturePickerAfterCapture(for: .video) {
-                        self?.showRecordingPicker(for: .video)
+                let finished: @MainActor () -> Void = { [weak self] in
+                    self?.editorWindowClosed { [weak self] in
+                        if reopenPickerAfterClose,
+                           CaptureSettings.shared.shouldShowCapturePickerAfterCapture(for: .video) {
+                            self?.showRecordingPicker(for: .video)
+                        }
                     }
+                }
+                if let projectID = result.studioProjectID {
+                    StudioWindowRegistry.shared.afterClose(projectID: projectID, perform: finished)
+                } else {
+                    finished()
                 }
             }
         }

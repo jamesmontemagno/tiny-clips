@@ -224,9 +224,10 @@ private struct GuideWindowView: View {
             }
             sectionCard(title: "Trim or take a frame", icon: "scissors") {
                 feature("Keep only what matters", "Enable the video or GIF trimmer in Settings, or reopen a capture from the library. In the video trimmer, press I and O to set In and Out at the playhead, or drag the handles over the waveform. The footer shows what will be saved: a saved recording gets a new copy and the original is kept. Output speed changes the saved video's length, and video can be saved without audio.")
-                feature("Unsaved videos", "With Save immediately off, the trimmer holds the only copy. Save the selection only, or turn on Also keep full recording to save both. Closing always asks before discarding it.")
+                feature("Continue in Studio", "Start a draft at the playhead with editable trim and mute. If a project already uses the video, open it unchanged or make a separate copy. Studio plays original audio only at 1x. To keep sound at another speed, save in the trimmer.")
+                feature("Unsaved videos", "With Save immediately off, save just the selection or turn on Also keep full recording to save both. Keep take in Studio stores the full recording, including excluded footage and audio, inside the draft instead. Closing asks before discarding the only copy.")
                 feature("Still images", "Step through frames, then use the Frame menu to copy the frame at the playhead or save it as an image, without saving the video.")
-                feature("Need editable layers?", "Record Video always makes an ordinary recording. Start Studio Recording… instead when you want to change the camera layout or add timeline edits afterward.")
+                feature("Need editable layers?", "Record Video makes a single layer you can zoom or annotate. Start Studio Recording… instead to change the camera layout afterward.")
             }
             sectionCard(title: "Edit a GIF", icon: "crop") {
                 feature("Check the loop", "Set In and Out, choose the speed, and play the selection. Crop applies to every frame. Arrows move the crop, Option + arrows resize it, and Esc cancels. Use More to copy or save a frame. Leave Fit to Size off for Save Trimmed.")

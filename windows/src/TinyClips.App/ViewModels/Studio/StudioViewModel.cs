@@ -408,6 +408,9 @@ public sealed partial class StudioViewModel : ObservableObject
     /// <summary>Opens the project. Finishes when the editor is ready or unavailable, and never fails.</summary>
     public Task LoadAsync() => _session.LoadAsync();
 
+    internal Task LoadFromTrimmerAsync(StudioTrimmerDraft draft, double initialSourceTime) =>
+        _session.LoadFromTrimmerAsync(draft, initialSourceTime);
+
     // Commands
 
     /// <summary>True while a pointer is dragging something. The keys that change the project wait until it lets go.</summary>

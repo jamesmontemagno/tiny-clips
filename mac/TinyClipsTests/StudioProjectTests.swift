@@ -864,6 +864,147 @@ final class StudioProjectTests: XCTestCase {
         XCTAssertNil(first.sources.events)
     }
 
+    func testStudioKeepsFullUnsavedTakeWithoutPathAndCanRestoreItsSoundAndRange() throws {
+        let store = StudioProjectStore(rootURL: directoryURL)
+        let url = directoryURL.appendingPathComponent("temporary-take-01234.mp4")
+        let original = Data("complete take and audio".utf8)
+        try original.write(to: url)
+        let identity = try store.videoSourceIdentity(at: url)
+        var request = flatRequest(videoURL: url)
+        request.identityBeforeReadingMetadata = identity
+        request.duration = 10
+        let plan = VideoTrimPlan(duration: 10, start: 2, end: 8, speed: 2, sourceIsSaved: false)
+        let transfer = try StudioTrimmerHandoff(url: url, source: identity, plan: plan, playhead: 5, frame: 1.0 / 30)
+        XCTAssertThrowsError(try store.commitTrimmerDraft(store.prepareFlatVideo(request: request, forTrimmer: true),
+                                                         handoff: transfer, useSelectedSpeed: true, expectedMatchID: nil))
+        request.copyVideo = true
+        let staged = try store.prepareFlatVideo(request: request, forTrimmer: true)
+        let draft = try XCTUnwrap(store.commitTrimmerDraft(staged, handoff: transfer, useSelectedSpeed: true, expectedMatchID: nil))
+        XCTAssertTrue(draft.matches(transfer))
+        XCTAssertEqual(try Data(contentsOf: url), original)
+        try FileManager.default.removeItem(at: url)
+        let reopened = StudioProjectStore(rootURL: directoryURL)
+        let project = try reopened.load(id: draft.project.id)
+        let paths = try reopened.paths(for: project)
+        XCTAssertEqual(try reopened.videoSourceIdentity(at: paths.screenURL), draft.media)
+        XCTAssertEqual(try Data(contentsOf: paths.screenURL), original)
+        XCTAssertFalse(try String(contentsOf: paths.projectJSONURL, encoding: .utf8).contains("temporary-take"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: paths.projectDirectory.appendingPathComponent("imported-video-source.json").path))
+        XCTAssertNil(try reopened.savedDestination(id: project.id))
+        XCTAssertEqual(project.schemaVersion, 1)
+        XCTAssertEqual(project.sources.extra["mediaKind"], .string("flatVideo"))
+        XCTAssertFalse(project.sources.screen.external)
+        XCTAssertEqual(project.sources.screen.duration, 10)
+        XCTAssertNil(project.sources.camera)
+        XCTAssertNil(project.sources.events)
+        XCTAssertFalse(project.audio.muted)
+        var editor = StudioEditorModel(project: project)
+        XCTAssertEqual(editor.outputDuration, 3)
+        XCTAssertEqual(editor.outputTime(forSourceTime: transfer.initialSourceTime), 1.5)
+        _ = editor.setSpeedRate(at: 0, to: 1)
+        XCTAssertFalse(editor.project.audio.muted)
+        editor.setTrim(start: 0, end: nil)
+        XCTAssertEqual(editor.outputDuration, 10)
+    }
+
+    func testSavedTrimmerSelectionBecomesTheNormalImportWithEitherOwnershipPolicy() throws {
+        let store = StudioProjectStore(rootURL: directoryURL)
+        for owned in [false, true] {
+            let url = directoryURL.appendingPathComponent(owned ? "owned.mov" : "reference.mov")
+            try Data("full video".utf8).write(to: url)
+            let source = try store.videoSourceIdentity(at: url)
+            var request = flatRequest(videoURL: url)
+            request.identityBeforeReadingMetadata = source
+            request.copyVideo = owned
+            let plan = VideoTrimPlan(duration: 5, start: 0.12345, end: 4.75, speed: 2, sourceIsSaved: true)
+            let handoff = try StudioTrimmerHandoff(url: url, source: source, plan: plan, playhead: 2, frame: 1.0 / 30)
+            let prepared = try store.prepareFlatVideo(request: request, forTrimmer: true)
+            let draft = try XCTUnwrap(store.commitTrimmerDraft(prepared, handoff: handoff, useSelectedSpeed: false, expectedMatchID: nil))
+            let reopened = try store.getOrCreateFlatProject(request: request)
+            XCTAssertEqual(reopened.id, draft.project.id)
+            XCTAssertEqual(try store.trimmerMatch(request: request)?.id, reopened.id)
+            XCTAssertEqual(reopened.sources.screen.external, !owned)
+            XCTAssertEqual(reopened.edits, StudioEdits(trimStart: plan.start, trimEnd: plan.end))
+            XCTAssertFalse(reopened.audio.muted)
+            XCTAssertEqual(try store.videoSourceIdentity(at: store.paths(for: reopened).screenURL), draft.media)
+        }
+    }
+
+    func testTrimmerRechecksExportAndImportMatchesAndNeverEditsTheirProjects() throws {
+        let store = StudioProjectStore(rootURL: directoryURL)
+        let url = directoryURL.appendingPathComponent("clip.mov")
+        try Data("video".utf8).write(to: url)
+        let identity = try store.videoSourceIdentity(at: url)
+        var request = flatRequest(videoURL: url)
+        request.identityBeforeReadingMetadata = identity
+        let plan = VideoTrimPlan(duration: 5, start: 0.12345, end: 4.75, speed: 1.1, removeAudio: true, sourceIsSaved: true)
+        let transfer = try StudioTrimmerHandoff(url: url, source: identity, plan: plan, playhead: 3, frame: 1.0 / 30)
+        XCTAssertNil(try store.trimmerMatch(request: request))
+        let prepared = try store.prepareFlatVideo(request: request, forTrimmer: true)
+        var reference = try store.getOrCreateFlatProject(request: request)
+        reference.edits.trimStart = 1
+        try store.save(reference)
+        var liveEditor = StudioEditorModel(project: reference)
+        liveEditor.setTrim(start: 2, end: nil)
+        store.beginUse(id: reference.id)
+        defer { store.endUse(id: reference.id) }
+        XCTAssertNil(try store.commitTrimmerDraft(prepared, handoff: transfer, useSelectedSpeed: true, expectedMatchID: nil))
+        XCTAssertEqual(try store.trimmerMatch(request: request)?.id, reference.id)
+        request.copyVideo = true
+        let staged = try store.prepareFlatVideo(request: request, forTrimmer: true)
+        let recording = try store.completeRecording(id: validID, request: creationRequest())
+        var movie = StudioTimelineEditing.timelineProject(from: recording)
+        let timeline = try XCTUnwrap(movie.timeline)
+        movie.timeline = try XCTUnwrap(StudioTimelineEditing.splitClip(id: timeline.clips[0].id, at: 2, in: timeline))
+        try store.save(movie)
+        let linked = try store.recordExport(id: recording.id, path: url.path)
+        let linkedPath = try store.paths(for: linked).projectJSONURL
+        let before = try Data(contentsOf: linkedPath)
+        XCTAssertNil(try store.commitTrimmerDraft(staged, handoff: transfer, useSelectedSpeed: true, expectedMatchID: reference.id))
+        XCTAssertEqual(try store.trimmerMatch(request: request, preferredID: reference.id)?.id, linked.id)
+        let draft = try XCTUnwrap(store.commitTrimmerDraft(staged, handoff: transfer, useSelectedSpeed: true, expectedMatchID: linked.id))
+        let project = try store.load(id: draft.project.id)
+        XCTAssertNotEqual(project.name, reference.name)
+        XCTAssertNil(project.timeline)
+        XCTAssertTrue(project.exports.isEmpty)
+        XCTAssertFalse(project.sources.screen.external)
+        XCTAssertTrue(project.audio.muted)
+        XCTAssertEqual(project.edits.speed, [StudioSpeedRange(start: plan.start, end: plan.end, rate: 1.1)])
+        var editor = StudioEditorModel(project: project)
+        _ = editor.setSpeedRate(at: 0, to: 1)
+        XCTAssertTrue(editor.project.audio.muted)
+        editor.setMuted(false)
+        XCTAssertFalse(editor.project.audio.muted)
+        XCTAssertEqual(try Data(contentsOf: linkedPath), before)
+        XCTAssertEqual(try store.findProjectID(exportedPath: url.path), linked.id)
+        XCTAssertTrue(try store.load(id: reference.id).sources.screen.external)
+        XCTAssertEqual(try store.load(id: reference.id).edits.trimStart, 1)
+        XCTAssertEqual(liveEditor.trimStart, 2)
+        liveEditor.undo()
+        XCTAssertEqual(liveEditor.trimStart, 1)
+        request.copyVideo = false
+        XCTAssertEqual(try store.getOrCreateFlatProject(request: request).id, reference.id)
+        XCTAssertEqual(try store.listSummaries().count, 3)
+    }
+
+    func testTrimmerDoesNotPublishAReplacedTakeOrLoseItsOriginal() throws {
+        let store = StudioProjectStore(rootURL: directoryURL)
+        let url = directoryURL.appendingPathComponent("take.mp4")
+        try Data([1]).write(to: url)
+        var request = flatRequest(videoURL: url)
+        let source = try store.videoSourceIdentity(at: url)
+        request.identityBeforeReadingMetadata = source
+        request.copyVideo = true
+        let plan = VideoTrimPlan(duration: 5, start: 0, end: 5, sourceIsSaved: false)
+        let transfer = try StudioTrimmerHandoff(url: url, source: source, plan: plan, playhead: 1, frame: 1.0 / 30)
+        let staged = try store.prepareFlatVideo(request: request, forTrimmer: true)
+        try Data([2]).write(to: url, options: .atomic)
+        XCTAssertThrowsError(try store.trimmerMatch(request: request))
+        XCTAssertThrowsError(try store.commitTrimmerDraft(staged, handoff: transfer, useSelectedSpeed: true, expectedMatchID: nil))
+        XCTAssertTrue(try store.listSummaries().isEmpty)
+        XCTAssertEqual(try Data(contentsOf: url), Data([2]))
+    }
+
     func testCopyPromotesEditedReferenceInPlaceAndSurvivesWithoutOriginal() throws {
         let store = StudioProjectStore(rootURL: directoryURL, now: { self.fixedDate })
         let videoURL = directoryURL.appendingPathComponent("external.mov")

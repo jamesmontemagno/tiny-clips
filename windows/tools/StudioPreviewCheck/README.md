@@ -57,8 +57,11 @@ one did not, after printing one `FAILED:` line for each; 2 is a usage error.
 Groups without a window: `open seek step seekplay position editor play pause stalls zoom cuts
 scenes end update camera mute surface dispose device software`. Groups with one: `window-exact
 window-playback window-resize window-scale window-blocked window-reload window-engines
-window-devicelost`. Two more groups run only when they are named with `--only`: `recordings`
-(see *The app's own recordings* below) and `people` (see *A camera without its background*).
+window-devicelost`. Three more groups run only when they are named with `--only`: `recordings`
+(see *The app's own recordings* below), `people` (see *A camera without its background*), and
+`trimmer`. The last checks **Continue in Studio** on a 10-second clip: it reads the paused frame
+from the preview and compares the duration and audio of exports before and after restoring the
+full recording. The screen player stays at volume zero while its mute setting is checked.
 
 `stalls` and `zoom` at the size the numbers in the docs come from take far longer than a full
 run gives them: `--only stalls --stalls collector --count 550` is about eight minutes. The kinds
@@ -267,11 +270,11 @@ with them and said in the check of the scenes.
 
 ## What it does to the machine
 
-- **No sound.** Every player is forced mute and to volume zero. One check has to see
-  `project.Audio.Muted` arrive at the screen player's `IsMuted`; it runs with a screen file that
-  has no audio track, still at volume zero. The project's volume (`audio.volume`) is changed in
-  both, also while playing: the players have to stay at volume zero, and the engine's
-  diagnostics say which volume it was told (`ProjectVolume`). So no check of this tool sees a
+- **No sound.** Every player stays at volume zero. Only the `mute` and `trimmer` checks let
+  `project.Audio.Muted` control the screen player's `IsMuted`. The former uses a screen file
+  without audio for that check. The latter uses one with audio, paused, to check that unmuting
+  restores sound on export. The engine's diagnostics say which volume it was told
+  (`ProjectVolume`). No check of this tool sees a
   player at the project's volume. Audible playback and audio sync are therefore not
   checked by this tool.
 - The window is shown without being activated, behind every other window, and not in the taskbar

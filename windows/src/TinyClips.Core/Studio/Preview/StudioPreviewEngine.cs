@@ -29,7 +29,7 @@ namespace TinyClips.Core.Studio.Preview;
 /// players' frame copies, the scene renderer, a surface's buffers) does so under the device's lock.
 /// </para>
 /// </remarks>
-public sealed partial class StudioPreviewEngine : IStudioSurfacePreview, IStudioPreviewTransport
+public sealed partial class StudioPreviewEngine : IStudioSurfacePreview, IStudioPreviewTransport, IStudioInitialSeek
 {
     private const int OpenTimeoutMilliseconds = 30_000;
     private const int FirstFrameTimeoutMilliseconds = 10_000;
@@ -300,6 +300,36 @@ public sealed partial class StudioPreviewEngine : IStudioSurfacePreview, IStudio
     public event EventHandler<StudioPreviewFailedEventArgs>? Failed;
 
     private bool IsUnusable => _closing || Volatile.Read(ref _failed) != 0;
+
+    private TaskCompletionSource<long>? _initialFrame;
+
+    async Task IStudioInitialSeek.SeekAndConfirmAsync(double sourceTime, CancellationToken cancellationToken)
+    {
+        var frame = _timeline.FrameForSeek(sourceTime);
+        var arrival = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnFailure(object? sender, StudioPreviewFailedEventArgs e) =>
+            arrival.TrySetException(new InvalidDataException(e.Message, e.Exception));
+
+        Failed += OnFailure;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (IsUnusable) throw new InvalidOperationException("The recording preview is unavailable.");
+            // The editor cannot issue other transport requests until this one has landed.
+            _position.Request(frame);
+            Volatile.Write(ref _initialFrame, arrival);
+            WakeEngine();
+            var landed = await arrival.Task.WaitAsync(TimeSpan.FromMilliseconds(ReadyTimeoutMilliseconds), cancellationToken)
+                .ConfigureAwait(false);
+            if (landed != frame || IsUnusable)
+                throw new InvalidDataException("Studio couldn't show the selected video frame.");
+        }
+        finally
+        {
+            Volatile.Write(ref _initialFrame, null);
+            Failed -= OnFailure;
+        }
+    }
 
     /// <summary>
     /// Opens the recording and returns once both clips show their first frame, paused at the

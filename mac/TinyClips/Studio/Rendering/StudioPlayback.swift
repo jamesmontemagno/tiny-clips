@@ -54,6 +54,32 @@ final class StudioPlayback {
         return item
     }
 
+    /// Flat previews use source time, even for a retimed selection. Don't enter the editor
+    /// until the one requested seek has completed and its player item can play.
+    func prepareTrimmerFrame(at seconds: Double, frameDuration: Double) async throws {
+        let failure = StudioEditorInputError("Studio couldn't show the selected video frame.")
+        guard let item = player.currentItem else { throw failure }
+        let deadline = ContinuousClock.now + .seconds(15)
+        let timeout = Task {
+            try await Task.sleep(until: deadline, clock: .continuous)
+            item.cancelPendingSeeks()
+        }
+        defer { timeout.cancel() }
+        player.pause()
+        let time = CMTime(seconds: seconds, preferredTimescale: 600_000)
+        guard await player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) else {
+            throw item.error ?? player.error ?? failure
+        }
+        while player.status != .readyToPlay || item.status != .readyToPlay {
+            guard player.currentItem === item, player.status != .failed, item.status != .failed,
+                  ContinuousClock.now < deadline else { throw item.error ?? player.error ?? failure }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        guard player.currentItem === item, abs(player.currentTime().seconds - seconds) < frameDuration else {
+            throw failure
+        }
+    }
+
     func prepareNarration(at time: CMTime) async throws {
         let preparationError = StudioEditorInputError("Could not prepare the video for recording.")
         guard let item = player.currentItem else { throw preparationError }

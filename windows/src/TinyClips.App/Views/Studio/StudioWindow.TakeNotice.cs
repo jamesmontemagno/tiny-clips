@@ -1,9 +1,11 @@
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using TinyClips.Core.Editing;
 using TinyClips.Core.Studio;
 
 namespace TinyClips.App.Views.Studio;
@@ -19,6 +21,18 @@ public sealed partial class StudioWindow
     private bool _isPointerOnTakeNotice;
     private bool _isTakeNoticeConnected;
 
+    internal bool HasTrimmerPreview => !_isClosed && ViewModel.IsReady && _previewView is not null;
+
+    internal void ShowTrimmerNotice(StudioTrimmerHandoff handoff)
+    {
+        var selection = handoff.Selection;
+        var message = $"Single video layer · {VideoTrimRange.FormatTime(selection.Start)}–{VideoTrimRange.FormatTime(selection.End)}";
+        if (selection.RemoveAudio) message += " · Muted in Audio";
+        if (handoff.PreviewSpeed != 1) message += " · Preview speed only. Studio opens at 1×.";
+        _takeNotice = null;
+        ShowDraftNotice(message, "Video from trimmer", "StudioTrimmerDraft");
+    }
+
     private void ShowTakeNotice(StudioProject take)
     {
         if (_isClosed)
@@ -26,13 +40,20 @@ public sealed partial class StudioWindow
             return;
         }
 
-        ConnectTakeNotice();
         var message = StudioTakeLinkage.SavedAsDraftNotice(take.Name);
         _takeNotice = new StudioTakeReference(take.Id, StudioTakeLinkage.LibraryName(take.Name));
+        ShowDraftNotice(message, "Recorded take", "StudioTakeSavedAsDraft");
+    }
+
+    private void ShowDraftNotice(string message, string name, string activity)
+    {
+        ConnectTakeNotice();
+        AutomationProperties.SetName(TakeNoticeBar, name);
+        TakeNoticeBar.ActionButton.Visibility = _takeNotice is null ? Visibility.Collapsed : Visibility.Visible;
         TakeNoticeBar.Message = message;
         TakeNoticeBar.Visibility = Visibility.Visible;
         TakeNoticeBar.IsOpen = true;
-        Announce(message, "StudioTakeSavedAsDraft", AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.All);
+        Announce(message, activity, AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.All);
 
         _takeNoticeTimer ??= CreateTakeNoticeTimer();
         _takeNoticeTimer.Stop();

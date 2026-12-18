@@ -53,12 +53,12 @@
                 x:Name="OpenInStudioButton"
                 Grid.Column="1"
                 AutomationProperties.AutomationId="VideoOpenInStudioButton"
-                AutomationProperties.Name="Open in Studio"
+                AutomationProperties.Name="Continue in Studio"
                 Click="OnOpenInStudio"
-                ToolTipService.ToolTip="Edit this video in Studio with zooms, backgrounds, cuts, and speed. Trim changes made here are not carried over.">
+                ToolTipService.ToolTip="Keep the full video as one layer with editable trim and mute settings.">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                     <FontIcon FontSize="14" Glyph="&#xE81E;" />
-                    <TextBlock Text="Open in Studio" />
+                    <TextBlock Text="Continue in Studio" />
                 </StackPanel>
             </Button>
         </Grid>

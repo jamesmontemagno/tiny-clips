@@ -224,6 +224,12 @@ Nightlies are Developer ID signed and notarized on macOS and signed with Azure A
 
 To edit an existing MP4 or MOV in Studio, right-click it in Finder or File Explorer and choose **Open With → Tiny Clips**. On Windows, choose **Just once** if prompted. Tiny Clips opens the video in Studio without changing your default player.
 
+In the video trimmer, choose **Continue in Studio** to keep editing without exporting first. Studio opens paused on the same frame, or the nearest frame inside the selection. Drag the trim handles to bring footage back, or turn off **Mute** in **Audio** to restore sound. The video is one layer: a camera already in the picture can't be moved separately.
+
+If a project already uses the video, open it unchanged and keep the trimmer open, or start a **new draft** with its own copy of the full video. On macOS, keeping an unsaved take in Studio also copies the entire recording, including trimmed-out footage and audio, into the draft. It doesn't save a separate movie.
+
+Windows preview speed stays in the trimmer. On macOS, if you changed output speed, you can keep sound at 1x or use the selected speed with silent original audio. Go back and save in the trimmer instead for sound at the selected speed.
+
 Use **Add Clip** at the left of the clip strip to bring in another video. To split, move or remove the selected clip, open **Clip** beside **Add Zoom** in the row above. If the editing buttons show only icons, hover to see what they do or widen the window to restore their labels.
 
 To narrate an edit, position the playhead and choose **Audio → Add Narration** in the inspector on the right. The picture stays paused for a 3-second countdown (Esc to cancel), then plays silently while you record from that exact position. Importing a spoken recording places it at the playhead without a countdown. Move and trim overlapping narrations on the project timeline. In **Audio**, mute each independently or add silences to the selected clip’s **Original audio**. Narration stays in place when the video is edited; silences follow the footage. These new edits require [Studio project format v3](docs/studio-project-format.md#18-narration-and-original-audio-silences-v3).
@@ -236,7 +242,7 @@ When zoomed in, roll the wheel over the bottom trim bar to move left or right wi
 
 **Generate Captions** listens to the selected clip’s original recording, not the assembled video or added narration. Mutes affect preview and export, not the source or captions. Review captions before sharing a video with muted speech.
 
-On macOS, opening the same unchanged video from Finder, the trimmer or Clips Library returns to the same draft. The Mac App Store build keeps its own copy so it can reopen the draft after access to the original ends.
+On macOS, opening the same unchanged video from Finder or Clips Library returns to the same draft. The Mac App Store build keeps its own copy so it can reopen the draft after access to the original ends.
 
 ## Settings
 

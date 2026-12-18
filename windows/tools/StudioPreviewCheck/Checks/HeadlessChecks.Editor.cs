@@ -1,11 +1,15 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using TinyClips.Core.Editing;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 using TinyClips.Core.Studio.Preview;
+using TinyClips.Core.Studio.Rendering;
 using TinyClips.Tools.StudioPreviewCheck.Media;
+using Windows.Media.Editing;
+using Windows.Storage;
 
 namespace TinyClips.Tools.StudioPreviewCheck.Checks;
 
@@ -19,6 +23,78 @@ internal sealed partial class HeadlessChecks
         Playing,
         Seeking,
         PausedAfterPlaying,
+    }
+
+    private void TrimmerHandoff()
+    {
+        _report.Section("Continue in Studio from the video trimmer");
+        var screen = TestMedia.Screen with { FileName = "trimmer.mp4", Seconds = 10 };
+        TestMedia.EnsureClip(_media, screen, _report);
+        using var folder = TestFolder.Create(_media, camera: null, screen: screen);
+        var path = folder.Paths.ScreenPath;
+        static MediaClip Read(string file) => MediaClip.CreateFromFileAsync(
+            StorageFile.GetFileFromPathAsync(file).AsTask().GetAwaiter().GetResult()).AsTask().GetAwaiter().GetResult();
+        var source = Read(path);
+        var rate = source.GetVideoEncodingProperties().FrameRate;
+        var selection = VideoTrimSnapshot.Create(source.OriginalDuration.TotalSeconds, 2, 8, true, source.EmbeddedAudioTracks.Count > 0);
+        var handoff = new StudioTrimmerHandoff(path, StudioMediaFileIdentity.Capture(path), selection, 5,
+            VideoTrimRange.FrameDuration(rate.Numerator, rate.Denominator), 2);
+        var store = new StudioProjectStore(folder.Paths.ProjectDirectory);
+        var existing = store.GetOrCreateFlatProject(path, MediaFileProbe.Probe(path), "check");
+        var draft = store.TryCreateTrimmerDraft(handoff, "check", existing.Id)
+            ?? throw new InvalidOperationException("The matching project changed.");
+        var paths = store.GetPaths(draft.Project);
+        using var held = store.HoldTrimmerMedia(draft);
+        using var ui = new SessionThread();
+        var trace = new TraceLog(Session.TraceLines);
+        var factory = new StudioPreviewFactory(new StudioPreviewOptions { ZeroVolume = true, Trace = trace.Add });
+        var editor = new StudioEditorSession(draft.Project.Id, store, factory, new NoExporter(), new CaptureSettings(new MemorySettings()), ui.Post);
+        Session? preview = null;
+        try
+        {
+            ui.Run(() => editor.LoadFromTrimmerAsync(draft, handoff.InitialSourceTime)).GetAwaiter().GetResult();
+            if (ui.Run(() => editor.Preview) is not StudioPreviewEngine engine)
+                throw new InvalidOperationException(ui.Run(() => editor.UnavailableMessage));
+            preview = Session.Adopt(folder, engine, draft.Project, trace);
+            var shown = preview.ReadShown();
+            var (ready, playing, head, edited) = ui.Run(() => (editor.IsReady, editor.IsPlaying, editor.Playhead, editor.ProjectPlayhead));
+            _report.Check("the owned draft opens paused on the same frame, not the In mark",
+                ready && !playing && head == 5 && edited == 3 && shown.Screen == 5 * Fps && !draft.Project.Sources.Screen.External,
+                $"{shown}, source {head} s, edited {edited} s");
+            CheckExport("selection", 6, audio: false);
+            ui.Run(() =>
+            {
+                editor.SetMuted(false);
+                editor.SetTrimStart(0);
+                editor.SetTrimEnd(10);
+            });
+            CheckExport("restored", 10, audio: true);
+            _report.Check("the draft has a byte copy and the original file and first draft are unchanged",
+                StudioMediaFileIdentity.Capture(path) == handoff.Source &&
+                File.ReadAllBytes(path).AsSpan().SequenceEqual(File.ReadAllBytes(paths.ScreenPath)) &&
+                StudioEditableState.From(existing).ContentEquals(StudioEditableState.From(store.Load(existing.Id))));
+
+            void CheckExport(string name, double expected, bool audio)
+            {
+                var project = ui.Run(() => editor.Project!);
+                var destination = Path.Combine(folder.Paths.ProjectDirectory, name + ".mp4");
+                var idle = preview.WaitForIdle();
+                var muted = engine.GetDiagnostics().PlayerMuted[0];
+                new StudioExporter().ExportAsync(project, new StudioEvents(), paths, destination,
+                    new StudioExportOptions(LongSideLimit: 640)).GetAwaiter().GetResult();
+                var movie = Read(destination);
+                var duration = movie.OriginalDuration.TotalSeconds;
+                var tracks = movie.EmbeddedAudioTracks.Count;
+                _report.Check($"{name}: player mute, exported duration and sound",
+                    idle && muted == !audio && Math.Abs(duration - expected) < 1d / Fps && (tracks > 0) == audio,
+                    $"player idle: {idle}, muted: {muted}, MP4: {F(duration)} s, {tracks} audio tracks");
+            }
+        }
+        finally
+        {
+            ui.Run(() => editor.CloseAsync()).GetAwaiter().GetResult();
+            preview?.Close();
+        }
     }
 
     private void EditorSessionOnTheEngine()

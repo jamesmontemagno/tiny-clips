@@ -150,6 +150,11 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   the trimmer stays open with your selection and offers **Retry**. The **Frame** menu's
   **Copy frame** copies the frame at the playhead at source resolution without saving a file;
   **Save frame as PNG** saves an image.
+  **Continue in Studio** opens a single video layer at 1x, paused at the playhead or the nearest
+  frame in the selection. You can extend the trim and unmute the original in **Audio**. Keep the
+  source file in place. If the video already has a draft or is a Studio export, choose **New draft
+  from this video** to copy the full video into a separate project, or **Open existing project
+  unchanged** to leave the trimmer open and return to that project's own edits and layers.
 - **Tiny Clips Studio** — records the screen and the camera as
   separate layers and opens a compositing editor when the recording ends: background and padding,
   a rounded screen card, camera shape and four layouts, a draggable camera bubble, scenes that

@@ -1,3 +1,4 @@
+using TinyClips.Core.Editing;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 
@@ -6,6 +7,38 @@ namespace TinyClips.Core.Tests;
 /// <summary>Opening a project, and the session's state flags.</summary>
 public sealed class StudioEditorSessionTests : StudioEditorSessionTestBase
 {
+    [Fact]
+    public async Task HandoffWaitsForTheActualFrameAndRetriesTheCommittedDraftWithoutASecondSeek()
+    {
+        var path = CreateVideoFile("Selection");
+        var handoff = new StudioTrimmerHandoff(path, StudioMediaFileIdentity.Capture(path),
+            VideoTrimSnapshot.Create(6, 1.25, 5.75, true, true), 4, Frame, 2);
+        var draft = Projects.TryCreateTrimmerDraft(handoff, "1", null, TestContext.Current.CancellationToken)!;
+        var first = CreateSession(draft.Project.Id);
+        var failed = first.LoadFromTrimmerAsync(draft, handoff.InitialSourceTime);
+        Assert.Same(failed, first.LoadAsync());
+        Assert.Equal(4, Preview.Position);
+        Assert.False(first.IsReady);
+        Preview.InitialFrame.SetException(new InvalidDataException("No picture"));
+        await FinishAsync(failed);
+        Assert.True(Preview.IsDisposed);
+        Assert.Equal(StudioEditorLoadState.Unavailable, first.State);
+        Assert.Equal("No picture", first.UnavailableMessage);
+        await FinishAsync(first.CloseAsync());
+
+        var retry = CreateSession(draft.Project.Id);
+        var load = retry.LoadFromTrimmerAsync(draft, handoff.InitialSourceTime);
+        Preview.InitialFrame.SetResult();
+        await FinishAsync(load);
+        Assert.True(retry.IsReady);
+        Assert.Equal(4, Assert.Single(Preview.Seeks));
+        Assert.Equal(4, retry.Playhead);
+        Assert.Equal(2.75, retry.ProjectPlayhead);
+        Assert.False(retry.IsPlaying);
+        Assert.True(Preview.LastProject!.Audio.Muted);
+        Assert.Single(Projects.ListSummaries());
+    }
+
     [Fact]
     public async Task Load_OpensThePreviewAppliesMuteAndSeeksToTheTrimStart()
     {
