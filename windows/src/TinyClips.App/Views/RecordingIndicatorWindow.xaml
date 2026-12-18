@@ -55,6 +55,7 @@
                         <Grid ColumnSpacing="8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <TextBlock
@@ -62,10 +63,20 @@
                                 AutomationProperties.LiveSetting="Polite"
                                 Style="{StaticResource BodyStrongTextBlockStyle}"
                                 Text="00:00" />
+                            <!-- GIF takes only: time left before the chosen duration or the capacity limit. -->
+                            <TextBlock
+                                x:Name="LimitText"
+                                Grid.Column="1"
+                                MinWidth="72"
+                                AutomationProperties.AutomationId="RecordingLimitText"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource BodyTextBlockStyle}"
+                                TextWrapping="NoWrap"
+                                Visibility="Collapsed" />
                             <!-- The plan segment this take is for, when there is one. -->
                             <TextBlock
                                 x:Name="SegmentCueText"
-                                Grid.Column="1"
+                                Grid.Column="2"
                                 AutomationProperties.AutomationId="RecordingSegmentCue"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Style="{StaticResource BodyTextBlockStyle}"

@@ -6,6 +6,10 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 - Turn on **Freeze before selecting** in Screenshot settings or the countdown menu to freeze the displays when the centered countdown ends, then select a region, screen, or window area. Off by default. If the selected display moves or changes size, the capture cancels rather than saving the wrong area.
+- **GIF recordings have a clear end.** The GIF Record panel adds a length menu: **5 s**, **10 s**, or **Manual · up to N s**, where N is how long this area fits at the current GIF frame rate (at most 900 frames, and at most 1/16 of memory up to 1 GiB). A length that doesn't fit is unavailable, and the panel says why before you record. 5 s and 10 s stop on their own, excluding pauses, and Manual stops at its limit. The stop panel shows the time left, VoiceOver announces the last 3 seconds and the end, and the GIF then finishes exactly as if you had pressed Stop. Agent GIFs keep running until stopped, with the same limit as Manual.
+
+### Changed
+- Captured GIFs now keep each frame's real timing, so a still screen or a pause no longer makes the GIF shorter or faster than the recording, and a 5 s take plays for 5 s.
 
 ### Changed
 - With the countdown off, the **Screenshot Region** shortcut now freezes the screen before you select so you can capture menus and tooltips. Snap and magnify still work on frozen selections. (#825)

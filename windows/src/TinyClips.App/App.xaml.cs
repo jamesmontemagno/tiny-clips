@@ -87,6 +87,11 @@ public partial class App : Application
     private StudioStartWindow? _studioStartWindow;
     private string? _lastTrimmerSourcePath;
     private RecordingIndicatorWindow? _recordingIndicator;
+    // The GIF duration chosen in setup, kept for Restart; a new take starts at Manual.
+    private GifTakeDuration _activeGifDuration = GifTakeDuration.Manual;
+    // A GIF stop has started and its result hasn't been handled on the UI thread yet.
+    private bool _gifFinalizing;
+    private bool _gifLimitWarningAnnounced;
     private TeleprompterWindow? _teleprompter;
     private WebcamPreviewWindow? _webcamPreview;
     private ProcessingIndicatorWindow? _processingIndicator;
@@ -1790,6 +1795,8 @@ public partial class App : Application
 
                 case CaptureType.Gif:
                     captureFlowCts.Token.ThrowIfCancellationRequested();
+                    // An agent's start has no setup and records Manual, with the same safety stop.
+                    _activeGifDuration = recordingSetup?.GifDuration ?? GifTakeDuration.Manual;
                     _activeRecordingSelection = selection with { Backdrop = null };
                     _activeRecordingType = CaptureType.Gif;
                     _activeRecordingWasPickerInitiated = wasPickerInitiated;
@@ -1802,7 +1809,7 @@ public partial class App : Application
                     AcquireDisplaySleepAssertionIfEnabled();
                     await AwaitRecorderPrepareAsync(recorderPrepare);
                     await Services.GetRequiredService<IGifRecordingService>()
-                        .StartAsync(selection.Target, selection.Region, captureFlowCts.Token);
+                        .StartAsync(selection.Target, selection.Region, _activeGifDuration, captureFlowCts.Token);
                     CaptureFlowTrace.Mark("gif: StartAsync returned");
                     ActivateRecordingIndicatorForStartedCapture(CaptureType.Gif);
                     UpdateRecordingState();
@@ -1877,6 +1884,10 @@ public partial class App : Application
                 else if (ex is CaptureVisibilityException)
                 {
                     ShowMessageNotification($"{ex.Message} Capture was cancelled.");
+                }
+                else if (ex is GifCapacityException)
+                {
+                    ShowRecordingFailureNotification("GIF didn't start", ex.Message);
                 }
                 else if (ex is not RecordingDeviceStartException)
                 {
@@ -2703,6 +2714,56 @@ public partial class App : Application
         bool isStudioRecording,
         RecordingSetupSegment? segment = null)
     {
+        if (type != CaptureType.Gif)
+        {
+            return await ShowRecordingSetupOnceAsync(type, selection, settings, isStudioRecording, segment);
+        }
+
+        // A GIF duration is checked against the target again once chosen: a window can change
+        // size while setup is open. A choice that no longer fits comes back with the reason.
+        string? notice = null;
+        while (true)
+        {
+            var result = await ShowRecordingSetupOnceAsync(
+                type, selection, settings, isStudioRecording, segment, TryMeasureGifCapacity(selection), notice);
+            if (result is null)
+            {
+                return null;
+            }
+
+            var recheck = TryMeasureGifCapacity(selection);
+            if (recheck?.Fits(result.GifDuration) == true)
+            {
+                return result;
+            }
+
+            notice = recheck?.UnavailableReason(result.GifDuration)
+                ?? "The selected target changed and couldn't be measured.";
+        }
+    }
+
+    private static GifCapacity? TryMeasureGifCapacity(TargetSelection selection)
+    {
+        try
+        {
+            return Services.GetRequiredService<IGifRecordingService>().MeasureCapacity(selection.Target, selection.Region);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"GIF capacity measurement failed: {ex}");
+            return null;
+        }
+    }
+
+    private async Task<RecordingSetupResult?> ShowRecordingSetupOnceAsync(
+        CaptureType type,
+        TargetSelection selection,
+        ICaptureSettings settings,
+        bool isStudioRecording,
+        RecordingSetupSegment? segment = null,
+        GifCapacity? gifCapacity = null,
+        string? gifNotice = null)
+    {
         PixelRect? region = null;
         if (selection.Region is { } selectedRegion)
         {
@@ -2732,7 +2793,9 @@ public partial class App : Application
                     region,
                     isStudioRecording,
                     windowAreaSummary,
-                    segment);
+                    segment,
+                    gifCapacity,
+                    gifNotice);
             }
             finally
             {
@@ -2757,7 +2820,9 @@ public partial class App : Application
             region,
             isStudioRecording,
             targetSummary,
-            segment);
+            segment,
+            gifCapacity,
+            gifNotice);
     }
 
     /// <summary>
@@ -3224,7 +3289,26 @@ public partial class App : Application
         video.StudioRecordingCompleted += OnStudioRecordingCompleted;
         gif.RecordingCompleted += OnRecordingCompleted;
         gif.RecordingStopped += OnGifRecordingStopped;
+        gif.LimitReached += OnGifLimitReached;
         video.WebcamCaptureFailed += OnWebcamCaptureFailed;
+    }
+
+    /// <summary>
+    /// A GIF take reached its duration or capacity. It finishes exactly as if Stop were pressed,
+    /// unless that take already ended or was replaced by a restart.
+    /// </summary>
+    private void OnGifLimitReached(object? sender, GifLimitReachedEventArgs args)
+    {
+        _dispatcher?.TryEnqueue(() =>
+        {
+            var gif = Services.GetRequiredService<IGifRecordingService>();
+            if (_isExiting || !gif.IsRecording || gif.CurrentTakeId != args.TakeId)
+            {
+                return;
+            }
+
+            _ = StopActiveRecordingAsync();
+        });
     }
 
     private void OnGifRecordingStopped(object? sender, EventArgs args)
@@ -3379,6 +3463,10 @@ public partial class App : Application
             var type = sender is IGifRecordingService
                 ? CaptureType.Gif
                 : CaptureType.Video;
+            if (type == CaptureType.Gif)
+            {
+                _gifFinalizing = false;
+            }
             AnnounceRecordingStopped(type);
 
             if (failure is not null)
@@ -3793,10 +3881,32 @@ public partial class App : Application
             else if (gif.IsRecording)
             {
                 stoppedType = CaptureType.Gif;
-                CaptureFlowTrace.Begin("stop-gif");
-                HideRecordingIndicator();
-                ShowProcessingIndicator(CaptureType.Gif, _activeRecordingSelection);
-                await gif.StopAsync();
+                // A second stop (the limit and Stop together) joins the first one's finish.
+                var alreadyFinishing = _gifFinalizing;
+                _gifFinalizing = true;
+                if (!alreadyFinishing)
+                {
+                    CaptureFlowTrace.Begin("stop-gif");
+                    HideRecordingIndicator();
+                    // The take may have ended by itself; that reason is shown until the GIF is done.
+                    var duration = gif.ActivePlan?.Duration ?? GifTakeDuration.Manual;
+                    var reason = gif.EndReason;
+                    var title = reason is null ? null : GifTakeText.FinishingTitle(reason, duration);
+                    if (reason is not null)
+                    {
+                        Announce(
+                            AutomationNotificationKind.ActionCompleted,
+                            AutomationNotificationProcessing.ImportantMostRecent,
+                            GifTakeText.FinishingAnnouncement(reason.Value, duration),
+                            "GifRecordingLimitReached");
+                    }
+                    ShowProcessingIndicator(CaptureType.Gif, _activeRecordingSelection, title);
+                }
+                var path = await gif.StopAsync();
+                if (path is null)
+                {
+                    _gifFinalizing = false;
+                }
                 CaptureFlowTrace.Mark("gif: StopAsync returned");
             }
             else
@@ -3807,7 +3917,16 @@ public partial class App : Application
         catch (Exception ex)
         {
             Debug.WriteLine($"Failed to stop active recording: {ex}");
-            if (stoppedType is { } type)
+            if (stoppedType == CaptureType.Gif)
+            {
+                _gifFinalizing = false;
+            }
+
+            if (ex is GifRecordingException)
+            {
+                ShowRecordingFailureNotification("GIF not saved", ex.Message);
+            }
+            else if (stoppedType is { } type)
             {
                 ShowSaveFailureNotification(CaptureOutputDescription(type));
             }
@@ -3880,7 +3999,7 @@ public partial class App : Application
 
         _recordingElapsedBeforePause += DateTime.UtcNow - _recordingStartedUtc;
         StopRecordingTimer();
-        _recordingIndicator?.UpdateElapsed(_recordingElapsedBeforePause);
+        UpdateRecordingIndicatorTime();
         _recordingIndicator?.SetPaused(true);
         _teleprompter?.PauseScrolling();
     }
@@ -3978,7 +4097,8 @@ public partial class App : Application
             else
             {
                 AcquireDisplaySleepAssertionIfEnabled();
-                await Services.GetRequiredService<IGifRecordingService>().StartAsync(selection.Target, selection.Region);
+                // A restart keeps the take's GIF duration.
+                await Services.GetRequiredService<IGifRecordingService>().StartAsync(selection.Target, selection.Region, _activeGifDuration);
             }
 
             ActivateRecordingIndicatorForStartedCapture(type);
@@ -3987,7 +4107,14 @@ public partial class App : Application
         catch (Exception ex)
         {
             Debug.WriteLine($"Failed to restart {type} recording: {ex}");
-            ShowSaveFailureNotification(CaptureOutputDescription(type));
+            if (ex is GifCapacityException)
+            {
+                ShowRecordingFailureNotification("GIF didn't restart", ex.Message);
+            }
+            else
+            {
+                ShowSaveFailureNotification(CaptureOutputDescription(type));
+            }
             AbandonStudioTake();
             HideRecordingIndicator();
             CloseRecordingRegionIndicator();
@@ -4172,6 +4299,7 @@ public partial class App : Application
         _timelineRecordingError = null;
         _timelineRecordingTake = null;
         _recordingStopAnnounced = false;
+        _gifLimitWarningAnnounced = false;
         _recordingStartedUtc = DateTime.UtcNow;
         _recordingElapsedBeforePause = TimeSpan.Zero;
         _recordingIndicator?.SetStopEnabled(true);
@@ -4239,14 +4367,41 @@ public partial class App : Application
     private void StartRecordingTimer()
     {
         StopRecordingTimer();
-        _recordingTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        // A GIF limit counts down, so it is refreshed often enough to read the last seconds.
+        var interval = _activeRecordingType == CaptureType.Gif ? TimeSpan.FromMilliseconds(200) : TimeSpan.FromSeconds(1);
+        _recordingTimer = new DispatcherTimer { Interval = interval };
         _recordingTimer.Tick += OnRecordingTimerTick;
         _recordingTimer.Start();
+        UpdateRecordingIndicatorTime();
     }
 
-    private void OnRecordingTimerTick(object? sender, object e)
+    private void OnRecordingTimerTick(object? sender, object e) => UpdateRecordingIndicatorTime();
+
+    private void UpdateRecordingIndicatorTime()
     {
-        _recordingIndicator?.UpdateElapsed(_recordingElapsedBeforePause + (DateTime.UtcNow - _recordingStartedUtc));
+        var gif = Services.GetRequiredService<IGifRecordingService>();
+        if (_activeRecordingType != CaptureType.Gif || gif.ActivePlan is not { } plan)
+        {
+            var running = _recordingTimer is not null ? DateTime.UtcNow - _recordingStartedUtc : TimeSpan.Zero;
+            _recordingIndicator?.UpdateElapsed(_recordingElapsedBeforePause + running);
+            _recordingIndicator?.UpdateLimit(null);
+            return;
+        }
+
+        // The GIF's own pause-aware clock, so the label matches when the take ends.
+        var elapsed = gif.Elapsed;
+        var remaining = plan.Limit - elapsed;
+        _recordingIndicator?.UpdateElapsed(elapsed);
+        _recordingIndicator?.UpdateLimit(GifTakeText.RemainingLabel(remaining, plan));
+        if (!_gifLimitWarningAnnounced && plan.LimitSeconds > 3 && remaining <= TimeSpan.FromSeconds(3) && remaining > TimeSpan.Zero)
+        {
+            _gifLimitWarningAnnounced = true;
+            Announce(
+                AutomationNotificationKind.Other,
+                AutomationNotificationProcessing.MostRecent,
+                plan.IsPreset ? "3 seconds left." : "3 seconds to GIF limit.",
+                "GifRecordingLimitWarning");
+        }
     }
 
     private void HideRecordingIndicatorIfNotRecording()
@@ -4366,14 +4521,14 @@ public partial class App : Application
         window?.ClosePanel();
     }
 
-    private void ShowProcessingIndicator(CaptureType type, TargetSelection? selection = null)
+    private void ShowProcessingIndicator(CaptureType type, TargetSelection? selection = null, string? title = null)
     {
         HideProcessingIndicator();
 
         ProcessingIndicatorWindow window;
         try
         {
-            window = new ProcessingIndicatorWindow(type);
+            window = new ProcessingIndicatorWindow(type, title);
         }
         catch (CaptureVisibilityException ex)
         {
@@ -4404,7 +4559,28 @@ public partial class App : Application
     {
         var window = _processingIndicator;
         _processingIndicator = null;
-        window?.ClosePanel();
+        if (window is null)
+        {
+            return;
+        }
+
+        // A panel that says why a GIF ended stays readable even when finishing was quick.
+        var hold = window.RemainingHold;
+        if (hold <= TimeSpan.Zero || _dispatcher is not { } dispatcher || _isExiting)
+        {
+            window.ClosePanel();
+            return;
+        }
+
+        var timer = dispatcher.CreateTimer();
+        timer.Interval = hold;
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            window.ClosePanel();
+        };
+        timer.Start();
     }
 
     private void StopRecordingTimer()
@@ -4827,12 +5003,19 @@ public partial class App : Application
         }
     }
 
-    private void AnnounceRecordingStarted(CaptureType type) =>
+    private void AnnounceRecordingStarted(CaptureType type)
+    {
+        var limit = type == CaptureType.Gif && Services.GetRequiredService<IGifRecordingService>().ActivePlan is { } plan
+            ? plan.IsPreset
+                ? $" Stops after {GifTakeText.SpokenSeconds(plan.LimitSeconds)}."
+                : $" Up to {GifTakeText.SpokenSeconds(plan.LimitSeconds)}."
+            : string.Empty;
         Announce(
             AutomationNotificationKind.Other,
             AutomationNotificationProcessing.MostRecent,
-            $"{CaptureTypeName(type)} recording started.",
+            $"{CaptureTypeName(type)} recording started.{limit}",
             $"{CaptureTypeName(type)}RecordingStarted");
+    }
 
     private void AnnounceRecordingStopped(CaptureType type)
     {

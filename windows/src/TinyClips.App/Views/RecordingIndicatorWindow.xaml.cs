@@ -93,6 +93,14 @@ public sealed partial class RecordingIndicatorWindow : Window
         ElapsedText.Text = RecordingElapsedTime.Format(elapsed);
     }
 
+    /// <summary>Shows "3 s left" or "3 s to limit" beside the timer; null hides it.</summary>
+    public void UpdateLimit(string? remaining)
+    {
+        LimitText.Visibility = remaining is null ? Visibility.Collapsed : Visibility.Visible;
+        LimitText.Text = remaining ?? string.Empty;
+        AutomationProperties.SetName(LimitText, remaining ?? string.Empty);
+    }
+
     public void SetStopEnabled(bool enabled)
     {
         _controlsEnabled = enabled;

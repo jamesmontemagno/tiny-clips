@@ -21,19 +21,32 @@ public sealed partial class ProcessingIndicatorWindow : Window
     private const int CornerRadiusDip = 8;
 
     private bool _closed;
+    private readonly DateTime _holdUntilUtc;
 
-    public ProcessingIndicatorWindow(CaptureType type)
+    /// <param name="title">
+    /// Overrides "Processing…", such as "5 s complete" when a GIF ended by itself. A titled
+    /// panel stays up long enough to read even when finishing is quick.
+    /// </param>
+    public ProcessingIndicatorWindow(CaptureType type, string? title = null)
     {
         InitializeComponent();
         WindowCaptureVisibility.Register(this);
 
         CaptionText.Text = type == CaptureType.Gif
-            ? "Finalizing your GIF"
+            ? title is null ? "Finalizing your GIF" : "Finishing GIF"
             : "Finalizing your video";
+        if (title is not null)
+        {
+            TitleText.Text = title;
+            _holdUntilUtc = DateTime.UtcNow + TimeSpan.FromSeconds(1.5);
+        }
 
         ConfigurePresenter();
         Closed += OnClosed;
     }
+
+    /// <summary>How much longer a titled panel should stay up before it closes.</summary>
+    public TimeSpan RemainingHold => _holdUntilUtc > DateTime.UtcNow ? _holdUntilUtc - DateTime.UtcNow : TimeSpan.Zero;
 
     public void ShowNear()
     {

@@ -60,7 +60,10 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   quiet; permission and device failures turn the bar red with a separate message. Preview audio is never saved or played back,
   and monitoring stops before recording or when setup closes. This local feedback is UI-only;
   Agent Control continues to bypass interactive setup.
-- **GIF recording** → animated GIF (frame rate, max-width downscale, infinite loop).
+- **GIF recording** → animated GIF (frame rate, max-width downscale, infinite loop). The setup offers
+  **5 s**, **10 s**, or **Manual · up to N s**; presets that don't fit the area at the current frame rate
+  are unavailable with the reason shown. Takes end on their own at the preset or limit, excluding pauses,
+  and each frame keeps its real timing.
 - **Recording indicator** — a floating always-on-top panel shows the elapsed time and a Stop button
   (with the stop hotkey) while recording.
 - **Screenshot outputs** — independently save to disk, copy to the clipboard, or open the editor

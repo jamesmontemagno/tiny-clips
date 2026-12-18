@@ -8,14 +8,16 @@ using Windows.Storage.Streams;
 namespace TinyClips.Core.Capture;
 
 /// <summary>
-/// Records the primary monitor to an animated GIF. A continuous WGC capture session
-/// accumulates throttled BGRA frames; on stop they are encoded with per-frame delays,
-/// an infinite-loop application extension and optional max-width downscaling.
+/// Records a screen, window or region to an animated GIF. A continuous WGC capture session
+/// emits frames on a pause-aware timeline; a <see cref="GifFrameGate"/> keeps at most one native
+/// frame per cadence slot within the take's frame and memory allowance. A take ends on Stop, at
+/// its chosen duration or at its capacity, and is then encoded with delays measured from that
+/// timeline, an infinite-loop application extension and optional max-width downscaling.
 /// </summary>
 public sealed class GifRecordingService : IGifRecordingService
 {
-    // Cap memory: ~30s at the default GIF frame rate.
-    private const int MaxFrames = 900;
+    // Browsers play shorter GIF delays as 100 ms, so Windows never writes less than 20 ms.
+    private const int MinimumDelayCentiseconds = 2;
 
     private readonly IMonitorService _monitors;
     private readonly IClipStorageService _storage;
@@ -23,14 +25,25 @@ public sealed class GifRecordingService : IGifRecordingService
     private readonly IClipAnalyticsService _analytics;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _frameLock = new();
+    private readonly object _stopLock = new();
 
     private ContinuousCaptureSession? _capture;
-    private List<CapturedFrame>? _frames;
-    private double _fps;
-    private int _stopping;
+    private int _captureFps;
     private int _discardRequested;
+    private Task<string?>? _stopTask;
     private CaptureTarget? _preparedTarget;
     private PixelRect? _preparedRegion;
+
+    // One take: guarded by _frameLock.
+    private List<(CapturedFrame Frame, TimeSpan Start)>? _frames;
+    private GifFrameGate? _frameGate;
+    private GifTakePlan? _plan;
+    private RecordingTimeline? _timeline;
+    private Timer? _deadline;
+    private int _takeId;
+    private bool _finishDecided;
+    private TimeSpan? _stopBoundary;
+    private GifLimitReason? _endReason;
 
     private MouseClickMonitor? _clickMonitor;
     private MouseClickOverlayStyle _clickStyle;
@@ -58,6 +71,72 @@ public sealed class GifRecordingService : IGifRecordingService
 
     public event EventHandler? RecordingStopped;
 
+    public event EventHandler<GifLimitReachedEventArgs>? LimitReached;
+
+    public int CurrentTakeId
+    {
+        get
+        {
+            lock (_frameLock)
+            {
+                return _takeId;
+            }
+        }
+    }
+
+    public GifTakePlan? ActivePlan
+    {
+        get
+        {
+            lock (_frameLock)
+            {
+                return IsRecording ? _plan : null;
+            }
+        }
+    }
+
+    public TimeSpan Elapsed
+    {
+        get
+        {
+            lock (_frameLock)
+            {
+                if (_timeline is not { } timeline || _plan is not { } plan)
+                {
+                    return TimeSpan.Zero;
+                }
+
+                var elapsed = _stopBoundary ?? timeline.Elapsed;
+                return elapsed < TimeSpan.Zero ? TimeSpan.Zero : elapsed > plan.Limit ? plan.Limit : elapsed;
+            }
+        }
+    }
+
+    public GifLimitReason? EndReason
+    {
+        get
+        {
+            lock (_frameLock)
+            {
+                return _endReason;
+            }
+        }
+    }
+
+    private int CaptureFramesPerSecond => (int)Math.Round(Math.Clamp(_settings.GifFrameRate, 1, 50));
+
+    /// <summary>Physical memory as the runtime sees it, which honors container limits.</summary>
+    private static ulong PhysicalMemoryBytes => (ulong)Math.Max(0, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
+
+    public GifCapacity MeasureCapacity(CaptureTarget? target = null, PixelRect? region = null)
+    {
+        var captureTarget = ResolveTarget(target);
+        var item = captureTarget.CreateItem()
+            ?? throw new InvalidOperationException("Tiny Clips couldn't measure the selected target.");
+        var encoded = CaptureOutputGeometry.Calculate(item.Size.Width, item.Size.Height, captureTarget.IsWindow ? null : region).Encoded;
+        return GifCapacity.Calculate(encoded.Width, encoded.Height, CaptureFramesPerSecond, PhysicalMemoryBytes);
+    }
+
     public async Task PrepareAsync(CaptureTarget? target = null, PixelRect? region = null, CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -69,7 +148,8 @@ public sealed class GifRecordingService : IGifRecordingService
             }
 
             var captureTarget = ResolveTarget(target);
-            if (_preparedTarget is { } existing && Matches(existing, _preparedRegion, captureTarget, region))
+            if (_preparedTarget is { } existing && Matches(existing, _preparedRegion, captureTarget, region)
+                && _captureFps == CaptureFramesPerSecond)
             {
                 return;
             }
@@ -99,7 +179,11 @@ public sealed class GifRecordingService : IGifRecordingService
         }
     }
 
-    public async Task StartAsync(CaptureTarget? target = null, PixelRect? region = null, CancellationToken cancellationToken = default)
+    public async Task StartAsync(
+        CaptureTarget? target = null,
+        PixelRect? region = null,
+        GifTakeDuration duration = GifTakeDuration.Manual,
+        CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -110,7 +194,8 @@ public sealed class GifRecordingService : IGifRecordingService
             }
 
             var captureTarget = ResolveTarget(target);
-            if (_preparedTarget is null || !Matches(_preparedTarget, _preparedRegion, captureTarget, region))
+            if (_preparedTarget is null || !Matches(_preparedTarget, _preparedRegion, captureTarget, region)
+                || _captureFps != CaptureFramesPerSecond)
             {
                 DiscardPreparedCore();
                 PrepareCore(captureTarget, region);
@@ -120,17 +205,39 @@ public sealed class GifRecordingService : IGifRecordingService
                 CaptureFlowTrace.Mark("gif: using pre-warmed capture session");
             }
 
+            // Recheck against the size the session actually captures, which can differ from
+            // what setup measured if the window or display changed since.
+            var encoded = _capture!.OutputGeometry.Encoded;
+            var capacity = GifCapacity.Calculate(encoded.Width, encoded.Height, _captureFps, PhysicalMemoryBytes);
+            var plan = capacity.PlanFor(duration)
+                ?? throw new GifCapacityException(capacity.UnavailableReason(duration)
+                    ?? "This GIF duration no longer fits the selected target.");
+
             Interlocked.Exchange(ref _discardRequested, 0);
-            _frames = new List<CapturedFrame>();
             _preparedTarget = null;
             _preparedRegion = null;
 
-            StartMouseClickOverlay(captureTarget);
+            var timeline = RecordingTimeline.StartNow();
+            int takeId;
+            lock (_frameLock)
+            {
+                takeId = ++_takeId;
+                _frames = new List<(CapturedFrame, TimeSpan)>(Math.Min(plan.MaxFrames, 256));
+                _frameGate = new GifFrameGate(plan);
+                _plan = plan;
+                _timeline = timeline;
+                _finishDecided = false;
+                _stopBoundary = null;
+                _endReason = null;
+                _deadline = new Timer(OnDeadline, takeId, plan.Limit, Timeout.InfiniteTimeSpan);
+            }
+
+            StartMouseClickOverlay(captureTarget, timeline);
             _branding = _settings.ShowBrandingOverlay ? new BrandingOverlayCompositor() : null;
 
-            _capture!.BeginEmitting();
+            _capture.BeginEmitting(timeline);
             IsRecording = true;
-            CaptureFlowTrace.Mark("gif: recording started (emitting)");
+            CaptureFlowTrace.Mark($"gif: recording started (emitting, limit {plan.LimitSeconds:0.##}s, {plan.MaxFrames} frames)");
         }
         finally
         {
@@ -147,8 +254,8 @@ public sealed class GifRecordingService : IGifRecordingService
 
     private void PrepareCore(CaptureTarget captureTarget, PixelRect? region)
     {
-        _fps = Math.Clamp(_settings.GifFrameRate, 1, 50);
-        _capture = new ContinuousCaptureSession(captureTarget, region, (int)Math.Round(_fps), includeCursor: true);
+        _captureFps = CaptureFramesPerSecond;
+        _capture = new ContinuousCaptureSession(captureTarget, region, _captureFps, includeCursor: true);
         _capture.FrameReady += OnFrameReady;
         try
         {
@@ -185,13 +292,42 @@ public sealed class GifRecordingService : IGifRecordingService
             return;
         }
 
+        GifFrameDecision decision;
+        int takeId;
+        lock (_frameLock)
+        {
+            if (_frames is null || _frameGate is null || _finishDecided)
+            {
+                return;
+            }
+
+            takeId = _takeId;
+            decision = _frameGate.Offer(pts, frame.BgraPixels.LongLength);
+            if (decision.Kind == GifFrameDecisionKind.Accept)
+            {
+                // Stop waits for this pump callback, so the overlays below finish before encoding.
+                _frames.Add((frame, decision.Time));
+            }
+        }
+
+        if (decision.Kind == GifFrameDecisionKind.LimitReached)
+        {
+            DecideLimit(takeId, decision.Reason, decision.Time);
+            return;
+        }
+
+        if (decision.Kind != GifFrameDecisionKind.Accept)
+        {
+            return;
+        }
+
         if (_clickMonitor is { } monitor)
         {
             MouseClickOverlayCompositor.Draw(
                 frame.BgraPixels,
                 frame.Width,
                 frame.Height,
-                pts.TotalSeconds,
+                decision.Time.TotalSeconds,
                 monitor.GetClicks(),
                 _clickOriginX,
                 _clickOriginY,
@@ -199,17 +335,57 @@ public sealed class GifRecordingService : IGifRecordingService
         }
 
         _branding?.Draw(frame.BgraPixels, frame.Width, frame.Height);
-
-        lock (_frameLock)
-        {
-            if (_frames is { Count: < MaxFrames })
-            {
-                _frames.Add(frame);
-            }
-        }
     }
 
-    private void StartMouseClickOverlay(CaptureTarget target)
+    private void OnDeadline(object? state)
+    {
+        var takeId = (int)state!;
+        GifTakePlan plan;
+        lock (_frameLock)
+        {
+            if (takeId != _takeId || _finishDecided || _plan is null || _timeline is not { } timeline || timeline.IsPaused)
+            {
+                return;
+            }
+
+            plan = _plan;
+            var remaining = plan.Limit - timeline.Elapsed;
+            if (remaining > TimeSpan.FromMilliseconds(1))
+            {
+                // Fired early (timer resolution): wait out the rest.
+                _deadline?.Change(remaining, Timeout.InfiniteTimeSpan);
+                return;
+            }
+        }
+
+        DecideLimit(takeId, plan.IsPreset ? GifLimitReason.Duration : GifLimitReason.Capacity, plan.Limit);
+    }
+
+    /// <summary>The first terminal decision for a take wins; a stale take never acts.</summary>
+    private void DecideLimit(int takeId, GifLimitReason reason, TimeSpan boundary)
+    {
+        GifLimitReachedEventArgs args;
+        lock (_frameLock)
+        {
+            if (takeId != _takeId || _finishDecided || _plan is null)
+            {
+                return;
+            }
+
+            _finishDecided = true;
+            _stopBoundary = boundary;
+            _endReason = reason;
+            _deadline?.Dispose();
+            _deadline = null;
+            args = new GifLimitReachedEventArgs(reason, _plan.Duration, takeId);
+        }
+
+        CaptureFlowTrace.Mark($"gif: limit reached ({reason}) at {boundary.TotalSeconds:0.###}s");
+        // Raised off the capture pump and the frame lock; the handler runs the normal Stop.
+        _ = Task.Run(() => LimitReached?.Invoke(this, args));
+    }
+
+    private void StartMouseClickOverlay(CaptureTarget target, RecordingTimeline timeline)
     {
         if (target.IsWindow || !_settings.ShouldShowMouseClickVisuals(CaptureType.Gif))
         {
@@ -226,7 +402,13 @@ public sealed class GifRecordingService : IGifRecordingService
         var geometry = _capture?.OutputGeometry ?? throw new InvalidOperationException("Capture geometry has not been initialized.");
         (_clickOriginX, _clickOriginY) = geometry.GetDesktopOrigin(monitor.X, monitor.Y);
         _clickStyle = _settings.MouseClickOverlayStyleFor(CaptureType.Gif);
-        _clickMonitor = new MouseClickMonitor();
+        // Clicks share the frames' active timeline; ones made while paused are dropped.
+        _clickMonitor = new MouseClickMonitor
+        {
+            TransformSample = sample => timeline.TryNormalizeActive(sample.SourceTimestamp, out var active)
+                ? sample with { TimeSeconds = active.TotalSeconds }
+                : null,
+        };
         _clickMonitor.Start();
     }
 
@@ -240,6 +422,17 @@ public sealed class GifRecordingService : IGifRecordingService
             if (!IsRecording || IsPaused)
             {
                 return;
+            }
+
+            lock (_frameLock)
+            {
+                if (_finishDecided)
+                {
+                    return;
+                }
+
+                _timeline?.Pause();
+                _deadline?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             }
 
             _capture?.PauseEmitting();
@@ -261,6 +454,21 @@ public sealed class GifRecordingService : IGifRecordingService
                 return;
             }
 
+            lock (_frameLock)
+            {
+                if (_finishDecided)
+                {
+                    return;
+                }
+
+                _timeline?.Resume();
+                if (_plan is { } plan && _timeline is { } timeline)
+                {
+                    var remaining = plan.Limit - timeline.Elapsed;
+                    _deadline?.Change(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+                }
+            }
+
             _capture?.ResumeEmitting();
             IsPaused = false;
         }
@@ -275,18 +483,41 @@ public sealed class GifRecordingService : IGifRecordingService
         await StopAsync(discard: true).ConfigureAwait(false);
     }
 
-    private async Task<string?> StopAsync(bool discard)
+    private Task<string?> StopAsync(bool discard)
     {
         if (discard)
         {
             Interlocked.Exchange(ref _discardRequested, 1);
         }
 
-        if (Interlocked.Exchange(ref _stopping, 1) == 1)
+        // Freeze the end before waiting on anything: a later timer or slow encode can't move it.
+        lock (_frameLock)
         {
-            return null;
+            if (IsRecording && !_finishDecided && _timeline is { } timeline && _plan is { } plan)
+            {
+                _finishDecided = true;
+                var elapsed = timeline.Elapsed;
+                _stopBoundary = elapsed > plan.Limit ? plan.Limit : elapsed;
+                _deadline?.Dispose();
+                _deadline = null;
+            }
         }
 
+        lock (_stopLock)
+        {
+            // Overlapping stops join the one in progress instead of reporting nothing early.
+            if (_stopTask is { IsCompleted: false } running)
+            {
+                return running;
+            }
+
+            _stopTask = StopCoreAsync(discard);
+            return _stopTask;
+        }
+    }
+
+    private async Task<string?> StopCoreAsync(bool discard)
+    {
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -311,11 +542,18 @@ public sealed class GifRecordingService : IGifRecordingService
             _branding = null;
             IsPaused = false;
 
-            List<CapturedFrame> frames;
+            List<(CapturedFrame Frame, TimeSpan Start)> frames;
+            TimeSpan boundary;
             lock (_frameLock)
             {
-                frames = _frames ?? new List<CapturedFrame>();
+                frames = _frames ?? [];
+                boundary = _stopBoundary ?? (frames.Count > 0 ? frames[^1].Start + TimeSpan.FromSeconds(1.0 / _captureFps) : TimeSpan.Zero);
                 _frames = null;
+                _frameGate = null;
+                _deadline?.Dispose();
+                _deadline = null;
+                _finishDecided = true;
+                _stopBoundary = boundary;
             }
 
             _capture?.Dispose();
@@ -330,7 +568,7 @@ public sealed class GifRecordingService : IGifRecordingService
 
             if (frames.Count == 0)
             {
-                return null;
+                throw new GifRecordingException("No frames were captured.");
             }
 
             var path = _storage.GenerateFilePath(CaptureType.Gif);
@@ -340,7 +578,7 @@ public sealed class GifRecordingService : IGifRecordingService
                 Directory.CreateDirectory(directory);
             }
 
-            var bytes = await EncodeGifAsync(frames).ConfigureAwait(false);
+            var bytes = await EncodeGifAsync(frames, boundary).ConfigureAwait(false);
             if (ConsumeDiscardRequested(discard))
             {
                 return null;
@@ -359,7 +597,6 @@ public sealed class GifRecordingService : IGifRecordingService
         }
         finally
         {
-            Interlocked.Exchange(ref _stopping, 0);
             _gate.Release();
         }
     }
@@ -382,9 +619,10 @@ public sealed class GifRecordingService : IGifRecordingService
         }
     }
 
-    private async Task<byte[]> EncodeGifAsync(List<CapturedFrame> frames)
+    private async Task<byte[]> EncodeGifAsync(List<(CapturedFrame Frame, TimeSpan Start)> captured, TimeSpan boundary)
     {
-        var first = frames[0];
+        var timing = GifFrameTiming.Delays(captured.Select(f => f.Start).ToList(), boundary, MinimumDelayCentiseconds);
+        var first = captured[timing[0].SourceIndex].Frame;
         var maxWidth = Math.Max(16, _settings.GifMaxWidth);
 
         uint scaledWidth = (uint)first.Width;
@@ -395,8 +633,6 @@ public sealed class GifRecordingService : IGifRecordingService
             scaledWidth = (uint)maxWidth;
             scaledHeight = (uint)Math.Max(1, Math.Round(first.Height * scale));
         }
-
-        var delayHundredths = (ushort)Math.Clamp(Math.Round(100.0 / _fps), 2, 65535);
 
         using var stream = new InMemoryRandomAccessStream();
         var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.GifEncoderId, stream);
@@ -416,14 +652,15 @@ public sealed class GifRecordingService : IGifRecordingService
             // Loop metadata is best-effort; a non-looping GIF is still valid.
         }
 
-        for (int i = 0; i < frames.Count; i++)
+        for (int i = 0; i < timing.Count; i++)
         {
             if (i > 0)
             {
                 await encoder.GoToNextFrameAsync();
             }
 
-            var frame = frames[i];
+            var frame = captured[timing[i].SourceIndex].Frame;
+            var delayHundredths = (ushort)Math.Clamp(timing[i].DelayCentiseconds, MinimumDelayCentiseconds, ushort.MaxValue);
             encoder.SetPixelData(
                 BitmapPixelFormat.Bgra8,
                 BitmapAlphaMode.Ignore,

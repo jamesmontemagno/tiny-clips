@@ -94,6 +94,8 @@
 		B10000000000000000000008 /* GifWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000008 /* GifWriter.swift */; };
 		D61700000000000000000001 /* GifTiming.swift in Sources */ = {isa = PBXBuildFile; fileRef = D61700000000000000000003 /* GifTiming.swift */; };
 		D61700000000000000000002 /* GifTiming.swift in Sources */ = {isa = PBXBuildFile; fileRef = D61700000000000000000003 /* GifTiming.swift */; };
+		D61800000000000000000001 /* GifTakeLimits.swift in Sources */ = {isa = PBXBuildFile; fileRef = D61800000000000000000003 /* GifTakeLimits.swift */; };
+		D61800000000000000000002 /* GifTakeLimits.swift in Sources */ = {isa = PBXBuildFile; fileRef = D61800000000000000000003 /* GifTakeLimits.swift */; };
 		B10000000000000000000009 /* SaveService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000009 /* SaveService.swift */; };
 		B10000000000000000000302 /* CloudFolderWarning.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000302 /* CloudFolderWarning.swift */; };
 		B10000000000000000000301 /* CloudSyncFolderDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000301 /* CloudSyncFolderDetector.swift */; };
@@ -242,6 +244,7 @@
 		B30000000000000000000001 /* CaptureMathTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000001 /* CaptureMathTests.swift */; };
 		D61700000000000000000004 /* GifTimingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D61700000000000000000005 /* GifTimingTests.swift */; };
 		D61700000000000000000006 /* GifTrimmerTimingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D61700000000000000000007 /* GifTrimmerTimingTests.swift */; };
+		D61800000000000000000004 /* GifTakeLimitsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D61800000000000000000005 /* GifTakeLimitsTests.swift */; };
 		D51700000000000000000004 /* SensitiveTextDetectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D51700000000000000000005 /* SensitiveTextDetectionTests.swift */; };
 		7EDAC7000000000000000005 /* ScreenshotRedactionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EDAC7000000000000000004 /* ScreenshotRedactionTests.swift */; };
 		B30000000000000000000433 /* RecordingAudioMixdownTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000433 /* RecordingAudioMixdownTests.swift */; };
@@ -421,6 +424,7 @@
 		AA9100000000000000000001 /* MicrophoneInputMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MicrophoneInputMonitor.swift; sourceTree = "<group>"; };
 		A10000000000000000000008 /* GifWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifWriter.swift; sourceTree = "<group>"; };
 		D61700000000000000000003 /* GifTiming.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifTiming.swift; sourceTree = "<group>"; };
+		D61800000000000000000003 /* GifTakeLimits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifTakeLimits.swift; sourceTree = "<group>"; };
 		A10000000000000000000009 /* SaveService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaveService.swift; sourceTree = "<group>"; };
 		A10000000000000000000302 /* CloudFolderWarning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudFolderWarning.swift; sourceTree = "<group>"; };
 		A10000000000000000000301 /* CloudSyncFolderDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncFolderDetector.swift; sourceTree = "<group>"; };
@@ -515,6 +519,7 @@
 		A30000000000000000000001 /* CaptureMathTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureMathTests.swift; sourceTree = "<group>"; };
 		D61700000000000000000005 /* GifTimingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifTimingTests.swift; sourceTree = "<group>"; };
 		D61700000000000000000007 /* GifTrimmerTimingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifTrimmerTimingTests.swift; sourceTree = "<group>"; };
+		D61800000000000000000005 /* GifTakeLimitsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifTakeLimitsTests.swift; sourceTree = "<group>"; };
 		D51700000000000000000005 /* SensitiveTextDetectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensitiveTextDetectionTests.swift; sourceTree = "<group>"; };
 		7EDAC7000000000000000004 /* ScreenshotRedactionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotRedactionTests.swift; sourceTree = "<group>"; };
 		A30000000000000000000433 /* RecordingAudioMixdownTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingAudioMixdownTests.swift; sourceTree = "<group>"; };
@@ -733,6 +738,7 @@
 				AA9100000000000000000001 /* MicrophoneInputMonitor.swift */,
 				A10000000000000000000008 /* GifWriter.swift */,
 				D61700000000000000000003 /* GifTiming.swift */,
+				D61800000000000000000003 /* GifTakeLimits.swift */,
 				A10000000000000000000023 /* MouseClickOverlayProcessor.swift */,
 				A10000000000000000000433 /* RecordingAudioMixdown.swift */,
 				A10000000000000000000031 /* BrandingOverlayProcessor.swift */,
@@ -828,6 +834,7 @@
 				A30000000000000000000001 /* CaptureMathTests.swift */,
 				D61700000000000000000005 /* GifTimingTests.swift */,
 				D61700000000000000000007 /* GifTrimmerTimingTests.swift */,
+				D61800000000000000000005 /* GifTakeLimitsTests.swift */,
 				D51700000000000000000005 /* SensitiveTextDetectionTests.swift */,
 				7EDAC7000000000000000004 /* ScreenshotRedactionTests.swift */,
 				A30000000000000000000433 /* RecordingAudioMixdownTests.swift */,
@@ -1066,6 +1073,7 @@
 				AB9100000000000000000001 /* MicrophoneInputMonitor.swift in Sources */,
 				B10000000000000000000008 /* GifWriter.swift in Sources */,
 				D61700000000000000000001 /* GifTiming.swift in Sources */,
+				D61800000000000000000001 /* GifTakeLimits.swift in Sources */,
 				B10000000000000000000009 /* SaveService.swift in Sources */,
 				B10000000000000000000302 /* CloudFolderWarning.swift in Sources */,
 				B10000000000000000000301 /* CloudSyncFolderDetector.swift in Sources */,
@@ -1218,6 +1226,7 @@
 				AC9100000000000000000001 /* MicrophoneInputMonitor.swift in Sources */,
 				B20000000000000000000008 /* GifWriter.swift in Sources */,
 				D61700000000000000000002 /* GifTiming.swift in Sources */,
+				D61800000000000000000002 /* GifTakeLimits.swift in Sources */,
 				B20000000000000000000009 /* SaveService.swift in Sources */,
 				B20000000000000000000302 /* CloudFolderWarning.swift in Sources */,
 				B20000000000000000000301 /* CloudSyncFolderDetector.swift in Sources */,
@@ -1354,6 +1363,7 @@
 				B30000000000000000000001 /* CaptureMathTests.swift in Sources */,
 				D61700000000000000000004 /* GifTimingTests.swift in Sources */,
 				D61700000000000000000006 /* GifTrimmerTimingTests.swift in Sources */,
+				D61800000000000000000004 /* GifTakeLimitsTests.swift in Sources */,
 				D51700000000000000000004 /* SensitiveTextDetectionTests.swift in Sources */,
 				7EDAC7000000000000000005 /* ScreenshotRedactionTests.swift in Sources */,
 				B30000000000000000000433 /* RecordingAudioMixdownTests.swift in Sources */,
