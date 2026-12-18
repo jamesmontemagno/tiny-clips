@@ -129,4 +129,28 @@ public sealed class VideoTrimSelectionTests
 
         Assert.All(peaks.Envelope(4), level => Assert.Equal(0f, level));
     }
+
+    [Theory]
+    [InlineData(@"C:\a.mp4", null, false, @"C:\a.mp4")]
+    [InlineData(@"C:\a.mp4", @"C:\a (trimmed).mp4", false, @"C:\a (trimmed).mp4")]
+    [InlineData(@"C:\a.mp4", @"C:\a (trimmed).mp4", true, @"C:\a (trimmed).mp4")]
+    [InlineData(@"C:\a.mp4", null, true, null)]
+    [InlineData(@"C:\a.mp4", "", true, null)]
+    public void TrimmerFollowUp_UsesThatTrimmersOwnSource(string source, string? copy, bool recent, string? expected) =>
+        Assert.Equal(expected, TrimmerFollowUp.PathToFinalize(source, copy, recent));
+
+    [Fact]
+    public void OpenTrimmer_BindsCompletionToEachSourceAndKeepsCommittingTrimmersOpen()
+    {
+        using var stream = typeof(VideoTrimSelectionTests).Assembly.GetManifestResourceStream("Tray.App.cs")!;
+        var source = new StreamReader(stream).ReadToEnd();
+        var start = source.IndexOf("private void OpenTrimmer(", StringComparison.Ordinal);
+        var end = source.IndexOf("private void UpdateRecordingState()", start, StringComparison.Ordinal);
+        var body = source[start..end];
+
+        Assert.DoesNotContain("_lastTrimmerSourcePath", source, StringComparison.Ordinal);
+        Assert.Contains("previous is not VideoTrimmerWindow { IsCommitting: true }", body, StringComparison.Ordinal);
+        Assert.Equal(2, body.Split("OnTrimmerCompleted(path, result, isRecentCapture)").Length - 1);
+        Assert.Contains("TrimmerFollowUp.PathToFinalize(sourcePath, trimmedPath, isRecentCapture)", body, StringComparison.Ordinal);
+    }
 }

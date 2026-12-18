@@ -124,6 +124,8 @@ struct VideoTrimPlan: Equatable {
     var speed: Double = 1
     var removeAudio = false
     var hasAudioTrack = true
+    /// False when the audio metadata could not be read, so no result may claim or deny sound.
+    var audioKnown = true
     var sourceIsSaved: Bool
     var keepFullRecording = false
     /// Where a new file goes, for example "Movies / TinyClips".
@@ -174,11 +176,16 @@ struct VideoTrimPlan: Equatable {
     }
 
     private var audioText: String {
+        if !audioKnown { return removeAudio ? "Audio removed" : "Audio as recorded" }
         if !hasAudioTrack { return "No audio" }
         return removeAudio ? "Audio removed" : "Audio included"
     }
 
     var resultSummary: String {
+        // Without readable metadata only the take itself can be saved, exactly as captured.
+        guard duration > 0 else {
+            return action == .done ? "MP4 · Already saved" : "MP4 · Saved as captured"
+        }
         switch action {
         case .done:
             return "MP4 · \(VideoTrimRange.formatLength(duration)) · Already saved"
@@ -211,7 +218,11 @@ struct VideoTrimPlan: Equatable {
     /// The preview cannot play retimed sound, so say whether the saved file still has it.
     var previewNote: String? {
         if removesAudio { return "Audio will be removed from the saved video. Preview muted." }
-        if hasAudioTrack, abs(speed - 1) > 0.0001 { return "Preview muted; saved video includes audio." }
+        if hasAudioTrack, abs(speed - 1) > 0.0001 {
+            return audioKnown
+                ? "Preview muted; saved video includes audio."
+                : "Preview muted; saved video keeps any recorded audio."
+        }
         return nil
     }
 }

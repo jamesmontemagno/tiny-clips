@@ -346,7 +346,7 @@ private struct VideoTrimmerView: View {
     }
 
     private var plan: VideoTrimPlan { viewModel.plan }
-    private var isReady: Bool { viewModel.duration > 0 }
+    private var isReady: Bool { viewModel.isReady }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -362,6 +362,21 @@ private struct VideoTrimmerView: View {
             timeline
             marksRow
             editRow
+
+            if let loadError = viewModel.loadError {
+                Text(loadError)
+                    .font(.callout)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 6)
+            } else if !viewModel.isLoaded {
+                Text("Reading video…")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 6)
+            }
 
             if !viewModel.statusMessage.isEmpty {
                 Text(viewModel.statusMessage)
@@ -694,7 +709,7 @@ private struct VideoTrimmerView: View {
                 Button(plan.primaryTitle) { save() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!isReady || viewModel.isSaving)
+                    .disabled(!viewModel.canSave)
                     .help("\(plan.resultSummary). \(plan.originalPolicy)")
             }
         }
@@ -1055,6 +1070,9 @@ private final class TrimmerViewModel: ObservableObject {
     @Published var removeAudio = false { didSet { applyPreviewAudio() } }
     @Published var keepFullRecording = false
     @Published private(set) var hasAudioTrack = false
+    @Published private(set) var audioKnown = true
+    @Published private(set) var isLoaded = false
+    @Published private(set) var loadError: String?
     @Published private(set) var waveform: [Float]?
     @Published private(set) var waveformStatus: String?
     @Published var statusMessage = ""
@@ -1093,6 +1111,14 @@ private final class TrimmerViewModel: ObservableObject {
 
     var sourceIsSaved: Bool { openedSaved || result.savedTakeURL != nil }
 
+    /// Metadata is loaded and the video can be edited.
+    var isReady: Bool { isLoaded && duration > 0 }
+
+    /// An unreadable unsaved take can still be saved as captured, so it is never stranded.
+    var canSave: Bool {
+        !isSaving && (isReady || (isLoaded && plan.action == .saveRecording))
+    }
+
     /// The saved file the trimmer now stands for, or the take while it is still unsaved.
     var sourceURL: URL { result.savedTakeURL ?? assetURL }
 
@@ -1108,6 +1134,7 @@ private final class TrimmerViewModel: ObservableObject {
             speed: speed,
             removeAudio: removeAudio,
             hasAudioTrack: hasAudioTrack,
+            audioKnown: audioKnown,
             sourceIsSaved: sourceIsSaved,
             keepFullRecording: keepFullRecording,
             folderName: folderName
@@ -1121,23 +1148,44 @@ private final class TrimmerViewModel: ObservableObject {
     // MARK: Loading
 
     func load() async {
-        guard duration == 0 else { return }
-        if let loaded = try? await asset.load(.duration), loaded.seconds.isFinite, loaded.seconds > 0 {
+        guard !isLoaded else { return }
+        do {
+            let loaded = try await asset.load(.duration)
+            guard loaded.seconds.isFinite, loaded.seconds > 0 else { throw CaptureError.saveFailed }
+            if let track = try? await asset.loadTracks(withMediaType: .video).first {
+                if let minFrameDuration = try? await track.load(.minFrameDuration),
+                   minFrameDuration.isValid, minFrameDuration.seconds > 0 {
+                    frameStepDuration = VideoTrimRange.frameDuration(minFrameDuration.seconds)
+                } else if let rate = try? await track.load(.nominalFrameRate), rate > 0 {
+                    frameStepDuration = VideoTrimRange.frameDuration(1.0 / Double(rate))
+                }
+            }
+            do {
+                hasAudioTrack = !(try await asset.loadTracks(withMediaType: .audio)).isEmpty
+            } catch {
+                // Unknown is not silence: keep any sound and let removing it still work.
+                hasAudioTrack = true
+                audioKnown = false
+            }
             duration = loaded.seconds
             trimEnd = loaded.seconds
+        } catch {
+            loadError = sourceIsSaved
+                ? "Could not read this video: \(error.localizedDescription) It has not been changed."
+                : "Could not read this recording: \(error.localizedDescription) You can still save it as captured, or discard it."
         }
-        if let track = try? await asset.loadTracks(withMediaType: .video).first {
-            if let minFrameDuration = try? await track.load(.minFrameDuration),
-               minFrameDuration.isValid, minFrameDuration.seconds > 0 {
-                frameStepDuration = VideoTrimRange.frameDuration(minFrameDuration.seconds)
-            } else if let rate = try? await track.load(.nominalFrameRate), rate > 0 {
-                frameStepDuration = VideoTrimRange.frameDuration(1.0 / Double(rate))
-            }
-        }
-        let audioTracks = (try? await asset.loadTracks(withMediaType: .audio)) ?? []
-        hasAudioTrack = !audioTracks.isEmpty
+        // Saving is offered only once every value the result describes is known.
+        isLoaded = true
         applyPreviewAudio()
-        await loadWaveform()
+        if let loadError {
+            announce(loadError)
+            return
+        }
+        if audioKnown {
+            await loadWaveform()
+        } else {
+            waveformStatus = "Waveform unavailable"
+        }
     }
 
     private func loadWaveform() async {
@@ -1303,7 +1351,7 @@ private final class TrimmerViewModel: ObservableObject {
 
     /// Saves from one snapshot. On failure the trimmer stays open with the same selection and a retry.
     func save(onFinished: @escaping (VideoTrimmerResult) -> Void) {
-        guard !isSaving, duration > 0 else { return }
+        guard canSave else { return }
         let plan = self.plan
         stopPlayback()
         saveError = nil

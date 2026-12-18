@@ -123,6 +123,9 @@ public sealed partial class VideoTrimmerWindow : Window
         _isClosed || _isDeletingSource || _isDeletePromptOpen || _isEscapePromptOpen ||
         _isOpeningStudio || _isSaving || _exportsInFlight != 0;
 
+    /// <summary>Saving or opening Studio: the window vetoes closing until that finishes.</summary>
+    public bool IsCommitting => _isSaving || _isOpeningStudio;
+
     // -- Loading --------------------------------------------------------------
 
     private async Task LoadAsync()

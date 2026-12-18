@@ -26,6 +26,7 @@ using TinyClips.App.Views.ClipsLibrary;
 using TinyClips.App.Views.Studio;
 using TinyClips.Core.Automation;
 using TinyClips.Core.Capture;
+using TinyClips.Core.Editing;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
 using TinyClips.Core.Services.ClipsLibrary;
@@ -85,7 +86,6 @@ public partial class App : Application
     private readonly HashSet<Window> _replacedTrimmerWindows = new(ReferenceEqualityComparer.Instance);
     private StudioWindowService? _studioWindows;
     private StudioStartWindow? _studioStartWindow;
-    private string? _lastTrimmerSourcePath;
     private RecordingIndicatorWindow? _recordingIndicator;
     private TeleprompterWindow? _teleprompter;
     private WebcamPreviewWindow? _webcamPreview;
@@ -4436,28 +4436,27 @@ public partial class App : Application
         bool isRecentCapture = false,
         bool pickerInitiated = false)
     {
-        if (_trimmerWindow is { } previous)
+        // A trimmer that is saving or opening Studio cannot close. Leave it open as its own
+        // window; it finalizes its own source when it closes.
+        if (_trimmerWindow is { } previous && previous is not VideoTrimmerWindow { IsCommitting: true })
         {
             _replacedTrimmerWindows.Add(previous);
             previous.Close();
         }
-        _lastTrimmerSourcePath = path;
         var finalizationTask = Task.CompletedTask;
 
         if (type == CaptureType.Gif)
         {
             var gifTrimmer = new GifTrimmerWindow(path);
             gifTrimmer.Completed += (sender, result) =>
-                finalizationTask = OnTrimmerCompleted(sender, result, isRecentCapture);
-            gifTrimmer.Discarded += (_, _) => OnTrimmerDiscarded();
+                finalizationTask = OnTrimmerCompleted(path, result, isRecentCapture);
             _trimmerWindow = gifTrimmer;
         }
         else
         {
             var videoTrimmer = new VideoTrimmerWindow(path);
             videoTrimmer.Completed += (sender, result) =>
-                finalizationTask = OnTrimmerCompleted(sender, result, isRecentCapture);
-            videoTrimmer.Discarded += (_, _) => OnTrimmerDiscarded();
+                finalizationTask = OnTrimmerCompleted(path, result, isRecentCapture);
             _trimmerWindow = videoTrimmer;
         }
 
@@ -4498,16 +4497,11 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// The user deleted the clip from the trimmer, so there is nothing to finalize. Only the
-    /// post-capture picker is restored, matching the behavior after a normal trimmer close.
+    /// Finalizes one trimmer's result. <paramref name="sourcePath"/> is that trimmer's own source;
+    /// a deleted source raises Discarded instead, so nothing is finalized for it.
     /// </summary>
-    private void OnTrimmerDiscarded()
-    {
-        _lastTrimmerSourcePath = null;
-    }
-
     private Task OnTrimmerCompleted(
-        object? sender,
+        string sourcePath,
         string? trimmedPath,
         bool isRecentCapture)
     {
@@ -4517,10 +4511,8 @@ public partial class App : Application
         {
             try
             {
-                var path = trimmedPath ?? _lastTrimmerSourcePath;
-                if (!_isExiting &&
-                    !(isRecentCapture && string.IsNullOrEmpty(trimmedPath)) &&
-                    !string.IsNullOrEmpty(path))
+                var path = TrimmerFollowUp.PathToFinalize(sourcePath, trimmedPath, isRecentCapture);
+                if (!_isExiting && path is not null)
                 {
                     var type = Path.GetExtension(path).Equals(".gif", StringComparison.OrdinalIgnoreCase)
                         ? CaptureType.Gif

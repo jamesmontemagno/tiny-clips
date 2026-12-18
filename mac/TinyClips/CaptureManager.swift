@@ -872,7 +872,7 @@ class CaptureManager: ObservableObject {
     private var pendingRecordingCountdownDuration: Int = 3
     private var pendingVideoTimeLimitMinutes: Int = 0
     private var recordPanelPosition: NSPoint?
-    private var trimmerWindow: VideoTrimmerWindow?
+    private var trimmerWindows: [VideoTrimmerWindow] = []
     private var gifTrimmerWindow: GifTrimmerWindow?
     @Published private var countdownWindow: CountdownWindow?
     private var processingIndicatorWindow: ProcessingIndicatorWindow?
@@ -4233,6 +4233,9 @@ class CaptureManager: ObservableObject {
     private func showTrimmer(
         for url: URL, saveImmediately: Bool, reopenPickerAfterClose: Bool = false
     ) {
+        // Each trimmer owns its take. Opening another never closes or replaces a live one,
+        // which may hold the only copy of an unsaved recording or be saving it.
+        var windowRef: VideoTrimmerWindow?
         let window = VideoTrimmerWindow(
             videoURL: url,
             isUnsavedTake: !saveImmediately
@@ -4256,9 +4259,11 @@ class CaptureManager: ObservableObject {
                 // The unsaved take was moved, copied, or discarded; its temporary file is no longer needed.
                 try? FileManager.default.removeItem(at: url)
             }
-            // Defer release so the window isn't deallocated mid-callback
+            // Defer release so the window isn't deallocated mid-callback. Only this window is
+            // released; a newer trimmer stays referenced.
+            let closed = windowRef
             DispatchQueue.main.async { [self] in
-                self.trimmerWindow = nil
+                self.trimmerWindows.removeAll { $0 === closed }
                 self.editorWindowClosed { [weak self] in
                     if reopenPickerAfterClose,
                        CaptureSettings.shared.shouldShowCapturePickerAfterCapture(for: .video) {
@@ -4267,7 +4272,8 @@ class CaptureManager: ObservableObject {
                 }
             }
         }
-        self.trimmerWindow = window
+        windowRef = window
+        trimmerWindows.append(window)
         // Defer showing to next run loop to avoid issues with menu tracking
         DispatchQueue.main.async {
             self.bringWindowToFront(window)

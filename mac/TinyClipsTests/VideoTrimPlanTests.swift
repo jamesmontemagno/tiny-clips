@@ -117,6 +117,25 @@ final class VideoTrimPlanTests: XCTestCase {
         XCTAssertEqual(VideoTrimRange.formatLength(64.2), "1 min 4.2 s")
     }
 
+    func testUnknownAudioNeverClaimsOrDeniesSound() {
+        var plan = plan(start: 2, speed: 2)
+        plan.audioKnown = false
+        XCTAssertEqual(plan.resultSummary, "MP4 · 9 s · 2x · Audio as recorded")
+        XCTAssertEqual(plan.previewNote, "Preview muted; saved video keeps any recorded audio.")
+        plan.removeAudio = true
+        XCTAssertTrue(plan.removesAudio)
+        XCTAssertEqual(plan.resultSummary, "MP4 · 9 s · 2x · Audio removed")
+    }
+
+    func testUnreadableUnsavedTakeCanStillBeSavedAsCaptured() {
+        let plan = VideoTrimPlan(duration: 0, start: 0, end: 0, hasAudioTrack: false, sourceIsSaved: false)
+        XCTAssertEqual(plan.action, .saveRecording)
+        XCTAssertEqual(plan.resultSummary, "MP4 · Saved as captured")
+        let saved = VideoTrimPlan(duration: 0, start: 0, end: 0, sourceIsSaved: true)
+        XCTAssertEqual(saved.action, .done)
+        XCTAssertEqual(saved.resultSummary, "MP4 · Already saved")
+    }
+
     func testEnvelopeTakesTheLoudestTrack() {
         let peaks = StudioSourceAudioPeaks(tracks: [[0.1, 0.2, 0.9, 0.1], [0.5, 0.1, 0.1, 0.1]], duration: 2)
         XCTAssertEqual(peaks.envelope(count: 2), [0.5, 0.9])
