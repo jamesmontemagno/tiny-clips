@@ -521,6 +521,280 @@ private struct ExportAlignmentGrid: View {
     }
 }
 
+// MARK: - Screenshot Looks
+
+private struct ScreenshotLookPreview: View {
+    let style: ScreenshotLookStyle
+
+    @ViewBuilder private var backdrop: some View {
+        switch style.canvas.backdrop {
+        case .none, .keep:
+            Color.secondary.opacity(0.15)
+        case .solid(let color):
+            color.color
+        case .gradient(let first, let second, let direction):
+            let points = ScreenshotGradientMath.endpoints(degrees: direction, width: 88, height: 48)
+            LinearGradient(colors: [first.color, second.color], startPoint: points.start, endPoint: points.end)
+        }
+    }
+
+    private var arrow: Path {
+        Path { path in
+            path.move(to: CGPoint(x: 1, y: 14))
+            path.addLine(to: CGPoint(x: 13, y: 3))
+            path.addLine(to: CGPoint(x: 6, y: 3))
+            path.move(to: CGPoint(x: 13, y: 3))
+            path.addLine(to: CGPoint(x: 13, y: 10))
+        }
+    }
+
+    var body: some View {
+        let marks = style.marks
+        let width = min(4, max(1, marks.width / 3))
+        let foreground = marks.foreground?.color ?? marks.boxFill.map { TextBoxStyle.contrastText(on: $0.color, fontPixels: 10) } ?? marks.ink.color
+        ZStack {
+            backdrop
+            RoundedRectangle(cornerRadius: min(7, style.canvas.corners / 4))
+                .fill(.white)
+                .shadow(color: .black.opacity(style.canvas.shadow > 0 ? 0.35 : 0), radius: min(3, style.canvas.shadow / 3), y: 2)
+                .padding(1 + min(6, style.canvas.padding / 10))
+            HStack(spacing: 4) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(marks.fill.color)
+                    .overlay { RoundedRectangle(cornerRadius: 2).strokeBorder(marks.ink.color, lineWidth: width) }
+                    .frame(width: 16, height: 14)
+                ZStack {
+                    if marks.outlineWidth > 0 {
+                        arrow.stroke(marks.outline.color, lineWidth: width + min(3, marks.outlineWidth / 2))
+                    }
+                    arrow.stroke(marks.ink.color, lineWidth: width)
+                }
+                .frame(width: 14, height: 16)
+                Text("Aa")
+                    .foregroundStyle(foreground)
+                    .padding(1)
+                    .background(marks.boxFill?.color ?? .clear, in: RoundedRectangle(cornerRadius: 2))
+                    .overlay { RoundedRectangle(cornerRadius: 2).stroke(marks.boxBorder?.color ?? .clear) }
+                Text("1")
+                    .foregroundStyle(marks.numeral.color)
+                    .frame(width: 15, height: 15)
+                    .background(marks.ink.color, in: Circle())
+            }
+            .font(.system(size: 10, weight: .bold))
+        }
+        .frame(width: 88, height: 48)
+        .clipShape(RoundedRectangle(cornerRadius: 5))
+        .accessibilityHidden(true)
+    }
+}
+
+private struct ScreenshotLookPicker: View {
+    @ObservedObject var editor: ScreenshotEditorViewModel
+    @ObservedObject private var catalog = ScreenshotLookCatalog.shared
+    @Binding var isPresented: Bool
+    @State private var edit: Edit?
+    @State private var name = ""
+    @State private var errorMessage: String?
+    @State private var catalogAvailable = false
+    @FocusState private var nameFocused: Bool
+
+    private enum Edit {
+        case create, rename(ScreenshotLook), delete(ScreenshotLook)
+    }
+
+    private var active: ScreenshotLook? { editor.activeLook(in: catalog) }
+    private var modified: Bool { active.map(editor.isModified) ?? false }
+
+    var body: some View {
+        Button {
+            edit = nil
+            errorMessage = nil
+            catalogAvailable = attempt { try catalog.reload() }
+            isPresented = true
+        } label: {
+            HStack(spacing: 6) {
+                Label("Looks", systemImage: "paintpalette")
+                Spacer(minLength: 2)
+                Text(active?.name ?? "Custom")
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if modified { Text("Modified").font(.caption).foregroundStyle(.secondary) }
+                Image(systemName: "chevron.down").font(.caption)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.bordered)
+        .accessibilityLabel("Looks")
+        .accessibilityValue("\(active?.name ?? "Custom")\(modified ? ", modified" : "")")
+        .help("Choose a Look for the canvas and your next mark.")
+        .popover(isPresented: $isPresented, arrowEdge: .trailing) {
+            VStack(alignment: .leading, spacing: 10) {
+                if let edit { editForm(edit) }
+                else { picker }
+                if let errorMessage {
+                    Text(errorMessage)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(width: 312, alignment: .leading)
+            .padding()
+        }
+    }
+
+    private var picker: some View {
+        let count = editor.restyleCount
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Looks").font(.headline)
+            Group {
+                if !editor.canApplyLook {
+                    Text("Finish the current edit before changing styles.")
+                } else if editor.backgroundStyle == .wallpaper {
+                    Text("Your image stays in place. Looks never save background images.")
+                } else {
+                    Text("Changes the canvas and your next mark. Existing markup stays as it is.")
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                LazyVStack(spacing: 4) {
+                    row(nil)
+                    ForEach(catalog.looks) { look in row(look) }
+                }
+                .padding(3)
+            }
+            .frame(height: min(240, CGFloat(catalog.looks.count + 1) * 60 + 6))
+            Button("Restyle existing markup (\(count))") {
+                editor.restyleExistingMarkup()
+                isPresented = false
+            }
+            .disabled(!editor.canApplyLook || count == 0)
+            Divider()
+            HStack {
+                Button("Save current as…") { begin(.create) }
+                Spacer()
+                Button("Update Look") {
+                    guard let active, editor.canApplyLook else { return }
+                    if attempt({ try catalog.update(active, style: editor.lookStyle) }) {
+                        editor.associateLook(editor.activeLook(in: catalog))
+                        isPresented = false
+                    }
+                }
+                .disabled(!modified)
+            }
+            .disabled(!catalogAvailable || !editor.canApplyLook)
+            Text("Saves tool defaults and canvas, not the selection.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func row(_ look: ScreenshotLook?) -> some View {
+        let title = look?.name ?? "Custom"
+        let style = look?.style ?? editor.lookStyle
+        let selected = look?.id == active?.id
+        return HStack(spacing: 6) {
+            Button {
+                guard editor.canApplyLook else { return }
+                if let look { editor.applyLook(look) }
+                else { editor.associateLook(nil) }
+                isPresented = false
+            } label: {
+                HStack(spacing: 8) {
+                    ScreenshotLookPreview(style: style)
+                    VStack(alignment: .leading) {
+                        Text(title).lineLimit(1)
+                        if style.canvas.backdrop == .keep {
+                            Text("Keep backdrop").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    if selected { Image(systemName: "checkmark").foregroundStyle(.tint) }
+                }
+                .padding(4)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .background(selected ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .accessibilityLabel("\(title)\(style.canvas.backdrop == .keep ? ", keep backdrop" : "")")
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .help(look == nil ? "Keep current values without a saved Look." : title)
+            .disabled(!editor.canApplyLook)
+            if let look {
+                Menu {
+                    Button("Rename…") { begin(.rename(look)) }
+                    Button("Delete…", role: .destructive) { begin(.delete(look)) }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel("Manage \(title)")
+                .help("Manage \(title)")
+                .disabled(!catalogAvailable)
+            }
+        }
+    }
+
+    private func begin(_ action: Edit) {
+        errorMessage = nil
+        if case .rename(let look) = action { name = look.name }
+        else { name = "" }
+        edit = action
+    }
+
+    @ViewBuilder private func editForm(_ action: Edit) -> some View {
+        if case .delete(let look) = action {
+            Text("Delete “\(look.name)”?").font(.headline).fixedSize(horizontal: false, vertical: true)
+            Text("Open screenshots keep their current style.")
+        } else {
+            if case .create = action {
+                Text("Save current as").font(.headline)
+                Text("Saves tool defaults and canvas, not the selection.")
+            } else {
+                Text("Rename Look").font(.headline)
+            }
+            TextField("Look name", text: $name)
+                .focused($nameFocused)
+                .onAppear { nameFocused = true }
+                .onSubmit { confirm(action) }
+        }
+        HStack {
+            Spacer()
+            Button("Cancel", role: .cancel) { edit = nil; errorMessage = nil }
+            switch action {
+            case .create: Button("Save") { confirm(action) }.disabled(!editor.canApplyLook)
+            case .rename: Button("Rename") { confirm(action) }
+            case .delete: Button("Delete", role: .destructive) { confirm(action) }
+            }
+        }
+    }
+
+    private func confirm(_ action: Edit) {
+        if case .create = action, !editor.canApplyLook { return }
+        let saved = attempt {
+            switch action {
+            case .create: editor.associateLook(try catalog.create(name: name, style: editor.lookStyle))
+            case .rename(let look): try catalog.rename(look, to: name)
+            case .delete(let look): try catalog.delete(look)
+            }
+        }
+        if saved { isPresented = false }
+    }
+
+    private func attempt(_ operation: () throws -> Void) -> Bool {
+        do {
+            try operation()
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            AccessibilityAnnouncementService.shared.announce(error.localizedDescription, priority: .medium)
+            return false
+        }
+    }
+}
+
 // MARK: - Editor View
 
 enum ScreenshotEditorSaveDestination {
@@ -584,6 +858,7 @@ struct ScreenshotEditorView: View {
     @State private var isEmojiTextEntryFocused = false
     @State private var isScalePopoverPresented = false
     @State private var isShapePickerPresented = false
+    @State private var isLookPickerPresented = false
     @State private var selectedTextDraft = ""
     @State private var isTextBoxDetailsExpanded = false
     @FocusState private var isAnnotationTextFocused: Bool
@@ -1297,6 +1572,10 @@ struct ScreenshotEditorView: View {
 
     private var sidebar: some View {
         List {
+            ScreenshotLookPicker(editor: viewModel, isPresented: $isLookPickerPresented)
+                .disabled(viewModel.isEditingText || isAnnotationTextFocused || isEmojiTextEntryFocused)
+                .listRowInsets(EdgeInsets(top: 4, leading: 2, bottom: 2, trailing: 2))
+
             Section("Tools") {
                 toolGrid
                     .listRowInsets(EdgeInsets(top: 2, leading: 2, bottom: 4, trailing: 2))
@@ -2534,7 +2813,7 @@ struct ScreenshotEditorView: View {
     }
 
     private var isTextInputActive: Bool {
-        viewModel.isEditingText || isAnnotationTextFocused || isEmojiTextEntryFocused
+        viewModel.isEditingText || isAnnotationTextFocused || isEmojiTextEntryFocused || isLookPickerPresented
     }
 
     private func fitZoom() {
@@ -2805,6 +3084,10 @@ struct ScreenshotEditorView: View {
 
     private func handleEscape(textFieldHasFocus: Bool) -> Bool {
         guard !isSaving else { return true }
+        if isLookPickerPresented {
+            isLookPickerPresented = false
+            return true
+        }
         if !textFieldHasFocus && viewModel.cancelAnnotationDrag() { return true }
 
         switch ScreenshotEditorEscapeAction.resolve(

@@ -32,7 +32,7 @@ namespace TinyClips.App.ScreenshotEditor;
 /// and <see cref="EditorInspector"/> own their own controls, and all three react to this
 /// controller's narrow events.
 /// </summary>
-internal sealed class EditorController : IDisposable
+internal sealed partial class EditorController : IDisposable
 {
     private readonly DispatcherQueue _dispatcherQueue;
 
@@ -67,9 +67,11 @@ internal sealed class EditorController : IDisposable
 
     /// <summary>
     /// One undo step: the ordered annotations, in coordinates relative to the applied crop, and
-    /// that crop in source pixels. Never holds pixels.
+    /// that crop in source pixels. Consecutive states share the same Look marker until a
+    /// canvas-changing switch. Only crossing that boundary restores defaults. Never holds pixels.
     /// </summary>
-    private sealed record EditorHistoryState(AnnotationState[] Annotations, PixelRect? Crop);
+    private sealed record EditorHistoryState(AnnotationState[] Annotations, PixelRect? Crop,
+        int NextNumber, LookSwitch? LastSwitch);
 
     private sealed class HistoryStateComparer : IEqualityComparer<EditorHistoryState>
     {
@@ -78,7 +80,8 @@ internal sealed class EditorController : IDisposable
         public bool Equals(EditorHistoryState? left, EditorHistoryState? right)
         {
             if (ReferenceEquals(left, right)) return true;
-            if (left is null || right is null || left.Crop != right.Crop
+            if (left is null || right is null || left.Crop != right.Crop || left.NextNumber != right.NextNumber
+                || !ReferenceEquals(left.LastSwitch, right.LastSwitch)
                 || left.Annotations.Length != right.Annotations.Length) return false;
             for (var i = 0; i < left.Annotations.Length; i++)
             {
@@ -97,7 +100,7 @@ internal sealed class EditorController : IDisposable
     }
 
     private static AnnotationEditHistory<EditorHistoryState> NewHistory() =>
-        new(new EditorHistoryState([], null), HistoryStateComparer.Instance);
+        new(new EditorHistoryState([], null, 1, null), HistoryStateComparer.Instance);
 
     private PixelRect SourceRect => _source is { } source
         ? new PixelRect(0, 0, source.PixelWidth, source.PixelHeight)
@@ -114,7 +117,7 @@ internal sealed class EditorController : IDisposable
         var (dx, dy) = ViewToFrame;
         return new EditorHistoryState(
             _annotations.Select(a => new AnnotationState(a, ScreenshotCropFrame.Translate(a.CaptureSnapshot(), dx, dy))).ToArray(),
-            _appliedCrop);
+            _appliedCrop, _counterValue, _history.Current.LastSwitch);
     }
 
     public static readonly BackgroundPreset[] SolidPresets =
@@ -216,6 +219,11 @@ internal sealed class EditorController : IDisposable
                 _history.Record(state);
             }
         }
+        NotifyEdit();
+    }
+
+    private void NotifyEdit()
+    {
         _revision.MarkEdited();
         DocumentChanged?.Invoke(this, EventArgs.Empty);
         if (!_isLayoutFrozen)
@@ -593,6 +601,14 @@ internal sealed class EditorController : IDisposable
         _previewRequests.Clear();
     }
 
+    private static async Task SetPreviewBitmapAsync(SoftwareBitmapSource preview, SoftwareBitmap bitmap)
+    {
+        // Closing a XAML preview may close the supplied bitmap. Keep the original and
+        // outstanding export leases alive across crop view changes without copying pixels.
+        using var view = bitmap.GetReadOnlyView();
+        await preview.SetBitmapAsync(view);
+    }
+
     private async Task<bool> SetBitmapAsync(
         SoftwareBitmap bitmap,
         DocumentRevision revision,
@@ -607,7 +623,7 @@ internal sealed class EditorController : IDisposable
                 && (resetAnnotations ? IsSameDocument(revision) : IsCurrent(revision, cancellationToken));
             if (!CanInstall()) return false;
             source = new SoftwareBitmapSource();
-            await source.SetBitmapAsync(bitmap);
+            await SetPreviewBitmapAsync(source, bitmap);
             if (!CanInstall()) return false;
 
             CancelActiveAnnotation();
@@ -628,6 +644,7 @@ internal sealed class EditorController : IDisposable
             _annotationOverflow = AnnotationOverflow.Zero;
             _isLayoutFrozen = false;
             _history = NewHistory();
+            _activeLook = null;
             _counterValue = 1;
             SelectedAnnotation = null;
             if (resetAnnotations)
@@ -812,6 +829,7 @@ internal sealed class EditorController : IDisposable
         {
             StrokeColor = color;
             SetTextShapeDefault(TextShapeDefault); // Unpinned starters follow the annotation ink.
+            LookDefaultsChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -832,6 +850,7 @@ internal sealed class EditorController : IDisposable
         else
         {
             NumberTextColor = color;
+            LookDefaultsChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -846,6 +865,7 @@ internal sealed class EditorController : IDisposable
         else
         {
             StrokeThickness = thickness;
+            LookDefaultsChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -946,6 +966,7 @@ internal sealed class EditorController : IDisposable
         else
         {
             OutlineColorDefault = color;
+            LookDefaultsChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -968,6 +989,7 @@ internal sealed class EditorController : IDisposable
         else
         {
             OutlineWidthDefault = width;
+            LookDefaultsChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -994,7 +1016,10 @@ internal sealed class EditorController : IDisposable
         if (SelectedAnnotation is { } fillable && fillable.Tool.UsesFill(fillable.Shape))
             SetFillColor(enabled ? CurrentFillColor() : Colors.Transparent);
         else
+        {
             FillEnabled = enabled;
+            LookDefaultsChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     private Color CurrentFillColor() =>
@@ -1015,6 +1040,7 @@ internal sealed class EditorController : IDisposable
         {
             FillEnabled = color.A > 0;
             if (FillEnabled) FillColor = color;
+            LookDefaultsChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -1119,6 +1145,10 @@ internal sealed class EditorController : IDisposable
         TextItalic = text.Italic;
         TextUnderline = text.Underline;
         TextStrikethrough = text.Strikethrough;
+        if (text.Style.Overrides.HasFlag(TextStyleOverrides.Background) && text.Style.BackgroundColor != TextBoxStyleDefault.BackgroundColor)
+            _lookBoxFill = null;
+        if (text.Style.Overrides.HasFlag(TextStyleOverrides.Border) && text.Style.BorderColor != TextBoxStyleDefault.BorderColor)
+            _lookBoxBorder = null;
         TextBoxStyleDefault = text.Style;
         TextDefaultsChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -1127,6 +1157,7 @@ internal sealed class EditorController : IDisposable
     {
         var (style, color) = CalloutAppearance.ForShape(shape, TextBoxStyleDefault, TextColorDefault, StrokeColor,
             TextFontSize, TextShapeDefault);
+        if (NewTextLook is { } paint) (style, color) = paint.TextPaint(style, shape, TextFontSize);
         TextShapeDefault = shape;
         TextBoxStyleDefault = style;
         TextColorDefault = color;
@@ -1178,6 +1209,7 @@ internal sealed class EditorController : IDisposable
         }
 
         var defaults = TextBoxStyle.Resolve(preset, StrokeColor, TextFontSize);
+        _lookBoxFill = _lookBoxBorder = null;
         TextBoxStyleDefault = defaults.Style with { Overrides = TextStyleOverrides.All };
         TextColorDefault = defaults.TextColor;
         TextDefaultsChanged?.Invoke(this, EventArgs.Empty);
@@ -1226,6 +1258,8 @@ internal sealed class EditorController : IDisposable
             return;
         }
 
+        if (fields.HasFlag(TextStyleOverrides.Background)) _lookBoxFill = null;
+        if (fields.HasFlag(TextStyleOverrides.Border)) _lookBoxBorder = null;
         TextBoxStyleDefault = update(TextBoxStyleDefault).AsCustom(fields);
         TextDefaultsChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -2449,7 +2483,12 @@ internal sealed class EditorController : IDisposable
         _isUndoing = true;
         try
         {
-            ApplyHistory(_history.Undo());
+            var change = _history.Current.LastSwitch;
+            var state = _history.Undo();
+            if (change is not null && !ReferenceEquals(change, state.LastSwitch))
+                RestoreLook(change.Before);
+            else
+                ApplyHistory(state);
         }
         finally
         {
@@ -2465,7 +2504,12 @@ internal sealed class EditorController : IDisposable
         _isUndoing = true;
         try
         {
-            ApplyHistory(_history.Redo());
+            var previous = _history.Current.LastSwitch;
+            var state = _history.Redo();
+            if (state.LastSwitch is { } change && !ReferenceEquals(previous, change))
+                RestoreLook(change.After);
+            else
+                ApplyHistory(state);
         }
         finally
         {
@@ -2503,8 +2547,7 @@ internal sealed class EditorController : IDisposable
         }
         if (SelectedAnnotation is { } selected && (Tool == EditTool.Crop || !IsAnnotationVisible(selected)))
             SelectedAnnotation = null;
-        _counterValue = Math.Max(1, _annotations.Where(a => a.Tool == EditTool.Counter)
-            .Select(a => a.Number + 1).DefaultIfEmpty(1).Max());
+        _counterValue = state.NextNumber;
         MarkDirty();
         if (cropChanged)
         {
@@ -2594,7 +2637,7 @@ internal sealed class EditorController : IDisposable
                 owner = new SharedResource<EditorImage>(new EditorImage(bitmap));
             }
             preview = new SoftwareBitmapSource();
-            await preview.SetBitmapAsync(bitmap);
+            await SetPreviewBitmapAsync(preview, bitmap);
             if (_isDisposed || request != _viewRequest || !IsSameDocument(document) || DesiredView != target
                 || _sourceOwner is null) return;
             InstallView(target, bitmap, owner ?? _sourceOwner, preview);

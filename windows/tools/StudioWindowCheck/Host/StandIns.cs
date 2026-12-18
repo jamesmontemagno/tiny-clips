@@ -67,10 +67,20 @@ namespace TinyClips.App
     // The tool reads its own Studio window through WGC, so it must remain capturable.
     internal static class WindowCaptureVisibility
     {
-        public static void Register(Microsoft.UI.Xaml.Window window)
+        public static void Register(Microsoft.UI.Xaml.Window window, bool alwaysExcluded = false)
         {
+            if (alwaysExcluded) throw new NotSupportedException("The tool does not open capture helpers.");
         }
     }
+
+    internal static class OverlayWindowHelpers
+    {
+        public static bool ExcludeFromCapture(nint hwnd) =>
+            throw new NotSupportedException("The tool uses synthetic backdrops, not live capture helpers.");
+    }
+
+    internal sealed class CaptureVisibilityException(int error, bool excluded)
+        : System.ComponentModel.Win32Exception(error, $"Capture exclusion: {excluded}");
 
     internal sealed record WindowPickerCandidate(nint Hwnd, WindowPickerTarget Target);
 

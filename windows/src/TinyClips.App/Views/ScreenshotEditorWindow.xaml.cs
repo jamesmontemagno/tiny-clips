@@ -294,6 +294,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         _initialLoad.TrySetResult(ScreenshotEditorLoadOutcome.Closed);
         _temporaryLease?.Dispose();
         ClearSensitiveTextReview();
+        Inspector.DetachLooks();
         _controller.Dispose();
         UpdateOutputResolutionText();
     }
@@ -588,7 +589,7 @@ public sealed partial class ScreenshotEditorWindow : Window
     private void OnRootKeyDown(object sender, KeyRoutedEventArgs e)
     {
         // Native flyout owns Escape, Space/Enter and review keyboard navigation.
-        if (_isSensitiveTextReviewOpen) return;
+        if (_isSensitiveTextReviewOpen || Inspector.IsLooksOpen) return;
         if (EditorEscapeConfirmation.IsUnmodifiedEscape(e))
         {
             OnEscapeKey(e);
@@ -715,7 +716,7 @@ public sealed partial class ScreenshotEditorWindow : Window
 
     private void OnRootKeyUp(object sender, KeyRoutedEventArgs e)
     {
-        if (_isSensitiveTextReviewOpen) return;
+        if (_isSensitiveTextReviewOpen || Inspector.IsLooksOpen) return;
         if (e.Key == Windows.System.VirtualKey.Space)
         {
             Canvas.SetSpacePressed(false);

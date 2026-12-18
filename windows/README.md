@@ -91,6 +91,10 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   a **video trimmer**, and a **GIF trimmer**, each openable automatically after capture. `Esc`
   closes each of them, asking first unless **Confirm before closing editors with Esc** is turned
   off in General settings; in the editor it clears a crop or annotation selection first.
+  Use **[Looks](../README.md#screenshot-looks) → Save current as…** at the top of the inspector
+  to name the current canvas and tool defaults. Choosing a Look changes the canvas and future
+  marks only. **Restyle existing markup (N)** updates eligible marks in a separate Undo step.
+  Looks are local to the app, start at **Custom** in each editor and never save image backgrounds.
   In **Crop** (`C`), drag a corner or side to trim the screenshot without scaling it, or draw a
   selection starting inside the image or in the margin. Drag inside a selection to move it.
   With the canvas focused, `Alt+Left` or `Alt+Up` trims the right or bottom edge. Use `Alt+Right`

@@ -1,0 +1,136 @@
+using System.Collections.Immutable;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Windows.UI;
+
+namespace TinyClips.Core.Editing;
+
+/// <summary>One per app. Only publish validated recipes after replacing the file successfully.</summary>
+public sealed partial class ScreenshotLookCatalog(string path)
+{
+    private sealed record Catalog(int Version, ImmutableArray<ScreenshotLook> Looks);
+
+    private readonly Lock _gate = new();
+    private const int Version = 1;
+    private static readonly LookJsonContext Json = new(new JsonSerializerOptions
+    {
+        AllowDuplicateProperties = false,
+        RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        Converters = { new ArgbConverter(), new JsonStringEnumConverter<LookBackdrop>(allowIntegerValues: false) },
+    });
+
+    public ImmutableArray<ScreenshotLook> Looks { get; private set; } = [];
+    public event EventHandler? Changed;
+
+    public void Reload()
+    {
+        lock (_gate)
+        {
+            var saved = Read();
+            if (Looks.SequenceEqual(saved)) return;
+            Looks = saved;
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public ScreenshotLook Create(string name, ScreenshotLookStyle style)
+    {
+        var look = new ScreenshotLook(Guid.NewGuid(), name.Trim(), style);
+        Commit(looks => looks.Add(look));
+        return look;
+    }
+
+    public void Rename(ScreenshotLook look, string name) =>
+        Commit(looks => looks.SetItem(IndexOf(looks, look), look with { Name = name.Trim() }));
+
+    public void Update(ScreenshotLook look, ScreenshotLookStyle style) =>
+        Commit(looks => looks.SetItem(IndexOf(looks, look), look with { Style = style }));
+
+    public void Delete(ScreenshotLook look) => Commit(looks => looks.RemoveAt(IndexOf(looks, look)));
+
+    private static int IndexOf(ImmutableArray<ScreenshotLook> looks, ScreenshotLook look)
+    {
+        var index = looks.IndexOf(look);
+        return index >= 0 ? index : throw new InvalidDataException("This Look has changed. Reopen Looks and try again.");
+    }
+
+    private void Commit(Func<ImmutableArray<ScreenshotLook>, ImmutableArray<ScreenshotLook>> edit)
+    {
+        lock (_gate)
+        {
+            // Never repair an unreadable, newer or externally replaced file by writing a stale list.
+            if (!Read().SequenceEqual(Looks))
+                throw new InvalidDataException("Saved Looks have changed. Reopen Looks and try again.");
+            var next = edit(Looks);
+            Validate(next);
+            if (next.SequenceEqual(Looks)) return;
+
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(new Catalog(Version, next), Json.Catalog);
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+            var staged = $"{path}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                File.WriteAllBytes(staged, bytes);
+                File.Move(staged, path, overwrite: true);
+            }
+            finally
+            {
+                File.Delete(staged);
+            }
+            Looks = next;
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    private ImmutableArray<ScreenshotLook> Read()
+    {
+        try
+        {
+            using var input = File.OpenRead(path);
+            var file = JsonSerializer.Deserialize(input, Json.Catalog);
+            if (file is null || file.Version != Version)
+                throw new InvalidDataException("This version of Tiny Clips cannot read the saved Looks.");
+            Validate(file.Looks);
+            return file.Looks;
+        }
+        catch (FileNotFoundException) { return []; }
+        catch (DirectoryNotFoundException) { return []; }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException("Saved Looks are invalid or from a newer version. The file was not changed.", ex);
+        }
+    }
+
+    private static void Validate(ImmutableArray<ScreenshotLook> looks)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Custom" };
+        var ids = new HashSet<Guid>();
+        foreach (var look in looks)
+        {
+            if (look is null || look.Id == Guid.Empty || !ids.Add(look.Id)
+                || look.Style is not { Marks.IsValid: true, Canvas.IsValid: true })
+                throw new InvalidDataException("A Look has invalid or unsupported values.");
+            if (string.IsNullOrWhiteSpace(look.Name) || look.Name.Trim() != look.Name || look.Name.Any(char.IsControl))
+                throw new InvalidDataException("Enter a name on one line.");
+            if (!names.Add(look.Name))
+                throw new InvalidDataException("That Look name is already in use. Choose another name.");
+        }
+    }
+
+    private sealed class ArgbConverter : JsonConverter<Color>
+    {
+        public override Color Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+        {
+            var value = reader.GetUInt32();
+            return Color.FromArgb((byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value);
+        }
+
+        public override void Write(Utf8JsonWriter writer, Color value, JsonSerializerOptions options) =>
+            writer.WriteNumberValue((uint)(value.A << 24 | value.R << 16 | value.G << 8 | value.B));
+    }
+
+    [JsonSerializable(typeof(Catalog))]
+    private sealed partial class LookJsonContext : JsonSerializerContext;
+}

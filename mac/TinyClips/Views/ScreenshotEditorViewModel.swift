@@ -11,6 +11,33 @@ private struct EditorCanvasState {
     let appliedCropPixelRect: CGRect?
 }
 
+private struct EditorLookAssociation {
+    let id: UUID
+    let saved: ScreenshotLookStyle
+    let applied: ScreenshotLookStyle
+}
+
+/// Preserve native colors for an exact undo. No image, markup, tool, or selection belongs to a switch.
+private struct EditorLookState {
+    let association: EditorLookAssociation?
+    let ink, fill, outline, numeral: Color
+    let width, outlineWidth: CGFloat
+    let textColor: Color?
+    let box: TextBoxStyle
+    let overrides: TextThemeOverrides
+    let boxFill, boxBorder: ScreenshotLookColor?
+    let background: ExportBackgroundStyle
+    let primary, secondary: Color
+    let direction: Double
+    let preset: String?
+    let padding, corners, shadow: CGFloat
+}
+
+private enum EditorHistoryEntry {
+    case canvas(EditorCanvasState)
+    indirect case look(before: EditorLookState, after: EditorLookState)
+}
+
 private enum AnnotationResizeHandle {
     case topLeft
     case topRight
@@ -106,6 +133,10 @@ class ScreenshotEditorViewModel: ObservableObject {
     @Published var textBoxStyle: TextBoxStyle = .plain
     @Published private var defaultTextColor: Color?
     @Published private var defaultTextOverrides: TextThemeOverrides = []
+    @Published private var lookAssociation: EditorLookAssociation?
+    // Keep swatches for compatible callouts even when the next plain label has no box.
+    private var lookBoxFill: ScreenshotLookColor?
+    private var lookBoxBorder: ScreenshotLookColor?
     @Published private(set) var defaultCalloutShape: CalloutShape?
     @Published var calloutPointerWidth: CGFloat = 24 {
         didSet { hasChosenPointerWidth = true }
@@ -202,8 +233,8 @@ class ScreenshotEditorViewModel: ObservableObject {
     private var wasDirtyBeforeDrag = false
     private var cropDragMode: CropDragMode?
     private var cropDragOriginalRect: CGRect?
-    private var undoStack: [EditorCanvasState] = []
-    private var redoStack: [EditorCanvasState] = []
+    private var undoStack: [EditorHistoryEntry] = []
+    private var redoStack: [EditorHistoryEntry] = []
     private var pendingDragHistoryState: EditorCanvasState?
     private var didChangePendingDrag = false
     private var isGroupingTextStyleEdit = false
@@ -1105,14 +1136,182 @@ class ScreenshotEditorViewModel: ObservableObject {
         return creationCalloutShape
     }
 
-    var defaultTextAppearance: (style: TextBoxStyle, textColor: Color) {
+    var defaultTextAppearance: (style: TextBoxStyle, textColor: Color, overrides: TextThemeOverrides) {
         let color = defaultTextColor ?? selectedColor
-        guard let theme = creationCalloutShape?.theme(key: selectedColor, fontSize: textFontSize,
-                                                      imageWidth: imagePixelSize.width) else { return (textBoxStyle, color) }
-        var style = defaultTextOverrides.contains(.box) ? textBoxStyle : theme.style
+        let theme = creationCalloutShape?.theme(key: selectedColor, fontSize: textFontSize, imageWidth: imagePixelSize.width)
+        var style = defaultTextOverrides.contains(.box) ? textBoxStyle : theme?.style ?? textBoxStyle
+        if lookBoxFill != nil || lookBoxBorder != nil || defaultTextOverrides == [.box] {
+            let paint = lookMarks.textPaint(on: style, shape: creationCalloutShape, overrides: defaultTextOverrides,
+                                            fontSize: textFontSize, imageWidth: imagePixelSize.width)
+            return (paint.style, paint.color, paint.overrides)
+        }
+        guard let theme else { return (style, color, defaultTextOverrides) }
         if defaultTextOverrides.contains(.foreground), !defaultTextOverrides.contains(.box) { style.preset = .custom }
-        return (style, defaultTextOverrides.contains(.foreground) ? color : theme.textColor)
+        return (style, defaultTextOverrides.contains(.foreground) ? color : theme.textColor, defaultTextOverrides)
     }
+
+    // MARK: - Screenshot Looks
+
+    var canApplyLook: Bool {
+        originalImage != nil && !hasCropDraftChanges && !isAdjustingCropSelection && !isEditingText
+            && canvasDrag == nil && currentAnnotation == nil && pendingDragHistoryState == nil
+            && !isGroupingTextStyleEdit && !isAdjustingSelectedLineWidth && !isAdjustingSelectedFillOpacity
+            && !isAdjustingSelectedArrowShape && !isAdjustingPointer && !isAdjustingLens
+    }
+
+    private var lookMarks: ScreenshotLookMarks {
+        let box = defaultTextOverrides.contains(.box)
+        let fill = ScreenshotLookColor(textBoxStyle.backgroundColor)
+        let border = ScreenshotLookColor(textBoxStyle.borderColor)
+        return ScreenshotLookMarks(
+            ink: ScreenshotLookColor(selectedColor), width: lineWidth, fill: ScreenshotLookColor(selectedFillColor),
+            outline: ScreenshotLookColor(outlineColor), outlineWidth: outlineWidth, numeral: ScreenshotLookColor(numberTextColor),
+            foreground: defaultTextOverrides.contains(.foreground) ? defaultTextColor.map(ScreenshotLookColor.init) : nil,
+            boxFill: box && !fill.isClear ? fill : lookBoxFill,
+            boxBorder: box && textBoxStyle.borderWidth > 0 && !border.isClear ? border : lookBoxBorder
+        )
+    }
+
+    private var lookCanvas: ScreenshotLookCanvas {
+        let backdrop: ScreenshotLookCanvas.Backdrop
+        switch backgroundStyle {
+        case .transparent: backdrop = .none
+        case .solid: backdrop = .solid(ScreenshotLookColor(backgroundColor))
+        case .gradient:
+            backdrop = .gradient(ScreenshotLookColor(backgroundColor), ScreenshotLookColor(backgroundSecondaryColor),
+                                 gradientDirectionDegrees)
+        case .wallpaper: backdrop = .keep
+        }
+        return ScreenshotLookCanvas(backdrop: backdrop, padding: canvasPadding, corners: canvasCornerRadius, shadow: canvasShadowRadius)
+    }
+
+    var lookStyle: ScreenshotLookStyle { ScreenshotLookStyle(marks: lookMarks, canvas: lookCanvas) }
+
+    func activeLook(in catalog: ScreenshotLookCatalog) -> ScreenshotLook? {
+        guard let id = lookAssociation?.id else { return nil }
+        return catalog.looks.first { $0.id == id }
+    }
+
+    func isModified(_ look: ScreenshotLook) -> Bool {
+        guard let active = lookAssociation, active.id == look.id else { return false }
+        // A local image can remain in place of the saved background. A changed recipe in another
+        // window, on the other hand, should compare against that window's new saved values.
+        return lookStyle != (active.saved == look.style ? active.applied : look.style)
+    }
+
+    func associateLook(_ look: ScreenshotLook?) {
+        lookAssociation = look.map { EditorLookAssociation(id: $0.id, saved: $0.style, applied: lookStyle) }
+    }
+
+    func applyLook(_ look: ScreenshotLook) {
+        guard canApplyLook else { return }
+        let before = lookState()
+        let current = lookCanvas
+        let next = look.style.canvas.over(current)
+        let marks = look.style.marks
+        selectedColor = marks.ink.color
+        selectedFillColor = marks.fill.color
+        lineWidth = marks.width
+        outlineColor = marks.outline.color
+        outlineWidth = marks.outlineWidth
+        numberTextColor = marks.numeral.color
+        let paint = marks.textPaint(on: textBoxStyle, shape: nil, overrides: defaultTextOverrides,
+                                    fontSize: textFontSize, imageWidth: imagePixelSize.width)
+        defaultTextColor = marks.foreground?.color
+        defaultTextOverrides = paint.overrides
+        textBoxStyle = paint.style
+        lookBoxFill = marks.boxFill
+        lookBoxBorder = marks.boxBorder
+        isBrowsingBackgroundImages = false
+        if current.backdrop != next.backdrop {
+            switch next.backdrop {
+            case .none:
+                backgroundStyle = .transparent
+                selectedBackgroundPresetID = "transparent"
+            case .solid(let color):
+                backgroundStyle = .solid
+                selectedBackgroundPresetID = "custom-solid"
+                backgroundColor = color.color
+            case .gradient(let first, let second, let direction):
+                backgroundStyle = .gradient
+                selectedBackgroundPresetID = "custom-gradient"
+                backgroundColor = first.color
+                backgroundSecondaryColor = second.color
+                gradientDirectionDegrees = direction
+            case .keep: break
+            }
+        }
+        // Bypass the manual background picker's starter padding, including for an explicit zero.
+        canvasPadding = next.padding
+        canvasCornerRadius = next.corners
+        canvasShadowRadius = next.shadow
+        associateLook(look)
+        guard next != current else { return }
+        pushHistory(.look(before: before, after: lookState()))
+        markDirty()
+    }
+
+    private func lookState() -> EditorLookState {
+        EditorLookState(association: lookAssociation, ink: selectedColor, fill: selectedFillColor,
+                        outline: outlineColor, numeral: numberTextColor, width: lineWidth, outlineWidth: outlineWidth,
+                        textColor: defaultTextColor, box: textBoxStyle, overrides: defaultTextOverrides,
+                        boxFill: lookBoxFill, boxBorder: lookBoxBorder, background: backgroundStyle,
+                        primary: backgroundColor, secondary: backgroundSecondaryColor, direction: gradientDirectionDegrees,
+                        preset: backgroundStyle == .wallpaper ? nil : selectedBackgroundPresetID,
+                        padding: canvasPadding, corners: canvasCornerRadius, shadow: canvasShadowRadius)
+    }
+
+    private func restoreLook(_ state: EditorLookState) {
+        lookAssociation = state.association
+        selectedColor = state.ink
+        selectedFillColor = state.fill
+        lineWidth = state.width
+        outlineColor = state.outline
+        outlineWidth = state.outlineWidth
+        numberTextColor = state.numeral
+        defaultTextColor = state.textColor
+        defaultTextOverrides = state.overrides
+        textBoxStyle.backgroundColor = state.box.backgroundColor
+        textBoxStyle.borderColor = state.box.borderColor
+        textBoxStyle.preset = state.box.preset
+        lookBoxFill = state.boxFill
+        lookBoxBorder = state.boxBorder
+        isBrowsingBackgroundImages = false
+        if backgroundStyle != .wallpaper, let preset = state.preset {
+            backgroundStyle = state.background
+            selectedBackgroundPresetID = preset
+            backgroundColor = state.primary
+            backgroundSecondaryColor = state.secondary
+            gradientDirectionDegrees = state.direction
+        }
+        canvasPadding = state.padding
+        canvasCornerRadius = state.corners
+        canvasShadowRadius = state.shadow
+    }
+
+    var restyleCount: Int {
+        let marks = lookMarks
+        return annotations.count { marks.restyled($0, imageWidth: imagePixelSize.width) != nil }
+    }
+
+    func restyleExistingMarkup() {
+        guard canApplyLook else { return }
+        let marks = lookMarks
+        var result = annotations
+        var changed = false
+        for (index, annotation) in annotations.enumerated() {
+            if let restyled = marks.restyled(annotation, imageWidth: imagePixelSize.width) {
+                result[index] = restyled
+                changed = true
+            }
+        }
+        guard changed else { return }
+        recordHistory()
+        annotations = result
+        markDirty()
+    }
+
+    // MARK: - Background
 
     func applyBackgroundPreset(_ preset: ExportBackgroundPreset) {
         isBrowsingBackgroundImages = false
@@ -1437,6 +1636,8 @@ class ScreenshotEditorViewModel: ObservableObject {
             recordHistory()
             applyCalloutReflowOrAssign(candidate, at: index)
         } else if selectedTool.toolbarTool == .text {
+            lookBoxFill = nil
+            lookBoxBorder = nil
             textBoxStyle = resolved.style
             defaultTextColor = resolved.textColor
             if preset == .plain { defaultTextOverrides.remove(.box) }
@@ -1530,6 +1731,8 @@ class ScreenshotEditorViewModel: ObservableObject {
             applyCalloutReflowOrAssign(candidate, at: index)
         } else if selectedTool.toolbarTool == .text {
             let appearance = defaultTextAppearance
+            lookBoxFill = nil
+            lookBoxBorder = nil
             textBoxStyle = appearance.style
             defaultTextColor = appearance.textColor
             mutation(&textBoxStyle)
@@ -2333,19 +2536,31 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     func undo() {
-        guard let previousState = undoStack.popLast() else { return }
+        guard let entry = undoStack.popLast() else { return }
         cancelAnnotationDrag()
-        redoStack.append(canvasState())
-        restoreCanvasState(previousState)
+        switch entry {
+        case .canvas(let previous):
+            redoStack.append(.canvas(canvasState()))
+            restoreCanvasState(previous)
+        case .look(let before, _):
+            redoStack.append(entry)
+            restoreLook(before)
+        }
         updateHistoryAvailability()
         markDirty()
     }
 
     func redo() {
-        guard let nextState = redoStack.popLast() else { return }
+        guard let entry = redoStack.popLast() else { return }
         cancelAnnotationDrag()
-        undoStack.append(canvasState())
-        restoreCanvasState(nextState)
+        switch entry {
+        case .canvas(let next):
+            undoStack.append(.canvas(canvasState()))
+            restoreCanvasState(next)
+        case .look(_, let after):
+            undoStack.append(entry)
+            restoreLook(after)
+        }
         updateHistoryAvailability()
         markDirty()
     }
@@ -2583,7 +2798,11 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     private func recordHistory() {
-        undoStack.append(canvasState())
+        pushHistory(.canvas(canvasState()))
+    }
+
+    private func pushHistory(_ entry: EditorHistoryEntry) {
+        undoStack.append(entry)
         redoStack.removeAll()
         updateHistoryAvailability()
     }
@@ -2600,9 +2819,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             didChangePendingDrag = false
         }
         guard didChangePendingDrag, let state = pendingDragHistoryState else { return }
-        undoStack.append(state)
-        redoStack.removeAll()
-        updateHistoryAvailability()
+        pushHistory(.canvas(state))
     }
 
     private func updateHistoryAvailability() {
@@ -2923,10 +3140,11 @@ class ScreenshotEditorViewModel: ObservableObject {
         let textWidth = max(0.05, CGFloat(textEditValue.count) * normFontHeight * 0.6)
         let rect = CGRect(x: pos.x - (centerTextOnAnchor ? textWidth / 2 : 0), y: pos.y - normFontHeight / 2,
                           width: textWidth, height: normFontHeight)
+        let appearance = defaultTextAppearance
         commitAnnotation(ScreenshotAnnotation(
             tool: .text,
             rect: rect,
-            color: defaultTextAppearance.textColor,
+            color: appearance.textColor,
             textColor: numberTextColor,
             lineWidth: lineWidth,
             text: textEditValue,
@@ -2936,8 +3154,8 @@ class ScreenshotEditorViewModel: ObservableObject {
             isBold: textIsBold,
             isItalic: textIsItalic,
             isUnderlined: textIsUnderlined,
-            textBoxStyle: textBoxStyle,
-            textThemeOverrides: defaultTextOverrides,
+            textBoxStyle: appearance.style,
+            textThemeOverrides: appearance.overrides,
             redactionBlurPreset: redactionStrength.blurPreset ?? .medium,
             arrow: arrowShape
         ))
@@ -3118,7 +3336,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             tool: .callout, rect: .zero, color: appearance.textColor, lineWidth: 0, text: text, points: [],
             fontSize: textFontSize, fontFamily: textFontFamily, isBold: textIsBold,
             isItalic: textIsItalic, isUnderlined: textIsUnderlined, textBoxStyle: appearance.style,
-            textThemeOverrides: defaultTextOverrides, plainTextColor: defaultTextColor ?? selectedColor,
+            textThemeOverrides: appearance.overrides, plainTextColor: defaultTextColor ?? selectedColor,
             calloutShape: creationCalloutShape ?? .rectangle,
             calloutPointerWidth: startingPointerWidth(fontSize: textFontSize)
         )

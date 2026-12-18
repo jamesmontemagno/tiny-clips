@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using TinyClips.App.Services.ClipsLibrary;
 using TinyClips.App.Services.Studio;
 using TinyClips.Core.Capture;
+using TinyClips.Core.Editing;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
 using TinyClips.Core.Services.ClipsLibrary;
@@ -99,6 +100,7 @@ internal sealed class ToolServices : IDisposable
 
         _appServices = new ServiceCollection()
             .AddSingleton<ICaptureSettings>(Settings)
+            .AddSingleton(new ScreenshotLookCatalog(Path.Combine(root, "ScreenshotLooks.json")))
             .AddSingleton<IMonitorService, MonitorService>()
             .AddSingleton<IClipStorageService>(Storage)
             .AddSingleton<IStudioProjectStore>(Store)

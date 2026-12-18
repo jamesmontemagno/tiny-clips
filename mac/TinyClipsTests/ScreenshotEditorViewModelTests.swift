@@ -5,6 +5,212 @@ import XCTest
 
 final class ScreenshotEditorViewModelTests: XCTestCase {
     @MainActor
+    func testLookCatalogPublishesOnlyValidatedLocalRecipes() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("Looks.json")
+        let catalog = ScreenshotLookCatalog(url: url)
+        try catalog.reload()
+        editor.selectedColor = Color(.sRGB, red: 12 / 255, green: 32 / 255, blue: 76 / 255, opacity: 210 / 255)
+        editor.wallpaperImage = editor.originalImage
+        editor.setBackgroundStyle(.wallpaper)
+        editor.annotations = [ScreenshotAnnotation(tool: .text, rect: .zero, color: .green, lineWidth: 3, text: "Not a recipe", points: [])]
+        editor.selectedAnnotationIndex = 0
+        let docs = try catalog.create(name: "  Product docs  ", style: editor.lookStyle)
+        XCTAssertEqual(docs.name, "Product docs")
+        XCTAssertEqual(docs.style.marks.ink.rawValue, 0xD20C204C)
+        XCTAssertEqual(docs.style.canvas.backdrop, .keep)
+        let good = try Data(contentsOf: url)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: good) as? [String: Any])
+        XCTAssertEqual(Set(json.keys), ["version", "looks"])
+        let entry = try XCTUnwrap((json["looks"] as? [[String: Any]])?.first)
+        XCTAssertEqual(Set(entry.keys), ["id", "name", "style"])
+        XCTAssertFalse(String(decoding: good, as: UTF8.self).contains("Not a recipe"))
+        XCTAssertFalse(String(decoding: good, as: UTF8.self).contains(editor.sourceURL.lastPathComponent))
+        for name in [" ", " product DOCS ", "Custom", "one\ntwo"] {
+            XCTAssertThrowsError(try catalog.create(name: name, style: docs.style))
+        }
+        var invalid = docs.style
+        invalid.marks.width = .nan
+        XCTAssertThrowsError(try catalog.update(docs, style: invalid))
+        XCTAssertEqual(try Data(contentsOf: url), good)
+        let other = ScreenshotLookCatalog(url: url)
+        try other.reload()
+        XCTAssertEqual(other.looks, [docs])
+        try other.rename(docs, to: "Docs")
+        XCTAssertThrowsError(try catalog.delete(docs))
+        try catalog.reload()
+        XCTAssertEqual(catalog.looks.first?.id, docs.id)
+        let renamed = try XCTUnwrap(catalog.looks.first)
+        XCTAssertEqual(renamed.name, "Docs")
+        for bad in ["{", #"{"version":2,"looks":[]}"#, #"{"version":1,"looks":[],"imagePath":"private"}"#] {
+            try Data(bad.utf8).write(to: url)
+            XCTAssertThrowsError(try catalog.reload())
+            XCTAssertThrowsError(try catalog.delete(renamed))
+            XCTAssertEqual(catalog.looks, [renamed])
+            XCTAssertEqual(try Data(contentsOf: url), Data(bad.utf8))
+        }
+        try good.write(to: url)
+        try catalog.reload()
+        if geteuid() != 0 {
+            try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+            XCTAssertThrowsError(try catalog.delete(docs))
+            XCTAssertEqual(catalog.looks, [docs])
+            XCTAssertEqual(try Data(contentsOf: url), good)
+        }
+    }
+
+    @MainActor
+    func testLookDefaultsArePerWindowAndKeepAnImageWithoutStarterPadding() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let other = ScreenshotEditorViewModel(url: editor.sourceURL)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let catalog = ScreenshotLookCatalog(url: folder.appendingPathComponent("Looks.json"))
+        editor.selectedColor = .blue
+        editor.lineWidth = 2
+        let docs = try catalog.create(name: "Product docs", style: editor.lookStyle)
+        editor.associateLook(docs)
+        other.applyLook(docs)
+        XCTAssertFalse(editor.hasUnsavedChanges)
+        XCTAssertFalse(other.hasUnsavedChanges)
+        XCTAssertFalse(other.canUndo)
+        editor.selectedColor = .orange
+        XCTAssertTrue(editor.isModified(docs))
+        try catalog.update(docs, style: editor.lookStyle)
+        let updated = try XCTUnwrap(editor.activeLook(in: catalog))
+        XCTAssertFalse(editor.isModified(updated))
+        XCTAssertTrue(other.isModified(updated))
+        XCTAssertEqual(other.lookStyle.marks.ink, docs.style.marks.ink)
+        XCTAssertNil(ScreenshotEditorViewModel(url: editor.sourceURL).activeLook(in: catalog))
+        other.wallpaperImage = other.originalImage
+        other.setBackgroundStyle(.wallpaper)
+        XCTAssertEqual(other.canvasPadding, 48)
+        var style = updated.style
+        style.canvas.backdrop = .solid(ScreenshotLookColor(.white))
+        style.canvas.corners = 8
+        style.canvas.shadow = 7
+        let demo = try catalog.create(name: "Client demo", style: style)
+        other.applyLook(demo)
+        XCTAssertTrue(other.wallpaperImage === other.originalImage)
+        XCTAssertEqual(other.backgroundStyle, .wallpaper)
+        XCTAssertEqual(other.canvasPadding, 0)
+        XCTAssertEqual(other.canvasCornerRadius, 8)
+        XCTAssertEqual(other.canvasShadowRadius, 7)
+        XCTAssertFalse(other.isModified(demo))
+        editor.applyLook(demo)
+        let original = other.lookStyle
+        try catalog.delete(demo)
+        XCTAssertNil(editor.activeLook(in: catalog))
+        XCTAssertNil(other.activeLook(in: catalog))
+        XCTAssertEqual(other.lookStyle, original)
+        other.undo()
+        XCTAssertEqual(other.backgroundStyle, .wallpaper)
+        XCTAssertEqual(other.canvasPadding, 48)
+        XCTAssertEqual(other.lookStyle.marks.ink, docs.style.marks.ink)
+        other.redo()
+        XCTAssertEqual(other.lookStyle, original)
+        XCTAssertNil(other.activeLook(in: catalog))
+    }
+
+    @MainActor
+    func testLookRestyleUsesWorkingPaintWithoutReflowOrChangingUnrelatedDefaults() throws {
+        let (editor, cleanup) = try makeEditor(width: 800, height: 400)
+        defer { cleanup() }
+        editor.selectedTool = .text
+        editor.setCalloutShape(nil)
+        let rect = CGRect(x: 0.2, y: 0.2, width: 0.4, height: 0.5)
+        let label = ScreenshotAnnotation(tool: .text, rect: rect, color: .red, lineWidth: 4, text: "one\ntwo", points: [])
+        var callout = ScreenshotAnnotation(tool: .callout, rect: rect, color: .red, lineWidth: 2, text: "one\ntwo",
+                                           points: [CGPoint(x: 0.7, y: 0.9)], fontSize: 18, isBold: true,
+                                           textBoxStyle: CalloutShape.thought.theme(key: .red).style,
+                                           calloutShape: .thought, wrapsText: true, calloutPointerWidth: 36)
+        callout.rotation = 0.25
+        editor.annotations = [label, callout]
+        editor.selectedAnnotationIndex = 1
+        var style = editor.lookStyle
+        style.marks.ink = ScreenshotLookColor(.blue)
+        style.marks.boxFill = ScreenshotLookColor(.white)
+        style.marks.boxBorder = ScreenshotLookColor(.purple)
+        let look = ScreenshotLook(id: UUID(), name: "Docs", style: style)
+        editor.applyLook(look)
+        XCTAssertEqual(editor.selectedAnnotationIndex, 1)
+        XCTAssertEqual(editor.selectedTool, .text)
+        XCTAssertFalse(editor.hasUnsavedChanges)
+        XCTAssertTrue(ScreenshotLookColor(editor.defaultTextAppearance.style.backgroundColor).isClear)
+        XCTAssertEqual(editor.lookStyle.marks, look.style.marks)
+        editor.selectedColor = .orange
+        XCTAssertTrue(editor.isModified(look))
+        XCTAssertEqual(editor.restyleCount, 2)
+        editor.restyleExistingMarkup()
+        XCTAssertEqual(editor.restyleCount, 0)
+        XCTAssertEqual(editor.selectedAnnotationIndex, 1)
+        XCTAssertEqual(editor.annotations[0].id, label.id)
+        XCTAssertTrue(annotationColorsEqual(editor.annotations[0].color, .orange))
+        XCTAssertEqual(editor.annotations[0].textBoxStyle.backgroundColor, .clear)
+        let changed = editor.annotations[1]
+        XCTAssertEqual(changed.id, callout.id)
+        XCTAssertEqual(changed.text, callout.text)
+        XCTAssertEqual(changed.rect, callout.rect)
+        XCTAssertEqual(changed.points, callout.points)
+        XCTAssertEqual(changed.rotation, callout.rotation)
+        XCTAssertEqual(changed.fontSize, callout.fontSize)
+        XCTAssertTrue(changed.isBold && changed.wrapsText)
+        XCTAssertEqual(changed.calloutShape, callout.calloutShape)
+        XCTAssertEqual(changed.calloutPointerWidth, callout.calloutPointerWidth)
+        XCTAssertEqual(changed.textBoxStyle.borderWidth, callout.textBoxStyle.borderWidth)
+        XCTAssertEqual(changed.textBoxStyle.padding, callout.textBoxStyle.padding)
+        XCTAssertTrue(annotationColorsEqual(changed.textBoxStyle.borderColor, .purple))
+        XCTAssertTrue(annotationColorsEqual(changed.color, TextBoxStyle.ink))
+        editor.selectedColor = .green
+        editor.undo()
+        XCTAssertEqual(editor.selectedColor, .green)
+        XCTAssertEqual(editor.annotations.map(\.color), [.red, .red])
+        XCTAssertFalse(editor.canUndo)
+        editor.redo()
+        XCTAssertEqual(editor.selectedColor, .green)
+        XCTAssertTrue(annotationColorsEqual(editor.annotations[0].color, .orange))
+        editor.selectedAnnotationIndex = nil
+        editor.setCalloutShape(.thought)
+        let next = editor.defaultTextAppearance
+        XCTAssertTrue(annotationColorsEqual(next.style.borderColor, .purple))
+        XCTAssertTrue(annotationColorsEqual(next.textColor, TextBoxStyle.ink))
+    }
+
+    @MainActor
+    func testLookRestyleHonorsOpenShapesAndExcludesNonPaintTools() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        var marks = editor.lookStyle.marks
+        marks.ink = ScreenshotLookColor(.blue)
+        marks.width = 8
+        marks.fill = ScreenshotLookColor(.green.opacity(0.5))
+        marks.outlineWidth = 3
+        marks.outline = ScreenshotLookColor(.white)
+        let tools: [EditTool] = [.rectangle, .circle, .shape, .arrow, .line, .pencil, .blur, .pointer, .emoji, .magnify]
+        for tool in tools {
+            let mark = ScreenshotAnnotation(tool: tool, rect: .zero, color: .red, lineWidth: 4, text: "",
+                                            points: [.zero, CGPoint(x: 0.5, y: 0.7)], shapeKind: .checkmark, rotation: 0.5)
+            if [.blur, .pointer, .emoji, .magnify].contains(tool) {
+                XCTAssertNil(marks.restyled(mark, imageWidth: 400))
+                continue
+            }
+            let result = try XCTUnwrap(marks.restyled(mark, imageWidth: 400))
+            XCTAssertEqual(result.id, mark.id)
+            XCTAssertEqual(result.points, mark.points)
+            XCTAssertEqual(result.rotation, mark.rotation)
+            XCTAssertEqual(result.lineWidth, 8)
+            XCTAssertEqual(result.outlineWidth, tool == .arrow || tool == .line ? 3 : 0)
+            XCTAssertEqual(ScreenshotLookColor(result.fillColor).isClear, tool != .rectangle && tool != .circle)
+            XCTAssertNil(marks.restyled(result, imageWidth: 400))
+        }
+    }
+
+    @MainActor
     func testBrowsingImageBackgroundsDoesNotEditUntilAnImageIsChosen() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }

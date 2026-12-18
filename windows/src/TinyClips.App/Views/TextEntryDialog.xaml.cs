@@ -32,6 +32,7 @@ public sealed partial class TextEntryDialog : ContentDialog
     private readonly double _minimumHeight;
     private bool _isCustom;
     internal bool IsKeyboardConfirmed { get; private set; }
+    internal ScreenshotLookMarks? NewTextLook { private get; init; }
     private TextBoxStyle _textBoxStyle;
 
     public TextEntryDialog(
@@ -198,6 +199,18 @@ public sealed partial class TextEntryDialog : ContentDialog
     {
         if (_initializing || shape == _shape) return;
         (_textBoxStyle, ResultColor) = CalloutAppearance.ForShape(shape, _textBoxStyle, ResultColor, _key, PreviewFontSize, _shape);
+        if (NewTextLook is { } look)
+        {
+            // A swatch picked in this dialog wins over the Look when the box becomes visible.
+            var edits = _textBoxStyle.Overrides;
+            var paint = look with
+            {
+                Foreground = edits.HasFlag(TextStyleOverrides.Foreground) ? ResultColor : null,
+                BoxFill = edits.HasFlag(TextStyleOverrides.Background) ? null : look.BoxFill,
+                BoxBorder = edits.HasFlag(TextStyleOverrides.Border) ? null : look.BoxBorder,
+            };
+            (_textBoxStyle, ResultColor) = paint.TextPaint(_textBoxStyle, shape, PreviewFontSize);
+        }
         _shape = shape;
         IsPrimaryButtonEnabled = CanConfirm;
         SyncTextBoxControls();
