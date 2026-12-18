@@ -212,6 +212,13 @@ public sealed class StudioCaptionTranscriptionTests
     }
 
     [Fact]
+    public void AnOversizedCutDoesNotAllocateOrDecodeABufferThatCannotFit()
+    {
+        Assert.Throws<StudioCaptionException>(() => StudioCaptionAudio.Read(
+            new BlockSource([], 4096), new StudioAudioFormat(48000, 2), long.MaxValue, null, CancellationToken.None));
+    }
+
+    [Fact]
     public void ReadingSaysHowFarItIs_AndCanBeCancelled()
     {
         var pcm = new short[48000 * 4];

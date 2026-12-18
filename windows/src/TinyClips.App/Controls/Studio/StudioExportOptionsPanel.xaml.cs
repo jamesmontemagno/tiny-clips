@@ -13,13 +13,35 @@ namespace TinyClips.App.Controls.Studio;
 public sealed partial class StudioExportOptionsPanel : UserControl
 {
     private readonly StudioExportOptionsModel _options;
+    private readonly bool _omitCaptions;
     private bool _isFilling;
 
     public StudioExportOptionsPanel(StudioExportOptionsModel options)
+        : this(options, finishedCaptionsStale: false, omitCaptions: false)
+    {
+    }
+
+    public StudioExportOptionsPanel(StudioExportOptionsModel options, bool finishedCaptionsStale, bool omitCaptions)
     {
         ArgumentNullException.ThrowIfNull(options);
         _options = options;
+        _omitCaptions = omitCaptions;
         InitializeComponent();
+
+        if (finishedCaptionsStale)
+        {
+            CaptionWarning.Visibility = Visibility.Visible;
+            if (omitCaptions)
+            {
+                ConfirmButton.Content = "Export without captions";
+                AutomationProperties.SetAutomationId(ConfirmButton, "StudioExportWithoutCaptionsButton");
+                AutomationProperties.SetHelpText(CancelButton, "Audio changed — review captions. " + CaptionWarningDetails.Text);
+            }
+            else
+            {
+                CaptionWarningDetails.Text = "Finished captions need review. Clip captions are selected and may include muted words.";
+            }
+        }
 
         _isFilling = true;
         foreach (var option in options.Resolutions)
@@ -45,7 +67,7 @@ public sealed partial class StudioExportOptionsPanel : UserControl
     /// Export is the first thing to answer to the keyboard, so Ctrl+E and Enter export as last
     /// time. A screen reader says what that comes to, as the button's help text.
     /// </summary>
-    public void FocusConfirm() => ConfirmButton.Focus(FocusState.Programmatic);
+    public void FocusConfirm() => (_omitCaptions ? CancelButton : ConfirmButton).Focus(FocusState.Programmatic);
 
     private int IndexOfResolution(StudioExportResolution resolution)
     {
@@ -96,7 +118,8 @@ public sealed partial class StudioExportOptionsPanel : UserControl
     {
         EstimateText.Text = _options.EstimateText;
         DetailsText.Text = _options.DetailsText;
-        AutomationProperties.SetHelpText(ConfirmButton, $"{_options.EstimateText}. {_options.DetailsText}.");
+        var warning = CaptionWarning.Visibility == Visibility.Visible ? "Audio changed — review captions. " + CaptionWarningDetails.Text : string.Empty;
+        AutomationProperties.SetHelpText(ConfirmButton, $"{_options.EstimateText}. {_options.DetailsText}. {warning}".TrimEnd());
         FrameworkElementAutomationPeer.FromElement(EstimateText)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 

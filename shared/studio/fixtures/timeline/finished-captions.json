@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 4,
+  "id": "f2b88be7-4e93-431c-80f0-57faca61d144",
+  "sources": { "screen": { "file": "screen.mp4", "width": 640, "height": 360, "duration": 6 } },
+  "mediaSources": [
+    { "id": "screen", "kind": "flatVideo", "sources": {
+      "screen": { "file": "screen.mp4", "width": 640, "height": 360, "duration": 6, "audioTracks": ["microphone"] }
+    } }
+  ],
+  "captions": { "language": "en", "cues": [
+    { "id": "original", "start": 2.25, "end": 3.75, "text": "Click Delete", "words": [
+      { "start": 2.25, "end": 2.6, "text": "Click" },
+      { "start": 2.75, "end": 3.5, "text": "Delete" }
+    ] }
+  ] },
+  "overlays": { "captions": { "enabled": true, "position": "top" } },
+  "timeline": {
+    "clips": [
+      { "id": "a", "sourceId": "screen", "sourceStart": 0, "sourceEnd": 4,
+        "edits": { "cuts": [{ "start": 1, "end": 2 }] },
+        "audio": { "volume": 0.5, "microphoneVolume": 0.75,
+          "silences": [{ "start": 2.25, "end": 3.5 }, { "start": 3, "end": 3.75 }] } },
+      { "id": "b", "sourceId": "screen", "sourceStart": 4, "sourceEnd": 6, "transitionIn": "crossDissolve",
+        "audio": { "volume": 0.5 },
+        "captions": { "cues": [{ "id": "other", "start": 4, "end": 5, "text": "Previous take" }] },
+        "edits": { "speed": [{ "start": 5, "end": 6, "rate": 2 }] } }
+    ],
+    "audioSources": [{ "id": "voice", "file": "narration-test.wav", "duration": 5 }],
+    "audioClips": [
+      { "id": "first", "sourceId": "voice", "projectStart": 1, "sourceStart": 0.5, "sourceEnd": 4, "volume": 0.5 },
+      { "id": "second", "sourceId": "voice", "projectStart": 2, "sourceStart": 4, "sourceEnd": 5 }
+    ],
+    "finishedCaptions": {
+      "active": true, "language": "en-US",
+      "reviewedMix": "mix1:20e811182dd878620a3c8b291fcc9729270a95e94af073938d759fd7b56c74e3",
+      "overlay": { "enabled": true, "size": "large", "appearance": "contrastPanel", "futureStyle": true },
+      "cues": [
+        { "id": "corrected", "start": 1.25, "end": 1.9, "text": "Click Save", "words": [
+          { "start": 1.25, "end": 1.5, "text": "Click" },
+          { "start": 1.5, "end": 1.9, "text": "Save", "futureWord": true }
+        ] },
+        { "id": "join", "start": 2.4, "end": 3.25, "text": "Next" },
+        { "id": "fast", "start": 3.5, "end": 4, "text": "Done" }
+      ],
+      "futureTrack": "retained"
+    }
+  }
+}

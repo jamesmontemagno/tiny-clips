@@ -10,6 +10,7 @@ enum StudioExporter {
     enum Error: LocalizedError {
         case nothingToExport
         case planOnly
+        case staleFinishedCaptions
         case readerSetupFailed
         case writerSetupFailed
         case incompleteOutput
@@ -25,6 +26,8 @@ enum StudioExporter {
                 return "There is nothing to export. The trimmed video is empty."
             case .planOnly:
                 return "Record a segment of the plan before exporting."
+            case .staleFinishedCaptions:
+                return StudioFinishedCaptionTrack.reviewMessage
             case .readerSetupFailed:
                 return "Could not read the Studio project's video to export it."
             case .writerSetupFailed:
@@ -65,6 +68,7 @@ enum StudioExporter {
         destination: StudioExportDestination? = nil
     ) async throws -> Output {
         guard !project.isPlanOnly else { throw Error.planOnly }
+        guard !StudioFinishedCaptionTrack.wouldDrawStale(project) else { throw Error.staleFinishedCaptions }
         let replacementDirectory: URL?
         if destination != nil {
             replacementDirectory = try FileManager.default.url(

@@ -500,11 +500,11 @@ public sealed class StudioProjectFolderTests : StudioProjectFolderTestBase
         var file = Path.Combine(folder, "Later.tinyclips");
         var text = File.ReadAllText(file);
         Assert.Contains("\"schemaVersion\": 1", text);
-        File.WriteAllText(file, text.Replace("\"schemaVersion\": 1", "\"schemaVersion\": 4"));
+        File.WriteAllText(file, text.Replace("\"schemaVersion\": 1", "\"schemaVersion\": 5"));
 
         var refusal = AssertRefused(StudioProjectFolderProblem.NewerVersion, () => Open(file));
 
-        Assert.Equal(4, refusal.SchemaVersion);
+        Assert.Equal(5, refusal.SchemaVersion);
         Assert.Equal([id], Names(StoreRoot));
     }
 

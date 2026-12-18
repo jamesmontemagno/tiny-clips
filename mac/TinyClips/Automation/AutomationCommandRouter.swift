@@ -1242,6 +1242,9 @@ final class AutomationCommandRouter {
             events = try StudioProjectStore.shared.loadEvents(id: id)
         }
         guard !project.isPlanOnly else { throw AutomationError(.invalidParams, planOnlyMessage) }
+        guard !StudioFinishedCaptionTrack.wouldDrawStale(project) else {
+            throw AutomationError(.conflict, StudioFinishedCaptionTrack.reviewMessage)
+        }
         let store = StudioProjectStore.shared
         let paths = try store.paths(for: project)
         let resolvedOutput = outputURL.resolvingSymlinksInPath()

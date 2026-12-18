@@ -1,4 +1,4 @@
-# Tiny Clips Studio project format (v1, v2 and v3)
+# Tiny Clips Studio project format (v1–v4)
 
 This is the contract between the macOS and Windows implementations of Tiny Clips Studio: the files a project is made of, every field in them, and the math that turns a project into a frame layout. The design it serves is in [plans/video-studio-plan.md](../plans/video-studio-plan.md).
 
@@ -48,7 +48,7 @@ Defaults apply when a property is missing. Clamps are applied when the value is 
 
 | Property | Type | Default | Notes |
 |---|---|---|---|
-| `schemaVersion` | int | 1 | Version 1 is the single-source format. Version 2 adds `mediaSources` and `timeline`; version 3 adds narration and original-audio silences (§18). Readers refuse versions above the highest one they support. |
+| `schemaVersion` | int | 1 | Version 1 is the single-source format. Version 2 adds `mediaSources` and `timeline`; version 3 adds narration and original-audio silences (§18); version 4 adds finished captions (§19). Readers refuse versions above the highest one they support. |
 | `id` | string | | Lowercase UUID |
 | `name` | string | `""` | Display name |
 | `createdAt`, `modifiedAt`, `lastOpenedAt` | timestamp | | |
@@ -1071,7 +1071,7 @@ A project lives in the projects root (section 1), which no one is meant to look 
 - **The `.tinyclips` file is `project.json` under another name**: the same JSON, every rule of sections 2 and 3, unknown properties included. It is named after its folder. It is the one file of the folder that says what the others are, and it is what the system opens the app with.
 - **It has no `exports`.** The list is written empty. A path of an exported video belongs to the computer it was written on and has its user's name in it.
 - **The recordings keep the names the project gives them** (`sources.screen.file`, `sources.camera.file`, `sources.events`), beside the `.tinyclips` file, in no subfolder.
-- A flat project (section 10) is not saved as a folder: its video is kept elsewhere.
+- A referenced video must be copied into the folder. Timeline copies include the media registries, source captions, stashed takes and any applied finished captions, **not** review drafts, temporary mixes or speech models. Neither silences nor corrected captions redact the original files or transcripts.
 
 **A saved project** is a folder with exactly one `.tinyclips` file in it. An entry whose name starts with a dot is not counted: a Mac writes `._My Demo.tinyclips` beside the file on a volume that is not its own, such as the stick a project is carried to a PC on.
 
@@ -1116,7 +1116,7 @@ A `.tinyclips` file larger than 16 MB is refused unread; one a writer wrote is a
 
 ### 15.1 What a project holds
 
-Captions are words on the recording's timeline: `captions.cues` in section 3. Their times are source time, so a trim, a cut, or a speed change never calls for a new transcription. What a video shows is worked out from the cues and the time map whenever it is needed, by section 15.2. A file and a drawn caption both come from there, so they cannot disagree.
+**Selected recording** (the default) uses `captions.cues` in section 3. Their times are source time, so a trim, a cut, or a speed change never calls for a new transcription. What a video shows is worked out from the cues and the time map by section 15.2. A file and a drawn caption both come from there. **Finished video** uses the same resolver with a different clock and a separate track (§19).
 
 `captions` and `overlays.captions` are not part of a look, are undone and redone with the other edits, and go with a project saved as a folder. A reader from before captions keeps both as properties it does not recognize (section 2) and shows no captions.
 
@@ -1342,7 +1342,7 @@ A summary names the findings by count, in the order of the table, joined by `, `
 
 **Generating** replaces `captions.cues` with what speech recognition heard, and sets `captions.language` to the language it heard, or null if it does not say, as one undoable edit. Other properties of `captions` stay. A cue's times, and those of its `words`, are source time, so generating listens to the whole recording, including what is cut, muted, or trimmed away, and an edit made while it runs is kept. Recognition breaks its cues at word boundaries, at most 84 characters long, and then the safe fixes of section 15.6 are made. A recording in which nothing is heard is an error and leaves the captions as they were, and so does stopping.
 
-On a timeline, recognition reads the selected clip’s original screen file, not other clips or added narration. Windows mixes all the file’s audio tracks. macOS prefers labeled microphone tracks and otherwise uses all tracks. Both ignore playback gains and silences. The platforms use different speech engines, so the same sound need not produce identical cues.
+In **Selected recording**, recognition reads the selected clip’s original screen file, not other clips or added narration. Windows mixes all the file’s audio tracks. macOS prefers labeled microphone tracks and otherwise uses all tracks. Both ignore playback gains and silences. The platforms use different speech engines, so the same sound need not produce identical cues.
 
 ## 16. Multi-clip projects (v2)
 
@@ -1368,7 +1368,7 @@ A `TimelineClip` contains `{ "id", "sourceId", "name", "sourceStart", "sourceEnd
 |---|---|---|
 | `cut` (default, also for missing/null/unknown) | Switch directly to the incoming clip. | The incoming clip starts at the outgoing clip's end. |
 | `fadeThroughBlack`, `fadeThroughWhite` | Fade the finished outgoing picture linearly to the named color, then from that color into the finished incoming picture. Audio is unchanged. | Same as a cut; each half of the fade lasts `min(0.25, A/2, B/2)` output seconds. The color is solid at the join. |
-| `crossDissolve` | Play both clips' edited pictures and sound simultaneously, linearly blending from outgoing to incoming. Composite each clip's own camera, redactions, annotations and captions **before** blending. | The incoming clip starts `min(0.5, A/2, B/2)` seconds before the outgoing clip ends. Subtract this overlap once from the total duration. |
+| `crossDissolve` | Play both clips' edited pictures and sound simultaneously, linearly blending from outgoing to incoming. Composite each clip's own camera, redactions, annotations and any selected **clip** captions before blending. Finished captions are drawn once **after** blending (§19). | The incoming clip starts `min(0.5, A/2, B/2)` seconds before the outgoing clip ends. Subtract this overlap once from the total duration. |
 
 Project time is the clip's project start plus its section-7 time map. At the incoming clip's start, including the start of a dissolve, project transport and insertion target the incoming clip; clip-local editing can still address either visible source. The project end maps to the final clip's final source time. Trimming, reordering, and changing speed recalculate join bounds. No middle clip ever needs both neighbors on screen at once.
 
@@ -1480,7 +1480,7 @@ Review the suggested public titles or leave individual labels out. Replace blank
 
 ## 18. Narration and original-audio silences (v3)
 
-V3 uses the v2 video timeline and optional plan. Adding narration or a silence upgrades a project as part of that undoable edit, not on open, save or a volume change. Older readers refuse it: ignoring a silence would play sound the editor meant to omit. Event and plan-template versions do not change.
+V3 uses the v2 video timeline and optional plan. Adding narration or a silence upgrades an older project to at least v3 as part of that undoable edit, not on open, save or a volume change. It never lowers v4 to v3. Older readers refuse it: ignoring a silence would play sound the editor meant to omit. Event and plan-template versions do not change.
 
 - `timeline.audioSources` (default `[]`): `{ id, file, duration }`. Each file is an owned 48 kHz, 16-bit stereo PCM WAV with a unique plain name `narration-<letters, digits or hyphens>.wav`, not a link. Its duration is positive. Portable saves include the whole registry, including media retained after removing a clip.
 - `timeline.audioClips` (default `[]`): `{ id, sourceId, name?, projectStart?, sourceStart?, sourceEnd, volume?, muted? }`. IDs of narration sources and clips are distinct from each other and from video sources and clips (including stashes). The name defaults to empty, starts to 0, volume to 1 and mute to false. Require finite numbers, `0 <= sourceStart < sourceEnd <= duration`, `projectStart >= 0` and `0 <= volume <= 1`.
@@ -1491,3 +1491,33 @@ At edited project time `t` in `[projectStart, projectStart + sourceEnd - sourceS
 The editor snaps new silence timings to tenths of a second. It can still reach the exact end of a recording, and moving a range preserves its length. This is a UI increment, not a format restriction: readers, undo, and Agent Control retain precise intervals.
 
 **A silence is not a deletion.** It affects preview and rendered audio, not source files, existing captions or portable project copies. Share a rendered video rather than a project to withhold original speech; review captions separately.
+
+## 19. Finished captions (v4)
+
+V4 requires exactly one `timeline.finishedCaptions` object, absent in v1–v3. It belongs to the whole edited video, not to a clip, chapter or take. The active video lane and narration use sections 16–18 unchanged.
+
+| Property | Type | Meaning |
+|---|---|---|
+| `active` | required bool | `true` selects this track instead of **all** clip captions. `false` keeps it for later and uses the original clip settings. |
+| `language` | string or null | BCP 47 tag if known. |
+| `cues` | Cue[], default `[]` | Section 3 cues and optional words in **edited project seconds**, not source seconds. Require finite times, `0 <= start < end` for cues and `0 <= start <= end` for words. Retain corrections past the end of a shortened cut. |
+| `overlay` | object | Same fields and defaults as `overlays.captions`, but independent. Drawing starts off. Regeneration retains this object, including its enabled setting. |
+| `reviewedMix` | required string | `mix1:` followed by 64 lowercase hexadecimal digits, as defined below. |
+
+**Review and Apply.** Listen locally to the pre-encode movie mix, not a rendered movie or the selected source: keep silent time in place, remove cuts, apply clip/track gains, mutes, the union of original silences and dissolve ramps. Non-1x pieces silence only the original. Add all overlapping narrations on the project clock and stop at picture end. **Import finished subtitles** accepts SRT or WebVTT on that clock, without a recognizer. Unlike a recording's “edited video” import, it does not map back through edits.
+
+Review never writes a track. Only **Apply** (or **Replace finished captions**) selects the proposal, after checking that the target and mix are still current. Warn before upgrading older projects: readers through v3 cannot open v4. For v1, review a temporary one-clip timeline using the authorized original. Confirm conversion and any required private media copy, stage it as in section 16, then recheck the mix before publishing. Failure or cancellation rolls back the staged edit. One Undo restores the prior version, captions and output selection. Do not rewrite source defaults, overrides or stashes.
+
+**Resolution and review status.** Resolve active finished cues by section 15.2 against one identity interval `[0, video duration)` at 1x. Use that result for section 15.3 files and section 15.4 drawing, once over the final picture, including fades and dissolves. Never fill a gap with source text, including when drawing is off. Turning drawing off does not affect subtitle files. Switching back to clip captions warns that they may contain muted words.
+
+Compare `reviewedMix` with the current mix on open, committed edits, undo/redo and export, not per frame. An empty planned lane or a mismatch requires review. Keep the text editable but suppress stale drawing and block finished subtitle files. **Mark reviewed** updates the fingerprint without replacing text. Applying a new draft or undoing back to the reviewed mix also clears the warning. **Export without captions** disables drawing for that movie alone, keeping the finished track selected so neither track draws. Unattended `studio.export` returns `conflict` if it would draw stale captions. Nothing automatically retranscribes.
+
+### 19.1 `mix1` fingerprint
+
+Hash the following byte stream with SHA-256, then prepend `mix1:` to the lowercase hex digest. Counts are unsigned 32-bit integers, strings are a byte count followed by UTF-8, flags are one byte (0 or 1), and numbers are IEEE 754 binary64 with either zero encoded as positive zero. All multibyte numbers and counts are little-endian. No separators, padding, JSON, paths, timestamps or prefix bytes enter the hash.
+
+1. Video duration, then active video clip count. For each clip in playback order: `sourceId`, `takeId` (empty if absent), project start and end including any overlap, mute flag, track count, each effective track gain, then the piece count from section 7. Use the registered `audioTracks` in order, or one mixed track if absent or empty. Gains are zero when muted, otherwise clamped clip volume times clamped volume for the labeled track (1 for an unlabeled track).
+2. Within that clip, for each kept piece: source start, source end, rate, then the count and source start/end pairs of its original-sound intervals. Use no intervals for muted or non-1x pieces. Otherwise subtract the union of the precise, unrounded silences from the piece and list the remaining intervals in time order.
+3. Count the narration clips starting before video end. For each in stored order: `sourceId`, project start, source start, `min(sourceEnd, sourceStart + (videoDuration - projectStart))`, mute flag and volume (zero if muted).
+
+The registry IDs identify media independently of where a project was saved. An equal-length retake changes the hash. Unused takes, chapter text, selection, styling, color fades and narration beyond the picture do not. Shared vectors: [finished-captions.json](../shared/studio/fixtures/timeline/finished-captions.json) contains its expected `reviewedMix`; [narration.json](../shared/studio/fixtures/timeline/narration.json) gives `mix1:45c64658fff3417e9997152f42efa59ea923e52aa3fbec9e8fa8cc259d659dfd`.

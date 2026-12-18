@@ -277,6 +277,8 @@
 		AA00C4A1B0000000000000C2 /* StudioCaptionGeneration.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00C4A1B0000000000000C1 /* StudioCaptionGeneration.swift */; };
 		AA00C4A1B0000000000000C3 /* StudioCaptionGeneration.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00C4A1B0000000000000C1 /* StudioCaptionGeneration.swift */; };
 		B400000000000000000000F2 /* StudioCaptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = A400000000000000000000F2 /* StudioCaptions.swift */; };
+		F4C000000000000000000002 /* StudioFinishedCaptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4C000000000000000000001 /* StudioFinishedCaptions.swift */; };
+		F4C000000000000000000003 /* StudioFinishedCaptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4C000000000000000000001 /* StudioFinishedCaptions.swift */; };
 		B400000000000000000000F3 /* StudioCaptionQuality.swift in Sources */ = {isa = PBXBuildFile; fileRef = A400000000000000000000F3 /* StudioCaptionQuality.swift */; };
 		B400000000000000000000F4 /* StudioCaptionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A400000000000000000000F4 /* StudioCaptionViews.swift */; };
 		B500000000000000000000F4 /* StudioCaptionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A400000000000000000000F4 /* StudioCaptionViews.swift */; };
@@ -520,6 +522,7 @@
 		A40000000000000000000009 /* StudioTimelineEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioTimelineEditing.swift; sourceTree = "<group>"; };
 		AA00C4A1B0000000000000C1 /* StudioCaptionGeneration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioCaptionGeneration.swift; sourceTree = "<group>"; };
 		A400000000000000000000F2 /* StudioCaptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioCaptions.swift; sourceTree = "<group>"; };
+		F4C000000000000000000001 /* StudioFinishedCaptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioFinishedCaptions.swift; sourceTree = "<group>"; };
 		A400000000000000000000F3 /* StudioCaptionQuality.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioCaptionQuality.swift; sourceTree = "<group>"; };
 		A400000000000000000000F4 /* StudioCaptionViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioCaptionViews.swift; sourceTree = "<group>"; };
 		A500000000000000000000F4 /* StudioCaptionQualityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioCaptionQualityTests.swift; sourceTree = "<group>"; };
@@ -810,6 +813,7 @@
 				A1D0A0000000000000000001 /* StudioAnnotations.swift */,
 				AA00C4A1B0000000000000C1 /* StudioCaptionGeneration.swift */,
 				A400000000000000000000F2 /* StudioCaptions.swift */,
+				F4C000000000000000000001 /* StudioFinishedCaptions.swift */,
 				A400000000000000000000F3 /* StudioCaptionQuality.swift */,
 				F9B9E83F5026820434A754FA /* StudioRenderGeometry.swift */,
 				D1C92E15965D592980D7254C /* StudioCaptureEvents.swift */,
@@ -1178,6 +1182,7 @@
 				A1D0A0000000000000000002 /* StudioAnnotations.swift in Sources */,
 				AA00C4A1B0000000000000C2 /* StudioCaptionGeneration.swift in Sources */,
 				B400000000000000000000F2 /* StudioCaptions.swift in Sources */,
+				F4C000000000000000000002 /* StudioFinishedCaptions.swift in Sources */,
 				B400000000000000000000F3 /* StudioCaptionQuality.swift in Sources */,
 				B400000000000000000000F4 /* StudioCaptionViews.swift in Sources */,
 				774667601CEB4B855CC1C93F /* StudioRenderGeometry.swift in Sources */,
@@ -1335,6 +1340,7 @@
 				A1D0A0000000000000000003 /* StudioAnnotations.swift in Sources */,
 				AA00C4A1B0000000000000C3 /* StudioCaptionGeneration.swift in Sources */,
 				B500000000000000000000F2 /* StudioCaptions.swift in Sources */,
+				F4C000000000000000000003 /* StudioFinishedCaptions.swift in Sources */,
 				B500000000000000000000F3 /* StudioCaptionQuality.swift in Sources */,
 				B500000000000000000000F4 /* StudioCaptionViews.swift in Sources */,
 				D0D2B1E6D380CFA891E26F03 /* StudioRenderGeometry.swift in Sources */,

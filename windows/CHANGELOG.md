@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- **Caption finished video** in Studio listens to the whole edit, including replacement narration. Review, replay and correct a draft or import SRT/WebVTT before applying it. The separate finished track keeps your original captions and warns when audio changes. Applying requires project v4; older apps cannot open it.
 - **Continue in Studio** brings the video trimmer's selection, playhead and Remove audio choice into an editable draft. Preview speed stays in the trimmer. If a project already uses the video, open it unchanged or make a separate draft from the full video.
 - **Plan → Review chapters** in Studio jumps to recorded steps and lets you preview, edit, omit, and copy public chapter labels without changing the project.
 - Turn on **Freeze before selecting** in Screenshot settings or the countdown menu to freeze the displays when the centered countdown ends, then select a region, screen, or window area. Off by default. If the selected display changes resolution, the capture cancels rather than saving the wrong area.

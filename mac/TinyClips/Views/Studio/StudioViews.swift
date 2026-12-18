@@ -288,9 +288,7 @@ private struct StudioHeaderView: View {
             .help(viewModel.exportHelp)
             .popover(isPresented: exportOptionsBinding, arrowEdge: .bottom) {
                 if let options = viewModel.makeExportOptions() {
-                    StudioExportOptionsView(options: options, onCancel: viewModel.cancelExportOptions) { answered in
-                        viewModel.confirmExportOptions(answered)
-                    }
+                    StudioExportOptionsView(options: options, viewModel: viewModel)
                 }
             }
         }
@@ -2747,20 +2745,14 @@ private struct StudioBusyOverlay: View {
 // MARK: - Export Options
 
 /// What the Export button's popover holds: the resolution and the quality of the video, and what
-/// they come to. Return exports with what is showing, so Command-E and Return export as last time.
+/// they come to. Return exports as last time unless captions need review.
 private struct StudioExportOptionsView: View {
     @State private var options: StudioExportOptionsModel
-    let onCancel: () -> Void
-    let onConfirm: (StudioExportOptionsModel) -> Void
+    @ObservedObject var viewModel: StudioViewModel
 
-    init(
-        options: StudioExportOptionsModel,
-        onCancel: @escaping () -> Void,
-        onConfirm: @escaping (StudioExportOptionsModel) -> Void
-    ) {
+    init(options: StudioExportOptionsModel, viewModel: StudioViewModel) {
         _options = State(initialValue: options)
-        self.onCancel = onCancel
-        self.onConfirm = onConfirm
+        self.viewModel = viewModel
     }
 
     private var estimateText: String {
@@ -2801,12 +2793,42 @@ private struct StudioExportOptionsView: View {
             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
             .accessibilityElement(children: .combine)
 
+            if viewModel.finishedCaptionDraft != nil {
+                Text("The caption draft won’t be exported. Apply it first to use those captions.")
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if viewModel.finishedCaptionsStale {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(StudioCaptionPanelText.stale, systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text(viewModel.usesFinishedCaptions
+                         ? "Review the finished captions or leave all captions out of this movie only. Your project and drawing settings won’t change."
+                         : "Finished captions need review. Clip captions are selected and may include muted words.")
+                        .font(.caption)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(10)
+                .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+            }
+            if viewModel.activeCaptionsStale {
+                Button("Export without captions…") {
+                    viewModel.confirmExportOptions(options, omittingCaptions: true)
+                }
+                .accessibilityHint("Leaves both caption tracks out of this movie only")
+            }
             HStack {
                 Spacer()
-                Button("Cancel", action: onCancel)
+                Button("Cancel", action: viewModel.cancelExportOptions)
                     .keyboardShortcut(.cancelAction)
-                Button("Export…") { onConfirm(options) }
-                    .keyboardShortcut(.defaultAction)
+                if viewModel.activeCaptionsStale {
+                    Button("Review Captions", action: viewModel.reviewCaptionsBeforeExport)
+                        .keyboardShortcut(.defaultAction)
+                } else {
+                    Button("Export…") { viewModel.confirmExportOptions(options) }
+                        .keyboardShortcut(.defaultAction)
+                }
             }
         }
         .padding(16)

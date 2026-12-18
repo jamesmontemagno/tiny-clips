@@ -279,6 +279,7 @@ struct StudioProject: Codable, Equatable, Sendable {
 
     private func validateTimeline() throws {
         try StudioTimelineSound.validate(self)
+        try StudioFinishedCaptionTrack.validate(self)
         guard schemaVersion >= 2 else {
             if plan != nil {
                 throw StudioProjectError.invalidProject("A plan requires schema version 2.")
@@ -396,6 +397,7 @@ struct StudioTimeline: Codable, Equatable, Sendable {
     var clips: [StudioTimelineClip]
     var audioSources: [StudioAudioSource] = []
     var audioClips: [StudioAudioClip] = []
+    var finishedCaptions: StudioFinishedCaptions?
     var extra: [String: StudioJSONValue]
 
     init(clips: [StudioTimelineClip] = [], extra: [String: StudioJSONValue] = [:]) {
@@ -408,7 +410,8 @@ struct StudioTimeline: Codable, Equatable, Sendable {
         clips = try container.decodeCompactArray("clips", default: [])
         audioSources = try container.decodeCompactArray("audioSources", default: [])
         audioClips = try container.decodeCompactArray("audioClips", default: [])
-        extra = try StudioJSON.decodeExtra(from: container, excluding: ["clips", "audioSources", "audioClips"])
+        finishedCaptions = try container.decodeIfPresent(StudioFinishedCaptions.self, forKey: StudioJSONKey("finishedCaptions"))
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["clips", "audioSources", "audioClips", "finishedCaptions"])
     }
 
     func encode(to encoder: Encoder) throws {
@@ -417,6 +420,7 @@ struct StudioTimeline: Codable, Equatable, Sendable {
         try container.encode(clips, forKey: StudioJSONKey("clips"))
         if !audioSources.isEmpty { try container.encode(audioSources, forKey: StudioJSONKey("audioSources")) }
         if !audioClips.isEmpty { try container.encode(audioClips, forKey: StudioJSONKey("audioClips")) }
+        try container.encodeIfPresent(finishedCaptions, forKey: StudioJSONKey("finishedCaptions"))
     }
 }
 

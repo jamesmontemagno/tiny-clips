@@ -185,7 +185,9 @@ public sealed partial class StudioSceneRenderer : IDisposable
     /// <summary>Draws the frame. Decoding and encoding are the caller's business.</summary>
     /// <exception cref="ArgumentException">The target or a source texture has a format the renderer does not draw.</exception>
     /// <exception cref="StudioDeviceLostException">The device has been lost; rebuild it and the renderer.</exception>
-    public void Render(in StudioRenderRequest request)
+    public void Render(in StudioRenderRequest request) => Render(request, suppressSourceCaptions: false);
+
+    internal void Render(in StudioRenderRequest request, bool suppressSourceCaptions)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(request.Project);
@@ -255,10 +257,10 @@ public sealed partial class StudioSceneRenderer : IDisposable
             var cameraFramed = cameraCutout != StudioCameraCutout.Remove;
             var cameraShadow = cameraBrush is null || !cameraFramed ? null : EnsureShadow(_cameraShadow, cameraRect.Width, cameraRect.Height, camera.CornerRadius, camera.Shape, camera.Shadow);
 
-            var caption = StudioCaptionTrack.DrawnTextAt(project, request.SourceTimeSeconds);
+            var caption = suppressSourceCaptions ? null : StudioCaptionTrack.DrawnTextAt(project, request.SourceTimeSeconds);
             if (caption is not null)
             {
-                PrepareCaption(caption, project, width, height);
+                PrepareCaption(caption, project.Overlays.Captions, project.Captions.Language, width, height);
             }
 
             var hasLenses = PrepareAnnotations(project, frame, request.SourceTimeSeconds, width, height);

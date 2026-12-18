@@ -401,7 +401,37 @@ public sealed partial class StudioInspector : UserControl
     private void OnCaptionTextChanged(object sender, TextChangedEventArgs e) =>
         ViewModel.SetPendingCaptionText(CaptionTextBox.Text);
 
+    private void OnCaptionDraftTextChanged(object sender, TextChangedEventArgs e) =>
+        ViewModel.SetPendingDraftCaptionText(CaptionDraftTextBox.Text);
+
     private void OnCaptionTextLostFocus(object sender, RoutedEventArgs e) => ViewModel.CommitCaptionText();
+
+    private void OnUseClipCaptions(object sender, RoutedEventArgs e)
+    {
+        UseClipCaptionsFlyout.Hide();
+        ViewModel.UseClipCaptions();
+    }
+
+    private async void OnApplyFinishedCaptions(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.ApplyFinishedCaptionsAsync();
+        if (IsLoaded && !ViewModel.HasFinishedCaptionDraft) FocusAfterCaptionReview();
+    }
+
+    private void OnKeepCurrentCaptions(object sender, RoutedEventArgs e)
+    {
+        ViewModel.KeepCurrentCaptions();
+        FocusAfterCaptionReview();
+    }
+
+    private void FocusAfterCaptionReview()
+    {
+        if (ViewModel.CanGenerateCaptions) CaptionGenerateButton.Focus(FocusState.Programmatic);
+        else CaptionImportButton.Focus(FocusState.Programmatic);
+    }
+
+    private void OnImportFinishedSubtitles(object sender, RoutedEventArgs e) =>
+        _ = ViewModel.ImportCaptionsAsync(StudioCaptionTiming.EditedVideo, StudioCaptionInput.FinishedVideo);
 
     private void OnImportCaptionsTimedToRecording(object sender, RoutedEventArgs e) =>
         _ = ViewModel.ImportCaptionsAsync(StudioCaptionTiming.Recording);

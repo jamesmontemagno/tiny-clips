@@ -20,6 +20,11 @@ public static class StudioCaptionResolver
     public static StudioResolvedCaption[] Resolve(StudioProject project)
     {
         ArgumentNullException.ThrowIfNull(project);
+        if (project.Timeline?.FinishedCaptions is { Active: true } finished)
+        {
+            if (StudioFinishedCaptionTrack.IsStale(project)) return [];
+            return Resolve(new StudioCaptions { Cues = finished.Cues }, new StudioTimeMap(StudioTimelineProjection.Duration(project)));
+        }
         return Resolve(project.Captions, StudioTimeMap.FromProject(project));
     }
 

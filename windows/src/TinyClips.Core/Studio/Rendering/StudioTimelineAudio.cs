@@ -15,6 +15,9 @@ internal sealed class StudioTimelineAudio : IStudioPcmSource, IDisposable
 
     public StudioTimelineAudio(StudioProject project, StudioProjectPaths paths, CancellationToken cancellationToken)
     {
+        // A v1 review has permission to read just the open recording. Its media is not copied until Apply.
+        var single = project.SchemaVersion < 2;
+        if (single) project = StudioTimelineEditing.ToTimelineProject(project);
         var map = StudioTimelineProjection.Map(project);
         _cancellationToken = cancellationToken;
         var entries = new List<Entry>();
@@ -23,7 +26,7 @@ internal sealed class StudioTimelineAudio : IStudioPcmSource, IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             var local = StudioTimelineProjection.ProjectForClip(project, clip.ClipId);
             if (local.Audio.Muted) continue;
-            var path = StudioTimelineProjection.PathsForClip(project, paths, clip.ClipId).ScreenPath;
+            var path = single ? paths.ScreenPath : StudioTimelineProjection.PathsForClip(project, paths, clip.ClipId).ScreenPath;
             using var probe = StudioAudioMixSource.TryOpen(path, "screen recording", local.Sources.Screen.Duration, Format);
             if (probe is null) continue;
             var offset = StudioRenderingMath.SecondsToSamples(clip.ProjectStart, Format.SampleRate);

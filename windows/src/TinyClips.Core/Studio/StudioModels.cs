@@ -172,7 +172,7 @@ public enum StudioRedactLevel
 public sealed record StudioProject
 {
     public const int CurrentSchemaVersion = 1;
-    public const int SupportedSchemaVersion = 3;
+    public const int SupportedSchemaVersion = 4;
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
     public string Id { get; init; } = string.Empty;
     public string Name { get; init; } = string.Empty;
@@ -264,6 +264,8 @@ public sealed record StudioTimeline
     public StudioNarrationSource[]? AudioSources { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StudioAudioClip[]? AudioClips { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioFinishedCaptions? FinishedCaptions { get; init; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
@@ -567,6 +569,20 @@ public sealed record StudioCaptions
     public string? Language { get; init; }
 
     public StudioCaptionCue[] Cues { get; init; } = [];
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+}
+
+/// <summary>One reviewed transcript in edited project seconds, independent of the source transcripts.</summary>
+public sealed record StudioFinishedCaptions
+{
+    public bool Active { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Language { get; init; }
+    public StudioCaptionCue[] Cues { get; init; } = [];
+    public StudioCaptionOverlay Overlay { get; init; } = new();
+    public string ReviewedMix { get; init; } = string.Empty;
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
