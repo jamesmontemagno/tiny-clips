@@ -13,7 +13,7 @@ own `CHANGELOG.md` at the repository root.
 - **Settings → About** now has **Update now** when an update is found. Nightly installs and direct App Installer installs download it there, and Windows closes and reopens Tiny Clips. This is UI-only.
 
 ### Changed
-- GIF preview shows the first selected frame immediately, keeps long pauses, and reconstructs partial frames before trimming. Opening a GIF leaves any open video trimmer alone.
+- GIF preview shows the first selected frame immediately, keeps long pauses, and reconstructs partial frames before trimming. A failed save keeps the selected frame visible for retry. The title-bar close button now works like **Keep original**, and opening a GIF leaves any open video trimmer alone.
 - The video trimmer was redesigned:
   - A compact waveform shows the recorded sound, and the trim bar and In/Out values read times instead of percentages.
   - **I** and **O** set In and Out at the playhead, and **Space** plays the selection.

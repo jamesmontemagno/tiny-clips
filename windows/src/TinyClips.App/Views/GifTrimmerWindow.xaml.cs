@@ -342,14 +342,17 @@ public sealed partial class GifTrimmerWindow : Window
     private void OnPlayToggled(object sender, RoutedEventArgs e)
     {
         if (PlayToggle.IsChecked == true) Show(0, play: true);
-        else if (_frame is null) Show(_time);
         else StopPlayback();
     }
 
-    private void StopPlayback()
+    private void StopPlayback(bool cancelSeek = false)
     {
-        _preview?.Cancel();
-        _preview = null;
+        // A pending first paint is also the paused preview if a save fails or a prompt is dismissed.
+        if (cancelSeek || _frame is not null)
+        {
+            _preview?.Cancel();
+            _preview = null;
+        }
         PlayToggle.IsChecked = false;
         PlayIcon.Glyph = "\uE768";
         AutomationProperties.SetName(PlayToggle, "Play loop");
@@ -359,7 +362,7 @@ public sealed partial class GifTrimmerWindow : Window
     private void Show(long time, bool play = false)
     {
         if (_session is not { } session || _closed) return;
-        StopPlayback();
+        StopPlayback(cancelSeek: true);
         _time = time;
         if (play)
         {
@@ -372,10 +375,10 @@ public sealed partial class GifTrimmerWindow : Window
         ExportFrameButton.IsEnabled = false;
         PreviewImage.Source = null;
         _preview = new CancellationTokenSource();
-        _ = DisplayAsync(session, time, play, _preview);
+        _ = DisplayAsync(session, time, _preview);
     }
 
-    private async Task DisplayAsync(GifEditorSession session, long time, bool play, CancellationTokenSource request)
+    private async Task DisplayAsync(GifEditorSession session, long time, CancellationTokenSource request)
     {
         var token = request.Token;
         using (request)
@@ -411,7 +414,7 @@ public sealed partial class GifTrimmerWindow : Window
                         LayoutPreview();
                         RefreshActions();
                     }
-                    if (!play) return;
+                    if (PlayToggle.IsChecked != true) return;
                     hold = Task.Delay(TimeSpan.FromMilliseconds((sample.Start + sample.Duration - time) * 10), token);
                     time = index + 1 == samples.Count ? 0 : samples[index + 1].Start;
                 } while (!token.IsCancellationRequested);
@@ -694,11 +697,16 @@ public sealed partial class GifTrimmerWindow : Window
         {
             StopPlayback();
             _confirming = true;
+            RefreshActions();
             try
             {
                 if (!await EditorEscapeConfirmation.ConfirmAsync(RootGrid, prompt, EditorEscapeSurface.GifTrimmer)) return;
             }
-            finally { _confirming = false; }
+            finally
+            {
+                _confirming = false;
+                RefreshActions();
+            }
         }
         Finish(null);
     }
@@ -717,8 +725,10 @@ public sealed partial class GifTrimmerWindow : Window
     private async void OnWindowClosed(object sender, WindowEventArgs e)
     {
         _closed = true;
+        // The system close button bypasses Finish. Report the same result as Close, never after delete.
+        if (!_finished) Completed?.Invoke(this, null);
         if (_root is not null) _root.Changed -= OnScaleChanged;
-        StopPlayback();
+        StopPlayback(cancelSeek: true);
         _closing.Cancel();
         try
         {
