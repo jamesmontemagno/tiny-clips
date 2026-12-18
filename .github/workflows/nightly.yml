@@ -215,7 +215,6 @@ jobs:
           }
           set_key CFBundleShortVersionString "$version"
           set_key CFBundleVersion "$STAMP"
-          set_key CFBundleName "$APP_NAME"
           set_key CFBundleDisplayName "$APP_NAME"
           set_key SUFeedURL "$feed"
           set_key TinyClipsChannel nightly
@@ -238,7 +237,6 @@ jobs:
             CODE_SIGN_IDENTITY=- \
             DEVELOPMENT_TEAM=$APPLE_TEAM_ID \
             PRODUCT_BUNDLE_IDENTIFIER=$BUNDLE_ID \
-            INFOPLIST_KEY_CFBundleName="$APP_NAME" \
             INFOPLIST_KEY_CFBundleDisplayName="$APP_NAME" \
             MARKETING_VERSION=$MARKETING_VERSION \
             CURRENT_PROJECT_VERSION=$STAMP \
@@ -282,7 +280,7 @@ jobs:
             fi
           }
           expect CFBundleIdentifier "$BUNDLE_ID"
-          expect CFBundleName "$APP_NAME"
+          expect CFBundleName "$SCHEME"
           expect CFBundleDisplayName "$APP_NAME"
           expect CFBundleShortVersionString "$MARKETING_VERSION"
           expect CFBundleVersion "$STAMP"
