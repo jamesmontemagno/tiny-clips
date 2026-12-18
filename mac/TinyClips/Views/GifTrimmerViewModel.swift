@@ -16,6 +16,8 @@ final class GifTrimmerViewModel: ObservableObject {
     private(set) var previewTask: Task<Void, Never>?
     private var measurementGeneration = 0
     private(set) var measurementTask: Task<Void, Never>?
+    private var saveTask: Task<URL, Error>?
+    private var releaseTask: Task<Void, Never>?
     private var closed = false
     private var restoreFitted = false
     private var previewedWinner = false
@@ -306,8 +308,11 @@ final class GifTrimmerViewModel: ObservableObject {
         let approved = winner
         let task = Task.detached(priority: .userInitiated) {
             let output = try approved ?? GifFitter.trim(edit)
+            try Task.checkCancellation()
             return try output.save(to: url, asCopy: asCopy || approved != nil || edit.source.isVideo)
         }
+        saveTask = task
+        defer { saveTask = nil }
         return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
     }
 
@@ -318,13 +323,25 @@ final class GifTrimmerViewModel: ObservableObject {
         return try GifFitter.trim(snapshot).save(to: url, asCopy: source.isVideo)
     }
 
-    func close() {
-        guard !closed else { return }
+    @discardableResult
+    func close() -> Task<Void, Never>? {
+        guard !closed else { return releaseTask }
         closed = true
         cancelMeasurement()
         stopPlayback()
         previewTask?.cancel()
+        guard source.isVideo else { return nil }
+        let preview = previewTask
+        let measurement = measurementTask
+        let save = saveTask
+        save?.cancel()
         let source = self.source
-        if source.isVideo { Task.detached { source.close() } }
+        releaseTask = Task.detached {
+            await preview?.value
+            await measurement?.value
+            _ = await save?.result
+            source.close()
+        }
+        return releaseTask
     }
 }

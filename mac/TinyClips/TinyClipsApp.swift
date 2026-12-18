@@ -92,7 +92,15 @@ final class TinyClipsAppDelegate: NSObject, NSApplicationDelegate {
         let reply = TinyClipsTerminationPolicy.resolve(
             explicitQuitRequested: Self.permitsFullTermination
         )
-        guard reply == .terminateCancel else { return reply }
+        if reply == .terminateNow {
+            let drains = sender.windows.compactMap { ($0 as? VideoTrimmerWindow)?.drainEditorForQuit() }
+            guard !drains.isEmpty else { return reply }
+            Task { @MainActor in
+                for drain in drains { await drain.value }
+                sender.reply(toApplicationShouldTerminate: true)
+            }
+            return .terminateLater
+        }
 
         if let keyWindow = sender.keyWindow, keyWindow.isVisible {
             keyWindow.performClose(nil)

@@ -26,6 +26,7 @@ public sealed partial class GifTrimmerWindow : Window
     private readonly GifEditorSource? _selection;
     private readonly WindowChromeController _chromeController;
     private readonly CancellationTokenSource _closing = new();
+    private readonly TaskCompletionSource _inputReleased = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private GifEditorSession? _session;
     private XamlRoot? _root;
     private bool _closed;
@@ -48,6 +49,16 @@ public sealed partial class GifTrimmerWindow : Window
 
     public event EventHandler<string?>? Completed;
     public event EventHandler? Discarded;
+
+    internal bool IsVideoSelection => _selection is not null;
+    internal bool IsClosed => _closed;
+    internal Task InputReleased => _inputReleased.Task;
+
+    internal void CloseForExit()
+    {
+        if (IsVideoSelection && _committing) _closing.Cancel();
+        else Close();
+    }
 
     public GifTrimmerWindow(string filePath) : this(filePath, null) { }
     internal GifTrimmerWindow(GifEditorSource selection) : this(null, selection) { }
@@ -603,6 +614,7 @@ public sealed partial class GifTrimmerWindow : Window
         {
             var storage = App.Services.GetRequiredService<IClipStorageService>();
             var path = storage.GenerateFilePath(CaptureType.Screenshot, ".png", "(frame)");
+            if (IsVideoSelection) VideoEditorInput.RequirePermanentOutput(path);
             var file = await ScreenshotExportFile.WriteNewAsync(path, async (stage, token) =>
             {
                 using var stream = File.Create(stage).AsRandomAccessStream();
@@ -611,9 +623,13 @@ public sealed partial class GifTrimmerWindow : Window
                     (uint)frame.Width, (uint)frame.Height, 96, 96, frame.BgraPixels);
                 await encoder.FlushAsync().AsTask(token);
             }, _closing.Token);
-            ClearFailure();
-            App.ShowSaveNotification(file);
+            if (!_closing.IsCancellationRequested)
+            {
+                ClearFailure();
+                App.ShowSaveNotification(file);
+            }
         }
+        catch (OperationCanceledException) when (_closing.IsCancellationRequested) { }
         catch (Exception ex)
         {
             Fail($"Could not export the frame: {ex.Message}", () => OnExportFrame(sender, e));
@@ -621,7 +637,8 @@ public sealed partial class GifTrimmerWindow : Window
         finally
         {
             _committing = false;
-            RefreshActions();
+            if (IsVideoSelection && _closing.IsCancellationRequested) Finish(null);
+            else RefreshActions();
         }
     }
 
@@ -642,12 +659,19 @@ public sealed partial class GifTrimmerWindow : Window
             {
                 var stem = Path.GetFileNameWithoutExtension(_selection.SuggestedName);
                 path = Path.Combine(Path.GetDirectoryName(path)!, stem + (session.Limit is null ? ".gif" : " (fitted).gif"));
+                VideoEditorInput.RequirePermanentOutput(path);
             }
             output = await session.SaveAsync(path, _closing.Token);
         }
         catch (Exception ex)
         {
             _committing = false;
+            if (IsVideoSelection && _closing.IsCancellationRequested)
+            {
+                if (ex is not OperationCanceledException) CrashDiagnostics.Log("GifEditorExit", ex, handled: true);
+                Finish(null);
+                return;
+            }
             Fail($"Could not save the GIF: {ex.Message}", () => _ = SaveAsync());
             return;
         }
@@ -742,8 +766,13 @@ public sealed partial class GifTrimmerWindow : Window
         catch (Exception ex)
         {
             CrashDiagnostics.Log("GifEditorCleanup", ex, handled: true);
-            App.ShowMessageNotification("Could not release the GIF editor input: " + ex.Message);
+            if (IsVideoSelection) _inputReleased.TrySetException(ex);
+            else App.ShowMessageNotification("Could not release the GIF editor input: " + ex.Message);
         }
-        finally { _closing.Dispose(); }
+        finally
+        {
+            _closing.Dispose();
+            _inputReleased.TrySetResult();
+        }
     }
 }

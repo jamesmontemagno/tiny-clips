@@ -83,6 +83,7 @@ public partial class App : Application
     private const string NoScreenshotOutputMessage =
         "Choose at least one screenshot output in Settings before capturing.";
     private Window? _trimmerWindow;
+    private readonly HashSet<VideoTrimmerWindow> _videoTrimmers = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<GifTrimmerWindow> _gifEditors = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Window> _replacedTrimmerWindows = new(ReferenceEqualityComparer.Instance);
     private StudioWindowService? _studioWindows;
@@ -4611,12 +4612,32 @@ public partial class App : Application
 
     // A selection is an independent GIF document, not the video trimmer's terminal action.
     // On false the caller still owns the source. On success the GIF editor releases it.
-    internal static bool OpenGifSelection(GifEditorSource source)
+    internal static bool OpenGifSelection(GifEditorSource source) => OpenGifSelection(source, out _);
+
+    internal static bool OpenGifSelection(GifEditorSource source,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out GifTrimmerWindow? editor)
     {
+        editor = null;
         if (!source.IsVideo || Current is not App app || app._isExiting) return false;
-        app.ShowGifEditor(new GifTrimmerWindow(source), result =>
-            result is null ? Task.CompletedTask : app.OnTrimmerCompleted(string.Empty, result, isRecentCapture: true));
+        editor = new GifTrimmerWindow(source);
+        app.ShowGifEditor(editor, async result =>
+        {
+            if (result is null || app._isExiting) return;
+            await app.FinalizeClipAsync(result, CaptureType.Gif);
+            Services.GetRequiredService<IRecentCaptureService>().Record(result, CaptureType.Gif);
+        });
         return true;
+    }
+
+    internal ScreenshotEditorWindow? OpenFrameAnnotation(ScreenshotTemporaryFileLease image, Action closed)
+    {
+        if (_isExiting) return null;
+        var lease = image.Retain();
+        var editor = OpenScreenshotEditorCore(
+            () => new ScreenshotEditorWindow(lease.Path, lease) { IsVideoFrame = true },
+            fallbackPath: null, reopenPickerAfterClose: false, onClosed: _ => closed());
+        if (editor is null) lease.Dispose();
+        return editor;
     }
 
     private void ShowGifEditor(GifTrimmerWindow window, Func<string?, Task> complete, Action? afterClose = null)
@@ -4636,9 +4657,24 @@ public partial class App : Application
                 CrashDiagnostics.Log("GifEditorFinalization", ex, handled: true);
                 ShowMessageNotification("Could not finish the GIF save actions: " + ex.Message);
             }
-            EditorWindowClosed(afterClose);
+            if (!window.IsVideoSelection) EditorWindowClosed(afterClose);
         };
-        ActivateWindowToForeground(window);
+        if (!window.IsVideoSelection)
+        {
+            ActivateWindowToForeground(window);
+            return;
+        }
+        try
+        {
+            window.Activate();
+            BringWindowToForeground(window);
+        }
+        catch
+        {
+            _gifEditors.Remove(window);
+            window.Close();
+            throw;
+        }
     }
 
     private void OpenTrimmer(
@@ -4655,7 +4691,13 @@ public partial class App : Application
             return;
         }
 
-        // A trimmer that is saving or opening Studio cannot close. Leave it open as its own
+        if (isRecentCapture && _videoTrimmers.FirstOrDefault(t => t.IsEditingVideo(path)) is { } owner)
+        {
+            owner.Activate();
+            return;
+        }
+
+        // A trimmer that is saving or owns another editor cannot close. Leave it open as its own
         // window; it finalizes its own source when it closes.
         if (_trimmerWindow is { } previous && previous is not VideoTrimmerWindow { IsCommitting: true })
         {
@@ -4665,6 +4707,7 @@ public partial class App : Application
         var finalizationTask = Task.CompletedTask;
 
         var videoTrimmer = new VideoTrimmerWindow(path);
+        _videoTrimmers.Add(videoTrimmer);
         videoTrimmer.Completed += (sender, result) =>
             finalizationTask = OnTrimmerCompleted(path, result, isRecentCapture);
         videoTrimmer.ContinuedInStudio += (_, editor) =>
@@ -4679,6 +4722,7 @@ public partial class App : Application
         var openedWindow = _trimmerWindow;
         openedWindow.Closed += async (_, _) =>
         {
+            _videoTrimmers.Remove(videoTrimmer);
             var wasReplaced = _replacedTrimmerWindows.Remove(openedWindow);
             if (ReferenceEquals(_trimmerWindow, openedWindow))
             {
@@ -5593,7 +5637,12 @@ public partial class App : Application
             }
             window.Closed += OnEditorClosed;
             _editorWindows.Add(window);
-            ActivateWindowToForeground(window);
+            if (window.IsVideoFrame)
+            {
+                window.Activate();
+                BringWindowToForeground(window);
+            }
+            else ActivateWindowToForeground(window);
             return window;
         }
         catch (Exception ex)
@@ -5693,7 +5742,7 @@ public partial class App : Application
             return;
         }
 
-        if (_editorWindows.FirstOrDefault(window => window.HasUnsavedUnbackedScreenshot) is { } unsavedEditor)
+        if (_editorWindows.FirstOrDefault(window => window.HasUnsavedUnbackedScreenshot || window.HasUnsavedVideoFrame) is { } unsavedEditor)
         {
             ReportScreenshotOutputProblem("Save or close the unsaved screenshot before quitting Tiny Clips.");
             ActivateWindowToForeground(unsavedEditor);
@@ -5707,6 +5756,7 @@ public partial class App : Application
         }
 
         _isExiting = true;
+        var editorOperations = _videoTrimmers.Select(trimmer => trimmer.BeginExit()).ToArray();
         if (_trayRefreshTimer is { } refreshTimer)
         {
             refreshTimer.Stop();
@@ -5800,12 +5850,13 @@ public partial class App : Application
         {
             editor.Close();
         }
-        _editorWindows.Clear();
         foreach (var gif in _gifEditors.ToArray())
         {
-            gif.Close();
+            gif.CloseForExit();
         }
-        _trimmerWindow?.Close();
+        await Task.WhenAll(editorOperations);
+        _editorWindows.Clear();
+        foreach (var trimmer in _videoTrimmers.ToArray()) trimmer.Close();
         if (_studioWindows is { } studioWindows)
         {
             try
@@ -5883,7 +5934,7 @@ public partial class App : Application
     private async Task ActivateWindowToForegroundDelayedAsync(Window window)
     {
         await Task.Delay(100);
-        if (_isExiting)
+        if (_isExiting || window is VideoTrimmerWindow { HasReturningAction: true })
         {
             return;
         }

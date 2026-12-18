@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- In the video trimmer, **Annotate this frame** opens the picture at the playhead in the screenshot editor. **Make GIF from selection** opens up to 30 seconds in the GIF editor, silent at 1x. Close either editor to return to the paused video with your edits intact.
 - **Continue in Studio** brings the video trimmer's selection, playhead and Remove audio choice into an editable draft. Preview speed stays in the trimmer. If a project already uses the video, open it unchanged or make a separate draft from the full video.
 - **Plan → Review chapters** in Studio jumps to recorded steps and lets you preview, edit, omit, and copy public chapter labels without changing the project.
 - Turn on **Freeze before selecting** in Screenshot settings or the countdown menu to freeze the displays when the centered countdown ends, then select a region, screen, or window area. Off by default. If the selected display changes resolution, the capture cancels rather than saving the wrong area.

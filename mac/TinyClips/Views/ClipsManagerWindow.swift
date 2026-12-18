@@ -1072,6 +1072,7 @@ private class ClipsViewModel: ObservableObject {
     }
 
     private func presentVideoTrimmer(_ item: ClipItem) {
+        if VideoTrimmerWindow.focusReturningEditor(for: item.url) { return }
         var windowRef: VideoTrimmerWindow?
         let window = VideoTrimmerWindow(videoURL: item.url) { [weak self] result in
             if let editedURL = result.editedURL {

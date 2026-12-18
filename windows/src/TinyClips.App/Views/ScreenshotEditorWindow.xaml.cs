@@ -75,6 +75,8 @@ public sealed partial class ScreenshotEditorWindow : Window
     private long _loadRequest;
     private bool _initialLoadQueued;
     private bool _initialLoadStarted;
+    private int _frameReads;
+    private TaskCompletionSource? _frameReadsDrained;
 
     public ScreenshotEditorWindow(string filePath)
         : this(filePath, initialFrame: null, pendingSave: null, temporaryLease: null,
@@ -198,6 +200,15 @@ public sealed partial class ScreenshotEditorWindow : Window
     internal event Action<Exception>? ImageLoadFailed;
     internal event Action? PermanentSaveCompleted;
     internal bool HasImageLoadFailure { get; private set; }
+    internal bool IsVideoFrame { get; init; }
+    internal bool HasUnsavedVideoFrame => IsVideoFrame && (HasUnsavedChanges || _isOutputBusy);
+    internal Task DrainFrameReadsAsync()
+    {
+        if (_frameReads == 0) return Task.CompletedTask;
+        _frameReadsDrained ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
+        return _frameReadsDrained.Task;
+    }
+
     internal bool HasUnsavedUnbackedScreenshot =>
         string.IsNullOrEmpty(_activeSavePath) &&
         (_isTemporarySource || (_initialFrame is not null && _pendingSave?.IsFaulted == true));
@@ -304,6 +315,11 @@ public sealed partial class ScreenshotEditorWindow : Window
     /// </summary>
     private async void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
+        if (IsVideoFrame && _isOutputBusy)
+        {
+            args.Cancel = true;
+            return;
+        }
         var hasOpenBackgroundColorDialog = Inspector.HasOpenBackgroundColorDialog;
         if (_closeConfirmed || (!hasOpenBackgroundColorDialog && !HasUnsavedChanges))
         {
@@ -490,6 +506,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         if (_isClosed) return;
         _initialLoadStarted = true;
         var request = ++_loadRequest;
+        if (IsVideoFrame) _frameReads++;
         using var loading = _openTrace?.Measure(WindowOpenPhase.ContentLoad);
         try
         {
@@ -508,6 +525,7 @@ public sealed partial class ScreenshotEditorWindow : Window
                 return;
             }
 
+            using var readLease = IsVideoFrame ? _temporaryLease?.Retain() : null;
             await _controller.LoadAsync(_filePath);
             if (_isClosed || request != _loadRequest) return;
             CaptureFlowTrace.Mark("editor: image visible (from file)");
@@ -522,9 +540,13 @@ public sealed partial class ScreenshotEditorWindow : Window
             HasImageLoadFailure = true;
             _initialLoad.TrySetResult(ScreenshotEditorLoadOutcome.Failed);
             ImageLoadFailed?.Invoke(ex);
-            App.ShowImageLoadFailureNotification(System.IO.Path.GetFileName(_filePath));
+            if (!IsVideoFrame) App.ShowImageLoadFailureNotification(System.IO.Path.GetFileName(_filePath));
             _closeConfirmed = true;
             Close();
+        }
+        finally
+        {
+            if (IsVideoFrame && --_frameReads == 0) _frameReadsDrained?.TrySetResult();
         }
     }
 
@@ -883,7 +905,7 @@ public sealed partial class ScreenshotEditorWindow : Window
                 _ => ".png",
             };
             picker.SuggestedFileName = (string.IsNullOrEmpty(_activeSavePath)
-                ? "Screenshot"
+                ? IsVideoFrame ? "Video frame" : "Screenshot"
                 : System.IO.Path.GetFileNameWithoutExtension(_activeSavePath)) + " (edited)";
 
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
@@ -917,6 +939,7 @@ public sealed partial class ScreenshotEditorWindow : Window
     private async Task<bool> SaveToPathAsync(string path, bool updateActiveSavePath, bool createNew = false)
     {
         if (!_controller.CanExport) return false;
+        if (IsVideoFrame) VideoEditorInput.RequirePermanentOutput(path);
         using var snapshot = _controller.CaptureRenderSnapshot(_outputScalePercent);
         var quality = App.Services.GetRequiredService<ICaptureSettings>().JpegQuality;
         var savedPath = await EncodeToFileAsync(path, snapshot, quality, createNew);
@@ -1051,6 +1074,7 @@ public sealed partial class ScreenshotEditorWindow : Window
 
     private async void OnClose(object sender, RoutedEventArgs e)
     {
+        if (IsVideoFrame && _isOutputBusy) return;
         if (HasUnsavedChanges && !await ShowDiscardChangesDialogAsync())
         {
             return;

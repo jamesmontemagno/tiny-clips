@@ -4332,6 +4332,7 @@ class CaptureManager: ObservableObject {
     private func showTrimmer(
         for url: URL, saveImmediately: Bool, reopenPickerAfterClose: Bool = false
     ) {
+        if saveImmediately, VideoTrimmerWindow.focusReturningEditor(for: url) { return }
         // Each trimmer owns its take. Opening another never closes or replaces a live one,
         // which may hold the only copy of an unsaved recording or be saving it.
         var windowRef: VideoTrimmerWindow?
@@ -4398,21 +4399,26 @@ class CaptureManager: ObservableObject {
 
     /// A separate document: neither Save nor Cancel calls the originating video trimmer.
     @discardableResult
-    func openGifSelection(_ source: GifEditorSource) -> Bool {
+    func openGifSelection(_ source: GifEditorSource, onOpen: (GifTrimmerWindow) -> Void = { _ in }) -> Bool {
         guard source.isVideo else { return false }
         let folder = SaveService.shared.generateURL(for: .gif).deletingLastPathComponent()
+        guard !TinyClipsTemporaryFiles.isInsideAnyDirectory(folder, directories: [TinyClipsTemporaryFiles.directoryURL]) else {
+            return false
+        }
         let stem = (source.suggestedName as NSString).deletingPathExtension
-        showGifTrimmer(source: source, outputURL: folder.appendingPathComponent(stem + ".gif"))
+        onOpen(showGifTrimmer(source: source, outputURL: folder.appendingPathComponent(stem + ".gif")))
         return true
     }
 
+    @discardableResult
     private func showGifTrimmer(
         source: GifEditorSource? = nil,
         outputURL: URL,
         discardsCaptureOnCancel: Bool = false,
         reopenPickerAfterClose: Bool = false
-    ) {
+    ) -> GifTrimmerWindow {
         var windowRef: GifTrimmerWindow?
+        let isSelection = source?.isVideo == true
         let window = GifTrimmerWindow(
             source: source,
             outputURL: outputURL,
@@ -4425,6 +4431,7 @@ class CaptureManager: ObservableObject {
             let closed = windowRef
             DispatchQueue.main.async { [self] in
                 self.gifTrimmerWindows.removeAll { $0 === closed }
+                guard !isSelection else { return }
                 self.editorWindowClosed { [weak self] in
                     if reopenPickerAfterClose,
                        CaptureSettings.shared.shouldShowCapturePickerAfterCapture(for: .gif) {
@@ -4436,8 +4443,9 @@ class CaptureManager: ObservableObject {
         windowRef = window
         gifTrimmerWindows.append(window)
         DispatchQueue.main.async {
-            self.bringWindowToFront(window)
+            if !window.didComplete { self.bringWindowToFront(window) }
         }
+        return window
     }
 
     private func pendingGifCapacity() -> GifCapacity? {
