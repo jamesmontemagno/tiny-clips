@@ -638,9 +638,17 @@ final class StudioTimelineRenderingTests: XCTestCase {
             defer { file.close() }
             XCTAssertEqual(file.processingFormat.sampleRate, 16_000)
             XCTAssertEqual(file.processingFormat.channelCount, 1)
-            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)))
-            try file.read(into: buffer)
-            samples = Array(UnsafeBufferPointer(start: try XCTUnwrap(buffer.floatChannelData?[0]), count: Int(buffer.frameLength)))
+            // A read can return fewer frames than requested even before the end of the WAV.
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 4096))
+            let channel = try XCTUnwrap(buffer.floatChannelData?[0])
+            var decoded: [Float] = []
+            while decoded.count < file.length {
+                try file.read(into: buffer)
+                guard buffer.frameLength > 0 else { break }
+                decoded.append(contentsOf: UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
+            }
+            XCTAssertEqual(decoded.count, Int(file.length))
+            samples = decoded
         }
 
         /// Measure one marker even when other voices overlap it. Each pitch fits a whole
@@ -685,6 +693,7 @@ final class StudioTimelineRenderingTests: XCTestCase {
                 XCTAssertEqual(input.level(880, at: 2.875), incoming * 0.75, accuracy: full * 0.04)
                 XCTAssertEqual(input.level(880, at: 3.75), 0, accuracy: 0.001)
                 XCTAssertEqual(input.level(1200, at: 3.75), replacement, accuracy: 0.002)
+                XCTAssertEqual(input.level(1200, at: 3.97), replacement, accuracy: 0.002)
                 return [
                     .init(start: 1.25, end: 2.75, text: replacement > deleted ? "Click Save" : "Click Delete"),
                     .init(start: 4.1, end: 4.5, text: "Beyond picture"),
