@@ -1488,9 +1488,14 @@ private class RegionSelectorController {
                 failMagnifier(in: view, error: RegionMagnifierError.invalidFrame)
                 return
             }
-            view.setMagnifierSample(RegionMagnifierSample(
-                token: magnifierState.nextRequest(), bounds: bounds, image: sample
-            ))
+            var frozenSample = RegionMagnifierSample(token: magnifierState.nextRequest(), bounds: bounds, image: sample)
+            if let corner = view.moveMagnifierCorner {
+                let secondaryBounds = geometry.sampleBounds(
+                    forImageBoundary: geometry.imageBoundary(forSelectionPoint: corner.edge)
+                )
+                frozenSample.secondary = image.cropping(to: secondaryBounds).map { (secondaryBounds, $0) }
+            }
+            view.setMagnifierSample(frozenSample)
             return
         }
         guard !samplerFailed, samplerReady, let sampler, let geometry = view.magnifierGeometry else { return }
