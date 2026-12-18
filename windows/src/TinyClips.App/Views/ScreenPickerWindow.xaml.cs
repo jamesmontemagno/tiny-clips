@@ -72,22 +72,41 @@ public sealed partial class ScreenPickerWindow : Window
         CenterOnPrimaryDisplay(560, monitors.Count > 2 ? 500 : 320);
     }
 
-    public static Task<MonitorInfo?> RunAsync(IReadOnlyList<MonitorInfo> monitors)
+    public static Task<MonitorInfo?> RunAsync(
+        IReadOnlyList<MonitorInfo> monitors,
+        IReadOnlyDictionary<nint, CapturedFrame>? frozenBackdrops = null)
     {
         var window = new ScreenPickerWindow(monitors);
-        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
-        if (OverlayWindowHelpers.ExcludeFromCapture(hwnd))
+        if (frozenBackdrops is not null)
         {
-            // Start the one-shot captures before activation. Showing the picker triggers composition
-            // without putting the picker itself in the frames.
-            _ = window.LoadPreviewsAsync(App.Services.GetRequiredService<IScreenCaptureService>());
+            foreach (var item in window._items)
+            {
+                if (frozenBackdrops.TryGetValue(item.Monitor.HMonitor, out var frame))
+                {
+                    _ = window.LoadFrozenPreviewAsync(item, frame);
+                }
+                else
+                {
+                    item.PreviewStatus = "Preview unavailable";
+                }
+            }
         }
         else
         {
-            Debug.WriteLine($"Display previews skipped: could not exclude the picker (Win32 {Marshal.GetLastWin32Error()}).");
-            foreach (var item in window._items)
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
+            if (OverlayWindowHelpers.ExcludeFromCapture(hwnd))
             {
-                item.PreviewStatus = "Preview unavailable";
+                // Start the one-shot captures before activation. Showing the picker triggers composition
+                // without putting the picker itself in the frames.
+                _ = window.LoadPreviewsAsync(App.Services.GetRequiredService<IScreenCaptureService>());
+            }
+            else
+            {
+                Debug.WriteLine($"Display previews skipped: could not exclude the picker (Win32 {Marshal.GetLastWin32Error()}).");
+                foreach (var item in window._items)
+                {
+                    item.PreviewStatus = "Preview unavailable";
+                }
             }
         }
         window.Activate();
@@ -116,18 +135,7 @@ public sealed partial class ScreenPickerWindow : Window
                 return;
             }
 
-            using var bitmap = await Task.Run(() => CreateThumbnail(frame), token);
-            if (_result.Task.IsCompleted)
-            {
-                return;
-            }
-
-            var image = new SoftwareBitmapSource();
-            await image.SetBitmapAsync(bitmap);
-            if (!_result.Task.IsCompleted)
-            {
-                item.Preview = image;
-            }
+            await SetPreviewAsync(item, frame, token);
         }
         catch (Exception ex) when (ex is COMException or SharpGen.Runtime.SharpGenException
             or ArgumentException or InvalidOperationException or NotSupportedException or TimeoutException
@@ -138,6 +146,40 @@ public sealed partial class ScreenPickerWindow : Window
                 Debug.WriteLine($"Preview unavailable for {item.Title}: {ex}");
                 item.PreviewStatus = "Preview unavailable";
             }
+        }
+    }
+
+    private async Task LoadFrozenPreviewAsync(ScreenPickerItem item, CapturedFrame frame)
+    {
+        try
+        {
+            await SetPreviewAsync(item, frame, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is COMException or SharpGen.Runtime.SharpGenException
+            or ArgumentException or InvalidOperationException or NotSupportedException
+            or UnauthorizedAccessException)
+        {
+            if (!_result.Task.IsCompleted)
+            {
+                Debug.WriteLine($"Frozen preview unavailable for {item.Title}: {ex}");
+                item.PreviewStatus = "Preview unavailable";
+            }
+        }
+    }
+
+    private async Task SetPreviewAsync(ScreenPickerItem item, CapturedFrame frame, CancellationToken token)
+    {
+        using var bitmap = await Task.Run(() => CreateThumbnail(frame), token);
+        if (_result.Task.IsCompleted)
+        {
+            return;
+        }
+
+        var image = new SoftwareBitmapSource();
+        await image.SetBitmapAsync(bitmap);
+        if (!_result.Task.IsCompleted)
+        {
+            item.Preview = image;
         }
     }
 

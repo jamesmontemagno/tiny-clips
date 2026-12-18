@@ -4,7 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Added
+- Turn on **Freeze before selecting** in Screenshot settings or the countdown menu to freeze the displays when the centered countdown ends, then select a region, screen, or window area. Off by default. If the selected display moves or changes size, the capture cancels rather than saving the wrong area.
+
 ### Changed
+- With the countdown off, the **Screenshot Region** shortcut now freezes the screen before you select so you can capture menus and tooltips. Snap and magnify still work on frozen selections. (#825)
 - Settings has dedicated **Capture Behavior** and **Files & Saving** pages. Temporary files and their purge action are in **Files & Saving**; **Reset all settings** stays in **General**. Saved preferences and Agent Control are unchanged.
 
 ## v2.5.1-mac - 2026-12-16

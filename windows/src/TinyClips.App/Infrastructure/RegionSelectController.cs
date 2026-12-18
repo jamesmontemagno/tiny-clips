@@ -10,7 +10,25 @@ namespace TinyClips.App;
 /// The user's region choice. <see cref="Backdrop"/> is the frozen monitor frame that was shown
 /// behind the overlay (null when backdrop capture failed); <see cref="Region"/> is relative to it.
 /// </summary>
-public readonly record struct RegionSelectResult(nint HMonitor, PixelRect Region, CapturedFrame? Backdrop);
+public readonly record struct RegionSelectResult(nint HMonitor, PixelRect Region, CapturedFrame? Backdrop)
+{
+    internal CapturedFrame CropFrozen()
+    {
+        if (Backdrop is not { } frame || Region.X < 0 || Region.Y < 0
+            || Region.Width <= 0 || Region.Height <= 0
+            || Region.X > frame.Width - Region.Width || Region.Y > frame.Height - Region.Height)
+        {
+            throw new FreezeCaptureException();
+        }
+
+        return frame.Crop(Region);
+    }
+}
+
+internal sealed class FreezeCaptureException()
+    : Exception("Could not freeze the screen. Check your displays and try again.")
+{
+}
 
 public static class RegionSelectController
 {
@@ -21,14 +39,16 @@ public static class RegionSelectController
     /// Capture must start before overlay windows are created: on a static screen, Windows Graphics
     /// Capture delivers no frame until something composites, and that is what those windows do.
     /// </summary>
-    public static IReadOnlyList<Task<CapturedFrame?>> CaptureBackdropsAsync(IReadOnlyList<MonitorInfo> monitors)
+    public static IReadOnlyList<Task<CapturedFrame?>> CaptureBackdropsAsync(
+        IReadOnlyList<MonitorInfo> monitors, CancellationToken cancellationToken = default)
     {
         var capture = App.Services.GetRequiredService<IScreenCaptureService>();
         return monitors.Select(async monitor =>
         {
             try
             {
-                return (CapturedFrame?)await capture.CaptureMonitorAsync(monitor.HMonitor).ConfigureAwait(false);
+                return (CapturedFrame?)await capture.CaptureMonitorAsync(
+                    monitor.HMonitor, cancellationToken: cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -38,22 +58,88 @@ public static class RegionSelectController
         }).ToArray();
     }
 
+    internal static CapturedFrame RequireFrozenFrame(MonitorInfo? monitor, CapturedFrame? frame)
+    {
+        if (monitor is null || frame is null || frame.Width != monitor.Width || frame.Height != monitor.Height)
+        {
+            throw new FreezeCaptureException();
+        }
+
+        return frame;
+    }
+
+    internal static async Task<IReadOnlyDictionary<nint, CapturedFrame>> CaptureFrozenMonitorFramesAsync(
+        IReadOnlyList<MonitorInfo> monitors,
+        Func<MonitorInfo, Action> showCaptureHelper,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (monitors.Count == 0)
+        {
+            throw new FreezeCaptureException();
+        }
+
+        CaptureFlowTrace.Mark("screenshot: countdown ended; freezing displays");
+        var closeHelpers = new List<Action>(monitors.Count);
+        using var capture = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        try
+        {
+            var pending = CaptureBackdropsAsync(monitors, capture.Token);
+            // The picker cannot take focus until the frames arrive. Give WGC a composition
+            // event on each static desktop after all capture sessions have started.
+            foreach (var monitor in monitors)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                closeHelpers.Add(showCaptureHelper(monitor));
+            }
+
+            var frames = await Task.WhenAll(pending).WaitAsync(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            var frozen = new Dictionary<nint, CapturedFrame>(monitors.Count);
+            for (var index = 0; index < monitors.Count; index++)
+            {
+                var monitor = monitors[index];
+                frozen.Add(monitor.HMonitor, RequireFrozenFrame(monitor, frames[index]));
+            }
+
+            CaptureFlowTrace.Mark($"screenshot: froze {frozen.Count} displays");
+            return frozen;
+        }
+        finally
+        {
+            foreach (var close in closeHelpers)
+            {
+                close();
+            }
+            capture.Cancel();
+        }
+    }
+
     /// <summary>
     /// Shows the region overlay on every monitor. The overlay windows are created immediately after
     /// capture starts and paint the backdrop when it arrives.
     /// </summary>
     public static async Task<RegionSelectResult?> RunAsync(
         IReadOnlyList<MonitorInfo> monitors,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool requireFrozenBackdrop = false,
+        IReadOnlyDictionary<nint, CapturedFrame>? frozenBackdrops = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
         if (monitors.Count == 0)
         {
+            if (requireFrozenBackdrop)
+            {
+                throw new FreezeCaptureException();
+            }
             return null;
         }
 
-        var backdrops = CaptureBackdropsAsync(monitors);
+        var backdrops = frozenBackdrops is null
+            ? CaptureBackdropsAsync(monitors, cancellationToken)
+            : monitors.Select(monitor => Task.FromResult(
+                frozenBackdrops.TryGetValue(monitor.HMonitor, out var frame) ? frame : (CapturedFrame?)null)).ToArray();
 
         CaptureFlowTrace.Mark("region: overlay windows creating");
 
@@ -373,7 +459,29 @@ public static class RegionSelectController
                     monitor, backdrops[i], Complete, OnMagnifierKeyDown, OnDeactivated,
                     OnSnapKeyDown, OnHover, OnSnapStep, OnSnapWheel, OnSnapCommit,
                     KeyboardOwner, TryClaimMonitor, OnKeyboardSelectionStarted, OnSelectionReview,
-                    confirmRegionSelection, showInstructions, initialX, initialY));
+                    confirmRegionSelection, showInstructions, initialX, initialY, requireFrozenBackdrop));
+            }
+
+            if (requireFrozenBackdrop)
+            {
+                var ready = await Task.WhenAll(windows.Select(window => window.PrepareFrozenAsync()))
+                    .WaitAsync(cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (completed != 0)
+                {
+                    return null;
+                }
+
+                if (ready.Any(success => !success))
+                {
+                    throw new FreezeCaptureException();
+                }
+
+                CaptureFlowTrace.Mark("region: all frozen backdrops ready before activation");
+                foreach (var window in windows)
+                {
+                    window.AllowFrozenReveal();
+                }
             }
 
             initialActive = windows[focusedIndex];

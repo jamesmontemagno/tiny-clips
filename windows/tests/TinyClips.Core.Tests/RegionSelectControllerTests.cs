@@ -9,6 +9,157 @@ namespace TinyClips.Core.Tests
     public sealed class RegionSelectControllerTests
     {
         [Fact]
+        public async Task CountdownFreezeStartsAllCapturesBeforeHelpersAndRejectsResizedSelections()
+        {
+            var frame = new CapturedFrame(new byte[800 * 600 * 4], 800, 600);
+            var delayed = new TaskCompletionSource<CapturedFrame>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var capture = new FakeCapture(frame, frame, delayed.Task);
+            using var services = new ServiceCollection()
+                .AddSingleton<IScreenCaptureService>(capture)
+                .BuildServiceProvider();
+            TinyClips.App.App.Services = services;
+            var monitors = new[] { Monitor(0, 1), Monitor(-800, 2) };
+            var shown = new List<MonitorInfo>();
+            var closed = new List<MonitorInfo>();
+            var pending = RegionSelectController.CaptureFrozenMonitorFramesAsync(monitors, monitor =>
+            {
+                Assert.Equal(2, capture.Started);
+                shown.Add(monitor);
+                return () => closed.Add(monitor);
+            }, TestContext.Current.CancellationToken);
+
+            Assert.Equal(monitors, shown);
+            Assert.Empty(closed);
+            delayed.SetResult(frame);
+            var frames = await pending;
+            Assert.Equal(monitors, closed);
+            var original = frames[2];
+            Assert.Same(frame, RegionSelectController.RequireFrozenFrame(monitors[1], original));
+            Assert.Throws<FreezeCaptureException>(() =>
+                RegionSelectController.RequireFrozenFrame(monitors[1] with { Width = 640 }, original));
+            Assert.Throws<FreezeCaptureException>(() =>
+                RegionSelectController.RequireFrozenFrame(monitors[1] with { Height = 480 }, original));
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task CountdownFreezeClosesHelpersOnCancellationOrSetupFailure(bool cancel)
+        {
+            var frame = new CapturedFrame(new byte[800 * 600 * 4], 800, 600);
+            var delayed = new TaskCompletionSource<CapturedFrame>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var services = new ServiceCollection()
+                .AddSingleton<IScreenCaptureService>(new FakeCapture(frame, frame, delayed.Task))
+                .BuildServiceProvider();
+            TinyClips.App.App.Services = services;
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            var closed = new List<nint>();
+            var pending = RegionSelectController.CaptureFrozenMonitorFramesAsync(
+                [Monitor(0, 1), Monitor(800, 2)], monitor =>
+                {
+                    if (!cancel && monitor.HMonitor == 2)
+                    {
+                        throw new InvalidOperationException("Cannot show helper");
+                    }
+                    return () => closed.Add(monitor.HMonitor);
+                }, cancellation.Token);
+            if (cancel)
+            {
+                cancellation.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(
+                    TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+                Assert.Equal([1, 2], closed);
+            }
+            else
+            {
+                await Assert.ThrowsAsync<InvalidOperationException>(() => pending);
+                Assert.Equal([1], closed);
+            }
+            delayed.SetResult(frame);
+        }
+
+        [Fact]
+        public async Task FreezeWaitsForAllDisplaysAndSnapsToBoundsOnTheOriginalFrame()
+        {
+            var delayed = new TaskCompletionSource<CapturedFrame>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var first = new CapturedFrame(new byte[800 * 600 * 4], 800, 600);
+            var second = new CapturedFrame(new byte[800 * 600 * 4], 800, 600);
+            second.BgraPixels[^4] = 73;
+            using var services = new ServiceCollection()
+                .AddSingleton<ICaptureSettings>(new CaptureSettings(new MemorySettings()))
+                .AddSingleton<IScreenCaptureService>(new FakeCapture(first, second, delayed.Task))
+                .BuildServiceProvider();
+            TinyClips.App.App.Services = services;
+            RegionSelectWindow.Windows.Clear();
+            var selection = RegionSelectController.RunAsync([Monitor(0, 1), Monitor(-800, 2)],
+                TestContext.Current.CancellationToken, requireFrozenBackdrop: true);
+            Assert.Equal(2, RegionSelectWindow.Windows.Count);
+            Assert.All(RegionSelectWindow.Windows, window => Assert.Equal(0, window.ActivationCount));
+            delayed.SetResult(second);
+            var left = RegionSelectWindow.Windows[1];
+            await left.Activated.Task.WaitAsync(TestContext.Current.CancellationToken);
+            left.SnapKey();
+            Assert.True(left.SnapMode);
+            left.Hover(-50, 550);
+            var probe = Assert.IsType<RegionSnapProbe>(RegionSnapProbe.Current);
+            var bounds = new PixelRect(-100, 500, 100, 100);
+            probe.Publish(new RegionSnapTarget([new RegionSnapElement(bounds, RegionSnapRole.Pane)], 0), -50, 550);
+            Assert.Equal(new PixelRect(700, 500, 100, 100), left.Highlight);
+            left.PressEnter();
+            var result = Assert.IsType<RegionSelectResult>(await selection.WaitAsync(
+                TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+            Assert.Equal(2, result.HMonitor);
+            Assert.Same(second, result.Backdrop);
+            Assert.Equal(73, result.CropFrozen().BgraPixels[^4]);
+            Assert.Throws<FreezeCaptureException>(() => (result with { Region = new PixelRect(800, 599, 1, 1) }).CropFrozen());
+            Assert.All(RegionSelectWindow.Windows, window => Assert.True(window.Closed));
+        }
+
+        [Fact]
+        public async Task CancellingWhileFreezingClosesOverlaysWithoutWaitingForALateFrame()
+        {
+            var frame = new CapturedFrame(new byte[800 * 600 * 4], 800, 600);
+            var delayed = new TaskCompletionSource<CapturedFrame>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var services = new ServiceCollection()
+                .AddSingleton<ICaptureSettings>(new CaptureSettings(new MemorySettings()))
+                .AddSingleton<IScreenCaptureService>(new FakeCapture(frame, frame, delayed.Task))
+                .BuildServiceProvider();
+            TinyClips.App.App.Services = services;
+            RegionSelectWindow.Windows.Clear();
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            var selection = RegionSelectController.RunAsync([Monitor(0, 1), Monitor(800, 2)],
+                cancellation.Token, requireFrozenBackdrop: true);
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => selection.WaitAsync(
+                TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+            delayed.SetResult(frame);
+            Assert.All(RegionSelectWindow.Windows, window =>
+            {
+                Assert.True(window.Closed);
+                Assert.Equal(0, window.ActivationCount);
+            });
+        }
+
+        [Fact]
+        public async Task FreezeRejectsMismatchedDisplayWithoutActivatingAnyOverlay()
+        {
+            var frame = new CapturedFrame(new byte[800 * 600 * 4], 800, 600);
+            using var services = new ServiceCollection()
+                .AddSingleton<ICaptureSettings>(new CaptureSettings(new MemorySettings()))
+                .AddSingleton<IScreenCaptureService>(new FakeCapture(frame, new CapturedFrame(new byte[4], 1, 1)))
+                .BuildServiceProvider();
+            TinyClips.App.App.Services = services;
+            RegionSelectWindow.Windows.Clear();
+            await Assert.ThrowsAsync<FreezeCaptureException>(() => RegionSelectController.RunAsync(
+                [Monitor(0, 1), Monitor(800, 2)], TestContext.Current.CancellationToken, requireFrozenBackdrop: true));
+            Assert.All(RegionSelectWindow.Windows, window =>
+            {
+                Assert.True(window.Closed);
+                Assert.Equal(0, window.ActivationCount);
+            });
+        }
+
+        [Fact]
         public async Task SnapResetsBetweenSelectionsAndExcludesTheSavedMagnifier()
         {
             var settings = new CaptureSettings(new MemorySettings()) { RegionMagnifierEnabled = true };
@@ -402,13 +553,17 @@ namespace TinyClips.Core.Tests
             public void Set<T>(string key, T value) => _values[key] = value;
         }
 
-        private sealed class FakeCapture(CapturedFrame first, CapturedFrame second) : IScreenCaptureService
+        private sealed class FakeCapture(CapturedFrame first, CapturedFrame second, Task<CapturedFrame>? delayed = null) : IScreenCaptureService
         {
+            public int Started { get; private set; }
             public void WarmUp() { }
             public Task<CapturedFrame> CaptureMonitorAsync(
                 nint hMonitor, PixelRect? region = null, bool includeCursor = false,
-                CancellationToken cancellationToken = default) =>
-                Task.FromResult(hMonitor == 1 ? first : second);
+                CancellationToken cancellationToken = default)
+            {
+                Started++;
+                return hMonitor == 1 ? Task.FromResult(first) : delayed ?? Task.FromResult(second);
+            }
             public Task<CapturedFrame> CaptureAsync(
                 CaptureTarget target, PixelRect? region = null, bool includeCursor = false,
                 CancellationToken cancellationToken = default) =>
@@ -472,7 +627,7 @@ namespace TinyClips.App
     internal sealed class RegionSelectWindow
     {
         private readonly MonitorInfo _monitor;
-        private readonly CapturedFrame? _frame;
+        private readonly Task<CapturedFrame?> _backdrop;
         private readonly Action<RegionSelectResult?> _complete;
         private readonly Action<bool> _magnifierKey;
         private readonly Action<bool> _snapKey;
@@ -510,10 +665,10 @@ namespace TinyClips.App
             Func<RegionSelectWindow, bool> tryClaimMonitor,
             Action<RegionSelectWindow> keyboardSelectionStarted,
             Action selectionReview,
-            bool confirmRegionSelection, bool showInstructions, int initialX, int initialY)
+            bool confirmRegionSelection, bool showInstructions, int initialX, int initialY, bool requireFrozenBackdrop)
         {
             _monitor = monitor;
-            _frame = backdrop.GetAwaiter().GetResult();
+            _backdrop = backdrop;
             _complete = complete;
             _magnifierKey = magnifierKey;
             _snapKey = snapKey;
@@ -544,7 +699,7 @@ namespace TinyClips.App
         {
             if (_snapMode && !IsDragging && Highlight is { } bounds)
             {
-                _complete(new RegionSelectResult(_monitor.HMonitor, bounds, _frame));
+                Select(bounds);
             }
         }
         public void MagnifierKey() => _magnifierKey(false);
@@ -559,7 +714,17 @@ namespace TinyClips.App
         {
             if (_snapMode && !IsDragging) _enter();
         }
-        public void Activate() => ActivationCount++;
+        public void Select(PixelRect region) =>
+            _complete(new RegionSelectResult(_monitor.HMonitor, region, _backdrop.GetAwaiter().GetResult()));
+        public async Task<bool> PrepareFrozenAsync() =>
+            await _backdrop is { } frame && frame.Width == _monitor.Width && frame.Height == _monitor.Height;
+        public void AllowFrozenReveal() { }
+        public TaskCompletionSource Activated { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void Activate()
+        {
+            ActivationCount++;
+            Activated.TrySetResult();
+        }
         public void CloseFromController() => Closed = true;
     }
 }

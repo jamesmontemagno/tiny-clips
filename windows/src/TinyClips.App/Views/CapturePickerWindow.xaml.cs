@@ -4,8 +4,10 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.Extensions.DependencyInjection;
 using TinyClips.Core.Capture;
 using TinyClips.Core.Models;
+using TinyClips.Core.Services;
 using Windows.Graphics;
 using Windows.System;
 
@@ -40,6 +42,11 @@ public sealed partial class CapturePickerWindow : Window
     private int _windowWidth;
     private int _windowHeight;
     private double _windowScale = 1.0;
+    private readonly MenuFlyoutSeparator _freezeBeforeSelectingSeparator = new();
+    private readonly ToggleMenuFlyoutItem _freezeBeforeSelectingItem = new()
+    {
+        Text = "Freeze before selecting",
+    };
 
     private readonly FloatingWindowDragger _dragger;
 
@@ -90,6 +97,9 @@ public sealed partial class CapturePickerWindow : Window
         LimitButton.Visibility = captureType == CaptureType.Video ? Visibility.Visible : Visibility.Collapsed;
         var isScreenshot = captureType == CaptureType.Screenshot;
         ScrollButton.Visibility = isScreenshot ? Visibility.Visible : Visibility.Collapsed;
+        _freezeBeforeSelectingSeparator.Visibility = isScreenshot ? Visibility.Visible : Visibility.Collapsed;
+        _freezeBeforeSelectingItem.Visibility = isScreenshot ? Visibility.Visible : Visibility.Collapsed;
+        _freezeBeforeSelectingItem.IsChecked = App.Services.GetRequiredService<ICaptureSettings>().ScreenshotFreezeBeforeSelecting;
         UpdateLimitLabel();
     }
 
@@ -181,6 +191,14 @@ public sealed partial class CapturePickerWindow : Window
             };
             TimerFlyout.Items.Add(item);
         }
+
+        TimerFlyout.Items.Add(_freezeBeforeSelectingSeparator);
+        _freezeBeforeSelectingItem.Click += (_, _) =>
+        {
+            App.Services.GetRequiredService<ICaptureSettings>().ScreenshotFreezeBeforeSelecting =
+                _freezeBeforeSelectingItem.IsChecked;
+        };
+        TimerFlyout.Items.Add(_freezeBeforeSelectingItem);
     }
 
     private void UpdateTimerLabel()

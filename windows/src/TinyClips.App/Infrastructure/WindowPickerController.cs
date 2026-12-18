@@ -51,11 +51,13 @@ internal sealed class WindowPickerController
     /// <summary>
     /// Shows the picker on every monitor and resolves with the chosen window, or null on cancel.
     /// Windows are enumerated before any overlay appears so the picker never lists itself.
+    /// Supplied backdrops are reused without starting another capture.
     /// </summary>
     public static async Task<WindowPickerSelection?> RunAsync(
         IReadOnlyList<MonitorInfo> monitors,
         CancellationToken cancellationToken = default,
-        bool selectArea = false)
+        bool selectArea = false,
+        IReadOnlyDictionary<nint, CapturedFrame>? frozenBackdrops = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (monitors.Count == 0)
@@ -66,7 +68,10 @@ internal sealed class WindowPickerController
         var candidates = WindowEnumerator.GetWindows();
         CaptureFlowTrace.Mark($"window: {candidates.Count(c => c.IsSelectable)} selectable windows");
 
-        var backdrops = RegionSelectController.CaptureBackdropsAsync(monitors);
+        var backdrops = frozenBackdrops is null
+            ? RegionSelectController.CaptureBackdropsAsync(monitors, cancellationToken)
+            : monitors.Select(monitor => Task.FromResult(
+                frozenBackdrops.TryGetValue(monitor.HMonitor, out var frame) ? frame : (CapturedFrame?)null)).ToArray();
 
         var controller = new WindowPickerController(monitors, candidates, selectArea);
         try

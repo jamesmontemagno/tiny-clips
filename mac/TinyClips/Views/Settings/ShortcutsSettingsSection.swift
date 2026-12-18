@@ -19,7 +19,7 @@ struct ShortcutsSettingsSection: View {
         SettingsFormSection(
             "Screenshots",
             icon: "camera",
-            footer: "Global shortcuts work even when Tiny Clips is in the background. Only Screenshot is assigned by default. Region, Screen, and Window skip the capture picker. Include at least one modifier (⌃ ⌥ ⇧ ⌘)."
+            footer: "Only Screenshot is assigned by default. Other screenshot shortcuts skip the picker. With the countdown off, Screenshot Region freezes the screen before you select, so you can capture menus and tooltips. Include at least one modifier (⌃ ⌥ ⇧ ⌘)."
         ) {
             shortcutRows([.screenshot, .screenshotRegion, .screenshotScreen, .screenshotWindow])
         }

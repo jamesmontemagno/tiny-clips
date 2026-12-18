@@ -68,6 +68,14 @@ struct CaptureRegion: Sendable {
 
 ### `sourceRect` cropping resamples — capture full, then crop
 
+The **Screenshot Region** shortcut without a countdown and **Freeze before selecting** with
+a countdown take native display images before activating the selector. The overlay, magnifier
+and final crop use the same display ID, content bounds and ScreenCaptureKit scale. Snapping
+can use current window boundaries but never substitutes live pixels for the frozen crop.
+Before cropping, the selected display must still exist at its original position and size,
+even if a smaller screen or window area would fit inside the frozen image.
+The crop is detached from the full image before delivery so recovery cannot retain unrelated pixels.
+
 **`SCStreamConfiguration.sourceRect` is not a lossless crop.** Even with a perfectly pixel-aligned rect, a buffer size that exactly matches `size × pointPixelScale`, and `scalesToFit = false`, ScreenCaptureKit still runs the frame through a resampling transform.
 
 Measured on a 2× display, capturing an identical 800 × 602 px region four ways (reproducible byte-for-byte across runs):

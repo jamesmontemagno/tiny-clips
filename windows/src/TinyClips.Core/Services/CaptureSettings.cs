@@ -558,12 +558,6 @@ public sealed class CaptureSettings : ICaptureSettings
         set => _settings.Set("confirmEditorEscape", value);
     }
 
-    public bool ScreenshotUsesLiveCapture
-    {
-        get => _settings.Get("screenshotUsesLiveCapture", false);
-        set => _settings.Set("screenshotUsesLiveCapture", value);
-    }
-
     public bool ShowGifTrimmer
     {
         get => _settings.Get("showGifTrimmer", true);
@@ -703,6 +697,12 @@ public sealed class CaptureSettings : ICaptureSettings
     {
         get => _settings.Get("screenshotCountdownDuration", 3);
         set => _settings.Set("screenshotCountdownDuration", value);
+    }
+
+    public bool ScreenshotFreezeBeforeSelecting
+    {
+        get => _settings.Get("screenshotFreezeBeforeSelecting", false);
+        set => _settings.Set("screenshotFreezeBeforeSelecting", value);
     }
 
     public bool HasCompletedOnboarding
@@ -1098,7 +1098,6 @@ public sealed class CaptureSettings : ICaptureSettings
         ScreenshotEditorDefaultTool = EditTool.Background;
         ScreenshotEditorShapeDefaults = ScreenshotShapeDefaults.Default;
         ConfirmEditorEscape = true;
-        ScreenshotUsesLiveCapture = false;
         ShowGifTrimmer = true;
         SaveImmediatelyScreenshot = true;
         SaveImmediatelyVideo = true;
@@ -1119,6 +1118,7 @@ public sealed class CaptureSettings : ICaptureSettings
         GifCountdownDuration = 3;
         ScreenshotCountdownEnabled = false;
         ScreenshotCountdownDuration = 3;
+        ScreenshotFreezeBeforeSelecting = false;
         HasCompletedOnboarding = false;
         MultiMonitorCaptureMode = MultiMonitorCaptureMode.Picker;
         ShowRegionIndicator = true;

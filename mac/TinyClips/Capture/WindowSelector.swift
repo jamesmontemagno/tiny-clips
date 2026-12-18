@@ -22,11 +22,16 @@ class WindowSelector {
         await selectWindow(selectArea: false)
     }
 
-    static func selectWindowArea() async -> SCWindow? {
-        await selectWindow(selectArea: true)
+    static func selectWindowArea(
+        frozenFrames: [CGDirectDisplayID: FrozenDisplayFrame]? = nil
+    ) async -> SCWindow? {
+        await selectWindow(selectArea: true, frozenFrames: frozenFrames)
     }
 
-    private static func selectWindow(selectArea: Bool) async -> SCWindow? {
+    private static func selectWindow(
+        selectArea: Bool,
+        frozenFrames: [CGDirectDisplayID: FrozenDisplayFrame]? = nil
+    ) async -> SCWindow? {
         let windows: [SCWindow]
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
@@ -54,7 +59,11 @@ class WindowSelector {
         }
 
         return await withCheckedContinuation { continuation in
-            let controller = WindowSelectorController(windows: windows, selectArea: selectArea) { window in
+            let controller = WindowSelectorController(
+                windows: windows,
+                selectArea: selectArea,
+                frozenFrames: frozenFrames
+            ) { window in
                 Self.activeSelector = nil
                 continuation.resume(returning: window)
             }
@@ -178,6 +187,7 @@ private class WindowSelectorController {
     private var overlayWindows: [(window: NSWindow, screen: NSScreen)] = []
     private let scWindows: [SCWindow]
     private let selectArea: Bool
+    private let frozenFrames: [CGDirectDisplayID: FrozenDisplayFrame]?
     private let completion: (SCWindow?) -> Void
     private var hoveredIndex: Int?
     private let primaryScreenHeight: CGFloat
@@ -187,9 +197,15 @@ private class WindowSelectorController {
     private var scaleCache: [CGWindowID: CGFloat] = [:]
     private var isFinished = false
 
-    init(windows: [SCWindow], selectArea: Bool, completion: @escaping (SCWindow?) -> Void) {
+    init(
+        windows: [SCWindow],
+        selectArea: Bool,
+        frozenFrames: [CGDirectDisplayID: FrozenDisplayFrame]?,
+        completion: @escaping (SCWindow?) -> Void
+    ) {
         self.scWindows = windows
         self.selectArea = selectArea
+        self.frozenFrames = frozenFrames
         self.completion = completion
         self.primaryScreenHeight = CaptureCoordinateMath.primaryDisplayHeight(
             forDisplayFrames: NSScreen.screens.map(\.frame)
@@ -218,6 +234,10 @@ private class WindowSelectorController {
             window.setAccessibilityLabel("Choose a window to capture")
 
             let view = WindowSelectionView(frame: NSRect(origin: .zero, size: screen.frame.size))
+            if let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
+               let frame = frozenFrames?[displayID] {
+                view.frozenImage = NSImage(cgImage: frame.image, size: screen.frame.size)
+            }
             view.hintText = scWindows.isEmpty
                 ? "No windows to capture · Esc to cancel"
                 : selectArea
@@ -477,6 +497,7 @@ private class WindowSelectionView: NSView {
     }
 
     var isWindowAreaPicker = false
+    var frozenImage: NSImage?
 
     override var acceptsFirstResponder: Bool { true }
 
@@ -502,6 +523,9 @@ private class WindowSelectionView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        if let frozenImage {
+            frozenImage.draw(in: bounds)
+        }
         NSColor.black.withAlphaComponent(0.35).setFill()
         bounds.fill()
 
@@ -513,9 +537,14 @@ private class WindowSelectionView: NSView {
             )
 
             NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current?.compositingOperation = .copy
-            NSColor.clear.setFill()
-            highlightPath.fill()
+            if let frozenImage {
+                highlightPath.addClip()
+                frozenImage.draw(in: bounds)
+            } else {
+                NSGraphicsContext.current?.compositingOperation = .copy
+                NSColor.clear.setFill()
+                highlightPath.fill()
+            }
             NSGraphicsContext.restoreGraphicsState()
 
             let accent = NSColor.controlAccentColor

@@ -481,12 +481,15 @@ class RegionSelector {
         return await selectRegion(on: nil, excludingApplications: excludingApplications)
     }
 
-    static func selectRegion(on screen: NSScreen?, excludingApplications: Set<String> = []) async -> CaptureRegion? {
+    static func selectRegion(
+        on screen: NSScreen?, excludingApplications: Set<String> = [],
+        frozenFrames: [CGDirectDisplayID: FrozenDisplayFrame]? = nil
+    ) async -> CaptureRegion? {
         activeSelector?.cancel()
 
         return await withCheckedContinuation { continuation in
             let selector = RegionSelectorController(
-                screen: screen, excludedBundleIdentifiers: excludingApplications, completion: { region in
+                screen: screen, excludedBundleIdentifiers: excludingApplications, frozenFrames: frozenFrames, completion: { region in
                     Self.activeSelector = nil
                     continuation.resume(returning: region)
                 }
@@ -499,7 +502,8 @@ class RegionSelector {
 
 @MainActor
 private class RegionSelectorController {
-    private var windows: [NSWindow] = []
+    private var windows: [RegionOverlayWindow] = []
+    private let frozenFrames: [CGDirectDisplayID: FrozenDisplayFrame]?
     private let completion: (CaptureRegion?) -> Void
     private var localMonitor: Any?
     private var globalMonitor: Any?
@@ -528,10 +532,12 @@ private class RegionSelectorController {
     init(
         screen: NSScreen? = nil,
         excludedBundleIdentifiers: Set<String> = [],
+        frozenFrames: [CGDirectDisplayID: FrozenDisplayFrame]?,
         completion: @escaping (CaptureRegion?) -> Void
     ) {
         self.targetScreen = screen
         self.excludedBundleIdentifiers = excludedBundleIdentifiers
+        self.frozenFrames = frozenFrames
         self.completion = completion
     }
 
@@ -554,14 +560,42 @@ private class RegionSelectorController {
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
             let view = RegionSelectionView(frame: NSRect(origin: .zero, size: screen.frame.size))
+            window.selectionView = view
+            if let frozenFrames {
+                guard let id = CaptureRegion.fullScreen(for: screen)?.displayID,
+                      let frame = frozenFrames[id], frame.geometry.screenFrame == screen.frame else {
+                    finish(with: nil)
+                    SaveService.shared.showError("The display changed. Press the shortcut again.")
+                    return
+                }
+                window.isOpaque = true
+                window.backgroundColor = .black
+                let container = NSView(frame: view.bounds)
+                container.wantsLayer = true
+                let backdrop = NSImageView(frame: view.bounds)
+                backdrop.setAccessibilityElement(false)
+                backdrop.image = NSImage(cgImage: frame.image, size: screen.frame.size)
+                backdrop.imageScaling = .scaleAxesIndependently
+                view.wantsLayer = true
+                view.frozenImage = frame.image
+                view.keyboardGeometry = frame.geometry
+                view.setMagnifierGeometry(frame.geometry)
+                container.addSubview(backdrop)
+                container.addSubview(view)
+                window.contentView = container
+            } else {
+                window.contentView = view
+            }
             view.confirmRegionSelection = confirmRegionSelection
             view.showRegionCaptureInstructions = showRegionCaptureInstructions
             view.setAccessibilityElement(true)
             let confirmation = confirmRegionSelection
                 ? "Press Return to confirm the selected region."
                 : "Selecting a region captures it immediately."
+            let modeHint = (frozenFrames == nil ? "" : "Screen frozen. ")
+                + "Press S to snap to the area under the pointer. Use Up Arrow and Down Arrow to choose a larger or smaller area, then click or press Return to select it."
             view.setAccessibilityLabel(
-                "Choose a region to capture. Use arrow keys to move one capture pixel, or Shift and an arrow key to move ten pixels. Press Space to start, then press Space or click to finish. You can also drag with the mouse. Press S to snap to the area under the pointer. Use Up Arrow and Down Arrow to choose a larger or smaller area, then click or press Return to select it. \(confirmation) Press M to toggle the pixel magnifier, or Escape to cancel."
+                "Choose a region to capture. Use arrow keys to move one capture pixel, or Shift and an arrow key to move ten pixels. Press Space to start, then press Space or click to finish. You can also drag with the mouse. \(modeHint) \(confirmation) Press M to toggle the pixel magnifier, or Escape to cancel."
             )
             view.onComplete = { [weak self] region in
                 self?.finish(with: region)
@@ -613,7 +647,6 @@ private class RegionSelectorController {
                       !view.isDragging, !view.keyboardSelectionActive else { return }
                 self.stopSampler()
             }
-            window.contentView = view
             window.makeKeyAndOrderFront(nil)
             window.makeFirstResponder(view)
             windows.append(window)
@@ -648,6 +681,11 @@ private class RegionSelectorController {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                if self.frozenFrames != nil {
+                    self.finish(with: nil)
+                    SaveService.shared.showError("The display changed. Press the shortcut again.")
+                    return
+                }
                 if !self.keyboardGeometrySessions.isEmpty
                     || self.selectionViews.contains(where: { $0.keyboardSelectionActive }) {
                     self.finish(with: nil)
@@ -656,7 +694,7 @@ private class RegionSelectorController {
                     )
                     return
                 }
-                self.windows.compactMap { $0.contentView as? RegionSelectionView }.forEach {
+                self.selectionViews.forEach {
                     $0.invalidateMagnifierGeometry()
                     $0.invalidateKeyboardGeometry()
                 }
@@ -667,7 +705,13 @@ private class RegionSelectorController {
         })
 
         NSApp.activate()
-        windows.first?.makeKey()
+        if frozenFrames != nil {
+            let cursor = NSEvent.mouseLocation
+            (windows.first(where: { $0.screen?.frame.contains(cursor) == true }) ?? windows.first)?.makeKey()
+            AccessibilityAnnouncementService.shared.announce("Screen frozen. Select a region to capture.", priority: .high)
+        } else {
+            windows.first?.makeKey()
+        }
         restoreMagnifierPreference()
 
         // Secondary screens may need a delayed activation to properly receive focus
@@ -762,9 +806,8 @@ private class RegionSelectorController {
             return nil
         }
         let pointer = NSEvent.mouseLocation
-        let pointerView = windows.first(where: { $0.screen?.frame.contains(pointer) == true })?
-            .contentView as? RegionSelectionView
-        let focusedView = windows.first(where: { $0.isKeyWindow })?.contentView as? RegionSelectionView
+        let pointerView = windows.first(where: { $0.screen?.frame.contains(pointer) == true })?.selectionView
+        let focusedView = windows.first(where: { $0.isKeyWindow })?.selectionView
         guard let view = keyboardOwner ?? pointerView ?? focusedView,
               !view.isMouseDragging,
               Self.isRegionSelectionKey(event) else { return event }
@@ -817,7 +860,7 @@ private class RegionSelectorController {
                     excludedBundleIdentifiers: excluded, includeTinyClips: includeTinyClips
                 )
                 guard !didFinish, keyboardGeometrySessions[identifier] == session,
-                      windows.contains(where: { $0.contentView === view }) else { return }
+                      windows.contains(where: { $0.selectionView === view }) else { return }
                 keyboardGeometrySessions[identifier] = nil
                 if magnifierView === view, samplerReady, view.magnifierGeometry != geometry {
                     failMagnifier(in: view, error: RegionMagnifierError.invalidGeometry)
@@ -901,7 +944,7 @@ private class RegionSelectorController {
     }
 
     private var selectionViews: [RegionSelectionView] {
-        windows.compactMap { $0.contentView as? RegionSelectionView }
+        windows.compactMap(\.selectionView)
     }
 
     private func setSnapActive(_ active: Bool) {
@@ -925,7 +968,7 @@ private class RegionSelectorController {
 
         let cursor = NSEvent.mouseLocation
         guard let window = windows.first(where: { $0.screen?.frame.contains(cursor) == true }),
-              let view = window.contentView as? RegionSelectionView else { return }
+              let view = window.selectionView else { return }
         updateSnap(in: view, at: view.convert(window.convertPoint(fromScreen: cursor), from: nil))
     }
 
@@ -969,7 +1012,7 @@ private class RegionSelectorController {
     private func snapPointer() -> (view: RegionSelectionView, global: CGPoint)? {
         let cursor = NSEvent.mouseLocation
         guard let view = windows.first(where: { $0.screen?.frame.contains(cursor) == true })?
-            .contentView as? RegionSelectionView else { return nil }
+            .selectionView else { return nil }
         return (view, cursor)
     }
 
@@ -1045,15 +1088,15 @@ private class RegionSelectorController {
         }
 
         let draggingWindow = windows.first {
-            ($0.contentView as? RegionSelectionView)?.isDragging == true
+            $0.selectionView?.isDragging == true
         }
         let keyboardWindow = windows.first {
-            ($0.contentView as? RegionSelectionView)?.keyboardSelectionActive == true
+            $0.selectionView?.keyboardSelectionActive == true
         }
         let cursor = NSEvent.mouseLocation
         guard let window = draggingWindow ?? keyboardWindow
                 ?? windows.first(where: { $0.screen?.frame.contains(cursor) == true }),
-              let view = window.contentView as? RegionSelectionView else { return }
+              let view = window.selectionView else { return }
         let point = view.keyboardSelectionActive
             ? view.keyboardAimViewPoint
             : view.convert(window.convertPoint(fromScreen: cursor), from: nil)
@@ -1066,6 +1109,17 @@ private class RegionSelectorController {
             startSampler(in: view)
         }
         view.moveMagnifier(to: point)
+        if let image = view.frozenImage, let geometry = view.magnifierGeometry {
+            let bounds = geometry.sampleBounds(forImageBoundary: view.magnifierImageBoundary(geometry))
+            guard let sample = image.cropping(to: bounds) else {
+                failMagnifier(in: view, error: RegionMagnifierError.invalidFrame)
+                return
+            }
+            view.setMagnifierSample(RegionMagnifierSample(
+                token: magnifierState.nextRequest(), bounds: bounds, image: sample
+            ))
+            return
+        }
         guard !samplerFailed, samplerReady, let sampler, let geometry = view.magnifierGeometry else { return }
         let request = RegionMagnifierRequest(
             token: magnifierState.nextRequest(),
@@ -1078,6 +1132,7 @@ private class RegionSelectorController {
         stopSampler()
         magnifierView = view
         view.showMagnifier()
+        guard view.frozenImage == nil else { return }
         guard let screen = view.window?.screen,
               let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
         else {
@@ -1191,6 +1246,7 @@ private class RegionSelectorController {
 }
 
 private class RegionSelectionView: NSView {
+    var frozenImage: CGImage?
     var onComplete: ((CaptureRegion) -> Void)?
     var onCancel: (() -> Void)?
     var onMove: ((NSPoint) -> Void)?
@@ -1606,7 +1662,8 @@ private class RegionSelectionView: NSView {
         } else if snapMode {
             text = "Click or Return to \(action)  ·  Scroll or ↑ ↓ for a larger or smaller area  ·  Drag to select  ·  S to stop snapping  ·  Esc to cancel"
         } else {
-            text = "Drag or use arrows · Space to start · S to snap · M to magnify · Esc to cancel"
+            text = (frozenImage == nil ? "" : "Screen frozen · ")
+                + "Drag or use arrows · Space to start · S to snap · M to magnify · Esc to cancel"
         }
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 12, weight: .medium),
@@ -2081,6 +2138,7 @@ private class RegionSelectionView: NSView {
 /// Borderless windows return false for canBecomeKey by default,
 /// which prevents mouse event delivery on secondary screens.
 private class RegionOverlayWindow: NSWindow {
+    weak var selectionView: RegionSelectionView?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 }

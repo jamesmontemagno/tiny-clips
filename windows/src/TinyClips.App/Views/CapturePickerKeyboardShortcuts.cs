@@ -14,6 +14,15 @@ public enum CapturePickerMode
     Scrolling,
 }
 
+internal static class ScreenshotSelection
+{
+    internal static bool ShouldFreezeBeforeSelection(
+        this CapturePickerMode mode, bool isRegionShortcut, bool hasCountdown, bool freezeAfterCountdown) =>
+        hasCountdown
+            ? freezeAfterCountdown && (mode is CapturePickerMode.Region or CapturePickerMode.Screen or CapturePickerMode.WindowArea)
+            : isRegionShortcut && mode == CapturePickerMode.Region;
+}
+
 internal static class CapturePickerKeyboardShortcuts
 {
     internal static CapturePickerMode? ModeForKey(VirtualKey key, bool isScrollingAvailable) => key switch

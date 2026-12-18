@@ -35,6 +35,15 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   **Up**/**Down** to pick a larger or smaller area, then click or press **Enter** to capture it.
   A chosen area stays selected while it remains available and the pointer stays inside it.
   Snapping turns off when the region selector closes.
+- **Screenshot region** — assign this optional shortcut in **Settings → Keyboard shortcuts**.
+  With the countdown off, hover over a menu or tooltip and press the shortcut. All displays allowed
+  by your monitor preference freeze before selection starts. **S** uses current window or pane
+  boundaries, but the crop and magnifier always use the frozen image. With the countdown on,
+  selection normally comes first, then the countdown and capture. These interactive options
+  do not change Agent Control captures.
+- **Freeze before selecting** — an off-by-default Screenshot setting that runs the countdown first,
+  then freezes the displays before Region, Screen, or Window area selection. Toggle it in the
+  countdown flyout or Screenshot settings. Window only, Scrolling, video, and GIF captures are unchanged.
 - **Scrolling capture** — pick **Scroll** (P) in the Screenshot picker, select a region, then scroll
   the page; a floating panel shows the frame count with **Done** (Enter) to stitch everything into
   one tall image and **Cancel** (Esc) to discard. The lower viewport overlap is kept until the

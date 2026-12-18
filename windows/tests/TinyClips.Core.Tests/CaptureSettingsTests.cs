@@ -66,6 +66,22 @@ public sealed class CaptureSettingsTests
     }
 
     [Fact]
+    public void ScreenshotFreezeBeforeSelecting_DefaultsOff_RoundTrips_AndResets()
+    {
+        var store = new TestSettingsService();
+        var settings = new CaptureSettings(store);
+
+        Assert.False(settings.ScreenshotFreezeBeforeSelecting);
+        settings.ScreenshotFreezeBeforeSelecting = true;
+        Assert.True(new CaptureSettings(store).ScreenshotFreezeBeforeSelecting);
+
+        settings.ResetToDefaults();
+
+        Assert.False(settings.ScreenshotFreezeBeforeSelecting);
+        Assert.False(new CaptureSettings(store).ScreenshotFreezeBeforeSelecting);
+    }
+
+    [Fact]
     public void LegacyUploadcareKeys_AreIgnored_AndCleanupFlagSurvivesReset()
     {
         var store = new TestSettingsService();
@@ -664,23 +680,6 @@ public sealed class CaptureSettingsTests
         Assert.Equal(-1.0, settings.TeleprompterPosX);
         Assert.Equal(-1.0, settings.TeleprompterPosY);
         Assert.Equal(string.Empty, settings.TeleprompterMonitorDeviceName);
-    }
-
-    [Fact]
-    public void ScreenshotUsesLiveCapture_DefaultsFalse_RoundTrips_AndResetRestoresDefault()
-    {
-        var settingsService = new TestSettingsService();
-        var settings = new CaptureSettings(settingsService);
-
-        Assert.False(settings.ScreenshotUsesLiveCapture);
-
-        settings.ScreenshotUsesLiveCapture = true;
-        Assert.True(settings.ScreenshotUsesLiveCapture);
-        Assert.True(settingsService.Get("screenshotUsesLiveCapture", false));
-
-        settings.ResetToDefaults();
-        Assert.False(settings.ScreenshotUsesLiveCapture);
-        Assert.False(settingsService.Get("screenshotUsesLiveCapture", true));
     }
 
     [Fact]

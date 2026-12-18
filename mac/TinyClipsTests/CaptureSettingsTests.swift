@@ -275,6 +275,31 @@ final class CaptureSettingsTests: XCTestCase {
         }
     }
 
+    func testOnlyRegionShortcutFreezesAutomaticallyAndCountdownRespectsPreference() {
+        let region = CapturePickerMode.region
+        XCTAssertTrue(region.shouldFreezeBeforeSelection(isRegionShortcut: true, hasCountdown: false, freezeAfterCountdown: false))
+        XCTAssertFalse(region.shouldFreezeBeforeSelection(isRegionShortcut: false, hasCountdown: false, freezeAfterCountdown: true))
+        XCTAssertFalse(region.shouldFreezeBeforeSelection(isRegionShortcut: true, hasCountdown: true, freezeAfterCountdown: false))
+        XCTAssertTrue(region.shouldFreezeBeforeSelection(isRegionShortcut: true, hasCountdown: true, freezeAfterCountdown: true))
+        for mode in [region, .screen, .windowArea, .window, .scrolling] {
+            XCTAssertEqual(
+                mode.shouldFreezeBeforeSelection(isRegionShortcut: false, hasCountdown: true, freezeAfterCountdown: true),
+                mode != .window && mode != .scrolling
+            )
+        }
+    }
+
+    func testScreenshotFreezeBeforeSelectingDefaultsOffAndPersists() {
+        let settings = CaptureSettings(defaults: defaults, performMigrations: false)
+        XCTAssertFalse(settings.screenshotFreezeBeforeSelecting)
+
+        settings.screenshotFreezeBeforeSelecting = true
+
+        XCTAssertTrue(CaptureSettings(defaults: defaults, performMigrations: false).screenshotFreezeBeforeSelecting)
+        settings.resetPreferences()
+        XCTAssertFalse(settings.screenshotFreezeBeforeSelecting)
+    }
+
     func testStudioPickerIsDistinctFromVideoButRetainsVideoCaptureRouting() {
         let studio = CapturePickerIntent(captureType: .video, forStudio: true)
         XCTAssertEqual(studio, .studio)
