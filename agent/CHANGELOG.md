@@ -4,6 +4,9 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 
 ## Unreleased
 
+### Changed
+- `recording.startGif` takes are no longer silently truncated on macOS or Windows: each runs until `recording.stop` or until it reaches its GIF capacity (at most 900 frames and 1/16 of memory up to 1 GiB), when it stops by itself exactly as if stopped. A take too large for even one frame fails to start with an error. No parameters changed; agents still cannot choose the app's 5 s or 10 s lengths.
+
 ### Added
 - Stable Agent releases publish Tiny Clips to the official MCP Registry as `io.github.jamesmontemagno/tinyclips`. The listing installs the local macOS and Windows MCP server from NuGet; existing Agent Control and pairing requirements still apply.
 

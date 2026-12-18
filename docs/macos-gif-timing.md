@@ -15,9 +15,34 @@ Import prefers ImageIO's unclamped delay, then its clamped delay. Missing metada
 retains the existing entrypoint defaults: 100 ms for Recent Captures/overlay
 imports, 80 ms for Clips Manager. Nonfinite metadata now uses that same default;
 zero, negative and sub-10 ms delays use 10 ms. Finite valid delays are not averaged.
-Captured GIFs still use the configured constant frame rate. GIF encoding has
-centisecond precision, so arbitrary speed settings can be rounded by ImageIO.
-Windows' existing 20 ms minimum is unchanged.
+GIF encoding has centisecond precision, so arbitrary speed settings can be
+rounded by ImageIO. Windows' existing 20 ms minimum is unchanged.
+
+## Captured take timing and limits
+
+Captured GIFs record each frame's own timing (`Capture/GifTakeLimits.swift`,
+shared semantics with Windows' `GifTakeLimits.cs`). The take clock starts when
+the stream starts (or at the first frame, if earlier), runs on the host clock and
+excludes pauses. It ends at a frozen boundary: where Stop was pressed, or the
+preset/capacity end, whichever comes first. Finishing work after that never
+lengthens the GIF.
+
+ScreenCaptureKit is asked for the whole-number GIF frame rate. A gate admits at
+most one frame per cadence slot before the boundary, decided before Core Image
+conversion. Frames near their slot are stamped on the cadence; late frames
+(for example after a still screen) keep their real active time. Delays come from
+cumulative start times rounded to centiseconds and differenced, so they add up to
+the take; anything shorter than 20 ms folds into the previous frame because
+browsers play 0-10 ms delays as 100 ms. The last kept frame is held to the
+boundary.
+
+Capacity is at most 900 frames and at most 1/16 of physical memory, capped at
+1 GiB, of 64-byte-aligned BGRA frames. This bounds retained frames, not peak
+memory. The Record panel offers Manual, 5 s and 10 s; a preset that needs more
+slots than fit is unavailable and explained, and Record is rechecked against the
+stream's resolved geometry. Reaching a preset or capacity calls the normal Stop
+path once, so the trimmer, saving, overlays and Agent status behave exactly as a
+manual stop.
 
 Frame count and delay count must match. Undecodable frames and failed image
 transforms are errors, not omitted frames. Export processes one downscaled frame
@@ -32,6 +57,9 @@ decoded images. Infinite looping and existing native controls are unchanged.
 unequal delays, inclusive/single-frame ranges, all existing speed choices,
 per-frame minimums, source offsets, constant capture timing, metadata defaults
 and invalid frame alignment.
+
+`GifTakeLimitsTests.swift` covers capacity, the frame gate, cumulative delays and
+labels.
 
 `GifTrimmerTimingTests.swift` exercises actual ImageIO import/export, selected
 frames, downscaling, branding, errors and frame identity. A native-display test

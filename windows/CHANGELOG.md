@@ -8,6 +8,7 @@ own `CHANGELOG.md` at the repository root.
 ### Added
 - **Plan → Review chapters** in Studio jumps to recorded steps and lets you preview, edit, omit, and copy public chapter labels without changing the project.
 - Turn on **Freeze before selecting** in Screenshot settings or the countdown menu to freeze the displays when the centered countdown ends, then select a region, screen, or window area. Off by default. If the selected display changes resolution, the capture cancels rather than saving the wrong area.
+- **GIF recordings have a clear end.** The GIF recording setup adds a length menu: **5 s**, **10 s**, or **Manual · up to N s**, where N is how long this area fits at the current GIF frame rate (at most 900 frames, and at most 1/16 of memory up to 1 GiB). A length that doesn't fit is unavailable, and the setup explains why before you record. 5 s and 10 s stop on their own, excluding pauses, and Manual stops at its limit instead of silently dropping frames. The recording indicator shows the time left, Narrator announces the last 3 seconds and the end, and the GIF then finishes exactly as if you had pressed Stop. Agent GIFs keep running until stopped, with the same limit as Manual.
 - **Settings → About** now has **Update now** when an update is found. Nightly installs and direct App Installer installs download it there, and Windows closes and reopens Tiny Clips. This is UI-only.
 
 ### Changed
@@ -18,6 +19,7 @@ own `CHANGELOG.md` at the repository root.
   - The footer states the result before you save: MP4 length, speed, audio, and what happens to the original. Its single primary button reads **Done** for an unchanged recording and **Save a copy** when edited; the original is always kept.
   - **Preview speed** changes playback only; the saved MP4 is always 1x.
   - Frame actions moved to a **Frame** menu, and **Delete original…** moved to the **…** menu.
+- Captured GIFs now keep each frame's real timing, so dropped frames or a pause no longer make the GIF play shorter or faster than the recording.
 - With the countdown off, **Screenshot region** now freezes all eligible displays before the selector takes focus, preserving menus and tooltips. Snap and magnify still work. The **Re-capture screen after region selection** setting was removed. To capture later, use a countdown after selection. (#825)
 - The centered countdown stays circular even when Windows widens its window. It fades out during the final second and clears before capture so the last number stays out of screenshots and recordings.
 - Settings has dedicated **Capture Behavior** and **Files & Saving** pages. Temporary files and their purge action are in **Files & Saving**; **Reset all settings** stays in **General**. Saved preferences and Agent Control are unchanged.

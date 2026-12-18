@@ -28,9 +28,9 @@ class StartRecordingPanel: NSPanel {
         var notices: [String]
     }
 
-    /// The arguments are: output audio, microphone, webcam, mouse click visuals, and the video
-    /// time limit in minutes.
-    private var onStart: ((Bool, MicrophoneSelection, WebcamSelection, Bool, Int) -> Void)?
+    /// The arguments are: output audio, microphone, webcam, mouse click visuals, the video
+    /// time limit in minutes, and the GIF take duration.
+    private var onStart: ((Bool, MicrophoneSelection, WebcamSelection, Bool, Int, GifTakeDuration) -> Void)?
     private var onCancel: (() -> Void)?
     private let microphonePreview = MicrophoneSetupMonitor()
     private var isDismissed = false
@@ -42,7 +42,9 @@ class StartRecordingPanel: NSPanel {
         forStudio: Bool = false,
         windowAreaSummary: String? = nil,
         segment: SegmentSetup? = nil,
-        onStart: @escaping (Bool, MicrophoneSelection, WebcamSelection, Bool, Int) -> Void,
+        gifCapacity: GifCapacity? = nil,
+        gifNotice: String? = nil,
+        onStart: @escaping (Bool, MicrophoneSelection, WebcamSelection, Bool, Int, GifTakeDuration) -> Void,
         onCancel: @escaping () -> Void
     ) {
         self.init(
@@ -114,7 +116,9 @@ class StartRecordingPanel: NSPanel {
             isStudioRecording: captureType == .video && forStudio,
             segmentCue: segment?.cue,
             segmentNotices: segment?.notices ?? [],
-            onStart: { [weak self] systemAudio, microphone, webcam, mouseClicksEnabled, videoTimeLimitMinutes in
+            gifCapacity: captureType == .gif ? gifCapacity : nil,
+            gifNotice: gifNotice,
+            onStart: { [weak self] systemAudio, microphone, webcam, mouseClicksEnabled, videoTimeLimitMinutes, gifDuration in
                 guard let panel = self, let onStart = panel.onStart else { return }
                 panel.onStart = nil
                 panel.onCancel = nil
@@ -122,7 +126,7 @@ class StartRecordingPanel: NSPanel {
                 Task { @MainActor in
                     await panel.microphonePreview.finish()
                     guard !panel.isDismissed else { return }
-                    onStart(systemAudio, microphone, webcam, mouseClicksEnabled, videoTimeLimitMinutes)
+                    onStart(systemAudio, microphone, webcam, mouseClicksEnabled, videoTimeLimitMinutes, gifDuration)
                 }
             },
             onCancel: { [weak self] in
@@ -187,7 +191,11 @@ private struct StartRecordingView: View {
     let segmentCue: String?
     /// What the segment asked for that is not here, so it is not used silently.
     let segmentNotices: [String]
-    let onStart: (Bool, StartRecordingPanel.MicrophoneSelection, StartRecordingPanel.WebcamSelection, Bool, Int) -> Void
+    /// What a GIF of this area can hold at the current frame rate; nil for video.
+    let gifCapacity: GifCapacity?
+    /// Why the last Record was refused because the GIF no longer fit.
+    let gifNotice: String?
+    let onStart: (Bool, StartRecordingPanel.MicrophoneSelection, StartRecordingPanel.WebcamSelection, Bool, Int, GifTakeDuration) -> Void
     let onCancel: () -> Void
 
     /// Tracks that the user tried to enable an input but was blocked by a denied
@@ -195,6 +203,37 @@ private struct StartRecordingView: View {
     /// Settings) the toggle is re-applied automatically.
     @State private var pendingMicrophoneEnable = false
     @State private var pendingWebcamEnable = false
+    @State private var gifDuration: GifTakeDuration = .manual
+
+    private var canStart: Bool {
+        guard let gifCapacity else { return true }
+        return gifCapacity.fits(gifDuration)
+    }
+
+    private func gifDurationLabel(_ duration: GifTakeDuration) -> String {
+        switch duration {
+        case .manual: return gifCapacity?.manualLabel ?? "Manual"
+        case .fiveSeconds: return "5 s"
+        case .tenSeconds: return "10 s"
+        }
+    }
+
+    private func gifDurationSpokenLabel(_ duration: GifTakeDuration) -> String {
+        switch duration {
+        case .manual:
+            guard let gifCapacity, gifCapacity.canRecord else { return "Manual" }
+            return "Manual, up to \(GifTakeText.spokenSeconds(gifCapacity.manualLimitSeconds))"
+        case .fiveSeconds: return "5 seconds"
+        case .tenSeconds: return "10 seconds"
+        }
+    }
+
+    /// Explains, before Record, any preset this area can't hold.
+    private var gifCapacityNote: String? {
+        if let gifNotice { return gifNotice }
+        guard let gifCapacity else { return nil }
+        return gifCapacity.unavailableReason(for: .fiveSeconds) ?? gifCapacity.unavailableReason(for: .tenSeconds)
+    }
 
     private var webcamShapeLabel: String {
         switch webcamShape.lowercased() {
@@ -242,6 +281,15 @@ private struct StartRecordingView: View {
                     .help(segmentCue)
                     .accessibilityLabel("Recording \(segmentCue)")
                     .accessibilityAddTraits(.isHeader)
+            }
+            if let gifCapacityNote {
+                Label(gifCapacityNote, systemImage: "info.circle")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+                    .frame(width: 440, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(gifCapacityNote)
             }
             ForEach(segmentNotices, id: \.self) { notice in
                 Label(notice, systemImage: "exclamationmark.triangle.fill")
@@ -421,6 +469,29 @@ private struct StartRecordingView: View {
                 }
             }
 
+            if let gifCapacity {
+                Menu {
+                    ForEach(GifTakeDuration.allCases) { duration in
+                        Toggle(gifDurationLabel(duration), isOn: Binding(
+                            get: { gifDuration == duration },
+                            set: { if $0 { gifDuration = duration } }
+                        ))
+                        .disabled(!gifCapacity.fits(duration))
+                        .accessibilityLabel(gifDurationSpokenLabel(duration))
+                    }
+                } label: {
+                    Label(gifDurationLabel(gifDuration), systemImage: "stopwatch")
+                        .font(.system(size: 12, weight: .medium))
+                        .lineLimit(1)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("How long the GIF records. 5 s and 10 s stop on their own; Manual runs until you stop it or the GIF limit is reached.")
+                .accessibilityLabel("GIF length")
+                .accessibilityValue(gifDurationSpokenLabel(gifDuration))
+                .accessibilityHint("Choose Manual, 5 seconds, or 10 seconds.")
+            }
+
             if allowsMouseClickToggle {
                 // Mouse click visuals toggle (Pro only)
                 Button {
@@ -479,7 +550,8 @@ private struct StartRecordingView: View {
                         size: webcamSize
                     ),
                     mouseClicksEnabled,
-                    CaptureSettings.shared.videoRecordingTimeLimitMinutes
+                    CaptureSettings.shared.videoRecordingTimeLimitMinutes,
+                    gifDuration
                 )
             } label: {
                 HStack(spacing: 5) {
@@ -497,6 +569,8 @@ private struct StartRecordingView: View {
             }
             .buttonStyle(.plain)
             .keyboardShortcut(.defaultAction)
+            .disabled(!canStart)
+            .opacity(canStart ? 1 : 0.5)
             .accessibilityHint(
                 segmentCue != nil
                     ? "Records this segment of the Studio plan. The recording becomes the segment's active take."

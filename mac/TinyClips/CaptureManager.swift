@@ -632,7 +632,7 @@ private enum ActiveRecordingRequest {
         studioModeEnabled: Bool,
         automationDevices: AutomationRecordingDevices?
     )
-    case gif(target: CaptureTarget, mouseClicksEnabled: Bool)
+    case gif(target: CaptureTarget, mouseClicksEnabled: Bool, duration: GifTakeDuration)
 }
 
 private enum StudioSegmentReceiver {
@@ -885,6 +885,13 @@ class CaptureManager: ObservableObject {
     private var scrollingScreenshotRequest: ScreenshotCaptureRequest?
     private var isStoppingScrollingCapture = false
     private var processingIndicatorShownAt: Date?
+    /// How long the processing indicator stays up at least, so a GIF that ended on its own can
+    /// say why before the trimmer replaces it.
+    private var processingIndicatorMinimumVisibleDuration: TimeInterval = 0.35
+    /// "3 s left" or "8 s to limit" while a GIF records; nil otherwise.
+    @Published private(set) var gifRemainingLabel: String?
+    private var gifLimitTimer: Timer?
+    private var gifLimitWarningAnnounced = false
     private var isStoppingRecording = false
     @Published private var isDiscardingRecording = false
     private var stopRecordingTask: Task<Void, Never>?
@@ -2637,9 +2644,11 @@ class CaptureManager: ObservableObject {
             regionIndicatorPanel = panel
         }
         activeRecordingWasStartedByAutomation = true
+        // Agents stop GIFs themselves; Manual still ends at the capacity limit.
         beginGifRecording(
             target: target,
             mouseClicksEnabled: settings.shouldShowMouseClickVisuals(for: .gif),
+            duration: .manual,
             countdownEnabled: settings.gifCountdownEnabled,
             countdownDuration: settings.gifCountdownDuration
         )
@@ -3039,7 +3048,13 @@ class CaptureManager: ObservableObject {
         }
     }
 
-    private func beginGifRecording(target: CaptureTarget, mouseClicksEnabled: Bool, countdownEnabled: Bool, countdownDuration: Int) {
+    private func beginGifRecording(
+        target: CaptureTarget,
+        mouseClicksEnabled: Bool,
+        duration: GifTakeDuration,
+        countdownEnabled: Bool,
+        countdownDuration: Int
+    ) {
         resetRecordingAudioStatus()
         let doRecord = { [weak self] in
             guard let self else { return }
@@ -3070,19 +3085,34 @@ class CaptureManager: ObservableObject {
                             )
                         }
                     }
+                    writer.onLimitReached = { [weak captureManager, weak writer] reason in
+                        MainActor.assumeIsolated {
+                            guard let captureManager, let writer else { return }
+                            captureManager.handleGifLimitReached(for: sessionID, writer: writer, reason: reason)
+                        }
+                    }
                     self.gifWriter = writer
                     self.isRecording = true
                     self.isRecordingSetupInProgress = false
                     self.isRecordingPaused = false
-                    self.activeRecordingRequest = .gif(target: target, mouseClicksEnabled: mouseClicksEnabled)
+                    self.activeRecordingRequest = .gif(target: target, mouseClicksEnabled: mouseClicksEnabled, duration: duration)
                     self.activeMouseClickCaptureEnabledOverride = mouseClicksEnabled
                     self.startMouseClickMonitoringIfNeeded(for: .gif, region: target.region)
 
-                    try await writer.start(target: target)
+                    try await writer.start(target: target, duration: duration)
                     guard self.isRecording,
                           self.activeRecordingSessionID == sessionID,
                           self.gifWriter === writer else {
                         return
+                    }
+                    self.startGifLimitUpdates(for: writer)
+                    if let plan = writer.activePlan {
+                        AccessibilityAnnouncementService.shared.announce(
+                            plan.isPreset
+                                ? "Recording \(GifTakeText.spokenSeconds(plan.limitSeconds)) GIF."
+                                : "Recording GIF. Up to \(GifTakeText.spokenSeconds(plan.limitSeconds)).",
+                            priority: .medium
+                        )
                     }
                     self.adoptResolvedRecordingRegion(writer.resolvedRegion)
                     if CaptureSettings.shared.preventDisplaySleepWhileRecording {
@@ -3102,8 +3132,13 @@ class CaptureManager: ObservableObject {
                     self.dismissRegionIndicator()
                     self.activeRecordingSessionID = nil
                     self.gifWriter = nil
+                    self.stopGifLimitUpdates()
                     self.debugRecordingLifecycle("GIF session failed to start: \(error.localizedDescription)")
-                    SaveService.shared.showError("GIF recording failed: \(error.localizedDescription)")
+                    if let takeError = error as? GifTakeError, case .capacity(let message) = takeError {
+                        SaveService.shared.showError("GIF didn't start. \(message)")
+                    } else {
+                        SaveService.shared.showError("GIF recording failed: \(error.localizedDescription)")
+                    }
                 }
             }
         }
@@ -3120,6 +3155,61 @@ class CaptureManager: ObservableObject {
         stopRecording(streamFailureMessage: nil)
     }
 
+    /// A GIF reached its preset or capacity: finish it exactly as if Stop were pressed.
+    private func handleGifLimitReached(for sessionID: UInt64, writer: GifWriter, reason: GifLimitReason) {
+        guard isRecording,
+              activeRecordingSessionID == sessionID,
+              gifWriter === writer,
+              !isStoppingRecording else {
+            debugRecordingLifecycle("Ignored stale GIF limit for session \(sessionID)")
+            return
+        }
+        debugRecordingLifecycle("GIF session \(sessionID) reached its limit (\(reason))")
+        stopRecording()
+    }
+
+    private func startGifLimitUpdates(for writer: GifWriter) {
+        stopGifLimitUpdates()
+        updateGifRemaining(for: writer)
+        let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self, weak writer] _ in
+            MainActor.assumeIsolated {
+                guard let self, let writer, self.gifWriter === writer, self.isRecording else {
+                    self?.stopGifLimitUpdates()
+                    return
+                }
+                self.updateGifRemaining(for: writer)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        gifLimitTimer = timer
+    }
+
+    private func updateGifRemaining(for writer: GifWriter) {
+        guard let plan = writer.activePlan else { return }
+        let remaining = max(0, plan.limitSeconds - writer.elapsed)
+        let label = GifTakeText.remainingLabel(remaining, plan: plan)
+        if gifRemainingLabel != label {
+            gifRemainingLabel = label
+        }
+        // One warning near the end, never during a pause.
+        if !gifLimitWarningAnnounced, !isRecordingPaused, plan.limitSeconds > 3, remaining <= 3, remaining > 0 {
+            gifLimitWarningAnnounced = true
+            AccessibilityAnnouncementService.shared.announce(
+                plan.isPreset ? "3 seconds left." : "3 seconds to GIF limit.",
+                priority: .medium
+            )
+        }
+    }
+
+    private func stopGifLimitUpdates() {
+        gifLimitTimer?.invalidate()
+        gifLimitTimer = nil
+        gifLimitWarningAnnounced = false
+        if gifRemainingLabel != nil {
+            gifRemainingLabel = nil
+        }
+    }
+
     private func stopRecording(streamFailureMessage: String?, writerFailureMessage: String? = nil) {
         // Tear down all recording UI synchronously so the user sees an
         // immediate response (menu bar icon flips, stop panel, webcam preview,
@@ -3133,6 +3223,8 @@ class CaptureManager: ObservableObject {
 
         isStoppingRecording = true
         cancelVideoAutoStopTask()
+        gifWriter?.markStopped()
+        stopGifLimitUpdates()
 
         dismissStopPanel()
         dismissTeleprompter()
@@ -3269,10 +3361,11 @@ class CaptureManager: ObservableObject {
                 studioModeEnabled: studioModeEnabled,
                 automationDevices: devices
             )
-        case let .gif(target, mouseClicksEnabled):
+        case let .gif(target, mouseClicksEnabled, duration):
             beginGifRecording(
                 target: target,
                 mouseClicksEnabled: mouseClicksEnabled,
+                duration: duration,
                 countdownEnabled: false,
                 countdownDuration: 0
             )
@@ -3303,6 +3396,7 @@ class CaptureManager: ObservableObject {
         endIdleSleepAssertion()
         guard isRecording || videoRecorder != nil || webcamRecorder != nil || gifWriter != nil else { return }
         cancelVideoAutoStopTask()
+        stopGifLimitUpdates()
         dismissStopPanel()
         dismissTeleprompter()
         _ = stopMouseClickMonitoring()
@@ -3393,6 +3487,16 @@ class CaptureManager: ObservableObject {
             showProcessingIndicator()
             updateProcessingMessage("Processing...")
             updateProcessingProgress(0.05, status: "Preparing export...")
+        }
+        if let gifWriterAtStop, let reason = gifWriterAtStop.endReason {
+            let duration = gifWriterAtStop.activePlan?.duration ?? .manual
+            updateProcessingMessage(GifTakeText.finishingTitle(reason: reason, duration: duration))
+            updateProcessingProgress(0.05, status: "Finishing GIF")
+            processingIndicatorMinimumVisibleDuration = 1.5
+            AccessibilityAnnouncementService.shared.announce(
+                GifTakeText.finishingAnnouncement(reason: reason, duration: duration),
+                priority: .high
+            )
         }
 
         // Snapshot video settings before any suspension so that overlay output URL
@@ -4322,7 +4426,12 @@ class CaptureManager: ObservableObject {
         }
     }
 
-    private func showStartPanel() {
+    private func pendingGifCapacity() -> GifCapacity? {
+        guard pendingRecordingType == .gif, let target = pendingRecordingTarget else { return nil }
+        return GifWriter.capacity(pixelWidth: target.region.pixelWidth, pixelHeight: target.region.pixelHeight)
+    }
+
+    private func showStartPanel(gifNotice: String? = nil) {
         let panel = StartRecordingPanel(
             captureType: pendingRecordingType ?? .video,
             forStudio: pendingVideoIsForStudio,
@@ -4330,12 +4439,24 @@ class CaptureManager: ObservableObject {
                 $0.wasClipped ? "Window area · fixed · clipped to display" : "Window area · fixed"
             },
             segment: pendingVideoIsForStudio ? studioSegmentSetup : nil,
-            onStart: { [weak self] systemAudio, microphoneSelection, webcamSelection, mouseClicksEnabled, _ in
+            gifCapacity: pendingGifCapacity(),
+            gifNotice: gifNotice,
+            onStart: { [weak self] systemAudio, microphoneSelection, webcamSelection, mouseClicksEnabled, _, gifDuration in
                 guard
                     let self,
                     let target = self.pendingRecordingTarget,
                     let type = self.pendingRecordingType
                 else { return }
+
+                if type == .gif, let capacity = self.pendingGifCapacity(), !capacity.fits(gifDuration) {
+                    // The GIF frame rate changed while the panel was open; choose again.
+                    self.dismissStartPanel()
+                    self.showStartPanel(
+                        gifNotice: capacity.unavailableReason(for: gifDuration)
+                            ?? "This GIF no longer fits. Choose another length."
+                    )
+                    return
+                }
 
                 let countdownEnabled = self.pendingRecordingCountdownEnabled
                 let countdownDuration = self.pendingRecordingCountdownDuration
@@ -4363,6 +4484,7 @@ class CaptureManager: ObservableObject {
                     self.beginGifRecording(
                         target: target,
                         mouseClicksEnabled: mouseClicksEnabled,
+                        duration: gifDuration,
                         countdownEnabled: countdownEnabled,
                         countdownDuration: countdownDuration
                     )
@@ -4545,7 +4667,8 @@ class CaptureManager: ObservableObject {
         // Ensure users can see the bar reach completion before the panel closes.
         updateProcessingProgress(1.0, status: "Done")
 
-        let minimumVisibleDuration: TimeInterval = 0.35
+        let minimumVisibleDuration = processingIndicatorMinimumVisibleDuration
+        processingIndicatorMinimumVisibleDuration = 0.35
         let minimumCompletionVisibleDuration: TimeInterval = 0.2
         let elapsed = Date().timeIntervalSince(processingIndicatorShownAt ?? .distantPast)
         let remaining = max(
@@ -5119,6 +5242,10 @@ class CaptureManager: ObservableObject {
                     return nil
                 }
                 return seconds
+            }
+        } else if type == .gif {
+            timelineTimeProvider = { [weak self] in
+                self?.gifWriter?.timelineTime()
             }
         }
         monitor.start(timelineTimeProvider: timelineTimeProvider)

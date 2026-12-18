@@ -275,6 +275,15 @@ private struct StopRecordingView: View {
             .foregroundStyle(.primary)
             .font(.system(size: 13, weight: .medium))
 
+            if let gifRemainingLabel = captureManager.gifRemainingLabel {
+                Text(gifRemainingLabel)
+                    .font(.system(size: 12, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                    .accessibilityLabel("GIF time remaining")
+                    .accessibilityValue(gifRemainingLabel)
+            }
             if let segmentCue = captureManager.activeStudioSegment?.cue {
                 Text(segmentCue)
                     .font(.system(size: 12, weight: .medium))

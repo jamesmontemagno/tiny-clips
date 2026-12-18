@@ -26,7 +26,8 @@ public sealed record RecordingSetupResult(
     WebcamSizePreset WebcamSizePreset,
     WebcamCornerPosition WebcamCornerPosition,
     double? WebcamCornerRadius,
-    bool ShowMouseClicks);
+    bool ShowMouseClicks,
+    GifTakeDuration GifDuration = GifTakeDuration.Manual);
 
 /// <summary>
 /// The plan segment a Studio recording is for: where it is in the plan, the devices it asks for
@@ -88,6 +89,8 @@ public sealed partial class RecordingSetupWindow : Window
     private bool _cameraDenied;
     private bool _microphonePermissionPending;
     private bool _webcamPermissionPending;
+    private GifCapacity? _gifCapacity;
+    private GifTakeDuration _gifDuration = GifTakeDuration.Manual;
 
     private readonly FloatingWindowDragger _dragger;
 
@@ -191,6 +194,8 @@ public sealed partial class RecordingSetupWindow : Window
     /// caller decides that; this panel only says so.
     /// </param>
     /// <param name="segment">The plan segment a Studio recording is for, if any.</param>
+    /// <param name="gifCapacity">How long a GIF of this target can run; null when it couldn't be measured.</param>
+    /// <param name="gifNotice">Why setup came back, such as a choice that no longer fits.</param>
     public static Task<RecordingSetupResult?> RunAsync(
         CaptureType captureType,
         ICaptureSettings settings,
@@ -201,7 +206,9 @@ public sealed partial class RecordingSetupWindow : Window
         PixelRect? regionInVirtualDesktop,
         bool isStudioRecording = false,
         string? windowAreaSummary = null,
-        RecordingSetupSegment? segment = null)
+        RecordingSetupSegment? segment = null,
+        GifCapacity? gifCapacity = null,
+        string? gifNotice = null)
     {
         var window = new RecordingSetupWindow(
             captureType,
@@ -212,6 +219,7 @@ public sealed partial class RecordingSetupWindow : Window
             isStudioRecording,
             windowAreaSummary,
             segment);
+        window.ConfigureGifDuration(gifCapacity, gifNotice);
         window.ShowNear(monitor, regionInVirtualDesktop);
         CaptureFlowTrace.Mark("setup: panel shown");
         if (captureType == CaptureType.Video)
@@ -854,18 +862,19 @@ public sealed partial class RecordingSetupWindow : Window
     }
 
     /// <summary>
-    /// GIF setup never gates on device readiness (its device controls are hidden and forced off in
-    /// <see cref="OnStart"/>). For video, Start stays disabled only while an *enabled* audio or
-    /// webcam source's selection is still unresolved/loading — a disabled source never blocks
-    /// Start.
+    /// GIF setup gates only on the chosen duration fitting the measured target (its device
+    /// controls are hidden and forced off in <see cref="OnStart"/>). For video, Start stays
+    /// disabled only while an *enabled* audio or webcam source's selection is still
+    /// unresolved/loading — a disabled source never blocks Start.
     /// </summary>
     private bool IsReadyToStart =>
         _captureType == CaptureType.Gif
-        || (!_microphonePermissionPending
+            ? _gifCapacity?.Fits(_gifDuration) == true
+            : !_microphonePermissionPending
             && !_webcamPermissionPending
             && AudioDevices.IsMicrophoneSelectionReady
             && WebcamOptions.IsWebcamSelectionReady
-            && (!_cameraOnly || WebcamOptions.WebcamEnabled));
+            && (!_cameraOnly || WebcamOptions.WebcamEnabled);
 
     private void UpdateStartButtonEnabled()
     {
@@ -885,7 +894,9 @@ public sealed partial class RecordingSetupWindow : Window
         }
         else
         {
-            var reason = _cameraOnly && _cameraDenied
+            var reason = _captureType == CaptureType.Gif
+                ? "Start recording (unavailable: this GIF can't record here)"
+                : _cameraOnly && _cameraDenied
                 ? "Start recording (camera access is off)"
                 : "Start recording (waiting for microphone/webcam device setup to finish)";
             ToolTipService.SetToolTip(StartButton, reason);
@@ -912,7 +923,80 @@ public sealed partial class RecordingSetupWindow : Window
             WebcamOptions.WebcamSizePreset,
             WebcamOptions.WebcamCornerPosition,
             WebcamOptions.WebcamCornerRadiusOrNull,
-            _showMouseClicks));
+            _showMouseClicks,
+            _gifDuration));
+    }
+
+    /// <summary>
+    /// Fills the GIF Duration menu from the measured capacity. Choices that don't fit are
+    /// disabled, and the reason is shown under the toolbar rather than only on hover.
+    /// </summary>
+    private void ConfigureGifDuration(GifCapacity? capacity, string? notice)
+    {
+        if (_captureType != CaptureType.Gif)
+        {
+            return;
+        }
+
+        _gifCapacity = capacity;
+        GifDurationButton.Visibility = Visibility.Visible;
+        GifManualItem.Text = capacity?.ManualLabel ?? "Manual";
+        ConfigureGifPreset(GifFiveItem, GifTakeDuration.FiveSeconds);
+        ConfigureGifPreset(GifTenItem, GifTakeDuration.TenSeconds);
+
+        string? note;
+        if (capacity is null)
+        {
+            note = "Tiny Clips couldn't measure this target, so it can't record a GIF. Cancel and select it again.";
+        }
+        else
+        {
+            note = capacity.UnavailableReason(GifTakeDuration.FiveSeconds)
+                ?? capacity.UnavailableReason(GifTakeDuration.TenSeconds);
+        }
+
+        if (notice is not null)
+        {
+            note = note is null || note == notice ? notice : $"{notice} {note}";
+        }
+
+        GifDurationNote.Text = note ?? string.Empty;
+        GifDurationNote.Visibility = note is null ? Visibility.Collapsed : Visibility.Visible;
+        SelectGifDuration(GifTakeDuration.Manual);
+    }
+
+    private void ConfigureGifPreset(RadioMenuFlyoutItem item, GifTakeDuration duration)
+    {
+        var reason = _gifCapacity?.UnavailableReason(duration);
+        var available = _gifCapacity?.Fits(duration) == true;
+        var label = GifTakeText.Seconds(duration.Seconds() ?? 0);
+        item.IsEnabled = available;
+        item.Text = available ? label : $"{label} · unavailable";
+        AutomationProperties.SetHelpText(item, available ? $"Records {label}, then finishes the GIF." : reason ?? string.Empty);
+        ToolTipService.SetToolTip(item, available ? null : reason);
+    }
+
+    private void OnGifDurationClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string tag } && Enum.TryParse<GifTakeDuration>(tag, out var duration))
+        {
+            SelectGifDuration(duration);
+        }
+    }
+
+    private void SelectGifDuration(GifTakeDuration duration)
+    {
+        _gifDuration = duration;
+        GifManualItem.IsChecked = duration == GifTakeDuration.Manual;
+        GifFiveItem.IsChecked = duration == GifTakeDuration.FiveSeconds;
+        GifTenItem.IsChecked = duration == GifTakeDuration.TenSeconds;
+        var label = duration.Seconds() is { } seconds ? GifTakeText.Seconds(seconds) : "Manual";
+        GifDurationText.Text = label;
+        var detail = duration == GifTakeDuration.Manual && _gifCapacity is { CanRecord: true } capacity
+            ? $"Manual, up to {GifTakeText.Seconds(capacity.ManualLimitSeconds)}"
+            : label;
+        AutomationProperties.SetName(GifDurationButton, $"GIF duration, {detail}");
+        UpdateStartButtonEnabled();
     }
 
     private void OnCancel(object sender, RoutedEventArgs e) => Complete(null);

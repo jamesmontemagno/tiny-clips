@@ -113,6 +113,50 @@
                             Glyph="&#xE962;" />
                     </ToggleButton>
 
+                    <!-- GIF only: how long the take runs. Unavailable choices say why below. -->
+                    <DropDownButton
+                        x:Name="GifDurationButton"
+                        Height="34"
+                        AutomationProperties.AutomationId="SetupGifDurationButton"
+                        AutomationProperties.Name="GIF duration"
+                        ToolTipService.ToolTip="How long this GIF records"
+                        Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon
+                                AutomationProperties.AccessibilityView="Raw"
+                                FontFamily="Segoe Fluent Icons"
+                                FontSize="14"
+                                Glyph="&#xE916;" />
+                            <TextBlock x:Name="GifDurationText" Text="Manual" />
+                        </StackPanel>
+                        <DropDownButton.Flyout>
+                            <MenuFlyout Placement="Bottom">
+                                <RadioMenuFlyoutItem
+                                    x:Name="GifManualItem"
+                                    AutomationProperties.AutomationId="SetupGifDurationManual"
+                                    Click="OnGifDurationClick"
+                                    GroupName="GifDuration"
+                                    IsChecked="True"
+                                    Tag="Manual"
+                                    Text="Manual" />
+                                <RadioMenuFlyoutItem
+                                    x:Name="GifFiveItem"
+                                    AutomationProperties.AutomationId="SetupGifDurationFive"
+                                    Click="OnGifDurationClick"
+                                    GroupName="GifDuration"
+                                    Tag="FiveSeconds"
+                                    Text="5 s" />
+                                <RadioMenuFlyoutItem
+                                    x:Name="GifTenItem"
+                                    AutomationProperties.AutomationId="SetupGifDurationTen"
+                                    Click="OnGifDurationClick"
+                                    GroupName="GifDuration"
+                                    Tag="TenSeconds"
+                                    Text="10 s" />
+                            </MenuFlyout>
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
+
                     <!--
                         Shown for a recording that was started with Studio recording. It is not a
                         control: it says which of the two tray commands this recording came from.
@@ -209,6 +253,16 @@
                         <FontIcon FontFamily="Segoe Fluent Icons" FontSize="12" Glyph="&#xE711;" />
                     </Button>
                 </StackPanel>
+                <TextBlock
+                    x:Name="GifDurationNote"
+                    MaxWidth="440"
+                    HorizontalAlignment="Left"
+                    AutomationProperties.AutomationId="SetupGifDurationNote"
+                    AutomationProperties.LiveSetting="Polite"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
             </StackPanel>
         </Border>
     </Grid>

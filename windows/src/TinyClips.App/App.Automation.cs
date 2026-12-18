@@ -221,6 +221,13 @@ public partial class App : IAutomationAppActions
             return new(gif.IsPaused ? "paused" : "recording", true, CaptureType.Gif);
         }
 
+        // A GIF that stopped (by Stop or its limit) stays busy until its result is handled,
+        // whether or not the processing window could be shown.
+        if (_gifFinalizing)
+        {
+            return new("processing", true, CaptureType.Gif);
+        }
+
         // An automatic stop has no processing window. The UI still owns the take until
         // OnRecordingEnded publishes its result, even while Studio is moving the files.
         if (_processingIndicator is not null || HasPendingStudioDraftCompletion ||
