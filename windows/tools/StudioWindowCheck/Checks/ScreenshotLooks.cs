@@ -1,0 +1,262 @@
+using System.Reflection;
+using System.Runtime.InteropServices.WindowsRuntime;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
+using Microsoft.UI.Xaml.Controls;
+using TinyClips.App;
+using TinyClips.App.ScreenshotEditor;
+using TinyClips.Core.Capture;
+using TinyClips.Core.Editing;
+using TinyClips.Tools.StudioPreviewCheck;
+using Windows.Foundation;
+using Windows.UI;
+
+namespace TinyClips.Tools.StudioWindowCheck.Checks;
+
+internal sealed partial class WindowChecks
+{
+    private void ScreenshotLooks()
+    {
+        var image = Path.Combine(_services.ExportDirectory, "Look fixture.png");
+        PngWriter.WriteBgra(image, Enumerable.Repeat((byte)255, 320 * 240 * 4).ToArray(), 320, 240);
+        var window = OnUi(() => new ScreenshotEditorWindow(image));
+        var other = OnUi(() => new ScreenshotEditorWindow(image));
+        try
+        {
+            foreach (var editor in new[] { other, window })
+            {
+                OnUi(() => _services.Windows.ActivateWindow(editor));
+                if (OnUi(() => editor.InitialLoad).WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult() != ScreenshotEditorLoadOutcome.Loaded)
+                    throw new InvalidOperationException("Could not load the screenshot fixture.");
+            }
+            OnUi(() => CheckScreenshotLooksAsync(window, other, image)).WaitAsync(TimeSpan.FromSeconds(45)).GetAwaiter().GetResult();
+        }
+        finally
+        {
+            OnUi(window.CloseAfterOpenFailure);
+            OnUi(other.CloseAfterOpenFailure);
+        }
+    }
+
+    private async Task CheckScreenshotLooksAsync(ScreenshotEditorWindow window, ScreenshotEditorWindow second, string image)
+    {
+        static EditorController Controller(ScreenshotEditorWindow target) => (EditorController)typeof(ScreenshotEditorWindow)
+            .GetField("_controller", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(target)!;
+        var editor = Controller(window);
+        var other = Controller(second);
+        var catalog = TinyClips.App.App.Services.GetRequiredService<ScreenshotLookCatalog>();
+        var button = DescendantIn<DropDownButton>(window.Content, "EditorLooksButton")
+            ?? throw new InvalidOperationException("The Looks picker is missing.");
+        var flyout = (Flyout)button.Flyout;
+        flyout.AreOpenCloseAnimationsEnabled = false;
+        var white = Color.FromArgb(255, 255, 255, 255);
+        var navy = Color.FromArgb(255, 12, 32, 76);
+        var coral = Color.FromArgb(255, 255, 122, 107);
+
+        async Task<T> Visible<T>(string id) where T : FrameworkElement
+        {
+            for (var i = 0; i < 100; i++)
+            {
+                await Task.Delay(15);
+                if (flyout.IsOpen && DescendantIn<T>(flyout.Content, id) is { IsLoaded: true, ActualWidth: > 0 } item)
+                    return item;
+            }
+            throw new InvalidOperationException($"Missing Look control: {id} (flyout open: {flyout.IsOpen})");
+        }
+
+        static void Press(Button action)
+        {
+            if (!action.IsEnabled) throw new InvalidOperationException($"Disabled Look action: {AutomationProperties.GetAutomationId(action)}");
+            ((IInvokeProvider)new ButtonAutomationPeer(action)).Invoke();
+        }
+
+        async Task Activate(string id, string? name = null, string? command = null)
+        {
+            flyout.ShowAt(button);
+            var action = await Visible<Button>(id);
+            if (command is not null)
+            {
+                var menu = (MenuFlyout)action.Flyout;
+                menu.ShowAt(action);
+                var item = menu.Items.OfType<MenuFlyoutItem>().Single(i => AutomationProperties.GetAutomationId(i) == command);
+                new MenuFlyoutItemAutomationPeer(item).Invoke();
+                menu.Hide();
+            }
+            else if (name is not null) Press(action);
+            if (name is not null || command is not null)
+            {
+                action = await Visible<Button>("EditorConfirmLook");
+                if (name is not null) (await Visible<TextBox>("EditorLookName")).Text = name;
+                else _report.Check("delete waits for confirmation", catalog.Looks.Any(look => look.Id == editor.ActiveLookId));
+            }
+            var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnClosed(object? sender, object args) => closed.TrySetResult();
+            flyout.Closed += OnClosed;
+            try
+            {
+                Press(action);
+                await closed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            }
+            finally { flyout.Closed -= OnClosed; }
+        }
+
+        _report.Check("a new window starts at Custom without a document edit",
+            !editor.IsDirty && !editor.CanUndo && AutomationProperties.GetName(button) == "Looks, Custom");
+        editor.SetTool(EditTool.Rectangle);
+        editor.SetStrokeColor(navy);
+        editor.SetStrokeThickness(2);
+        await Activate("EditorSaveLookAs", "  Draft  ");
+        var first = catalog.Looks.Single();
+        _report.Check("saving before drawing selects a trimmed name without an edit",
+            first.Name == "Draft" && editor.ActiveLookId == first.Id && !editor.IsDirty && !editor.CanUndo);
+        other.ApplyLook(first);
+        await Activate($"EditorLookMenu_{first.Id:N}", "Product docs", "EditorRenameLook");
+        editor.ApplyCustomSolidBackground(white);
+        editor.SetPadding(0);
+        await Activate("EditorUpdateLook");
+        var docs = catalog.Looks.Single();
+        _report.Check("rename and update share a recipe, not live styles",
+            docs.Id == first.Id && docs.Name == "Product docs" && !editor.IsModified(docs)
+            && other.IsModified(docs) && !other.IsDirty && !other.CanUndo && other.BgStyle == ExportBackgroundStyle.Transparent);
+        editor.SetStrokeColor(coral);
+        editor.SetStrokeThickness(7);
+        editor.SetBackgroundStyle(ExportBackgroundStyle.Gradient);
+        editor.SetCustomBgColor(coral);
+        editor.SetCustomBgColor2(navy);
+        editor.SetGradientDirectionDegrees(35);
+        editor.SetPadding(24);
+        editor.SetCornerRadius(10);
+        editor.SetShadow(5);
+        await Activate("EditorSaveLookAs", "Client demo");
+        var demo = catalog.Looks.Single(l => l.Name == "Client demo");
+        other.ApplyLook(demo);
+        editor.HasPendingCrop = true;
+        editor.ApplyLook(docs);
+        _report.Check("a pending crop blocks a switch without clearing the draft",
+            editor.HasPendingCrop && editor.CaptureLookStyle() == demo.Style);
+        editor.HasPendingCrop = false;
+        await Activate($"EditorLook_{docs.Id:N}");
+        _report.Check("a saved zero overrides the manual background starter",
+            editor.BgStyle == ExportBackgroundStyle.Solid && editor.CanvasPadding == 0 && editor.StrokeColor == navy);
+        editor.SetTool(EditTool.Rectangle);
+        var mark = editor.BeginAnnotation(EditTool.Rectangle, new Point(35, 30));
+        editor.ApplyLook(demo);
+        _report.Check("a drag blocks switching and keeps the in-flight mark",
+            editor.ActiveAnnotation == mark && mark.Color == navy && mark.Thickness == 2 && editor.ActiveLookId == docs.Id);
+        editor.UpdateActiveAnnotationDrag(new Point(35, 30), new Point(92, 80), false);
+        editor.CommitActiveAnnotation();
+        editor.SetStrokeColor(white);
+        var badge = editor.AddCounterAnnotation(new Point(245, 90));
+        var mask = editor.BeginAnnotation(EditTool.Redact, new Point(152, 105));
+        editor.UpdateActiveAnnotationDrag(new Point(152, 105), new Point(168, 135), false);
+        mask.RedactStyle = RedactionStyle.Solid;
+        editor.CommitActiveAnnotation();
+        editor.PlaceLens(new Point(160, 120));
+        var lens = editor.Annotations[^1];
+        editor.Select(mark);
+        _report.Check("editing a selected mark does not modify the Look", !editor.IsModified(docs));
+
+        async Task<byte[]> Render()
+        {
+            using var snapshot = editor.CaptureRenderSnapshot();
+            var frame = snapshot.State.Frame.ImageBounds;
+            var crop = editor.AppliedCrop ?? new PixelRect(0, 0, 320, 240);
+            using var result = await editor.RenderToBitmapAsync(snapshot, CancellationToken.None);
+            if (frame.Width != crop.Width || frame.Height != crop.Height
+                || result.PixelWidth != crop.Width + 2 * editor.CanvasPadding
+                || result.PixelHeight != crop.Height + 2 * editor.CanvasPadding)
+                throw new InvalidOperationException($"Unexpected export: {result.PixelWidth}x{result.PixelHeight}, card {frame}, crop {crop}, padding {editor.CanvasPadding}.");
+            var pixels = new byte[result.PixelWidth * result.PixelHeight * 4];
+            result.CopyToBuffer(pixels.AsBuffer());
+            // Outside the opaque rectangle, but inside the lens's magnified copy of that rectangle.
+            var offset = (((int)frame.Y + 120 - crop.Y) * result.PixelWidth + (int)frame.X + 171 - crop.X) * 4;
+            if (BitConverter.ToUInt32(pixels, offset) != 0xff000000)
+                throw new InvalidOperationException("The lens exposed masked source pixels.");
+            var path = Path.Combine(_services.ExportDirectory, "Look output.png");
+            await ScreenshotExportFile.WriteAsync(path,
+                (temporary, token) => ScreenshotEditorWindow.EncodeBitmapToFileAsync(path, temporary, result, 1, token),
+                CancellationToken.None);
+            var saved = ScreenshotBackgroundDecoder.Decode(path);
+            if (saved.Width != result.PixelWidth || saved.Height != result.PixelHeight || !saved.BgraPixels.SequenceEqual(pixels))
+                throw new InvalidOperationException("The saved PNG differs from the bitmap rendered for Copy.");
+            return pixels;
+        }
+
+        var before = await Render();
+        await Activate($"EditorLook_{demo.Id:N}");
+        var switched = await Render();
+        _report.Check("switching via the flyout leaves the tool, selection, mixed marks and lens masks intact",
+            editor.SelectedAnnotation == mark && editor.Tool == EditTool.Rectangle && editor.RestyleCount == 2
+            && mark.Color == white && badge.Color == navy && editor.CaptureLensPreview(lens).Masks.Single() == mask.Bounds
+            && switched.Length == (320 + 48) * (240 + 48) * 4);
+        await Activate("EditorRestyleMarkup");
+        var restyled = await Render();
+        _report.Check("explicit restyle repaints just the two eligible marks",
+            editor.RestyleCount == 0 && mark.Color == coral && badge.Color == coral && badge.Number == 1
+            && !restyled.SequenceEqual(switched));
+        editor.MoveAnnotationBy(mark, 6, 3);
+        var moved = await Render();
+        await editor.ApplyCropAsync(new PixelRect(10, 10, 280, 200));
+        var cropped = await Render();
+        await Activate($"EditorLookMenu_{demo.Id:N}", command: "EditorDeleteLook");
+        _report.Check("deleting the recipe detaches both windows without changing the crop or paint",
+            editor.ActiveLookId is null && other.ActiveLookId is null && other.CaptureLookStyle() == demo.Style
+            && editor.StrokeColor == coral && cropped.Length == (280 + 48) * (200 + 48) * 4);
+        foreach (var step in new[] { moved, restyled, switched, before })
+        {
+            await editor.UndoAsync();
+            _report.Check("undo reproduces the previous export", (await Render()).SequenceEqual(step));
+            if (step == restyled)
+            {
+                using var saved = editor.CaptureRenderSnapshot();
+                editor.MarkSaved(saved.Revision);
+                editor.RestyleExistingMarkup();
+                _report.Check("a no-op restyle leaves redo and the saved revision intact",
+                    editor.CanApplyLook && editor.RestyleCount == 0 && editor.CanRedo && !editor.IsDirty);
+                editor.Select(null);
+                editor.SetStrokeThickness(11);
+            }
+            if (step == switched)
+                _report.Check("undoing a restyle leaves unrelated defaults alone", editor.StrokeThickness == 11);
+        }
+        _report.Check("undo restores associated defaults and exact mixed colors",
+            editor.StrokeColor == navy && editor.ActiveLookId == docs.Id && mark.Color == white && badge.Color == navy);
+        using (var saved = editor.CaptureRenderSnapshot()) editor.MarkSaved(saved.Revision);
+        editor.ApplyLook(docs);
+        editor.ApplyLook(docs with { Style = docs.Style with { Marks = docs.Style.Marks with { Ink = white } } });
+        _report.Check("a defaults-only switch preserves redo and does not dirty", editor.CanRedo && !editor.IsDirty);
+        foreach (var step in new[] { switched, restyled, moved, cropped })
+        {
+            await editor.RedoAsync();
+            _report.Check("redo reproduces the recorded export without the recipe", (await Render()).SequenceEqual(step));
+        }
+        _report.Check("a deleted Look stays detached and the counter sequence continues",
+            editor.ActiveLookId is null && editor.StrokeColor == coral && editor.AddCounterAnnotation(new Point(130, 80)).Number == 2);
+        var token = editor.BeginBackgroundSelection();
+        try { await editor.ImportBackgroundAsync(image, token); }
+        finally { editor.CancelBackgroundSelection(); }
+        editor.ApplyLook(docs);
+        _report.Check("an image background stays local while padding is applied",
+            editor.CaptureLookStyle().Canvas is { Backdrop: LookBackdrop.Keep, Primary: null, Padding: 0 } && editor.HasBackgroundImage);
+
+        other.SetTool(EditTool.Text);
+        other.SetTextShape(null);
+        var boxed = docs.Style.Marks with { BoxFill = white, BoxBorder = coral };
+        other.ApplyLook(docs with { Style = docs.Style with { Marks = boxed } });
+        _report.Check("a plain default stays plain but retains compatible callout paint",
+            other.TextBoxStyleDefault == TextBoxStyle.Plain && other.CaptureLookStyle().Marks == boxed);
+        other.SetTextShape(CalloutShape.Thought);
+        _report.Check("new callouts use Look swatches and automatic contrast",
+            other.TextBoxStyleDefault.BackgroundColor == white && other.TextBoxStyleDefault.BorderColor == coral
+            && other.TextColorDefault == TextBoxStyle.Ink);
+        other.AddCounterAnnotation(new Point(50, 75));
+        other.DeleteSelected();
+        other.AddCounterAnnotation(new Point(45, 50));
+        await other.UndoAsync();
+        _report.Check("history preserves the next number even after an earlier badge was deleted",
+            other.AddCounterAnnotation(new Point(55, 50)).Number == 2);
+    }
+}

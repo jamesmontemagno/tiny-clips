@@ -123,6 +123,7 @@ public sealed partial class EditorInspector : UserControl
         InitializeShapeControls();
         InitializeBackgroundControls();
         InitializeEmojiControls();
+        AttachLooks();
 
         foreach (var slider in new[] { LensZoomSlider, LensSizeSlider })
         {
@@ -1467,6 +1468,9 @@ public sealed partial class EditorInspector : UserControl
             BackgroundStyleChoice.SelectedIndex = _isBrowsingBackgroundImages ? 3 : (int)_controller.BgStyle;
             BackgroundStyleChoice.IsEnabled = !_backgroundSelectionBusy;
             PaddingSlider.Value = _controller.CanvasPadding;
+            CornerSlider.Value = _controller.CanvasCornerRadius;
+            ShadowSlider.Value = _controller.CanvasShadow;
+            GradientDirectionSlider.Value = _controller.GradientDirectionDegrees;
             UpdateSliderHeaders();
             BackgroundGallery.IsEnabled = !_backgroundSelectionBusy;
             BackgroundGallery.SetSelectedFileName(_controller.BgStyle == ExportBackgroundStyle.Image ? _controller.BackgroundFileName : null);

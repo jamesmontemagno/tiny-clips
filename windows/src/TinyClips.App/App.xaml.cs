@@ -211,6 +211,8 @@ public partial class App : Application
             .AddSingleton<IStudioPreviewViewFactory, StudioPreviewViewFactory>()
             .AddSingleton<StudioWindowService>()
             .AddSingleton<StudioRecentDrafts>()
+            .AddSingleton(_ => new ScreenshotLookCatalog(
+                Path.Combine(ClipsLibraryPaths.LocalDataDirectory(), "TinyClips", "ScreenshotLooks.json")))
             .AddSingleton(provider => new ScreenshotTemporaryCleanupService(
                 provider.GetRequiredService<ScreenshotTemporaryFileStore>()))
             .AddSingleton<AgentControlService>(CreateAgentControlService)

@@ -334,6 +334,7 @@ public sealed partial class EditorCanvas : UserControl
             // lost involuntarily" — seeing null here lets it no-op instead of recursing back into
             // this same cleanup.
             _capturedPointer = null;
+            _controller.IsCapturingPointer = false;
             OverlayCanvas.ReleasePointerCapture(pointer);
         }
 
@@ -2031,6 +2032,7 @@ public sealed partial class EditorCanvas : UserControl
         _cropBounds = pixels;
         PositionCropSelection();
         if (_controller.Tool == EditTool.Crop) UpdateHint();
+        _controller.HasPendingCrop = CropDraftDiffers;
         if (preview) return;
         CropSelectionAvailabilityChanged?.Invoke(this, CropDraftDiffers);
         UpdateCanvasAccessibleName(_controller.SelectedAnnotation);
@@ -2107,7 +2109,11 @@ public sealed partial class EditorCanvas : UserControl
 
     private void CaptureInteraction(Pointer pointer)
     {
-        if (OverlayCanvas.CapturePointer(pointer)) _capturedPointer = pointer;
+        if (OverlayCanvas.CapturePointer(pointer))
+        {
+            _capturedPointer = pointer;
+            _controller.IsCapturingPointer = true;
+        }
         else CancelActiveInteraction();
     }
 
@@ -2524,6 +2530,13 @@ public sealed partial class EditorCanvas : UserControl
 
     // -- Text entry ----------------------------------------------------------------------------
 
+    private async Task<ContentDialogResult> ShowTextEntryAsync(TextEntryDialog dialog)
+    {
+        _controller.IsEnteringText = true;
+        try { return await dialog.ShowAsync(); }
+        finally { _controller.IsEnteringText = false; }
+    }
+
     private async void BeginTextEntry(Point canvasPoint)
     {
         if (_controller.Bitmap is not { } bitmap) return;
@@ -2543,11 +2556,12 @@ public sealed partial class EditorCanvas : UserControl
             key: _controller.StrokeColor, imageWidth: bitmap.PixelWidth)
         {
             XamlRoot = XamlRoot,
+            NewTextLook = _controller.NewTextLook,
         };
 
         while (true)
         {
-            var result = await dialog.ShowAsync();
+            var result = await ShowTextEntryAsync(dialog);
             if ((result != ContentDialogResult.Primary && !dialog.IsKeyboardConfirmed) || string.IsNullOrWhiteSpace(dialog.ResultText))
                 return;
             var pixel = _controller.CanvasToPixel(canvasPoint, ImageHost.ActualWidth, ImageHost.ActualHeight);
@@ -2572,7 +2586,7 @@ public sealed partial class EditorCanvas : UserControl
 
         while (true)
         {
-            var result = await dialog.ShowAsync();
+            var result = await ShowTextEntryAsync(dialog);
             if (result != ContentDialogResult.Primary && !dialog.IsKeyboardConfirmed) return;
             if (_controller.TryUpdateTextAnnotation(ann, dialog.Result, out var error)) return;
             await ShowCalloutErrorAsync(error);
