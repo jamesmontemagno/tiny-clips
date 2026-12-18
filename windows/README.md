@@ -666,8 +666,9 @@ automation review does not replace the documented hands-on results.
   current version. Both routes install the same signed x64/ARM64 MSIX, which bundles the .NET
   runtime and Windows App SDK runtime. Clean Windows 11 machines need no separate runtime
   installation. Installs made through the `.appinstaller` check for signed updates in the
-  background and on launch; winget installs update with `winget upgrade`. Both operate on the same
-  package family. Fully free.
+  background and on launch. When **Settings → About** finds a newer version, **Update now**
+  installs it from the same feed and restarts the app. winget installs update with `winget upgrade`.
+  Both operate on the same package family. Fully free.
 - **Microsoft Store:** Store-managed updates only. Store packages do not include the direct
   `.appinstaller` update channel. Feature set matches Direct; no Windows Pro tier. Settings adds an
   optional **Support** page with monthly, yearly, and one-time supporter plans, which unlock no

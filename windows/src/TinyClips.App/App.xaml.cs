@@ -1513,6 +1513,7 @@ public partial class App : Application
 
         var captureFlowCts = new CancellationTokenSource();
         _captureFlowCts = captureFlowCts;
+        CancelUpdateChecks();
         var captureFlowEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _captureFlowEnded = captureFlowEnded;
         Task? recorderPrepare = null;
@@ -2435,6 +2436,14 @@ public partial class App : Application
             return;
         }
 
+        // Agent scrolling captures start here without the capture flow.
+        if (isAutomation && _isInstallingPackageUpdate)
+        {
+            throw new InvalidOperationException("An update is being installed. Try again after Tiny Clips restarts.");
+        }
+
+        CancelUpdateChecks();
+
         if (!isAutomation && !ScreenshotOutputPolicy.Read(settings).HasAnyOutput)
         {
             ReportScreenshotOutputProblem(NoScreenshotOutputMessage);
@@ -3276,8 +3285,14 @@ public partial class App : Application
 
     private async Task RunStartupUpdateCheckAsync()
     {
-        var result = await CheckForUpdatesAsync(isManualCheck: false);
-        if (result.Status == AppUpdateStatus.UpdateAvailable)
+        // A capture can start before this runs; never check during one.
+        if (BeginUpdateCheck(out _) is not { } cancellationToken)
+        {
+            return;
+        }
+
+        var result = await CheckForUpdatesAsync(isManualCheck: false, cancellationToken);
+        if (result?.Status == AppUpdateStatus.UpdateAvailable)
         {
             ShowUpdateCheckNotification(
                 "Update available",
@@ -3287,9 +3302,18 @@ public partial class App : Application
 
     private async Task CheckForUpdatesFromTrayAsync()
     {
-        var result = await CheckForUpdatesAsync(isManualCheck: true);
-        switch (result.Status)
+        if (BeginUpdateCheck(out var reason) is not { } cancellationToken)
         {
+            ShowUpdateCheckNotification("Couldn't check for updates", reason ?? "Please try again later.");
+            return;
+        }
+
+        // Null when a capture started meanwhile: stay quiet rather than notify during it.
+        var result = await CheckForUpdatesAsync(isManualCheck: true, cancellationToken);
+        switch (result?.Status)
+        {
+            case null:
+                break;
             case AppUpdateStatus.UpToDate:
                 ShowUpdateCheckNotification("You're up to date", $"Tiny Clips {result.CurrentVersion} is current.");
                 break;
@@ -3302,15 +3326,23 @@ public partial class App : Application
         }
     }
 
-    private async Task<AppUpdateCheckResult> CheckForUpdatesAsync(bool isManualCheck)
+    /// <summary>Checks for updates, or returns null when a capture started and cancelled the check.</summary>
+    private async Task<AppUpdateCheckResult?> CheckForUpdatesAsync(bool isManualCheck, CancellationToken cancellationToken)
     {
         var currentVersion = AppVersionInfo.GetCurrentVersion();
         try
         {
             var updateService = Services.GetRequiredService<IAppUpdateService>();
-            var result = await updateService.CheckForUpdatesAsync(currentVersion);
+            var result = await updateService.CheckForUpdatesAsync(currentVersion, cancellationToken);
+            // The request can finish just before a capture starts and cancels the check.
+            cancellationToken.ThrowIfCancellationRequested();
             Debug.WriteLine($"Update check ({(isManualCheck ? "manual" : "startup")}): {result.Status}, current={result.CurrentVersion}, latest={result.LatestVersion}");
             return result;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            Debug.WriteLine($"Update check ({(isManualCheck ? "manual" : "startup")}) stopped: a capture started.");
+            return null;
         }
         catch (Exception ex)
         {
@@ -3621,6 +3653,7 @@ public partial class App : Application
                 if (!CanRecordStudioSegment()) throw new InvalidOperationException("Finish the current capture before recording narration.");
                 using var flow = CancellationTokenSource.CreateLinkedTokenSource(token);
                 _captureFlowCts = flow;
+                CancelUpdateChecks();
                 try
                 {
                     await editor.RecordNarrationAsync(device,

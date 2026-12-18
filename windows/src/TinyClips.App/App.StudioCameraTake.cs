@@ -64,6 +64,7 @@ public partial class App
         // The same marker a capture that is being set up uses, so nothing else starts meanwhile.
         using var flow = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _captureFlowCts = flow;
+        CancelUpdateChecks();
 
         try
         {

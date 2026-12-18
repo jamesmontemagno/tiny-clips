@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
@@ -143,11 +144,13 @@ public sealed partial class AboutSettingsSection : UserControl
             UpdateStatusText.Text = "Check for updates to see whether a newer version is available.";
             CopyWingetCommandButton.Visibility = Visibility.Collapsed;
             OpenLatestReleaseButton.Visibility = Visibility.Collapsed;
+            InstallUpdateButton.Visibility = Visibility.Collapsed;
             _latestReleaseUri = null;
             return;
         }
 
         _latestReleaseUri = result.ReleaseUri;
+        InstallUpdateButton.Visibility = Visibility.Collapsed;
         switch (result.Status)
         {
             case AppUpdateStatus.UpToDate:
@@ -159,6 +162,7 @@ public sealed partial class AboutSettingsSection : UserControl
                 UpdateStatusText.Text = $"Update available: v{result.LatestVersion} (current v{result.CurrentVersion}).";
                 CopyWingetCommandButton.Visibility = Visibility.Visible;
                 OpenLatestReleaseButton.Visibility = result.ReleaseUri is not null ? Visibility.Visible : Visibility.Collapsed;
+                InstallUpdateButton.Visibility = TryGetAppInstallerFeed() is not null ? Visibility.Visible : Visibility.Collapsed;
                 break;
             default:
                 UpdateStatusText.Text = $"Couldn't check for updates: {result.Message ?? "Unknown error."}";
@@ -166,17 +170,30 @@ public sealed partial class AboutSettingsSection : UserControl
                 OpenLatestReleaseButton.Visibility = Visibility.Collapsed;
                 break;
         }
+
+        FrameworkElementAutomationPeer.CreatePeerForElement(UpdateStatusText)
+            ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     private async void OnCheckForUpdatesClicked(object sender, RoutedEventArgs e)
     {
+        if (!TryBeginUpdateCheck(UpdateStatusText, out var cancellationToken))
+        {
+            return;
+        }
+
         try
         {
             CheckForUpdatesButton.IsEnabled = false;
             UpdateStatusText.Text = "Checking for updates...";
 
-            var result = await _updateService.CheckForUpdatesAsync(AppVersionInfo.GetCurrentVersion());
+            var result = await _updateService.CheckForUpdatesAsync(AppVersionInfo.GetCurrentVersion(), cancellationToken);
             ApplyUpdateCheckResult(result);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            ApplyUpdateCheckResult(_updateService.LastResult);
+            SetStatus(UpdateStatusText, CheckStoppedByCaptureMessage);
         }
         catch (Exception ex)
         {
@@ -189,27 +206,45 @@ public sealed partial class AboutSettingsSection : UserControl
         }
     }
 
+    private async void OnInstallUpdateClicked(object sender, RoutedEventArgs e)
+    {
+        if (TryGetAppInstallerFeed() is not { } feed)
+        {
+            InstallUpdateButton.Visibility = Visibility.Collapsed;
+            SetStatus(UpdateStatusText, "This install has no App Installer update feed. Use winget or the latest release instead.");
+            return;
+        }
+
+        await InstallUpdateAsync(feed, InstallUpdateButton, CheckForUpdatesButton, UpdateStatusText);
+    }
+
     private async void OnCheckForNightlyUpdatesClicked(object sender, RoutedEventArgs e)
     {
+        InstallNightlyUpdateButton.Visibility = Visibility.Collapsed;
+        if (!TryBeginUpdateCheck(NightlyUpdateStatusText, out var cancellationToken))
+        {
+            return;
+        }
+
         CheckForNightlyUpdatesButton.IsEnabled = false;
         try
         {
             SetNightlyUpdateStatus("Checking for Nightly updates...");
 
-            // Windows denies update queries on Package.Current itself.
-            var package = new PackageManager().FindPackageForUser(string.Empty, Package.Current.Id.FullName);
-            if (package?.GetAppInstallerInfo() is null)
+            var package = App.FindAppInstallerPackage();
+            if (package is null)
             {
                 SetNightlyUpdateStatus("No App Installer update feed is registered. Use the Nightly installer to enable updates.");
                 return;
             }
 
-            var result = await package.CheckUpdateAvailabilityAsync();
+            var result = await package.CheckUpdateAvailabilityAsync().AsTask(cancellationToken);
             switch (result.Availability)
             {
                 case PackageUpdateAvailability.Available:
                 case PackageUpdateAvailability.Required:
-                    SetNightlyUpdateStatus("A Nightly update is available. Get the Nightly installer to update now.");
+                    InstallNightlyUpdateButton.Visibility = Visibility.Visible;
+                    SetNightlyUpdateStatus("A Nightly update is available. Update now to install it; Tiny Clips closes and reopens.");
                     break;
                 case PackageUpdateAvailability.NoUpdates:
                     SetNightlyUpdateStatus("You're on the latest Nightly build.");
@@ -219,6 +254,10 @@ public sealed partial class AboutSettingsSection : UserControl
                     SetNightlyUpdateStatus("Couldn't check for Nightly updates. Try again or get the latest Nightly installer.");
                     break;
             }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            SetNightlyUpdateStatus(CheckStoppedByCaptureMessage);
         }
         catch (Exception ex)
         {
@@ -231,10 +270,120 @@ public sealed partial class AboutSettingsSection : UserControl
         }
     }
 
-    private void SetNightlyUpdateStatus(string message)
+    private async void OnInstallNightlyUpdateClicked(object sender, RoutedEventArgs e)
     {
-        NightlyUpdateStatusText.Text = message;
-        FrameworkElementAutomationPeer.CreatePeerForElement(NightlyUpdateStatusText)
+        if (TryGetAppInstallerFeed() is not { } feed)
+        {
+            InstallNightlyUpdateButton.Visibility = Visibility.Collapsed;
+            SetNightlyUpdateStatus("No App Installer update feed is registered. Use the Nightly installer to enable updates.");
+            return;
+        }
+
+        await InstallUpdateAsync(feed, InstallNightlyUpdateButton, CheckForNightlyUpdatesButton, NightlyUpdateStatusText);
+    }
+
+    /// <summary>Installs from the App Installer feed; on success Windows closes and reopens Tiny Clips.</summary>
+    private async Task InstallUpdateAsync(Uri feed, Button installButton, Button checkButton, TextBlock status)
+    {
+        if (AppInstance is not { } app)
+        {
+            return;
+        }
+
+        installButton.IsEnabled = false;
+        checkButton.IsEnabled = false;
+        try
+        {
+            SetStatus(status, "Downloading the update... Tiny Clips closes and reopens when it's installed.");
+            var lastReported = -1;
+            var progress = new Progress<double>(percent =>
+            {
+                // Announce in steps of ten so a screen reader isn't flooded.
+                var step = (int)percent / 10 * 10;
+                if (step > lastReported)
+                {
+                    lastReported = step;
+                    SetStatus(status, $"Installing the update ({step}%)... Tiny Clips closes and reopens when it's done.");
+                }
+            });
+
+            var result = await app.InstallAppInstallerUpdateAsync(feed, progress);
+            switch (result.Status)
+            {
+                case PackageUpdateInstallStatus.Installed:
+                    installButton.Visibility = Visibility.Collapsed;
+                    SetStatus(status, "The update is installed. Restart Tiny Clips to finish.");
+                    break;
+                case PackageUpdateInstallStatus.UpToDate:
+                    installButton.Visibility = Visibility.Collapsed;
+                    SetStatus(status, "The update feed has nothing newer yet. Try again later, or use winget or the latest release.");
+                    break;
+                case PackageUpdateInstallStatus.Blocked:
+                    SetStatus(status, result.Message ?? "The update can't be installed right now.");
+                    break;
+                default:
+                    SetStatus(status, $"Couldn't install the update: {result.Message ?? "Unknown error."}");
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            // An async void caller: an exception that got out would end the app.
+            Debug.WriteLine($"Installing the update failed unexpectedly: {ex}");
+            SetStatus(status, "Couldn't install the update. Try again later.");
+        }
+        finally
+        {
+            installButton.IsEnabled = true;
+            checkButton.IsEnabled = true;
+        }
+    }
+
+    private static App? AppInstance => Application.Current as App;
+
+    private const string CheckStoppedByCaptureMessage = "A capture started, so the update check stopped. Check again when it's finished.";
+
+    /// <summary>
+    /// Starts a check that a capture starting meanwhile cancels, or shows why it can't run now.
+    /// </summary>
+    private static bool TryBeginUpdateCheck(TextBlock status, out CancellationToken cancellationToken)
+    {
+        cancellationToken = CancellationToken.None;
+        if (AppInstance is not { } app)
+        {
+            return true;
+        }
+
+        if (app.BeginUpdateCheck(out var reason) is not { } token)
+        {
+            SetStatus(status, reason ?? "Try again later.");
+            return false;
+        }
+
+        cancellationToken = token;
+        return true;
+    }
+
+    private static Uri? TryGetAppInstallerFeed()
+    {
+        try
+        {
+            return App.FindAppInstallerPackage()?.GetAppInstallerInfo()?.Uri;
+        }
+        catch (Exception ex)
+        {
+            // An unpackaged run has no Package.Current.
+            Debug.WriteLine($"Reading the App Installer feed failed: {ex}");
+            return null;
+        }
+    }
+
+    private void SetNightlyUpdateStatus(string message) => SetStatus(NightlyUpdateStatusText, message);
+
+    private static void SetStatus(TextBlock status, string message)
+    {
+        status.Text = message;
+        FrameworkElementAutomationPeer.CreatePeerForElement(status)
             ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 

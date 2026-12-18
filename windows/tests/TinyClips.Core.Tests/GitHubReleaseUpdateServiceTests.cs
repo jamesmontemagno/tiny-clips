@@ -69,6 +69,21 @@ public sealed class GitHubReleaseUpdateServiceTests
     }
 
     [Fact]
+    public async Task CheckForUpdatesAsync_Throws_AndKeepsLastResult_WhenCallerCancels()
+    {
+        var service = CreateService("[]", HttpStatusCode.Forbidden);
+        await service.CheckForUpdatesAsync(new Version(1, 5, 2), TestContext.Current.CancellationToken);
+        var previous = service.LastResult;
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => service.CheckForUpdatesAsync(new Version(1, 5, 2), cancelled.Token));
+
+        Assert.Same(previous, service.LastResult);
+    }
+
+    [Fact]
     public void TryParseVersionTag_ReturnsFalse_ForNegativeSegment()
     {
         var parsed = GitHubReleaseUpdateService.TryParseVersionTag("v1.-1.0", out _);

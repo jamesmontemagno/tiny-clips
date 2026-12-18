@@ -49,6 +49,7 @@
                                 TextWrapping="Wrap" />
                             <TextBlock
                                 x:Name="UpdateStatusText"
+                                AutomationProperties.LiveSetting="Polite"
                                 FontSize="12"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Text="Check for updates to see whether a newer version is available."
@@ -62,6 +63,14 @@
                                     HorizontalAlignment="Left"
                                     Content="Check for updates"
                                     Click="OnCheckForUpdatesClicked" />
+                                <Button
+                                    x:Name="InstallUpdateButton"
+                                    HorizontalAlignment="Left"
+                                    AutomationProperties.HelpText="Downloads and installs the update. Tiny Clips closes and reopens."
+                                    Content="Update now"
+                                    Style="{StaticResource AccentButtonStyle}"
+                                    Visibility="Collapsed"
+                                    Click="OnInstallUpdateClicked" />
                                 <Button
                                     x:Name="CopyWingetCommandButton"
                                     HorizontalAlignment="Left"
@@ -105,6 +114,13 @@
                                     x:Name="CheckForNightlyUpdatesButton"
                                     Content="Check for updates"
                                     Click="OnCheckForNightlyUpdatesClicked" />
+                                <Button
+                                    x:Name="InstallNightlyUpdateButton"
+                                    AutomationProperties.HelpText="Downloads and installs the Nightly update. Tiny Clips closes and reopens."
+                                    Content="Update now"
+                                    Style="{StaticResource AccentButtonStyle}"
+                                    Visibility="Collapsed"
+                                    Click="OnInstallNightlyUpdateClicked" />
                                 <HyperlinkButton
                                     Content="Get Nightly installer"
                                     NavigateUri="https://github.com/jamesmontemagno/tiny-clips/releases/tag/windows-nightly" />

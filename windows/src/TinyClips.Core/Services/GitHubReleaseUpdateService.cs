@@ -83,7 +83,8 @@ public sealed partial class GitHubReleaseUpdateService : IAppUpdateService
                 ? Save(AppUpdateCheckResult.UpdateAvailable(currentVersion, latestVersion, releaseUri))
                 : Save(AppUpdateCheckResult.UpToDate(currentVersion, latestVersion, releaseUri));
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException
+            && !cancellationToken.IsCancellationRequested)
         {
             return Save(AppUpdateCheckResult.Failed(currentVersion, ex.Message));
         }

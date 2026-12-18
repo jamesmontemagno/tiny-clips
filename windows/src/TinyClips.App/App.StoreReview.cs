@@ -45,6 +45,7 @@ public partial class App
             GetStoreReviewPromptCoordinator().ShowManualPrompt();
         }
     }
+#endif
 
     private bool HasOpenCaptureEditor() =>
         _editorWindows.Count > 0
@@ -57,6 +58,7 @@ public partial class App
         || _processingIndicator is not null
         || IsAnyRecordingActive();
 
+#if TINYCLIPS_STORE_BUILD
     private void OnStudioEditorClosed(object? sender, EventArgs e)
     {
         _dispatcher?.TryEnqueue(() =>
