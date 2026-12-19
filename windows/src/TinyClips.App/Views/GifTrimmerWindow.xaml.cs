@@ -241,16 +241,8 @@ public sealed partial class GifTrimmerWindow : Window
         else if (_invalidLimit is not null) SetStatus(_invalidLimit);
         else if (session?.Error is { } error) SetStatus(error);
         else if (session?.IsMeasuring == true) SetStatus("Measuring…");
-        else if (winner is not null)
-        {
-            SetStatus(session is { CanSave: false, ShowingFit: false } ? "Preview Fitted to save." : string.Empty);
-        }
-        else if (session?.Result is { } miss && session.Limit is { } cap)
-        {
-            var over = miss.SmallestBytes - cap.Bytes;
-            var detail = over == 0 ? "at limit; needs 1 byte less" : $"{over:N0} over limit";
-            SetStatus($"Smallest tried: {miss.SmallestBytes:N0} bytes ({detail}).");
-        }
+        else if (session?.Result is not null)
+            SetStatus(winner is not null && !session.CanSave && !session.ShowingFit ? "Preview Fitted to save." : string.Empty);
         else if (fitting) SetStatus("Measurement canceled.");
         else if (session is not null) SetStatus(IsVideoSelection
             ? "Saves a GIF and returns to the video."
@@ -279,14 +271,19 @@ public sealed partial class GifTrimmerWindow : Window
 
     private void SetStatus(string message)
     {
-        if (_session?.Result?.Winner is { } winner)
+        var detail = message;
+        if (_session is { Result: { } result, Limit: { } limit })
         {
-            var measured = $"{winner.ByteCount:N0} bytes measured";
-            message = message.Length == 0 ? measured : $"{measured}\n{message}";
+            var bytes = result.Winner?.ByteCount ?? result.SmallestBytes;
+            var note = message.Length == 0 ? string.Empty : $"\n{message}";
+            message = GifEditorSession.FileSizeStatus(bytes, limit.Bytes) + note;
+            detail = GifEditorSession.FileSizeStatus(bytes, limit.Bytes, includeBytes: true) + note;
         }
-        AutomationProperties.SetHelpText(SaveTrimmedButton, $"{ResultSummary.Text}. {message}");
-        if (StatusText.Text == message) return;
+        AutomationProperties.SetHelpText(SaveTrimmedButton, $"{ResultSummary.Text}. {detail}");
+        if (StatusText.Text == message && Equals(ToolTipService.GetToolTip(StatusText), detail)) return;
         StatusText.Text = message;
+        AutomationProperties.SetHelpText(StatusText, detail == message ? string.Empty : detail);
+        ToolTipService.SetToolTip(StatusText, detail);
         Announce(StatusText);
     }
 

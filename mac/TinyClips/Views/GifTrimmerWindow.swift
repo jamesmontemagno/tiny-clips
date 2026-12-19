@@ -239,8 +239,8 @@ private struct GifTrimmerView: View {
     @AccessibilityFocusState private var accessibleFocus: Control?
 
     private var outputDescription: String {
-        let status = model.status
-        return status.isEmpty ? model.outputSummary : "\(model.outputSummary). \(status)"
+        let detail = model.statusDetail
+        return detail.isEmpty ? model.outputSummary : "\(model.outputSummary). \(detail)"
     }
 
     var body: some View {
@@ -315,15 +315,12 @@ private struct GifTrimmerView: View {
                 .labelsHidden().pickerStyle(.menu).fixedSize().accessibilityLabel("Output speed")
                 .help("Change the speed of both the preview and the saved GIF.")
                 fitButton
-                if sourceURL != nil {
-                    Menu {
-                        Button("Delete Original…", systemImage: "trash", role: .destructive) {
-                            model.stopPlayback()
-                            showDeleteConfirmation = true
-                        }
-                    } label: { Image(systemName: "ellipsis.circle") }
-                    .menuIndicator(.hidden).fixedSize()
-                    .accessibilityLabel("Original GIF actions").help("Delete the original GIF after confirmation")
+                if sourceURL != nil, !discardsCaptureOnCancel, !model.source.isVideo {
+                    Button("Delete Original…", systemImage: "trash", role: .destructive) {
+                        model.stopPlayback()
+                        showDeleteConfirmation = true
+                    }
+                    .labelStyle(.iconOnly).help("Delete the original GIF after confirmation")
                 }
             }
         }
@@ -419,7 +416,9 @@ private struct GifTrimmerView: View {
                 Text(model.outputSummary).font(.headline)
                 let status = model.status
                 if !status.isEmpty {
-                    Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(3).help(status)
+                    let detail = model.statusDetail
+                    Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                        .help(detail).accessibilityLabel(detail)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)

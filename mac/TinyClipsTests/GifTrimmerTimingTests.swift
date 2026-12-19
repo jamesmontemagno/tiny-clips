@@ -337,6 +337,19 @@ final class GifTrimmerTimingTests: XCTestCase {
     }
 
     @MainActor
+    func testFileSizeShowsReadableDecimalUnitsAndKeepsStrictLimitDifferencesVisible() {
+        let cap = 1_000_000
+        let separator = Locale.current.decimalSeparator ?? "."
+        XCTAssertEqual(GifTrimmerViewModel.fileSizeStatus(512, limit: cap), "File size: 512 bytes")
+        XCTAssertEqual(GifTrimmerViewModel.fileSizeStatus(214_023, limit: cap), "File size: 214 KB")
+        XCTAssertTrue(GifTrimmerViewModel.fileSizeStatus(214_023, limit: cap, includingBytes: true).contains("\(214_023.formatted()) bytes"))
+        XCTAssertEqual(GifTrimmerViewModel.fileSizeStatus(1_249_678, limit: 2 * cap), "File size: 1\(separator)25 MB")
+        XCTAssertEqual(GifTrimmerViewModel.fileSizeStatus(cap - 1, limit: cap), "File size: 999\(separator)999 KB")
+        XCTAssertEqual(GifTrimmerViewModel.fileSizeStatus(cap, limit: cap), "Smallest tried: 1 MB. At the limit; needs 1 byte less.")
+        XCTAssertEqual(GifTrimmerViewModel.fileSizeStatus(cap + 1, limit: cap), "Smallest tried: 1\(separator)000001 MB. 1 byte over limit.")
+    }
+
+    @MainActor
     func testComparingAndCancelingCropKeepsMeasuredOutputDistinctFromSourceSelection() async throws {
         let images = try makeData().frames
         let input = VideoFrames([images[0], images[0], images[2]])
@@ -357,7 +370,8 @@ final class GifTrimmerTimingTests: XCTestCase {
         XCTAssertEqual(model.currentFrameIndex, 1)
         XCTAssertEqual(model.selectionSummary, "3 of 3 source frames selected")
         XCTAssertEqual(model.outputSummary, summary)
-        XCTAssertTrue(model.status.contains("\(winner.byteCount.formatted()) bytes"))
+        XCTAssertTrue(model.status.hasPrefix("File size: "))
+        XCTAssertTrue(model.statusDetail.contains("\(winner.byteCount.formatted()) bytes"))
         XCTAssertTrue(model.canSave)
         model.trimStartFrame = 1
         XCTAssertNil(model.winner)

@@ -23,7 +23,7 @@
         </TitleBar>
 
         <Grid Grid.Row="1" Margin="12,0,12,8">
-            <Grid x:Name="EditTools" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="6">
+            <Grid x:Name="EditTools" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="4">
                 <Button
                     x:Name="CropButton"
                     Padding="8,5"
@@ -51,7 +51,7 @@
                     x:Name="SpeedCombo"
                     Grid.Column="4"
                     VerticalAlignment="Center"
-                    MinWidth="84"
+                    MinWidth="76"
                     AutomationProperties.AutomationId="GifSpeedCombo"
                     AutomationProperties.HelpText="Changes the speed of both the preview and the saved GIF."
                     AutomationProperties.Name="Output speed"
@@ -72,7 +72,7 @@
                     <ComboBoxItem Content="4x" Tag="4" />
                     <ComboBoxItem Content="5x" Tag="5" />
                 </ComboBox>
-                <DropDownButton x:Name="LimitButton" Grid.Column="5" MaxWidth="200" VerticalAlignment="Stretch"
+                <DropDownButton x:Name="LimitButton" Grid.Column="5" Padding="6,5" MaxWidth="180" VerticalAlignment="Stretch"
                                 AutomationProperties.AutomationId="GifFitLimit">
                     <Viewbox StretchDirection="DownOnly">
                         <TextBlock x:Name="LimitLabel" MaxWidth="220" Text="File size limit: Off" TextTrimming="CharacterEllipsis" />
@@ -111,22 +111,23 @@
                         </Flyout>
                     </DropDownButton.Flyout>
                 </DropDownButton>
-                <Button
+                <DropDownButton
                     x:Name="OriginalButton"
                     Grid.Column="6"
-                    Width="36"
-                    Padding="0"
+                    Padding="6,5"
                     VerticalAlignment="Stretch"
                     AutomationProperties.Name="Original GIF actions"
                     ToolTipService.ToolTip="Keep or delete the original GIF">
-                    <FontIcon AutomationProperties.AccessibilityView="Raw" Glyph="&#xE712;" />
-                    <Button.Flyout>
+                    <studio:StudioButtonLabel Glyph="&#xE8A5;" Text="Original" />
+                    <DropDownButton.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedRight">
                             <MenuFlyoutItem
                                 AutomationProperties.AutomationId="GifSaveOriginalButton"
+                                AutomationProperties.HelpText="Close without saving edits."
                                 Click="OnDone"
                                 Icon="Accept"
-                                Text="Keep original" />
+                                Text="Keep original"
+                                ToolTipService.ToolTip="Close without saving edits" />
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem
                                 AutomationProperties.AutomationId="GifDeleteButton"
@@ -134,8 +135,8 @@
                                 Icon="Delete"
                                 Text="Delete original…" />
                         </MenuFlyout>
-                    </Button.Flyout>
-                </Button>
+                    </DropDownButton.Flyout>
+                </DropDownButton>
             </Grid>
             <Grid x:Name="CropTools" ColumnDefinitions="*,Auto" ColumnSpacing="6" RowDefinitions="Auto,Auto"
                   Visibility="Collapsed" SizeChanged="OnActionsSizeChanged">
@@ -323,8 +324,7 @@
                     MaxLines="3"
                     Text="Opening GIF…"
                     TextTrimming="CharacterEllipsis"
-                    TextWrapping="Wrap"
-                    ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                    TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel
                 x:Name="SaveActions"

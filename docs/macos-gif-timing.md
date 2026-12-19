@@ -51,10 +51,12 @@ delays. Only then does **Preview only** offer **Edited** and **Fitted** at the
 same instant. **Zoom** fits the preview to the window or shows one image pixel
 per physical display pixel at **1:1**. Neither control changes the output.
 The trim range counts selected source frames. Beside **Save fitted copy**,
-check the fitted dimensions, frame count, duration and exact bytes. Save writes
-only that measured GIF, strictly below the limit, to a unique new file.
-A material edit invalidates the result immediately. If none fit, the smallest
-attempt is shown; use **Adjust** to crop, shorten the range, raise the limit or turn it off.
+check the fitted dimensions, frame count, duration and **File size** in bytes,
+KB or MB. Hover over the size for the exact byte count, also available to
+screen readers. Save writes only that measured GIF, strictly below the limit,
+to a unique new file. A material edit invalidates the result immediately. If
+none fit, the smallest attempt and how far it missed are shown; use **Adjust**
+to crop, shorten the range, raise the limit or turn it off.
 No candidate is sent to Recent, Library, clipboard or notifications. There is
 no change to Agent Control or recording limits.
 

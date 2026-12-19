@@ -21,7 +21,7 @@ All notable changes to this project will be documented in this file.
   - **Save Recording**, **Save Selection Only**, or **Save Both** for an unsaved take. To save both, turn on **Also keep full recording**.
 
   Frame actions moved to a **Frame** menu, and **Delete Original…** moved to the **More** menu.
-- The GIF editor gives the picture more room, especially in **Crop**. **Frame** lets you save or copy the displayed frame or save all source frames; deleting the original and discarding an unsaved GIF are separate, confirmed actions. With a **File Size Limit**, **Preview only** compares the edits and the fitted GIF. The dimensions, frame count and exact bytes beside Save always describe the fitted file, not the source selection.
+- The GIF editor gives the picture more room, especially in **Crop**. **Frame** saves or copies the displayed frame or saves all source frames. The trash button asks before deleting an original; **Discard…** asks before discarding an unsaved GIF. When comparing **Edited** and **Fitted**, the dimensions, frame count and **File size** beside Save describe the fitted copy. Hover over the size for the exact byte count.
 - Captured GIFs now keep each frame's real timing, so a still screen or a pause no longer makes the GIF shorter or faster than the recording, and a 5 s take plays for 5 s.
 - With the countdown off, the **Screenshot Region** shortcut now freezes the screen before you select so you can capture menus and tooltips. Snap and magnify still work on frozen selections. (#825)
 - Settings has dedicated **Capture Behavior** and **Files & Saving** pages. Temporary files and their purge action are in **Files & Saving**; **Reset all settings** stays in **General**. Saved preferences and Agent Control are unchanged.

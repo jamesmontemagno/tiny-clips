@@ -92,23 +92,41 @@ final class GifTrimmerViewModel: ObservableObject {
         }
         return "\(preset == 0 ? "GIF" : "Edited") · \(Int(edit.size.width)) × \(Int(edit.size.height)) · \(durationLabel)"
     }
-    var status: String {
-        if let winner {
-            let measured = "\(winner.byteCount.formatted()) bytes measured"
-            if let error = saveError ?? previewError { return "\(measured)\n\(error)" }
-            if !previewedWinner, !showingFitted { return "\(measured) · Preview Fitted to save." }
-            return measured
+    var status: String { statusMessage(includingBytes: false) }
+    var statusDetail: String { statusMessage(includingBytes: true) }
+
+    private func statusMessage(includingBytes: Bool) -> String {
+        if let bytes = winner?.byteCount ?? smallest, let limit {
+            let size = Self.fileSizeStatus(bytes, limit: limit.bytes, includingBytes: includingBytes)
+            if let error = saveError ?? previewError { return "\(size)\n\(error)" }
+            if winner != nil, !previewedWinner, !showingFitted { return "\(size) · Preview Fitted to save." }
+            return size
         }
         if let error = saveError ?? previewError ?? fitError { return error }
         if isMeasuring { return "Measuring…" }
-        if let smallest, let limit {
-            let over = smallest - limit.bytes
-            let detail = over == 0 ? "at limit; needs 1 byte less" : "\(over.formatted()) over limit"
-            return "Smallest tried: \(smallest.formatted()) bytes (\(detail))."
-        }
         if preset != 0 { return "Measurement canceled." }
         return source.isVideo ? "Saves a GIF and returns to the video." : ""
     }
+
+    static func fileSizeStatus(_ bytes: Int, limit: Int, includingBytes: Bool = false) -> String {
+        func size(_ count: Int, cap: Int? = nil) -> String {
+            if count < 1_000 { return count == 1 ? "1 byte" : "\(count.formatted()) bytes" }
+            let mb = count >= 1_000_000
+            let amount = Decimal(count) / Decimal(mb ? 1_000_000 : 1_000)
+            // Within half a rounding step, keep enough digits to show which side of the limit we're on.
+            let nearLimit = cap.map { abs(count - $0) <= (mb ? 5_000 : 50) } ?? false
+            let digits = nearLimit ? 6 : (mb ? 2 : 1)
+            let value = amount.formatted(.number.precision(.fractionLength(0...digits)))
+            let label = "\(value) \(mb ? "MB" : "KB")"
+            return includingBytes ? "\(label) (\(count.formatted()) bytes)" : label
+        }
+
+        let label = size(bytes, cap: limit)
+        if bytes < limit { return "File size: \(label)" }
+        let reason = bytes == limit ? "At the limit; needs 1 byte less" : "\(size(bytes - limit)) over limit"
+        return "Smallest tried: \(label). \(reason)."
+    }
+
     var durationLabel: String { String(format: "%.2f s", trimmedDurationSeconds) }
 
     convenience init(gifData: GifCaptureData, schedulePlayback: PlaybackScheduler? = nil) {
