@@ -337,11 +337,13 @@ Optional `calloutShape` selects `rectangle` (default), `oval`, or `thought`. The
 }
 ```
 
+On macOS and Windows, **Replace Image** is available only in the screenshot editor. A person must review the whole image before copying or saving because existing masks may no longer cover sensitive content. Agent Control cannot replace the image, confirm the review, or export the open draft. `editor.annotate` reads the saved file, not the draft.
+
 Studio annotation Copy/Paste is also UI-only. It transfers one annotation through the system clipboard between clips or editor windows; Agent Control does not read or write that clipboard. Existing direct annotation editing commands are unchanged.
 
 ### Screenshot editor windows on macOS
 
-Use headless capture and annotation commands for autonomous work. `editor.open` explicitly brings up UI for a person; reopening the same screenshot reuses its existing editor without losing edits. Different screenshots keep separate windows in the same application. Replacing the image in an open edit and confirming its privacy review are UI-only. Agent Control cannot approve or export that draft.
+Use headless capture and annotation commands for autonomous work. `editor.open` explicitly brings up UI for a person; reopening the same screenshot reuses its existing editor without losing edits. Different screenshots keep separate windows in the same application.
 
 To open an MP4 or MOV from the Clips Library directly in Studio, use `tinyclips editor.open path="<file>" studio=true`. This needs `edit`. For videos outside the library, use **Open With → Tiny Clips** in Finder or File Explorer.
 
