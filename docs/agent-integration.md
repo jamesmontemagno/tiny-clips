@@ -341,7 +341,7 @@ Studio annotation Copy/Paste is also UI-only. It transfers one annotation throug
 
 ### Screenshot editor windows on macOS
 
-Use headless capture and annotation commands for autonomous work. `editor.open` explicitly brings up UI for a person; reopening the same screenshot reuses its existing editor without losing edits. Different screenshots keep separate windows in the same application.
+Use headless capture and annotation commands for autonomous work. `editor.open` explicitly brings up UI for a person; reopening the same screenshot reuses its existing editor without losing edits. Different screenshots keep separate windows in the same application. Replacing the image in an open edit and confirming its privacy review are UI-only. Agent Control cannot approve or export that draft.
 
 To open an MP4 or MOV from the Clips Library directly in Studio, use `tinyclips editor.open path="<file>" studio=true`. This needs `edit`. For videos outside the library, use **Open With → Tiny Clips** in Finder or File Explorer.
 

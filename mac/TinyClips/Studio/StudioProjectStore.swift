@@ -2535,7 +2535,7 @@ enum StudioBackgroundImageImporter {
         return fileExtension
     }
 
-    private static func hasCompleteStructure(_ data: Data, type: String) -> Bool {
+    static func hasCompleteStructure(_ data: Data, type: String) -> Bool {
         let bytes = [UInt8](data)
         switch type {
         case "public.png": return pngReachesEnd(bytes)

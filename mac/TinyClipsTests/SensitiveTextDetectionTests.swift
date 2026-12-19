@@ -232,6 +232,33 @@ final class SensitiveTextDetectionTests: XCTestCase {
     }
 
     @MainActor
+    func testReplacementDiscardsInFlightRecognitionAndFreshScanCannotApprove() async throws {
+        let editor = try makeEditor()
+        let started = expectation(description: "Recognition started")
+        var resume: CheckedContinuation<[SensitiveTextSuggestion], Never>?
+        editor.findSensitiveText(recognize: { _ in
+            await withCheckedContinuation { continuation in
+                resume = continuation
+                started.fulfill()
+            }
+        })
+        await fulfillment(of: [started], timeout: 2)
+        let pixels = try XCTUnwrap(editor.originalImage?.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let source = try ScreenshotReplacement(image: pixels, scale: 2)
+        XCTAssertTrue(editor.applyReplacement(source, preview: editor.replacementPreview(source)))
+        resume?.resume(returning: [SensitiveTextSuggestion(kind: .phone, text: "555-0123", rect: .zero)])
+        XCTAssertFalse(editor.isFindingSensitiveText)
+        let finished = expectation(description: "New scan finished")
+        let observer = editor.$isFindingSensitiveText.drop(while: { !$0 }).filter { !$0 }.prefix(1)
+            .sink { _ in finished.fulfill() }
+        editor.findSensitiveText(recognize: { _ in [] })
+        await fulfillment(of: [finished], timeout: 2)
+        withExtendedLifetime(observer) {}
+        XCTAssertTrue(editor.sensitiveTextSuggestions.isEmpty)
+        XCTAssertFalse(editor.canPublishImage)
+    }
+
+    @MainActor
     func testMutationDiscardsInFlightRecognition() async throws {
         let editor = try makeEditor()
         let started = expectation(description: "Recognition started")

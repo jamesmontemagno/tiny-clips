@@ -199,6 +199,26 @@ and capture. Turn on **Freeze before selecting** in the countdown dropdown or Sc
 settings to count down first, freeze, then select a region, screen, or window area. This option
 is off by default and does not apply to Window only, Scrolling, video, or GIF captures.
 
+## Replacing an image while editing
+
+On macOS or Windows, finish any text or crop edit, then choose **Replace Image**. Pick a
+local image or capture a region, screen, window only, or window area. A replacement capture
+goes straight to the preview, not to your usual screenshot outputs.
+
+**Scale to fit and center** moves and scales your marks and applied crop together without
+stretching them. **Keep pixel sizes and positions** measures from the top left instead.
+Check the preview for a clipped crop or marks outside the frame. Use **Bring into frame**
+for individual marks, even after applying. **Cancel** leaves the edit alone; **Apply** is
+one undoable change. Only marks in the open edit stay editable, not pixels already flattened
+into either input.
+
+Review the **whole** replacement before copying or saving, even if there are no masks.
+Sensitive fields can move. Adjust or add masks, optionally run **Find sensitive text** again,
+then confirm your review. Changing the image, masks, crop, or magnifiers requires another
+review; moving an ordinary callout does not. Only a person in the editor can confirm.
+**Save** first asks for a new flattened file and then updates that copy. **Save As** creates
+another copy. Neither input is overwritten.
+
 ## Screenshot Styles
 
 In **Settings → Screenshot → Styles**, choose **New style** or edit a saved style. The live
