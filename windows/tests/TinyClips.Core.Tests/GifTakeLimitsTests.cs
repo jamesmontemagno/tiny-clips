@@ -218,6 +218,33 @@ public sealed class GifTakeLimitsTests
         Assert.True(clock > branding && deadline > clock && emit > deadline, "The take clock starts after setup, right before emission.");
     }
 
+    [Fact]
+    public void RecordingClock_RunsOnThePanelThatShowsIt_AndStopsWithIt()
+    {
+        var source = ReadSource("Tray.App.cs");
+        var start = source.IndexOf("private void StartRecordingTimer()", StringComparison.Ordinal);
+        var startEnd = source.IndexOf("private void OnRecordingClockTick()", start, StringComparison.Ordinal);
+        var startBody = source[start..startEnd];
+        var stop = source.IndexOf("private void StopRecordingTimer()", StringComparison.Ordinal);
+        var stopBody = source[stop..source.IndexOf("\n    }", stop, StringComparison.Ordinal)];
+
+        Assert.Contains("_recordingClockOwner = _recordingIndicator;", startBody);
+        Assert.Contains("_recordingClockOwner?.StartClock(interval, OnRecordingClockTick);", startBody);
+        Assert.Contains("_recordingClockOwner?.StopClock();", stopBody);
+        Assert.DoesNotContain("new DispatcherTimer", startBody);
+    }
+
+    [Fact]
+    public void GifSetup_CollapsesTheDeviceHostsSoTheToolbarHasNoEmptyGaps()
+    {
+        var source = ReadSource("Recording.SetupWindow.cs");
+        var configure = source.IndexOf("private void ConfigureForCaptureType()", StringComparison.Ordinal);
+        var body = source[configure..source.IndexOf("\n    }", configure, StringComparison.Ordinal)];
+
+        Assert.Contains("AudioDevices.Visibility = isVideo ? Visibility.Visible : Visibility.Collapsed;", body);
+        Assert.Contains("WebcamOptions.Visibility = isVideo ? Visibility.Visible : Visibility.Collapsed;", body);
+    }
+
     private static string ReadSource(string name)
     {
         using var stream = typeof(GifTakeLimitsTests).Assembly.GetManifestResourceStream(name)!;

@@ -34,6 +34,8 @@ own `CHANGELOG.md` at the repository root.
 - Update checks and **Update now** wait until no capture is being set up, recording, or saving, and starting a capture cancels a check that is still running. Installing also waits until editors and Studio are closed, because updating closes Tiny Clips.
 
 ### Fixed
+- The floating recording panel now runs its elapsed-time clock on its own window, so the time counts up during video and GIF takes (and holds while paused) instead of staying at 00:00.
+- The GIF setup panel is compact: hidden audio and camera controls no longer leave empty gaps around the duration selector, the duration button keeps its width when you change presets, and capacity notices wrap to the toolbar instead of widening the panel.
 - A failed video trimmer save no longer looks like success: render failures are detected, partial files are removed, and the trimmer stays open with your selection and **Retry**. Saving never replaces an existing file with the same name, and the notification says the original was kept.
 
 ## [v2.5.1-windows] - 2026-12-16

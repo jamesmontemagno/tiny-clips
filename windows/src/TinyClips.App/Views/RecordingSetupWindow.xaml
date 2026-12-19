@@ -117,6 +117,8 @@
                     <DropDownButton
                         x:Name="GifDurationButton"
                         Height="34"
+                        MinWidth="112"
+                        HorizontalContentAlignment="Left"
                         AutomationProperties.AutomationId="SetupGifDurationButton"
                         AutomationProperties.Name="GIF duration"
                         ToolTipService.ToolTip="How long this GIF records"
@@ -256,6 +258,7 @@
                 <TextBlock
                     x:Name="GifDurationNote"
                     MaxWidth="440"
+                    Margin="2,-4,0,0"
                     HorizontalAlignment="Left"
                     AutomationProperties.AutomationId="SetupGifDurationNote"
                     AutomationProperties.LiveSetting="Polite"

@@ -114,7 +114,9 @@ public partial class App : Application
 
     // The capture picker that is open and may be replaced by another capture command.
     private CapturePickerIntent? _replaceablePickerIntent;
-    private DispatcherTimer? _recordingTimer;
+    private bool _recordingClockRunning;
+    private bool _recordingClockTicked;
+    private RecordingIndicatorWindow? _recordingClockOwner;
     private DateTime _recordingStartedUtc;
     private TimeSpan _recordingElapsedBeforePause;
     private TargetSelection? _activeRecordingSelection;
@@ -4375,20 +4377,32 @@ public partial class App : Application
         StopRecordingTimer();
         // A GIF limit counts down, so it is refreshed often enough to read the last seconds.
         var interval = _activeRecordingType == CaptureType.Gif ? TimeSpan.FromMilliseconds(200) : TimeSpan.FromSeconds(1);
-        _recordingTimer = new DispatcherTimer { Interval = interval };
-        _recordingTimer.Tick += OnRecordingTimerTick;
-        _recordingTimer.Start();
+        _recordingClockRunning = true;
+        _recordingClockTicked = false;
+        // The panel refreshes itself from its own dispatcher for as long as it is up.
+        _recordingClockOwner = _recordingIndicator;
+        _recordingClockOwner?.StartClock(interval, OnRecordingClockTick);
+        CaptureFlowTrace.Mark(_recordingClockOwner is null ? "recording clock started without a panel" : "recording clock started");
         UpdateRecordingIndicatorTime();
     }
 
-    private void OnRecordingTimerTick(object? sender, object e) => UpdateRecordingIndicatorTime();
+    private void OnRecordingClockTick()
+    {
+        if (!_recordingClockTicked)
+        {
+            _recordingClockTicked = true;
+            CaptureFlowTrace.Mark("recording clock first tick");
+        }
+
+        UpdateRecordingIndicatorTime();
+    }
 
     private void UpdateRecordingIndicatorTime()
     {
         var gif = Services.GetRequiredService<IGifRecordingService>();
         if (_activeRecordingType != CaptureType.Gif || gif.ActivePlan is not { } plan)
         {
-            var running = _recordingTimer is not null ? DateTime.UtcNow - _recordingStartedUtc : TimeSpan.Zero;
+            var running = _recordingClockRunning ? DateTime.UtcNow - _recordingStartedUtc : TimeSpan.Zero;
             _recordingIndicator?.UpdateElapsed(_recordingElapsedBeforePause + running);
             _recordingIndicator?.UpdateLimit(null);
             return;
@@ -4591,14 +4605,14 @@ public partial class App : Application
 
     private void StopRecordingTimer()
     {
-        if (_recordingTimer is null)
+        if (!_recordingClockRunning)
         {
             return;
         }
 
-        _recordingTimer.Stop();
-        _recordingTimer.Tick -= OnRecordingTimerTick;
-        _recordingTimer = null;
+        _recordingClockRunning = false;
+        _recordingClockOwner?.StopClock();
+        _recordingClockOwner = null;
     }
 
     private async Task FinalizeClipAsync(string path, CaptureType type, string? detail = null)

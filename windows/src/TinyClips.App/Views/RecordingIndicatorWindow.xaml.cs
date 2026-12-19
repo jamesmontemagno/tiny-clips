@@ -33,6 +33,8 @@ public sealed partial class RecordingIndicatorWindow : Window
     private bool _waitingToRecord;
     private readonly CameraTakeMonitor? _cameraMonitor;
     private DispatcherQueueTimer? _cameraCountdownTimer;
+    private DispatcherQueueTimer? _clockTimer;
+    private Action? _clockTick;
     private TaskCompletionSource<bool>? _cameraCountdown;
     private int _cameraCountdownRemaining;
     private readonly FloatingWindowDragger _dragger;
@@ -91,6 +93,55 @@ public sealed partial class RecordingIndicatorWindow : Window
     public void UpdateElapsed(TimeSpan elapsed)
     {
         ElapsedText.Text = RecordingElapsedTime.Format(elapsed);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="tick"/> on this window's own dispatcher until <see cref="StopClock"/>
+    /// or the window closes, so the elapsed time refreshes for as long as the panel is up.
+    /// A failing tick is logged and the clock keeps running.
+    /// </summary>
+    public void StartClock(TimeSpan interval, Action tick)
+    {
+        StopClock();
+        if (_closed)
+        {
+            return;
+        }
+
+        _clockTick = tick;
+        _clockTimer = DispatcherQueue.CreateTimer();
+        _clockTimer.Interval = interval;
+        _clockTimer.IsRepeating = true;
+        _clockTimer.Tick += OnClockTick;
+        _clockTimer.Start();
+    }
+
+    public void StopClock()
+    {
+        if (_clockTimer is { } timer)
+        {
+            timer.Stop();
+            timer.Tick -= OnClockTick;
+        }
+
+        _clockTimer = null;
+        _clockTick = null;
+    }
+
+    /// <summary>Whether the clock is refreshing the elapsed time; for tests and diagnostics.</summary>
+    internal bool IsClockRunning => _clockTimer?.IsRunning == true;
+
+    private void OnClockTick(DispatcherQueueTimer sender, object args)
+    {
+        try
+        {
+            _clockTick?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Recording clock tick failed: {ex}");
+            CaptureFlowTrace.Mark($"recording clock tick failed: {ex.GetType().Name}");
+        }
     }
 
     /// <summary>Shows "3 s left" or "3 s to limit" beside the timer; null hides it.</summary>
@@ -401,6 +452,7 @@ public sealed partial class RecordingIndicatorWindow : Window
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _closed = true;
+        StopClock();
         if (_cameraCountdownTimer is not null)
         {
             _cameraCountdownTimer.Tick -= OnCameraCountdownTick;

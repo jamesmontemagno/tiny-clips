@@ -339,6 +339,9 @@ public sealed partial class RecordingSetupWindow : Window
         var isVideo = _captureType != CaptureType.Gif;
         AudioDevices.SetVisibleForVideo(isVideo);
         WebcamOptions.SetVisibleForVideo(isVideo);
+        // Collapse the hosts too: an empty host still takes the toolbar's spacing on each side.
+        AudioDevices.Visibility = isVideo ? Visibility.Visible : Visibility.Collapsed;
+        WebcamOptions.Visibility = isVideo ? Visibility.Visible : Visibility.Collapsed;
         if (_cameraOnly)
         {
             AudioDevices.SetSystemAudioVisible(false);
@@ -463,6 +466,7 @@ public sealed partial class RecordingSetupWindow : Window
         {
             CameraCard.Width = Math.Min(CameraCard.Width, Math.Max(1, work.Width / scale - 28));
         }
+        FitNoteToToolbar();
         RootGrid.UpdateLayout();
         RootGrid.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
 
@@ -840,8 +844,24 @@ public sealed partial class RecordingSetupWindow : Window
         _ => new BitmapSize { Width = 960, Height = 540 },
     };
 
+    /// <summary>
+    /// Wraps the GIF duration note to the toolbar's own width so a long capacity notice never
+    /// widens the panel and leaves a gap after Cancel.
+    /// </summary>
+    private void FitNoteToToolbar()
+    {
+        if (GifDurationNote.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        Toolbar.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        GifDurationNote.MaxWidth = Math.Max(160, Toolbar.DesiredSize.Width - GifDurationNote.Margin.Left);
+    }
+
     private void ResizeToContent()
     {
+        FitNoteToToolbar();
         RootGrid.UpdateLayout();
         RootGrid.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
         var hwnd = WindowNative.GetWindowHandle(this);
@@ -981,6 +1001,7 @@ public sealed partial class RecordingSetupWindow : Window
         if (sender is FrameworkElement { Tag: string tag } && Enum.TryParse<GifTakeDuration>(tag, out var duration))
         {
             SelectGifDuration(duration);
+            ResizeToContent();
         }
     }
 
