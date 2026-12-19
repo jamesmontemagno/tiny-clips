@@ -121,9 +121,12 @@ model storage, in-memory settings, and no clipboard, microphone, or live app.
 `--only screenshot-looks` opens the shipping screenshot editor on a synthetic PNG with an
 isolated Styles catalog. It hosts the inline Settings editor at two widths, uses the shared
 inspector for each tool and checks the sample, independent variants, name errors, save, rename
-and Cancel. Two screenshot windows exercise Custom, Modified, new marks, legacy paint, restyle,
-move, editable crop and undo/redo after deletion. The check compares PNG and Copy pixels and
-checks a solid redaction under a lens. The stand-ins reject live capture helpers.
+and Cancel. Two screenshot windows exercise Custom, Modified, new marks, restyle, move, editable
+crop and undo/redo after style deletion. The check compares PNG and Copy pixels and checks a
+solid redaction under a lens. It also checks image replacement, including preview, undo/redo
+and privacy review. Synthetic phrase matches exercise stale crop rejection, batch undo/redo
+and masked Copy and Save without running OCR. The region-selector stand-ins reject live
+capture helpers; the tool uses synthetic backdrops.
 
 The probe checks **Manage styles…** requests, not app-shell navigation. In the running app:
 

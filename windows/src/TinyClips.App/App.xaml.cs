@@ -1482,6 +1482,8 @@ public partial class App : Application
     /// when it is here, its devices are preselected for this recording only, and its cue and
     /// script are shown while it records.
     /// </param>
+    /// <param name="replacementSink">Private, single-shot editor request; never route to screenshot outputs.</param>
+    /// <param name="replacementToken">Canceled when the requesting editor goes away.</param>
     private async Task BeginCaptureAsync(
         CaptureType type,
         CapturePickerMode? forcedMode = null,
@@ -1492,7 +1494,9 @@ public partial class App : Application
         Func<string, Task>? studioDraftCompleted = null,
         Action? validateStudioStart = null,
         Action? studioTakeEnded = null,
-        StudioSegmentRecordingRequest? studioSegment = null)
+        StudioSegmentRecordingRequest? studioSegment = null,
+        Action<CapturedFrame>? replacementSink = null,
+        CancellationToken replacementToken = default)
     {
         var studioTake = type == CaptureType.Video
             && videoCommand == VideoRecordingCommand.StudioRecording
@@ -1500,7 +1504,7 @@ public partial class App : Application
                 ? new StudioTake(studioDraftCompleted, studioTakeEnded)
                 : null;
 
-        if (automationSelection is null && studioTake is null && studioSegment is null && !abortIfRecording)
+        if (replacementSink is null && automationSelection is null && studioTake is null && studioSegment is null && !abortIfRecording)
         {
             var requested = forcedMode is null
                 ? StudioRecording.GetRequestedPickerIntent(type, videoCommand)
@@ -1523,7 +1527,8 @@ public partial class App : Application
             StudioRecording.Begin(command);
         }
 
-        var captureFlowCts = new CancellationTokenSource();
+        var captureFlowCts = replacementSink is null ? new CancellationTokenSource()
+            : CancellationTokenSource.CreateLinkedTokenSource(replacementToken);
         _captureFlowCts = captureFlowCts;
         CancelUpdateChecks();
         var captureFlowEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1557,7 +1562,7 @@ public partial class App : Application
             var wasPickerInitiated = automationSelection is null
                 && forcedMode is null
                 && segmentMode is null
-                && settings.ShouldShowCapturePicker(type);
+                && (replacementSink is not null || settings.ShouldShowCapturePicker(type));
 
             var pick = automationSelection is not null
                 ? new CapturePickerResult(CapturePickerMode.Screen, cdEnabled, cdDuration, settings.VideoRecordingTimeLimitMinutes)
@@ -1566,10 +1571,11 @@ public partial class App : Application
                     : wasPickerInitiated
                         ? await RunCapturePickerAsync(
                             StudioRecording.GetPickerIntent(type),
-                            isReplaceable: studioTake is null && studioSegment is null,
+                            isReplaceable: replacementSink is null && studioTake is null && studioSegment is null,
                             cdEnabled,
                             cdDuration,
-                            settings.VideoRecordingTimeLimitMinutes)
+                            settings.VideoRecordingTimeLimitMinutes,
+                            replacementSink is not null, captureFlowCts.Token)
                         : new CapturePickerResult(
                             forcedMode ?? CapturePickerMode.Region,
                             cdEnabled,
@@ -1580,6 +1586,10 @@ public partial class App : Application
             {
                 return;
             }
+
+            captureFlowCts.Token.ThrowIfCancellationRequested();
+            if (replacementSink is not null && !pick.Mode.IsSingleScreenshot())
+                throw new InvalidOperationException("Choose Region, Screen, Window only, or Window area.");
 
             var hasCountdown = pick.CountdownEnabled && pick.CountdownDuration > 0;
             var freezeBeforeSelecting = type == CaptureType.Screenshot
@@ -1700,7 +1710,7 @@ public partial class App : Application
                 }
             }
 
-            if (!EnsureWindowAreaDisplayAvailable(selection))
+            if (!EnsureWindowAreaDisplayAvailable(selection, replacementSink is not null))
             {
                 // Cancel rather than return so the handler below discards the pre-warmed
                 // recorder and closes the countdown indicators.
@@ -1743,7 +1753,7 @@ public partial class App : Application
                 case CaptureType.Screenshot:
                     captureFlowCts.Token.ThrowIfCancellationRequested();
                     await CaptureScreenshotAndPresentAsync(
-                        selection, settings, countdownRan, wasPickerInitiated, captureFlowCts.Token, freezeBeforeSelecting);
+                        selection, settings, countdownRan, wasPickerInitiated, captureFlowCts.Token, freezeBeforeSelecting, replacementSink);
                     break;
 
                 case CaptureType.Video:
@@ -1832,7 +1842,7 @@ public partial class App : Application
             Debug.WriteLine($"Capture flow failed after the recording started: {ex}");
             CaptureFlowTrace.Mark($"flow failed after the recording started; keeping it: {RecordingActivation.Describe(ex)}");
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (replacementSink is null)
         {
             CaptureFlowTrace.Mark("flow cancelled");
             if (_scrollingPanel is not null)
@@ -1873,7 +1883,7 @@ public partial class App : Application
                 throw;
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (replacementSink is null)
         {
             Debug.WriteLine($"Capture failed: {ex}");
             CaptureFlowTrace.Mark($"flow failed: {RecordingActivation.Describe(ex)}");
@@ -1971,12 +1981,12 @@ public partial class App : Application
         bool isReplaceable,
         bool countdownEnabled,
         int countdownDuration,
-        double videoTimeLimitMinutes)
+        double videoTimeLimitMinutes, bool isReplacement, CancellationToken token)
     {
         _replaceablePickerIntent = isReplaceable ? intent : null;
         try
         {
-            return await CapturePickerWindow.RunAsync(intent, countdownEnabled, countdownDuration, videoTimeLimitMinutes);
+            return await CapturePickerWindow.RunAsync(intent, countdownEnabled, countdownDuration, videoTimeLimitMinutes, isReplacement, token);
         }
         finally
         {
@@ -2096,15 +2106,36 @@ public partial class App : Application
         bool countdownRan,
         bool wasPickerInitiated,
         CancellationToken cancellationToken,
-        bool freezeBeforeSelecting)
+        bool freezeBeforeSelecting,
+        Action<CapturedFrame>? replacementSink)
     {
-        if (!ScreenshotOutputPolicy.Read(settings).HasAnyOutput)
+        if (replacementSink is null && !ScreenshotOutputPolicy.Read(settings).HasAnyOutput)
         {
             PresentScreenshotOutputProblem(NoScreenshotOutputMessage, offerSettings: true);
             ReopenPickerAfterCaptureIfNeeded(CaptureType.Screenshot, wasPickerInitiated);
             return;
         }
 
+        await SingleScreenshot.DeliverAsync(
+            () => AcquireScreenshotAsync(selection, countdownRan, freezeBeforeSelecting, cancellationToken),
+            PresentAsync, replacementSink, cancellationToken);
+
+        async Task PresentAsync(CapturedFrame frame)
+        {
+            if (settings.ShowBrandingOverlay)
+            {
+                // Brand once, up front, so the in-memory editor preview matches the saved file.
+                new BrandingOverlayCompositor().Draw(frame.BgraPixels, frame.Width, frame.Height);
+            }
+
+            await TrackScreenshotPresentationAsync(
+                PresentScreenshotFrameAsync(frame, settings, wasPickerInitiated, alreadyBranded: true));
+        }
+    }
+
+    private static async Task<CapturedFrame> AcquireScreenshotAsync(TargetSelection selection,
+        bool countdownRan, bool freezeBeforeSelecting, CancellationToken cancellationToken)
+    {
         CapturedFrame frame;
         var selectedBackdrop = freezeBeforeSelecting
             ? RegionSelectController.RequireFrozenFrame(selection.Monitor, selection.Backdrop)
@@ -2123,14 +2154,7 @@ public partial class App : Application
             CaptureFlowTrace.Mark("screenshot: live frame captured");
         }
 
-        if (settings.ShowBrandingOverlay)
-        {
-            // Brand once, up front, so the in-memory editor preview matches the saved file.
-            new BrandingOverlayCompositor().Draw(frame.BgraPixels, frame.Width, frame.Height);
-        }
-
-        await TrackScreenshotPresentationAsync(
-            PresentScreenshotFrameAsync(frame, settings, wasPickerInitiated, alreadyBranded: true));
+        return frame;
     }
 
     /// <summary>
@@ -2947,7 +2971,7 @@ public partial class App : Application
                 {
                     chosen = all.Count <= 1
                         ? all.FirstOrDefault() ?? monitors.GetPrimaryMonitor()
-                        : await ScreenPickerWindow.RunAsync(all, frozenBackdrops);
+                        : await ScreenPickerWindow.RunAsync(all, frozenBackdrops, cancellationToken);
                 }
 
                 if (chosen is not { } monitor)
@@ -3073,7 +3097,7 @@ public partial class App : Application
         return monitors.FirstOrDefault(m => m.HMonitor == hMonitor) ?? monitorService.GetPrimaryMonitor();
     }
 
-    private bool EnsureWindowAreaDisplayAvailable(TargetSelection selection)
+    private bool EnsureWindowAreaDisplayAvailable(TargetSelection selection, bool privateRequest = false)
     {
         if (selection.WindowArea is not { } area || selection.Monitor is not { } selectedMonitor)
         {
@@ -3093,6 +3117,7 @@ public partial class App : Application
         }
 
         CaptureFlowTrace.Mark($"window area: display changed before capture ({area.MonitorIndex})");
+        if (privateRequest) throw new InvalidOperationException("The selected display changed. Select the window area again.");
         ShowMessageNotification("The selected display changed. Please select the window area again.");
         return false;
     }
@@ -3748,13 +3773,13 @@ public partial class App : Application
             _studioWindows.ErrorReported += (_, e) => ShowMessageNotification(e.Message);
             _studioWindows.CaptionNotificationRequested += (_, e) => ShowStudioProjectNotification(e);
             _studioWindows.ChooseLibraryVideo = ChooseStudioLibraryVideoAsync;
-            _studioWindows.CanRecordStudioSegment = CanRecordStudioSegment;
+            _studioWindows.CanRecordStudioSegment = CanStartEditorCapture;
             _studioWindows.RecordStudioSegment = RecordStudioSegmentAsync;
             _studioWindows.RecordStudioCameraTake = RecordStudioCameraTakeAsync;
             _studioWindows.Microphones = Services.GetRequiredService<IAudioDeviceService>();
             _studioWindows.RecordNarration = async (editor, device, token) =>
             {
-                if (!CanRecordStudioSegment()) throw new InvalidOperationException("Finish the current capture before recording narration.");
+                if (!CanStartEditorCapture()) throw new InvalidOperationException("Finish the current capture before recording narration.");
                 using var flow = CancellationTokenSource.CreateLinkedTokenSource(token);
                 _captureFlowCts = flow;
                 CancelUpdateChecks();
@@ -3775,10 +3800,10 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Whether the Studio editor can offer to record another segment: nothing is being captured
+    /// Whether an editor can start a private capture: nothing is being captured
     /// or recorded, and no earlier take is still being handled. Must be called on the UI thread.
     /// </summary>
-    private bool CanRecordStudioSegment() =>
+    private bool CanStartEditorCapture() =>
         !_isExiting
         && _captureFlowCts is null
         && _scrollingPanel is null
@@ -3794,7 +3819,7 @@ public partial class App : Application
     /// </summary>
     private async Task<string?> RecordStudioSegmentAsync(StudioSegmentRecordingRequest? segment, CancellationToken cancellationToken)
     {
-        if (!CanRecordStudioSegment())
+        if (!CanStartEditorCapture())
         {
             throw new InvalidOperationException("Finish the current capture before recording another segment.");
         }
@@ -5680,6 +5705,31 @@ public partial class App : Application
         else ReopenPickerAfterCaptureIfNeeded(CaptureType.Screenshot, state.WasPickerInitiated);
     }
 
+    private async Task<CapturedFrame?> CaptureReplacementAsync(ScreenshotEditorWindow editor, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!CanStartEditorCapture())
+            throw new InvalidOperationException("Finish the current capture or recording before capturing a replacement.");
+
+        CapturedFrame? replacement = null;
+        try
+        {
+            editor.AppWindow.Hide();
+            await BeginCaptureAsync(CaptureType.Screenshot, replacementSink: frame => replacement = frame,
+                replacementToken: token);
+            token.ThrowIfCancellationRequested();
+            return replacement;
+        }
+        finally
+        {
+            if (!editor.IsClosed && !_isExiting)
+            {
+                editor.AppWindow.Show();
+                ActivateWindowToForeground(editor);
+            }
+        }
+    }
+
     private ScreenshotEditorWindow? OpenScreenshotEditorCore(
         Func<ScreenshotEditorWindow> create,
         string? fallbackPath,
@@ -5702,6 +5752,7 @@ public partial class App : Application
                 }
             }
             window.Closed += OnEditorClosed;
+            window.CaptureReplacement = CaptureReplacementAsync;
             _editorWindows.Add(window);
             if (window.IsVideoFrame)
             {

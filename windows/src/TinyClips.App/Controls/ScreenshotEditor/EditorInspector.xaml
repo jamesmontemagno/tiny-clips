@@ -840,6 +840,18 @@
                             <TextBlock Text="Find sensitive text" />
                         </StackPanel>
                     </Button>
+                    <Button
+                        x:Name="FindNameOrPhraseButton"
+                        HorizontalAlignment="Stretch"
+                        AutomationProperties.AutomationId="EditorFindNameOrPhraseButton"
+                        AutomationProperties.Name="Find name or phrase"
+                        AutomationProperties.HelpText="Search this screenshot locally and review each match before applying redactions."
+                        Click="OnFindSensitiveTextClick">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="14" Glyph="&#xE721;" />
+                            <TextBlock Text="Find name or phrase" />
+                        </StackPanel>
+                    </Button>
                     <TextBlock
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Style="{StaticResource CaptionTextBlockStyle}"

@@ -43,7 +43,7 @@ public sealed class OcrService : IOcrService
 
     /// <summary>Recognize a native-size editor snapshot locally, retaining word geometry.</summary>
     public static async Task<IReadOnlyList<SensitiveTextSuggestion>> FindSensitiveTextAsync(
-        SoftwareBitmap bitmap, CancellationToken cancellationToken)
+        SoftwareBitmap bitmap, string? phrase, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var engine = OcrEngine.TryCreateFromUserProfileLanguages()
@@ -58,7 +58,7 @@ public sealed class OcrService : IOcrService
             result.Lines.Select(line => (IReadOnlyList<SensitiveTextWord>)line.Words
                 .Select(word => new SensitiveTextWord(word.Text, word.BoundingRect)).ToArray()),
             recognizable.PixelWidth, recognizable.PixelHeight, bitmap.PixelWidth, bitmap.PixelHeight,
-            cancellationToken, result.TextAngle ?? 0);
+            cancellationToken, result.TextAngle ?? 0, phrase);
     }
 
     /// <summary>

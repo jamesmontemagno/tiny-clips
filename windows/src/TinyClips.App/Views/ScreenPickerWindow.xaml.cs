@@ -72,10 +72,11 @@ public sealed partial class ScreenPickerWindow : Window
         CenterOnPrimaryDisplay(560, monitors.Count > 2 ? 500 : 320);
     }
 
-    public static Task<MonitorInfo?> RunAsync(
+    public static async Task<MonitorInfo?> RunAsync(
         IReadOnlyList<MonitorInfo> monitors,
-        IReadOnlyDictionary<nint, CapturedFrame>? frozenBackdrops = null)
+        IReadOnlyDictionary<nint, CapturedFrame>? frozenBackdrops = null, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         var window = new ScreenPickerWindow(monitors);
         if (frozenBackdrops is not null)
         {
@@ -109,8 +110,15 @@ public sealed partial class ScreenPickerWindow : Window
                 }
             }
         }
-        window.Activate();
-        return window._result.Task;
+        try
+        {
+            window.Activate();
+            return await window._result.Task.WaitAsync(token);
+        }
+        finally
+        {
+            window.Complete(null);
+        }
     }
 
     private async Task LoadPreviewsAsync(IScreenCaptureService capture)

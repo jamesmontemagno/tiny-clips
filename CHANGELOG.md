@@ -7,6 +7,8 @@ All notable changes to this project will be documented in this file.
 Try the new editors with the [Tiny Clips 3 Mac walkthrough](docs/tinyclips3-macos-testing.md).
 
 ### Added
+- **Replace Image** in an open screenshot editor keeps your marks editable over a file or fresh capture. Preview their placement, bring stray marks into frame, and review the whole image for moved sensitive fields before copying or saving a new flattened file.
+- In the screenshot editor, **Redact → Find name or phrase** searches the applied crop on your Mac. Review each match with lenses temporarily hidden, then cover only approved matches in black in one undoable step. OCR can miss text, including phrases split across lines.
 - **Annotate This Frame** opens the picture at the playhead in the screenshot editor. **Make GIF from Selection** opens up to 30 seconds in the GIF editor, silent at 1x. Close either editor to return to the same paused video without losing your edits or saving an unsaved take.
 - **Caption finished video** in Studio listens to the whole edit, including replacement narration. Review, replay and correct a draft or import SRT/WebVTT before applying it. The separate finished track keeps your original captions and warns when audio changes. New Studio recordings start in v4 without a finished track. Apps that only support v3 or earlier cannot open them. Studio asks before upgrading an older project on Apply.
 - **Continue in Studio** opens your video selection at the playhead with editable trim and mute, without exporting first. Keep sound at 1x or use your chosen speed with silent original audio. You can keep a full unsaved take in Studio or start a separate draft without changing an existing project.

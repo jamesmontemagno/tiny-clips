@@ -24,6 +24,12 @@ In [Xcode](../CONTRIBUTING.md#project-setup), run **TinyClips** (Cmd-R). Allow s
 
 4. **Save a Copy.** Both editors should return to the same paused trim. Toggle **Remove audio** to check the footer, then leave it off and save. In QuickTime, compare the 4-second copy with sped-up speech against the untouched 12-second original.
 
+## Replace a screenshot
+
+1. Open two screenshots. In the first, add an arrow, a numbered step, a mask over a **dummy** field and a magnifier. Choose **Replace Image → Capture Replacement**. Try Region, Screen, Window only and Window area, including on a second display with a different scale. Cancel once during selection and once in the preview. Only the first editor should hide and regain focus; neither edit, Recent nor the clipboard should change.
+2. Choose a file showing the same UI at a different size with the field moved. With the keyboard and VoiceOver, switch placement, bring an outside mark into frame and apply. Undo and redo once. Verify the image and editable marks switch together. Copy, Save and Save As, including their shortcuts, must be unavailable until you confirm review.
+3. Move the mask onto the new field and inspect the magnifier. Confirm review, move the arrow and save to a new file. Moving the mask again should block export. After another review, save again and reopen the flattened copy in Preview. Check the field and magnifier, and that neither input changed.
+
 ## Studio
 
 1. **Handoff.** In **Clips Library**, right-click the original → **Trim Clip**. Select 2–10 s at **1x**, pause at 5 s, enable **Remove audio** and **Continue in Studio**. Expect a paused, muted draft, not another MP4. Extend the trim and disable **Audio → Mute original audio** to recover footage and speech.

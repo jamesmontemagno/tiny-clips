@@ -7,6 +7,11 @@ struct ScreenshotEditorCommandActions {
     let deleteSource: (() -> Void)?
     let save: () -> Void
     let saveAs: () -> Void
+    let chooseReplacement: () -> Void
+    let captureReplacement: () -> Void
+    let isBusy: Bool
+    let canReplace: Bool
+    let canSave: Bool
     let revealInFinder: () -> Void
     let undo: () -> Void
     let redo: () -> Void
@@ -14,6 +19,7 @@ struct ScreenshotEditorCommandActions {
     let clearAnnotations: () -> Void
     let applyCrop: () -> Void
     let findSensitiveText: () -> Void
+    let findNameOrPhrase: () -> Void
     let zoomIn: () -> Void
     let zoomOut: () -> Void
     let fitZoom: () -> Void
@@ -41,8 +47,11 @@ extension FocusedValues {
 }
 
 private struct ScreenshotEditorMenuCommands: Commands {
-    @FocusedValue(\.screenshotEditorCommandActions) private var editor
+    @FocusedValue(\.screenshotEditorCommandActions) private var focusedEditor
     @ObservedObject private var registry = ScreenshotEditorRegistry.shared
+    private var editor: ScreenshotEditorCommandActions? {
+        focusedEditor?.isBusy == true ? nil : focusedEditor
+    }
 
     var body: some Commands {
         CommandGroup(replacing: .appTermination) {
@@ -78,16 +87,22 @@ private struct ScreenshotEditorMenuCommands: Commands {
 
             Divider()
 
+            Menu("Replace Image") {
+                Button("Choose File…") { editor?.chooseReplacement() }
+                Button("Capture Replacement…") { editor?.captureReplacement() }
+            }
+            .disabled(editor?.canReplace != true)
+
             Button("Save") {
                 editor?.save()
             }
-            .disabled(editor == nil)
+            .disabled(editor?.canSave != true)
             .keyboardShortcut("s", modifiers: .command)
 
             Button("Save As…") {
                 editor?.saveAs()
             }
-            .disabled(editor == nil)
+            .disabled(editor?.canSave != true)
             .keyboardShortcut("s", modifiers: [.command, .shift])
 
             Divider()
@@ -142,6 +157,8 @@ private struct ScreenshotEditorMenuCommands: Commands {
             Divider()
             Button("Find sensitive text") { editor?.findSensitiveText() }
                 .disabled(editor?.canFindSensitiveText != true)
+            Button("Find name or phrase") { editor?.findNameOrPhrase() }
+                .disabled(editor?.canFindSensitiveText != true)
         }
 
         CommandGroup(after: .toolbar) {
@@ -183,9 +200,12 @@ private struct ScreenshotEditorMenuCommands: Commands {
 }
 
 struct ScreenshotEditorScene: Scene {
+    let captureManager: CaptureManager
+
     var body: some Scene {
         WindowGroup("Edit Screenshot", id: ScreenshotEditorRegistry.windowID, for: UUID.self) { $sessionID in
             ScreenshotEditorSceneRoot(sessionID: sessionID)
+                .environmentObject(captureManager)
         }
         .defaultSize(width: 1040, height: 720)
         .commands {
@@ -407,9 +427,11 @@ final class ScreenshotEditorLifecycle: ObservableObject {
         self.viewModel = viewModel
     }
 
+    var isReplacingImage: Bool { viewModel?.isReplacingImage == true }
+
     var canCopyImage: Bool {
         guard let viewModel else { return false }
-        return !isFinishing && !viewModel.isEditingText
+        return !isFinishing && !viewModel.isEditingText && viewModel.canPublishImage
     }
 
     func copyImage() {
@@ -420,7 +442,7 @@ final class ScreenshotEditorLifecycle: ObservableObject {
         guard let viewModel, window != nil else { return .notReady }
         if isSaving { return .saving }
         // A shape or pen stroke still being drawn is not saved and not yet counted as a change.
-        if isFinishing || window?.hasAttachedSheet == true || viewModel.currentAnnotation != nil { return .busy }
+        if isFinishing || viewModel.isReplacingImage || window?.hasAttachedSheet == true || viewModel.currentAnnotation != nil { return .busy }
         if deleteSourceAfterSave && lastSavedURL == nil { return .unsavedCapture }
         if viewModel.hasUnsavedChanges || viewModel.isEditingText { return .unsavedChanges }
         return nil
@@ -521,7 +543,7 @@ final class ScreenshotEditorRegistry: ObservableObject {
     ) -> UUID {
         let identity = imageURL.standardizedFileURL.resolvingSymlinksInPath()
         if let (id, session) = sessions.first(where: { $0.value.identity == identity && !$0.value.lifecycle.isFinishing }) {
-            if let window = session.lifecycle.window {
+            if !session.lifecycle.isReplacingImage, let window = session.lifecycle.window {
                 presentWindow(window)
             }
             return id

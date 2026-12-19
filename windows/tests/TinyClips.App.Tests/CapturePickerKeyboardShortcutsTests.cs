@@ -24,6 +24,14 @@ public sealed class CapturePickerKeyboardShortcutsTests
     }
 
     [Fact]
+    public void ReplacementAcceptsOnlySingleFrameModes()
+    {
+        Assert.Equal(new[] { CapturePickerMode.Region, CapturePickerMode.Screen, CapturePickerMode.Window, CapturePickerMode.WindowArea },
+            Enum.GetValues<CapturePickerMode>().Where(mode => mode.IsSingleScreenshot()));
+        Assert.Null(CapturePickerKeyboardShortcuts.ModeForKey(VirtualKey.P, isScrollingAvailable: false));
+    }
+
+    [Fact]
     public void ModeForKey_DoesNotMapTextRecognitionShortcut()
     {
         Assert.Null(CapturePickerKeyboardShortcuts.ModeForKey(VirtualKey.T, isScrollingAvailable: true));

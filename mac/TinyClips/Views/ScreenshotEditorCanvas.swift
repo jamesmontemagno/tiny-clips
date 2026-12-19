@@ -829,15 +829,7 @@ struct ScreenshotEditorCanvasView: View {
 
         case .arrow:
             let linePoints = viewModel.scaledLinePoints(for: annotation, imageSize: imageSize, origin: origin)
-            let outline = ArrowGeometry.build(
-                start: linePoints.start,
-                end: linePoints.end,
-                width: annotation.lineWidth,
-                options: annotation.arrow,
-                startCap: annotation.startCap,
-                join: annotation.lineJoin,
-                scale: pixelScale
-            )
+            let outline = annotation.arrowOutline(start: linePoints.start, end: linePoints.end, scale: pixelScale)
             // One body, so a translucent color fills evenly without a layer.
             drawBody(outline.points, annotation: annotation, pixelScale: pixelScale, in: context)
 

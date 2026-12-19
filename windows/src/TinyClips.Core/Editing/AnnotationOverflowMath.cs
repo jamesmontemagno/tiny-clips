@@ -77,7 +77,7 @@ public static class AnnotationOverflowMath
             case EditTool.Arrow:
             {
                 var (start, end) = Segment(ann);
-                var outline = ArrowGeometry.Build(start, end, ann.Thickness, ann.Arrow, ann.StartCap, ann.LineJoin).Points;
+                var outline = ArrowGeometry.Build(start, end, ann.Thickness, ann.Arrow, ann.StartCap, ann.LineJoin, sizeScale: ann.SizeScale).Points;
                 return Grow(outline.Count > 0 ? Union(outline) : Union([start, end]), OutlineReach(ann));
             }
             case EditTool.Line:

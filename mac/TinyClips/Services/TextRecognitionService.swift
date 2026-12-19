@@ -51,10 +51,11 @@ struct TextRecognitionService {
         }
     }
 
-    static func findSensitiveText(in image: CGImage) async throws -> [SensitiveTextSuggestion] {
+    static func findSensitiveText(in image: CGImage, phrase: String?) async throws -> [SensitiveTextSuggestion] {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 do {
+                    let query = try phrase.map(SensitiveTextDetection.Phrase.init)
                     let request = VNRecognizeTextRequest()
                     request.revision = VNRecognizeTextRequestRevision3
                     request.recognitionLevel = .accurate
@@ -65,7 +66,8 @@ struct TextRecognitionService {
                     var suggestions: [SensitiveTextSuggestion] = []
                     for observation in request.results ?? [] {
                         guard let candidate = observation.topCandidates(1).first else { continue }
-                        for match in SensitiveTextDetection.matches(in: candidate.string) {
+                        let matches = query?.matches(in: candidate.string) ?? SensitiveTextDetection.matches(in: candidate.string)
+                        for match in matches {
                             guard let range = Range(match.range, in: candidate.string) else { continue }
                             let bounds: CGRect
                             if let exact = try? candidate.boundingBox(for: range) {

@@ -6,9 +6,11 @@ import SwiftUI
 private struct EditorCanvasState {
     let annotations: [ScreenshotAnnotation]
     let nextNumberLabel: Int
-    /// The applied crop in original-image pixels (top-left origin); nil shows the whole source.
-    /// The source image never changes, so one history covers markup and crop edits in order.
     let appliedCropPixelRect: CGRect?
+    let image: NSImage?
+    let pixelSize: CGSize
+    let pixelScale: CGFloat
+    let replacementID: UUID?
 }
 
 private struct EditorLookAssociation {
@@ -80,6 +82,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     @Published var selectedTool: EditTool = .move {
         didSet {
             guard oldValue != selectedTool else { return }
+            if isReviewingSensitiveText { invalidateSensitiveText() }
             switchStyleSlot()
             cancelAnnotationDrag()
             selectedAnnotationIndex = nil
@@ -91,10 +94,11 @@ class ScreenshotEditorViewModel: ObservableObject {
         }
     }
     /// The applied crop in original-image pixels (top-left origin, integral); nil shows the whole
-    /// source. Copy and Save flatten only this frame; `originalImage` itself never changes.
+    /// source. Copy and Save flatten only this frame.
     @Published private(set) var appliedCropPixelRect: CGRect? {
         didSet {
             guard oldValue != appliedCropPixelRect else { return }
+            if replacementSaves.protectsInputs { requiresPrivacyReview = true }
             invalidateSensitiveText()
             invalidateRedactionPatches()
             lensPreviews.removeAll()
@@ -107,6 +111,11 @@ class ScreenshotEditorViewModel: ObservableObject {
     @Published var annotations: [ScreenshotAnnotation] = [] {
         didSet {
             invalidateSensitiveText()
+            if replacementSaves.protectsInputs, !requiresPrivacyReview,
+               !oldValue.lazy.filter(\.affectsScreenshotPrivacy).elementsEqual(
+                    annotations.lazy.filter(\.affectsScreenshotPrivacy), by: { $0.hasSamePrivacySettings(as: $1) }) {
+                requiresPrivacyReview = true
+            }
             calloutRasters.prune(keeping: annotations)
             if !lensPreviews.isEmpty {
                 let ids = Set(annotations.map(\.id))
@@ -121,6 +130,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
     @Published private(set) var sensitiveTextSuggestions: [SensitiveTextSuggestion] = []
     @Published private(set) var isFindingSensitiveText = false
+    @Published private(set) var redactionPhrase: String?
     @Published private(set) var sensitiveTextStatus: String?
     @Published var selectedSensitiveTextID: UUID?
     private var sensitiveTextRequestID: UUID?
@@ -221,18 +231,24 @@ class ScreenshotEditorViewModel: ObservableObject {
     /// The canvas size is held while a drag is in progress so the image does not rescale under the pointer.
     @Published private var frozenAnnotationOverflow: AnnotationOverflowInsets?
     private var pencilPoints: [CGPoint] = []
-    private var isAdjustingSelectedLineWidth = false
+    @Published private var isAdjustingSelectedLineWidth = false
     private var didRecordLineWidthAdjustment = false
-    private var isAdjustingSelectedFillOpacity = false
+    @Published private var isAdjustingSelectedFillOpacity = false
     private var didRecordFillOpacityAdjustment = false
-    private var isAdjustingSelectedArrowShape = false
+    @Published private var isAdjustingSelectedArrowShape = false
     private var didRecordArrowShapeAdjustment = false
     private var isAdjustingLens = false
     private var didRecordLensAdjustment = false
     private var lensPreviews: [UUID: LensPreview] = [:]
-    private var isAdjustingPointer = false
+    @Published private var isAdjustingPointer = false
     private var didRecordPointerAdjustment = false
-    private var imagePixelSize: CGSize = .zero
+    private(set) var imagePixelSize: CGSize = .zero
+    @Published var isReplacingImage = false
+    @Published private(set) var replacementID: UUID?
+    @Published private(set) var requiresPrivacyReview = false
+    private(set) var replacementSaves = ScreenshotReplacementSaves()
+    private(set) var replacementCropClipped = false
+    private(set) var replacementCropEmpty = false
     private var sourcePixelScale: CGFloat = 1
     private var redactionSourceImage: CGImage?
     private var redactionPatches: [RedactionPatchKey: RedactionPatch] = [:]
@@ -252,7 +268,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     private var redoStack: [EditorHistoryEntry] = []
     private var pendingDragHistoryState: EditorCanvasState?
     private var didChangePendingDrag = false
-    private var isGroupingTextStyleEdit = false
+    @Published private var isGroupingTextStyleEdit = false
 
     private var initialBackgroundStyle: ExportBackgroundStyle
     private var initialBackgroundColor: Color
@@ -270,14 +286,14 @@ class ScreenshotEditorViewModel: ObservableObject {
     private var hasPendingChanges = false
 
     convenience init(url: URL) {
-        self.init(url: url, draft: nil)
+        self.init(url: url, image: ImagePixelDensity.loadImage(contentsOf: url))
     }
 
     convenience init(style: ScreenshotLookStyle) {
-        self.init(url: URL(string: "tinyclips:style-sample")!, draft: style)
+        self.init(url: URL(string: "tinyclips:style-sample")!, image: nil, draft: style)
     }
 
-    private init(url: URL, draft: ScreenshotLookStyle?) {
+    private init(url: URL, image: NSImage?, draft: ScreenshotLookStyle? = nil) {
         self.sourceURL = url
         self.isStyleDraft = draft != nil
         let settings = CaptureSettings.shared
@@ -286,7 +302,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         self.saveJpegQuality = settings.jpegQuality
         self.expandsCanvasForAnnotations = settings.screenshotEditorExpandCanvasForAnnotations
         self.initialExpandsCanvasForAnnotations = settings.screenshotEditorExpandCanvasForAnnotations
-        if draft == nil, let image = ImagePixelDensity.loadImage(contentsOf: url) {
+        if let image {
             self.originalImage = image
             self.sourcePixelScale = ImagePixelDensity.scaleFactor(for: image)
             if let rep = image.representations.first {
@@ -373,21 +389,43 @@ class ScreenshotEditorViewModel: ObservableObject {
         sensitiveTextSuggestions.filter(\.isApproved).count
     }
 
+    var isReviewingSensitiveText: Bool {
+        redactionPhrase != nil || isFindingSensitiveText || !sensitiveTextSuggestions.isEmpty
+    }
+
+    var hidesLensesForReview: Bool {
+        redactionPhrase != nil && (isFindingSensitiveText || !sensitiveTextSuggestions.isEmpty)
+    }
+
+    var canSubmitRedactionPhrase: Bool {
+        canFindSensitiveText && redactionPhrase?.allSatisfy(\.isWhitespace) == false
+    }
+
+    func setRedactionPhrase(_ phrase: String) {
+        guard redactionPhrase != phrase else { return }
+        clearSensitiveTextResults()
+        redactionPhrase = phrase
+    }
+
     func findSensitiveText() {
-        findSensitiveText(recognize: TextRecognitionService.findSensitiveText)
+        let phrase = redactionPhrase
+        findSensitiveText { image in
+            try await TextRecognitionService.findSensitiveText(in: image, phrase: phrase)
+        }
     }
 
     func findSensitiveText(recognize: @escaping (CGImage) async throws -> [SensitiveTextSuggestion]) {
-        guard canFindSensitiveText else { return }
-        invalidateSensitiveText()
-        guard let image = renderFinalImage(includesExportDecorations: false)?.cgImage else {
+        let searchesPhrase = redactionPhrase != nil
+        guard canFindSensitiveText, !searchesPhrase || canSubmitRedactionPhrase else { return }
+        clearSensitiveTextResults()
+        guard let image = renderFinalImage(includesExportDecorations: false, includesLenses: !searchesPhrase)?.cgImage else {
             sensitiveTextStatus = "Could not read this image. Try again."
             return
         }
         let requestID = UUID()
         sensitiveTextRequestID = requestID
         isFindingSensitiveText = true
-        sensitiveTextStatus = "Finding sensitive text on this Mac…"
+        sensitiveTextStatus = searchesPhrase ? "Finding matches on this Mac…" : "Finding sensitive text on this Mac…"
         // Only the applied frame is scanned; results map back to full-source coordinates.
         let frame = visibleNormalizedRect
         sensitiveTextTask = Task { [weak self] in
@@ -401,9 +439,13 @@ class ScreenshotEditorViewModel: ObservableObject {
                 guard !Task.isCancelled, let self, self.sensitiveTextRequestID == requestID else { return }
                 self.sensitiveTextSuggestions = suggestions
                 self.selectedSensitiveTextID = suggestions.first?.id
-                self.sensitiveTextStatus = suggestions.isEmpty
-                    ? "No likely sensitive text found. Review the image manually."
-                    : "\(suggestions.count) suggestions. Review each before applying."
+                if suggestions.isEmpty {
+                    self.sensitiveTextStatus = searchesPhrase
+                        ? "No matches. Try a shorter phrase or redact manually."
+                        : "No likely sensitive text found. Review the image manually."
+                } else {
+                    self.sensitiveTextStatus = "\(suggestions.count) suggestions. Review each before applying."
+                }
                 self.isFindingSensitiveText = false
                 self.sensitiveTextTask = nil
             } catch {
@@ -415,18 +457,31 @@ class ScreenshotEditorViewModel: ObservableObject {
         }
     }
 
-    func invalidateSensitiveText() {
-        guard sensitiveTextRequestID != nil || !sensitiveTextSuggestions.isEmpty || isFindingSensitiveText else {
-            if sensitiveTextStatus != nil { sensitiveTextStatus = nil }
-            return
-        }
+    private func clearSensitiveTextResults() {
         sensitiveTextTask?.cancel()
         sensitiveTextTask = nil
         sensitiveTextRequestID = nil
         if isFindingSensitiveText { isFindingSensitiveText = false }
-        sensitiveTextSuggestions = []
-        selectedSensitiveTextID = nil
-        sensitiveTextStatus = "Image changed or review cancelled. Find sensitive text again to review."
+        if !sensitiveTextSuggestions.isEmpty { sensitiveTextSuggestions = [] }
+        if selectedSensitiveTextID != nil { selectedSensitiveTextID = nil }
+        if sensitiveTextStatus != nil { sensitiveTextStatus = nil }
+    }
+
+    func cancelSensitiveText() {
+        clearSensitiveTextResults()
+        if redactionPhrase != nil { redactionPhrase = nil }
+    }
+
+    func invalidateSensitiveText() {
+        let wasReviewing = isReviewingSensitiveText
+        cancelSensitiveText()
+        if wasReviewing { sensitiveTextStatus = "Review cleared. Search again to review the current image." }
+    }
+
+    /// Highlights and masks use source coordinates; review navigation uses the displayed crop.
+    func displayedRect(for suggestion: SensitiveTextSuggestion) -> CGRect {
+        let frame = displayedNormalizedRect
+        return Self.normalizedRect(suggestion.rect.offsetBy(dx: -frame.minX, dy: -frame.minY), in: frame.size)
     }
 
     func approveSensitiveText(_ id: UUID) {
@@ -443,7 +498,7 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     func applyApprovedSensitiveText() {
         let approved = sensitiveTextSuggestions.filter(\.isApproved)
-        guard !approved.isEmpty, currentAnnotation == nil, !isEditingText, pendingDragHistoryState == nil else { return }
+        guard sensitiveTextRequestID != nil, canFindSensitiveText, !approved.isEmpty else { return }
         recordHistory()
         annotations.append(contentsOf: approved.map {
             ScreenshotAnnotation(tool: .blur, rect: $0.rect, color: .black, lineWidth: 0,
@@ -561,12 +616,8 @@ class ScreenshotEditorViewModel: ObservableObject {
         guard imagePixelSize.width > 0, imagePixelSize.height > 0, crop != fullImagePixelRect else {
             return false
         }
-        var bounds = annotationPixelBounds(annotation)
-        if bounds.isNull || bounds.isEmpty {
-            bounds = scaledRect(annotation.rect.standardized, imageSize: imagePixelSize, origin: .zero)
-        }
         // Zero-width lines still count when they cross the frame.
-        return !bounds.insetBy(dx: -0.5, dy: -0.5).intersects(crop)
+        return !markBounds(annotation).insetBy(dx: -0.5, dy: -0.5).intersects(crop)
     }
 
     func displayLayout(
@@ -713,10 +764,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         let end = CGPoint(x: line.end.x * size.width, y: line.end.y * size.height)
         let outline: [CGPoint]
         if ann.tool == .arrow {
-            outline = ArrowGeometry.build(
-                start: start, end: end, width: ann.lineWidth, options: ann.arrow,
-                startCap: ann.startCap, join: ann.lineJoin
-            ).points
+            outline = ann.arrowOutline(start: start, end: end).points
         } else {
             outline = LineGeometry.outline(
                 start: start, end: end, width: ann.lineWidth, startCap: ann.startCap, endCap: ann.endCap
@@ -3019,7 +3067,103 @@ class ScreenshotEditorViewModel: ObservableObject {
         isAdjustingCropSelection = false
     }
 
+    // MARK: - Replacement
+
+    var canPublishImage: Bool {
+        !isReplacingImage && !requiresPrivacyReview && (!replacementSaves.protectsInputs || canApplyLook)
+    }
+
+    func confirmPrivacyReview() {
+        guard !isReplacingImage, canApplyLook else { return }
+        requiresPrivacyReview = false
+    }
+
+    func replacementPreview(_ source: ScreenshotReplacement) -> ScreenshotEditorViewModel {
+        let draft = ScreenshotEditorViewModel(url: sourceURL, image: source.image)
+        draft.replacementID = source.id
+        draft.requiresPrivacyReview = true
+        draft.selectedTool = .move
+        draft.nextNumberLabel = nextNumberLabel
+        draft.backgroundStyle = backgroundStyle
+        draft.backgroundColor = backgroundColor
+        draft.backgroundSecondaryColor = backgroundSecondaryColor
+        draft.gradientDirectionDegrees = gradientDirectionDegrees
+        draft.wallpaperImage = wallpaperImage
+        draft.canvasPadding = canvasPadding
+        draft.canvasCornerRadius = canvasCornerRadius
+        draft.canvasShadowRadius = canvasShadowRadius
+        draft.exportFramePreset = exportFramePreset
+        draft.horizontalExportAlignment = horizontalExportAlignment
+        draft.verticalExportAlignment = verticalExportAlignment
+        draft.expandsCanvasForAnnotations = expandsCanvasForAnnotations
+        draft.placeMarks(from: self, placement: .fit)
+        return draft
+    }
+
+    func placeMarks(from editor: ScreenshotEditorViewModel, placement: ScreenshotPlacement) {
+        let mapping = ScreenshotReplacementTransform(from: editor.imagePixelSize, to: imagePixelSize, placement: placement)
+        let full = CGRect(origin: .zero, size: imagePixelSize)
+        let crop = editor.appliedCropPixelRect.map(mapping.mapCrop) ?? full
+        let clipped = crop.intersection(full)
+        replacementCropEmpty = clipped.isNull || clipped.isEmpty
+        replacementCropClipped = clipped != crop
+        appliedCropPixelRect = clipped == full || replacementCropEmpty ? nil : clipped
+        annotations = editor.annotations.map(mapping.map)
+    }
+
+    func applyReplacement(_ source: ScreenshotReplacement, preview: ScreenshotEditorViewModel) -> Bool {
+        guard canApplyLook, preview.replacementID == source.id, !preview.replacementCropEmpty else { return false }
+        recordHistory()
+        replacementSaves.protect(sourceURL)
+        if let url = source.fileURL { replacementSaves.protect(url) }
+        restoreCanvasState(preview.canvasState())
+        markDirty()
+        return true
+    }
+
+    func markBounds(_ mark: ScreenshotAnnotation) -> CGRect {
+        let visual = annotationPixelBounds(mark)
+        return visual.isNull || visual.isEmpty ? scaledRect(mark.rect.standardized, imageSize: imagePixelSize, origin: .zero) : visual
+    }
+
+    var marksOutsideFrame: [Int] {
+        guard let frame = visiblePixelRect else { return [] }
+        return annotations.indices.filter { !frame.insetBy(dx: -0.001, dy: -0.001).contains(markBounds(annotations[$0])) }
+    }
+
+    func bringIntoFrame(_ id: UUID, inPreview: Bool = false) {
+        guard canApplyLook, let frame = visiblePixelRect,
+              let index = annotations.firstIndex(where: { $0.id == id }) else { return }
+        var mark = annotations[index]
+        let bounds = markBounds(mark)
+        func shift(_ start: CGFloat, _ length: CGFloat, _ minEdge: CGFloat, _ extent: CGFloat) -> CGFloat {
+            if bounds.width > frame.width || bounds.height > frame.height { return minEdge + (extent - length) / 2 - start }
+            return min(max(start, minEdge), minEdge + extent - length) - start
+        }
+        let dx = shift(bounds.minX, bounds.width, frame.minX, frame.width) / imagePixelSize.width
+        let dy = shift(bounds.minY, bounds.height, frame.minY, frame.height) / imagePixelSize.height
+        if dx != 0 || dy != 0 {
+            if !inPreview { recordHistory() }
+            mark.rect.origin.x += dx
+            mark.rect.origin.y += dy
+            mark.points = mark.points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
+            annotations[index] = mark
+            markDirty()
+        }
+        if !inPreview {
+            selectedTool = .move
+            selectedAnnotationIndex = index
+        }
+    }
+
+    func saveReplacement(to url: URL, createNew: Bool) throws {
+        guard canPublishImage, replacementSaves.protectsInputs else { throw ScreenshotReplacementError.reviewRequired }
+        guard let output = buildOutputImage() else { throw ScreenshotReplacementError.renderFailed }
+        try replacementSaves.write(output.data, to: url, createNew: createNew)
+    }
+
     func copyToClipboard() {
+        guard canPublishImage else { return }
         guard let output = buildOutputImage() else {
             SaveService.shared.showError("Could not render the edited image for the clipboard.")
             return
@@ -3031,7 +3175,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     func save(to destinationURL: URL? = nil) -> URL? {
-        guard let output = buildOutputImage() else { return nil }
+        guard canPublishImage, !replacementSaves.protectsInputs, let output = buildOutputImage() else { return nil }
 
         let saveURL = destinationURL ?? SaveService.shared.generateURL(for: .screenshot, fileExtension: saveFormat.rawValue)
         do {
@@ -3045,6 +3189,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     func markDirty() {
+        if isReviewingSensitiveText { invalidateSensitiveText() }
         hasPendingChanges = true
     }
 
@@ -3069,12 +3214,25 @@ class ScreenshotEditorViewModel: ObservableObject {
         EditorCanvasState(
             annotations: annotations,
             nextNumberLabel: nextNumberLabel,
-            appliedCropPixelRect: appliedCropPixelRect
+            appliedCropPixelRect: appliedCropPixelRect,
+            image: originalImage,
+            pixelSize: imagePixelSize,
+            pixelScale: sourcePixelScale,
+            replacementID: replacementID
         )
     }
 
     private func restoreCanvasState(_ state: EditorCanvasState) {
         let selectedID = selectedAnnotationIsText || selectedLensIndex != nil ? selectedAnnotationIndex.map { annotations[$0].id } : nil
+        if replacementID != state.replacementID {
+            selectedTool = .move
+            replacementID = state.replacementID
+            requiresPrivacyReview = true
+            replacementSaves.resetDestination()
+            imagePixelSize = state.pixelSize
+            sourcePixelScale = state.pixelScale
+            originalImage = state.image
+        }
         appliedCropPixelRect = state.appliedCropPixelRect
         annotations = state.annotations
         nextNumberLabel = state.nextNumberLabel
@@ -3276,8 +3434,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         case .arrow, .line:
             let line = scaledLinePoints(for: annotation, imageSize: size, origin: .zero)
             let outline = annotation.tool == .arrow
-                ? ArrowGeometry.build(start: line.start, end: line.end, width: annotation.lineWidth, options: annotation.arrow,
-                                      startCap: annotation.startCap, join: annotation.lineJoin).points
+                ? annotation.arrowOutline(start: line.start, end: line.end).points
                 : LineGeometry.outline(start: line.start, end: line.end, width: annotation.lineWidth,
                                        startCap: annotation.startCap, endCap: annotation.endCap)
             let reach = annotation.strokeAlignment == .inside ? 0 : annotation.outlineWidth
@@ -3996,7 +4153,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         return MagnifyRaster(bounds: bounds, lens: annotation.lens,
                              masks: masks.map { scaledRect($0.standardized, imageSize: imagePixelSize, origin: .zero) },
                              side: min(limit, Int(ceil(MagnifyLens.visualBounds(bounds).width))),
-                             sourceBounds: appliedCropPixelRect)
+                             sourceBounds: replacementID == nil ? appliedCropPixelRect : visiblePixelRect)
     }
 
     func lensPreview(for annotation: ScreenshotAnnotation) -> CGImage? {
@@ -4067,7 +4224,9 @@ class ScreenshotEditorViewModel: ObservableObject {
         }
         // Crop mode shows the whole source, so marks outside the applied frame appear there too.
         let showsHidden = selectedTool == .crop || appliedCropPixelRect == nil
-        return preview.drawOrderIndices.map { preview[$0] }.filter { showsHidden || !isAnnotationHidden($0) }
+        return preview.drawOrderIndices.map { preview[$0] }.filter {
+            ($0.tool != .magnify || !hidesLensesForReview) && (showsHidden || !isAnnotationHidden($0))
+        }
     }
 
     /// Everything below the opaque redactions, in the order the export stacks it.
@@ -4131,7 +4290,8 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     func renderFinalImage(
         croppingTo explicitCropPixelRect: CGRect? = nil,
-        includesExportDecorations: Bool = true
+        includesExportDecorations: Bool = true,
+        includesLenses: Bool = true
     ) -> NSBitmapImageRep? {
         precondition(Thread.isMainThread, "Screenshot export rendering must run on the main thread.")
 
@@ -4258,7 +4418,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         // Draw annotations
         func drawAnnotations() -> Bool {
             for annotation in annotations.drawOrderIndices.map({ annotations[$0] })
-            where !isAnnotation(annotation, outside: cropPixelRect) {
+            where (includesLenses || annotation.tool != .magnify) && !isAnnotation(annotation, outside: cropPixelRect) {
                 let clipsToImage = drawsAnnotationsOverCanvas && !annotation.tool.canOverflowImage
                 if clipsToImage {
                     context.saveGState()
@@ -4432,14 +4592,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             // Build in the y-down space the geometry is defined in, then flip into the context.
             // `contentOffset.y` is the bottom inset, so flip around the image's top edge, which
             // stays correct when the top and bottom insets differ.
-            let outline = ArrowGeometry.build(
-                start: startTopLeft,
-                end: endTopLeft,
-                width: strokeWidth,
-                options: annotation.arrow,
-                startCap: annotation.startCap,
-                join: annotation.lineJoin
-            )
+            let outline = annotation.arrowOutline(start: startTopLeft, end: endTopLeft)
             var flip = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: imageOutputHeight + contentOffset.y)
             if let flipped = outline.path.copy(using: &flip) {
                 drawBodyCG(flipped, annotation: annotation, in: ctx)

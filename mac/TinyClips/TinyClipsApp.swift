@@ -239,7 +239,7 @@ struct TinyClipsApp: App {
             AppWindowCommands()
         }
 
-        ScreenshotEditorScene()
+        ScreenshotEditorScene(captureManager: captureManager)
     }
 }
 

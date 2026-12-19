@@ -66,6 +66,6 @@ public static class ScreenshotExportFile
         }
     }
 
-    private static string TemporaryPath(string path) =>
+    internal static string TemporaryPath(string path) =>
         Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, $".tinyclips-export-{Guid.NewGuid():N}.tmp");
 }
