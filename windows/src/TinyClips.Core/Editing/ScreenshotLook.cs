@@ -4,31 +4,26 @@ namespace TinyClips.Core.Editing;
 
 public sealed record ScreenshotLook(Guid Id, string Name, ScreenshotLookStyle Style);
 
-// Exactly one representation. Legacy entries remain paint-only even when a different entry
-// upgrades the file to v2. Only saving that entry's Settings draft materializes its defaults.
-public sealed record ScreenshotLookStyle(ScreenshotLookMarks? Marks, ScreenshotLookCanvas Canvas, ScreenshotLookTools? Tools = null)
+public sealed record ScreenshotLookStyle(ScreenshotLookCanvas Canvas, ScreenshotLookTools Tools)
 {
-    internal bool IsValid => Canvas is { IsValid: true } && (Tools is null
-        ? Marks is { IsValid: true } && Canvas.Frame is null
-        : Tools.IsValid && Marks is null && Canvas.Frame is { IsValid: true });
-
-    public ScreenshotLookTools Resolve(ScreenshotLookTools current) => Tools ?? current.WithPaint(Marks!);
+    internal bool IsValid => Canvas is { IsValid: true } && Tools is { IsValid: true };
 }
 
 public enum LookBackdrop { None, Solid, Gradient, Keep }
 
 public sealed record ScreenshotLookCanvas(
     LookBackdrop Backdrop, Color? Primary, Color? Secondary, double? Direction,
-    double Padding, double Corners, double Shadow, LookFrame? Frame = null)
+    double Padding, double Corners, double Shadow, LookFrame Frame)
 {
     // Keep is a paint instruction, never an image reference. The other decorations still apply.
     public ScreenshotLookCanvas Over(ScreenshotLookCanvas current) =>
         Backdrop == LookBackdrop.Keep || current.Backdrop == LookBackdrop.Keep
-            ? current with { Padding = Padding, Corners = Corners, Shadow = Shadow, Frame = Frame ?? current.Frame }
-            : this with { Frame = Frame ?? current.Frame };
+            ? current with { Padding = Padding, Corners = Corners, Shadow = Shadow, Frame = Frame }
+            : this;
 
     internal bool IsValid =>
         Padding is >= 0 and <= 160 && Corners is >= 0 and <= 60 && Shadow is >= 0 and <= 40
+        && Frame is { IsValid: true }
         && Backdrop switch
         {
             LookBackdrop.None or LookBackdrop.Keep => Primary is null && Secondary is null && Direction is null,
@@ -43,9 +38,6 @@ public sealed record ScreenshotLookMarks(
     Color Ink, double Width, Color Fill, Color Outline, double OutlineWidth, Color Numeral,
     Color? Foreground, Color? BoxFill, Color? BoxBorder)
 {
-    internal bool IsValid => Width is >= 1 and <= 40 && OutlineWidth is >= 0 and <= 20
-        && BoxFill is not { A: 0 } && BoxBorder is not { A: 0 };
-
     public (TextBoxStyle Style, Color Color) TextPaint(TextBoxStyle box, CalloutShape? shape, double fontSize)
     {
         var hasFill = box.BackgroundColor.A > 0;

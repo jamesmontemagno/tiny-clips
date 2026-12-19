@@ -25,7 +25,6 @@ private struct EditorLookState {
     let textColor: Color?
     let box: TextBoxStyle
     let overrides: TextThemeOverrides
-    let boxFill, boxBorder: ScreenshotLookColor?
     let background: ExportBackgroundStyle
     let primary, secondary: Color
     let direction: Double
@@ -147,9 +146,6 @@ class ScreenshotEditorViewModel: ObservableObject {
     @Published private var defaultTextColor: Color?
     @Published private var defaultTextOverrides: TextThemeOverrides = []
     @Published private var lookAssociation: EditorLookAssociation?
-    // Keep swatches for compatible callouts even when the next plain label has no box.
-    private var lookBoxFill: ScreenshotLookColor?
-    private var lookBoxBorder: ScreenshotLookColor?
     @Published private(set) var defaultCalloutShape: CalloutShape?
     @Published var calloutPointerWidth: CGFloat = 24 {
         didSet { hasChosenPointerWidth = true }
@@ -314,11 +310,9 @@ class ScreenshotEditorViewModel: ObservableObject {
         self.initialExportFramePreset = .original
         self.initialHorizontalExportAlignment = .center
         self.initialVerticalExportAlignment = .center
-        if var draft {
+        if let draft {
             imagePixelSize = CGSize(width: 800, height: 400)
             selectedTool = .background
-            if draft.tools == nil { draft.tools = ScreenshotToolStyles(marks: draft.marks) }
-            if draft.canvas.layout == nil { draft.canvas.layout = .init() }
             installRecipe(draft)
             setLookCanvas(draft.canvas)
             return
@@ -1184,7 +1178,7 @@ class ScreenshotEditorViewModel: ObservableObject {
                 : TextBoxStyle.contrastText(on: style.backgroundColor, fontPixels: textFontSize * imagePixelSize.width / 800)
             return (style, automatic, defaultTextOverrides)
         }
-        if lookBoxFill != nil || lookBoxBorder != nil || defaultTextOverrides == [.box] {
+        if defaultTextOverrides == [.box] {
             let paint = lookMarks.textPaint(on: style, shape: creationCalloutShape, overrides: defaultTextOverrides,
                                             fontSize: textFontSize, imageWidth: imagePixelSize.width)
             return (paint.style, paint.color, paint.overrides)
@@ -1211,8 +1205,8 @@ class ScreenshotEditorViewModel: ObservableObject {
             ink: ScreenshotLookColor(selectedColor), width: lineWidth, fill: ScreenshotLookColor(selectedFillColor),
             outline: ScreenshotLookColor(outlineColor), outlineWidth: outlineWidth, numeral: ScreenshotLookColor(numberTextColor),
             foreground: defaultTextOverrides.contains(.foreground) ? defaultTextColor.map(ScreenshotLookColor.init) : nil,
-            boxFill: box && !fill.isClear ? fill : lookBoxFill,
-            boxBorder: box && textBoxStyle.borderWidth > 0 && !border.isClear ? border : lookBoxBorder
+            boxFill: box && !fill.isClear ? fill : nil,
+            boxBorder: box && textBoxStyle.borderWidth > 0 && !border.isClear ? border : nil
         )
     }
 
@@ -1226,7 +1220,8 @@ class ScreenshotEditorViewModel: ObservableObject {
                                  gradientDirectionDegrees)
         case .wallpaper: backdrop = .keep
         }
-        return ScreenshotLookCanvas(backdrop: backdrop, padding: canvasPadding, corners: canvasCornerRadius, shadow: canvasShadowRadius)
+        return ScreenshotLookCanvas(backdrop: backdrop, padding: canvasPadding, corners: canvasCornerRadius,
+                                    shadow: canvasShadowRadius, layout: canvasLayout)
     }
 
     private var canvasLayout: ScreenshotLookCanvas.Layout {
@@ -1267,12 +1262,10 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     var lookStyle: ScreenshotLookStyle {
-        guard var recipe = workingRecipe, var tools = recipe.tools else {
-            return ScreenshotLookStyle(marks: lookMarks, canvas: lookCanvas)
-        }
+        var tools = workingRecipe?.tools ?? ScreenshotToolStyles(marks: lookMarks)
         captureDefaults(into: &tools)
         // Read the previous projection even if the toolbar has already switched to a new kind.
-        switch projectedSlot {
+        switch workingRecipe == nil ? styleSlot : projectedSlot {
         case .stroke(let key):
             let outlined = key == "arrow" || key == "line"
             tools.strokes[key] = .init(ink: ScreenshotLookColor(selectedColor), width: lineWidth,
@@ -1283,17 +1276,14 @@ class ScreenshotEditorViewModel: ObservableObject {
         case .number: tools.badge = ScreenshotLookColor(selectedColor)
         case .other: break
         }
-        recipe.tools = tools
-        recipe.canvas = lookCanvas
-        recipe.canvas.layout = canvasLayout
-        return recipe
+        return ScreenshotLookStyle(canvas: lookCanvas, tools: tools)
     }
 
     private func switchStyleSlot() {
         guard workingRecipe != nil, projectedSlot != styleSlot else { return }
         let updated = lookStyle
         workingRecipe = updated
-        if let tools = updated.tools { loadSlot(from: tools) }
+        loadSlot(from: updated.tools)
     }
 
     private func loadSlot(from tools: ScreenshotToolStyles) {
@@ -1350,12 +1340,9 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     private func installRecipe(_ recipe: ScreenshotLookStyle) {
-        guard let tools = recipe.tools else { return }
         workingRecipe = recipe
-        lookBoxFill = nil
-        lookBoxBorder = nil
-        loadDefaults(tools)
-        loadSlot(from: tools)
+        loadDefaults(recipe.tools)
+        loadSlot(from: recipe.tools)
     }
 
     /// Called on a disposable sample model, never the Settings draft or an open document.
@@ -1448,42 +1435,16 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     func applyLook(_ look: ScreenshotLook) {
         guard canApplyLook else { return }
-        var current = lookCanvas
-        current.layout = canvasLayout
+        let current = lookCanvas
         let next = look.style.canvas.over(current)
-        let before = next != current ? lookState(includingSharedDefaults: look.style.tools != nil) : nil
-        if look.style.tools != nil {
-            installRecipe(look.style)
-        } else if workingRecipe != nil {
-            var recipe = lookStyle
-            recipe.marks = look.style.marks
-            recipe.tools?.applySharedPaint(look.style.marks)
-            installRecipe(recipe)
-        } else {
-            applySharedPaint(look.style.marks)
-        }
+        let before = next != current ? lookState(includingSharedDefaults: true) : nil
+        installRecipe(look.style)
         setLookCanvas(next)
         associateLook(look)
         if let before {
             pushHistory(.look(before: before, after: lookState()))
             markDirty()
         }
-    }
-
-    private func applySharedPaint(_ marks: ScreenshotLookMarks) {
-        selectedColor = marks.ink.color
-        selectedFillColor = marks.fill.color
-        lineWidth = marks.width
-        outlineColor = marks.outline.color
-        outlineWidth = marks.outlineWidth
-        numberTextColor = marks.numeral.color
-        let paint = marks.textPaint(on: textBoxStyle, shape: nil, overrides: defaultTextOverrides,
-                                    fontSize: textFontSize, imageWidth: imagePixelSize.width)
-        defaultTextColor = marks.foreground?.color
-        defaultTextOverrides = paint.overrides
-        textBoxStyle = paint.style
-        lookBoxFill = marks.boxFill
-        lookBoxBorder = marks.boxBorder
     }
 
     private func setLookCanvas(_ next: ScreenshotLookCanvas) {
@@ -1507,7 +1468,7 @@ class ScreenshotEditorViewModel: ObservableObject {
                 if isStyleDraft { backgroundStyle = .wallpaper }
             }
         }
-        if let layout = next.layout { setLayout(layout) }
+        setLayout(next.layout)
         // Bypass the manual background picker's starter padding, including for an explicit zero.
         canvasPadding = next.padding
         canvasCornerRadius = next.corners
@@ -1526,7 +1487,6 @@ class ScreenshotEditorViewModel: ObservableObject {
             association: lookAssociation, ink: selectedColor, fill: selectedFillColor,
             outline: outlineColor, numeral: numberTextColor, width: lineWidth, outlineWidth: outlineWidth,
             textColor: defaultTextColor, box: textBoxStyle, overrides: defaultTextOverrides,
-            boxFill: lookBoxFill, boxBorder: lookBoxBorder, background: backgroundStyle,
             primary: backgroundColor, secondary: backgroundSecondaryColor, direction: gradientDirectionDegrees,
             preset: backgroundStyle == .wallpaper ? nil : selectedBackgroundPresetID,
             padding: canvasPadding, corners: canvasCornerRadius, shadow: canvasShadowRadius,
@@ -1561,8 +1521,6 @@ class ScreenshotEditorViewModel: ObservableObject {
         textBoxStyle.backgroundColor = state.box.backgroundColor
         textBoxStyle.borderColor = state.box.borderColor
         textBoxStyle.preset = state.box.preset
-        lookBoxFill = state.boxFill
-        lookBoxBorder = state.boxBorder
         isBrowsingBackgroundImages = false
         if backgroundStyle != .wallpaper, let preset = state.preset {
             backgroundStyle = state.background
@@ -1909,7 +1867,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     private func textAccent(for shape: CalloutShape?) -> Color {
         let key = shape?.rawValue ?? "plain"
         if projectedSlot == .text(key) { return selectedColor }
-        return workingRecipe?.tools?.labels[key]?.accent.color ?? selectedColor
+        return workingRecipe?.tools.labels[key]?.accent.color ?? selectedColor
     }
 
     func resolvedTextPreset(_ preset: TextBoxPreset) -> (style: TextBoxStyle, textColor: Color) {
@@ -1943,8 +1901,6 @@ class ScreenshotEditorViewModel: ObservableObject {
         useAutomaticTextColor()
         defaultTextOverrides.remove(.box)
         textBoxStyle = .plain
-        lookBoxFill = nil
-        lookBoxBorder = nil
     }
 
     private func startingPointerWidth(fontSize: CGFloat) -> CGFloat {
@@ -1964,8 +1920,6 @@ class ScreenshotEditorViewModel: ObservableObject {
             recordHistory()
             applyCalloutReflowOrAssign(candidate, at: index)
         } else if selectedTool.toolbarTool == .text {
-            lookBoxFill = nil
-            lookBoxBorder = nil
             textBoxStyle = resolved.style
             if hasToolStyles {
                 defaultTextColor = nil
@@ -2064,8 +2018,6 @@ class ScreenshotEditorViewModel: ObservableObject {
             applyCalloutReflowOrAssign(candidate, at: index)
         } else if selectedTool.toolbarTool == .text {
             let appearance = defaultTextAppearance
-            lookBoxFill = nil
-            lookBoxBorder = nil
             textBoxStyle = appearance.style
             if !hasToolStyles || !usesAutomaticTextColor {
                 defaultTextColor = appearance.textColor

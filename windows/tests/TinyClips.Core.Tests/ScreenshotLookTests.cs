@@ -11,7 +11,8 @@ public sealed class ScreenshotLookTests
     private static readonly Color Coral = Color.FromArgb(255, 255, 122, 107);
     private static readonly Color White = Color.FromArgb(255, 255, 255, 255);
     private static readonly ScreenshotLookMarks Marks = new(Navy, 2, Coral, White, 3, White, null, null, null);
-    private static readonly ScreenshotLookStyle Docs = new(Marks, new(LookBackdrop.Solid, White, null, null, 0, 0, 0));
+    private static readonly ScreenshotLookStyle Docs = new(new(LookBackdrop.Solid, White, null, null, 0, 0, 0, LookFrame.Default),
+        ScreenshotLookTools.Default.WithPaint(Marks));
 
     private static ScreenshotLookStyle Complete()
     {
@@ -35,7 +36,7 @@ public sealed class ScreenshotLookTests
                 Foreground = Color.FromArgb(0, 49, 87, (byte)shape),
             });
         }
-        return new(null, Docs.Canvas with { Frame = new(ExportFramePreset.PortraitThreeByFour,
+        return new(Docs.Canvas with { Frame = new(ExportFramePreset.PortraitThreeByFour,
             ExportHorizontalAlignment.Left, ExportVerticalAlignment.Bottom, false, BackgroundImagePlacement.Fit) }, tools with
         {
             Strokes = strokes with
@@ -53,7 +54,7 @@ public sealed class ScreenshotLookTests
     }
 
     [Fact]
-    public void V1IsNotRewrittenOrExpandedUntilItsOwnEdit()
+    public void CatalogRejectsPaintOnlyStylesWithoutChangingTheFile()
     {
         var folder = Directory.CreateTempSubdirectory();
         try
@@ -67,35 +68,17 @@ public sealed class ScreenshotLookTests
                 """;
             File.WriteAllText(path, old);
             var catalog = new ScreenshotLookCatalog(path);
-            catalog.Reload();
+            Assert.Throws<InvalidDataException>(catalog.Reload);
             Assert.Equal(old, File.ReadAllText(path));
-            var legacy = Assert.Single(catalog.Looks);
-            var current = Complete();
-            var receiving = current.Tools!;
-            var applied = legacy.Style.Resolve(receiving);
-            Assert.Equal(receiving, applied with { Strokes = receiving.Strokes, Labels = receiving.Labels, Counter = receiving.Counter });
-            Assert.Equal(receiving.Counter.Scale, applied.Counter.Scale);
-            Assert.Equal(receiving.Labels.Oval.Size, applied.Labels.Oval.Size);
-            Assert.Null(applied.Labels.Oval.Foreground);
-            Assert.Equal(White, applied.Labels.Oval.Box.BackgroundColor);
-            Assert.Equal(current.Canvas.Frame, legacy.Style.Canvas.Over(current.Canvas).Frame);
-            foreach (var kind in Enum.GetValues<ShapeKind>())
-            {
-                var stroke = applied.Strokes.For(EditTool.Shape, kind);
-                Assert.Equal((legacy.Style.Marks!.Ink, 4d, false, StrokeJoin.Bevel), (stroke.Ink, stroke.Width, stroke.HasFill, stroke.Join));
-            }
-            var complete = catalog.Create("Guide", current);
-            var reopened = new ScreenshotLookCatalog(path);
-            reopened.Reload();
-            Assert.Equal([legacy, complete], reopened.Looks.ToArray());
-            var file = JsonNode.Parse(File.ReadAllText(path))!;
-            Assert.Equal(2, file["Version"]!.GetValue<int>());
-            var edited = new ScreenshotLookStyle(null, legacy.Style.Canvas with { Frame = LookFrame.Default },
-                legacy.Style.Resolve(ScreenshotLookTools.Default));
-            reopened.SaveEdit(legacy, "Old", edited);
-            catalog.Reload();
-            Assert.Equal(legacy with { Style = edited }, catalog.Looks[0]);
-            Assert.Equal(complete, catalog.Looks[1]);
+            Assert.Empty(catalog.Looks);
+            Assert.Throws<InvalidDataException>(() => catalog.Create("Guide", Complete()));
+            Assert.Equal(old, File.ReadAllText(path));
+            var file = JsonNode.Parse(old)!;
+            file["Version"] = 2;
+            var bad = file.ToJsonString();
+            File.WriteAllText(path, bad);
+            Assert.Throws<InvalidDataException>(catalog.Reload);
+            Assert.Equal(bad, File.ReadAllText(path));
         }
         finally { folder.Delete(recursive: true); }
     }
@@ -137,7 +120,7 @@ public sealed class ScreenshotLookTests
     [Fact]
     public void RestyleUsesActualVariantsWithoutChangingGeometryOrTypography()
     {
-        var tools = Complete().Tools!;
+        var tools = Complete().Tools;
         foreach (var kind in Enum.GetValues<ShapeKind>())
         {
             var tool = kind switch { ShapeKind.Rectangle => EditTool.Rectangle, ShapeKind.Ellipse => EditTool.Ellipse, _ => EditTool.Shape };
@@ -177,20 +160,21 @@ public sealed class ScreenshotLookTests
             var path = Path.Combine(folder.FullName, "looks.json");
             var catalog = new ScreenshotLookCatalog(path);
             var docs = catalog.Create("  Product docs  ", Docs);
-            var demo = catalog.Create("Client demo", new(Marks with { Ink = Coral },
-                new(LookBackdrop.Gradient, Coral, White, 123, 32, 10, 8)));
+            var demo = catalog.Create("Client demo", new(new(LookBackdrop.Gradient, Coral, White, 123, 32, 10, 8, LookFrame.Default),
+                ScreenshotLookTools.Default.WithPaint(Marks with { Ink = Coral })));
             Assert.Equal("Product docs", docs.Name);
             Assert.Throws<InvalidDataException>(() => catalog.Rename(demo, " product DOCS "));
             Assert.Throws<InvalidDataException>(() => catalog.Create(" ", Docs));
             Assert.Throws<InvalidDataException>(() => catalog.Create("Custom", Docs));
-            Assert.Throws<InvalidDataException>(() => catalog.Update(docs, Docs with { Marks = Marks with { Width = double.NaN } }));
+            Assert.Throws<InvalidDataException>(() => catalog.Update(docs, Docs with { Tools = Docs.Tools.WithPaint(Marks with { Width = double.NaN }) }));
             var other = new ScreenshotLookCatalog(path);
             other.Reload();
             Assert.Equal([docs, demo], other.Looks.ToArray());
             var file = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
             Assert.Equal(["Looks", "Version"], file.Select(p => p.Key).Order());
             Assert.Equal(["Id", "Name", "Style"], file["Looks"]![0]!.AsObject().Select(p => p.Key).Order());
-            Assert.Equal(0xD20C204Cu, file["Looks"]![0]!["Style"]!["Marks"]!["Ink"]!.GetValue<uint>());
+            Assert.Equal(0xD20C204Cu, file["Looks"]![0]!["Style"]!["Tools"]!["Strokes"]!["Rectangle"]!["Ink"]!.GetValue<uint>());
+            Assert.Null(file["Looks"]![0]!["Style"]!["Marks"]);
             catalog.Rename(docs, "Docs");
             Assert.Throws<InvalidDataException>(() => other.Delete(docs));
             Assert.Equal(docs, other.Looks[0]);
@@ -214,14 +198,14 @@ public sealed class ScreenshotLookTests
             var original = catalog.Create("Docs", Docs);
             var other = catalog.Create("Other", Docs);
             var before = File.ReadAllBytes(path);
-            var draft = new ScreenshotLookStyle(
-                Marks with { Ink = Coral, Width = 4.5, Foreground = White, BoxFill = Navy, BoxBorder = Coral },
-                new(LookBackdrop.Keep, null, null, null, 0, 40, 30));
+            var draft = new ScreenshotLookStyle(new(LookBackdrop.Keep, null, null, null, 0, 40, 30, LookFrame.Default),
+                ScreenshotLookTools.Default.WithPaint(Marks with { Ink = Coral, Width = 4.5, Foreground = White,
+                    BoxFill = Navy, BoxBorder = Coral }));
             var changes = 0;
             catalog.Changed += (_, _) => changes++;
             Assert.Throws<InvalidDataException>(() => catalog.SaveEdit(original, " other ", draft));
             Assert.Throws<InvalidDataException>(() => catalog.SaveEdit(original, "Guide",
-                draft with { Marks = draft.Marks! with { BoxBorder = default(Color) } }));
+                draft with { Tools = draft.Tools with { PointerSize = -1 } }));
             Assert.Equal(0, changes);
             Assert.Equal(before, File.ReadAllBytes(path));
             catalog.SaveEdit(original, "  Guide  ", draft);
@@ -276,9 +260,12 @@ public sealed class ScreenshotLookTests
     [Fact]
     public void KeepBackdropNeverSubstitutesAnImageOrAddsStarterPadding()
     {
-        var image = new ScreenshotLookCanvas(LookBackdrop.Keep, null, null, null, 48, 5, 4);
-        Assert.Equal(image with { Padding = 0, Corners = 0, Shadow = 0 }, Docs.Canvas.Over(image));
-        Assert.Equal(Docs.Canvas with { Padding = 48, Corners = 5, Shadow = 4 }, image.Over(Docs.Canvas));
+        var image = new ScreenshotLookCanvas(LookBackdrop.Keep, null, null, null, 48, 5, 4, LookFrame.Default);
+        var frame = LookFrame.Default with { Expand = false };
+        Assert.Equal(image with { Padding = 0, Corners = 0, Shadow = 0, Frame = frame },
+            (Docs.Canvas with { Frame = frame }).Over(image));
+        Assert.Equal(Docs.Canvas with { Padding = 48, Corners = 5, Shadow = 4, Frame = frame },
+            (image with { Frame = frame }).Over(Docs.Canvas));
     }
 
     [Theory]

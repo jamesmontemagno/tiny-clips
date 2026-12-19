@@ -111,7 +111,6 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   at Custom. **Restyle existing markup (N)** repaints eligible marks by variant in one Undo
   step without changing their layout. It skips pointers, emoji, lenses and every redaction.
   Blur and pixelation can leave text readable; use Solid for sensitive information.
-  Older styles remain paint-only until you save them in Settings.
   In **Crop** (`C`), drag a corner or side to trim the screenshot without scaling it, or draw a
   selection starting inside the image or in the margin. Drag inside a selection to move it.
   With the canvas focused, `Alt+Left` or `Alt+Up` trims the right or bottom edge. Use `Alt+Right`

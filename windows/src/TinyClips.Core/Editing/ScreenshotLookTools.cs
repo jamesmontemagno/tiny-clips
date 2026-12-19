@@ -130,8 +130,7 @@ public sealed record ScreenshotLookTools(LookStrokes Strokes, ShapeOptions Shape
         && Emoji is { Length: > 0 and <= 64 } && EmojiAnnotationMath.ExtractEmoji(Emoji) == Emoji
         && Enum.IsDefined(Redaction) && Enum.IsDefined(Strength);
 
-    /// <summary>Overlay a v1 recipe onto the receiving window. Never infer geometry, typography,
-    /// redaction or frame preferences from missing fields. Settings uses the same overlay on Default.</summary>
+    /// <summary>Set shared paint on a complete set of tool defaults without changing geometry or typography.</summary>
     public ScreenshotLookTools WithPaint(ScreenshotLookMarks paint)
     {
         LookStroke Paint(LookStroke stroke, bool outlined = false) => stroke with

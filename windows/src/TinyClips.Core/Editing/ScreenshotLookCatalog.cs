@@ -113,11 +113,9 @@ public sealed partial class ScreenshotLookCatalog(string path)
         {
             using var input = File.OpenRead(path);
             var file = JsonSerializer.Deserialize(input, Json);
-            if (file is null || file.Version is not (1 or Version))
+            if (file is null || file.Version != Version)
                 throw new InvalidDataException("This version of Tiny Clips cannot read the saved styles.");
             Validate(file.Looks);
-            if (file.Version == 1 && file.Looks.Any(l => l.Style.Tools is not null))
-                throw new InvalidDataException("A version 1 style cannot contain tool defaults.");
             return file.Looks;
         }
         catch (FileNotFoundException) { return []; }

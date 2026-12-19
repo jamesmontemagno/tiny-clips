@@ -154,7 +154,7 @@ public sealed partial class EditorInspector
     private static Border LookPreview(ScreenshotLookStyle style)
     {
         var canvas = style.Canvas;
-        var tools = style.Resolve(ScreenshotLookTools.Default);
+        var tools = style.Tools;
         var rectangle = tools.Strokes.Rectangle;
         var arrow = tools.Strokes.Arrow;
         var text = tools.Labels.Plain;

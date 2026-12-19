@@ -17,7 +17,7 @@ internal sealed partial class EditorController
         EditTool tool = EditTool.Background, ShapeKind kind = ShapeKind.Rectangle, CalloutShape? label = null)
     {
         if (available.Width <= 0 || available.Height <= 0) return;
-        var tools = style.Resolve(ScreenshotLookTools.Default);
+        var tools = style.Tools;
         using var commands = new CanvasCommandList(target.Device);
         Rect bounds;
         using (var ds = commands.CreateDrawingSession())
@@ -34,7 +34,7 @@ internal sealed partial class EditorController
 
     private static Rect DrawSampleCanvas(CanvasDrawingSession ds, ScreenshotLookTools tools, ScreenshotLookCanvas canvas)
     {
-        var settings = canvas.Frame ?? LookFrame.Default;
+        var settings = canvas.Frame;
         var badge = NewCounter(tools.Counter, new Point(4, 236), 1).CaptureSnapshot();
         var overflow = settings.Expand ? AnnotationOverflowMath.Compute(new[] { badge }, 640, 320) : default;
         var frame = ExportFrameLayout.Create(640, 320, canvas.Padding, settings.Preset, settings.Horizontal, settings.Vertical, overflow);

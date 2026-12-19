@@ -101,10 +101,10 @@ struct ScreenshotStyleDraft: Identifiable {
     var style: ScreenshotLookStyle { inspector.lookStyle }
 
     static let starter = ScreenshotLookStyle(
-        marks: .init(ink: .init(rawValue: 0xFF1F51C6), width: 7, fill: .init(rawValue: 0x201F51C6),
-                     outline: .init(.white), outlineWidth: 2, numeral: .init(.white)),
         canvas: .init(backdrop: .gradient(.init(rawValue: 0xFFA8DBFF), .init(rawValue: 0xFF9B83ED), 35),
-                      padding: 52, corners: 22, shadow: 14)
+                      padding: 52, corners: 22, shadow: 14, layout: .init()),
+        tools: ScreenshotToolStyles(marks: .init(ink: .init(rawValue: 0xFF1F51C6), width: 7,
+                     fill: .init(rawValue: 0x201F51C6), outline: .init(.white), outlineWidth: 2, numeral: .init(.white)))
     )
 
     init(_ look: ScreenshotLook? = nil) {
@@ -134,9 +134,6 @@ private struct ScreenshotStyleEditor: View {
                     .textFieldStyle(.roundedBorder)
                     .focused($nameFocused)
                     .accessibilityLabel("Style name")
-            }
-            if let original = draft.original, original.style.tools == nil {
-                Text("Saving adds defaults for every tool to this older style.").settingsDescription()
             }
             ScreenshotStyleWorkspace(inspector: draft.inspector)
             Divider()

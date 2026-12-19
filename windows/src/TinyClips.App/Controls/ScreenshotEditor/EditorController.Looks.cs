@@ -8,11 +8,9 @@ internal sealed partial class EditorController
 {
     private sealed record ActiveLook(Guid Id, ScreenshotLookStyle Saved, ScreenshotLookStyle Applied);
     private sealed record LookSnapshot(ScreenshotLookStyle Style, ActiveLook? Active,
-        Color Primary, Color Secondary, double Direction, bool CanRememberPreferences, LegacyLabels? Legacy);
+        Color Primary, Color Secondary, double Direction, bool CanRememberPreferences);
     private sealed record LookSwitch(LookSnapshot Before, LookSnapshot After);
-    private sealed record LegacyLabels(ScreenshotLookMarks Paint, LookLabels Applied);
     private ActiveLook? _activeLook;
-    private LegacyLabels? _legacyLabels;
     private ScreenshotLookTools _tools = ScreenshotLookTools.Default;
 
     public LookLabels Labels => _tools.Labels;
@@ -32,7 +30,7 @@ internal sealed partial class EditorController
     internal static EditorController CreateStyleDraft(Microsoft.UI.Dispatching.DispatcherQueue queue, ScreenshotLookStyle style)
     {
         var draft = new EditorController(queue) { IsStyleDraft = true, CanRememberPreferences = false };
-        draft._tools = style.Resolve(ScreenshotLookTools.Default);
+        draft._tools = style.Tools;
         draft.SetLookCanvas(style.Canvas);
         if (style.Canvas.Backdrop == LookBackdrop.Keep) draft.BgStyle = ExportBackgroundStyle.Image;
         return draft;
@@ -62,9 +60,9 @@ internal sealed partial class EditorController
         CanvasPadding, CanvasCornerRadius, CanvasShadow,
         new(FramePreset, HorizontalExportAlignment, VerticalExportAlignment, ExpandCanvasForAnnotations, ImagePlacement));
 
-    public ScreenshotLookStyle CaptureLookStyle() => new(null, CaptureLookCanvas(), _tools);
+    public ScreenshotLookStyle CaptureLookStyle() => new(CaptureLookCanvas(), _tools);
 
-    // Compare to the applied result, not a possibly incompatible backdrop or v1 recipe.
+    // Compare to the applied result, not a possibly incompatible backdrop.
     // Catalog changes update the indicator, never a live document.
     public bool IsModified(ScreenshotLook look) => _activeLook is { } active && active.Id == look.Id
         && (active.Saved != look.Style || active.Applied.Tools != _tools || active.Applied.Canvas != CaptureLookCanvas());
@@ -76,7 +74,7 @@ internal sealed partial class EditorController
     }
 
     private LookSnapshot CaptureLook() => new(CaptureLookStyle(), _activeLook, BgColor, BgColor2,
-        GradientDirectionDegrees, CanRememberPreferences, _legacyLabels);
+        GradientDirectionDegrees, CanRememberPreferences);
 
     public void ApplyLook(ScreenshotLook look)
     {
@@ -86,8 +84,7 @@ internal sealed partial class EditorController
         var canvas = look.Style.Canvas.Over(before.Style.Canvas);
         var changedCanvas = canvas != before.Style.Canvas;
         CanRememberPreferences = false;
-        _tools = look.Style.Resolve(_tools);
-        _legacyLabels = look.Style.Marks is { } paint ? new(paint, Labels) : null;
+        _tools = look.Style.Tools;
         SetLookCanvas(canvas);
         AssociateLook(look);
         if (changedCanvas)
@@ -117,21 +114,18 @@ internal sealed partial class EditorController
         CanvasPadding = canvas.Padding;
         CanvasCornerRadius = canvas.Corners;
         CanvasShadow = canvas.Shadow;
-        if (canvas.Frame is { } frame)
-        {
-            FramePreset = frame.Preset;
-            HorizontalExportAlignment = frame.Horizontal;
-            VerticalExportAlignment = frame.Vertical;
-            ExpandCanvasForAnnotations = frame.Expand;
-            ImagePlacement = frame.Placement;
-        }
+        var frame = canvas.Frame;
+        FramePreset = frame.Preset;
+        HorizontalExportAlignment = frame.Horizontal;
+        VerticalExportAlignment = frame.Vertical;
+        ExpandCanvasForAnnotations = frame.Expand;
+        ImagePlacement = frame.Placement;
     }
 
     private void RestoreLook(LookSnapshot snapshot)
     {
         _activeLook = snapshot.Active;
-        _tools = snapshot.Style.Tools!;
-        _legacyLabels = snapshot.Legacy;
+        _tools = snapshot.Style.Tools;
         CanRememberPreferences = snapshot.CanRememberPreferences;
         BgColor = snapshot.Primary;
         BgColor2 = snapshot.Secondary;
@@ -142,14 +136,7 @@ internal sealed partial class EditorController
         LookApplied?.Invoke(this, EventArgs.Empty);
     }
 
-    private bool Restyle(Annotation mark, bool apply)
-    {
-        // A legacy box override also works on placed boxes when the next label is plain.
-        if (mark.Tool is EditTool.Text or EditTool.Callout && _legacyLabels is { } legacy
-            && legacy.Applied.For(mark.TextShape) == Labels.For(mark.TextShape))
-            return legacy.Paint.Restyle(mark, apply);
-        return _tools.Restyle(mark, apply);
-    }
+    private bool Restyle(Annotation mark, bool apply) => _tools.Restyle(mark, apply);
 
     public int RestyleCount => _annotations.Count(a => Restyle(a, apply: false));
 

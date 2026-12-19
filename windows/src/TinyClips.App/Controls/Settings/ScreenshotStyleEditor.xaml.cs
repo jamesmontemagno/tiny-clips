@@ -14,8 +14,9 @@ namespace TinyClips.App.Settings.Sections;
 public sealed partial class ScreenshotStyleEditor : UserControl
 {
     private static readonly ScreenshotLookStyle Starter = new(
-        new(Color.FromArgb(255, 31, 81, 198), 7, Color.FromArgb(32, 31, 81, 198), Colors.White, 2, Colors.White, null, null, null),
-        new(LookBackdrop.Gradient, Color.FromArgb(255, 168, 219, 255), Color.FromArgb(255, 155, 131, 237), 35, 52, 22, 14));
+        new(LookBackdrop.Gradient, Color.FromArgb(255, 168, 219, 255), Color.FromArgb(255, 155, 131, 237), 35, 52, 22, 14, LookFrame.Default),
+        ScreenshotLookTools.Default.WithPaint(new(Color.FromArgb(255, 31, 81, 198), 7, Color.FromArgb(32, 31, 81, 198),
+            Colors.White, 2, Colors.White, null, null, null)));
 
     private readonly ScreenshotLookCatalog _catalog;
     private readonly ScreenshotLook? _original;
@@ -30,7 +31,6 @@ public sealed partial class ScreenshotStyleEditor : UserControl
         _finished = finished;
         InitializeComponent();
         StyleName.Text = original?.Name ?? "";
-        if (original is { Style.Tools: null }) UpgradeHint.Visibility = Visibility.Visible;
         _draft = EditorController.CreateStyleDraft(DispatcherQueue, original?.Style ?? Starter);
         Inspector.Attach(_draft);
         // Match the toolbar. Shape and Text use the very same variant pickers as the editor.

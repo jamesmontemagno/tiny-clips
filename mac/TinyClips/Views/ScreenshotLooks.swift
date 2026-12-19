@@ -9,14 +9,12 @@ struct ScreenshotLook: Codable, Equatable, Identifiable {
 }
 
 struct ScreenshotLookStyle: Codable, Equatable {
-    var marks: ScreenshotLookMarks
     var canvas: ScreenshotLookCanvas
-    // A v1 recipe has paint only. Missing defaults must not reset the receiving editor.
-    var tools: ScreenshotToolStyles?
+    var tools: ScreenshotToolStyles
 
     func paint(for slot: ScreenshotStyleSlot) -> ScreenshotLookMarks {
-        var paint = marks
-        guard let tools else { return paint }
+        var paint = ScreenshotLookMarks(ink: tools.badge, width: 4, fill: .init(.clear),
+                                        outline: .init(.black), outlineWidth: 0, numeral: tools.numeral)
         switch slot {
         case .stroke(let key):
             if let stroke = tools.strokes[key] {
@@ -83,7 +81,7 @@ struct ScreenshotLookCanvas: Codable, Equatable {
     var padding: CGFloat
     var corners: CGFloat
     var shadow: CGFloat
-    var layout: Layout?
+    var layout: Layout
 
     struct Layout: Codable, Equatable {
         var frame: ExportFramePreset = .original
@@ -99,13 +97,12 @@ struct ScreenshotLookCanvas: Codable, Equatable {
 
     func over(_ current: ScreenshotLookCanvas) -> ScreenshotLookCanvas {
         var result = self
-        result.layout = layout ?? current.layout
         if backdrop == .keep || current.backdrop == .keep { result.backdrop = current.backdrop }
         return result
     }
 }
 
-struct ScreenshotLookMarks: Codable, Equatable {
+struct ScreenshotLookMarks: Equatable {
     var ink: ScreenshotLookColor
     var width: CGFloat
     var fill: ScreenshotLookColor
@@ -115,11 +112,6 @@ struct ScreenshotLookMarks: Codable, Equatable {
     var foreground: ScreenshotLookColor?
     var boxFill: ScreenshotLookColor?
     var boxBorder: ScreenshotLookColor?
-
-    var isValid: Bool {
-        AnnotationStrokeMath.widthRange.contains(width) && (0...20).contains(outlineWidth)
-            && boxFill?.isClear != true && boxBorder?.isClear != true
-    }
 
     /// The receiving label owns the box, metrics and wrapping. Missing swatches are automatic.
     func textPaint(on box: TextBoxStyle, shape: CalloutShape?, overrides: TextThemeOverrides,
@@ -430,9 +422,7 @@ final class ScreenshotLookCatalog: ObservableObject {
         do {
             let data = try Data(contentsOf: url)
             let file = try JSONDecoder().decode(File.self, from: data)
-            guard file.version == 2 || (file.version == 1 && file.looks.allSatisfy({ $0.style.tools == nil })) else {
-                throw Failure.invalid
-            }
+            guard file.version == 2 else { throw Failure.invalid }
             try validate(file.looks)
             // Codable ignores unknown keys. Do not silently discard fields from another writer.
             let original = try JSONSerialization.jsonObject(with: data) as? NSDictionary
@@ -450,9 +440,7 @@ final class ScreenshotLookCatalog: ObservableObject {
         var names: Set<String> = ["custom"]
         var ids: Set<UUID> = []
         for look in entries {
-            guard ids.insert(look.id).inserted, look.style.marks.isValid, look.style.canvas.isValid,
-                  (look.style.tools == nil) == (look.style.canvas.layout == nil),
-                  look.style.tools?.isValid != false else { throw Failure.invalid }
+            guard ids.insert(look.id).inserted, look.style.canvas.isValid, look.style.tools.isValid else { throw Failure.invalid }
             guard !look.name.isEmpty, look.name == look.name.trimmingCharacters(in: .whitespacesAndNewlines),
                   look.name.rangeOfCharacter(from: .controlCharacters) == nil else { throw Failure.name }
             guard names.insert(look.name.folding(options: .caseInsensitive, locale: nil)).inserted else { throw Failure.duplicate }

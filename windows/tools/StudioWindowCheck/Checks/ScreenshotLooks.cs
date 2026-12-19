@@ -98,7 +98,7 @@ internal sealed partial class WindowChecks
         var paint = new ScreenshotLookMarks(navy, 2, default, white, 0, white, null, null, null);
         var tools = ScreenshotLookTools.Default.WithPaint(paint);
         var canvas = editor.CaptureLookStyle().Canvas;
-        var first = catalog.Create("Draft", new(null, canvas, tools));
+        var first = catalog.Create("Draft", new(canvas, tools));
         editor.SetTool(EditTool.Rectangle);
         await Activate($"EditorLook_{first.Id:N}");
         other.ApplyLook(first);
@@ -118,7 +118,7 @@ internal sealed partial class WindowChecks
         _report.Check("Custom detaches without resetting defaults or publishing style preferences",
             editor.ActiveLookId is null && editor.CaptureLookStyle() == first.Style
             && !editor.CanRememberPreferences && remembered == _services.Settings.ScreenshotEditorShapeDefaults);
-        var demo = catalog.Create("Client demo", new(null,
+        var demo = catalog.Create("Client demo", new(
             new(LookBackdrop.Gradient, coral, navy, 35, 24, 10, 5, canvas.Frame),
             tools.WithPaint(paint with { Ink = coral, Width = 7 }) with { Redaction = RedactionStyle.Pixelate, Arrow = ArrowShapeOptions.Tapered }));
         await Activate($"EditorLook_{demo.Id:N}");
@@ -235,7 +235,7 @@ internal sealed partial class WindowChecks
         other.SetTool(EditTool.Text);
         other.SetTextShape(null);
         var boxed = paint with { BoxFill = white, BoxBorder = coral };
-        other.ApplyLook(docs with { Style = new(boxed, docs.Style.Canvas with { Frame = null }) });
+        other.ApplyLook(docs with { Style = docs.Style with { Tools = demo.Style.Tools.WithPaint(boxed) } });
         _report.Check("a plain default stays plain but retains compatible callout paint",
             other.TextBoxStyleDefault == TextBoxStyle.Plain && other.ArrowDefault == ArrowShapeOptions.Tapered
             && other.RedactionStyleDefault == RedactionStyle.Pixelate);
@@ -257,7 +257,7 @@ internal sealed partial class WindowChecks
         var recent = editor.RecentEmoji.ToArray();
         var shapes = _services.Settings.ScreenshotEditorShapeDefaults;
         var expansion = _services.Settings.ScreenshotEditorExpandCanvasForAnnotations;
-        var tools = saved.Style.Tools!;
+        var tools = saved.Style.Tools;
         editor.ApplyLook(saved);
         var frame = new LookFrame(ExportFramePreset.Square, ExportHorizontalAlignment.Left,
             ExportVerticalAlignment.Bottom, !expansion, BackgroundImagePlacement.Fit);
@@ -421,7 +421,7 @@ internal sealed partial class WindowChecks
             Choose(EditTool.Magnify);
             await ExpectRedraw(() => Control<StudioSliderRow>("LensSizeSlider").Value = 45);
             var style = view.ReadDraft();
-            var tools = style.Tools!;
+            var tools = style.Tools;
             _report.Check("all tool edits stay in the draft and emoji history stays private",
                 style.Canvas is { Padding: 40, Backdrop: LookBackdrop.Solid, Secondary: null, Direction: null }
                 && tools.Strokes.Rectangle.Ink == ink && tools.Labels.Plain.Box.BackgroundColor == fill

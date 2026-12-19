@@ -20,7 +20,7 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         editor.selectedAnnotationIndex = 0
         let docs = try catalog.create(name: "  Product docs  ", style: editor.lookStyle)
         XCTAssertEqual(docs.name, "Product docs")
-        XCTAssertEqual(docs.style.marks.ink.rawValue, 0xD20C204C)
+        XCTAssertEqual(docs.style.tools.badge.rawValue, 0xD20C204C)
         XCTAssertEqual(docs.style.canvas.backdrop, .keep)
         let good = try Data(contentsOf: url)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: good) as? [String: Any])
@@ -33,7 +33,7 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
             XCTAssertThrowsError(try catalog.create(name: name, style: docs.style))
         }
         var invalid = docs.style
-        invalid.marks.width = .nan
+        invalid.tools.strokes["arrow"]?.width = .nan
         XCTAssertThrowsError(try catalog.update(docs, style: invalid))
         XCTAssertEqual(try Data(contentsOf: url), good)
         let other = ScreenshotLookCatalog(url: url)
@@ -170,7 +170,7 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         draft.setRedactMode(.pixelate)
         draft.redactionStrength = .heavy
         let style = try JSONDecoder().decode(ScreenshotLookStyle.self, from: JSONEncoder().encode(draft.lookStyle))
-        XCTAssertTrue(try XCTUnwrap(style.tools).isValid)
+        XCTAssertTrue(style.tools.isValid)
         let look = ScreenshotLook(id: UUID(), name: "Docs", style: style)
         let bounds = CGRect(x: 0.2, y: 0.2, width: 0.3, height: 0.2)
         editor.annotations = [
@@ -222,25 +222,17 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
     }
 
     @MainActor
-    func testLegacyCatalogIsReadWithoutRewritingAndOnlyEditedStyleGainsTools() throws {
+    func testCatalogRejectsPaintOnlyStylesWithoutChangingTheFile() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }
-        let legacy = ScreenshotLook(id: UUID(), name: "Before", style: ScreenshotStyleDraft.starter)
-        struct OldFile: Encodable { let version = 1; let looks: [ScreenshotLook] }
-        let bytes = try JSONEncoder().encode(OldFile(looks: [legacy]))
+        let bytes = Data(#"{"version":1,"looks":[{"id":"C4F07974-019F-4BD1-B081-C5C0DE5E1157","name":"Old","style":{"marks":{"ink":4278190335,"width":4,"fill":0,"outline":4294967295,"outlineWidth":2,"numeral":4294967295},"canvas":{"backdrop":{"none":{}},"padding":0,"corners":4,"shadow":3}}}]}"#.utf8)
         try bytes.write(to: url)
         let catalog = ScreenshotLookCatalog(url: url)
-        try catalog.reload()
-        XCTAssertEqual(catalog.looks, [legacy])
+        XCTAssertThrowsError(try catalog.reload())
         XCTAssertEqual(try Data(contentsOf: url), bytes)
-        _ = try catalog.create(name: "New", style: ScreenshotStyleDraft().style)
-        try catalog.reload()
-        XCTAssertEqual(catalog.looks.first, legacy)
-        let draft = ScreenshotStyleDraft(legacy)
-        try draft.save(to: catalog)
-        try catalog.reload()
-        XCTAssertEqual(catalog.looks.first?.id, legacy.id)
-        XCTAssertEqual(catalog.looks.first?.style.tools?.strokes["arrow"]?.ink, legacy.style.marks.ink)
+        XCTAssertThrowsError(try catalog.create(name: "New", style: ScreenshotStyleDraft().style))
+        XCTAssertEqual(try Data(contentsOf: url), bytes)
+        XCTAssertTrue(catalog.looks.isEmpty)
     }
 
     @MainActor
@@ -294,7 +286,7 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         let updated = try XCTUnwrap(editor.activeLook(in: catalog))
         XCTAssertFalse(editor.isModified(updated))
         XCTAssertTrue(other.isModified(updated))
-        XCTAssertEqual(other.lookStyle.marks.ink, docs.style.marks.ink)
+        XCTAssertEqual(other.lookStyle.tools.badge, docs.style.tools.badge)
         XCTAssertNil(ScreenshotEditorViewModel(url: editor.sourceURL).activeLook(in: catalog))
         other.wallpaperImage = other.originalImage
         other.setBackgroundStyle(.wallpaper)
@@ -320,7 +312,7 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         other.undo()
         XCTAssertEqual(other.backgroundStyle, .wallpaper)
         XCTAssertEqual(other.canvasPadding, 48)
-        XCTAssertEqual(other.lookStyle.marks.ink, docs.style.marks.ink)
+        XCTAssertEqual(other.lookStyle.tools.badge, docs.style.tools.badge)
         other.redo()
         XCTAssertEqual(other.lookStyle, original)
         XCTAssertNil(other.activeLook(in: catalog))
@@ -342,18 +334,28 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         editor.annotations = [label, callout]
         editor.selectedAnnotationIndex = 1
         var style = editor.lookStyle
-        style.marks.ink = ScreenshotLookColor(.blue)
-        style.marks.boxFill = ScreenshotLookColor(.white)
-        style.marks.boxBorder = ScreenshotLookColor(.purple)
+        for key in ScreenshotToolStyles.labelKeys {
+            var label = style.tools.labels[key]
+            label?.accent = ScreenshotLookColor(.blue)
+            let shape = CalloutShape(rawValue: key)
+            var box = shape?.theme(key: .blue).style ?? .plain
+            if shape != nil {
+                box.backgroundColor = .white
+                box.borderColor = .purple
+                label?.box = .init(box)
+            }
+            style.tools.labels[key] = label
+        }
         let look = ScreenshotLook(id: UUID(), name: "Docs", style: style)
         editor.applyLook(look)
         XCTAssertEqual(editor.selectedAnnotationIndex, 1)
         XCTAssertEqual(editor.selectedTool, .text)
         XCTAssertFalse(editor.hasUnsavedChanges)
         XCTAssertTrue(ScreenshotLookColor(editor.defaultTextAppearance.style.backgroundColor).isClear)
-        XCTAssertEqual(editor.lookStyle.marks, look.style.marks)
+        XCTAssertEqual(editor.lookStyle.tools.labels, look.style.tools.labels)
         editor.selectedColor = .orange
         XCTAssertTrue(editor.isModified(look))
+        editor.setCalloutShape(.thought)
         XCTAssertEqual(editor.restyleCount, 2)
         editor.restyleExistingMarkup()
         XCTAssertEqual(editor.restyleCount, 0)
@@ -394,7 +396,7 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
     func testLookRestyleHonorsOpenShapesAndExcludesNonPaintTools() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }
-        var marks = editor.lookStyle.marks
+        var marks = editor.lookStyle.paint(for: .stroke("rectangle"))
         marks.ink = ScreenshotLookColor(.blue)
         marks.width = 8
         marks.fill = ScreenshotLookColor(.green.opacity(0.5))
