@@ -331,8 +331,7 @@ public sealed class StudioWindowService : IStudioProjectHost
 
         // A video exported from a recording comes in with the recording's own layers, as it was
         // last edited: the open editor has the newest edits (including caption text still being
-        // typed), the store the saved ones. The project being added to is not a recording to add
-        // to itself, and a timeline is not one recording.
+        // typed), the store the saved ones. Keep the full manifest until the store stages its layers.
         StudioProject? recording = null;
         if (linkedId is not null && !string.Equals(linkedId, destination.ProjectId, StringComparison.Ordinal))
         {
@@ -340,7 +339,7 @@ public sealed class StudioWindowService : IStudioProjectHost
                 ? open.SnapshotForTimelineImport() ?? throw new InvalidOperationException(
                     "The linked Studio project is not ready. Wait for it to load and try again.")
                 : await Task.Run(() => _store.Load(linkedId), cancellationToken);
-            recording = current.SchemaVersion == 1 ? current : null;
+            recording = StudioTimelineProjection.SingleRecording(current) is not null ? current : null;
         }
 
         cancellationToken.ThrowIfCancellationRequested();

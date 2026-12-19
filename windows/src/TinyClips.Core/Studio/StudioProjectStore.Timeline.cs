@@ -51,8 +51,6 @@ public sealed partial class StudioProjectStore
                     throw new StudioProjectStaleException();
                 foreach (var recording in imports.Select(item => item.Recording).OfType<StudioProject>())
                 {
-                    if (recording.SchemaVersion != 1)
-                        throw new StudioProjectInvalidException("Choose a single recording, not a multi-clip project.");
                     leases.Add(AcquireProjectUse(recording.Id));
                     _ = ReadTimelineManifest(recording.Id);
                 }
@@ -156,7 +154,7 @@ public sealed partial class StudioProjectStore
     {
         var sourceId = Guid.NewGuid().ToString("D");
         var clipId = Guid.NewGuid().ToString("D");
-        if (item.Recording is not { } recording)
+        if (item.Recording is not { } manifest)
         {
             var copied = StageMediaFile(item.VideoPath, staging, token, item.ExpectedVideoIdentity);
             var screen = MeasureTimelineScreen(copied, new());
@@ -175,12 +173,14 @@ public sealed partial class StudioProjectStore
             });
         }
 
+        var recording = StudioTimelineProjection.SingleRecording(manifest)
+            ?? throw new StudioProjectInvalidException("Choose a single recording or import its exported video instead.");
         // Keep the selected linked file stable too, even though its rendered bytes are not imported.
         using var selected = item.ExpectedVideoIdentity is null ? null : OpenExpectedMedia(item.VideoPath, item.ExpectedVideoIdentity);
         var paths = GetPaths(recording);
         if (StudioProjectFolder.IsLink(paths.ProjectDirectory))
             throw StudioProjectFolderException.FileOutsideFolder("recording");
-        var flat = StudioTimelineEditing.IsFlatRecording(recording);
+        var flat = StudioTimelineEditing.IsFlatRecording(manifest);
         var screenPath = recording.Sources.Screen.External ? paths.ScreenPath : RequireTimelineFile(paths.ScreenPath);
         var sources = recording.Sources with
         {
@@ -197,7 +197,7 @@ public sealed partial class StudioProjectStore
                 File = Path.GetFileName(copied), Width = measured.Width, Height = measured.Height, Duration = measured.Duration,
             } };
         }
-        if (!flat && TimelineEventsName(recording) is { } events)
+        if (!flat && (manifest.SchemaVersion == 1 ? TimelineEventsName(recording) : recording.Sources.Events) is { } events)
         {
             var copied = StageMediaFile(RequireTimelineFile(Path.Combine(paths.ProjectDirectory, events)), staging, token);
             _ = StudioProjectJson.ReadEvents(File.ReadAllText(copied));

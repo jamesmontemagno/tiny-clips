@@ -37,11 +37,10 @@ enum StudioFinishedCaptionTrack {
     static let reviewMessage = "Audio changed — review captions or export without captions in Studio."
 
     static func validate(_ project: StudioProject) throws {
-        let finished = project.timeline?.finishedCaptions
-        guard (project.schemaVersion == 4) == (finished != nil) else {
+        guard let track = project.timeline?.finishedCaptions else { return }
+        guard project.schemaVersion == 4 else {
             throw StudioProjectError.invalidProject("Finished captions require Studio project version 4 and a timeline.")
         }
-        guard let track = finished else { return }
         guard track.reviewedMix.utf8.count == 69, track.reviewedMix.hasPrefix("mix1:"),
               track.reviewedMix.utf8.dropFirst(5).allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
             throw StudioProjectError.invalidProject("Invalid finished caption mix fingerprint.")

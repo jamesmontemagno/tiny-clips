@@ -143,10 +143,12 @@ public sealed class StudioTimelineAutomationTests : IDisposable
         var request = new TimelineRequest("studio.timeline.record", _client.Id, _client.Name, args);
         timeline.ValidateRecordingStart(request, TestContext.Current.CancellationToken);
         var draft = CreateTake(project);
+        Assert.Equal(4, _store.Load(draft).SchemaVersion);
         await timeline.ExecuteAsync(request, draft, TestContext.Current.CancellationToken);
         _store.Delete(draft);
         File.Delete(_video);
         var saved = _store.Load(_id);
+        Assert.Equal(2, saved.SchemaVersion);
         var clips = saved.Timeline!.Clips;
         Assert.Equal(3, clips.Length);
         Assert.Equal(clips[0].SourceId, clips[2].SourceId);
@@ -162,11 +164,10 @@ public sealed class StudioTimelineAutomationTests : IDisposable
     {
         var draft = _store.BeginRecording();
         File.Copy(_video, draft.ScreenPath);
-        _store.Save(project with
-        {
-            Id = draft.ProjectId, Name = "Completed take",
-            Sources = new StudioSources { Screen = project.Sources.Screen with { External = false, File = "screen.mp4" } },
-        });
+        var screen = project.Sources.Screen;
+        _store.CompleteRecording(draft.ProjectId, new StudioProjectCreationRequest(
+            "Completed take", new(screen.Width, screen.Height, screen.Duration, screen.FrameRate),
+            null, StudioAnchor.BottomRight, new(), false, "test"));
         return draft.ProjectId;
     }
 
@@ -228,15 +229,22 @@ public sealed class StudioTimelineAutomationTests : IDisposable
         }
 
         [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
-        public async Task LinkedImportUsesCurrentCaptionAndRefusesAChangeDuringStaging(bool changeDuringStaging)
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public async Task LinkedImportUsesCurrentCaptionAndRefusesAChangeDuringStaging(bool native, bool changeDuringStaging)
         {
             var destination = CreateProject(camera: false);
-            var source = CreateProject(p => p with
+            var source = native ? CreateNativeRecording() : CreateProject(camera: false);
+            var recording = Projects.Load(source);
+            var captions = new StudioCaptions
             {
-                Captions = new() { Cues = [new() { Id = "cue", Start = 0, End = 0.25, Text = "Saved" }] },
-            }, camera: false);
+                Cues = [new() { Id = "cue", Start = 0, End = 0.25, Text = "Saved" }],
+            };
+            Projects.Save(recording.Timeline is { } sourceLane
+                ? recording with { Timeline = sourceLane with { Clips = [sourceLane.Clips[0] with { Captions = captions }] } }
+                : recording with { Captions = captions });
             Directory.CreateDirectory(VideosFolder);
             var export = Path.Combine(VideosFolder, "linked-export.mp4");
             File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Timeline", "flat.mp4"), export);
@@ -247,6 +255,7 @@ public sealed class StudioTimelineAutomationTests : IDisposable
             {
                 editor.SelectCaptionRow(0);
                 editor.SetPendingCaptionText("Typed before import");
+                Assert.Equal(native ? 4 : 1, editor.SnapshotForTimelineImport()!.SchemaVersion);
                 var checks = 0;
                 var service = new StudioTimelineAutomation(Projects, id => id == source ? editor : null, path => path, _ =>
                 {
@@ -269,7 +278,9 @@ public sealed class StudioTimelineAutomationTests : IDisposable
                 else
                 {
                     await import;
-                    var added = Projects.Load(destination).Timeline!.Clips[1];
+                    var saved = Projects.Load(destination);
+                    Assert.Equal(2, saved.SchemaVersion);
+                    var added = saved.Timeline!.Clips[1];
                     Assert.Equal("Typed before import", Assert.Single(added.Captions!.Cues).Text);
                 }
                 Assert.False(editor.CanUndo);

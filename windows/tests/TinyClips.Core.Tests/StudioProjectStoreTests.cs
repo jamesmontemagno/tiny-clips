@@ -74,14 +74,44 @@ public sealed class StudioProjectStoreTests : IDisposable
         Assert.Equal(Path.Combine(paths.ProjectDirectory, "events.json"), paths.EventsPath);
         Assert.Equal(Path.Combine(paths.ProjectDirectory, "poster.jpg"), paths.PosterPath);
 
+        store.SaveEvents(paths.ProjectId, new StudioEvents
+        {
+            Clicks = [new StudioClickEvent { T = 1, X = 0.25, Y = 0.75 }],
+        });
         var project = store.CompleteRecording(paths.ProjectId, CreateRequest());
 
         Assert.True(File.Exists(paths.ProjectJsonPath));
         Assert.Equal(paths.ProjectId, project.Id);
-        Assert.Equal(StudioLayout.Bubble, project.Scenes[0].Layout);
-        Assert.Equal(StudioCanvasDimensions.FullHD, store.Load(project.Id).Canvas.Size);
-        Assert.Equal(0.25, project.Edits.TrimStart);
-        Assert.True(project.Overlays.Branding);
+        var reopened = CreateStore().Load(project.Id);
+        Assert.Equal(4, reopened.SchemaVersion);
+        Assert.Equal(StudioCanvasDimensions.FullHD, reopened.Canvas.Size);
+        var source = Assert.Single(reopened.MediaSources!);
+        Assert.Equal(StudioMediaSourceKind.NativeRecording, source.Kind);
+        Assert.Equal(60, source.Sources.Screen.FrameRate);
+        Assert.Equal(0.25, source.Sources.Camera!.StartOffset);
+        Assert.Null(reopened.Timeline!.FinishedCaptions);
+        var clip = Assert.Single(reopened.Timeline.Clips);
+        Assert.Equal(source.Id, clip.SourceId);
+        Assert.Equal((0d, 10d), (clip.SourceStart, clip.SourceEnd));
+        Assert.Equal(StudioLayout.Bubble, Assert.Single(clip.Scenes!).Layout);
+        Assert.Equal(0.25, clip.Edits.TrimStart);
+        Assert.Equal(9.75, StudioTimelineProjection.Duration(reopened));
+        Assert.True(clip.Overlays!.Branding);
+        Assert.Equal(1, Assert.Single(StudioTimelineProjection.EventsForClip(reopened, paths, clip.Id).Clicks).T);
+    }
+
+    [Fact]
+    public void LateCameraWithoutSavedEventsLeavesAPlayableScreenRecording()
+    {
+        var store = CreateStore();
+        var paths = store.BeginRecording();
+        var request = CreateRequest() with { Camera = new StudioCameraSourceInfo(640, 480, 1, StartOffset: 10) };
+        store.CompleteRecording(paths.ProjectId, request);
+        var project = store.Load(paths.ProjectId);
+        Assert.Null(project.Sources.Events);
+        Assert.Null(Assert.Single(project.MediaSources!).Sources.Events);
+        Assert.Equal(10, StudioTimelineProjection.Duration(project));
+        Assert.Empty(StudioTimelineProjection.EventsForClip(project, paths, Assert.Single(project.Timeline!.Clips).Id).Clicks);
     }
 
     [Fact]

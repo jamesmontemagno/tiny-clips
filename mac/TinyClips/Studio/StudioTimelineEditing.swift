@@ -164,6 +164,23 @@ struct StudioTimelineMap: Equatable, Sendable {
 }
 
 enum StudioTimelineEditing {
+    /// A source view only when a single recording can represent every edit. Never save it over the manifest.
+    static func singleRecording(from project: StudioProject) -> StudioProject? {
+        if project.schemaVersion == 1 { return project }
+        guard project.schemaVersion == 4, project.plan == nil, !project.sources.screen.external,
+              let sources = project.mediaSources, sources.count == 1, let source = sources.first,
+              source.kind == .nativeRecording, !source.sources.screen.external,
+              let timeline = project.timeline, timeline.clips.count == 1, let clip = timeline.clips.first,
+              timeline.finishedCaptions == nil, timeline.audioSources.isEmpty, timeline.audioClips.isEmpty,
+              clip.sourceId == source.id, clip.sourceStart == 0, clip.sourceEnd == source.sources.screen.duration,
+              (clip.audio ?? project.audio).silences.isEmpty else { return nil }
+
+        var local = clip.resolvedProject(in: project, source: source)
+        // The full source range adds no trim. Preserve an open-ended trim as such.
+        local.edits = clip.edits
+        return local
+    }
+
     static func timelineProject(from project: StudioProject) -> StudioProject {
         guard project.schemaVersion < 2 else { return project }
         let sourceID = "source-\(project.id)"

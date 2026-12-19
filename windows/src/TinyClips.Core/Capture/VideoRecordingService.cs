@@ -2496,6 +2496,9 @@ public sealed class VideoRecordingService : IVideoRecordingService
                 _activeOptions.Look,
                 cameraCorners);
 
+            // A named timeline event file is required on reopen. Publish only layers we saved.
+            SaveStudioEvents(paths.ProjectId, screen, timeline, cameraCorners);
+            CaptureFlowTrace.Mark("studio save: events written");
             _studioProjects.CompleteRecording(paths.ProjectId, request);
             if (camera is null)
             {
@@ -2503,8 +2506,6 @@ public sealed class VideoRecordingService : IVideoRecordingService
                 DeleteOutputFileIfPresent(paths.CameraPath);
             }
             CaptureFlowTrace.Mark("studio save: project file written");
-            SaveStudioEvents(paths.ProjectId, screen, timeline, cameraCorners);
-            CaptureFlowTrace.Mark("studio save: events written");
             return paths.ProjectId;
         }
         catch (Exception ex)

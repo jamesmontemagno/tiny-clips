@@ -10,6 +10,7 @@
 - `fixtures/canvas/*.json`: export-size cases for section 5, each with a natural canvas size, long-side limit, and expected export size.
 - `fixtures/autozoom/*.json`: a `project`, its `events`, and the zoom suggestions section 8 gives for them.
 - `fixtures/captions/*.json`: a source duration, edits, `captions`, the captions section 15.2 gives for them, and the SRT and WebVTT text section 15.3 writes for those. `fixtures/captionfiles/*.json`: the text of a file, the cues section 15.3 reads from it, and how many blocks it skips.
+- `fixtures/timeline/native-recording-v4.json`: one native Studio recording with camera trim, events and labeled audio but no finished track. Both readers check this shape, a missing or null track, and malformed tracks against section 19.
 - `fixtures/timeline/finished-captions.json`: a hand-authored v4 project with a reviewed mix fingerprint, overlapping narration and original silences. The two apps use it to check project-time captions, rendering and subtitle files (section 19).
 - `fixtures/folder/*.tinyclips`: the project file of a project saved as a folder (section 14), as an app really wrote it, byte for byte. `saved-on-macos-1.9.0.tinyclips` is from a folder the macOS app saved on 7 October 2026. The recordings beside it are not here: a test puts a few bytes under the names the file gives. These files are not generated, and the generator leaves them alone.
 

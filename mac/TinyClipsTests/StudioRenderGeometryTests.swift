@@ -231,6 +231,36 @@ final class StudioTimelineRenderingTests: XCTestCase {
         try StudioJSON.makeDecoder().decode(StudioProject.self, from: Data(contentsOf: paths.projectJSONURL))
     }
 
+    @MainActor
+    func testReopenedNativeRecordingExportsItsClipTrimAndAudioWithoutFinishedCaptions() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = StudioProjectStore(rootURL: folder)
+        let files = try store.beginRecording()
+        let card = paths.projectDirectory.appendingPathComponent("native.mp4")
+        try FileManager.default.copyItem(at: card, to: files.screenURL)
+        try FileManager.default.copyItem(at: card, to: XCTUnwrap(files.cameraURL))
+        try store.saveEvents(StudioEvents(), id: files.id)
+        let recording = try store.completeRecording(id: files.id, request: StudioProjectCreationRequest(
+            screenWidth: 64, screenHeight: 48, screenDuration: 1, screenFrameRate: 24, screenAudioTracks: ["microphone"],
+            camera: StudioCameraCreationInfo(width: 64, height: 48, duration: 1, startOffset: 0.125), appVersion: "test"
+        ))
+        var editor = StudioEditorModel(project: recording)
+        editor.setTrimEnd(0.75)
+        try store.save(editor.manifest)
+        let reopened = try StudioProjectStore(rootURL: folder).load(id: recording.id)
+        XCTAssertEqual(reopened.schemaVersion, 4)
+        XCTAssertNil(reopened.timeline?.finishedCaptions)
+        let output = folder.appendingPathComponent("native-trimmed.mp4")
+        try await StudioExporter.export(project: reopened, events: StudioEvents(), paths: files,
+                                        outputURL: output, renderSize: size, codec: .h264, quality: .standard)
+        let movie = AVURLAsset(url: output)
+        let duration = try await movie.load(.duration)
+        XCTAssertEqual(duration.seconds, 0.75 - 0.125, accuracy: 1.0 / 24)
+        let sound = try await readSound(movie, windows: [0.2..<0.3])
+        XCTAssertEqual(Double(sound[0].crossings), 44, accuracy: 2)
+    }
+
     func testExplicitEventFileCannotSilentlyDisappear() async throws {
         var project = try manifest()
         project.mediaSources?[0].sources.events = "missing-events.json"

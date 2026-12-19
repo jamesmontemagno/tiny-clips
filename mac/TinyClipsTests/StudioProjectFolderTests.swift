@@ -1221,13 +1221,21 @@ final class StudioProjectFolderTests: XCTestCase {
     @MainActor
     func testOnlyARecordedTakeLinksBackToItsDraftWhichStaysAndIsLabelled() async throws {
         let destination = try store.load(id: makeProject(camera: false))
-        let take = try store.load(id: makeProject(camera: false))
-        let takePaths = try store.paths(for: take)
-        try fileManager.removeItem(at: takePaths.screenURL)
+        let takePaths = try store.beginRecording()
         try copyMovieFixture("native.mp4", to: takePaths.screenURL)
+        try copyMovieFixture("native.mp4", to: XCTUnwrap(takePaths.cameraURL))
+        try store.saveEvents(StudioEvents(), id: takePaths.id)
+        var take = try store.completeRecording(id: takePaths.id, request: StudioProjectCreationRequest(
+            name: "Take", screenWidth: 64, screenHeight: 48, screenDuration: 1, screenFrameRate: 24,
+            camera: StudioCameraCreationInfo(width: 64, height: 48, duration: 1, startOffset: 0.125), appVersion: "test"
+        ))
+        take.timeline?.clips[0].audio?.volume = 0.75
 
         let imported = try await store.prepareTimelineImport(destination: destination, videoURL: takePaths.screenURL, recording: take)
         XCTAssertNil(imported.source.takeProjectID)
+        XCTAssertEqual(imported.clip.audio?.volume, 0.75)
+        XCTAssertEqual(imported.source.sources.camera?.startOffset, 0.125)
+        XCTAssertNotNil(imported.source.sources.events)
         imported.rollback()
 
         let recorded = try await store.prepareTimelineImport(destination: destination, videoURL: takePaths.screenURL,
@@ -1235,6 +1243,8 @@ final class StudioProjectFolderTests: XCTestCase {
         XCTAssertEqual(recorded.source.takeProjectID, take.id)
         let saved = try store.save(assembled(recorded))
         recorded.finalize()
+        XCTAssertEqual(saved.schemaVersion, 2)
+        XCTAssertEqual(try store.load(id: take.id).schemaVersion, 4)
         XCTAssertEqual(try store.load(id: saved.id).mediaSources?.last?.takeProjectID, take.id)
 
         let summaries = try store.listSummaries()
@@ -1396,6 +1406,7 @@ final class StudioProjectFolderTests: XCTestCase {
         try fileManager.copyItem(at: fixture, to: url)
     }
 
+    /// Folder tests edit the root sources of a legacy v1 recording.
     private func makeProject(camera: Bool, events: Bool = false, poster: Bool = false) throws -> String {
         let paths = try store.beginRecording()
         try Data("screen".utf8).write(to: paths.screenURL)
@@ -1408,17 +1419,14 @@ final class StudioProjectFolderTests: XCTestCase {
         if poster {
             try Data("poster".utf8).write(to: paths.posterURL)
         }
-        _ = try store.completeRecording(
-            id: paths.id,
-            request: StudioProjectCreationRequest(
-                name: "Test",
-                screenWidth: 1920,
-                screenHeight: 1080,
-                screenDuration: 10,
-                camera: camera ? StudioCameraCreationInfo(width: 640, height: 480, duration: 10) : nil,
-                appVersion: "1.0"
-            )
-        )
+        let date = Date()
+        try store.save(StudioProject(
+            id: paths.id, name: "Test", createdAt: date, modifiedAt: date, lastOpenedAt: date,
+            sources: StudioSources(screen: StudioScreenSource(width: 1920, height: 1080, duration: 10),
+                                   camera: camera ? StudioCameraSource(width: 640, height: 480, duration: 10) : nil,
+                                   events: "events.json"),
+            scenes: [StudioScene(layout: camera ? .bubble : .screen)]
+        ))
         return paths.id
     }
 

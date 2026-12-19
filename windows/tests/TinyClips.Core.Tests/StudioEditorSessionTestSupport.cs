@@ -77,7 +77,7 @@ public abstract class StudioEditorSessionTestBase : IDisposable
 
     protected string ExportPath => Path.Combine(_directory, "Videos", "TinyClips 2026-10-03 at 12.00.00.mp4");
 
-    /// <summary>Creates a finished recording: a project with placeholder media files next to it.</summary>
+    /// <summary>Creates a legacy v1 recording with placeholder media for source-local editor tests.</summary>
     protected string CreateProject(
         bool camera = false,
         double duration = 10,
@@ -87,14 +87,15 @@ public abstract class StudioEditorSessionTestBase : IDisposable
         string name = "Recording")
     {
         var paths = Projects.BeginRecording();
-        Projects.CompleteRecording(paths.ProjectId, new StudioProjectCreationRequest(
+        var request = new StudioProjectCreationRequest(
             name,
             new StudioRecordingSourceInfo(1920, 1080, duration, frameRate),
             camera ? new StudioCameraSourceInfo(1280, 720, duration, cameraStartOffset) : null,
             StudioAnchor.BottomRight,
             new StudioClickOverlay(),
             false,
-            "1.9.0"));
+            "1.9.0");
+        Projects.Save(StudioProjectStore.BuildDefaultProjectForRecording(paths.ProjectId, request, Time.GetUtcNow()));
         if (writeScreenFile)
         {
             File.WriteAllBytes(paths.ScreenPath, [1, 2, 3]);

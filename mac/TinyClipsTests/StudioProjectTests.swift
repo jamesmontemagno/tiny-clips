@@ -413,6 +413,70 @@ final class StudioProjectTests: XCTestCase {
         XCTAssertThrowsError(try decodeProject(json.replacingOccurrences(of: "\"schemaVersion\": 3", with: "\"schemaVersion\": 2")))
     }
 
+    func testNativeV4WithoutATrackIsNotAnEmptyReviewedTrack() throws {
+        let file = StudioPlanFixtures.url("../timeline/native-recording-v4.json")
+        let json = try String(contentsOf: file, encoding: .utf8)
+        for input in [json, json.replacingOccurrences(of: #""clips":"#, with: #""finishedCaptions": null, "clips":"#)] {
+            let saved = try StudioPlanFixtures.write(decodeProject(input))
+            XCTAssertFalse(saved.contains(#""finishedCaptions""#))
+            let reopened = try decodeProject(saved)
+            XCTAssertEqual(reopened.schemaVersion, 4)
+            XCTAssertNil(reopened.timeline?.finishedCaptions)
+            XCTAssertFalse(StudioFinishedCaptionTrack.isStale(reopened))
+            XCTAssertEqual(reopened.timeline?.extra["futureLane"], .string("retained"))
+            XCTAssertEqual(try StudioTimelineMap(project: reopened)?.duration, 0.875)
+        }
+
+        var project = try decodeProject(json)
+        let mix = try StudioFinishedCaptionTrack.fingerprint(project)
+        project.timeline?.finishedCaptions = StudioFinishedCaptions(active: true, reviewedMix: mix)
+        let reviewed = try decodeProject(StudioPlanFixtures.write(project))
+        XCTAssertEqual(reviewed.timeline?.finishedCaptions?.active, true)
+        XCTAssertEqual(reviewed.timeline?.finishedCaptions?.cues, [])
+        XCTAssertThrowsError(try decodeProject(json.replacingOccurrences(of: #""clips":"#, with: #""finishedCaptions": {}, "clips":"#)))
+        XCTAssertThrowsError(try decodeProject(json.replacingOccurrences(of: #""mediaSources""#, with: #""other""#)))
+        XCTAssertThrowsError(try decodeProject(#"{"schemaVersion":4,"id":"plan","plan":{}}"#))
+        project.timeline = nil
+        XCTAssertThrowsError(try StudioPlanFixtures.write(project))
+    }
+
+    func testSingleRecordingProjectsTheNativeClipButNotTimelineOnlyEdits() throws {
+        var project = try StudioPlanFixtures.project("../timeline/native-recording-v4.json")
+        project.timeline?.clips[0].audio = StudioAudio(volume: 0.25)
+        let local = try XCTUnwrap(StudioTimelineEditing.singleRecording(from: project))
+        XCTAssertEqual(local.schemaVersion, 1)
+        XCTAssertNil(local.timeline)
+        XCTAssertNil(local.mediaSources)
+        XCTAssertEqual(local.audio.volume, 0.25)
+        XCTAssertEqual(local.edits.trimStart, 0.125)
+        XCTAssertNil(local.edits.trimEnd)
+        XCTAssertEqual(StudioTimelineEditing.singleRecording(from: local), local)
+
+        func reject(_ change: (inout StudioProject) -> Void, line: UInt = #line) {
+            var changed = project
+            change(&changed)
+            XCTAssertNil(StudioTimelineEditing.singleRecording(from: changed), line: line)
+        }
+        let mix = try StudioFinishedCaptionTrack.fingerprint(project)
+        let voice = StudioAudioSource(id: "voice", file: "narration-voice.wav", duration: 1)
+        var another = try XCTUnwrap(project.timeline?.clips.first)
+        another.id = "another"
+        reject { $0.timeline?.finishedCaptions = StudioFinishedCaptions(reviewedMix: mix) }
+        reject { $0.timeline?.audioSources = [voice] }
+        reject {
+            $0.timeline?.audioSources = [voice]
+            $0.timeline?.audioClips = [StudioAudioClip(id: "line", sourceId: voice.id, sourceEnd: 1)]
+        }
+        reject { $0.timeline?.clips[0].audio?.silences = [StudioTimeRange(start: 0.2, end: 0.3)] }
+        reject { $0.timeline?.clips[0].sourceStart = 0.1 }
+        reject { $0.timeline?.clips[0].sourceEnd = 0.9 }
+        reject { $0.timeline?.clips.append(another) }
+        reject { $0.plan = StudioPlan() }
+        reject { $0.schemaVersion = 2 }
+        reject { $0.schemaVersion = 3 }
+        reject { $0.mediaSources?[0].kind = .flatVideo }
+    }
+
     func testPortableFinishedCaptionsUseOneClockForDrawingAndSubtitles() throws {
         let source = try StudioPlanFixtures.project("../timeline/finished-captions.json")
         let project = try StudioPlanFixtures.read(StudioPlanFixtures.write(source))
@@ -544,7 +608,7 @@ final class StudioProjectTests: XCTestCase {
         let file = StudioPlanFixtures.url("../timeline/finished-captions.json")
         let json = try String(contentsOf: file, encoding: .utf8)
         for (field, invalid) in [
-            (#""schemaVersion": 4"#, #""schemaVersion": 3"#), (#""finishedCaptions""#, #""other""#),
+            (#""schemaVersion": 4"#, #""schemaVersion": 3"#), (#""reviewedMix""#, #""other""#),
             (#""active": true"#, #""active": null"#), ("mix1:", "mix2:"), (#""end": 1.9"#, #""end": -1"#)
         ] {
             XCTAssertThrowsError(try decodeProject(json.replacingOccurrences(of: field, with: invalid)), field)
@@ -722,7 +786,24 @@ final class StudioProjectTests: XCTestCase {
 
         let project = try store.completeRecording(id: started.id, request: creationRequest())
         XCTAssertEqual(project.id, started.id)
-        XCTAssertEqual(project.edits.trimStart, 0.25)
+        let reopened = try StudioProjectStore(rootURL: directoryURL).load(id: started.id)
+        XCTAssertEqual(reopened.schemaVersion, 4)
+        XCTAssertNil(reopened.timeline?.finishedCaptions)
+        XCTAssertEqual(reopened.mediaSources?.count, 1)
+        let source = try XCTUnwrap(reopened.mediaSources?.first)
+        XCTAssertEqual(source.kind, .nativeRecording)
+        XCTAssertEqual(source.sources, reopened.sources)
+        XCTAssertNil(source.sources.events)
+        XCTAssertEqual(source.sources.camera?.startOffset, 0.25)
+        XCTAssertEqual(reopened.timeline?.clips.count, 1)
+        let clip = try XCTUnwrap(reopened.timeline?.clips.first)
+        XCTAssertEqual(clip.sourceId, source.id)
+        XCTAssertEqual(clip.sourceStart, 0)
+        XCTAssertEqual(clip.sourceEnd, 10)
+        XCTAssertEqual(clip.scenes?.first?.layout, .bubble)
+        XCTAssertEqual(clip.edits.trimStart, 0.25)
+        XCTAssertEqual(try StudioTimelineMap(project: reopened)?.duration, 9.75)
+        XCTAssertEqual(clip.overlays?.branding, true)
 
         let normalPaths = try store.paths(for: project)
         XCTAssertEqual(normalPaths.cameraURL?.lastPathComponent, "camera.mp4")
@@ -731,10 +812,18 @@ final class StudioProjectTests: XCTestCase {
         let flatVideo = directoryURL.appendingPathComponent("external.mp4")
         XCTAssertTrue(FileManager.default.createFile(atPath: flatVideo.path, contents: Data()))
         let flat = try store.getOrCreateFlatProject(request: flatRequest(videoURL: flatVideo))
+        XCTAssertEqual(flat.schemaVersion, 1)
         let flatPaths = try store.paths(for: flat)
         XCTAssertEqual(flatPaths.screenURL.path, flatVideo.standardizedFileURL.path)
         XCTAssertNil(flatPaths.cameraURL)
         XCTAssertNotNil((try store.paths(forID: flat.id)).cameraURL)
+    }
+
+    func testLateCameraDoesNotTrimAwayTheWholeRecording() throws {
+        let store = StudioProjectStore(rootURL: directoryURL)
+        let camera = StudioCameraCreationInfo(width: 640, height: 480, duration: 1, startOffset: 10)
+        let project = try store.completeRecording(id: validID, request: creationRequest(camera: camera))
+        XCTAssertEqual(try StudioTimelineMap(project: project)?.duration, 10)
     }
 
     func testFolderNameWinsOverProjectJSONIDAndNonIDFoldersAreIgnored() throws {
@@ -901,9 +990,11 @@ final class StudioProjectTests: XCTestCase {
         }
         try fm.removeItem(at: coordinator.paths.eventsURL)
         let project = try await finish()
-        XCTAssertEqual(project.sources.screen.audioTracks, ["microphone"])
-        XCTAssertNotNil(project.sources.camera)
-        XCTAssertNotNil(project.sources.events)
+        XCTAssertEqual(project.schemaVersion, 4)
+        let source = try XCTUnwrap(project.mediaSources?.first)
+        XCTAssertEqual(source.sources.screen.audioTracks, ["microphone"])
+        XCTAssertNotNil(source.sources.camera)
+        XCTAssertEqual(source.sources.events, coordinator.paths.eventsURL.lastPathComponent)
         XCTAssertEqual(try store.load(id: project.id), project)
         XCTAssertEqual(try store.loadEvents(id: project.id).capture.kind, .region)
     }
@@ -914,15 +1005,16 @@ final class StudioProjectTests: XCTestCase {
         let url = directoryURL.appendingPathComponent("Example.mp4")
         _ = try store.completeRecording(id: validID, request: creationRequest())
         var live = try store.recordExport(id: validID, path: url.path)
-        let savedTrim = live.edits.trimStart
-        live.edits.trimStart = 1.5
+        let savedTrim = live.timeline?.clips.first?.edits.trimStart
+        live.timeline?.clips[0].edits.trimStart = 1.5
         let chosen = try await StudioLibraryVideoSelection.resolve(url: url, store: store) { id in
             XCTAssertEqual(id, self.validID)
             return live
         }
         XCTAssertEqual(chosen.recording, live)
         XCTAssertEqual(chosen.url, url)
-        XCTAssertEqual(try store.load(id: validID).edits.trimStart, savedTrim)
+        XCTAssertEqual(StudioTimelineEditing.singleRecording(from: live)?.edits.trimStart, 1.5)
+        XCTAssertEqual(try store.load(id: validID).timeline?.clips.first?.edits.trimStart, savedTrim)
 
         live.schemaVersion = 2
         live.timeline = StudioTimeline(clips: [

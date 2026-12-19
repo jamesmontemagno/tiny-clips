@@ -199,13 +199,17 @@ public sealed class StudioEditorSessionPlanTests : StudioEditorSessionTestBase
     {
         var (session, id) = await OpenPlanAsync();
         var segment = session.Plan!.Segments[0].Id;
-        var recording = Projects.Load(CreateProject());
-        Projects.SaveEvents(recording.Id, new StudioEvents());
-        var original = Projects.GetPaths(recording);
+        var original = Projects.BeginRecording();
+        File.WriteAllBytes(original.ScreenPath, [1, 2, 3]);
+        Projects.SaveEvents(original.ProjectId, new StudioEvents());
+        var recording = Projects.CompleteRecording(original.ProjectId, new StudioProjectCreationRequest(
+            "Native take", new(1920, 1080, 10), null, StudioAnchor.BottomRight, new(), false, "test"));
         var landed = await session.LandTakeAsync(segment,
             [new(original.ScreenPath, recording, IsRecordedTake: true)], StudioTakeOrigin.Recorded, Token);
         Pump();
         Assert.True(landed.Succeeded, landed.Message);
+        Assert.Equal(4, Projects.Load(recording.Id).SchemaVersion);
+        Assert.Equal(2, Projects.Load(id).SchemaVersion);
         var first = session.GetSegment(segment)!.ActiveTakeId!;
         var firstFile = ScreenFileOfTake(session, id, segment, first);
         var firstEvents = Projects.GetPaths(session.Manifest!).EventsPath;

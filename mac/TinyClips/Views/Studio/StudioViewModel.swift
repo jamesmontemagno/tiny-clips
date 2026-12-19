@@ -412,8 +412,8 @@ final class StudioViewModel: ObservableObject {
 
     func timelineImportSnapshot() -> StudioProject? {
         guard isEditable, let source = manifest else { return nil }
-        guard source.schemaVersion == 1, let text = pendingCaptionText,
-              let index = selectedCaptionIndex else {
+        guard let text = pendingCaptionText, let index = selectedCaptionIndex,
+              StudioTimelineEditing.singleRecording(from: source) != nil else {
             return source
         }
 

@@ -255,6 +255,34 @@ final class StudioCaptionGenerationTests: XCTestCase {
     }
 
     @MainActor
+    func testFirstFinishedTrackNeedsNoUpgradeAndUndoKeepsTheNativeTimeline() async throws {
+        let (viewModel, store) = try await reviewEditor(native: true)
+        defer { viewModel.tearDown() }
+        let original = try store.load(id: viewModel.projectID)
+        XCTAssertEqual(original.schemaVersion, 4)
+        XCTAssertNil(original.timeline?.finishedCaptions)
+        XCTAssertFalse(viewModel.usesFinishedCaptions)
+        XCTAssertEqual(viewModel.captionRows.first?.cue.text, "Click Delete")
+        await viewModel.generateCaptions(language: "en", input: .finishedVideo)?.value
+        let draft = try XCTUnwrap(viewModel.finishedCaptionDraft)
+        XCTAssertEqual(try store.load(id: viewModel.projectID), original)
+        await viewModel.applyFinishedCaptions(draft) { _ in
+            XCTFail("Already v4")
+            return false
+        }?.value
+        XCTAssertTrue(viewModel.usesFinishedCaptions)
+        let saved = try store.load(id: viewModel.projectID)
+        XCTAssertEqual(saved.timeline?.finishedCaptions?.overlay.enabled, false)
+        XCTAssertEqual(saved.timeline?.finishedCaptions?.cues.first?.text, "Save")
+        XCTAssertEqual(saved.timeline?.clips, original.timeline?.clips)
+        viewModel.undo()
+        XCTAssertFalse(viewModel.canUndo)
+        XCTAssertEqual(viewModel.manifest?.schemaVersion, 4)
+        XCTAssertEqual(viewModel.manifest?.timeline, original.timeline)
+        XCTAssertEqual(viewModel.captionRows.first?.cue.text, "Click Delete")
+    }
+
+    @MainActor
     func testFailedApplyRollsBackTheOwnedCopyAndKeepsTheDraft() async throws {
         let (viewModel, store) = try await reviewEditor()
         defer { viewModel.tearDown() }
@@ -322,19 +350,30 @@ final class StudioCaptionGenerationTests: XCTestCase {
     }
 
     @MainActor
-    private func reviewEditor() async throws -> (StudioViewModel, StudioProjectStore) {
+    private func reviewEditor(native: Bool = false) async throws -> (StudioViewModel, StudioProjectStore) {
         let root = StudioPlanFixtures.repositoryRoot.appendingPathComponent(".build/studio-caption-tests/\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
         let store = StudioProjectStore(rootURL: root)
         let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("Fixtures/StudioRendering/native.mp4")
-        let recording = root.appendingPathComponent("original.mp4")
-        try FileManager.default.copyItem(at: fixture, to: recording)
-        var project = try store.getOrCreateFlatProject(request: StudioFlatProjectRequest(
-            videoURL: recording, width: 64, height: 48, duration: 1, appVersion: "test"
-        ))
-        project.captions.cues = [StudioCaptionCue(start: 0, end: 1, text: "Click Delete")]
+        let captions = StudioCaptions(cues: [StudioCaptionCue(start: 0, end: 1, text: "Click Delete")])
+        var project: StudioProject
+        if native {
+            let paths = try store.beginRecording()
+            try FileManager.default.copyItem(at: fixture, to: paths.screenURL)
+            project = try store.completeRecording(id: paths.id, request: StudioProjectCreationRequest(
+                screenWidth: 64, screenHeight: 48, screenDuration: 1, screenFrameRate: 24, appVersion: "test"
+            ))
+            project.timeline?.clips[0].captions = captions
+        } else {
+            let recording = root.appendingPathComponent("original.mp4")
+            try FileManager.default.copyItem(at: fixture, to: recording)
+            project = try store.getOrCreateFlatProject(request: StudioFlatProjectRequest(
+                videoURL: recording, width: 64, height: 48, duration: 1, appVersion: "test"
+            ))
+            project.captions = captions
+        }
         _ = try store.save(project)
         let viewModel = StudioViewModel(projectID: project.id, store: store, captionGenerator: ReviewRecognizer())
         await viewModel.load()

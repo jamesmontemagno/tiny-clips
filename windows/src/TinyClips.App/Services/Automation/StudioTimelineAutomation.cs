@@ -164,7 +164,7 @@ internal sealed class StudioTimelineAutomation(
             if (recordingId is not null)
             {
                 var recording = ReadProject(recordingId, store, editorFor(recordingId));
-                if (recording.SchemaVersion != 1)
+                if (StudioTimelineProjection.SingleRecording(recording) is null)
                     throw TimelineConflict("The finished recording is no longer a single take.");
                 imports.Add(new StudioTimelineImport(store.GetPaths(recording).ScreenPath, recording, IsRecordedTake: true));
                 var takeRevision = AutomationStudioTimeline.Revision(recording);
@@ -189,9 +189,9 @@ internal sealed class StudioTimelineAutomation(
                         : sourceEditor.SnapshotForTimelineImport() ?? throw EditorNotReady();
                 }
                 var linked = linkedId is null ? null : ReadLinked(linkedId);
-                if (linked?.SchemaVersion >= 2)
+                if (linked is not null && StudioTimelineProjection.SingleRecording(linked) is null)
                     throw new AutomationException(AutomationErrorCodes.NotSupported,
-                        "A linked multi-clip project cannot be merged. Use mode=file to import its rendered video.");
+                        "The linked project is not a single recording. Use mode=file to import its rendered video.");
                 var linkedRevision = linked is null ? null : AutomationStudioTimeline.Revision(linked);
                 imports.Add(new StudioTimelineImport(resolved, linked, identity));
                 revalidateSource = () =>

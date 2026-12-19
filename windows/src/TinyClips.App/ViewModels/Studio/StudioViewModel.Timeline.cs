@@ -24,8 +24,8 @@ public sealed partial class StudioViewModel
     internal StudioProject? SnapshotForTimelineImport()
     {
         var source = Manifest;
-        if (source is not { SchemaVersion: 1 } || _pendingCaptionText is not { } text
-            || _session.SelectedCaptionIndex is not { } index)
+        if (source is null || _pendingCaptionText is not { } text || _session.SelectedCaptionIndex is not { } index
+            || StudioTimelineProjection.SingleRecording(source) is null)
             return source;
 
         var snapshot = new StudioEditorModel(source);
