@@ -149,7 +149,8 @@ public sealed class VideoTrimSelectionTests
         var body = source[start..end];
 
         Assert.DoesNotContain("_lastTrimmerSourcePath", source, StringComparison.Ordinal);
-        Assert.Contains("previous is not VideoTrimmerWindow { IsCommitting: true }", body, StringComparison.Ordinal);
+        Assert.Contains("_trimmerWindow is { IsCommitting: false } previous", body, StringComparison.Ordinal);
+        Assert.Contains("previous.CloseWithoutCompletion();", body, StringComparison.Ordinal);
         Assert.Equal(2, body.Split("OnTrimmerCompleted(path, result, isRecentCapture)").Length - 1);
         Assert.Contains("TrimmerFollowUp.PathToFinalize(sourcePath, trimmedPath, isRecentCapture)", body, StringComparison.Ordinal);
     }
