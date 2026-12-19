@@ -49,6 +49,42 @@ public sealed class ScreenshotLookTests
     }
 
     [Fact]
+    public void EditingAStyleCommitsNameAndPaintTogetherAndRejectsAStaleDraft()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(folder.FullName, "ScreenshotLooks.json");
+            var catalog = new ScreenshotLookCatalog(path);
+            var original = catalog.Create("Docs", Docs);
+            var other = catalog.Create("Other", Docs);
+            var before = File.ReadAllBytes(path);
+            var draft = new ScreenshotLookStyle(
+                Marks with { Ink = Coral, Width = 4.5, Foreground = White, BoxFill = Navy, BoxBorder = Coral },
+                new(LookBackdrop.Keep, null, null, null, 0, 40, 30));
+            var changes = 0;
+            catalog.Changed += (_, _) => changes++;
+            Assert.Throws<InvalidDataException>(() => catalog.SaveEdit(original, " other ", draft));
+            Assert.Throws<InvalidDataException>(() => catalog.SaveEdit(original, "Guide",
+                draft with { Marks = draft.Marks with { BoxBorder = default(Color) } }));
+            Assert.Equal(0, changes);
+            Assert.Equal(before, File.ReadAllBytes(path));
+            catalog.SaveEdit(original, "  Guide  ", draft);
+            var saved = original with { Name = "Guide", Style = draft };
+            Assert.Equal([saved, other], catalog.Looks.ToArray());
+            Assert.Throws<InvalidDataException>(() => catalog.SaveEdit(original, "Overwritten", Docs));
+            catalog.SaveEdit(saved, saved.Name, saved.Style);
+            Assert.Equal(1, changes);
+            var reopened = new ScreenshotLookCatalog(path);
+            reopened.Reload();
+            Assert.Equal([saved, other], reopened.Looks.ToArray());
+            Assert.Equal("Docs", original.Name);
+            Assert.Equal(Docs, original.Style);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Fact]
     public void InvalidNewerAndLockedCatalogsNeverReplaceTheLastGoodCopy()
     {
         var folder = Directory.CreateTempSubdirectory();

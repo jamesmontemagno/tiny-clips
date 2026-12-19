@@ -48,15 +48,15 @@
                     HorizontalAlignment="Stretch"
                     HorizontalContentAlignment="Stretch"
                     AutomationProperties.AutomationId="EditorLooksButton"
-                    AutomationProperties.Name="Looks, Custom"
-                    ToolTipService.ToolTip="Choose a Look for the canvas and your next mark">
+                    AutomationProperties.Name="Styles, Custom"
+                    ToolTipService.ToolTip="Choose a style for the canvas and your next mark">
                     <Grid ColumnSpacing="8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock FontWeight="SemiBold" Text="Looks" />
+                        <TextBlock FontWeight="SemiBold" Text="Styles" />
                         <TextBlock x:Name="LookName" Grid.Column="1" Text="Custom" TextTrimming="CharacterEllipsis" />
                         <TextBlock x:Name="LookModified" Grid.Column="2" VerticalAlignment="Center"
                                    Style="{StaticResource CaptionTextBlockStyle}" Text="Modified" Visibility="Collapsed" />
@@ -64,7 +64,7 @@
                     <DropDownButton.Flyout>
                         <Flyout x:Name="LooksFlyout" Placement="LeftEdgeAlignedTop" Opening="OnLooksOpening">
                             <StackPanel Width="302" Spacing="10">
-                                <TextBlock x:Name="LookHeading" Style="{StaticResource BodyStrongTextBlockStyle}" Text="Looks" />
+                                <TextBlock x:Name="LookHeading" Style="{StaticResource BodyStrongTextBlockStyle}" Text="Styles" />
                                 <StackPanel x:Name="LookPicker" Spacing="8">
                                     <TextBlock x:Name="LookHint" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" />
                                     <ScrollViewer MaxHeight="220" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
@@ -84,15 +84,15 @@
                                                 Click="OnSaveLookAs" Content="Save current as…" />
                                         <Button x:Name="UpdateLookButton" Grid.Column="1"
                                                 AutomationProperties.AutomationId="EditorUpdateLook"
-                                                Click="OnUpdateLook" Content="Update Look" />
+                                                Click="OnUpdateLook" Content="Update style" />
                                     </Grid>
                                     <TextBlock Style="{StaticResource CaptionTextBlockStyle}"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                               Text="Saves tool defaults and canvas, not the selection." TextWrapping="Wrap" />
+                                               Text="Saves tool defaults and canvas, not the selection. Edit styles in Settings → Screenshot." TextWrapping="Wrap" />
                                 </StackPanel>
                                 <StackPanel x:Name="LookEditor" Spacing="10" Visibility="Collapsed">
                                     <TextBox x:Name="LookNameInput" AutomationProperties.AutomationId="EditorLookName"
-                                             Header="Look name" KeyDown="OnLookNameKeyDown" />
+                                             Header="Style name" KeyDown="OnLookNameKeyDown" />
                                     <TextBlock x:Name="LookConfirmation" TextWrapping="Wrap" />
                                     <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
                                         <Button x:Name="CancelLookButton" Click="OnCancelLookEdit" Content="Cancel" />

@@ -2812,13 +2812,7 @@ internal sealed partial class EditorController : IDisposable
             }
             else if (state.IncludeBackground && state.BackgroundStyle == ExportBackgroundStyle.Gradient)
             {
-                var endpoints = ScreenshotGradientMath.Endpoints(state.GradientDirectionDegrees, outW, outH);
-                using var brush = new CanvasLinearGradientBrush(device, state.BackgroundColor, state.BackgroundColor2)
-                {
-                    StartPoint = new Vector2((float)(endpoints.Start.X * outW), (float)(endpoints.Start.Y * outH)),
-                    EndPoint = new Vector2((float)(endpoints.End.X * outW), (float)(endpoints.End.Y * outH)),
-                };
-                ds.FillRectangle(fullRect, brush);
+                DrawCanvasGradient(ds, fullRect, state.BackgroundColor, state.BackgroundColor2, state.GradientDirectionDegrees);
             }
             else if (state.IncludeBackground && state.BackgroundStyle == ExportBackgroundStyle.Image)
             {
@@ -2856,19 +2850,7 @@ internal sealed partial class EditorController : IDisposable
 
                 if (state.Shadow > 0)
                 {
-                    using var shadowList = new CanvasCommandList(device);
-                    using (var sds = shadowList.CreateDrawingSession())
-                    {
-                        sds.FillGeometry(cardGeo, Colors.Black);
-                    }
-
-                    using var shadow = new ShadowEffect
-                    {
-                        Source = shadowList,
-                        BlurAmount = (float)state.Shadow,
-                        ShadowColor = Color.FromArgb(120, 0, 0, 0),
-                    };
-                    ds.DrawImage(shadow, new Vector2(0, (float)(state.Shadow * 0.35)));
+                    DrawCardShadow(ds, cardGeo, state.Shadow);
                 }
 
                 var imageTransform = Matrix3x2.CreateTranslation((float)frame.ImageBounds.X, (float)frame.ImageBounds.Y);
@@ -2903,6 +2885,33 @@ internal sealed partial class EditorController : IDisposable
         }
 
         return ReadTarget(target, size.Width, size.Height, cancellationToken);
+    }
+
+    private static void DrawCanvasGradient(CanvasDrawingSession ds, Rect frame, Color first, Color second, double direction)
+    {
+        var endpoints = ScreenshotGradientMath.Endpoints(direction, frame.Width, frame.Height);
+        using var brush = new CanvasLinearGradientBrush(ds.Device, first, second)
+        {
+            StartPoint = new Vector2((float)(endpoints.Start.X * frame.Width), (float)(endpoints.Start.Y * frame.Height)),
+            EndPoint = new Vector2((float)(endpoints.End.X * frame.Width), (float)(endpoints.End.Y * frame.Height)),
+        };
+        ds.FillRectangle(frame, brush);
+    }
+
+    private static void DrawCardShadow(CanvasDrawingSession ds, CanvasGeometry card, double radius)
+    {
+        using var shadowList = new CanvasCommandList(ds.Device);
+        using (var shadowSession = shadowList.CreateDrawingSession())
+        {
+            shadowSession.FillGeometry(card, Colors.Black);
+        }
+        using var shadow = new ShadowEffect
+        {
+            Source = shadowList,
+            BlurAmount = (float)radius,
+            ShadowColor = Color.FromArgb(120, 0, 0, 0),
+        };
+        ds.DrawImage(shadow, new Vector2(0, (float)(radius * 0.35)));
     }
 
     /// <summary>

@@ -22,7 +22,7 @@ video (MP4), and animated GIFs of a selected screen region — on **macOS** and 
 - **GIF editor** — Trim by frame, change speed, or crop the whole loop. **Fit to Size** is off by default. Choose a decimal KB/MB limit to compare **Edited** and **Fitted** at **1:1**, then save the measured GIF as a new copy strictly below that limit. Fitting is available in the native editors only. [Timing, fitting and save behavior](docs/macos-gif-timing.md)
 - **Capture Picker** — Choose **Region**, **Screen**, or **Window** before any capture. When asked which display to capture, use the screen previews to recognize the one you want. The previews aren't saved.
 - **Editor & Trimmers** — Post-capture screenshot editor plus video and GIF trimmers. In the editor, choose **Magnify** and click a detail to highlight it with a circular lens. Drag to move it, pull its rim handle to resize, and adjust **Zoom**, **Size**, or **Glass optics** in the inspector. Unlike view zoom, the lens stays in the saved or copied image. The video trimmer shows a compact waveform, sets In and Out with **I** and **O**, and states what the save produces before you press it. Saved recordings get a new copy with the original kept; failed saves stay open with **Retry**.
-- **[Screenshot Looks](#screenshot-looks)** — Save named combinations of canvas and markup styles. Switch Looks without repainting existing marks.
+- **[Screenshot Styles](#screenshot-styles)** — Preview and save canvas and markup settings, then switch styles without repainting existing marks.
 - **Menu Bar / Tray App** — Lives in the macOS menu bar or Windows system tray with no Dock/taskbar icon
 - **Region Selection** — Drag to select any portion of a screen; press **M** to toggle a pixel-grid magnifier, or **S** to snap to the pane, web content, or window under the pointer (scroll or **↑**/**↓** for a larger or smaller area). On macOS, areas are found from the window's visible edges, with no extra permission. Snapping resets after each selection.
   Turn off **Show region capture instructions** in Settings → Capture Behavior to hide hints, coordinates, and dimensions while keeping the crosshair, selection border, and magnifier. Instructions are on by default.
@@ -199,27 +199,34 @@ and capture. Turn on **Freeze before selecting** in the countdown dropdown or Sc
 settings to count down first, freeze, then select a region, screen, or window area. This option
 is off by default and does not apply to Window only, Scrolling, video, or GIF captures.
 
-## Screenshot Looks
+## Screenshot Styles
 
-Each screenshot editor starts at **Custom**. Set the canvas and drawing defaults, then choose
-**Looks → Save current as…**. You can do this before drawing anything. The editor saves the
-defaults for the next mark, not the selected object's style. For example, save *Product docs*
-with thin navy strokes on white and *Client demo* with coral ink, a gradient, padding and shadow.
+In **Settings → Screenshot → Styles**, choose **New style** or edit a saved style. The live
+sample shows a mock window, not one of your screenshots. Adjust the backdrop, padding, corners
+and shadow in **Canvas**. Use **Marks** for ink, stroke width, shape fill, arrow and line outlines,
+and counter numerals. In **Text**, keep automatic colors or override the text, box fill or border.
+You can rename a style while editing it. **Save style** updates the list, not open screenshots.
+**Cancel** discards the draft, and deleting a style requires confirmation.
 
-Choose a Look to change the canvas and the next mark. Your tool, selection, crop and existing
+Each screenshot editor starts at **Custom**. Choose **Styles → Save current as…** to name
+your current canvas and defaults for the next mark, not the selected object's style. You can do
+this before drawing anything. For example, save *Product docs* with thin navy strokes on white
+and *Client demo* with coral ink, a gradient, padding and shadow.
+
+Choose a style to change the canvas and the next mark. Your tool, selection, crop and existing
 marks stay in place. **Restyle existing markup (N)** separately applies the current colors and
 stroke widths, including unsaved tweaks, to the **N** marks that would change. It preserves text
 layout, numbering and geometry, and skips redactions, lenses, pointers and emoji. Restyling and
 a canvas change each take one Undo. Finish a pending crop or text edit before switching.
 
-**Modified** means the defaults or canvas differ from the saved Look. Choose it again to reload,
-use **Update Look** to replace it, or save under another name. The row menu lets you rename or
-delete a Look. Deleting it leaves open screenshots unchanged, just like choosing **Custom**.
+**Modified** means the defaults or canvas differ from the saved style. Choose it again to reload,
+use **Update style** to replace it, or save under another name. The row menu also lets you rename
+or delete a style. Deleting it leaves open screenshots unchanged, just like choosing **Custom**.
 
-Only named styles are saved locally. The samples are illustrations, not screenshot thumbnails.
+Only named styles are saved locally, never screenshot content, background images or paths.
 An image background stays in its own editor: **Keep backdrop** leaves the current background
-alone, and applying any Look over an image keeps that image. Padding (including zero), corners
-and shadow still apply. Looks don't affect capture settings, Studio or Agent Control.
+alone, and applying any style over an image keeps that image. Padding (including zero), corners
+and shadow still apply. Styles don't affect capture settings, Studio or Agent Control.
 
 ## Nightly Builds
 

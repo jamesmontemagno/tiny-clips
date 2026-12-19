@@ -1,13 +1,17 @@
 using System.Reflection;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 using TinyClips.App;
+using TinyClips.App.Controls.Studio;
 using TinyClips.App.ScreenshotEditor;
+using TinyClips.App.Settings.Sections;
 using TinyClips.Core.Capture;
 using TinyClips.Core.Editing;
 using TinyClips.Tools.StudioPreviewCheck;
@@ -49,7 +53,7 @@ internal sealed partial class WindowChecks
         var other = Controller(second);
         var catalog = TinyClips.App.App.Services.GetRequiredService<ScreenshotLookCatalog>();
         var button = DescendantIn<DropDownButton>(window.Content, "EditorLooksButton")
-            ?? throw new InvalidOperationException("The Looks picker is missing.");
+            ?? throw new InvalidOperationException("The Styles picker is missing.");
         var flyout = (Flyout)button.Flyout;
         flyout.AreOpenCloseAnimationsEnabled = false;
         var white = Color.FromArgb(255, 255, 255, 255);
@@ -64,13 +68,7 @@ internal sealed partial class WindowChecks
                 if (flyout.IsOpen && DescendantIn<T>(flyout.Content, id) is { IsLoaded: true, ActualWidth: > 0 } item)
                     return item;
             }
-            throw new InvalidOperationException($"Missing Look control: {id} (flyout open: {flyout.IsOpen})");
-        }
-
-        static void Press(Button action)
-        {
-            if (!action.IsEnabled) throw new InvalidOperationException($"Disabled Look action: {AutomationProperties.GetAutomationId(action)}");
-            ((IInvokeProvider)new ButtonAutomationPeer(action)).Invoke();
+            throw new InvalidOperationException($"Missing style control: {id} (flyout open: {flyout.IsOpen})");
         }
 
         async Task Activate(string id, string? name = null, string? command = null)
@@ -85,7 +83,7 @@ internal sealed partial class WindowChecks
                 new MenuFlyoutItemAutomationPeer(item).Invoke();
                 menu.Hide();
             }
-            else if (name is not null) Press(action);
+            else if (name is not null) PressStyleButton(action);
             if (name is not null || command is not null)
             {
                 action = await Visible<Button>("EditorConfirmLook");
@@ -97,14 +95,14 @@ internal sealed partial class WindowChecks
             flyout.Closed += OnClosed;
             try
             {
-                Press(action);
+                PressStyleButton(action);
                 await closed.Task.WaitAsync(TimeSpan.FromSeconds(3));
             }
             finally { flyout.Closed -= OnClosed; }
         }
 
         _report.Check("a new window starts at Custom without a document edit",
-            !editor.IsDirty && !editor.CanUndo && AutomationProperties.GetName(button) == "Looks, Custom");
+            !editor.IsDirty && !editor.CanUndo && AutomationProperties.GetName(button) == "Styles, Custom");
         editor.SetTool(EditTool.Rectangle);
         editor.SetStrokeColor(navy);
         editor.SetStrokeThickness(2);
@@ -113,6 +111,7 @@ internal sealed partial class WindowChecks
         _report.Check("saving before drawing selects a trimmed name without an edit",
             first.Name == "Draft" && editor.ActiveLookId == first.Id && !editor.IsDirty && !editor.CanUndo);
         other.ApplyLook(first);
+        await CheckStyleSettingsAsync(catalog, editor);
         await Activate($"EditorLookMenu_{first.Id:N}", "Product docs", "EditorRenameLook");
         editor.ApplyCustomSolidBackground(white);
         editor.SetPadding(0);
@@ -157,7 +156,7 @@ internal sealed partial class WindowChecks
         editor.PlaceLens(new Point(160, 120));
         var lens = editor.Annotations[^1];
         editor.Select(mark);
-        _report.Check("editing a selected mark does not modify the Look", !editor.IsModified(docs));
+        _report.Check("editing a selected mark does not modify the style", !editor.IsModified(docs));
 
         async Task<byte[]> Render()
         {
@@ -233,7 +232,7 @@ internal sealed partial class WindowChecks
             await editor.RedoAsync();
             _report.Check("redo reproduces the recorded export without the recipe", (await Render()).SequenceEqual(step));
         }
-        _report.Check("a deleted Look stays detached and the counter sequence continues",
+        _report.Check("a deleted style stays detached and the counter sequence continues",
             editor.ActiveLookId is null && editor.StrokeColor == coral && editor.AddCounterAnnotation(new Point(130, 80)).Number == 2);
         var token = editor.BeginBackgroundSelection();
         try { await editor.ImportBackgroundAsync(image, token); }
@@ -249,7 +248,7 @@ internal sealed partial class WindowChecks
         _report.Check("a plain default stays plain but retains compatible callout paint",
             other.TextBoxStyleDefault == TextBoxStyle.Plain && other.CaptureLookStyle().Marks == boxed);
         other.SetTextShape(CalloutShape.Thought);
-        _report.Check("new callouts use Look swatches and automatic contrast",
+        _report.Check("new callouts use style swatches and automatic contrast",
             other.TextBoxStyleDefault.BackgroundColor == white && other.TextBoxStyleDefault.BorderColor == coral
             && other.TextColorDefault == TextBoxStyle.Ink);
         other.AddCounterAnnotation(new Point(50, 75));
@@ -258,5 +257,115 @@ internal sealed partial class WindowChecks
         await other.UndoAsync();
         _report.Check("history preserves the next number even after an earlier badge was deleted",
             other.AddCounterAnnotation(new Point(55, 50)).Number == 2);
+    }
+
+    private static void PressStyleButton(Button action)
+    {
+        if (!action.IsEnabled) throw new InvalidOperationException($"Disabled style action: {AutomationProperties.GetAutomationId(action)}");
+        ((IInvokeProvider)new ButtonAutomationPeer(action)).Invoke();
+    }
+
+    private async Task CheckStyleSettingsAsync(ScreenshotLookCatalog catalog, EditorController editor)
+    {
+        var working = editor.CaptureLookStyle();
+        var active = catalog.Looks.Single();
+        var host = new Border { Width = 740 };
+        var window = new Window { Content = new ScrollViewer { Content = host } };
+        var timeout = TimeSpan.FromSeconds(5);
+        async Task<(ScreenshotStyleEditor View, Task<Guid?> Done)> Open(ScreenshotLook? existing)
+        {
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var result = new TaskCompletionSource<Guid?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var view = new ScreenshotStyleEditor(catalog, existing, id =>
+            {
+                host.Child = null;
+                result.SetResult(id);
+            });
+            view.Loaded += (_, _) => ready.TrySetResult();
+            host.Child = view;
+            await ready.Task.WaitAsync(timeout);
+            view.UpdateLayout();
+            return (view, result.Task);
+        }
+
+        try
+        {
+            _services.Windows.ActivateWindow(window);
+            var (view, done) = await Open(null);
+            var sample = (CanvasControl)((Border)view.FindName("SampleHost")).Child;
+            var tabs = (StudioSegmented)view.FindName("SectionChoice");
+            _report.Check("creating a style opens Canvas with a visible sample",
+                tabs.SelectedIndex == 0 && sample.ActualWidth > 0 && Grid.GetColumn((StackPanel)view.FindName("Options")) == 1);
+            async Task ExpectRedraw(Action change)
+            {
+                var drawn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                void OnDraw(CanvasControl sender, CanvasDrawEventArgs args) => drawn.TrySetResult();
+                sample.Draw += OnDraw;
+                try
+                {
+                    change();
+                    await drawn.Task.WaitAsync(timeout);
+                }
+                finally { sample.Draw -= OnDraw; }
+            }
+
+            ColorPicker Picker(string name) => (ColorPicker)((SwatchColorPicker)view.FindName(name)).FindName("PART_Picker");
+
+            // The initial draw can precede the subscription. Only this baseline needs a manual invalidation.
+            await ExpectRedraw(sample.Invalidate);
+            await ExpectRedraw(() => ((StudioSliderRow)view.FindName("Inset")).Value = 40);
+            ((TextBox)view.FindName("StyleName")).Text = "  Settings draft  ";
+            await ExpectRedraw(() => ((ComboBox)view.FindName("BackdropChoice")).SelectedIndex = (int)LookBackdrop.Solid);
+            await ExpectRedraw(() => ((StudioSliderRow)view.FindName("ShadowRadius")).Value = 0);
+            tabs.SelectedIndex = 1;
+            await ExpectRedraw(() => ((StudioSliderRow)view.FindName("StrokeWidth")).Value = 9);
+            var ink = Color.FromArgb(255, 32, 50, 99);
+            await ExpectRedraw(() => Picker("Ink").Color = ink);
+            tabs.SelectedIndex = 2;
+            await ExpectRedraw(() => ((CheckBox)view.FindName("UseBoxFill")).IsChecked = true);
+            var fill = Color.FromArgb(255, 247, 201, 93);
+            await ExpectRedraw(() => Picker("BoxFill").Color = fill);
+            var style = view.ReadDraft();
+            _report.Check("changing all three pages redraws the sample but does not publish the draft",
+                style.Canvas is { Padding: 40, Backdrop: LookBackdrop.Solid, Secondary: null, Direction: null }
+                && style.Marks.Width == 9 && style.Marks.Ink == ink && style.Marks.BoxFill == fill && catalog.Looks.Single() == active);
+            using var preview = new CanvasRenderTarget(sample.Device, 720, 400, 96);
+            using (var ds = preview.CreateDrawingSession())
+            {
+                ds.Clear(default(Color));
+                EditorController.DrawStyleSample(ds, new Size(720, 400), style);
+            }
+            var pixels = preview.GetPixelColors();
+            _report.Check("the sample paints the backdrop, badge and box with the draft swatches",
+                pixels[0] == style.Canvas.Primary && pixels[286 * 720 + 96] == ink && pixels[286 * 720 + 181] == fill);
+            PressStyleButton((Button)view.FindName("SaveButton"));
+            var id = await done.WaitAsync(timeout);
+            var saved = catalog.Looks.Single(s => s.Id == id);
+            _report.Check("saving publishes the trimmed name and the previewed style", saved.Name == "Settings draft" && saved.Style == style);
+
+            host.Width = 360;
+            (view, done) = await Open(saved);
+            _report.Check("a narrow editor stacks the options and preserves every saved value",
+                Grid.GetRow((StackPanel)view.FindName("Options")) == 1 && view.ReadDraft() == style);
+            ((TextBox)view.FindName("StyleName")).Text = "Guide";
+            ((ComboBox)view.FindName("BackdropChoice")).SelectedIndex = (int)LookBackdrop.Keep;
+            ((StudioSliderRow)view.FindName("Inset")).Value = 0;
+            ((CheckBox)view.FindName("UseBoxFill")).IsChecked = false;
+            PressStyleButton((Button)view.FindName("SaveButton"));
+            var renamed = await done.WaitAsync(timeout);
+            var guide = catalog.Looks.Single(s => s.Id == renamed);
+            _report.Check("editing keeps the ID and drops unused colors without adding padding",
+                renamed == id && guide.Name == "Guide" && guide.Style.Marks.BoxFill is null
+                && guide.Style.Canvas is { Backdrop: LookBackdrop.Keep, Primary: null, Padding: 0 });
+            (view, done) = await Open(guide);
+            ((TextBox)view.FindName("StyleName")).Text = "Discard";
+            ((StudioSliderRow)view.FindName("Inset")).Value = 25;
+            PressStyleButton((Button)view.FindName("CancelButton"));
+            _report.Check("cancel leaves both the catalog and the open editor untouched",
+                await done.WaitAsync(timeout) is null && catalog.Looks.Contains(guide)
+                && editor.ActiveLookId == active.Id && editor.CaptureLookStyle() == working && !editor.IsDirty && !editor.CanUndo);
+            catalog.Delete(guide);
+        }
+        finally { window.Close(); }
     }
 }

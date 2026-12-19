@@ -11,7 +11,7 @@ public sealed class SettingsCaptureGroupingTests
     {
         var groups = Groups("ScreenshotSettingsSection.xaml", "Screenshot");
 
-        Assert.Equal(["Image & quality", "Before capture", "After capture"], groups.Keys);
+        Assert.Equal(["Image & quality", "Before capture", "After capture", "Styles"], groups.Keys);
         Assert.Equal(["ScreenshotFormatComboBox", "JpegQualitySlider", "ScreenshotScaleSlider"], groups["Image & quality"]);
         Assert.Equal(
             ["ShowScreenshotCapturePickerToggle", "ScreenshotCountdownDurationNumberBox", "ScreenshotCountdownToggle", "ScreenshotFreezeBeforeSelectingToggle"],
@@ -19,6 +19,26 @@ public sealed class SettingsCaptureGroupingTests
         Assert.Equal(
             ["ShowScreenshotCapturePickerAfterCaptureToggle", "SaveScreenshotToDiskToggle", "CopyScreenshotToggle", "ShowScreenshotEditorToggle", "ScreenshotEditorDefaultToolComboBox"],
             groups["After capture"]);
+        Assert.Equal(["ScreenshotStylePicker"], groups["Styles"]);
+    }
+
+    [Fact]
+    public void ScreenshotStyles_NameTheEditorControlsAndRequireASeparateDeleteConfirmation()
+    {
+        var settings = SettingsMarkup.Elements("ScreenshotSettingsSection.xaml");
+        var delete = Assert.Single(settings, e => e.Attr(Id) == "DeleteScreenshotStyle");
+        Assert.Null(delete.Attr("Click"));
+        var confirm = Assert.Single(delete.Descendants(), e => e.Attr(Id) == "ConfirmDeleteScreenshotStyle");
+        Assert.Contains(confirm.Ancestors(), e => e.Name.LocalName == "Flyout");
+        Assert.NotNull(confirm.Attr("Click"));
+
+        var editor = SettingsMarkup.Elements("ScreenshotStyleEditor.xaml");
+        Assert.All(editor.Where(e => e.Name.LocalName is "TextBox" or "CheckBox" or "SwatchColorPicker" or "ComboBox" or "StudioSegmented"),
+            e => Assert.False(string.IsNullOrWhiteSpace(e.Attr("AutomationProperties.Name"))));
+        Assert.All(editor.Where(e => e.Name.LocalName == "StudioSliderRow"),
+            e => Assert.False(string.IsNullOrWhiteSpace(e.Attr("Title"))));
+        Assert.DoesNotContain(editor, e => e.Name.LocalName is "Image" or "BackgroundGallery");
+        Assert.Contains(editor, e => e.Attr("AutomationProperties.LiveSetting") == "Assertive");
     }
 
     [Fact]
@@ -145,7 +165,8 @@ public sealed class SettingsCaptureGroupingTests
                 Assert.Equal("2", content.Attr("Spacing"));
                 Assert.All(content.Elements(), element => Assert.True(
                     element.Name.LocalName == "SettingsCard"
-                    || (name == "After capture" && element.Name.LocalName == "InfoBar")));
+                    || (name is "After capture" or "Styles" && element.Name.LocalName == "InfoBar")
+                    || (name == "Styles" && element.Attr("Name") == "StyleEditorHost" && element.Name.LocalName == "Border")));
             }
 
             var controls = content.Descendants()

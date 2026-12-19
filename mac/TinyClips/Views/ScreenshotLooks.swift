@@ -144,7 +144,7 @@ struct ScreenshotLookMarks: Codable, Equatable {
     }
 }
 
-/// The shared main-actor instance serializes the small local catalog for all editor windows.
+/// Settings and the editors share recipes, not their working styles.
 @MainActor
 final class ScreenshotLookCatalog: ObservableObject {
     static let shared = ScreenshotLookCatalog(url: URL.applicationSupportDirectory
@@ -157,10 +157,10 @@ final class ScreenshotLookCatalog: ObservableObject {
     }
 
     private enum Failure: String, LocalizedError {
-        case invalid = "Saved Looks are invalid or from a newer version. The file was not changed."
-        case changed = "Saved Looks have changed. Reopen Looks and try again."
+        case invalid = "Saved styles are invalid or from a newer version. The file was not changed."
+        case changed = "Saved styles have changed. Reopen Styles and try again."
         case name = "Enter a name on one line."
-        case duplicate = "That Look name is already in use. Choose another name."
+        case duplicate = "That style name is already in use. Choose another name."
 
         var errorDescription: String? { rawValue }
     }
@@ -184,15 +184,16 @@ final class ScreenshotLookCatalog: ObservableObject {
     }
 
     func rename(_ look: ScreenshotLook, to name: String) throws {
-        var renamed = look
-        renamed.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        try replace(look, with: renamed)
+        try saveEdit(look, name: name, style: look.style)
     }
 
     func update(_ look: ScreenshotLook, style: ScreenshotLookStyle) throws {
-        var updated = look
-        updated.style = style
-        try replace(look, with: updated)
+        try saveEdit(look, name: look.name, style: style)
+    }
+
+    func saveEdit(_ look: ScreenshotLook, name: String, style: ScreenshotLookStyle) throws {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        try replace(look, with: ScreenshotLook(id: look.id, name: trimmed, style: style))
     }
 
     func delete(_ look: ScreenshotLook) throws {

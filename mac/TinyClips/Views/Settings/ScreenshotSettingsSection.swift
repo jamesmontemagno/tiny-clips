@@ -109,6 +109,8 @@ struct ScreenshotSettingsSection: View {
             )
         }
 
+        ScreenshotStyleSettings(catalog: .shared)
+
         SettingsAdvancedSection(startsExpanded: settings.excludeClickLightFromScreenshots) {
             SettingsToggleRow(
                 title: "Exclude ClickLight overlays",

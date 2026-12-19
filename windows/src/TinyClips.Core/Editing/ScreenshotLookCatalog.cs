@@ -43,17 +43,20 @@ public sealed partial class ScreenshotLookCatalog(string path)
     }
 
     public void Rename(ScreenshotLook look, string name) =>
-        Commit(looks => looks.SetItem(IndexOf(looks, look), look with { Name = name.Trim() }));
+        SaveEdit(look, name, look.Style);
 
     public void Update(ScreenshotLook look, ScreenshotLookStyle style) =>
-        Commit(looks => looks.SetItem(IndexOf(looks, look), look with { Style = style }));
+        SaveEdit(look, look.Name, style);
+
+    public void SaveEdit(ScreenshotLook look, string name, ScreenshotLookStyle style) =>
+        Commit(looks => looks.SetItem(IndexOf(looks, look), look with { Name = name.Trim(), Style = style }));
 
     public void Delete(ScreenshotLook look) => Commit(looks => looks.RemoveAt(IndexOf(looks, look)));
 
     private static int IndexOf(ImmutableArray<ScreenshotLook> looks, ScreenshotLook look)
     {
         var index = looks.IndexOf(look);
-        return index >= 0 ? index : throw new InvalidDataException("This Look has changed. Reopen Looks and try again.");
+        return index >= 0 ? index : throw new InvalidDataException("This style has changed. Reopen Styles and try again.");
     }
 
     private void Commit(Func<ImmutableArray<ScreenshotLook>, ImmutableArray<ScreenshotLook>> edit)
@@ -62,7 +65,7 @@ public sealed partial class ScreenshotLookCatalog(string path)
         {
             // Never repair an unreadable, newer or externally replaced file by writing a stale list.
             if (!Read().SequenceEqual(Looks))
-                throw new InvalidDataException("Saved Looks have changed. Reopen Looks and try again.");
+                throw new InvalidDataException("Saved styles have changed. Reopen Styles and try again.");
             var next = edit(Looks);
             Validate(next);
             if (next.SequenceEqual(Looks)) return;
@@ -91,7 +94,7 @@ public sealed partial class ScreenshotLookCatalog(string path)
             using var input = File.OpenRead(path);
             var file = JsonSerializer.Deserialize(input, Json.Catalog);
             if (file is null || file.Version != Version)
-                throw new InvalidDataException("This version of Tiny Clips cannot read the saved Looks.");
+                throw new InvalidDataException("This version of Tiny Clips cannot read the saved styles.");
             Validate(file.Looks);
             return file.Looks;
         }
@@ -99,7 +102,7 @@ public sealed partial class ScreenshotLookCatalog(string path)
         catch (DirectoryNotFoundException) { return []; }
         catch (JsonException ex)
         {
-            throw new InvalidDataException("Saved Looks are invalid or from a newer version. The file was not changed.", ex);
+            throw new InvalidDataException("Saved styles are invalid or from a newer version. The file was not changed.", ex);
         }
     }
 
@@ -111,11 +114,11 @@ public sealed partial class ScreenshotLookCatalog(string path)
         {
             if (look is null || look.Id == Guid.Empty || !ids.Add(look.Id)
                 || look.Style is not { Marks.IsValid: true, Canvas.IsValid: true })
-                throw new InvalidDataException("A Look has invalid or unsupported values.");
+                throw new InvalidDataException("A style has invalid or unsupported values.");
             if (string.IsNullOrWhiteSpace(look.Name) || look.Name.Trim() != look.Name || look.Name.Any(char.IsControl))
                 throw new InvalidDataException("Enter a name on one line.");
             if (!names.Add(look.Name))
-                throw new InvalidDataException("That Look name is already in use. Choose another name.");
+                throw new InvalidDataException("That style name is already in use. Choose another name.");
         }
     }
 
