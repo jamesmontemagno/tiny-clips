@@ -86,9 +86,7 @@ internal sealed class StudioTimelineAutomation(
             {
                 if (command == "studio.project.edit")
                 {
-                    var node = JsonNode.Parse(StudioProjectJson.WriteProject(project))!.AsObject();
-                    MergeEditableFields(parameters["patch"]!.AsObject(), node);
-                    return StudioProjectJson.ReadProject(node.ToJsonString());
+                    return PatchProject(project, parameters["patch"]!.AsObject());
                 }
                 if (command == "studio.plan.create")
                     return StudioPlanEditing.CreatePlan(StudioTimelineEditing.ToTimelineProject(project));
@@ -103,7 +101,7 @@ internal sealed class StudioTimelineAutomation(
             }
             JsonObject Result(StudioProject saved)
             {
-                if (!isPlan) return TimelineEditResult(saved);
+                if (!isPlan) return ProjectResult(saved);
                 var plan = AutomationStudioPlan.Describe(saved);
                 if (command == "studio.plan.create") plan["created"] = false;
                 else if (command == "studio.plan.edit") plan["addedSegmentIds"] = AutomationStudioPlan.Strings(addedSegmentIds);
@@ -285,8 +283,68 @@ internal sealed class StudioTimelineAutomation(
             _ => AutomationErrorCodes.Internal,
         }, message);
 
-    private static JsonObject TimelineEditResult(StudioProject project) =>
-        new() { ["project"] = JsonNode.Parse(StudioProjectJson.WriteProject(project)), ["revision"] = AutomationStudioTimeline.Revision(project) };
+    internal static JsonObject ProjectResult(StudioProject project) =>
+        new() { ["project"] = ProjectNode(project), ["revision"] = AutomationStudioTimeline.Revision(project) };
+
+    internal static StudioProject RequireRecording(StudioProject project) =>
+        StudioTimelineProjection.SingleRecording(project) ?? throw new AutomationException(AutomationErrorCodes.NotSupported,
+            "This command works on a single recording, not an assembled timeline.");
+
+    // A fresh recording still exposes its current source settings at the top level. Never hash
+    // or save this view: the manifest owns the timeline, its defaults and the revision.
+    internal static JsonObject ProjectNode(StudioProject project)
+    {
+        if (project.SchemaVersion >= 2 && StudioTimelineProjection.SingleRecording(project) is { } recording)
+            project = recording with { SchemaVersion = project.SchemaVersion, MediaSources = project.MediaSources, Timeline = project.Timeline };
+        return JsonNode.Parse(StudioProjectJson.WriteProject(project))!.AsObject();
+    }
+
+    internal static JsonObject SuggestZooms(StudioProject project, IStudioProjectStore store)
+    {
+        var recording = RequireRecording(project);
+        var events = project.SchemaVersion == 1 ? store.LoadEvents(project.Id)
+            : StudioTimelineProjection.EventsForClip(project, store.GetPaths(recording), project.Timeline!.Clips[0].Id);
+        var suggestions = StudioZoomSuggestions.Suggest(recording, events);
+        return new JsonObject
+        {
+            ["projectId"] = project.Id,
+            ["suggestions"] = ProjectNode(recording with { Zooms = suggestions })["zooms"]?.DeepClone(),
+            ["count"] = suggestions.Length,
+        };
+    }
+
+    internal static StudioProject PatchProject(StudioProject project, JsonObject patch)
+    {
+        if (patch.Any(item => item.Key is not ("canvas" or "screen" or "camera" or "scenes" or "zooms"
+            or "edits" or "audio" or "overlays" or "captions")))
+            throw Invalid("patch may contain editable Studio properties only.");
+        AutomationStudioTimeline.ValidateAnnotationLenses(patch);
+        var root = JsonNode.Parse(StudioProjectJson.WriteProject(project))!.AsObject();
+        if (project.SchemaVersion == 1 || (patch.Count == 1 && patch["canvas"] is JsonObject))
+        {
+            MergeEditableFields(patch, root);
+        }
+        else
+        {
+            // Merge against effective clip values, including inherited defaults. Only the
+            // requested properties become overrides; a canvas change stays project-wide.
+            var local = ProjectNode(RequireRecording(project));
+            MergeEditableFields(patch, local);
+            _ = StudioProjectJson.ReadProject(local.ToJsonString());
+            var clip = root["timeline"]!["clips"]![0]!.AsObject();
+            foreach (var (key, _) in patch)
+                (key == "canvas" ? root : clip)[key] = local[key]?.DeepClone();
+        }
+        return StudioProjectJson.ReadProject(root.ToJsonString());
+    }
+
+    internal static StudioProject WithRecordingCaptions(StudioProject project, StudioCaptions captions)
+    {
+        if (project.SchemaVersion == 1) return project with { Captions = captions };
+        _ = RequireRecording(project);
+        var timeline = project.Timeline!;
+        return project with { Timeline = timeline with { Clips = [timeline.Clips[0] with { Captions = captions }] } };
+    }
 
     internal static StudioProject ReadProject(string id, IStudioProjectStore store, StudioViewModel? editor)
     {
@@ -297,7 +355,7 @@ internal sealed class StudioTimelineAutomation(
         catch (DirectoryNotFoundException) { throw new AutomationException(AutomationErrorCodes.NotFound, $"No Studio project with ID {id}."); }
     }
 
-    internal static void MergeEditableFields(JsonObject patch, JsonObject target)
+    private static void MergeEditableFields(JsonObject patch, JsonObject target)
     {
         foreach (var (key, value) in patch)
         {

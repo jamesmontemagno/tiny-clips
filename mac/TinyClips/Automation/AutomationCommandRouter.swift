@@ -917,13 +917,16 @@ final class AutomationCommandRouter {
             throw AutomationError(.conflict, "The Studio project changed since it was read. Get it again before editing.")
         }
 
-        let updated: StudioProject
-        if current.schemaVersion >= 2 && Set(patch.keys) != ["canvas"] {
+        let recording = StudioTimelineEditing.singleRecording(from: current)
+        if recording == nil && Set(patch.keys) != ["canvas"] {
             throw AutomationError(.notSupported, "Only the project canvas can be patched globally on a multi-clip project; other fields are clip-local.")
         }
         try Self.validateAnnotationLenses(in: patch)
+        let updated: StudioProject
         do {
-            updated = try applyingStudioPatch(patch, to: current)
+            let edited = try applyingStudioPatch(patch, to: recording ?? current)
+            updated = Self.recordingEdit(edited, in: current)
+            _ = try StudioTimelineMap(project: updated)
         } catch {
             throw AutomationError(.invalidParams, "The Studio patch is invalid: \(error.localizedDescription)")
         }
@@ -932,6 +935,14 @@ final class AutomationCommandRouter {
             "project": try studioProjectObject(saved),
             "revision": try studioProjectRevision(saved)
         ]
+    }
+
+    /// Put a source-local edit back into its clip, keeping the manifest's defaults, IDs and media.
+    private static func recordingEdit(_ edited: StudioProject, in manifest: StudioProject) -> StudioProject {
+        guard manifest.schemaVersion >= 2, edited.schemaVersion == 1 else { return edited }
+        var draft = StudioEditorModel(project: manifest)
+        draft.applyWithoutUndoStep { $0 = edited }
+        return draft.manifest
     }
 
     /// Saves an edit: through the undo history of an open editor, and directly otherwise.
@@ -973,8 +984,7 @@ final class AutomationCommandRouter {
 
     private func checkStudioCaptions(_ params: [String: Any]) throws -> [String: Any] {
         let id = try Self.requiredString(params, "projectId")
-        let project = try currentStudioProject(id)
-        try Self.requireSingleSource(project)
+        let project = try Self.requireSingleSource(currentStudioProject(id))
         var result = Self.captionFindingsObject(
             StudioCaptionQuality.check(project.captions.cues, sourceDuration: project.sources.screen.duration)
         )
@@ -995,19 +1005,18 @@ final class AutomationCommandRouter {
     private func importStudioCaptions(_ params: [String: Any]) throws -> [String: Any] {
         let id = try Self.requiredString(params, "projectId")
         let current = try checkedStudioProject(params, id: id)
-        try Self.requireSingleSource(current)
+        var recording = try Self.requireSingleSource(current)
         let contents = StudioCaptionFiles.read(
             try Self.requiredString(params, "text"),
             timing: try Self.captionTiming(params),
-            timeMap: StudioTimeMap(sourceDuration: current.sources.screen.duration, edits: current.edits)
+            timeMap: StudioTimeMap(sourceDuration: recording.sources.screen.duration, edits: recording.edits)
         )
         guard !contents.cues.isEmpty else {
             throw AutomationError(.invalidParams, "No captions could be read from that text.")
         }
-        var updated = current
-        updated.captions.language = nil
-        updated.captions.cues = contents.cues.inTimeOrder()
-        let saved = try saveStudioEdit(updated, replacing: current)
+        recording.captions.language = nil
+        recording.captions.cues = contents.cues.inTimeOrder()
+        let saved = try saveStudioEdit(Self.recordingEdit(recording, in: current), replacing: current)
         return [
             "project": try studioProjectObject(saved),
             "revision": try studioProjectRevision(saved),
@@ -1042,7 +1051,7 @@ final class AutomationCommandRouter {
         }
         let id = try Self.requiredString(params, "projectId")
         let current = try checkedStudioProject(params, id: id)
-        try Self.requireSingleSource(current)
+        let recording = try Self.requireSingleSource(current)
         if let model = params["model"] as? String, model != StudioAppleSpeech.modelID {
             throw AutomationError(.invalidParams, "On a Mac, captions are generated with \(StudioAppleSpeech.modelID), and not \(model).")
         }
@@ -1058,9 +1067,11 @@ final class AutomationCommandRouter {
 
         let heard: StudioGeneratedCaptions
         do {
+            let paths = try studioStore.paths(for: recording)
+            if current.schemaVersion >= 2 { try Self.requireRecordingFile(paths.screenURL) }
             heard = try await StudioAppleSpeechCaptionGenerator().generate(
-                project: current,
-                paths: try StudioProjectStore.shared.paths(for: current),
+                project: recording,
+                paths: paths,
                 language: language,
                 progress: { _ in }
             )
@@ -1076,11 +1087,14 @@ final class AutomationCommandRouter {
         // open editor's, with what is being typed in it, or else the saved project.
         StudioWindowRegistry.shared.automationViewModel(forProjectID: id)?.commitCaptionText()
         let latest = try currentStudioProject(id)
-        try Self.requireSingleSource(latest)
-        var updated = latest
+        var updated = try Self.requireSingleSource(latest)
+        guard current.timeline?.clips.first?.sourceId == latest.timeline?.clips.first?.sourceId,
+              recording.sources.screen.file == updated.sources.screen.file else {
+            throw AutomationError(.conflict, "The recording changed during caption generation.")
+        }
         updated.captions.language = heard.language
         updated.captions.cues = heard.cues.inTimeOrder()
-        let saved = try saveStudioEdit(updated, replacing: latest)
+        let saved = try saveStudioEdit(Self.recordingEdit(updated, in: latest), replacing: latest)
         return [
             "project": try studioProjectObject(saved),
             "revision": try studioProjectRevision(saved),
@@ -1093,16 +1107,15 @@ final class AutomationCommandRouter {
     private func fixStudioCaptions(_ params: [String: Any]) throws -> [String: Any] {
         let id = try Self.requiredString(params, "projectId")
         let current = try checkedStudioProject(params, id: id)
-        try Self.requireSingleSource(current)
-        let duration = current.sources.screen.duration
-        let fixes = StudioCaptionQuality.fix(current.captions.cues, sourceDuration: duration)
+        var recording = try Self.requireSingleSource(current)
+        let duration = recording.sources.screen.duration
+        let fixes = StudioCaptionQuality.fix(recording.captions.cues, sourceDuration: duration)
         var saved = current
         if fixes.applied > 0 {
-            var updated = current
-            updated.captions.cues = fixes.cues
-            saved = try saveStudioEdit(updated, replacing: current)
+            recording.captions.cues = fixes.cues
+            saved = try saveStudioEdit(Self.recordingEdit(recording, in: current), replacing: current)
         }
-        var result = Self.captionFindingsObject(StudioCaptionQuality.check(saved.captions.cues, sourceDuration: duration))
+        var result = Self.captionFindingsObject(StudioCaptionQuality.check(recording.captions.cues, sourceDuration: duration))
         result["project"] = try studioProjectObject(saved)
         result["revision"] = try studioProjectRevision(saved)
         result["applied"] = fixes.applied
@@ -1127,8 +1140,7 @@ final class AutomationCommandRouter {
         }
 
         StudioWindowRegistry.shared.automationViewModel(forProjectID: id)?.commitCaptionText()
-        let project = try currentStudioProject(id)
-        try Self.requireSingleSource(project)
+        let project = try Self.requireSingleSource(currentStudioProject(id))
         let captions = StudioCaptionResolver.resolve(project: project)
         guard !captions.isEmpty else {
             throw AutomationError(.invalidParams, "This video has no captions to export.")
@@ -1143,15 +1155,32 @@ final class AutomationCommandRouter {
 
     private func suggestStudioZooms(_ params: [String: Any]) throws -> [String: Any] {
         let id = try Self.requiredString(params, "projectId")
-        let project = try currentStudioProject(id)
-        try Self.requireSingleSource(project)
-        let events = try StudioProjectStore.shared.loadEvents(id: id)
+        let current = try currentStudioProject(id)
+        let project = try Self.requireSingleSource(current)
+        let events: StudioEvents
+        if current.schemaVersion == 1 {
+            events = try studioStore.loadEvents(id: id)
+        } else if project.sources.events != nil {
+            let url = try studioStore.paths(for: project).eventsURL
+            try Self.requireRecordingFile(url)
+            events = try StudioJSON.makeDecoder().decode(StudioEvents.self, from: Data(contentsOf: url))
+        } else {
+            events = StudioEvents()
+        }
         let suggestions = StudioLayoutResolver.suggestZooms(project: project, events: events)
         return [
             "projectId": id,
             "suggestions": try studioJSONValue(suggestions),
             "count": suggestions.count
         ]
+    }
+
+    private static func requireRecordingFile(_ url: URL) throws {
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        guard values.isRegularFile == true, values.isSymbolicLink == false,
+              try url.deletingLastPathComponent().resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else {
+            throw AutomationError(.notFound, "The recording file is not available inside the project.")
+        }
     }
 
     /// What was asked for, and for what was not (left out or null), the choice last made in the
@@ -1344,7 +1373,16 @@ final class AutomationCommandRouter {
     }
 
     private func studioProjectObject(_ project: StudioProject) throws -> [String: Any] {
-        let data = try StudioJSON.makeEncoder().encode(project)
+        // Mirror the recording's effective settings for existing clients. The revision
+        // always describes the original manifest, not this response.
+        var response = project
+        if project.schemaVersion >= 2, let recording = StudioTimelineEditing.singleRecording(from: project) {
+            response = recording
+            response.schemaVersion = project.schemaVersion
+            response.mediaSources = project.mediaSources
+            response.timeline = project.timeline
+        }
+        let data = try StudioJSON.makeEncoder().encode(response)
         guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw AutomationError(.internal, "Studio project serialization did not produce an object.")
         }
@@ -1476,10 +1514,11 @@ final class AutomationCommandRouter {
 // MARK: - Studio primary lane
 
 extension AutomationCommandRouter {
-    private static func requireSingleSource(_ project: StudioProject) throws {
-        guard project.schemaVersion < 2 else {
-            throw AutomationError(.notSupported, "This command works on a single recording, not a multi-clip timeline.")
+    private static func requireSingleSource(_ project: StudioProject) throws -> StudioProject {
+        guard let recording = StudioTimelineEditing.singleRecording(from: project) else {
+            throw AutomationError(.notSupported, "This command works on a single recording, not an assembled timeline.")
         }
+        return recording
     }
 
     private func studioTimeline(

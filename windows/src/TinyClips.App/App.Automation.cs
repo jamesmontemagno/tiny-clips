@@ -515,19 +515,14 @@ public partial class App : IAutomationAppActions
             case "studio.project.get":
             {
                 var projectId = RequiredStudioString(parameters, "projectId");
-                var project = ReadAutomationProject(projectId, store, allowTimeline: true);
-                return new JsonObject
-                {
-                    ["project"] = ProjectNode(project),
-                    ["revision"] = ProjectRevision(project),
-                };
+                return StudioTimelineAutomation.ProjectResult(ReadAutomationProject(projectId, store));
             }
             case "studio.project.saveCopy":
             {
                 var projectId = RequiredStudioString(parameters, "projectId");
                 var folderName = RequiredStudioString(parameters, "folderName");
                 using var projectUse = store.AcquireProjectUse(projectId);
-                _ = ReadAutomationProject(projectId, store, allowTimeline: true);
+                _ = ReadAutomationProject(projectId, store);
                 if (StudioWindows().FindOpenViewModel(projectId) is { } openEditor
                     && !openEditor.PrepareAutomationProjectCopy())
                 {
@@ -544,7 +539,7 @@ public partial class App : IAutomationAppActions
                 var projectId = RequiredStudioString(parameters, "projectId");
                 if (StudioWindows().FindOpenViewModel(projectId) is null)
                 {
-                    _ = ReadAutomationProject(projectId, store, allowTimeline: true);
+                    _ = ReadAutomationProject(projectId, store);
                 }
 
                 if (OpenStudioWindow(projectId) is null)
@@ -588,56 +583,34 @@ public partial class App : IAutomationAppActions
                     throw new AutomationException(AutomationErrorCodes.InvalidParams, "patch must be a non-empty object.");
                 }
 
-                var allowed = new HashSet<string>(StringComparer.Ordinal)
-                {
-                    "canvas", "screen", "camera", "scenes", "zooms", "edits", "audio", "overlays", "captions",
-                };
-                if (patch.Any(item => !allowed.Contains(item.Key)))
-                {
-                    throw new AutomationException(AutomationErrorCodes.InvalidParams,
-                        "patch may contain editable Studio properties only.");
-                }
-
-                var current = ReadAutomationProject(projectId, store, allowTimeline: true);
+                var current = ReadAutomationProject(projectId, store);
                 if (current.SchemaVersion >= 2)
                 {
-                    if (patch.Count != 1 || patch["canvas"] is not JsonObject)
-                        throw new AutomationException(AutomationErrorCodes.NotSupported,
-                            "Only the canvas can be patched globally; other timeline properties belong to individual clips.");
                     return await CreateTimelineAutomation().ExecuteAsync(TimelineRequest.From(context), null, cancellationToken);
                 }
-                var currentNode = ProjectNode(current).AsObject();
-                if (!string.Equals(currentNode["modifiedAt"]?.GetValue<string>(), expectedModifiedAt, StringComparison.Ordinal)
+                if (!string.Equals(AutomationStudioTimeline.ModifiedAt(current), expectedModifiedAt, StringComparison.Ordinal)
                     || !string.Equals(ProjectRevision(current), expectedRevision, StringComparison.Ordinal))
                 {
                     throw new AutomationException(AutomationErrorCodes.Conflict,
                         "The Studio project changed since it was read. Get it again before editing.");
                 }
 
-                AutomationStudioTimeline.ValidateAnnotationLenses(patch);
-                StudioTimelineAutomation.MergeEditableFields(patch, currentNode);
                 StudioProject updated;
                 try
                 {
-                    updated = StudioProjectJson.ReadProject(currentNode.ToJsonString());
+                    updated = StudioTimelineAutomation.PatchProject(current, patch);
                 }
                 catch (StudioProjectInvalidException ex)
                 {
                     throw new AutomationException(AutomationErrorCodes.InvalidParams,
                         $"The Studio patch is invalid: {ex.Message}");
                 }
-                StudioProject saved = ApplyAutomationEdit(projectId, current, updated, store);
-
-                return new JsonObject
-                {
-                    ["project"] = ProjectNode(saved),
-                    ["revision"] = ProjectRevision(saved),
-                };
+                return StudioTimelineAutomation.ProjectResult(ApplyAutomationEdit(projectId, current, updated, store));
             }
             case "studio.captions.check":
             {
                 var projectId = RequiredStudioString(parameters, "projectId");
-                var project = ReadAutomationProject(projectId, store);
+                var project = StudioTimelineAutomation.RequireRecording(ReadAutomationProject(projectId, store));
                 var findings = StudioCaptionQuality.Check(project.Captions.Cues, project.Sources.Screen.Duration);
                 var result = CaptionFindingsNode(findings);
                 result["projectId"] = projectId;
@@ -648,22 +621,20 @@ public partial class App : IAutomationAppActions
             {
                 var projectId = RequiredStudioString(parameters, "projectId");
                 var timing = AutomationCaptionTiming.Parse(parameters["timing"]);
-                var current = ReadCheckedProject(parameters, projectId, store);
+                var (current, recording) = ReadCheckedRecording(parameters, projectId, store);
                 var contents = StudioCaptionFiles.Read(
-                    RequiredStudioString(parameters, "text"), timing, StudioTimeMap.FromProject(current));
+                    RequiredStudioString(parameters, "text"), timing, StudioTimeMap.FromProject(recording));
                 if (contents.Cues.Length == 0)
                 {
                     throw new AutomationException(AutomationErrorCodes.InvalidParams,
                         "No captions could be read from that text.");
                 }
 
-                var saved = ApplyAutomationEdit(projectId, current, current with
-                {
-                    Captions = current.Captions with { Language = null, Cues = StudioCaptionQuality.InOrder(contents.Cues) },
-                }, store);
+                var captions = recording.Captions with { Language = null, Cues = StudioCaptionQuality.InOrder(contents.Cues) };
+                var saved = ApplyAutomationEdit(projectId, current, StudioTimelineAutomation.WithRecordingCaptions(current, captions), store);
                 return new JsonObject
                 {
-                    ["project"] = ProjectNode(saved),
+                    ["project"] = StudioTimelineAutomation.ProjectNode(saved),
                     ["revision"] = ProjectRevision(saved),
                     ["cueCount"] = contents.Cues.Length,
                     ["skipped"] = contents.SkippedBlocks,
@@ -672,17 +643,15 @@ public partial class App : IAutomationAppActions
             case "studio.captions.fix":
             {
                 var projectId = RequiredStudioString(parameters, "projectId");
-                var current = ReadCheckedProject(parameters, projectId, store);
-                var duration = current.Sources.Screen.Duration;
-                var fixes = StudioCaptionQuality.Fix(current.Captions.Cues, duration);
+                var (current, recording) = ReadCheckedRecording(parameters, projectId, store);
+                var duration = recording.Sources.Screen.Duration;
+                var fixes = StudioCaptionQuality.Fix(recording.Captions.Cues, duration);
                 var saved = fixes.Applied == 0
                     ? current
-                    : ApplyAutomationEdit(projectId, current, current with
-                    {
-                        Captions = current.Captions with { Cues = fixes.Cues },
-                    }, store);
-                var result = CaptionFindingsNode(StudioCaptionQuality.Check(saved.Captions.Cues, duration));
-                result["project"] = ProjectNode(saved);
+                    : ApplyAutomationEdit(projectId, current, StudioTimelineAutomation.WithRecordingCaptions(
+                        current, recording.Captions with { Cues = fixes.Cues }), store);
+                var result = CaptionFindingsNode(StudioCaptionQuality.Check(StudioTimelineAutomation.RequireRecording(saved).Captions.Cues, duration));
+                result["project"] = StudioTimelineAutomation.ProjectNode(saved);
                 result["revision"] = ProjectRevision(saved);
                 result["applied"] = fixes.Applied;
                 return result;
@@ -708,7 +677,7 @@ public partial class App : IAutomationAppActions
             case "studio.captions.generate":
             {
                 var projectId = RequiredStudioString(parameters, "projectId");
-                var current = ReadCheckedProject(parameters, projectId, store);
+                var (current, recording) = ReadCheckedRecording(parameters, projectId, store);
                 var model = parameters["model"]?.GetValue<string>() is { } modelId
                     ? StudioCaptionModels.Find(modelId)
                         ?? throw new AutomationException(AutomationErrorCodes.InvalidParams, $"There is no speech model called {modelId}.")
@@ -723,7 +692,10 @@ public partial class App : IAutomationAppActions
                 StudioGeneratedCaptions heard;
                 try
                 {
-                    heard = await generator.GenerateAsync(current, store.GetPaths(current), model, progress: null, cancellationToken);
+                    var paths = store.GetPaths(recording);
+                    if (current.SchemaVersion >= 2)
+                        paths = StudioTimelineProjection.PathsForClip(current, paths, current.Timeline!.Clips[0].Id);
+                    heard = await generator.GenerateAsync(recording, paths, model, progress: null, cancellationToken);
                 }
                 catch (StudioCaptionException ex)
                 {
@@ -740,13 +712,15 @@ public partial class App : IAutomationAppActions
                 // open editor's, with what is being typed in it, or else the saved project.
                 StudioWindows().FindOpenViewModel(projectId)?.CommitCaptionText();
                 var latest = ReadAutomationProject(projectId, store);
-                var saved = ApplyAutomationEdit(projectId, latest, latest with
-                {
-                    Captions = latest.Captions with { Language = heard.Language, Cues = heard.Cues },
-                }, store);
+                var source = StudioTimelineAutomation.RequireRecording(latest);
+                if (current.Timeline?.Clips.FirstOrDefault()?.SourceId != latest.Timeline?.Clips.FirstOrDefault()?.SourceId
+                    || recording.Sources.Screen.File != source.Sources.Screen.File)
+                    throw new AutomationException(AutomationErrorCodes.Conflict, "The recording changed during caption generation.");
+                var captions = source.Captions with { Language = heard.Language, Cues = heard.Cues };
+                var saved = ApplyAutomationEdit(projectId, latest, StudioTimelineAutomation.WithRecordingCaptions(latest, captions), store);
                 return new JsonObject
                 {
-                    ["project"] = ProjectNode(saved),
+                    ["project"] = StudioTimelineAutomation.ProjectNode(saved),
                     ["revision"] = ProjectRevision(saved),
                     ["cueCount"] = heard.Cues.Length,
                     ["language"] = heard.Language,
@@ -773,7 +747,8 @@ public partial class App : IAutomationAppActions
                 }
 
                 StudioWindows().FindOpenViewModel(projectId)?.CommitCaptionText();
-                var captions = StudioCaptionResolver.Resolve(ReadAutomationProject(projectId, store));
+                var recording = StudioTimelineAutomation.RequireRecording(ReadAutomationProject(projectId, store));
+                var captions = StudioCaptionResolver.Resolve(recording);
                 if (captions.Length == 0)
                 {
                     throw new AutomationException(AutomationErrorCodes.InvalidParams,
@@ -804,20 +779,12 @@ public partial class App : IAutomationAppActions
             case "studio.zoom.suggest":
             {
                 var projectId = RequiredStudioString(parameters, "projectId");
-                var project = ReadAutomationProject(projectId, store);
-                var suggestions = StudioZoomSuggestions.Suggest(project, store.LoadEvents(projectId));
-                var result = ProjectNode(project with { Zooms = suggestions }).AsObject();
-                return new JsonObject
-                {
-                    ["projectId"] = projectId,
-                    ["suggestions"] = result["zooms"]?.DeepClone(),
-                    ["count"] = suggestions.Length,
-                };
+                return StudioTimelineAutomation.SuggestZooms(ReadAutomationProject(projectId, store), store);
             }
             case "studio.export.options":
             {
                 var projectId = RequiredStudioString(parameters, "projectId");
-                var project = ReadAutomationProject(projectId, store, allowTimeline: true);
+                var project = ReadAutomationProject(projectId, store);
                 var choice = ReadStudioExportChoice(parameters, settings);
                 var natural = StudioCanvasMath.NaturalSize(project);
                 var options = StudioExportPresets.CreateOptions(project, settings.VideoCodec, choice);
@@ -885,7 +852,7 @@ public partial class App : IAutomationAppActions
                 }
 
                 using var projectUse = store.AcquireProjectUse(projectId);
-                var project = ReadAutomationProject(projectId, store, allowTimeline: true);
+                var project = ReadAutomationProject(projectId, store);
                 var openEditor = StudioWindows().FindOpenViewModel(projectId);
                 openEditor?.CommitCaptionText();
                 if (openEditor is not null)
@@ -993,20 +960,20 @@ public partial class App : IAutomationAppActions
     }
 
     // The project an edit is to change, when it is still the one the agent read.
-    private StudioProject ReadCheckedProject(JsonObject parameters, string projectId, IStudioProjectStore store)
+    private (StudioProject Manifest, StudioProject Recording) ReadCheckedRecording(
+        JsonObject parameters, string projectId, IStudioProjectStore store)
     {
         var expectedModifiedAt = RequiredStudioString(parameters, "expectedModifiedAt");
         var expectedRevision = RequiredStudioString(parameters, "expectedRevision");
         var current = ReadAutomationProject(projectId, store);
-        var currentNode = ProjectNode(current).AsObject();
-        if (!string.Equals(currentNode["modifiedAt"]?.GetValue<string>(), expectedModifiedAt, StringComparison.Ordinal)
+        if (!string.Equals(AutomationStudioTimeline.ModifiedAt(current), expectedModifiedAt, StringComparison.Ordinal)
             || !string.Equals(ProjectRevision(current), expectedRevision, StringComparison.Ordinal))
         {
             throw new AutomationException(AutomationErrorCodes.Conflict,
                 "The Studio project changed since it was read. Get it again before editing.");
         }
 
-        return current;
+        return (current, StudioTimelineAutomation.RequireRecording(current));
     }
 
     // Saves an edit: through the undo history of an open editor, and directly otherwise.
@@ -1014,7 +981,14 @@ public partial class App : IAutomationAppActions
     {
         if (StudioWindows().FindOpenViewModel(projectId) is not { } openEditor)
         {
-            return store.Save(updated);
+            try
+            {
+                return store.Save(updated, StudioEditableState.From(current));
+            }
+            catch (StudioProjectStaleException ex)
+            {
+                throw new AutomationException(AutomationErrorCodes.Conflict, ex.Message);
+            }
         }
 
         if (!openEditor.ApplyAutomationProject(updated, current.ModifiedAt))
@@ -1042,26 +1016,8 @@ public partial class App : IAutomationAppActions
         return new JsonObject { ["findings"] = items, ["summary"] = StudioCaptionQuality.GetSummary(findings) };
     }
 
-    private StudioProject ReadAutomationProject(string projectId, IStudioProjectStore store, bool allowTimeline = false)
-    {
-        return CheckAutomationTimeline(StudioTimelineAutomation.ReadProject(projectId, store,
-            StudioWindows().FindOpenViewModel(projectId)), allowTimeline);
-    }
-
-    private static StudioProject CheckAutomationTimeline(StudioProject project, bool allowTimeline)
-    {
-        if (!allowTimeline && project.SchemaVersion >= 2)
-        {
-            throw new AutomationException(AutomationErrorCodes.NotSupported,
-                "This command works on a single recording, not on a multi-clip timeline.");
-        }
-
-        return project;
-    }
-
-    private static JsonNode ProjectNode(StudioProject project) =>
-        JsonNode.Parse(StudioProjectJson.WriteProject(project))
-        ?? throw new InvalidOperationException("Studio project serialization returned no JSON.");
+    private StudioProject ReadAutomationProject(string projectId, IStudioProjectStore store) =>
+        StudioTimelineAutomation.ReadProject(projectId, store, StudioWindows().FindOpenViewModel(projectId));
 
     private static string ProjectRevision(StudioProject project) => AutomationStudioTimeline.Revision(project);
 

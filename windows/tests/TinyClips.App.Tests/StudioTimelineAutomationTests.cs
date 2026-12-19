@@ -30,6 +30,93 @@ public sealed class StudioTimelineAutomationTests : IDisposable
     public void Dispose() => _root.Delete(recursive: true);
 
     [Fact]
+    public async Task RecordingEditsUseTheClipAndTheWholeManifestRevision()
+    {
+        var draft = _store.Load(CreateTake(_store.Load(_id)));
+        var source = Assert.Single(draft.MediaSources!);
+        var sources = source.Sources with { Events = "clicks.json" };
+        File.WriteAllText(_store.GetPaths(draft with { Sources = sources }).EventsPath,
+            StudioProjectJson.WriteEvents(new() { Clicks = [new() { T = 0.5, X = 0.3, Y = 0.4 }] }));
+        var clip = Assert.Single(draft.Timeline!.Clips) with
+        {
+            Audio = new() { Muted = true },
+            Edits = new() { TrimStart = 0.25 },
+            Camera = null,
+        };
+        _store.Save(draft with
+        {
+            MediaSources = [source with { Sources = sources }],
+            Timeline = draft.Timeline with { Clips = [clip] },
+        });
+        var current = _store.Load(draft.Id);
+        var read = StudioTimelineAutomation.ProjectResult(current);
+        Assert.Equal(4, read["project"]!["schemaVersion"]!.GetValue<int>());
+        Assert.True(read["project"]!["audio"]!["muted"]!.GetValue<bool>());
+        Assert.Equal(0.25, read["project"]!["edits"]!["trimStart"]!.GetValue<double>());
+        Assert.Equal(AutomationStudioTimeline.Revision(current), read["revision"]!.GetValue<string>());
+        var suggestions = StudioTimelineAutomation.SuggestZooms(current, _store);
+        Assert.Equal(1, suggestions["count"]!.GetValue<int>());
+
+        var args = new JsonObject
+        {
+            ["projectId"] = draft.Id,
+            ["expectedModifiedAt"] = read["project"]!["modifiedAt"]!.DeepClone(),
+            ["expectedRevision"] = read["revision"]!.DeepClone(),
+            ["patch"] = JsonNode.Parse("""{"canvas":{"padding":0.12},"audio":{"volume":0.4},"edits":{"trimEnd":0.9}}"""),
+        };
+        args["patch"]!["zooms"] = suggestions["suggestions"]!.DeepClone();
+        var service = Service();
+        var request = new TimelineRequest("studio.project.edit", _client.Id, _client.Name, args);
+        var token = TestContext.Current.CancellationToken;
+        var result = await service.ExecuteAsync(request, null, token);
+        var saved = _store.Load(draft.Id);
+        var edited = Assert.Single(saved.Timeline!.Clips);
+        Assert.Equal(4, saved.SchemaVersion);
+        Assert.Equal(clip.Id, edited.Id);
+        Assert.Equal(clip.SourceId, edited.SourceId);
+        Assert.Equal(0.12, saved.Canvas.Padding);
+        Assert.Equal(0.25, edited.Edits.TrimStart);
+        Assert.Equal(0.9, edited.Edits.TrimEnd);
+        Assert.True(edited.Audio!.Muted);
+        Assert.Equal(0.4, edited.Audio.Volume);
+        Assert.Null(edited.Camera);
+        Assert.Equal(0.3, Assert.Single(edited.Zooms!).Focus.X);
+        Assert.Empty(saved.Zooms);
+        Assert.False(saved.Audio.Muted);
+        Assert.Equal(0.4, result["project"]!["audio"]!["volume"]!.GetValue<double>());
+        Assert.Equal(AutomationStudioTimeline.Revision(saved), result["revision"]!.GetValue<string>());
+        args["expectedModifiedAt"] = AutomationStudioTimeline.ModifiedAt(saved);
+        var stale = await Assert.ThrowsAsync<AutomationException>(() => service.ExecuteAsync(request, null, token));
+        Assert.Equal("conflict", stale.Code);
+    }
+
+    [Fact]
+    public void RecordingCaptionsRespectTrimAndNeverTargetAnAssembly()
+    {
+        var project = _store.Load(CreateTake(_store.Load(_id)));
+        var clip = Assert.Single(project.Timeline!.Clips) with { Edits = new() { TrimStart = 0.25 } };
+        project = project with { Timeline = project.Timeline with { Clips = [clip] } };
+        var source = StudioTimelineAutomation.RequireRecording(project);
+        var contents = StudioCaptionFiles.Read("1\n00:00:00,100 --> 00:00:00,500\nHello\n",
+            StudioCaptionTiming.EditedVideo, StudioTimeMap.FromProject(source));
+        var saved = _store.Save(StudioTimelineAutomation.WithRecordingCaptions(project, new() { Cues = contents.Cues }));
+        Assert.Empty(saved.Captions.Cues);
+        Assert.Equal(0.35, Assert.Single(saved.Timeline!.Clips[0].Captions!.Cues).Start, 6);
+        Assert.Equal("Hello", StudioTimelineAutomation.ProjectNode(saved)["captions"]!["cues"]![0]!["text"]!.GetValue<string>());
+        Assert.Equal(0.1, Assert.Single(StudioCaptionResolver.Resolve(StudioTimelineAutomation.RequireRecording(saved))).Start, 6);
+
+        var assembly = saved with { Timeline = new() { Clips = [clip, clip with { Id = "second" }] } };
+        Assert.Equal("not_supported", Assert.Throws<AutomationException>(() =>
+            StudioTimelineAutomation.WithRecordingCaptions(assembly, new())).Code);
+        Assert.Equal("not_supported", Assert.Throws<AutomationException>(() =>
+            StudioTimelineAutomation.SuggestZooms(assembly, _store)).Code);
+        Assert.Equal("not_supported", Assert.Throws<AutomationException>(() =>
+            StudioTimelineAutomation.PatchProject(assembly, new() { ["zooms"] = new JsonArray() })).Code);
+        Assert.Equal("invalid_params", Assert.Throws<AutomationException>(() =>
+            StudioTimelineAutomation.PatchProject(saved, new() { ["timeline"] = new JsonObject() })).Code);
+    }
+
+    [Fact]
     public async Task PairedClientImportsAndEditsWithFreshTokensWithoutChangingTheOriginal()
     {
         var timeline = Service();

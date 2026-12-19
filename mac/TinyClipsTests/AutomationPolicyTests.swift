@@ -265,6 +265,73 @@ final class AutomationPolicyTests: XCTestCase {
         XCTAssertNil(AutomationSetting.named("studioPreviewEnabled"))
     }
 
+    @MainActor
+    func testNativeRecordingSourceEditsKeepTheV4ManifestAndItsRevision() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = StudioProjectStore(rootURL: root, now: { Date(timeIntervalSince1970: 42) })
+        let paths = try store.beginRecording()
+        let id = paths.id
+        var project = try store.completeRecording(id: id, request: StudioProjectCreationRequest(
+            screenWidth: 640, screenHeight: 480, screenDuration: 10, appVersion: "test"
+        ))
+        project.mediaSources?[0].sources.events = "clicks.json"
+        project.timeline?.clips[0].audio = StudioAudio(muted: true)
+        project.timeline?.clips[0].edits = StudioEdits(trimStart: 2, trimEnd: 8)
+        try store.save(project)
+        let events = StudioEvents(clicks: [StudioClickEvent(t: 3, x: 0.5, y: 0.5)])
+        try StudioJSON.makeEncoder().encode(events).write(to: paths.projectDirectory.appendingPathComponent("clicks.json"))
+        let controller = AutomationController(contract: try loadContract())
+        let router = AutomationCommandRouter(controller: controller, studioStore: store)
+        let query = ["projectId": id]
+        let read = try await router.execute(command: "studio.project.get", params: query)
+        let view = try XCTUnwrap(read["project"] as? [String: Any])
+        XCTAssertEqual(view["schemaVersion"] as? Int, 4)
+        XCTAssertEqual((view["audio"] as? [String: Any])?["muted"] as? Bool, true)
+        let lane = try await router.execute(command: "studio.timeline.get", params: query)
+        XCTAssertEqual(read["revision"] as? String, lane["revision"] as? String)
+        let suggestions = try await router.execute(command: "studio.zoom.suggest", params: query)
+        XCTAssertEqual(suggestions["count"] as? Int, 1)
+
+        let patch: [String: Any] = ["canvas": ["padding": 0.12], "audio": ["volume": 0.4],
+                                    "edits": ["trimEnd": 7], "zooms": try XCTUnwrap(suggestions["suggestions"])]
+        var args: [String: Any] = ["projectId": id, "patch": patch, "expectedModifiedAt": try XCTUnwrap(view["modifiedAt"]),
+                                   "expectedRevision": try XCTUnwrap(read["revision"])]
+        let result = try await router.execute(command: "studio.project.edit", params: args)
+        let edited = try store.load(id: id)
+        XCTAssertEqual(edited.schemaVersion, 4)
+        XCTAssertEqual(edited.mediaSources, project.mediaSources)
+        XCTAssertEqual(edited.canvas.padding, 0.12)
+        XCTAssertEqual(edited.audio, project.audio)
+        let clip = try XCTUnwrap(edited.timeline?.clips.first)
+        XCTAssertEqual(clip.id, project.timeline?.clips.first?.id)
+        XCTAssertEqual(clip.edits.trimStart, 2)
+        XCTAssertEqual(clip.edits.trimEnd, 7)
+        XCTAssertEqual(clip.audio?.muted, true)
+        XCTAssertEqual(clip.audio?.volume, 0.4)
+        XCTAssertEqual(clip.zooms?.count, 1)
+        XCTAssertTrue(edited.zooms.isEmpty)
+        await assertAutomationError(.conflict) { _ = try await router.execute(command: "studio.project.edit", params: args) }
+
+        args.removeValue(forKey: "patch")
+        args["expectedRevision"] = result["revision"]
+        args["timing"] = "editedVideo"
+        args["text"] = "1\n00:00:00,100 --> 00:00:00,500\nHello\n"
+        _ = try await router.execute(command: "studio.captions.import", params: args)
+        var saved = try store.load(id: id)
+        XCTAssertTrue(saved.captions.cues.isEmpty)
+        XCTAssertNil(saved.timeline?.finishedCaptions)
+        XCTAssertEqual(saved.timeline?.clips.first?.captions?.cues.first?.start, 2.1)
+        let check = try await router.execute(command: "studio.captions.check", params: query)
+        XCTAssertEqual(check["cueCount"] as? Int, 1)
+        var second = clip
+        second.id = "second"
+        saved.timeline?.clips.append(second)
+        try store.save(saved)
+        await assertAutomationError(.notSupported) { _ = try await router.execute(command: "studio.captions.check", params: query) }
+        await assertAutomationError(.notSupported) { _ = try await router.execute(command: "studio.zoom.suggest", params: query) }
+    }
+
     func testRecordingIntoTimelineRequiresBothGrants() throws {
         let contract = try loadContract()
         for command in ["studio.timeline.record", "studio.plan.segment.record"] {

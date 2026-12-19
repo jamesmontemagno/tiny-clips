@@ -33,6 +33,12 @@ bindings. An unassigned Stop Recording shortcut does not disable `recording.stop
 Studio Recording has a separate optional UI shortcut, unassigned by default. Agents continue
 to start editable recordings with `recording.startVideo studio=true`; no shortcut is required.
 
+New native Studio recordings use v4. As with v1, `studio.project.get` exposes the recording's
+effective settings at the top level, `studio.project.edit` accepts source edits, and zoom and
+caption commands target that recording. Keep the returned revision: it covers the whole
+manifest, not the mirrored settings. See [single-recording limits](../../docs/agent-integration.md#assemble-a-studio-timeline)
+before using these commands on an edited timeline.
+
 On single-source Studio projects, `studio.project.edit` accepts `kind: "magnify"` in `patch.overlays.annotations`. Preserve the rest of the array, use clip-source seconds and normalized positions, and give `diameter` as a share of the shorter frame side, not screenshot pixels. Existing scope and revision checks apply. Global annotation edits remain unsupported on multi-clip timelines.
 
 On macOS and Windows, `studio.timeline.*` assembles a sequential lane without driving its editor.
