@@ -169,6 +169,7 @@
         </ScrollView>
 
         <Border
+            x:Name="ZoomToolbar"
             Margin="12"
             Padding="4"
             HorizontalAlignment="Right"

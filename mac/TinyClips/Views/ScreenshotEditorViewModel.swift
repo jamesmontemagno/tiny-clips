@@ -433,6 +433,12 @@ class ScreenshotEditorViewModel: ObservableObject {
         if wasReviewing { sensitiveTextStatus = "Review cleared. Search again to review the current image." }
     }
 
+    /// Highlights and masks use source coordinates; review navigation uses the displayed crop.
+    func displayedRect(for suggestion: SensitiveTextSuggestion) -> CGRect {
+        let frame = displayedNormalizedRect
+        return Self.normalizedRect(suggestion.rect.offsetBy(dx: -frame.minX, dy: -frame.minY), in: frame.size)
+    }
+
     func approveSensitiveText(_ id: UUID) {
         guard let index = sensitiveTextSuggestions.firstIndex(where: { $0.id == id }) else { return }
         sensitiveTextSuggestions[index].isApproved.toggle()

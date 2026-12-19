@@ -742,8 +742,18 @@ public sealed partial class EditorCanvas : UserControl
         _sensitiveTextBounds = bounds;
         _activeSensitiveTextBounds = activeBounds;
         PositionSensitiveTextHighlights();
+        // The flyout owns input. Don't cover a title or footer match with canvas controls.
+        ZoomToolbar.Visibility = HintText.Visibility = activeBounds is null ? Visibility.Visible : Visibility.Collapsed;
         if (activeBounds is not null && SensitiveTextLayer.Children.Count > 0)
-            ((FrameworkElement)SensitiveTextLayer.Children[^1]).StartBringIntoView();
+        {
+            var highlight = (FrameworkElement)SensitiveTextLayer.Children[^1];
+            SensitiveTextLayer.StartBringIntoView(new BringIntoViewOptions
+            {
+                TargetRect = new Rect(Canvas.GetLeft(highlight), Canvas.GetTop(highlight), highlight.Width, highlight.Height),
+                HorizontalAlignmentRatio = 0.5,
+                VerticalAlignmentRatio = 0.5,
+            });
+        }
     }
 
     private void PositionSensitiveTextHighlights()

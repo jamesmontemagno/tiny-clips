@@ -1640,12 +1640,13 @@ struct ScreenshotEditorView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    .accessibilityLabel("Review suggestion \(index + 1), \(suggestion.kind.rawValue): \(suggestion.text)")
+                    .accessibilityLabel("Review suggestion \(index + 1), \(suggestion.kind.rawValue): \(suggestion.text), \(suggestionLocation(suggestion))")
                     .accessibilityValue(suggestion.isApproved ? "Approved" : "Not approved")
                     .accessibilityHint("Reveals the numbered highlight on the screenshot.")
                     Text(suggestionLocation(suggestion))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                     HStack {
                         Button(suggestion.isApproved ? "Unapprove" : "Approve") {
                             viewModel.approveSensitiveText(suggestion.id)
@@ -1670,19 +1671,18 @@ struct ScreenshotEditorView: View {
     }
 
     private func suggestionLocation(_ suggestion: SensitiveTextSuggestion) -> String {
-        let frame = viewModel.visibleNormalizedRect
-        let x = Int(100 * (suggestion.rect.minX - frame.minX) / frame.width)
-        let y = Int(100 * (suggestion.rect.minY - frame.minY) / frame.height)
-        return "\(x)% from left, \(y)% from top"
+        let rect = viewModel.displayedRect(for: suggestion)
+        return "\(Int(100 * rect.minX))% from left, \(Int(100 * rect.minY))% from top"
     }
 
     private func revealSensitiveTextSuggestion() {
         guard let suggestion = viewModel.sensitiveTextSuggestions.first(where: { $0.id == viewModel.selectedSensitiveTextID }),
               viewportSize.width > 0, viewportSize.height > 0 else { return }
         let layout = viewModel.displayLayout(in: viewportSize, zoomScale: zoomScale, backingScale: backingScaleFactor)
+        let rect = viewModel.displayedRect(for: suggestion)
         panOffset = ScreenshotEditorZoomMath.clampedPan(
-            CGSize(width: layout.frameSize.width / 2 - layout.imageRect.minX - suggestion.rect.midX * layout.imageRect.width,
-                   height: layout.frameSize.height / 2 - layout.imageRect.minY - suggestion.rect.midY * layout.imageRect.height),
+            CGSize(width: layout.frameSize.width / 2 - layout.imageRect.minX - rect.midX * layout.imageRect.width,
+                   height: layout.frameSize.height / 2 - layout.imageRect.minY - rect.midY * layout.imageRect.height),
             contentSize: layout.frameSize,
             viewportSize: viewportSize
         )

@@ -240,7 +240,9 @@ final class SensitiveTextDetectionTests: XCTestCase {
         await fulfillment(of: [finished], timeout: 2)
         withExtendedLifetime(observer) {}
         XCTAssertEqual(scannedSize, crop.size)
-        let rect = try XCTUnwrap(editor.sensitiveTextSuggestions.first?.rect)
+        let suggestion = try XCTUnwrap(editor.sensitiveTextSuggestions.first)
+        XCTAssertEqual(editor.displayedRect(for: suggestion), CGRect(x: 0.5, y: 0.5, width: 0.25, height: 0.25))
+        let rect = suggestion.rect
         XCTAssertEqual(rect.minX, 0.5, accuracy: 0.0001)
         XCTAssertEqual(rect.minY, 0.25, accuracy: 0.0001)
         XCTAssertEqual(rect.width, 0.125, accuracy: 0.0001)
