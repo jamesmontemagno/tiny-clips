@@ -68,10 +68,10 @@ internal sealed partial class EditorController : IDisposable
     /// <summary>
     /// One undo step: the ordered annotations, in coordinates relative to the applied crop, and
     /// that crop in source pixels. Consecutive states share the same Look marker until a
-    /// canvas-changing switch. Only crossing that boundary restores defaults. Never holds pixels.
+    /// canvas-changing switch. Only crossing that boundary restores defaults. Pixel owners are shared.
     /// </summary>
     private sealed record EditorHistoryState(AnnotationState[] Annotations, PixelRect? Crop,
-        int NextNumber, LookSwitch? LastSwitch);
+        int NextNumber, LookSwitch? LastSwitch, SharedResource<EditorImage>? Source);
 
     private sealed class HistoryStateComparer : IEqualityComparer<EditorHistoryState>
     {
@@ -81,7 +81,7 @@ internal sealed partial class EditorController : IDisposable
         {
             if (ReferenceEquals(left, right)) return true;
             if (left is null || right is null || left.Crop != right.Crop || left.NextNumber != right.NextNumber
-                || !ReferenceEquals(left.LastSwitch, right.LastSwitch)
+                || !ReferenceEquals(left.Source, right.Source) || !ReferenceEquals(left.LastSwitch, right.LastSwitch)
                 || left.Annotations.Length != right.Annotations.Length) return false;
             for (var i = 0; i < left.Annotations.Length; i++)
             {
@@ -99,8 +99,8 @@ internal sealed partial class EditorController : IDisposable
         public int GetHashCode(EditorHistoryState value) => value.Annotations.Length;
     }
 
-    private static AnnotationEditHistory<EditorHistoryState> NewHistory() =>
-        new(new EditorHistoryState([], null, 1, null), HistoryStateComparer.Instance);
+    private static AnnotationEditHistory<EditorHistoryState> NewHistory(SharedResource<EditorImage>? source = null) =>
+        new(new EditorHistoryState([], null, 1, null, source), HistoryStateComparer.Instance);
 
     private PixelRect SourceRect => _source is { } source
         ? new PixelRect(0, 0, source.PixelWidth, source.PixelHeight)
@@ -117,7 +117,7 @@ internal sealed partial class EditorController : IDisposable
         var (dx, dy) = ViewToFrame;
         return new EditorHistoryState(
             _annotations.Select(a => new AnnotationState(a, ScreenshotCropFrame.Translate(a.CaptureSnapshot(), dx, dy))).ToArray(),
-            _appliedCrop, _counterValue, _history.Current.LastSwitch);
+            _appliedCrop, _counterValue, _history.Current.LastSwitch, _sourceOwner);
     }
 
     public static readonly BackgroundPreset[] SolidPresets =
@@ -189,9 +189,9 @@ internal sealed partial class EditorController : IDisposable
     /// </summary>
     public bool IsDirty => _revision.IsDirty;
 
-    public bool CanUndo => !_isUndoing && CanExport && _history.CanUndo;
+    public bool CanUndo => !_isUndoing && !IsSwitchingSource && CanExport && _history.CanUndo;
 
-    public bool CanRedo => !_isUndoing && CanExport && _history.CanRedo;
+    public bool CanRedo => !_isUndoing && !IsSwitchingSource && CanExport && _history.CanRedo;
 
     public bool CanReset => CanExport
         && IsDirty
@@ -224,6 +224,8 @@ internal sealed partial class EditorController : IDisposable
 
     private void NotifyEdit()
     {
+        PruneHistorySources();
+        _review.Observe(_appliedCrop, _history.Current.Annotations.Select(entry => entry.Snapshot));
         _revision.MarkEdited();
         DocumentChanged?.Invoke(this, EventArgs.Empty);
         if (!_isLayoutFrozen)
@@ -541,7 +543,11 @@ internal sealed partial class EditorController : IDisposable
         }
         finally
         {
-            if (IsSameDocument(revision)) _isReplacingImage = false;
+            if (IsSameDocument(revision))
+            {
+                _isReplacingImage = false;
+                DocumentChanged?.Invoke(this, EventArgs.Empty);
+            }
         }
     }
 
@@ -562,7 +568,11 @@ internal sealed partial class EditorController : IDisposable
         }
         finally
         {
-            if (IsSameDocument(revision)) _isReplacingImage = false;
+            if (IsSameDocument(revision))
+            {
+                _isReplacingImage = false;
+                DocumentChanged?.Invoke(this, EventArgs.Empty);
+            }
         }
     }
 
@@ -638,12 +648,15 @@ internal sealed partial class EditorController : IDisposable
             _view = SourceRect;
             _viewRequest++;
             ownsBitmap = false;
+            PreviewSource?.Dispose();
             PreviewSource = source;
             source = null;
             _annotations.Clear();
             _annotationOverflow = AnnotationOverflow.Zero;
             _isLayoutFrozen = false;
-            _history = NewHistory();
+            _historySources.Add(_sourceOwner);
+            _history = NewHistory(_sourceOwner);
+            if (HasReplacement) RestartReplacementOutput();
             _activeLook = null;
             _counterValue = 1;
             SelectedAnnotation = null;
@@ -672,7 +685,9 @@ internal sealed partial class EditorController : IDisposable
     private void ReleaseImages()
     {
         if (_imageOwner is not null && !ReferenceEquals(_imageOwner, _sourceOwner)) _imageOwner.Dispose();
-        _sourceOwner?.Dispose();
+        foreach (var source in _historySources) source.Dispose();
+        _historySources.Clear();
+        _history = NewHistory();
         _imageOwner = null;
         _sourceOwner = null;
         _bitmap = null;
@@ -1801,7 +1816,7 @@ internal sealed partial class EditorController : IDisposable
     public ExportFrameLayout GetViewFrameLayout() =>
         CreateFrameLayout(_bitmap?.PixelWidth ?? 0, _bitmap?.PixelHeight ?? 0);
 
-    private ExportFrameLayout CreateFrameLayout(int imageWidth, int imageHeight) =>
+    private ExportFrameLayout CreateFrameLayout(int imageWidth, int imageHeight, AnnotationOverflow? overflow = null) =>
         ExportFrameLayout.Create(
             imageWidth,
             imageHeight,
@@ -1809,7 +1824,7 @@ internal sealed partial class EditorController : IDisposable
             FramePreset,
             HorizontalExportAlignment,
             VerticalExportAlignment,
-            AnnotationOverflow);
+            overflow ?? AnnotationOverflow);
 
     public bool HasHorizontalExportFrameSpace
     {
@@ -2117,6 +2132,7 @@ internal sealed partial class EditorController : IDisposable
         _history.EndGroup();
         _isLayoutFrozen = false;
         RefreshAnnotationOverflow();
+        if (wasEditing && HasReplacement) ReplacementControlsChanged?.Invoke(this, EventArgs.Empty);
         if (wasEditing && SelectedAnnotation is { Tool: EditTool.Magnify } ann)
             AnnotationVisualInvalidated?.Invoke(this, ann);
     }
@@ -2480,6 +2496,8 @@ internal sealed partial class EditorController : IDisposable
     {
         VerifyAccess();
         if (!CanUndo) return Task.CompletedTask;
+        if (!ReferenceEquals(_history.Previous.Source, _sourceOwner))
+            return SwitchSourceAsync(_history.Previous, () => _history.Undo(), _documentCancellation.Token);
         _isUndoing = true;
         try
         {
@@ -2501,6 +2519,8 @@ internal sealed partial class EditorController : IDisposable
     {
         VerifyAccess();
         if (!CanRedo) return Task.CompletedTask;
+        if (!ReferenceEquals(_history.Next.Source, _sourceOwner))
+            return SwitchSourceAsync(_history.Next, () => _history.Redo(), _documentCancellation.Token);
         _isUndoing = true;
         try
         {
@@ -2534,6 +2554,7 @@ internal sealed partial class EditorController : IDisposable
         _annotations.Clear();
         foreach (var entry in state.Annotations)
         {
+            entry.Annotation.RedactPreview = null;
             entry.Annotation.RestoreSnapshot(ScreenshotCropFrame.Translate(entry.Snapshot, dx, dy));
             _annotations.Add(entry.Annotation);
         }
@@ -2548,7 +2569,7 @@ internal sealed partial class EditorController : IDisposable
         if (SelectedAnnotation is { } selected && (Tool == EditTool.Crop || !IsAnnotationVisible(selected)))
             SelectedAnnotation = null;
         _counterValue = state.NextNumber;
-        MarkDirty();
+        NotifyEdit();
         if (cropChanged)
         {
             CropChanged?.Invoke(this, EventArgs.Empty);
@@ -2703,8 +2724,11 @@ internal sealed partial class EditorController : IDisposable
             System.Buffer.BlockCopy(pixels, (region.Y + row) * sourceStride + region.X * bytesPerPixel,
                 cropped, row * rowBytes, rowBytes);
         }
-        return SoftwareBitmap.CreateCopyFromBuffer(cropped.AsBuffer(), BitmapPixelFormat.Bgra8,
+        var result = SoftwareBitmap.CreateCopyFromBuffer(cropped.AsBuffer(), BitmapPixelFormat.Bgra8,
             region.Width, region.Height, BitmapAlphaMode.Premultiplied);
+        result.DpiX = source.DpiX;
+        result.DpiY = source.DpiY;
+        return result;
     }
 
     // -- Win2D baking of annotations ----------------------------------------------------------
@@ -2727,28 +2751,25 @@ internal sealed partial class EditorController : IDisposable
             ? GetExportFrameLayout()
             : ExportFrameLayout.Create(output.Width, output.Height, 0,
                 ExportFramePreset.Original, ExportHorizontalAlignment.Center, ExportVerticalAlignment.Center);
-        var state = new ScreenshotRenderState(
-            CaptureHistoryState().Annotations.Select(entry => entry.Snapshot).ToImmutableArray(),
-            frame,
-            BgStyle,
-            BgColor,
-            BgColor2,
-            GradientDirectionDegrees,
-            CanvasCornerRadius,
-            CanvasShadow,
-            includeBackground,
-            ScreenshotExportSize.Create(frame.FrameSize, scalePercent),
-            ImagePlacement,
-            AllowsAnnotationOverflow: includeBackground && AllowsCanvasExpansion);
-        var showsOutput = _view == output;
-        var image = (showsOutput ? _imageOwner : _sourceOwner).Acquire();
+        var state = CreateRenderState([.. CaptureHistoryState().Annotations.Select(entry => entry.Snapshot)],
+            frame, scalePercent, includeBackground, includeBackground && AllowsCanvasExpansion);
+        return _view == output ? LeaseSnapshot(_imageOwner, state, null) : LeaseSnapshot(_sourceOwner, state, _appliedCrop);
+    }
+
+    private ScreenshotRenderState CreateRenderState(ImmutableArray<AnnotationSnapshot> marks, ExportFrameLayout frame,
+        int scalePercent, bool includeBackground, bool expand) =>
+        new(marks, frame, BgStyle, BgColor, BgColor2, GradientDirectionDegrees, CanvasCornerRadius, CanvasShadow,
+            includeBackground, ScreenshotExportSize.Create(frame.FrameSize, scalePercent), ImagePlacement, expand);
+
+    private EditorRenderSnapshot LeaseSnapshot(SharedResource<EditorImage> owner, ScreenshotRenderState state, PixelRect? region)
+    {
+        var image = owner.Acquire();
         try
         {
-            var background = includeBackground && BgStyle == ExportBackgroundStyle.Image
+            var background = state.IncludeBackground && BgStyle == ExportBackgroundStyle.Image
                 ? (_backgroundOwner ?? throw new InvalidOperationException("No background image ready for export.")).Acquire()
                 : null;
-            return new EditorRenderSnapshot(image, state, _revision.Current, _documentCancellation.Token, background,
-                showsOutput || output == SourceRect ? null : output);
+            return new EditorRenderSnapshot(image, state, Revision, _documentCancellation.Token, background, region);
         }
         catch
         {
@@ -2884,7 +2905,10 @@ internal sealed partial class EditorController : IDisposable
                 new Rect(0, 0, size.RenderWidth, size.RenderHeight));
         }
 
-        return ReadTarget(target, size.Width, size.Height, cancellationToken);
+        var rendered = ReadTarget(target, size.Width, size.Height, cancellationToken);
+        rendered.DpiX = image.Bitmap.DpiX;
+        rendered.DpiY = image.Bitmap.DpiY;
+        return rendered;
     }
 
     private static void DrawCanvasGradient(CanvasDrawingSession ds, Rect frame, Color first, Color second, double direction)
@@ -3211,13 +3235,15 @@ internal sealed partial class EditorController : IDisposable
 
     private static void DrawRedaction(CanvasDrawingSession ds, CanvasBitmap source, AnnotationSnapshot ann)
     {
+        // Like magnification, mask every touched physical pixel. A mapped redaction can
+        // straddle an image edge or be less than a pixel wide; never silently drop it.
         var b = NormalizedBounds(ann);
-        if (b.Width < 1 || b.Height < 1)
-        {
-            return;
-        }
-
-        var rect = new Rect(b.X, b.Y, b.Width, b.Height);
+        var left = Math.Max(0, Math.Floor(b.Left));
+        var top = Math.Max(0, Math.Floor(b.Top));
+        var right = Math.Min(source.SizeInPixels.Width, Math.Ceiling(b.Right));
+        var bottom = Math.Min(source.SizeInPixels.Height, Math.Ceiling(b.Bottom));
+        if (right <= left || bottom <= top) return;
+        var rect = new Rect(left, top, right - left, bottom - top);
         using var effect = BuildRedactEffect(source, rect, ann.Redaction, ann.RedactStyle);
         ds.DrawImage(effect, rect, rect);
     }
@@ -3561,7 +3587,7 @@ internal sealed partial class EditorController : IDisposable
     private static void DrawArrowToSession(CanvasDrawingSession ds, AnnotationSnapshot ann, Color color, float thickness)
     {
         var (start, end) = Segment(ann);
-        var outline = ArrowGeometry.Build(ToPoint(start), ToPoint(end), thickness, ann.Arrow, ann.StartCap, ann.LineJoin);
+        var outline = ArrowGeometry.Build(ToPoint(start), ToPoint(end), thickness, ann.Arrow, ann.StartCap, ann.LineJoin, sizeScale: ann.SizeScale);
         DrawBodyWithOutline(ds, outline.Points, color, ann);
     }
 
@@ -3957,6 +3983,7 @@ internal sealed partial class EditorController : IDisposable
         _viewCancellation.Cancel();
         _viewCancellation.Dispose();
         ReleaseImages();
+        PreviewSource?.Dispose();
         PreviewSource = null;
         ReleaseBackgroundImage();
     }

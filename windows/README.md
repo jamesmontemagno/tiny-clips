@@ -105,6 +105,27 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   and tool defaults. Choosing a style changes the canvas and future
   marks only. **Restyle existing markup (N)** updates eligible marks in a separate Undo step.
   Styles are local to the app, start at **Custom** in each editor and never save image backgrounds.
+
+  **Replace image** keeps the marks, crop and canvas style in the open edit. **Choose file…**
+  reads a still PNG, JPEG or WebP (up to 128 MB and 32 megapixels, subject to the graphics
+  device’s size limit). **Capture replacement…** hides this editor and offers Region, Screen,
+  Window only or Window area, even if the usual picker is off. The frame goes straight to this
+  edit without saving, copying, uploading, adding to Recent, or opening another editor.
+
+  Preview **Scale to fit and center** or **Keep pixel sizes and positions** (from the top left).
+  Check the crop; a clipped crop is flagged and an empty crop cannot be applied. Use **Bring
+  into frame** on individual marks now or under **Outside frame…** after Apply. Marks too big
+  to fit are centered, not shrunk. Cancel or `Esc` leaves the edit alone; one Undo reverses Apply.
+
+  Sensitive information can move even when the image size stays the same. **Review privacy…**
+  shows the entire output, including magnifiers. Adjust redactions and optionally run **Find
+  sensitive text…** again. Confirm **I reviewed this image** before Copy, Save or Save As, even
+  if no masks or matches are present. Changing the source, applied crop, masks or magnifiers
+  (including Undo/Redo) requires a fresh review. The first Save after a source change asks
+  for a new filename. Save updates that copy; Save As always needs another new filename.
+  Neither input is overwritten or deleted. This is editor-only: exports are flattened, not
+  editable projects, and reopening a saved image does not recover its marks.
+
   In **Crop** (`C`), drag a corner or side to trim the screenshot without scaling it, or draw a
   selection starting inside the image or in the margin. Drag inside a selection to move it.
   With the canvas focused, `Alt+Left` or `Alt+Up` trims the right or bottom edge. Use `Alt+Right`
@@ -725,6 +746,14 @@ Before shipping a Windows release, complete the manual [accessibility release-ga
 against the packaged candidate. It covers keyboard-only and Narrator behavior for the tray,
 settings, capture flows, indicators, editor, trimmers, onboarding, and guide. A build or static
 automation review does not replace the documented hands-on results.
+
+For screenshot replacement, use two open editors and displays with different scaling. Check
+Region, Screen, Window only and Window area with the normal picker off, including countdown,
+freeze, cancellation and a busy recorder. Only the requesting editor should hide and regain
+focus; no file, clipboard change, Recent entry or second editor should appear. With the keyboard
+and Narrator, verify placement, crop and spill warnings, per-mark recovery, Esc, Undo/Redo and
+review at actual size. Move a mask and check that export is blocked without shifting the canvas
+mid-drag. Confirm review and save twice; check the flattened copy and both unchanged inputs.
 
 ## Distribution
 

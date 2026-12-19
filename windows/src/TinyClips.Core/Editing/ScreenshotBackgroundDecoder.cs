@@ -118,7 +118,7 @@ public static class ScreenshotBackgroundDecoder
         return new ScreenshotBackgroundPixels(pixels, width, height);
     }
 
-    private static void RejectAnimatedPng(Stream stream, CancellationToken cancellationToken)
+    internal static void RejectAnimatedPng(Stream stream, CancellationToken cancellationToken)
     {
         Span<byte> header = stackalloc byte[8];
         var count = stream.Read(header);

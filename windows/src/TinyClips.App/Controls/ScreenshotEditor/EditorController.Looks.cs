@@ -21,7 +21,7 @@ internal sealed partial class EditorController
     public bool HasPendingCrop { get; set; }
     public bool IsCapturingPointer { get; set; }
     public bool IsEnteringText { get; set; }
-    public bool CanApplyLook => CanExport && !HasPendingCrop && !IsEnteringText && !IsCapturingPointer
+    public bool CanApplyLook => CanExport && !IsSwitchingSource && !HasPendingCrop && !IsEnteringText && !IsCapturingPointer
         && !_history.IsGrouping && ActiveAnnotation is null && !_isUndoing && _backgroundCancellation is null
         && _view == DesiredView;
     public ScreenshotLookMarks? NewTextLook => _lookBoxFill.HasValue || _lookBoxBorder.HasValue ? CaptureLookMarks() : null;

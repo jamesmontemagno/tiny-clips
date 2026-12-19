@@ -166,7 +166,8 @@ public static class ArrowGeometry
         ArrowShapeOptions options,
         StrokeCap startCap,
         StrokeJoin join,
-        double scale = 1)
+        double scale = 1,
+        double sizeScale = 1)
     {
         var chord = Sub(end, start);
         var length = Length(chord);
@@ -179,7 +180,10 @@ public static class ArrowGeometry
         var u = Mul(chord, 1 / length);
         var (p0, c1, c2, p3) = Centerline(start, end, control);
 
-        var head = Math.Min(options.HeadScale * HeadLength(width) * scale, MaximumHeadFraction * length);
+        // Uniform image replacement scales the pixel minimum too, not the user-selected
+        // head/shaft ratios. The view scale is independent of this document metric.
+        var headLength = Math.Max(MinimumHeadLength * sizeScale, width * HeadLengthPerWidth);
+        var head = Math.Min(options.HeadScale * headLength * scale, MaximumHeadFraction * length);
         var tipDirection = Normalize(Sub(p3, c2), u);
         var angle = Math.Atan2(tipDirection.Y, tipDirection.X);
         var wingRight = new PointD(p3.X - head * Math.Cos(angle - HeadSpread), p3.Y - head * Math.Sin(angle - HeadSpread));

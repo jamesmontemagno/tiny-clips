@@ -16,6 +16,9 @@ public enum CapturePickerMode
 
 internal static class ScreenshotSelection
 {
+    internal static bool IsSingleScreenshot(this CapturePickerMode mode) =>
+        mode is CapturePickerMode.Region or CapturePickerMode.Screen or CapturePickerMode.Window or CapturePickerMode.WindowArea;
+
     internal static bool ShouldFreezeBeforeSelection(
         this CapturePickerMode mode, bool isRegionShortcut, bool hasCountdown, bool freezeAfterCountdown) =>
         hasCountdown

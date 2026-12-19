@@ -48,7 +48,7 @@ public sealed partial class ScreenshotEditorWindow : Window
     private readonly EditorController _controller;
     private readonly WindowChromeController _chromeController;
     private string _activeSavePath;
-    private readonly CapturedFrame? _initialFrame;
+    private CapturedFrame? _initialFrame;
     private readonly Task<string>? _pendingSave;
     private readonly bool _isTemporarySource;
     private readonly ScreenshotTemporaryFileLease? _temporaryLease;
@@ -148,6 +148,8 @@ public sealed partial class ScreenshotEditorWindow : Window
             Canvas.Attach(_controller, settings);
 
             _controller.ImageChanged += OnControllerImageChanged;
+            _controller.ReplacementControlsChanged += (_, _) => UpdateCommandButtonStates();
+            _controller.ReplacementSourceChanged += OnReplacementSourceChanged;
             _controller.DocumentChanged += OnSensitiveTextDocumentChanged;
             _controller.DocumentChanged += (_, _) => UpdateCommandButtonStates();
             _controller.SelectionChanged += (_, _) => UpdateCommandButtonStates();
@@ -242,9 +244,11 @@ public sealed partial class ScreenshotEditorWindow : Window
 
     private void UpdateCommandButtonStates()
     {
-        UndoButton.IsEnabled = _controller.CanUndo;
-        RedoButton.IsEnabled = _controller.CanRedo;
-        ResetButton.IsEnabled = _controller.CanReset;
+        if (_isClosed) return;
+        UpdateReplacementControls();
+        UndoButton.IsEnabled = !_isOutputBusy && _controller.CanUndo;
+        RedoButton.IsEnabled = !_isOutputBusy && _controller.CanRedo;
+        ResetButton.IsEnabled = !_isOutputBusy && _controller.CanReset;
         DeleteButton.IsEnabled = _controller.CanDeleteSelected;
     }
 
@@ -295,6 +299,8 @@ public sealed partial class ScreenshotEditorWindow : Window
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _isClosed = true;
+        _previewSession?.Cancel();
+        _initialFrame = null;
         // The native window holds its Activated, Closed and Closing handlers, and they hold this
         // window: left on, every closed editor stayed in memory and slowed each later full GC.
         Activated -= OnActivated;
@@ -316,6 +322,12 @@ public sealed partial class ScreenshotEditorWindow : Window
     /// </summary>
     private async void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
+        if (IsPreviewBusy)
+        {
+            args.Cancel = true;
+            _previewSession?.Cancel();
+            return;
+        }
         if (IsVideoFrame && _isOutputBusy)
         {
             args.Cancel = true;
@@ -526,7 +538,7 @@ public sealed partial class ScreenshotEditorWindow : Window
                 return;
             }
 
-            using var readLease = IsVideoFrame ? _temporaryLease?.Retain() : null;
+            using var readLease = _temporaryLease?.Retain();
             await _controller.LoadAsync(_filePath);
             if (_isClosed || request != _loadRequest) return;
             CaptureFlowTrace.Mark("editor: image visible (from file)");
@@ -563,15 +575,18 @@ public sealed partial class ScreenshotEditorWindow : Window
             var path = await _pendingSave;
             if (_isClosed) return;
             _filePath = path;
-            if (!_isTemporarySource)
+            if (_controller.HasReplacement)
             {
-                _activeSavePath = path;
+                _replacementFiles.Protect(path);
+                _initialFrame = null;
             }
+            else if (!_isTemporarySource && !HasPermanentSave) _activeSavePath = path;
+            UpdateCommandButtonStates();
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"Background screenshot save failed: {ex}");
-            if (!_isClosed)
+            if (!_isClosed && !_controller.HasReplacement)
                 ShowOutputWarning("Couldn't prepare the screenshot file. Use Save as to keep the image.");
         }
     }
@@ -584,7 +599,7 @@ public sealed partial class ScreenshotEditorWindow : Window
             return true;
         }
 
-        if (_pendingSave is null)
+        if (_pendingSave is null || _controller.HasReplacement)
         {
             return false;
         }
@@ -592,7 +607,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         try
         {
             var path = await _pendingSave;
-            if (!_isClosed && !_isTemporarySource)
+            if (!_isClosed && !_isTemporarySource && !_controller.HasReplacement && !HasPermanentSave)
             {
                 _filePath = path;
                 _activeSavePath = path;
@@ -610,6 +625,15 @@ public sealed partial class ScreenshotEditorWindow : Window
 
     private void OnRootKeyDown(object sender, KeyRoutedEventArgs e)
     {
+        if (IsPreviewBusy)
+        {
+            if (EditorEscapeConfirmation.IsUnmodifiedEscape(e))
+            {
+                e.Handled = true;
+                _previewSession?.Cancel();
+            }
+            return;
+        }
         // Native flyout owns Escape, Space/Enter and review keyboard navigation.
         if (_isSensitiveTextReviewOpen || Inspector.IsLooksOpen) return;
         if (EditorEscapeConfirmation.IsUnmodifiedEscape(e))
@@ -653,6 +677,14 @@ public sealed partial class ScreenshotEditorWindow : Window
                 OnRedo(this, new RoutedEventArgs());
             else
                 OnUndo(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
+
+        if (ctrl && e.Key == Windows.System.VirtualKey.S && !IsTextInputSource(e.OriginalSource))
+        {
+            if (shift) OnSaveCopy(this, new RoutedEventArgs());
+            else OnSave(this, new RoutedEventArgs());
             e.Handled = true;
             return;
         }
@@ -776,7 +808,7 @@ public sealed partial class ScreenshotEditorWindow : Window
 
     private async void OnUndo(object sender, RoutedEventArgs e)
     {
-        if (!_controller.CanUndo)
+        if (IsPreviewBusy || _isOutputBusy || !_controller.CanUndo)
         {
             return;
         }
@@ -794,6 +826,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"Undo failed: {ex}");
+            ShowOutputWarning("Could not restore the image. Try Undo again.");
         }
         finally
         {
@@ -811,7 +844,7 @@ public sealed partial class ScreenshotEditorWindow : Window
 
     private async void OnRedo(object sender, RoutedEventArgs e)
     {
-        if (!_controller.CanRedo) return;
+        if (IsPreviewBusy || _isOutputBusy || !_controller.CanRedo) return;
         Canvas.CancelActiveInteraction();
         RedoButton.IsEnabled = false;
         try
@@ -821,6 +854,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"Redo failed: {ex}");
+            ShowOutputWarning("Could not restore the image. Try Redo again.");
         }
         finally
         {
@@ -830,7 +864,7 @@ public sealed partial class ScreenshotEditorWindow : Window
 
     private void OnReset(object sender, RoutedEventArgs e)
     {
-        if (_controller.CanReset)
+        if (!IsPreviewBusy && !_isOutputBusy && _controller.CanReset)
         {
             _ = LoadAsync();
         }
@@ -862,6 +896,11 @@ public sealed partial class ScreenshotEditorWindow : Window
         if (!TryBeginOutput()) return;
         try
         {
+            if (_controller.HasReplacement)
+            {
+                await SaveReplacementAsync(saveAs: false);
+                return;
+            }
             var createNew = _isTemporarySource && string.IsNullOrEmpty(_activeSavePath);
             if (!createNew && !await EnsureFileBackingAsync())
             {
@@ -882,6 +921,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         finally
         {
             _isOutputBusy = false;
+            UpdateCommandButtonStates();
         }
     }
 
@@ -890,6 +930,11 @@ public sealed partial class ScreenshotEditorWindow : Window
         if (!TryBeginOutput()) return;
         try
         {
+            if (_controller.HasReplacement)
+            {
+                await SaveReplacementAsync(saveAs: true);
+                return;
+            }
             if (!_isTemporarySource) await EnsureFileBackingAsync();
             if (_isClosed) return;
             var picker = new FileSavePicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
@@ -926,20 +971,26 @@ public sealed partial class ScreenshotEditorWindow : Window
         finally
         {
             _isOutputBusy = false;
+            UpdateCommandButtonStates();
         }
     }
 
     // Coalesce repeated clicks/shortcuts instead of queuing obsolete snapshots or competing writes.
     private bool TryBeginOutput()
     {
-        if (_isOutputBusy || _isDeletingSource || !_controller.CanExport) return false;
+        if (_isClosed || IsPreviewBusy || _isOutputBusy || _isDeletingSource || !_controller.CanPublish)
+        {
+            if (!IsPreviewBusy && !_isClosed && _controller.NeedsPrivacyReview) ReviewButton.Focus(FocusState.Programmatic);
+            return false;
+        }
         _isOutputBusy = true;
+        UpdateCommandButtonStates();
         return true;
     }
 
     private async Task<bool> SaveToPathAsync(string path, bool updateActiveSavePath, bool createNew = false)
     {
-        if (!_controller.CanExport) return false;
+        if (_isClosed || IsPreviewBusy || !_controller.CanPublish) return false;
         if (IsVideoFrame) VideoEditorInput.RequirePermanentOutput(path);
         using var snapshot = _controller.CaptureRenderSnapshot(_outputScalePercent);
         var quality = App.Services.GetRequiredService<ICaptureSettings>().JpegQuality;
@@ -998,9 +1049,12 @@ public sealed partial class ScreenshotEditorWindow : Window
         }
     }
 
+    private bool CanDeleteSource => !_isClosed && !_controller.HasReplacement && !IsPreviewBusy
+        && !_isTemporarySource && !_isDeletingSource && !_isOutputBusy;
+
     private async void OnDeleteScreenshot(object sender, RoutedEventArgs e)
     {
-        if (_isTemporarySource || _isDeletingSource || _isOutputBusy || !await EnsureFileBackingAsync())
+        if (!CanDeleteSource || !await EnsureFileBackingAsync() || !CanDeleteSource)
         {
             return;
         }
@@ -1009,7 +1063,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         {
             return;
         }
-        if (_isClosed || _isOutputBusy) return;
+        if (!CanDeleteSource) return;
 
         _isDeletingSource = true;
         DeleteScreenshotButton.IsEnabled = false;
@@ -1075,7 +1129,7 @@ public sealed partial class ScreenshotEditorWindow : Window
 
     private async void OnClose(object sender, RoutedEventArgs e)
     {
-        if (IsVideoFrame && _isOutputBusy) return;
+        if (IsPreviewBusy || (IsVideoFrame && _isOutputBusy)) return;
         if (HasUnsavedChanges && !await ShowDiscardChangesDialogAsync())
         {
             return;
@@ -1099,7 +1153,7 @@ public sealed partial class ScreenshotEditorWindow : Window
             if (_controller.IsCurrent(snapshot.Revision))
                 await ClipboardService.SetBitmapContentAsync(stream, token, () =>
                 {
-                    if (_isClosed || !_controller.IsCurrent(snapshot.Revision))
+                    if (_isClosed || !_controller.CanPublish || !_controller.IsCurrent(snapshot.Revision))
                         throw new InvalidOperationException("The screenshot changed before clipboard copying finished.");
                 }, request);
         }
@@ -1115,6 +1169,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         finally
         {
             _isOutputBusy = false;
+            UpdateCommandButtonStates();
         }
     }
 
@@ -1124,6 +1179,12 @@ public sealed partial class ScreenshotEditorWindow : Window
         try
         {
             using var rendered = await _controller.RenderToBitmapAsync(snapshot, token);
+            if (_controller.HasReplacement)
+            {
+                return await _replacementFiles.WriteAsync(path, createNew,
+                    (stage, cancellation) => Task.Run(() => EncodeBitmapToFileAsync(path, stage, rendered, quality, cancellation), cancellation),
+                    () => !_isClosed && _controller.CanPublish && _controller.IsCurrent(snapshot.Revision), token);
+            }
             if (createNew)
             {
                 return await Task.Run(() => ScreenshotExportFile.WriteNewAsync(path,
@@ -1142,7 +1203,9 @@ public sealed partial class ScreenshotEditorWindow : Window
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"Save failed: {ex}");
-            if (!_isClosed) ShowOutputWarning("Couldn't save the screenshot. Choose a different folder and try Save as again.");
+            if (!_isClosed) ShowOutputWarning(_controller.HasReplacement
+                ? $"Could not save this copy. {ex.Message}"
+                : "Could not save the screenshot. Choose a different folder and try Save as again.");
             return null;
         }
     }
