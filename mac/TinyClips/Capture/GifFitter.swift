@@ -79,7 +79,7 @@ struct GifExport: Sendable {
     let samples: [GifSample]
     var byteCount: Int { file.data.count }
 
-    func save(to url: URL, asCopy: Bool) throws -> URL {
+    func saveCopy(to url: URL) throws -> URL {
         try Task.checkCancellation()
         let folder = url.deletingLastPathComponent()
         let stage = folder.appendingPathComponent(".tinyclips-\(UUID().uuidString).tmp")
@@ -91,15 +91,6 @@ struct GifExport: Sendable {
             }
         }
         try file.data.write(to: stage, options: .withoutOverwriting)
-        try Task.checkCancellation()
-        if !asCopy {
-            if manager.fileExists(atPath: url.path) {
-                _ = try manager.replaceItemAt(url, withItemAt: stage)
-            } else {
-                try manager.moveItem(at: stage, to: url)
-            }
-            return url
-        }
         while true {
             let target = SaveService.uniqueURL(in: folder, filename: url.lastPathComponent)
             try Task.checkCancellation()

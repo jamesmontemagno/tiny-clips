@@ -19,14 +19,15 @@ final class GifTrimmerTimingTests: XCTestCase {
         return try GifCaptureData(frames: frames, frameDelays: delays, maxWidth: maxWidth)
     }
 
-    private func withFolder(_ body: (URL) throws -> Void) throws {
+    private func makeFolder() throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer {
-            do { try FileManager.default.removeItem(at: folder) }
-            catch { XCTFail("Could not clean GIF fixture: \(error)") }
-        }
-        try body(folder)
+        addTeardownBlock { try FileManager.default.removeItem(at: folder) }
+        return folder
+    }
+
+    private func withFolder(_ body: (URL) throws -> Void) throws {
+        try body(makeFolder())
     }
 
     private func readDelays(_ url: URL) throws -> [Double] {
@@ -73,36 +74,78 @@ final class GifTrimmerTimingTests: XCTestCase {
 
     @MainActor
     func testExportSelectedFramesAtEverySpeedAndDownscale() async throws {
-        try withFolder { folder in
-            let model = GifTrimmerViewModel(gifData: try makeData(maxWidth: 32))
-            model.trimStartFrame = 1
-            model.trimEndFrame = 2
-            for speed in [0.5, 1.0, 2.0] {
-                model.speed = speed
-                let url = folder.appendingPathComponent("trim-\(speed).gif")
-                _ = try model.exportGif(to: url, trimmed: true)
-                assertDelays(try readDelays(url), [0.5 / speed, 0.2 / speed])
-                let loaded = try GifCaptureData(contentsOf: url)
-                XCTAssertEqual(loaded.frames.map(\.width), [32, 32])
-                XCTAssertEqual(loaded.frames.map(\.height), [16, 16])
-                XCTAssertEqual(model.trimmedDurationSeconds, 0.7 / speed, accuracy: 1e-12)
-            }
+        let folder = try makeFolder()
+        let model = GifTrimmerViewModel(gifData: try makeData(maxWidth: 32))
+        defer { model.close() }
+        model.trimStartFrame = 1
+        model.trimEndFrame = 2
+        for speed in [0.5, 1.0, 2.0] {
+            model.speed = speed
+            let url = try await model.save(to: folder.appendingPathComponent("trim-\(speed).gif"))
+            assertDelays(try readDelays(url), [0.5 / speed, 0.2 / speed])
+            let loaded = try GifCaptureData(contentsOf: url)
+            XCTAssertEqual(loaded.frames.map(\.width), [32, 32])
+            XCTAssertEqual(loaded.frames.map(\.height), [16, 16])
+            XCTAssertEqual(model.trimmedDurationSeconds, 0.7 / speed, accuracy: 1e-12)
         }
     }
 
     @MainActor
     func testSingleFrameFullExportAndMinimumDelay() async throws {
-        try withFolder { folder in
-            let model = GifTrimmerViewModel(gifData: try makeData(delays: [0.01, 0.5, 0.2]))
-            model.trimStartFrame = 1
-            model.trimEndFrame = 1
-            model.speed = 2
-            let url = folder.appendingPathComponent("selected.gif")
-            _ = try model.exportGif(to: url, trimmed: true)
-            assertDelays(try readDelays(url), [0.25])
-            _ = try model.exportGif(to: url, trimmed: false)
-            assertDelays(try readDelays(url), [0.01, 0.25, 0.1])
-        }
+        let target = try makeFolder().appendingPathComponent("take.gif")
+        let model = GifTrimmerViewModel(gifData: try makeData(delays: [0.01, 0.5, 0.2]))
+        defer { model.close() }
+        model.trimStartFrame = 1
+        model.trimEndFrame = 1
+        model.speed = 2
+        XCTAssertEqual(model.saveTitle, "Save GIF")
+        let single = try await model.save(to: target)
+        XCTAssertEqual(single, target)
+        assertDelays(try readDelays(single), [0.25])
+        let firstBytes = try Data(contentsOf: single)
+
+        model.trimStartFrame = 0
+        model.trimEndFrame = 2
+        let full = try await model.save(to: target)
+        XCTAssertNotEqual(full, single)
+        assertDelays(try readDelays(full), [0.01, 0.25, 0.1])
+        XCTAssertEqual(try Data(contentsOf: single), firstBytes)
+    }
+
+    @MainActor
+    func testImmediateLibraryAndRecentSavesKeepOriginalAndEarlierEdits() async throws {
+        let original = try makeFolder().appendingPathComponent("loop.gif")
+        let capture = try makeData()
+        try GifWriter.writeGIF(capture, to: original)
+        let originalBytes = try Data(contentsOf: original)
+
+        let immediate = GifTrimmerViewModel(source: GifEditorSource(capture: capture), sourceURL: original)
+        defer { immediate.close() }
+        XCTAssertEqual(immediate.saveTitle, "Save a Copy")
+        immediate.trimEndFrame = 1
+        let first = try await immediate.save(to: original)
+        let firstBytes = try Data(contentsOf: first)
+        assertDelays(try readDelays(first), [0.1, 0.5])
+
+        let library = GifTrimmerViewModel(source: try GifEditorSource(contentsOf: original), sourceURL: original)
+        defer { library.close() }
+        library.trimStartFrame = 1
+        let sibling = GifTrimmerViewModel.trimmedCopyURL(for: original)
+        XCTAssertEqual(sibling, first)
+        let second = try await library.save(to: sibling)
+        let secondBytes = try Data(contentsOf: second)
+        assertDelays(try readDelays(second), [0.5, 0.2])
+
+        let recent = GifTrimmerViewModel(source: try GifEditorSource(contentsOf: first), sourceURL: first)
+        defer { recent.close() }
+        XCTAssertEqual(recent.saveTitle, "Save a Copy")
+        recent.speed = 2
+        let third = try await recent.save(to: first)
+        assertDelays(try readDelays(third), [0.05, 0.25])
+        XCTAssertEqual(Set([original, first, second, third]).count, 4)
+        XCTAssertEqual(try Data(contentsOf: original), originalBytes)
+        XCTAssertEqual(try Data(contentsOf: first), firstBytes)
+        XCTAssertEqual(try Data(contentsOf: second), secondBytes)
     }
 
     func testUniformCaptureAndBrandingPreserveTiming() throws {
@@ -275,7 +318,7 @@ final class GifTrimmerTimingTests: XCTestCase {
             let crop = CGRect(x: 1, y: 0, width: 3, height: 1)
             let edit = GifEdit(source: source, range: 1...3, speed: 1, crop: crop)
             let output = try GifFitter.trim(edit)
-            let saved = try output.save(to: url, asCopy: true)
+            let saved = try output.saveCopy(to: url)
             XCTAssertNotEqual(saved, url)
             XCTAssertEqual(try Data(contentsOf: url), data)
             let decoded = try GifCaptureData(contentsOf: saved)
@@ -308,13 +351,48 @@ final class GifTrimmerTimingTests: XCTestCase {
             let target = folder.appendingPathComponent("fit.gif")
             let original = Data("keep me".utf8)
             try original.write(to: target)
-            XCTAssertThrowsError(try winner.save(to: folder.appendingPathComponent("missing/new.gif"), asCopy: true))
-            let copy = try winner.save(to: target, asCopy: true)
+            XCTAssertThrowsError(try winner.saveCopy(to: folder.appendingPathComponent("missing/new.gif")))
+            let copy = try winner.saveCopy(to: target)
             XCTAssertNotEqual(copy, target)
             XCTAssertEqual(try Data(contentsOf: target), original)
             XCTAssertEqual(try Data(contentsOf: copy), winner.file.data)
             XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, 2)
         }
+    }
+
+    @MainActor
+    func testFittedSaveRetriesWithMeasuredBytesAndKeepsEarlierCopy() async throws {
+        let folder = try makeFolder()
+        let original = folder.appendingPathComponent("loop.gif")
+        try GifWriter.writeGIF(makeData(), to: original)
+        let originalBytes = try Data(contentsOf: original)
+        let previous = folder.appendingPathComponent("loop (fitted).gif")
+        try originalBytes.write(to: previous)
+
+        let model = GifTrimmerViewModel(source: try GifEditorSource(contentsOf: original), sourceURL: original)
+        defer { model.close() }
+        model.trimStartFrame = 1
+        model.preset = 1
+        await model.measurementTask?.value
+        await model.previewTask?.value
+        XCTAssertEqual(model.saveTitle, "Save Fitted Copy")
+        let measured = try XCTUnwrap(model.winner).file.data
+        let canceled = Task { try await model.save(to: original) }
+        canceled.cancel()
+        do {
+            _ = try await canceled.value
+            XCTFail("A canceled save must not publish the fitted GIF")
+        } catch is CancellationError {}
+        do {
+            _ = try await model.save(to: folder.appendingPathComponent("missing/output.gif"))
+            XCTFail("The missing folder should prevent publication")
+        } catch is CocoaError {}
+        XCTAssertTrue(model.canSave)
+        let copy = try await model.save(to: GifTrimmerViewModel.trimmedCopyURL(for: original))
+        XCTAssertEqual(copy.lastPathComponent, "loop (fitted) 2.gif")
+        XCTAssertEqual(try Data(contentsOf: copy), measured)
+        XCTAssertEqual(try Data(contentsOf: previous), originalBytes)
+        XCTAssertEqual(try Data(contentsOf: original), originalBytes)
     }
 
     private final class VideoFrames: @unchecked Sendable {
@@ -334,6 +412,23 @@ final class GifTrimmerTimingTests: XCTestCase {
                 return images[index]
             }, onClose: { [self] in lock.withLock { releaseCount += 1 } })
         }
+    }
+
+    @MainActor
+    func testVideoSelectionSavesANewGifWhenItsSuggestedNameIsTaken() async throws {
+        let video = VideoFrames(try makeData().frames)
+        let source = try video.source(starts: [0, 0.1, 0.6], end: 0.8)
+        let target = try makeFolder().appendingPathComponent(source.suggestedName)
+        let previous = Data("earlier export".utf8)
+        try previous.write(to: target)
+        let model = GifTrimmerViewModel(source: source, sourceURL: nil)
+        XCTAssertEqual(model.saveTitle, "Save GIF")
+        let result = try await model.save(to: target)
+        await model.close()?.value
+        XCTAssertEqual(result.lastPathComponent, "Demo 2.gif")
+        assertDelays(try readDelays(result), [0.1, 0.5, 0.2])
+        XCTAssertEqual(try Data(contentsOf: target), previous)
+        XCTAssertEqual(video.releases, 1)
     }
 
     func testVideoSelectionReplaysRelativeFramesAndBothGridsRetainTheLastState() throws {

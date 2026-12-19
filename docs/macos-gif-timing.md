@@ -24,10 +24,13 @@ edges in that upright canvas, before any width limit or scaling.
 
 ## Fit to Size (native editors only)
 
-**Off** keeps ordinary **Save Trimmed**. Windows writes a new GIF in the GIF
-save folder. On macOS, Recent edits the existing file, Clips Manager targets a
-`(trimmed)` sibling, and an unsaved take stays in memory until saved or explicitly
-discarded. Deleting an existing GIF always targets the input, not the output.
+With fitting **Off**, macOS **Save a Copy** writes a new `(trimmed)` GIF beside
+an original opened from Recent or Clips Library, or saved immediately after
+recording. An unsaved take stays in memory until saved or explicitly discarded.
+**Save GIF** uses the suggested name for that first save or a video selection.
+If a name is taken, the editor adds a number instead of replacing the original
+or an earlier edit. Only a confirmed **Delete GIF** removes the source, never
+the proposed output. Windows writes a new GIF in the GIF save folder.
 
 Choose **Under 1, 2, 5 or 10 MB** or a custom decimal limit (1 KB = 1,000 bytes;
 1 MB = 1,000,000 bytes). An unchanged, infinitely looping input with matching
@@ -90,8 +93,9 @@ path once, so the trimmer, saving, overlays and Agent status behave exactly as a
 manual stop.
 
 Frame count and delay count must match. Undecodable frames and failed image
-transforms are errors, not omitted frames. Export processes one downscaled frame
-at a time and finalizes a sibling temporary file before replacing the destination.
+transforms are errors, not omitted frames. The macOS recording writer processes
+one downscaled frame at a time and finalizes a sibling temporary file before
+replacing the destination. Editor saves only publish new files.
 Failures are surfaced through the existing error UI; a failed encode must not
 overwrite the original. Timing storage adds only numeric arrays, not copies of
 decoded images. Infinite looping and existing native controls are unchanged.
