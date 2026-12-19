@@ -16,6 +16,7 @@ using TinyClips.Core.Editing;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
 using Windows.Graphics.Imaging;
+using Windows.Storage.Streams;
 using Windows.System;
 using Windows.UI.Core;
 
@@ -38,6 +39,8 @@ public sealed partial class GifTrimmerWindow : Window
     private Action? _retry;
     private string? _invalidLimit;
     private CancellationTokenSource? _preview;
+    private CancellationTokenSource? _frameCopy;
+    private bool _closeAfterCopy;
     private CapturedFrame? _frame;
     private long _time;
     private bool _actualSize;
@@ -55,10 +58,12 @@ public sealed partial class GifTrimmerWindow : Window
 
     internal bool IsVideoSelection => _selection is not null;
     internal bool IsClosed => _closed;
+    internal bool HasCopiedFrame { get; private set; }
     internal Task InputReleased => _inputReleased.Task;
 
     internal void CloseForExit()
     {
+        _frameCopy?.Cancel();
         if (IsVideoSelection && _committing) _closing.Cancel();
         else Close();
     }
@@ -89,7 +94,7 @@ public sealed partial class GifTrimmerWindow : Window
         OriginalButton.Visibility = ShowIf(!IsVideoSelection);
         RootGrid.KeyDown += OnRootKeyDown;
         RootGrid.Loaded += OnLoaded;
-        AppWindow.Closing += (_, args) => args.Cancel = _committing || _confirming;
+        AppWindow.Closing += (_, args) => args.Cancel = _committing || _confirming || DeferCloseForCopy();
         Closed += OnWindowClosed;
         RefreshActions();
     }
@@ -215,7 +220,7 @@ public sealed partial class GifTrimmerWindow : Window
         OriginalButton.IsEnabled = editable && !IsVideoSelection;
         PrevFrameButton.IsEnabled = editable && GifEdit.AtTime(session!.Samples, _time) > 0;
         NextFrameButton.IsEnabled = editable && GifEdit.AtTime(session!.Samples, _time) + 1 < session.Samples.Count;
-        ExportFrameButton.IsEnabled = editable && _frame is not null;
+        RefreshFrameActions();
         LimitButton.IsEnabled = editable;
         CancelButton.Visibility = ShowIf(IsVideoSelection && !_cropping);
         CancelButton.IsEnabled = available;
@@ -237,6 +242,7 @@ public sealed partial class GifTrimmerWindow : Window
         if (_cropping) return;
         ResultSummary.Text = session is { Edited.Count: > 0 } ? session.OutputSummary : "GIF";
         if (_committing) SetStatus("Saving…");
+        else if (_frameCopy is { IsCancellationRequested: false }) SetStatus("Copying frame…");
         else if (_error is not null) SetStatus(_error);
         else if (_invalidLimit is not null) SetStatus(_invalidLimit);
         else if (session?.Error is { } error) SetStatus(error);
@@ -381,6 +387,7 @@ public sealed partial class GifTrimmerWindow : Window
 
     private void StopPlayback(bool cancelSeek = false)
     {
+        if (cancelSeek) _frameCopy?.Cancel();
         // A pending first paint is also the paused preview if a save fails or a prompt is dismissed.
         if (cancelSeek || _frame is not null)
         {
@@ -406,7 +413,7 @@ public sealed partial class GifTrimmerWindow : Window
             ToolTipService.SetToolTip(PlayToggle, "Pause loop");
         }
         _frame = null;
-        ExportFrameButton.IsEnabled = false;
+        RefreshFrameActions();
         PreviewImage.Source = null;
         CropErrorPanel.Visibility = Visibility.Collapsed;
         _preview = new CancellationTokenSource();
@@ -432,13 +439,13 @@ public sealed partial class GifTrimmerWindow : Window
                     var frame = await session.ReadAsync(time, _cropping, token);
                     await hold;
                     token.ThrowIfCancellationRequested();
-                    _frame = frame;
-                    _time = time;
                     var firstPaint = bitmap is null;
                     bitmap ??= new WriteableBitmap(frame.Width, frame.Height);
                     using (var buffer = bitmap.PixelBuffer.AsStream()) buffer.Write(frame.BgraPixels);
                     bitmap.Invalidate();
                     PreviewImage.Source = bitmap;
+                    _frame = frame;
+                    _time = time;
                     TrimBar.PlayheadFraction = Fraction(session.Edited[GifEdit.AtTime(session.Edited, time)].SourceIndex);
                     CurrentLabel.Text = $"{time / 100d:0.00} / {session.Duration / 100d:0.00} s";
                     FrameLabel.Text = $"Frame {index + 1} of {samples.Count}";
@@ -677,9 +684,65 @@ public sealed partial class GifTrimmerWindow : Window
         e.Handled = true;
     }
 
+    private CapturedFrame? FrameForOutput =>
+        _closed || _committing || _confirming || _cropping || _frameCopy is not null ? null : _frame;
+
+    private void RefreshFrameActions()
+    {
+        ExportFrameButton.IsEnabled = FrameForOutput is not null;
+        // A measurement can replace the displayed preview without any further user input.
+        CopyFrameButton.IsEnabled = ExportFrameButton.IsEnabled && _session is { IsMeasuring: false };
+    }
+
+    private static async Task WriteFramePngAsync(CapturedFrame frame, IRandomAccessStream stream, CancellationToken token)
+    {
+        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
+        token.ThrowIfCancellationRequested();
+        encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+            (uint)frame.Width, (uint)frame.Height, 96, 96, frame.BgraPixels);
+        await encoder.FlushAsync().AsTask(token);
+    }
+
+    private async void OnCopyFrame(object sender, RoutedEventArgs e)
+    {
+        if (!CopyFrameButton.IsEnabled || FrameForOutput is not { } frame || FitFlyout.IsOpen) return;
+        StopPlayback();
+        ClearFailure();
+        _closeAfterCopy = false;
+        using var copy = _frameCopy = new CancellationTokenSource();
+        RefreshActions();
+        try
+        {
+            var request = ClipboardService.BeginCopy();
+            using var stream = new InMemoryRandomAccessStream();
+            await Task.Run(() => WriteFramePngAsync(frame, stream, copy.Token), copy.Token);
+            copy.Token.ThrowIfCancellationRequested();
+            stream.Seek(0);
+            await ClipboardService.SetBitmapContentAsync(stream, copy.Token, request: request);
+            copy.Token.ThrowIfCancellationRequested();
+            HasCopiedFrame = true;
+            SetStatus("Frame copied to clipboard.");
+        }
+        catch (OperationCanceledException) when (copy.IsCancellationRequested) { return; }
+        catch (Exception ex)
+        {
+            if (!copy.IsCancellationRequested)
+                SetStatus(ex.HResult == ClipboardPublisher.ClipboardBusy
+                    ? "The clipboard is busy. Try Copy frame again."
+                    : "Could not copy the frame to the clipboard. Try Copy frame again.");
+            return;
+        }
+        finally
+        {
+            _frameCopy = null;
+            if (!_closed) RefreshFrameActions();
+        }
+        if (_closeAfterCopy && !_closed) Close();
+    }
+
     private async void OnExportFrame(object sender, RoutedEventArgs e)
     {
-        if (_frame is not { } frame || _committing || _cropping) return;
+        if (FrameForOutput is not { } frame) return;
         StopPlayback();
         _committing = true;
         RefreshActions();
@@ -691,10 +754,7 @@ public sealed partial class GifTrimmerWindow : Window
             var file = await ScreenshotExportFile.WriteNewAsync(path, async (stage, token) =>
             {
                 using var stream = File.Create(stage).AsRandomAccessStream();
-                var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
-                encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
-                    (uint)frame.Width, (uint)frame.Height, 96, 96, frame.BgraPixels);
-                await encoder.FlushAsync().AsTask(token);
+                await WriteFramePngAsync(frame, stream, token);
             }, _closing.Token);
             if (!_closing.IsCancellationRequested)
             {
@@ -720,6 +780,7 @@ public sealed partial class GifTrimmerWindow : Window
     private async Task SaveAsync()
     {
         if (_session is not { CanSave: true } session || !SaveTrimmedButton.IsEnabled || _committing || _closed) return;
+        _frameCopy?.Cancel();
         StopPlayback();
         _committing = true;
         RefreshActions();
@@ -755,6 +816,7 @@ public sealed partial class GifTrimmerWindow : Window
     private async void OnDeleteGif(object sender, RoutedEventArgs e)
     {
         if (_filePath is null || _committing || _confirming || _closed) return;
+        _frameCopy?.Cancel();
         StopPlayback();
         _confirming = true;
         RefreshActions();
@@ -812,9 +874,17 @@ public sealed partial class GifTrimmerWindow : Window
 
     private void OnDone(object sender, RoutedEventArgs e) => Finish(null);
 
+    // Keep the editor open through Flush. If copying fails, leave the error visible for retry.
+    private bool DeferCloseForCopy()
+    {
+        if (_frameCopy is not { IsCancellationRequested: false }) return false;
+        _closeAfterCopy = true;
+        return true;
+    }
+
     private void Finish(string? path, bool discarded = false)
     {
-        if (_finished || _committing || _confirming || _closed) return;
+        if (_finished || _committing || _confirming || _closed || DeferCloseForCopy()) return;
         _finished = true;
         if (discarded) Discarded?.Invoke(this, EventArgs.Empty);
         else Completed?.Invoke(this, path);
