@@ -10,11 +10,13 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using TinyClips.App.Controls.Studio;
 using TinyClips.App.Services.Studio;
 using TinyClips.Core.Editing;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
 using TinyClips.Core.Studio;
+using TinyClips.Core.Studio.Editing;
 using TinyClips.Core.Studio.Rendering;
 using Windows.Graphics.Imaging;
 using Windows.Media.Core;
@@ -66,7 +68,8 @@ public sealed partial class VideoTrimmerWindow : Window
     private CancellationTokenSource? _preparing;
     private Window? _child;
     private Task _editorOperation = Task.CompletedTask;
-    private bool _exiting;
+    private bool _closingWithoutResult;
+    private string? _savedCopyPath;
     private StudioMediaFileIdentity? _loadedSource;
     private StudioTrimmerDraft? _committedDraft;
     private readonly CancellationTokenSource _lifetime = new();
@@ -84,7 +87,12 @@ public sealed partial class VideoTrimmerWindow : Window
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
-        AppWindowPlacement.CenterInCurrentWorkAreaAtHalfSize(AppWindow);
+        AppTitleBar.Subtitle = $"{Path.GetFileName(filePath)} · Saved";
+        AutomationProperties.SetHelpText(AppTitleBar, AppTitleBar.Subtitle);
+        AppWindowPlacement.CenterInCurrentWorkAreaAtDipSize(
+            AppWindow, WinRT.Interop.WindowNative.GetWindowHandle(this), 1040, 820);
+        StudioGlyphRow.Attach(EditTools, allowIconOnly: true);
+        StudioGlyphRow.Attach(Marks, allowIconOnly: true);
 
         // WindowChromeController owns: icon-on-activation, DIP minimum enforcement, XamlRoot
         // scale tracking, and cleanup of all three on Closed.
@@ -99,7 +107,6 @@ public sealed partial class VideoTrimmerWindow : Window
         };
 
         _destinationFolder = DescribeFolder(App.Services.GetRequiredService<IClipStorageService>().OutputDirectory(CaptureType.Video));
-        SourceLabel.Text = $"{Path.GetFileName(filePath)} · Saved";
         BuildSpeedMenu();
 
         TrimBar.ValueFormatter = fraction => VideoTrimRange.FormatTime(fraction * _duration);
@@ -121,7 +128,8 @@ public sealed partial class VideoTrimmerWindow : Window
         };
         AppWindow.Closing += (_, args) =>
         {
-            args.Cancel = IsCommitting;
+            if (_closingWithoutResult || !IsCommitting) return;
+            args.Cancel = true;
             if (_preparing is not null) _preparing.Cancel();
             else FocusChild();
         };
@@ -129,7 +137,7 @@ public sealed partial class VideoTrimmerWindow : Window
         _ = LoadAsync();
     }
 
-    /// <summary>Raised once when the window closes. Carries the new copy's path, or null when none was made.</summary>
+    /// <summary>Raised once on a user close, with the new copy's path or null to keep the original.</summary>
     public event EventHandler<string?>? Completed;
 
     /// <summary>
@@ -143,9 +151,7 @@ public sealed partial class VideoTrimmerWindow : Window
     private VideoTrimSnapshot Snapshot() =>
         VideoTrimSnapshot.Create(_duration, _start, _end, RemoveAudioCheck.IsChecked == true, _hasAudioTrack);
 
-    private bool IsBusy =>
-        _isClosed || _isDeletingSource || _isDeletePromptOpen || _isEscapePromptOpen ||
-        IsCommitting || _exiting || _exportsInFlight != 0;
+    private bool IsBusy => _isClosed || _closingWithoutResult || IsCommitting;
 
     internal bool HasReturningAction => _preparing is not null || _child is not null;
 
@@ -156,7 +162,8 @@ public sealed partial class VideoTrimmerWindow : Window
         !IsBusy && !_frameCopy.IsBusy && Player.MediaPlayer is not null;
 
     /// <summary>These actions retain the recording and veto closing or replacing the trimmer.</summary>
-    public bool IsCommitting => _isSaving || _isOpeningStudio || HasReturningAction;
+    public bool IsCommitting => _isSaving || _isOpeningStudio || HasReturningAction ||
+        _isDeletingSource || _isDeletePromptOpen || _isEscapePromptOpen || _exportsInFlight != 0;
 
     // -- Loading --------------------------------------------------------------
 
@@ -289,26 +296,32 @@ public sealed partial class VideoTrimmerWindow : Window
 
         ResultSummary.Text = snapshot.ResultSummary;
         OriginalPolicy.Text = snapshot.OriginalPolicy(_destinationFolder);
-        PrimaryButton.Content = _isSaving ? "Saving…" : snapshot.PrimaryLabel;
+        ToolTipService.SetToolTip(OriginalPolicy, OriginalPolicy.Text);
+        PrimaryLabel.Text = _isSaving ? "Saving…" : snapshot.PrimaryLabel;
+        PrimaryLabel.Glyph = snapshot.Action == VideoTrimAction.Done ? "\uE73E" : StudioGlyphs.SaveRecording;
+        AutomationProperties.SetName(PrimaryButton, PrimaryLabel.Text);
         ToolTipService.SetToolTip(PrimaryButton, snapshot.PrimaryHelp);
         AutomationProperties.SetHelpText(PrimaryButton, $"{snapshot.ResultSummary}. {OriginalPolicy.Text}");
 
         var idle = _ready && !IsBusy;
         PrimaryButton.IsEnabled = idle;
-        CancelButton.IsEnabled = !_isSaving && !_isDeletingSource && !_isOpeningStudio && _child is null;
-        CancelButton.Content = _preparing is null ? "Close" : "Cancel";
+        PrimaryButton.Visibility = _preparing is null ? Visibility.Visible : Visibility.Collapsed;
+        CancelButton.Visibility = _preparing is null ? Visibility.Collapsed : Visibility.Visible;
         ResetButton.IsEnabled = idle && (snapshot.IsEdited || _previewSpeed != 1);
         RemoveAudioCheck.IsEnabled = idle && _hasAudioTrack;
-        RemoveAudioCheck.Content = _ready && !_hasAudioTrack ? "No audio recorded" : "Remove audio from MP4";
+        AutomationProperties.SetHelpText(RemoveAudioCheck, _ready && !_hasAudioTrack
+            ? "No audio recorded." : "Mute the preview and save the video without its recorded sound.");
         SetInButton.IsEnabled = idle;
         SetOutButton.IsEnabled = idle;
         InValue.IsEnabled = idle;
         OutValue.IsEnabled = idle;
-        TrimBar.IsEnabled = _ready && !IsCommitting && !_isDeletingSource;
+        TrimBar.IsEnabled = idle;
+        PlayToggle.IsEnabled = PrevFrameButton.IsEnabled = NextFrameButton.IsEnabled = idle;
+        SpeedButton.IsEnabled = FrameMenuButton.IsEnabled = RetryButton.IsEnabled = idle;
         SelectionMenuButton.IsEnabled = idle;
-        MoreButton.IsEnabled = idle;
+        DeleteVideoButton.IsEnabled = idle;
         OpenInStudioButton.IsEnabled = idle && !_frameCopy.IsBusy;
-        var studioHelp = "Keep the full video as one layer with editable trim and mute settings."
+        var studioHelp = $"{StudioDraftNote.Text} Keep the full video as one layer with editable trim and audio settings."
             + (_previewSpeed == 1 ? "" : " Preview speed only. Studio opens at 1×.");
         ToolTipService.SetToolTip(OpenInStudioButton, studioHelp);
         AutomationProperties.SetHelpText(OpenInStudioButton, studioHelp);
@@ -712,7 +725,7 @@ public sealed partial class VideoTrimmerWindow : Window
             }
         }
 
-        SpeedButton.Content = $"Preview speed: {FormatSpeed(speed)}";
+        SpeedButton.Content = FormatSpeed(speed);
         AutomationProperties.SetName(SpeedButton, $"Preview speed, {FormatSpeed(speed)}");
         if (Player.MediaPlayer is { } player)
         {
@@ -739,7 +752,7 @@ public sealed partial class VideoTrimmerWindow : Window
             return;
         }
 
-        if (_isOpeningStudio || e.OriginalSource is TextBox or ComboBox or Slider)
+        if (IsBusy || e.OriginalSource is TextBox or ComboBox or Slider)
         {
             return;
         }
@@ -824,23 +837,15 @@ public sealed partial class VideoTrimmerWindow : Window
             }
         }
 
-        CloseKeepingOriginal();
+        Close();
     }
 
-    private void OnDone(object sender, RoutedEventArgs e)
-    {
-        if (_preparing is not null) _preparing.Cancel();
-        else if (!_isDeletingSource && !IsCommitting)
-        {
-            CloseKeepingOriginal();
-        }
-    }
+    private void OnCancelPreparation(object sender, RoutedEventArgs e) => _preparing?.Cancel();
 
-    /// <summary>Closes without writing anything: the saved original stays as it is.</summary>
-    private void CloseKeepingOriginal()
+    /// <summary>Replacement, deletion and transfer to Studio are not a request to keep the original.</summary>
+    internal void CloseWithoutCompletion()
     {
-        StopPlayback();
-        Completed?.Invoke(this, null);
+        _closingWithoutResult = true;
         Close();
     }
 
@@ -861,7 +866,7 @@ public sealed partial class VideoTrimmerWindow : Window
         var snapshot = Snapshot();
         if (snapshot.Action == VideoTrimAction.Done)
         {
-            CloseKeepingOriginal();
+            Close();
             return;
         }
 
@@ -889,7 +894,7 @@ public sealed partial class VideoTrimmerWindow : Window
 
         if (result.Path is { } path)
         {
-            Completed?.Invoke(this, path);
+            _savedCopyPath = path;
             Close();
             return;
         }
@@ -1106,6 +1111,7 @@ public sealed partial class VideoTrimmerWindow : Window
 
     private void SetStatus(string message)
     {
+        StatusText.Visibility = Visibility.Visible;
         StatusText.Text = message;
         var peer = FrameworkElementAutomationPeer.FromElement(StatusText)
             ?? FrameworkElementAutomationPeer.CreatePeerForElement(StatusText);
@@ -1144,7 +1150,7 @@ public sealed partial class VideoTrimmerWindow : Window
             var (start, end, duration) = (_start, _end, _duration);
             var settings = App.Services.GetRequiredService<ICaptureSettings>();
             var (rate, width) = (settings.GifFrameRate, settings.GifMaxWidth);
-            SetHandoffControlsEnabled(false);
+            UpdateEditState();
             SetStatus(makeGif ? "Preparing silent GIF at 1x… Esc to cancel." : "Preparing frame… Esc to cancel.");
             CancelButton.Focus(FocusState.Programmatic);
 
@@ -1203,9 +1209,9 @@ public sealed partial class VideoTrimmerWindow : Window
         {
             _preparing = null;
             _child = null;
-            if (!_isClosed && !_exiting)
+            if (!_isClosed && !_closingWithoutResult)
             {
-                SetHandoffControlsEnabled(true);
+                UpdateEditState();
                 SetStatus(message);
                 Activate();
                 (makeGif ? SelectionMenuButton : FrameMenuButton).Focus(FocusState.Keyboard);
@@ -1215,14 +1221,14 @@ public sealed partial class VideoTrimmerWindow : Window
 
     internal void FocusChild()
     {
-        if (_isClosed || _exiting) return;
+        if (_isClosed || _closingWithoutResult) return;
         if (_child is ScreenshotEditorWindow { IsClosed: false } or GifTrimmerWindow { IsClosed: false })
             _child.Activate();
     }
 
     internal Task BeginExit()
     {
-        _exiting = true;
+        _closingWithoutResult = true;
         _preparing?.Cancel();
         return _editorOperation;
     }
@@ -1253,7 +1259,7 @@ public sealed partial class VideoTrimmerWindow : Window
             FlushSeek();
             var handoff = new StudioTrimmerHandoff(_filePath, _loadedSource, Snapshot(), _position, _frameDuration, _previewSpeed);
             if (_committedDraft?.HasSelection(handoff) == false) _committedDraft = null;
-            SetHandoffControlsEnabled(false);
+            UpdateEditState();
             SetStatus(_previewSpeed == 1 ? "Opening Studio…" : "Preview speed only. Studio opens at 1×.");
             var editor = await app.StudioWindows().ContinueTrimmerAsync(
                 handoff, _committedDraft, ChooseStudioDraftAsync, draft => _committedDraft = draft, _lifetime.Token);
@@ -1266,7 +1272,7 @@ public sealed partial class VideoTrimmerWindow : Window
 
             ContinuedInStudio?.Invoke(this, editor);
             _isOpeningStudio = false;
-            Close();
+            CloseWithoutCompletion();
         }
         catch (OperationCanceledException) when (_isClosed)
         {
@@ -1288,7 +1294,7 @@ public sealed partial class VideoTrimmerWindow : Window
             _isOpeningStudio = false;
             if (!_isClosed)
             {
-                SetHandoffControlsEnabled(true);
+                UpdateEditState();
                 OpenInStudioButton.Focus(FocusState.Programmatic);
             }
         }
@@ -1299,7 +1305,7 @@ public sealed partial class VideoTrimmerWindow : Window
         var choice = StudioTrimmerChoice.Cancel;
         var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var panel = new StackPanel { Spacing = 8, MaxWidth = 340, RequestedTheme = RootGrid.RequestedTheme };
-        var flyout = new Flyout { Content = panel, Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
+        var flyout = new Flyout { Content = panel, Placement = FlyoutPlacementMode.TopEdgeAlignedLeft };
         var detail = $"“{name}” already uses this video. A new draft copies the full video, including audio and trimmed-out footage, as one layer. Opening the existing project keeps its own edits and leaves the trimmer open.";
         panel.Children.Add(new TextBlock { Text = detail, TextWrapping = TextWrapping.Wrap });
         Button AddChoice(string label, StudioTrimmerChoice result)
@@ -1321,17 +1327,6 @@ public sealed partial class VideoTrimmerWindow : Window
         flyout.ShowAt(OpenInStudioButton);
         await closed.Task.WaitAsync(token);
         return choice;
-    }
-
-    private void SetHandoffControlsEnabled(bool enabled)
-    {
-        PlayToggle.IsEnabled = enabled;
-        PrevFrameButton.IsEnabled = enabled;
-        NextFrameButton.IsEnabled = enabled;
-        SpeedButton.IsEnabled = enabled;
-        FrameMenuButton.IsEnabled = enabled;
-        RetryButton.IsEnabled = enabled;
-        UpdateEditState();
     }
 
     // -- Delete original ------------------------------------------------------
@@ -1366,6 +1361,7 @@ public sealed partial class VideoTrimmerWindow : Window
             if (!_isClosed)
             {
                 UpdateEditState();
+                DeleteVideoButton.Focus(FocusState.Programmatic);
             }
 
             return;
@@ -1391,21 +1387,27 @@ public sealed partial class VideoTrimmerWindow : Window
             await EditorSourceDeletion.ShowFailureAsync(RootGrid, _filePath, error);
             _isDeletingSource = false;
             UpdateEditState();
+            DeleteVideoButton.Focus(FocusState.Programmatic);
             return;
         }
 
         Discarded?.Invoke(this, EventArgs.Empty);
-        Close();
+        CloseWithoutCompletion();
     }
 
     private void OnWindowClosed(object sender, WindowEventArgs e)
     {
+        if (_isClosed) return;
+        // X, Done, confirmed Escape and a saved copy all report here, before the app's Closed
+        // handler awaits this window's follow-up. A canceled close never reaches this point.
+        var reportResult = !IsBusy;
         _isClosed = true;
         _lifetime.Cancel();
         _seekTimer.Stop();
         _peaksCancellation?.Cancel();
         _frameCopy.Close();
         ReleasePlayer();
+        if (reportResult) Completed?.Invoke(this, _savedCopyPath);
     }
 
     /// <summary>

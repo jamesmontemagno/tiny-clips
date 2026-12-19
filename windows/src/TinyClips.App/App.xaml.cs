@@ -82,7 +82,7 @@ public partial class App : Application
     private readonly List<Action> _deferredScreenshotRecoveries = [];
     private const string NoScreenshotOutputMessage =
         "Choose at least one screenshot output in Settings before capturing.";
-    private Window? _trimmerWindow;
+    private VideoTrimmerWindow? _trimmerWindow;
     private readonly HashSet<VideoTrimmerWindow> _videoTrimmers = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<GifTrimmerWindow> _gifEditors = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Window> _replacedTrimmerWindows = new(ReferenceEqualityComparer.Instance);
@@ -4715,10 +4715,10 @@ public partial class App : Application
 
         // A trimmer that is saving or owns another editor cannot close. Leave it open as its own
         // window; it finalizes its own source when it closes.
-        if (_trimmerWindow is { } previous && previous is not VideoTrimmerWindow { IsCommitting: true })
+        if (_trimmerWindow is { IsCommitting: false } previous)
         {
             _replacedTrimmerWindows.Add(previous);
-            previous.Close();
+            previous.CloseWithoutCompletion();
         }
         var finalizationTask = Task.CompletedTask;
 

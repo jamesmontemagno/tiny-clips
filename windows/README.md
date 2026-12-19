@@ -66,7 +66,11 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   and each frame keeps its real timing.
 - **GIF editor** — Set In and Out with the trim handles or `Ctrl`/`Shift` + left/right arrow on the
   trim bar. **Crop** applies to the whole loop; arrows move it, `Shift` + arrows resize, and `Esc`
-  cancels the draft. **Save Trimmed** writes a new GIF without first measuring it.
+  cancels the crop. **Export frame** saves the displayed frame as a PNG. **Output speed** changes
+  both playback and the saved GIF. Check the dimensions and duration beside **Save Trimmed**,
+  which writes a new GIF. Close with **X** to keep the original instead. The **Original** menu
+  also lets you delete it after confirmation. For a video selection, **Save GIF** returns to the
+  video with a new GIF. **Cancel** or `Esc` returns without saving or asking for confirmation.
   For a size limit, open **Fit to Size** and choose 1, 2, 5, or 10 MB or custom decimal KB/MB.
   **Sharp text** tries fewer motion samples first; **Smooth motion** tries smaller dimensions first.
   Check **Edited** against **Fitted** at **1:1** (drag to pan). **Save fitted copy** writes the exact
@@ -146,23 +150,27 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   pixels. Agent callouts keep the supplied width and minimum height, with a fixed red (`#E5342E`)
   as their style key unless colors are supplied. A legacy `screenshotEditorDefaultTool` of
   `callout` opens **Text** with **Rectangle**.
-  The video trimmer keeps one selection on the source clock: press `I` / `O` to set In and Out at
-  the playhead (Out is not included), `Space` to play the selection, and `Left` / `Right` to step
-  frames. A compact waveform shows the recorded sound. The footer states the result before you
-  save: **Done** for an unchanged saved recording, or **Save a copy** for a new MP4 while the
-  original is kept. Preview speed changes playback only; the MP4 is always 1x. If a save fails,
-  the trimmer stays open with your selection and offers **Retry**. The **Frame** menu's
+- **Video trimmer** — Press `I` / `O` to set In and Out at the playhead (Out is not included),
+  `Space` to play the selection, and `Left` / `Right` to step frames. A compact waveform shows
+  the recorded sound. **Remove audio** mutes the preview and
+  leaves sound out of the copy. **Preview speed** changes playback only; the MP4 is always 1x.
+  The footer shows what you'll get: **Done** for an unchanged recording, or **Save a copy** for
+  a new MP4 that leaves the original intact. If a save fails, the trimmer keeps your selection
+  and offers **Retry**. **X** keeps the original without applying edits. For a new recording,
+  your usual clipboard, Explorer and notification settings still apply. **Delete original…** is
+  separate on the toolbar and asks for confirmation. The **Frame** menu's
   **Copy frame** copies the frame at the playhead at source resolution without saving a file;
   **Save frame as PNG** saves an image. **Annotate this frame** opens the screenshot editor at
   source resolution, even outside the selection. Copy or save there to keep the image.
-  **Selection actions → Make GIF from selection** opens the silent interval from In up to (but not
+  **Selection → Make GIF from selection** opens the silent interval from In up to (but not
   including) Out at 1x in the GIF editor. Select up to 30 seconds (900 frames). Tiny Clips uses
   your GIF frame rate (up to 30 fps) and maximum width, without upscaling. Both actions are
-  UI-only. Press `Esc` to cancel preparation or close the editor to return to the paused video
-  with its marks, preview speed and audio choice unchanged.
-  **Continue in Studio** opens a single video layer at 1x, paused at the playhead or the nearest
-  frame in the selection. You can extend the trim and unmute the original in **Audio**. Keep the
-  source file in place. If the video already has a draft or is a Studio export, choose **New draft
+  UI-only. Choose **Cancel** or press `Esc` during preparation. Closing either editor returns
+  to the paused video with its marks, preview speed and audio choice unchanged.
+  **Continue in Studio** saves the edits as an editable draft, not another MP4. It opens a single
+  video layer at 1x, paused at the playhead or the nearest frame in the selection. You can extend
+  the trim and unmute the original in **Audio**. Keep the source file in place. If the video
+  already has a draft or is a Studio export, choose **New draft
   from this video** to copy the full video into a separate project, or **Open existing project
   unchanged** to leave the trimmer open and return to that project's own edits and layers.
 - **Tiny Clips Studio** — records the screen and the camera as

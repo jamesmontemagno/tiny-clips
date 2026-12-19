@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using TinyClips.App.Controls.Studio;
 using TinyClips.App.ViewModels;
 using TinyClips.Core.Capture;
 using TinyClips.Core.Editing;
@@ -71,19 +72,19 @@ public sealed partial class GifTrimmerWindow : Window
         WindowCaptureVisibility.Register(this);
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
-        AppWindowPlacement.CenterInCurrentWorkAreaAtHalfSize(AppWindow);
+        AppTitleBar.Subtitle = path is null ? "Video selection" : Path.GetFileName(path);
+        AutomationProperties.SetHelpText(AppTitleBar, AppTitleBar.Subtitle);
+        AppWindowPlacement.CenterInCurrentWorkAreaAtDipSize(
+            AppWindow, WinRT.Interop.WindowNative.GetWindowHandle(this), 960, 760);
         _chromeController = new WindowChromeController(this, RootGrid, 600, 500);
+        StudioGlyphRow.Attach(EditTools, allowIconOnly: true);
         RootGrid.RequestedTheme = App.Services.GetRequiredService<ICaptureSettings>().Theme switch
         {
             AppTheme.Light => ElementTheme.Light,
             AppTheme.Dark => ElementTheme.Dark,
             _ => ElementTheme.Default,
         };
-        if (selection is not null)
-        {
-            SaveOriginalButton.Visibility = DeleteSeparator.Visibility = DeleteGifButton.Visibility = Visibility.Collapsed;
-            CancelButton.Content = "Cancel";
-        }
+        OriginalButton.Visibility = OriginalDivider.Visibility = ShowIf(!IsVideoSelection);
         RootGrid.KeyDown += OnRootKeyDown;
         RootGrid.Loaded += OnLoaded;
         AppWindow.Closing += (_, args) => args.Cancel = _committing || _confirming;
@@ -154,7 +155,7 @@ public sealed partial class GifTrimmerWindow : Window
         }
         LimitHint.Text = _invalidLimit ?? "1 KB = 1,000 bytes. 1 MB = 1,000,000 bytes.";
         LimitButton.Content = $"Fit to Size: {label}";
-        LimitButton.MaxWidth = 245;
+        ToolTipService.SetToolTip(LimitButton, LimitButton.Content);
         AutomationProperties.SetName(LimitButton, $"Fit to Size: {label}");
         _ = session.UpdateAsync(session.Edit, limit);
     }
@@ -184,7 +185,7 @@ public sealed partial class GifTrimmerWindow : Window
         TrimBar.EndFraction = edit.Source.Count == 1 ? 1 : Fraction(edit.Last);
         StartLabel.Text = $"In  {edit.First + 1}";
         EndLabel.Text = $"Out  {edit.Last + 1}";
-        CountLabel.Text = $"{session.Edited.Count} of {edit.Source.Count} frames";
+        CountLabel.Text = edit.Source.Count == 1 ? "1 frame selected" : $"{session.Edited.Count} of {edit.Source.Count} frames selected";
         if (_cropping)
         {
             _restoreFit |= session.ShowingFit;
@@ -210,23 +211,43 @@ public sealed partial class GifTrimmerWindow : Window
         var winner = session?.Result?.Winner;
         var measured = session?.Result is { Winner: null };
         EditedButton.IsEnabled = ActualSizeButton.IsEnabled = FitWindowButton.IsEnabled = editable;
-        CropButton.IsEnabled = MoreButton.IsEnabled = TrimBar.IsEnabled = PlayToggle.IsEnabled = SpeedCombo.IsEnabled = editable;
+        CropButton.IsEnabled = TrimBar.IsEnabled = PlayToggle.IsEnabled = SpeedCombo.IsEnabled = editable;
+        OriginalButton.IsEnabled = editable && !IsVideoSelection;
         PrevFrameButton.IsEnabled = editable && GifEdit.AtTime(session!.Samples, _time) > 0;
         NextFrameButton.IsEnabled = editable && GifEdit.AtTime(session!.Samples, _time) + 1 < session.Samples.Count;
         ExportFrameButton.IsEnabled = editable && _frame is not null;
         LimitButton.IsEnabled = editable;
+        CancelButton.Visibility = ShowIf(IsVideoSelection && !_cropping);
         CancelButton.IsEnabled = available;
-        SaveTrimmedButton.Content = fitting ? "Save fitted copy" : _selection is null ? "Save Trimmed" : "Save GIF";
+        SaveLabel.Text = fitting ? "Save fitted copy" : IsVideoSelection ? "Save GIF" : "Save Trimmed";
+        AutomationProperties.SetName(SaveTrimmedButton, SaveLabel.Text);
+        ToolTipService.SetToolTip(SaveTrimmedButton, $"{SaveLabel.Text} (Ctrl+S)");
         SaveTrimmedButton.IsEnabled = editable && session!.CanSave;
         EditedButton.IsChecked = session?.ShowingFit != true;
         FittedButton.IsChecked = session?.ShowingFit == true;
         FittedButton.IsEnabled = editable && winner is not null;
         BusyBar.Visibility = ShowIf(_committing || session?.IsMeasuring == true);
+        AutomationProperties.SetName(BusyBar, _committing ? "Saving" : "Measuring GIF");
         Recovery.Visibility = ShowIf(measured && _error is null && editable);
-        MeasureAction.Content = session?.IsMeasuring == true && _error is null ? "Cancel" : "Retry";
+        MeasureAction.Content = session?.IsMeasuring == true && _error is null ? "Cancel fit" : "Retry";
         MeasureAction.Visibility = ShowIf(available && (_retry is not null ||
             (fitting && _invalidLimit is null && session?.Result is null)));
         ReflowFooter();
+
+        // The footer describes the file Save writes, even when comparing the edited preview.
+        if (_cropping) ResultSummary.Text = "Crop the loop";
+        else if (session is not { Edited.Count: > 0 }) ResultSummary.Text = "GIF";
+        else if (winner is not null)
+        {
+            var frames = winner.Samples.Count == 1 ? "1 frame" : $"{winner.Samples.Count} frames";
+            ResultSummary.Text = $"Fitted GIF · {winner.Width} × {winner.Height} · {frames} · {session.Duration / 100d:0.00} s";
+        }
+        else
+        {
+            var bounds = session.Edit.Bounds;
+            ResultSummary.Text = $"GIF · {bounds.Width} × {bounds.Height} · {session.Duration / 100d:0.00} s";
+        }
+
         if (_committing) SetStatus("Saving…");
         else if (_error is not null) SetStatus(_error);
         else if (_cropping) SetStatus("Drag to crop. Arrows move; Shift + arrows resize. Esc cancels.");
@@ -235,8 +256,7 @@ public sealed partial class GifTrimmerWindow : Window
         else if (session?.IsMeasuring == true) SetStatus("Measuring…");
         else if (winner is not null)
         {
-            SetStatus($"{winner.Width} × {winner.Height} · {winner.Samples.Count} frames · {session!.Duration / 100d:0.00} s\n" +
-                $"{MeasuredSize(winner.ByteCount)} measured ({winner.ByteCount:N0} bytes)");
+            SetStatus($"{MeasuredSize(winner.ByteCount)} measured ({winner.ByteCount:N0} bytes)");
         }
         else if (session?.Result is { } miss && session.Limit is { } cap)
         {
@@ -245,25 +265,27 @@ public sealed partial class GifTrimmerWindow : Window
                 (over == 0 ? "Exactly at the limit; needs 1 byte less." : $"{over:N0} bytes over the limit."));
         }
         else if (fitting) SetStatus("Measurement canceled.");
-        else if (session is not null)
-        {
-            var bounds = session.Edit.Bounds;
-            SetStatus($"{bounds.Width} × {bounds.Height} · {session.Duration / 100d:0.00} s · New GIF");
-        }
+        else if (session is not null) SetStatus(IsVideoSelection
+            ? "Saves a GIF and returns to the video."
+            : "Saves a new GIF. The original is kept.");
     }
 
     private void OnFooterSizeChanged(object sender, SizeChangedEventArgs e) => ReflowFooter();
 
     private void ReflowFooter()
     {
-        var wrap = Footer.ActualWidth < 750 || Recovery.Visibility == Visibility.Visible || _error is not null;
-        Grid.SetColumnSpan(FitPanel, wrap ? 2 : 1);
+        var resultRoom = Footer.ActualWidth - Footer.ColumnSpacing - SaveActions.ActualWidth;
+        var wrap = resultRoom < (MeasureAction.Visibility == Visibility.Visible ? 320 : 216)
+            || Recovery.Visibility == Visibility.Visible || _error is not null;
+        if (Grid.GetRow(SaveActions) == (wrap ? 1 : 0)) return;
+        Grid.SetColumnSpan(ResultPanel, wrap ? 2 : 1);
         Grid.SetRow(SaveActions, wrap ? 1 : 0);
         SaveActions.Margin = new Thickness(0, wrap ? 8 : 0, 0, 0);
     }
 
     private void SetStatus(string message)
     {
+        AutomationProperties.SetHelpText(SaveTrimmedButton, $"{ResultSummary.Text}. {message}");
         if (StatusText.Text == message) return;
         StatusText.Text = message;
         var peer = FrameworkElementAutomationPeer.FromElement(StatusText)
@@ -416,7 +438,8 @@ public sealed partial class GifTrimmerWindow : Window
                     bitmap.Invalidate();
                     PreviewImage.Source = bitmap;
                     TrimBar.PlayheadFraction = Fraction(session.Edited[GifEdit.AtTime(session.Edited, time)].SourceIndex);
-                    CurrentLabel.Text = $"{time / 100d:0.00} / {session.Duration / 100d:0.00} s   ·   Frame {index + 1} / {samples.Count}";
+                    CurrentLabel.Text = $"{time / 100d:0.00} / {session.Duration / 100d:0.00} s";
+                    FrameLabel.Text = $"Frame {index + 1} of {samples.Count}";
                     PrevFrameButton.IsEnabled = index > 0;
                     NextFrameButton.IsEnabled = index + 1 < samples.Count;
                     if (firstPaint)
@@ -487,12 +510,17 @@ public sealed partial class GifTrimmerWindow : Window
     {
         _cropping = active;
         _press = null;
-        PreviewTools.Visibility = FileTools.Visibility = ShowIf(!active);
-        CropReadout.Visibility = CropLayer.Visibility = CropTools.Visibility = ShowIf(active);
+        EditTools.Visibility = ShowIf(!active);
+        CropLayer.Visibility = CropTools.Visibility = ShowIf(active);
         PreviewSurface.IsTabStop = active;
         if (!active) _session?.SelectPreview(_restoreFit);
         Show(_time);
         RefreshActions();
+        if (!active)
+        {
+            AutomationProperties.SetName(PreviewSurface, string.Empty);
+            CropButton.Focus(FocusState.Programmatic);
+        }
     }
 
     private void OnResetCrop(object sender, RoutedEventArgs e)
@@ -685,23 +713,25 @@ public sealed partial class GifTrimmerWindow : Window
         StopPlayback();
         _confirming = true;
         RefreshActions();
+        var deleted = false;
         try
         {
             if (!await EditorSourceDeletion.ConfirmAsync(RootGrid, _filePath, CaptureType.Gif) || _closed) return;
             _session?.Cancel();
             var error = await EditorSourceDeletion.TryDeleteAsync(_filePath);
-            if (error is not null)
-            {
-                await EditorSourceDeletion.ShowFailureAsync(RootGrid, _filePath, error);
-                return;
-            }
+            deleted = error is null;
+            if (error is not null) await EditorSourceDeletion.ShowFailureAsync(RootGrid, _filePath, error);
         }
         finally
         {
             _confirming = false;
-            RefreshActions();
+            if (!deleted && !_closed)
+            {
+                RefreshActions();
+                OriginalButton.Focus(FocusState.Programmatic);
+            }
         }
-        Finish(null, discarded: true);
+        if (deleted) Finish(null, discarded: true);
     }
 
     private async void OnRootKeyDown(object sender, KeyRoutedEventArgs e)
@@ -749,7 +779,7 @@ public sealed partial class GifTrimmerWindow : Window
     private async void OnWindowClosed(object sender, WindowEventArgs e)
     {
         _closed = true;
-        // The system close button bypasses Finish. Report the same result as Close, never after delete.
+        // The system close button bypasses Finish. Keep the original or cancel a video selection.
         if (!_finished) Completed?.Invoke(this, null);
         if (_root is not null) _root.Changed -= OnScaleChanged;
         StopPlayback(cancelSeek: true);

@@ -17,6 +17,7 @@ own `CHANGELOG.md` at the repository root.
 - **Settings → About** now has **Update now** when an update is found. Nightly installs and direct App Installer installs download it there, and Windows closes and reopens Tiny Clips. This is UI-only.
 
 ### Changed
+- The video and GIF editors now have matching playback controls, more room for the preview, and a footer showing what Save will write. Unlike video **Preview speed**, GIF **Output speed** changes the saved file. **Continue in Studio** saves an editable draft, not another MP4.
 - GIF preview shows the first selected frame immediately, keeps long pauses, and reconstructs partial frames before trimming. A failed save keeps the selected frame visible for retry. The title-bar close button now works like **Keep original**, and opening a GIF leaves any open video trimmer alone.
 - The video trimmer was redesigned:
   - A compact waveform shows the recorded sound, and the trim bar and In/Out values read times instead of percentages.
@@ -24,7 +25,7 @@ own `CHANGELOG.md` at the repository root.
   - Frame steps follow the video's own frame rate.
   - The footer states the result before you save: MP4 length, speed, audio, and what happens to the original. Its single primary button reads **Done** for an unchanged recording and **Save a copy** when edited; the original is always kept.
   - **Preview speed** changes playback only; the saved MP4 is always 1x.
-  - Frame actions moved to a **Frame** menu, and **Delete original…** moved to the **…** menu.
+  - **Frame**, **Selection** and **Remove audio** are together on the toolbar. **Delete original…** is separate and still asks for confirmation.
 - Captured GIFs now keep each frame's real timing, so dropped frames or a pause no longer make the GIF play shorter or faster than the recording.
 - Screenshot editor crops are now editable. Choose **Crop** again to see the whole original dimmed with handles on the applied crop, then widen, move, or shrink it; **Select all** and **Apply crop** remove it, and `Esc` resets the selection without uncropping. Annotations stay editable, marks outside the crop are hidden rather than deleted, and undo steps through crops and annotation edits in order. **Copy** and **Save** use the last applied crop, and **Expand canvas to fit annotations** is paused while a crop is applied. Editor-only; no Agent API change.
 - With the countdown off, **Screenshot region** now freezes all eligible displays before the selector takes focus, preserving menus and tooltips. Snap and magnify still work. The **Re-capture screen after region selection** setting was removed. To capture later, use a countdown after selection. (#825)
@@ -36,6 +37,7 @@ own `CHANGELOG.md` at the repository root.
 ### Fixed
 - The floating recording panel now runs its elapsed-time clock on its own window, so the time counts up during video and GIF takes (and holds while paused) instead of staying at 00:00.
 - The GIF setup panel is compact: hidden audio and camera controls no longer leave empty gaps around the duration selector, the duration button keeps its width when you change presets, and capacity notices wrap to the toolbar instead of widening the panel.
+- Closing the video trimmer with **X** keeps the original and runs your usual post-recording actions once. Reopening and closing a saved clip doesn't repeat them.
 - A failed video trimmer save no longer looks like success: render failures are detected, partial files are removed, and the trimmer stays open with your selection and **Retry**. Saving never replaces an existing file with the same name, and the notification says the original was kept.
 
 ## [v2.5.1-windows] - 2026-12-16
