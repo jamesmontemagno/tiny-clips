@@ -728,14 +728,32 @@ public sealed partial class EditorCanvas : UserControl
 
     private IReadOnlyList<Rect> _sensitiveTextBounds = Array.Empty<Rect>();
     private Rect? _activeSensitiveTextBounds;
+    private bool _hideLensesForReview;
+
+    internal void HideLensesForReview(bool hide)
+    {
+        if (_hideLensesForReview == hide) return;
+        _hideLensesForReview = hide;
+        RefreshLenses();
+    }
 
     internal void SetSensitiveTextHighlights(IReadOnlyList<Rect> bounds, Rect? activeBounds = null)
     {
         _sensitiveTextBounds = bounds;
         _activeSensitiveTextBounds = activeBounds;
         PositionSensitiveTextHighlights();
+        // The flyout owns input. Don't cover a title or footer match with canvas controls.
+        ZoomToolbar.Visibility = HintText.Visibility = activeBounds is null ? Visibility.Visible : Visibility.Collapsed;
         if (activeBounds is not null && SensitiveTextLayer.Children.Count > 0)
-            ((FrameworkElement)SensitiveTextLayer.Children[^1]).StartBringIntoView();
+        {
+            var highlight = (FrameworkElement)SensitiveTextLayer.Children[^1];
+            SensitiveTextLayer.StartBringIntoView(new BringIntoViewOptions
+            {
+                TargetRect = new Rect(Canvas.GetLeft(highlight), Canvas.GetTop(highlight), highlight.Width, highlight.Height),
+                HorizontalAlignmentRatio = 0.5,
+                VerticalAlignmentRatio = 0.5,
+            });
+        }
     }
 
     private void PositionSensitiveTextHighlights()
@@ -1322,7 +1340,7 @@ public sealed partial class EditorCanvas : UserControl
         Canvas.SetTop(image, offY + bounds.Y * scale);
         // While reframing, the original outside the applied crop is visible; a lens there would
         // sample beyond what Copy and Save may show, so lenses wait until the crop is applied.
-        var hidden = _controller.IsReframing;
+        var hidden = _controller.IsReframing || _hideLensesForReview;
         image.Visibility = hidden ? Visibility.Collapsed : Visibility.Visible;
         if (hidden)
         {

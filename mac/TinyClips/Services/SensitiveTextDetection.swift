@@ -4,6 +4,7 @@ enum SensitiveTextKind: String, Sendable {
     case email = "Email"
     case phone = "Phone"
     case ipAddress = "IP address"
+    case phrase = "Name or phrase"
 }
 
 struct SensitiveTextMatch: Equatable {
@@ -21,6 +22,29 @@ struct SensitiveTextSuggestion: Identifiable, Sendable {
 }
 
 enum SensitiveTextDetection {
+    struct Phrase {
+        private let pattern: NSRegularExpression
+
+        init(_ phrase: String) throws {
+            let words = phrase.split(whereSeparator: \.isWhitespace)
+            guard !words.isEmpty else { throw PhraseError.empty }
+            let literal = words.map { NSRegularExpression.escapedPattern(for: String($0)) }
+                .joined(separator: #"[\p{Zs}\t]+"#)
+            // Capture the original range in a lookahead so overlapping occurrences are reviewable.
+            let word = #"[\p{L}\p{M}\p{N}\p{Pc}]"#
+            pattern = try NSRegularExpression(pattern: "(?<!\(word))(?=(\(literal))(?!\(word)))",
+                                              options: .caseInsensitive)
+        }
+
+        func matches(in text: String) -> [SensitiveTextMatch] {
+            pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).map {
+                SensitiveTextMatch(kind: .phrase, range: $0.range(at: 1))
+            }
+        }
+
+        private enum PhraseError: Error { case empty }
+    }
+
     static func matches(in text: String) -> [SensitiveTextMatch] {
         var matches: [SensitiveTextMatch] = []
         func collect(_ pattern: String, kind: SensitiveTextKind, accepts: (String) -> Bool = { _ in true }) {

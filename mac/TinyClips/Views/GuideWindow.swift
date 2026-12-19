@@ -197,7 +197,7 @@ private struct GuideWindowView: View {
             }
             sectionCard(title: "Hide sensitive details", icon: "eye.slash") {
                 feature("Solid means covered", "Redact offers blur, pixelate, and solid styles. Use solid for passwords, keys, and other secrets: blur and pixelation can leave the underlying text readable.")
-                feature("Find sensitive text", "Run Find sensitive text in the Redact panel to suggest email addresses, phone numbers, and IP addresses using on-device OCR. Review and approve or dismiss each suggestion, then apply opaque redactions.")
+                feature("Find sensitive text", "In Redact, Find sensitive text suggests email addresses, phone numbers, and IP addresses. Find name or phrase searches the applied crop for whole words on one line, ignoring case and extra spaces. Lenses hide during phrase review. Approve or dismiss each match, then apply opaque covers in one undoable step. On-device OCR can miss text; inspect the entire image before sharing.")
                 feature("Review before sharing", "Detection can miss things. Check the whole image, including annotations and surrounding context, before copying, saving, or sharing it.")
             }
             sectionCard(title: "Frame the result", icon: "photo.on.rectangle") {

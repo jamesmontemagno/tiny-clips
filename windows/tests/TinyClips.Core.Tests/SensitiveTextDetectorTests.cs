@@ -5,6 +5,32 @@ namespace TinyClips.Core.Tests;
 
 public sealed class SensitiveTextDetectorTests
 {
+    [Fact]
+    public void PhraseFindsOnlyWholeOccurrencesAndMapsOriginalWordSpans()
+    {
+        IReadOnlyList<SensitiveTextWord>[] lines =
+        [
+            [new("\U0001f512", new Rect(0, 0, 10, 10)), new("Ann", new Rect(20, 10, 20, 10)), new("Lee,", new Rect(45, 10, 20, 10))],
+            [new("ANN\tLEE", new Rect(40, 30, 50, 10)), new("Ann\u00a0 Lee", new Rect(110, 30, 50, 10))],
+            [new("Ann, Joann Lee, Ann Leeman, Ann\nLee. a@example.com Ann", new Rect(0, 50, 190, 10))],
+            [new("Lee", new Rect(0, 70, 30, 10))],
+        ];
+        var matches = SensitiveTextDetector.Detect(lines, 200, 100, 400, 300,
+            TestContext.Current.CancellationToken, phrase: "  Ann   Lee  ");
+        Assert.Equal(new[] { "Ann Lee", "ANN\tLEE", "Ann\u00a0 Lee" }, matches.Select(m => m.Text));
+        Assert.Equal(new[] { new Rect(36, 24, 98, 42), new Rect(76, 84, 108, 42), new Rect(216, 84, 108, 42) },
+            matches.Select(m => m.Bounds));
+        Assert.Throws<ArgumentException>(() => Detect("a@example.com", " \t "));
+    }
+
+    [Fact]
+    public void PhraseTreatsPunctuationLiterallyAndAllowsOverlappingOccurrences()
+    {
+        Assert.Equal("ZOË [a+b].", Assert.Single(Detect("éZoë [A+B]. ZOË [a+b]. Zoë ABx", "Zoë [A+B].")).Text);
+        Assert.Equal(2, Detect("go go go", "go go").Count);
+        Assert.Single(Detect("\U00010400Ann Ann\U00010400 Ann\u0301 \U0001f512Ann", "Ann"));
+    }
+
     [Theory]
     [InlineData("alice+tag@example.co.uk", "Email address")]
     [InlineData("Contact: alice@example.com.", "Email address")]
@@ -197,8 +223,8 @@ public sealed class SensitiveTextDetectorTests
             100, 100, 100, 100, cancellation.Token));
     }
 
-    private static IReadOnlyList<SensitiveTextSuggestion> Detect(string text) =>
+    private static IReadOnlyList<SensitiveTextSuggestion> Detect(string text, string? phrase = null) =>
         SensitiveTextDetector.Detect(
             new[] { (IReadOnlyList<SensitiveTextWord>)new[] { new SensitiveTextWord(text, new Rect(10, 10, 180, 20)) } },
-            200, 100, 200, 100, TestContext.Current.CancellationToken);
+            200, 100, 200, 100, TestContext.Current.CancellationToken, phrase: phrase);
 }

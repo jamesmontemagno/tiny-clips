@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- In the screenshot editor, **Redact → Find name or phrase** searches the applied crop on your device. Review each match with lenses temporarily hidden, then cover only approved matches in black. Undo and Redo now handle the entire batch for **Find sensitive text** too. OCR can miss text, including phrases split across lines.
 - In the video trimmer, **Annotate this frame** opens the picture at the playhead in the screenshot editor. **Make GIF from selection** opens up to 30 seconds in the GIF editor, silent at 1x. Close either editor to return to the paused video with your edits intact.
 - **Caption finished video** in Studio listens to the whole edit, including replacement narration. Review, replay and correct a draft or import SRT/WebVTT before applying it. The separate finished track keeps your original captions and warns when audio changes. New Studio recordings start in v4 without a finished track. Apps that only support v3 or earlier cannot open them. Studio asks before upgrading an older project on Apply.
 - **Continue in Studio** brings the video trimmer's selection, playhead and Remove audio choice into an editable draft. Preview speed stays in the trimmer. If a project already uses the video, open it unchanged or make a separate draft from the full video.

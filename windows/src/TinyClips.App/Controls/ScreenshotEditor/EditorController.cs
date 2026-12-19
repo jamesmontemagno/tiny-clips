@@ -2448,7 +2448,7 @@ internal sealed partial class EditorController : IDisposable
         AnnotationVisualInvalidated?.Invoke(this, ann);
     }
 
-    /// <summary>Each approved rectangle is a normal annotation and an ordinary Undo step.</summary>
+    /// <summary>Each rectangle stays editable, but Apply records a single Undo step.</summary>
     public bool ApplySensitiveTextRedactions(DocumentRevision revision, IEnumerable<SensitiveTextSuggestion> approved)
     {
         VerifyAccess();
@@ -2465,11 +2465,9 @@ internal sealed partial class EditorController : IDisposable
         if (annotations.Length == 0) return false;
         CancelActiveAnnotation();
         Select(null);
-        foreach (var annotation in annotations)
-        {
-            _annotations.Add(annotation);
-            MarkDirty();
-        }
+        _history.EndGroup();
+        _annotations.AddRange(annotations);
+        MarkDirty();
         AnnotationsStructureChanged?.Invoke(this, EventArgs.Empty);
         return true;
     }
@@ -2717,7 +2715,7 @@ internal sealed partial class EditorController : IDisposable
         }
     }
 
-    public EditorRenderSnapshot CaptureRenderSnapshot(int scalePercent = 100, bool includeBackground = true)
+    public EditorRenderSnapshot CaptureRenderSnapshot(int scalePercent = 100, bool includeBackground = true, bool includeLenses = true)
     {
         VerifyAccess();
         if (!CanExport || _imageOwner is null || _sourceOwner is null) throw new InvalidOperationException("No image ready for export.");
@@ -2728,7 +2726,8 @@ internal sealed partial class EditorController : IDisposable
             : ExportFrameLayout.Create(output.Width, output.Height, 0,
                 ExportFramePreset.Original, ExportHorizontalAlignment.Center, ExportVerticalAlignment.Center);
         var state = new ScreenshotRenderState(
-            CaptureHistoryState().Annotations.Select(entry => entry.Snapshot).ToImmutableArray(),
+            CaptureHistoryState().Annotations.Select(entry => entry.Snapshot)
+                .Where(a => includeLenses || a.Tool != EditTool.Magnify).ToImmutableArray(),
             frame,
             BgStyle,
             BgColor,

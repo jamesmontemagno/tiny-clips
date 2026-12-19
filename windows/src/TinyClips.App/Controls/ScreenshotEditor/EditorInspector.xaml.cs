@@ -59,11 +59,10 @@ public sealed partial class EditorInspector : UserControl
         if (!_inspectorInitializing) _controller.SetCalloutPointerWidth(e.NewValue);
     }
 
-    /// <summary>Raised with the button to anchor the sensitive-text review flyout to.</summary>
-    internal event EventHandler<FrameworkElement>? SensitiveTextRequested;
+    internal event EventHandler<bool>? SensitiveTextRequested;
 
     private void OnFindSensitiveTextClick(object sender, RoutedEventArgs e) =>
-        SensitiveTextRequested?.Invoke(this, FindSensitiveTextButton);
+        SensitiveTextRequested?.Invoke(this, sender == FindNameOrPhraseButton);
 
     internal void SetCropSelectionAvailable(bool available) =>
         ApplyCropButton.IsEnabled = available;

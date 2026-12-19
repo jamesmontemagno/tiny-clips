@@ -144,7 +144,8 @@ public sealed partial class ScreenshotEditorWindow : Window
             Inspector.TextActionRequested += (_, _) => Canvas.InvokeTextAction();
             Inspector.BackgroundImageRequested += OnChooseBackgroundImage;
             Inspector.GalleryImageRequested += async (_, item) => await ChooseBackgroundImageAsync(item.ImagePath);
-            Inspector.SensitiveTextRequested += (_, anchor) => SensitiveTextFlyout.ShowAt(anchor);
+            Inspector.SensitiveTextRequested += (_, phraseSearch) => ShowSensitiveTextReview(phraseSearch);
+            _controller.ToolChanged += (_, _) => { if (SensitiveTextFlyout.IsOpen) SensitiveTextFlyout.Hide(); };
             Canvas.Attach(_controller, settings);
 
             _controller.ImageChanged += OnControllerImageChanged;
@@ -304,7 +305,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         RootGrid.KeyUp -= OnRootKeyUp;
         _initialLoad.TrySetResult(ScreenshotEditorLoadOutcome.Closed);
         _temporaryLease?.Dispose();
-        ClearSensitiveTextReview();
+        EndSensitiveTextReview();
         Inspector.DetachLooks();
         _controller.Dispose();
         UpdateOutputResolutionText();

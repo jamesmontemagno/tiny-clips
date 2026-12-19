@@ -7,6 +7,25 @@ import Combine
 #endif
 
 final class SensitiveTextDetectionTests: XCTestCase {
+    func testWholePhraseFindsOnlyCompleteOccurrencesInOriginalUTF16Ranges() throws {
+        let query = try SensitiveTextDetection.Phrase("  Ann   Lee  ")
+        let text = "🔒 Ann Lee, ANN\tLEE / Ann\u{a0} Lee. Ann, Joann Lee, Ann Leeman, Ann\nLee. a@example.com"
+        let matches = query.matches(in: text)
+        XCTAssertEqual(matches.map { (text as NSString).substring(with: $0.range) }, ["Ann Lee", "ANN\tLEE", "Ann\u{a0} Lee"])
+        XCTAssertTrue(matches.allSatisfy { $0.kind == .phrase })
+        XCTAssertThrowsError(try SensitiveTextDetection.Phrase(" \t "))
+    }
+
+    func testPhraseTreatsPunctuationLiterallyAndAllowsOverlappingOccurrences() throws {
+        let query = try SensitiveTextDetection.Phrase("Zoë [A+B].")
+        let text = "éZoë [A+B]. ZOË [a+b]. Zoë ABx"
+        XCTAssertEqual(query.matches(in: text).map { (text as NSString).substring(with: $0.range) }, ["ZOË [a+b]."])
+        let repeated = try SensitiveTextDetection.Phrase("go go")
+        XCTAssertEqual(repeated.matches(in: "go go go").map(\.range.location), [0, 3])
+        let name = try SensitiveTextDetection.Phrase("Ann")
+        XCTAssertEqual(name.matches(in: "\u{10400}Ann Ann\u{10400} Ann\u{301} 🔒Ann").count, 1)
+    }
+
     func testEmailRangesUseUTF16AndExcludeSurroundingText() {
         let text = "🔒 Contact first.last+tag@example.co.uk, please."
         let matches = SensitiveTextDetection.matches(in: text)
@@ -221,7 +240,9 @@ final class SensitiveTextDetectionTests: XCTestCase {
         await fulfillment(of: [finished], timeout: 2)
         withExtendedLifetime(observer) {}
         XCTAssertEqual(scannedSize, crop.size)
-        let rect = try XCTUnwrap(editor.sensitiveTextSuggestions.first?.rect)
+        let suggestion = try XCTUnwrap(editor.sensitiveTextSuggestions.first)
+        XCTAssertEqual(editor.displayedRect(for: suggestion), CGRect(x: 0.5, y: 0.5, width: 0.25, height: 0.25))
+        let rect = suggestion.rect
         XCTAssertEqual(rect.minX, 0.5, accuracy: 0.0001)
         XCTAssertEqual(rect.minY, 0.25, accuracy: 0.0001)
         XCTAssertEqual(rect.width, 0.125, accuracy: 0.0001)
@@ -229,6 +250,67 @@ final class SensitiveTextDetectionTests: XCTestCase {
         XCTAssertEqual(ScreenshotEditorViewModel.sourceNormalizedRect(
             CGRect(x: 0, y: 0, width: 1, height: 1), inFrame: CGRect(x: 0.25, y: 0.125, width: 0.5, height: 0.25)
         ), CGRect(x: 0.25, y: 0.125, width: 0.5, height: 0.25))
+    }
+
+    @MainActor
+    func testEditingOrCancellingAPhraseRejectsPreviouslyApprovedMatches() async throws {
+        let editor = try makeEditor()
+        editor.selectedTool = .blur
+        let match = SensitiveTextSuggestion(kind: .phrase, text: "Ann Lee", rect: CGRect(x: 0.1, y: 0.1, width: 0.2, height: 0.1))
+        for cancel in [false, true] {
+            editor.setRedactionPhrase("Ann Lee")
+            let finished = expectation(description: "Phrase scanned")
+            let observer = editor.$isFindingSensitiveText.dropFirst().filter { !$0 }.prefix(1)
+                .sink { _ in finished.fulfill() }
+            editor.findSensitiveText(recognize: { _ in [match] })
+            await fulfillment(of: [finished], timeout: 2)
+            withExtendedLifetime(observer) {}
+            editor.approveSensitiveText(match.id)
+            if cancel { editor.cancelSensitiveText() }
+            else { editor.setRedactionPhrase("Different") }
+            editor.applyApprovedSensitiveText()
+            XCTAssertTrue(editor.sensitiveTextSuggestions.isEmpty)
+            XCTAssertFalse(editor.hidesLensesForReview)
+            XCTAssertTrue(editor.annotations.isEmpty)
+            XCTAssertFalse(editor.canUndo)
+        }
+        XCTAssertNil(editor.redactionPhrase)
+    }
+
+    @MainActor
+    func testCropThenWidenDiscardsLatePhraseScanEvenAtOriginalDimensions() async throws {
+        let editor = try makeEditor()
+        editor.selectedTool = .blur
+        editor.setRedactionPhrase("Ann Lee")
+        let started = expectation(description: "Scan started")
+        let returned = expectation(description: "Old scan returned")
+        var resume: CheckedContinuation<[SensitiveTextSuggestion], Never>?
+        editor.findSensitiveText(recognize: { _ in
+            let matches = await withCheckedContinuation { continuation in
+                resume = continuation
+                started.fulfill()
+            }
+            returned.fulfill()
+            return matches
+        })
+        await fulfillment(of: [started], timeout: 2)
+        editor.selectedTool = .crop
+        editor.handleDragEnd(start: CGPoint(x: 0.2, y: 0.1), end: CGPoint(x: 0.8, y: 0.7))
+        XCTAssertTrue(editor.applyCrop())
+        editor.selectedTool = .crop
+        editor.selectEntireImageForCrop()
+        XCTAssertTrue(editor.applyCrop())
+        XCTAssertNil(editor.appliedCropPixelRect)
+        editor.selectedTool = .blur
+        editor.setRedactionPhrase("Ann Lee")
+        let stale = SensitiveTextSuggestion(kind: .phrase, text: "Ann Lee", rect: CGRect(x: 0, y: 0, width: 1, height: 1))
+        resume?.resume(returning: [stale])
+        await fulfillment(of: [returned], timeout: 2)
+        await Task.yield()
+        XCTAssertTrue(editor.sensitiveTextSuggestions.isEmpty)
+        editor.approveSensitiveText(stale.id)
+        editor.applyApprovedSensitiveText()
+        XCTAssertTrue(editor.annotations.isEmpty)
     }
 
     @MainActor
