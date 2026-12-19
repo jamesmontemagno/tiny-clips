@@ -204,7 +204,8 @@ public sealed partial class ScreenshotEditorWindow
         {
             _proposal = recovered ?? _draft?.Propose((ReplacementPlacement)PlacementPicker.SelectedIndex);
             if (_proposal is { } proposal) DescribeProposal(proposal);
-            using var snapshot = _proposal is null ? _controller.CaptureRenderSnapshot(_outputScalePercent)
+            // Review full-resolution pixels even when the current export scale is reduced.
+            using var snapshot = _proposal is null ? _controller.CaptureRenderSnapshot()
                 : _controller.PreviewReplacement(_draft!, _proposal);
             _previewSize = snapshot.State.OutputSize;
             SetReviewSize();

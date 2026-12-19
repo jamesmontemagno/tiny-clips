@@ -36,7 +36,8 @@ public static class ScreenshotReplacementInput
             var decoded = ScreenshotBackgroundDecoder.Decode(path, token, deviceLimit);
             return CopyFrame(new(decoded.BgraPixels, decoded.Width, decoded.Height), deviceLimit, token);
         }
-        ScreenshotBackgroundDecoder.RejectAnimatedPng(file, token);
+        // WIC can return pixels even if the PNG stream was truncated.
+        ScreenshotBackgroundDecoder.RejectAnimatedPng(file, token, requireEnd: true);
         using var stream = file.AsRandomAccessStream();
         var decoder = await BitmapDecoder.CreateAsync(stream).AsTask(token);
         if (decoder.FrameCount != 1 || (decoder.DecoderInformation.CodecId != BitmapDecoder.PngDecoderId &&

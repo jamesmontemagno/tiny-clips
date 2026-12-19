@@ -34,7 +34,8 @@ internal sealed partial class EditorController
     public bool NeedsPrivacyReview => _review.IsRequired;
     public bool IsSwitchingSource { get; private set; }
     public bool IsLayoutFrozen => _isLayoutFrozen;
-    public bool CanPublish => CanExport && !NeedsPrivacyReview && !IsSwitchingSource;
+    public bool CanPublish => CanExport && !NeedsPrivacyReview && !IsSwitchingSource
+        && (!HasReplacement || ActiveAnnotation is null);
     public DocumentRevision Revision => _revision.Current;
     public event EventHandler? ReplacementControlsChanged;
     public event EventHandler? ReplacementSourceChanged;

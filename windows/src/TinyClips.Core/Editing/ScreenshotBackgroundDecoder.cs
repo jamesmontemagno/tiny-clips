@@ -118,7 +118,7 @@ public static class ScreenshotBackgroundDecoder
         return new ScreenshotBackgroundPixels(pixels, width, height);
     }
 
-    internal static void RejectAnimatedPng(Stream stream, CancellationToken cancellationToken)
+    internal static void RejectAnimatedPng(Stream stream, CancellationToken cancellationToken, bool requireEnd = false)
     {
         Span<byte> header = stackalloc byte[8];
         var count = stream.Read(header);
@@ -133,12 +133,17 @@ public static class ScreenshotBackgroundDecoder
             stream.ReadExactly(header);
             var length = BinaryPrimitives.ReadUInt32BigEndian(header);
             if (header[4..].SequenceEqual("acTL"u8))
-                throw new InvalidDataException("Animated backgrounds are not supported. Choose a still image.");
+                throw new InvalidDataException("Animated images are not supported. Choose a still image.");
             if (length > stream.Length - stream.Position - 4)
-                throw new InvalidDataException("The background image is incomplete or damaged.");
-            if (header[4..].SequenceEqual("IDAT"u8) || header[4..].SequenceEqual("IEND"u8)) break;
+                throw new InvalidDataException("The image is incomplete or damaged.");
+            if (header[4..].SequenceEqual("IEND"u8) || (!requireEnd && header[4..].SequenceEqual("IDAT"u8)))
+            {
+                stream.Position = 0;
+                return;
+            }
             stream.Seek((long)length + 4, SeekOrigin.Current);
         }
+        if (requireEnd) throw new InvalidDataException("The PNG image is incomplete.");
         stream.Position = 0;
     }
 }

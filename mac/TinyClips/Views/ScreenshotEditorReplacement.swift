@@ -108,6 +108,7 @@ struct ScreenshotReplacementTransform {
         a.rect.size.height *= y
         a.points = a.points.map(point)
         a.lineWidth *= scale
+        a.arrowSizeScale *= scale
         a.outlineWidth *= scale
         a.shapeParameters.cornerRadius *= scale
         a.pointer.strokeWidth *= scale

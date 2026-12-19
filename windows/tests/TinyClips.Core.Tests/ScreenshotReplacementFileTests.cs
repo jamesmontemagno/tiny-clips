@@ -16,6 +16,22 @@ public sealed class ScreenshotReplacementFileTests : IDisposable
         }, () => true, TestContext.Current.CancellationToken);
 
     [Fact]
+    public async Task ReadOnlyReplacementDecodesPhysicalPixelsAndRejectsATruncatedPng()
+    {
+        using var original = new SkiaSharp.SKBitmap(120, 80);
+        using var encoded = original.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+        var bytes = encoded.ToArray();
+        var path = Name("source.png");
+        var token = TestContext.Current.CancellationToken;
+        File.WriteAllBytes(path, bytes);
+        using var image = await ScreenshotReplacementInput.ReadAsync(path, 4096, token);
+        Assert.Equal((120, 80), (image.PixelWidth, image.PixelHeight));
+        Assert.Equal(bytes, File.ReadAllBytes(path));
+        File.WriteAllBytes(path, bytes[..^12]);
+        await Assert.ThrowsAsync<InvalidDataException>(() => ScreenshotReplacementInput.ReadAsync(path, 4096, token));
+    }
+
+    [Fact]
     public async Task OnlyTheLastSuccessfulCopyCanBeUpdatedAndInputProtectionSurvivesUndo()
     {
         File.WriteAllText(Name("initial.png"), "original");

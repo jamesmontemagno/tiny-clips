@@ -214,16 +214,16 @@ class ScreenshotEditorViewModel: ObservableObject {
     /// The canvas size is held while a drag is in progress so the image does not rescale under the pointer.
     @Published private var frozenAnnotationOverflow: AnnotationOverflowInsets?
     private var pencilPoints: [CGPoint] = []
-    private var isAdjustingSelectedLineWidth = false
+    @Published private var isAdjustingSelectedLineWidth = false
     private var didRecordLineWidthAdjustment = false
-    private var isAdjustingSelectedFillOpacity = false
+    @Published private var isAdjustingSelectedFillOpacity = false
     private var didRecordFillOpacityAdjustment = false
-    private var isAdjustingSelectedArrowShape = false
+    @Published private var isAdjustingSelectedArrowShape = false
     private var didRecordArrowShapeAdjustment = false
     private var isAdjustingLens = false
     private var didRecordLensAdjustment = false
     private var lensPreviews: [UUID: LensPreview] = [:]
-    private var isAdjustingPointer = false
+    @Published private var isAdjustingPointer = false
     private var didRecordPointerAdjustment = false
     private(set) var imagePixelSize: CGSize = .zero
     @Published var isReplacingImage = false
@@ -251,7 +251,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     private var redoStack: [EditorHistoryEntry] = []
     private var pendingDragHistoryState: EditorCanvasState?
     private var didChangePendingDrag = false
-    private var isGroupingTextStyleEdit = false
+    @Published private var isGroupingTextStyleEdit = false
 
     private var initialBackgroundStyle: ExportBackgroundStyle
     private var initialBackgroundColor: Color
@@ -696,10 +696,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         let end = CGPoint(x: line.end.x * size.width, y: line.end.y * size.height)
         let outline: [CGPoint]
         if ann.tool == .arrow {
-            outline = ArrowGeometry.build(
-                start: start, end: end, width: ann.lineWidth, options: ann.arrow,
-                startCap: ann.startCap, join: ann.lineJoin
-            ).points
+            outline = ann.arrowOutline(start: start, end: end).points
         } else {
             outline = LineGeometry.outline(
                 start: start, end: end, width: ann.lineWidth, startCap: ann.startCap, endCap: ann.endCap
@@ -3109,8 +3106,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         case .arrow, .line:
             let line = scaledLinePoints(for: annotation, imageSize: size, origin: .zero)
             let outline = annotation.tool == .arrow
-                ? ArrowGeometry.build(start: line.start, end: line.end, width: annotation.lineWidth, options: annotation.arrow,
-                                      startCap: annotation.startCap, join: annotation.lineJoin).points
+                ? annotation.arrowOutline(start: line.start, end: line.end).points
                 : LineGeometry.outline(start: line.start, end: line.end, width: annotation.lineWidth,
                                        startCap: annotation.startCap, endCap: annotation.endCap)
             let reach = annotation.strokeAlignment == .inside ? 0 : annotation.outlineWidth
@@ -4240,14 +4236,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             // Build in the y-down space the geometry is defined in, then flip into the context.
             // `contentOffset.y` is the bottom inset, so flip around the image's top edge, which
             // stays correct when the top and bottom insets differ.
-            let outline = ArrowGeometry.build(
-                start: startTopLeft,
-                end: endTopLeft,
-                width: strokeWidth,
-                options: annotation.arrow,
-                startCap: annotation.startCap,
-                join: annotation.lineJoin
-            )
+            let outline = annotation.arrowOutline(start: startTopLeft, end: endTopLeft)
             var flip = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: imageOutputHeight + contentOffset.y)
             if let flipped = outline.path.copy(using: &flip) {
                 drawBodyCG(flipped, annotation: annotation, in: ctx)

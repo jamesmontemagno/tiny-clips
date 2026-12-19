@@ -29,6 +29,7 @@ public sealed class ScreenshotReplacementTests
         var mapped = fit.Marks[1];
         Assert.Equal(arrow.Arrow, mapped.Arrow);
         Assert.Equal(3, mapped.Thickness);
+        Assert.Equal(ScreenshotCropFrame.VisualBounds(arrow).Height * 1.5, ScreenshotCropFrame.VisualBounds(mapped).Height, 3);
         Assert.Equal(4.5, mapped.OutlineWidth);
         Assert.Equal(new Vector2(74.5f, 14.5f), mapped.Points[0]);
         Assert.Equal(new Vector2(14.5f, 44.5f), mapped.Points[1]);

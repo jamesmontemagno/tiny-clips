@@ -32,7 +32,7 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         let crop = CGRect(x: 100, y: 25, width: 250, height: 150)
         XCTAssertTrue(applyCrop(editor, to: crop, sourceSize: editor.imagePixelSize))
         let arrow = ScreenshotAnnotation(tool: .arrow, rect: CGRect(x: 0.75, y: 0.5, width: -0.25, height: 0),
-                                         color: .red, lineWidth: 4, text: "", points: [])
+                                         color: .red, lineWidth: 1, text: "", points: [])
         var label = ScreenshotAnnotation(tool: .callout, rect: CGRect(x: 0.3, y: 0.4, width: 0.25, height: 0.2),
                                          color: .blue, lineWidth: 2, text: "Check", points: [CGPoint(x: 0.25, y: 0.75)])
         label.rotation = .pi / 4
@@ -49,7 +49,8 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         draft.placeMarks(from: editor, placement: .fit)
         XCTAssertEqual(draft.appliedCropPixelRect, CGRect(x: 400, y: 50, width: 500, height: 300))
         XCTAssertEqual(draft.annotations[0].rect.size.width * 1200, -200, accuracy: 0.001)
-        XCTAssertEqual(draft.annotations[0].lineWidth, 8)
+        XCTAssertEqual(draft.annotations[0].lineWidth, 2)
+        XCTAssertEqual(draft.markBounds(draft.annotations[0]).height, editor.markBounds(arrow).height * 2, accuracy: 0.001)
         XCTAssertEqual(draft.annotations[1].points[0].x * 1200, 400, accuracy: 0.001)
         XCTAssertEqual(draft.annotations[1].rotation, label.rotation)
         XCTAssertEqual(draft.annotations[1].fontSize * 1200, label.fontSize * 800, accuracy: 0.001)
