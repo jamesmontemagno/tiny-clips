@@ -431,6 +431,49 @@ final class GifTrimmerTimingTests: XCTestCase {
         XCTAssertEqual(video.releases, 1)
     }
 
+    @MainActor
+    func testFileSizeShowsReadableDecimalUnitsAndKeepsStrictLimitDifferencesVisible() {
+        let cap = 1_000_000
+        let separator = Locale.current.decimalSeparator ?? "."
+        XCTAssertEqual(GifTrimmerViewModel.fileSizeStatus(512, limit: cap), "File size: 512 bytes")
+        XCTAssertEqual(GifTrimmerViewModel.fileSizeStatus(214_023, limit: cap), "File size: 214 KB")
+        XCTAssertTrue(GifTrimmerViewModel.fileSizeStatus(214_023, limit: cap, includingBytes: true).contains("\(214_023.formatted()) bytes"))
+        XCTAssertEqual(GifTrimmerViewModel.fileSizeStatus(1_249_678, limit: 2 * cap), "File size: 1\(separator)25 MB")
+        XCTAssertEqual(GifTrimmerViewModel.fileSizeStatus(cap - 1, limit: cap), "File size: 999\(separator)999 KB")
+        XCTAssertEqual(GifTrimmerViewModel.fileSizeStatus(cap, limit: cap), "Smallest tried: 1 MB. At the limit; needs 1 byte less.")
+        XCTAssertEqual(GifTrimmerViewModel.fileSizeStatus(cap + 1, limit: cap), "Smallest tried: 1\(separator)000001 MB. 1 byte over limit.")
+    }
+
+    @MainActor
+    func testComparingAndCancelingCropKeepsMeasuredOutputDistinctFromSourceSelection() async throws {
+        let images = try makeData().frames
+        let input = VideoFrames([images[0], images[0], images[2]])
+        let model = GifTrimmerViewModel(source: try input.source(starts: [0, 0.1, 0.6], end: 0.8), sourceURL: nil)
+        defer { model.close() }
+        model.preset = 1
+        await model.measurementTask?.value
+        await model.previewTask?.value
+        let winner = try XCTUnwrap(model.winner)
+        let summary = model.outputSummary
+        XCTAssertTrue(summary.contains("64 × 32 · 2 frames"))
+        model.seekTo(frame: 1)
+        model.selectPreview(fitted: false)
+        model.startCrop()
+        model.draft = CGRect(x: 0, y: 0, width: 40, height: 20)
+        model.finishCrop(apply: false)
+        XCTAssertFalse(model.showingFitted)
+        XCTAssertEqual(model.currentFrameIndex, 1)
+        XCTAssertEqual(model.selectionSummary, "3 of 3 source frames selected")
+        XCTAssertEqual(model.outputSummary, summary)
+        XCTAssertTrue(model.status.hasPrefix("File size: "))
+        XCTAssertTrue(model.statusDetail.contains("\(winner.byteCount.formatted()) bytes"))
+        XCTAssertTrue(model.canSave)
+        model.trimStartFrame = 1
+        XCTAssertNil(model.winner)
+        XCTAssertFalse(model.canSave)
+        XCTAssertNotEqual(model.outputSummary, summary)
+    }
+
     func testVideoSelectionReplaysRelativeFramesAndBothGridsRetainTheLastState() throws {
         let video = VideoFrames(try makeData().frames)
         XCTAssertThrowsError(try video.source(starts: [0.1], end: 1))

@@ -232,9 +232,9 @@ private struct GuideWindowView: View {
             }
             sectionCard(title: "Edit a GIF", icon: "crop") {
                 feature("Check the loop", "Set In and Out, choose the speed, and play the selection. Crop applies to every frame. Arrows move the crop, Option + arrows resize it, and Esc cancels. Use Frame to copy or save the current frame or save all source frames.")
-                feature("Save your edit", "With File size limit set to Off, Save a Copy writes a new GIF beside the original and keeps earlier edits. Use Save GIF for an unsaved take or a video selection.")
-                feature("Meet a size limit", "Set File size limit to a preset such as Under 5 MB or enter decimal KB or MB. Sharp text tries fewer motion samples first. Smooth motion tries smaller dimensions first. Compare Edited and Fitted at 1:1 and drag to pan. Save Fitted Copy writes that exact GIF under the limit and keeps the original file.")
-                feature("If the loop is still too large", "Check the smallest measured size. Crop, shorten the selection, raise the limit, or turn it off. Fitting never cuts time from the loop.")
+                feature("Save your edit", "With File Size Limit off, Save a Copy writes a new GIF beside the original and keeps earlier edits. Use Save GIF for an unsaved take or a video selection. The trash button asks before deleting the original.")
+                feature("Meet a size limit", "Set File Size Limit to a preset such as Under 5 MB or enter decimal KB or MB. Sharp text tries fewer frames first. Smooth motion tries smaller dimensions first. Compare Edited and Fitted at 1:1 and drag to pan. File size shows what Save Fitted Copy will write. Hover over the size for the exact byte count.")
+                feature("If the loop is still too large", "Check the smallest size and choose Adjust to crop, shorten the selection, raise the limit, or turn it off. Fitting never cuts time from the loop.")
             }
         }
     }

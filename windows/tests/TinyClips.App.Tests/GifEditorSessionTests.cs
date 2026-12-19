@@ -42,6 +42,19 @@ public sealed class GifEditorSessionTests
     }
 
     [Fact]
+    public void FileSizeShowsReadableDecimalUnitsAndKeepsStrictLimitDifferencesVisible()
+    {
+        const long cap = 1_000_000;
+        Assert.Equal("File size: 512 bytes", GifEditorSession.FileSizeStatus(512, cap));
+        Assert.Equal("File size: 214 KB", GifEditorSession.FileSizeStatus(214_023, cap));
+        Assert.Contains($"{214_023:N0} bytes", GifEditorSession.FileSizeStatus(214_023, cap, includeBytes: true));
+        Assert.Equal($"File size: {1.25m} MB", GifEditorSession.FileSizeStatus(1_249_678, 2 * cap));
+        Assert.Equal($"File size: {999.999m} KB", GifEditorSession.FileSizeStatus(cap - 1, cap));
+        Assert.Equal("Smallest tried: 1 MB. At the limit; needs 1 byte less.", GifEditorSession.FileSizeStatus(cap, cap));
+        Assert.Equal($"Smallest tried: {1.000001m} MB. 1 byte over limit.", GifEditorSession.FileSizeStatus(cap + 1, cap));
+    }
+
+    [Fact]
     public async Task LatestCropOwnsTheOnlySaveableResultAndSwitchingViewsKeepsTheInstant()
     {
         var token = TestContext.Current.CancellationToken;
@@ -67,7 +80,12 @@ public sealed class GifEditorSessionTests
         session.PreviewDisplayed(fitted);
         Assert.True(session.CanSave);
         Assert.Equal(255, (await session.ReadAsync(60, false, token)).BgraPixels[0]);
+        var summary = session.OutputSummary;
+        Assert.Contains("4 × 2 · 2 frames", summary);
         session.SelectPreview(false);
+        Assert.Equal("3 of 3 source frames selected", session.SelectionSummary);
+        Assert.Equal(summary, session.OutputSummary);
+        Assert.True(session.CanSave);
         Assert.Equal(255, (await session.ReadAsync(60, false, token)).BgraPixels[0]);
         Assert.Equal(8, (await session.ReadAsync(60, true, token)).Width);
         Assert.Same(fitted, session.Result?.Winner);
@@ -75,6 +93,7 @@ public sealed class GifEditorSessionTests
         session.PreviewDisplayed(fitted);
         Assert.False(session.CanSave);
         Assert.Null(session.Result);
+        Assert.DoesNotContain("2 frames", session.OutputSummary);
         await Assert.ThrowsAsync<InvalidOperationException>(() => session.SaveAsync("invalid.gif", token));
     }
 

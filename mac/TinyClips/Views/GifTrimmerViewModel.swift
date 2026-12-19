@@ -84,27 +84,54 @@ final class GifTrimmerViewModel: ObservableObject {
     var limitLabel: String {
         if preset == 0 { return "Off" }
         if preset > 0 { return "Under \(preset) MB" }
-        if limit?.bytes == 0 { return "Custom" }
+        if limit?.bytes == 0 { return "Custom Limit" }
         return "Under \(customAmount) \(megabytes ? "MB" : "KB")"
     }
-    var status: String {
-        if let saveError { return saveError }
-        if let previewError { return previewError }
-        if isCropping { return "Drag to crop. Arrows move, Option + arrows resize. Esc cancels." }
-        if isMeasuring { return "Measuring…" }
-        if let fitError { return fitError }
-        if let winner {
-            let size = ByteCountFormatter.string(fromByteCount: Int64(winner.byteCount), countStyle: .decimal)
-            return "\(winner.file.width) × \(winner.file.height) · \(winner.samples.count) frames · \(durationLabel) · \(size) measured (\(winner.byteCount.formatted()) bytes)"
-        }
-        if let smallest, let limit {
-            let over = smallest - limit.bytes
-            let detail = over == 0 ? "Exactly at the limit; needs 1 byte less." : "\(over.formatted()) bytes over the limit."
-            return "Smallest tried: \(smallest.formatted()) bytes. \(detail)"
-        }
-        if preset != 0 { return "Measurement canceled." }
-        return "\(Int(edit.size.width)) × \(Int(edit.size.height)) · \(edit.samples.count) frames · \(durationLabel)"
+    var selectionSummary: String {
+        totalFrames == 1 ? "1 source frame selected" : "\(edit.samples.count) of \(totalFrames) source frames selected"
     }
+    var outputSummary: String {
+        if let winner {
+            let frames = winner.samples.count == 1 ? "1 frame" : "\(winner.samples.count) frames"
+            return "Fitted · \(winner.file.width) × \(winner.file.height) · \(frames) · \(durationLabel)"
+        }
+        return "\(preset == 0 ? "GIF" : "Edited") · \(Int(edit.size.width)) × \(Int(edit.size.height)) · \(durationLabel)"
+    }
+    var status: String { statusMessage(includingBytes: false) }
+    var statusDetail: String { statusMessage(includingBytes: true) }
+
+    private func statusMessage(includingBytes: Bool) -> String {
+        if let bytes = winner?.byteCount ?? smallest, let limit {
+            let size = Self.fileSizeStatus(bytes, limit: limit.bytes, includingBytes: includingBytes)
+            if let error = saveError ?? previewError { return "\(size)\n\(error)" }
+            if winner != nil, !previewedWinner, !showingFitted { return "\(size) · Preview Fitted to save." }
+            return size
+        }
+        if let error = saveError ?? previewError ?? fitError { return error }
+        if isMeasuring { return "Measuring…" }
+        if preset != 0 { return "Measurement canceled." }
+        return source.isVideo ? "Saves a GIF and returns to the video." : ""
+    }
+
+    static func fileSizeStatus(_ bytes: Int, limit: Int, includingBytes: Bool = false) -> String {
+        func size(_ count: Int, cap: Int? = nil) -> String {
+            if count < 1_000 { return count == 1 ? "1 byte" : "\(count.formatted()) bytes" }
+            let mb = count >= 1_000_000
+            let amount = Decimal(count) / Decimal(mb ? 1_000_000 : 1_000)
+            // Within half a rounding step, keep enough digits to show which side of the limit we're on.
+            let nearLimit = cap.map { abs(count - $0) <= (mb ? 5_000 : 50) } ?? false
+            let digits = nearLimit ? 6 : (mb ? 2 : 1)
+            let value = amount.formatted(.number.precision(.fractionLength(0...digits)))
+            let label = "\(value) \(mb ? "MB" : "KB")"
+            return includingBytes ? "\(label) (\(count.formatted()) bytes)" : label
+        }
+
+        let label = size(bytes, cap: limit)
+        if bytes < limit { return "File size: \(label)" }
+        let reason = bytes == limit ? "At the limit; needs 1 byte less" : "\(size(bytes - limit)) over limit"
+        return "Smallest tried: \(label). \(reason)."
+    }
+
     var durationLabel: String { String(format: "%.2f s", trimmedDurationSeconds) }
 
     convenience init(gifData: GifCaptureData, schedulePlayback: PlaybackScheduler? = nil) {

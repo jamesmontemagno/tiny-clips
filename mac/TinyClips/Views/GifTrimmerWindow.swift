@@ -201,9 +201,10 @@ final class GifTrimmerWindow: NSWindow, NSWindowDelegate {
     override func validateMenuItem(_ item: NSMenuItem) -> Bool {
         let copy = item.action == NSSelectorFromString("copy:")
         guard copy || menuActions.handles(item.action) else { return super.validateMenuItem(item) }
-        guard isKeyWindow, attachedSheet == nil, let model, !model.isSaving, !model.isCropping else { return false }
+        guard isKeyWindow, let model else { return false }
+        if item.action == NSSelectorFromString("trimmerSaveTrimmed:") { item.title = model.saveTitle }
+        guard attachedSheet == nil, !model.isSaving, !model.isCropping else { return false }
         if item.action == NSSelectorFromString("trimmerSaveTrimmed:") {
-            item.title = model.saveTitle
             return model.canSave && menuActions.saveTrimmed != nil
         }
         if copy || item.action == NSSelectorFromString("trimmerCopyFrame:") || item.action == NSSelectorFromString("trimmerSaveFrame:") {
@@ -231,34 +232,51 @@ private struct GifTrimmerView: View {
     @State private var showDeleteConfirmation = false
     @State private var showEscapeConfirmation = false
     @State private var escapePrompt: TrimmerEscapePrompt = .closeTrimmer
-    @FocusState private var startFocused: Bool
+    private enum Control: Hashable { case crop, inPoint, recovery }
+    @State private var cropInvoker: Control = .crop
+    @FocusState private var focus: Control?
+    @AccessibilityFocusState private var accessibleFocus: Control?
+
+    private var outputDescription: String {
+        let detail = model.statusDetail
+        return detail.isEmpty ? model.outputSummary : "\(model.outputSummary). \(detail)"
+    }
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             toolbar
             GifEditorPreview(model: model, actualSize: actualSize)
-            transport.disabled(model.isCropping)
-            Divider()
-            footer.disabled(model.isCropping)
+            if !model.isCropping {
+                transport
+                Divider()
+                footer
+            }
         }
-        .padding(16)
+        .padding(12)
         .frame(minWidth: 560, minHeight: 460)
         .disabled(model.isSaving)
         .overlay { if model.isSaving { ProgressOverlayView(title: "Saving…") } }
         .trimmerEscapeConfirmation(escapePrompt, media: .gif, isPresented: $showEscapeConfirmation, onConfirm: { onDone(nil) })
         .confirmationDialog(
-            sourceURL.map { "Delete \($0.lastPathComponent)?" } ?? "Discard this unsaved GIF?",
+            "Delete \(sourceURL?.lastPathComponent ?? "the original GIF")?",
             isPresented: $showDeleteConfirmation, titleVisibility: .visible
         ) {
-            Button(sourceURL == nil ? "Discard GIF" : "Delete GIF") { deleteSource() }
+            Button("Delete Original", role: .destructive, action: deleteSource)
             Button("Cancel", role: .cancel) {}.keyboardShortcut(.defaultAction)
         } message: {
-            Text("This permanently discards the GIF and closes the editor. This cannot be undone.")
+            Text("This permanently deletes the original GIF and closes the editor. This cannot be undone.")
         }
         .onAppear(perform: configureMenuActions)
-        .onChange(of: model.status) { _, status in
+        .onChange(of: model.isCropping) { _, cropping in
+            if !cropping {
+                let target = model.smallest == nil ? Control.crop : cropInvoker
+                focus = target
+                accessibleFocus = target
+            }
+        }
+        .onChange(of: outputDescription) { _, description in
             if !model.isCropping, window?.isKeyWindow == true {
-                AccessibilityNotification.Announcement(status).post()
+                AccessibilityNotification.Announcement(description).post()
             }
         }
     }
@@ -268,148 +286,191 @@ private struct GifTrimmerView: View {
         if model.isCropping {
             HStack {
                 let rect = model.draft ?? model.source.canvas
-                Text("\(Int(rect.width)) × \(Int(rect.height)) px at \(Int(rect.minX)), \(Int(rect.minY))")
-                    .monospacedDigit()
-                Spacer()
-                Button("Reset") { model.draft = nil }
-                Button("Cancel") { model.finishCrop(apply: false) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(Int(rect.width)) × \(Int(rect.height)) px at \(Int(rect.minX)), \(Int(rect.minY))")
+                        .fontWeight(.semibold).monospacedDigit()
+                    Text("Arrows move · Option + arrows resize · Esc cancels")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Button("Reset") { model.draft = nil }.accessibilityLabel("Reset crop to full canvas")
+                Button("Cancel") { model.finishCrop(apply: false) }.accessibilityLabel("Cancel crop")
                 Button("Apply Crop") { model.finishCrop(apply: true) }
                     .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
             }
         } else {
-            HStack(spacing: 12) {
-                Picker("Preview", selection: Binding(get: { model.showingFitted }, set: { model.selectPreview(fitted: $0) })) {
-                    Text("Edited").tag(false)
-                    Text("Fitted").tag(true).disabled(model.winner == nil)
-                }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
-                Picker("Zoom", selection: $actualSize) {
-                    Text("Fit Window").tag(false)
-                    Text("1:1").tag(true)
-                }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
-                .help("At 1:1, each GIF pixel uses one display pixel. Drag to pan.")
-                Spacer()
-                Button("Crop", systemImage: "crop") { model.startCrop() }.help("Crop the whole loop")
-                Menu {
-                    Button("Save Frame", systemImage: "square.and.arrow.down", action: saveCurrentFrame)
-                        .disabled(model.currentFrameCGImage == nil)
-                    Button("Copy Frame", systemImage: "doc.on.doc", action: copyCurrentFrame)
-                        .disabled(model.currentFrameCGImage == nil)
-                    if !model.source.isVideo {
-                        Button("Save All Frames", systemImage: "photo.stack", action: saveAllFrames)
-                        Divider()
-                        Button(sourceURL == nil ? "Discard GIF…" : "Delete GIF…", systemImage: "trash", role: .destructive) {
-                            model.stopPlayback()
-                            showDeleteConfirmation = true
-                        }
+            HStack(spacing: 8) {
+                Button("Crop", systemImage: "crop") { cropInvoker = .crop; model.startCrop() }
+                    .fixedSize().help("Crop the whole loop")
+                    .focused($focus, equals: .crop).accessibilityFocused($accessibleFocus, equals: .crop)
+                frameMenu
+                Spacer(minLength: 0)
+                Text("Output speed").foregroundStyle(.secondary).fixedSize()
+                Picker("Output speed", selection: $model.speed) {
+                    ForEach(GifTrimmerViewModel.speedOptions, id: \.self) { speed in
+                        Text("\(speed.formatted())×").tag(speed)
                     }
-                } label: { Label("More", systemImage: "ellipsis.circle").labelStyle(.iconOnly) }
-                .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("More GIF actions")
+                }
+                .labelsHidden().pickerStyle(.menu).fixedSize().accessibilityLabel("Output speed")
+                .help("Change the speed of both the preview and the saved GIF.")
+                fitButton
+                if sourceURL != nil, !discardsCaptureOnCancel, !model.source.isVideo {
+                    Button("Delete Original…", systemImage: "trash", role: .destructive) {
+                        model.stopPlayback()
+                        showDeleteConfirmation = true
+                    }
+                    .labelStyle(.iconOnly).help("Delete the original GIF after confirmation")
+                }
             }
         }
     }
 
+    private var frameMenu: some View {
+        Menu {
+            Button("Save Frame", systemImage: "square.and.arrow.down", action: saveCurrentFrame)
+                .disabled(model.currentFrameCGImage == nil)
+            Button("Copy Frame", systemImage: "doc.on.doc", action: copyCurrentFrame)
+                .disabled(model.currentFrameCGImage == nil)
+            if !model.source.isVideo {
+                Divider()
+                Button("Save All Source Frames", systemImage: "photo.stack", action: saveAllFrames)
+                    .help("Save every source frame as a separate image, including frames outside the selection, without cropping or fitting.")
+            }
+        } label: { Label("Frame", systemImage: "photo") }
+        .fixedSize().accessibilityLabel("Frame actions").help("Save or copy the displayed frame")
+    }
+
     private var transport: some View {
         VStack(spacing: 4) {
-            HStack {
-                Stepper("In \(model.trimStartFrame + 1)", value: $model.trimStartFrame, in: 0...model.trimEndFrame)
-                    .focused($startFocused).accessibilityLabel("Start frame").accessibilityValue("\(model.trimStartFrame + 1)")
-                Spacer()
-                Text("\(model.edit.samples.count) of \(model.totalFrames) frames").foregroundStyle(.secondary)
-                Spacer()
-                Stepper("Out \(model.trimEndFrame + 1)", value: $model.trimEndFrame, in: model.trimStartFrame...(model.totalFrames - 1))
-                    .accessibilityLabel("End frame").accessibilityValue("\(model.trimEndFrame + 1)")
+            HStack(spacing: 8) {
+                playbackButtons
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(String(format: "%.2f", Double(model.instant) / 100)) / \(model.durationLabel)")
+                    Text("Frame \(model.previewIndex + 1) of \(model.activeSamples.count)")
+                        .foregroundStyle(.secondary)
+                }
+                .font(.caption).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                previewControls
             }
-            .font(.caption)
             GifTrimSlider(
                 trimStart: $model.trimStartFrame, trimEnd: $model.trimEndFrame,
                 currentFrame: model.currentFrameIndex, totalFrames: model.totalFrames,
                 onSeek: { model.seekTo(frame: $0) }
             )
-            .frame(height: 42)
+            .frame(height: 40)
             HStack {
-                Button("Previous frame", systemImage: "backward.end.fill") { model.stepFrame(by: -1) }
-                    .disabled(model.previewIndex == 0).help("Previous frame")
-                Button(model.isPlaying ? "Pause" : "Play loop", systemImage: model.isPlaying ? "pause.fill" : "play.fill") {
-                    model.togglePlayback()
-                }
-                .help(model.isPlaying ? "Pause" : "Play the selected loop")
-                Button("Next frame", systemImage: "forward.end.fill") { model.stepFrame(by: 1) }
-                    .disabled(model.previewIndex + 1 >= model.activeSamples.count).help("Next frame")
+                Stepper("In \(model.trimStartFrame + 1)", value: $model.trimStartFrame, in: 0...model.trimEndFrame)
+                    .focused($focus, equals: .inPoint).accessibilityFocused($accessibleFocus, equals: .inPoint)
+                    .accessibilityLabel("Start frame").accessibilityValue("\(model.trimStartFrame + 1)")
                 Spacer()
-                Text("\(String(format: "%.2f", Double(model.instant) / 100)) / \(model.durationLabel)  ·  Frame \(model.previewIndex + 1) / \(model.activeSamples.count)")
-                    .font(.caption)
+                Text(model.selectionSummary).fontWeight(.semibold)
                 Spacer()
-                Picker("Speed", selection: $model.speed) {
-                    ForEach(GifTrimmerViewModel.speedOptions, id: \.self) { speed in
-                        Text("\(speed.formatted())×").tag(speed)
-                    }
-                }
-                .fixedSize().accessibilityLabel("Output speed")
+                Stepper("Out \(model.trimEndFrame + 1)", value: $model.trimEndFrame, in: model.trimStartFrame...(model.totalFrames - 1))
+                    .accessibilityLabel("End frame").accessibilityValue("\(model.trimEndFrame + 1)")
             }
-            .labelStyle(.iconOnly)
+            .font(.caption)
         }
         .monospacedDigit()
     }
 
+    private var playbackButtons: some View {
+        HStack(spacing: 4) {
+            Button("Previous frame", systemImage: "backward.end.fill") { model.stepFrame(by: -1) }
+                .disabled(model.previewIndex == 0).help("Previous frame")
+            Button(model.isPlaying ? "Pause" : "Play loop", systemImage: model.isPlaying ? "pause.fill" : "play.fill") {
+                model.togglePlayback()
+            }
+            .help(model.isPlaying ? "Pause" : "Play the selected loop")
+            Button("Next frame", systemImage: "forward.end.fill") { model.stepFrame(by: 1) }
+                .disabled(model.previewIndex + 1 >= model.activeSamples.count).help("Next frame")
+        }
+        .labelStyle(.iconOnly).fixedSize()
+    }
+
+    private var previewControls: some View {
+        HStack(spacing: 6) {
+            if model.winner != nil {
+                Text("Preview only").font(.caption).foregroundStyle(.secondary)
+                Picker("Preview only", selection: Binding(get: { model.showingFitted }, set: { model.selectPreview(fitted: $0) })) {
+                    Text("Edited").tag(false)
+                    Text("Fitted").tag(true)
+                }
+                .help("Compare before and after fitting. Save still writes the fitted GIF.")
+                .accessibilityHint("Save still writes the measured, fitted GIF.")
+            }
+            Text("Zoom").font(.caption).foregroundStyle(.secondary)
+            Picker("Preview zoom", selection: $actualSize) {
+                Text("Fit").tag(false)
+                Text("1:1").tag(true)
+            }
+            .help("Fit the preview to the window or view one display pixel per GIF pixel at 1:1. Drag to pan.")
+        }
+        .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
+    }
+
     private var footer: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    fitButton
-                    status.fixedSize(horizontal: true, vertical: false)
-                    Spacer()
-                    saveActions
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    status
-                    HStack { fitButton; Spacer(); saveActions }
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.outputSummary).font(.headline)
+                let status = model.status
+                if !status.isEmpty {
+                    let detail = model.statusDetail
+                    Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                        .help(detail).accessibilityLabel(detail)
                 }
             }
-            if model.smallest != nil {
-                HStack {
-                    Button("Crop") { model.startCrop() }
-                    Button("Shorten Selection") { startFocused = true }
-                    Button("Raise Limit") { showFit = true }
-                    Button("Turn Off Limit") { model.preset = 0 }
-                }.controlSize(.small)
-            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .textSelection(.enabled).accessibilityElement(children: .combine)
+            statusAction
+            saveActions
         }
     }
 
-    private var status: some View {
-        HStack {
-            if model.isMeasuring { ProgressView().controlSize(.small) }
-            Text(model.status).font(.caption).textSelection(.enabled)
-            if model.isMeasuring {
-                Button("Cancel", action: model.cancelMeasurement).accessibilityLabel("Cancel measurement")
-            } else if model.saveError != nil {
-                Button("Retry", action: save)
-            } else if model.previewError != nil {
-                Button("Retry", action: model.display)
-            } else if model.preset != 0, model.limit?.bytes != 0, model.winner == nil, model.smallest == nil {
-                Button("Retry", action: model.measure)
+    @ViewBuilder
+    private var statusAction: some View {
+        if model.isMeasuring {
+            ProgressView().controlSize(.small).accessibilityLabel("Measuring GIF")
+            Button("Cancel Fit", action: model.cancelMeasurement).accessibilityLabel("Cancel measurement")
+        } else if model.saveError != nil {
+            Button("Retry", action: save).accessibilityLabel("Retry saving the GIF")
+        } else if model.previewError != nil {
+            Button("Retry", action: model.display).accessibilityLabel("Retry preview")
+        } else if model.smallest != nil {
+            Menu("Adjust") {
+                Button("Crop") { cropInvoker = .recovery; model.startCrop() }
+                Button("Shorten Selection") { focus = .inPoint; accessibleFocus = .inPoint }
+                Divider()
+                Button("Raise Limit…") { showFit = true }
+                Button("Turn Off Limit") { model.preset = 0 }
             }
+            .fixedSize().accessibilityLabel("Adjust the GIF or file size limit")
+            .focused($focus, equals: .recovery).accessibilityFocused($accessibleFocus, equals: .recovery)
+        } else if model.preset != 0, model.limit?.bytes != 0, model.winner == nil {
+            Button("Retry", action: model.measure).accessibilityLabel("Retry measurement")
         }
     }
 
     private var fitButton: some View {
         Button { showFit.toggle() } label: {
             HStack(spacing: 5) {
-                Text("Fit to Size: \(model.limitLabel)").lineLimit(1)
+                Text(model.preset == 0 ? "File Size Limit: Off" : model.limitLabel)
+                    .lineLimit(1).truncationMode(.middle)
                 Image(systemName: "chevron.down").font(.caption2)
             }
         }
-        .frame(maxWidth: 208, alignment: .leading)
+        .accessibilityLabel("File size limit").accessibilityValue(model.limitLabel)
+        .help("File size limit: \(model.limitLabel)")
         .popover(isPresented: $showFit) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Fit to Size").font(.headline)
-                Picker("File size", selection: $model.preset) {
+                Text("File Size Limit").font(.headline)
+                Picker("File size limit", selection: $model.preset) {
                     Text("Off").tag(0)
                     ForEach(GifTrimmerViewModel.presets, id: \.self) { Text("Under \($0) MB").tag($0) }
                     Text("Custom").tag(-1)
                 }
+                .labelsHidden()
                 if model.preset == -1 {
                     HStack {
                         TextField("Under", text: $model.customAmount).accessibilityLabel("Under")
@@ -429,7 +490,7 @@ private struct GifTrimmerView: View {
                     ForEach(GifFitPriority.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented).disabled(model.preset == 0)
-                Text("Try fewer motion samples or smaller dimensions. The loop keeps its length.")
+                Text("Tiny Clips tries fewer frames or smaller dimensions. The loop keeps its length.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .padding().frame(width: 310)
@@ -438,10 +499,14 @@ private struct GifTrimmerView: View {
 
     private var saveActions: some View {
         HStack {
-            Button(model.source.isVideo ? "Cancel" : "Done") { requestClose(escape: false) }
+            Button(model.source.isVideo ? "Cancel" : discardsCaptureOnCancel ? "Discard…" : "Close") {
+                requestClose(escape: false)
+            }
+            .help(model.source.isVideo ? "Return to the video without saving a GIF." :
+                    discardsCaptureOnCancel ? "Discard the unsaved GIF after confirmation." : "Close without saving edits. The original is kept.")
             Button(model.saveTitle, action: save)
                 .buttonStyle(.borderedProminent).keyboardShortcut("s", modifiers: .command)
-                .disabled(!model.canSave)
+                .disabled(!model.canSave).help(outputDescription).accessibilityHint(outputDescription)
         }.fixedSize()
     }
 
@@ -562,7 +627,9 @@ private struct GifEditorPreview: View {
     var body: some View {
         GeometryReader { geo in
             if let frame = model.currentFrameCGImage {
-                let fit = min(geo.size.width / CGFloat(frame.width), geo.size.height / CGFloat(frame.height))
+                let inset = model.isCropping ? 2 * GifCropOverlay.gripInset : 0
+                let fit = min(max(1, geo.size.width - inset) / CGFloat(frame.width),
+                              max(1, geo.size.height - inset) / CGFloat(frame.height))
                 let native = ScreenshotEditorZoomMath.nativeSizeScale(fitScale: fit, backingScale: displayScale) ?? 1
                 let scale = fit * (actualSize && !model.isCropping ? native : 1)
                 let size = CGSize(width: CGFloat(frame.width) * scale, height: CGFloat(frame.height) * scale)
@@ -585,16 +652,27 @@ private struct GifEditorPreview: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.quaternary.opacity(0.4))
+        .overlay {
+            if model.isCropping, let error = model.previewError {
+                VStack {
+                    Text(error)
+                    Button("Retry", action: model.display).accessibilityLabel("Retry crop preview")
+                }
+                .padding().onAppear { AccessibilityNotification.Announcement(error).post() }
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .onChange(of: actualSize) { pan = .zero }
     }
 }
 
 private struct GifCropOverlay: View {
+    static let gripInset: CGFloat = 6
     @ObservedObject var model: GifTrimmerViewModel
     let size: CGSize
     @State private var drag: (mode: CropDragMode, original: CGRect)?
     @FocusState private var focused: Bool
+    @AccessibilityFocusState private var accessibleFocus: Bool
     private var canvas: CGSize { model.source.canvas.size }
     private var pixels: CGRect { model.draft ?? model.source.canvas }
     private var selection: CGRect {
@@ -605,6 +683,8 @@ private struct GifCropOverlay: View {
     var body: some View {
         let rect = selection.applying(CGAffineTransform(scaleX: size.width, y: size.height))
         Canvas { context, _ in
+            // Give edge grips room to draw without changing the gesture's image coordinates.
+            context.translateBy(x: Self.gripInset, y: Self.gripInset)
             var mask = Path(CGRect(origin: .zero, size: size))
             mask.addRect(rect)
             context.fill(mask, with: .color(.black.opacity(0.45)), style: FillStyle(eoFill: true))
@@ -616,10 +696,11 @@ private struct GifCropOverlay: View {
                 context.stroke(grip, with: .color(.black), lineWidth: 1)
             }
         }
-        .contentShape(Rectangle())
+        .padding(-Self.gripInset)
+        .contentShape(Rectangle().inset(by: -Self.gripInset))
         .gesture(DragGesture(minimumDistance: 1).onChanged(update).onEnded { _ in drag = nil; focused = true })
         .focusable().focused($focused)
-        .onAppear { focused = true }
+        .onAppear { focused = true; accessibleFocus = true }
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow], phases: [.down, .repeat]) { key in
             let dx: CGFloat = key.key == .leftArrow ? -1 : key.key == .rightArrow ? 1 : 0
             let dy: CGFloat = key.key == .upArrow ? -1 : key.key == .downArrow ? 1 : 0
@@ -629,7 +710,8 @@ private struct GifCropOverlay: View {
         .accessibilityElement()
         .accessibilityLabel("Crop selection")
         .accessibilityValue("\(Int(pixels.width)) by \(Int(pixels.height)) pixels at \(Int(pixels.minX)), \(Int(pixels.minY))")
-        .accessibilityHint("Arrows move the crop. Hold Option to resize.")
+        .accessibilityFocused($accessibleFocus)
+        .accessibilityHint("Arrows move the crop. Hold Option to resize. Return applies. Escape cancels.")
         .accessibilityActions {
             Button("Move left") { adjust(-1, 0) }
             Button("Move right") { adjust(1, 0) }
@@ -756,7 +838,7 @@ private struct GifTrimSlider: View {
                 onSeek(Int((normalized * CGFloat(totalFrames - 1)).rounded()))
             })
             .accessibilityElement()
-            .accessibilityLabel("Playhead")
+            .accessibilityLabel("Source playhead")
             .accessibilityValue("Frame \(currentFrame + 1) of \(totalFrames)")
             .accessibilityAdjustableAction { direction in
                 onSeek(currentFrame + (direction == .increment ? 1 : -1))

@@ -24,6 +24,44 @@ internal sealed class GifEditorSession(GifEditorSource source) : IAsyncDisposabl
     public IReadOnlyList<GifSample> Edited { get; private set; } = [];
     public IReadOnlyList<GifSample> Samples => ShowingFit && Result?.Winner is { } fit ? fit.Samples : Edited;
     public long Duration => Edited[^1].Start + Edited[^1].Duration;
+    public string SelectionSummary => source.Count == 1
+        ? "1 source frame selected" : $"{Edited.Count} of {source.Count} source frames selected";
+
+    // Comparison changes Samples, not the file that Save writes.
+    public string OutputSummary
+    {
+        get
+        {
+            if (Result?.Winner is { } winner)
+            {
+                var frames = winner.Samples.Count == 1 ? "1 frame" : $"{winner.Samples.Count} frames";
+                return $"Fitted · {winner.Width} × {winner.Height} · {frames} · {Duration / 100d:0.00} s";
+            }
+            var bounds = Edit.Bounds;
+            return $"{(Limit is null ? "GIF" : "Edited")} · {bounds.Width} × {bounds.Height} · {Duration / 100d:0.00} s";
+        }
+    }
+
+    internal static string FileSizeStatus(long bytes, long limit, bool includeBytes = false)
+    {
+        string Size(long count, long? cap = null)
+        {
+            if (count < 1_000) return count == 1 ? "1 byte" : $"{count:N0} bytes";
+            var mb = count >= 1_000_000;
+            var amount = count / (mb ? 1_000_000m : 1_000m);
+            // Within half a rounding step, keep enough digits to show which side of the limit we're on.
+            var nearLimit = cap is { } threshold && Math.Abs(count - threshold) <= (mb ? 5_000 : 50);
+            var value = amount.ToString(nearLimit ? "#,##0.######" : mb ? "#,##0.##" : "#,##0.#");
+            var label = $"{value} {(mb ? "MB" : "KB")}";
+            return includeBytes ? $"{label} ({count:N0} bytes)" : label;
+        }
+
+        var size = Size(bytes, limit);
+        if (bytes < limit) return $"File size: {size}";
+        var reason = bytes == limit ? "At the limit; needs 1 byte less" : $"{Size(bytes - limit)} over limit";
+        return $"Smallest tried: {size}. {reason}.";
+    }
+
     public event Action? Changed;
 
     public Task UpdateAsync(GifEdit edit, GifFitLimit? limit, bool retry = false)

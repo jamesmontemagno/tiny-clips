@@ -211,7 +211,7 @@ enum TrimmerMenuCommands {
         trimMenu.addItem(menuItem("Make GIF from Selection", action: "trimmerMakeGif:", tag: videoOnlyTag))
         trimMenu.addItem(menuItem("Save Video", action: "trimmerSaveVideo:", tag: videoOnlyTag))
         trimMenu.addItem(menuItem("Save GIF", action: "trimmerSaveTrimmed:", tag: gifOnlyTag))
-        trimMenu.addItem(menuItem("Save All Frames", action: "trimmerSaveAllFrames:", tag: gifOnlyTag))
+        trimMenu.addItem(menuItem("Save All Source Frames", action: "trimmerSaveAllFrames:", tag: gifOnlyTag))
 
         let playbackMenu = NSMenu(title: "Playback")
         playbackMenu.addItem(menuItem("Play/Pause Preview", action: "trimmerTogglePlayback:"))
