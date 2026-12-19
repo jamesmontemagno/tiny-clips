@@ -235,6 +235,45 @@ public sealed class GifTakeLimitsTests
     }
 
     [Fact]
+    public void StartedRecording_EnablesStopAndTheClockFirst_AndCannotFailTheCapture()
+    {
+        var source = ReadSource("Tray.App.cs");
+        var activate = source.IndexOf("private void ActivateRecordingIndicatorForStartedCapture(CaptureType type)", StringComparison.Ordinal);
+        var body = source[activate..source.IndexOf("\n    }", activate, StringComparison.Ordinal)];
+        var stop = body.IndexOf("(\"stop\",", StringComparison.Ordinal);
+        var clock = body.IndexOf("(\"clock\", StartRecordingTimer)", StringComparison.Ordinal);
+        var state = body.IndexOf("(\"recording state\", UpdateRecordingState)", stop, StringComparison.Ordinal);
+        var optional = body.IndexOf("(\"audio controls\",", StringComparison.Ordinal);
+        Assert.True(stop >= 0 && clock > stop && state > clock && optional > state, "Stop, the clock and the hotkeys come before optional UI.");
+        Assert.Contains("RecordingActivation.Run(", body);
+
+        // A throw once the recorder runs must not reach the handler that resets the take and
+        // reports it unsaved.
+        var started = source.IndexOf("catch (Exception ex) when (recordingStarted)", StringComparison.Ordinal);
+        var cancelled = source.IndexOf("catch (OperationCanceledException)", started, StringComparison.Ordinal);
+        Assert.True(started >= 0 && cancelled > started, "A started recording has its own handler, ahead of the failure handlers.");
+        foreach (var mark in new[] { "video: StartAsync returned", "gif: StartAsync returned" })
+        {
+            var at = source.IndexOf(mark, StringComparison.Ordinal);
+            var startCall = source.LastIndexOf(".StartAsync(", at, StringComparison.Ordinal);
+            var afterStart = source[startCall..source.IndexOf("break;", at, StringComparison.Ordinal)];
+            Assert.Contains("recordingStarted = true;", afterStart);
+            Assert.DoesNotContain("UpdateRecordingState();", afterStart);
+        }
+    }
+
+    [Fact]
+    public void TrayToolTip_ShellRefusal_DoesNotStopTheRecordingStateUpdate()
+    {
+        var source = ReadSource("Tray.App.cs");
+        var update = source.IndexOf("private void UpdateRecordingState()", StringComparison.Ordinal);
+        var assign = source.IndexOf("icon.ToolTipText = ", update, StringComparison.Ordinal);
+        var guard = source.LastIndexOf("try", assign, StringComparison.Ordinal);
+        var between = string.Concat(source[guard..assign].Where(c => !char.IsWhiteSpace(c)));
+        Assert.True(guard > update && between == "try{", "The tray tooltip is set inside a try so a shell refusal can't escape.");
+    }
+
+    [Fact]
     public void GifSetup_CollapsesTheDeviceHostsSoTheToolbarHasNoEmptyGaps()
     {
         var source = ReadSource("Recording.SetupWindow.cs");
