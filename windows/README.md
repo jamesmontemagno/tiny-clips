@@ -505,10 +505,12 @@ not the package version, when replacing the highlights.
   camera has no scenes.
   **Canvas size** sets the project's base frame (1920 × 1080 by default). Choose a preset, enter a custom width and height, or match the source. For an older camera-first project, choose **Full HD** and export again to keep a later HD screen take at HD output. The original recordings and previous exports are not changed.
   The inspector shows one panel at a time, chosen on the rail down its outer edge: **Scene**,
-  **Background**, **Screen**, **Camera**, **Zoom**, **Cut**, **Speed**, **Audio**,
-  **Captions**, and **Project** (no Scene and no Camera without a camera). The rail is one stop for `Tab`, and
-  `Up`/`Down`/`Home`/`End` choose a panel; `Space` plays and pauses from its chosen item as it
-  does from a slider. Selecting or adding a zoom, a cut, or a speed change,
+  **Background**, **Screen**, **Camera**, **Zoom**, **Annotate**, **Cut**, **Speed**,
+  **Captions**, **Audio**, and **Project** (no Scene and no Camera without a camera). In a
+  narrow planned window, choose **Plan** or a panel on the rail to switch between them.
+  **Both panes** keeps both open. Widening the window restores the panes you left open.
+  The rail is one stop for `Tab`; `Up`/`Down`/`Home`/`End` choose a panel. `Enter` reopens
+  the selected panel when folded. `Space` plays and pauses from that item or a slider. Selecting or adding a zoom, a cut, or a speed change,
   splitting or going to a scene, and dragging the camera in the preview show that panel by
   themselves; undo, redo, the layout keys, playing, and scrubbing leave the panel alone. The
   crop sliders of the screen and of the camera are in a **Crop** group that is closed while
@@ -565,11 +567,11 @@ not the package version, when replacing the highlights.
   for the lane name. Scroll to reach the other lanes; the clip strip, playhead and trim stay put.
   Drag an annotation or silence to see its timing, then release to apply it. Silence edits snap
   to tenths of a second.
-  Use **−**, the slider and **+** beside the clip strip or **Ctrl+minus/plus** to zoom the
-  timeline down to two seconds of detail. Pinch or Ctrl-scroll over a lane to zoom at the pointer.
+  Use **Timeline zoom** beside the clip strip or **Ctrl+minus/plus** to zoom the timeline
+  down to two seconds of detail. Pinch or Ctrl-scroll over a lane to zoom at the pointer.
   When zoomed in, roll the wheel over the bottom trim bar to pan without seeking. Over the lanes,
-  scroll vertically to switch rows or Shift-scroll to pan. Horizontal scrolling and the arrows above
-  the slider also pan. Drag the playhead to scrub; hold at either edge to keep moving through the video.
+  scroll vertically to switch rows or Shift-scroll to pan. Horizontal scrolling and the arrows by
+  **Timeline zoom** also pan. Drag the playhead to scrub; hold at either edge to keep moving through the video.
   Playback follows the playhead until you pan away; play or seek to resume following.
   The **Fit timeline** icon (Ctrl+0) restores the full view. Narration follows edited project time; the other
   lanes and trim follow the selected source. Clip tiles and the project scrubber stay at overview
@@ -603,7 +605,11 @@ not the package version, when replacing the highlights.
   Saving the project again preserves exported videos and unrelated content beside it.
   While idle, Tiny Clips does not reserve a Stop recording shortcut; `Ctrl+Shift+S` reaches
   Save as in Studio or the foreground app normally.
-- **Multi-clip timelines**: **Add clip** at the left of the clip strip adds video files, a video from the
+- **Clip strip**: A single recording shows its name, trim bar, waveform and populated lanes.
+  Choose **Show track** for the full strip and the project playhead. A plan, narration or multiple
+  clips always use the full strip. Hiding the timeline keeps playback, frame steps and time.
+  Pane and track visibility are editor-only choices, not project edits or Agent Control commands.
+  **Add clip** at the left of the clip strip adds video files, a video from the
   Clips Library, or **Record another segment** (the editor is hidden while the take is recorded
   and comes back with it). Additions go at the end, or at the playhead with **Insert at
   playhead**; video files dropped on the strip go where they are dropped. The first addition
@@ -613,7 +619,7 @@ not the package version, when replacing the highlights.
   clips. Added media is copied into the project, and the originals are never changed. Each
   join has a transition button: Cut, Fade Through Black, Fade Through White, or
   Cross-Dissolve. Selecting a clip edits it in the inspectors in its own time, while the
-  playhead and transport follow the whole project. **Clip** beside **Add zoom effect** splits the selected
+  playhead and transport follow the whole project. **Clip** beside **Add clip** splits the selected
   clip at the playhead, moves it (`Alt+Shift+Left`/`Alt+Shift+Right`) or removes it (`Delete`).
   If the editing buttons show only icons, hover to see what they do or widen the window
   to restore their labels.

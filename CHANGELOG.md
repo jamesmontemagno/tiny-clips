@@ -22,6 +22,7 @@ All notable changes to this project will be documented in this file.
 
   Frame actions moved to a **Frame** menu, and **Delete Original…** moved to the **More** menu.
 - Captured GIFs now keep each frame's real timing, so a still screen or a pause no longer makes the GIF shorter or faster than the recording, and a 5 s take plays for 5 s.
+- Studio shows a single recording by name beside **Clip** and **Add Clip**. **Show Track** opens the full strip; it opens automatically for plans, narration or multiple clips. Narrow windows switch between **Plan** and the inspector unless you choose **Both Panes**. Collapsing the timeline keeps playback, frame steps and time.
 - In Studio, **Background** shows Style, Padding and matching presets first. **Captions** shows the active track and **Show in video** above the transcript, separate from **Export subtitles**. **Split Scene** and **Add Zoom Effect** now say what they edit.
 - With the countdown off, the **Screenshot Region** shortcut now freezes the screen before you select so you can capture menus and tooltips. Snap and magnify still work on frozen selections. (#825)
 - Settings has dedicated **Capture Behavior** and **Files & Saving** pages. Temporary files and their purge action are in **Files & Saving**; **Reset all settings** stays in **General**. Saved preferences and Agent Control are unchanged.

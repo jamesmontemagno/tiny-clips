@@ -135,9 +135,9 @@ glyph and its words need leaves the glyph out, which covers a button of a panel.
 by side are each given all they ask for, so their row adds up what its items take and tells
 the labels (`StudioGlyphRow`, and the rule in `StudioGlyphRowLayout`): the timeline's row, and
 Add zoom beside Suggest zooms. If even the words won't fit, only the timeline's six edit buttons
-switch to icons alone. Their tooltips, accessible names and focus stay in place; **Clip** and the
-time keep their text. Widening the window restores the labels. The measurements below predate
-the Clip menu in this row.
+switch to icons alone. Their tooltips, accessible names and focus stay in place; the time and
+both menus on the row below (**Clip**, **Add clip**) keep their text. Widening the window
+restores the labels. The measurements below predate the current toolbar labels.
 
 Left as words, as on the Mac: the **At playhead** buttons and the 0.1 s steps beside them, and
 Cancel on the export overlay. Play, the frame steps, Undo, Redo, Export and the steps between

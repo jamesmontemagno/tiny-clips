@@ -10,7 +10,6 @@ namespace TinyClips.Core.Studio.Editing;
 public sealed partial class StudioEditorSession
 {
     private int? _selectedAnnotationIndex;
-    private bool _annotationDragChanged;
     private ITimer? _annotationPreviewTimer;
     private bool _annotationPreviewPending;
 
@@ -332,22 +331,8 @@ public sealed partial class StudioEditorSession
         {
             return result;
         }
-        if (!_annotationDragChanged)
-        {
-            CancelScheduledSave();
-            _annotationDragChanged = true;
-        }
-        _hasUnsavedEdits = true;
-        if (slider)
-        {
-            RequestAnnotationPreview();
-            RaiseChanged(StudioEditorChanges.AnnotationSlider, before);
-        }
-        else
-        {
-            SyncPreview();
-            RaiseChanged(StudioEditorChanges.AnnotationGeometry);
-        }
+        if (slider) PublishGestureSample(StudioEditorChanges.AnnotationSlider, before);
+        else PublishGestureSample(StudioEditorChanges.AnnotationGeometry);
         return result;
     }
 

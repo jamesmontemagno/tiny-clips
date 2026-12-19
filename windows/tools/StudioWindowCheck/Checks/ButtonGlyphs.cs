@@ -48,15 +48,14 @@ internal sealed partial class WindowChecks
             foreach (var (text, size) in textSizes) text.FontSize = size * scale;
             row.UpdateLayout();
             var layout = ReadRow(row, ids, editor);
-            var clip = DescendantIn<DropDownButton>(row, "StudioClipMenuButton")!;
             var names = buttons.Select(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName);
             var stops = StopsAsItIs((FrameworkElement)editor.Window.Content, row.XamlRoot);
-            var index = stops.IndexOf("StudioClipMenuButton");
-            _report.Check("at double toolbar text size the edit icons fit with Clip and time, keeping names, tooltips and tab order",
+            var index = stops.IndexOf("StudioHideTimelineButton");
+            _report.Check("at double toolbar text size the edit icons and time fit, keeping names, tooltips and tab order",
                 labels.All(label => label.IconOnly && label.IsGlyphShown) && layout.TimeWhole && layout.Needed <= layout.Room + 1
-                && clip.Content is "Clip" && clip.ActualWidth > 0 && index >= 0 && stops.ElementAtOrDefault(index + 1) == "StudioAddZoomButton"
+                && index >= 0 && stops.ElementAtOrDefault(index + 1) == "StudioClipMenuButton"
                 && names.SequenceEqual(RowButtons.Select(button => button.Name)) && buttons.All(button => ToolTipService.GetToolTip(button) is not null),
-                $"{layout.Needed:0.0} of {layout.Room:0.0} wide; time whole: {layout.TimeWhole}; after Clip: {stops.ElementAtOrDefault(index + 1)}");
+                $"{layout.Needed:0.0} of {layout.Room:0.0} wide; time whole: {layout.TimeWhole}; after toolbar: {stops.ElementAtOrDefault(index + 1)}");
         }
         finally
         {

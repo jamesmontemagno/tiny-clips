@@ -143,6 +143,7 @@ public sealed partial class StudioViewModel : ObservableObject
             captionGenerator);
         _session.Changed += OnSessionChanged;
         _session.CaptionTextCommitRequested += CommitCaptionText;
+        _session.InspectorRequested += OnInspectorRequested;
         _session.Exported += OnSessionExported;
         _session.ScreenRecordingSaved += OnSessionScreenRecordingSaved;
         _session.ErrorReported += OnSessionErrorReported;
@@ -736,6 +737,7 @@ public sealed partial class StudioViewModel : ObservableObject
     {
         if (!deleteProject && IsEditable) CommitCaptionText();
         _session.CaptionTextCommitRequested -= CommitCaptionText;
+        _session.InspectorRequested -= OnInspectorRequested;
         _originalAudioCancel?.Cancel();
         DetachAnnotationClipboard();
         _captionNoticeTimer?.Dispose();
@@ -800,6 +802,31 @@ public sealed partial class StudioViewModel : ObservableObject
                     OnPropertyChanged(nameof(AnnotationLensDiameter));
                     OnPropertyChanged(nameof(AnnotationLensDiameterText));
                 }
+            }
+
+            if (e.Includes(StudioEditorChanges.CanvasPadding))
+            {
+                OnPropertyChanged(nameof(CanvasPadding));
+                OnPropertyChanged(nameof(CanvasPaddingText));
+                OnPropertyChanged(nameof(BubbleRect));
+            }
+
+            if (e.Includes(StudioEditorChanges.GradientDirection))
+            {
+                OnPropertyChanged(nameof(GradientDirectionDegrees));
+                OnPropertyChanged(nameof(GradientDirectionText));
+                OnPropertyChanged(nameof(BackgroundPresetId));
+            }
+
+            if (e.Includes(StudioEditorChanges.CameraPlacement))
+            {
+                OnPropertyChanged(nameof(CameraAnchorIndex));
+                OnPropertyChanged(nameof(CameraOffsetX));
+                OnPropertyChanged(nameof(CameraOffsetXText));
+                OnPropertyChanged(nameof(CameraOffsetY));
+                OnPropertyChanged(nameof(CameraOffsetYText));
+                OnPropertyChanged(nameof(PreviewDescription));
+                OnPropertyChanged(nameof(BubbleRect));
             }
 
             if (e.Includes(StudioEditorChanges.ZoomFocus))

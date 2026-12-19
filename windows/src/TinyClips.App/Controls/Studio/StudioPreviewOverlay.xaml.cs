@@ -138,6 +138,7 @@ public sealed partial class StudioPreviewOverlay : UserControl
         _dragStartBubble = bubble;
         UpdateOutline();
         e.Handled = true;
+        _viewModel.SetPreviewPressed(true);
         CameraPressed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -193,7 +194,7 @@ public sealed partial class StudioPreviewOverlay : UserControl
             _isDragging = false;
             _viewModel.EndGesture();
         }
-
+        _viewModel.SetPreviewPressed(false);
         UpdateOutline();
     }
 }

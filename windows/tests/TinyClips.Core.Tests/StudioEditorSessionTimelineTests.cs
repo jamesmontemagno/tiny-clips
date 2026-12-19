@@ -91,6 +91,25 @@ public sealed class StudioEditorSessionTimelineTests : StudioEditorSessionTestBa
     }
 
     [Fact]
+    public async Task ProjectPlayheadOnALegacyRecordingSeeksPastTrimAndCutsWithoutConvertingIt()
+    {
+        var id = CreateProject();
+        Projects.Save(Projects.Load(id) with
+        {
+            Edits = new StudioEdits { TrimStart = 2, Cuts = [new StudioTimeRange { Start = 3, End = 5 }] },
+        });
+        var session = await OpenAsync(id);
+
+        session.ScrubProject(2);
+
+        Assert.Equal(2, session.ProjectPlayhead, Precision);
+        Assert.Equal(6, session.Playhead, Precision);
+        Assert.Equal(6, Preview.Seeks[^1], Precision);
+        Assert.Null(session.TimelineMap);
+        Assert.False(session.CanUndo);
+    }
+
+    [Fact]
     public async Task ScrubbingTheProjectSelectsTheClipThereAndKeepsTheInspectorInSourceTime()
     {
         var session = await OpenTimelineAsync();

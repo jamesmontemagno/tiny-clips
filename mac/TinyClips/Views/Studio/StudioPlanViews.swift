@@ -307,8 +307,14 @@ enum StudioPlanPaneWidth {
     static let maximum: Double = 560
     /// How far one arrow key press, or one VoiceOver adjustment, moves the edge.
     static let keyboardStep: Double = 16
-    /// The least the preview keeps while the plan is shown.
+    /// Keep a useful preview unless the user explicitly asks to squeeze in both panes.
+    static let preferredPreviewWidth: Double = 480
     static let minimumPreviewWidth: Double = 280
+
+    static func prefersSinglePane(width: Double) -> Bool {
+        let inspector = Double(StudioInspectorMetrics.railWidth + StudioInspectorMetrics.panelWidth)
+        return width < minimum + preferredPreviewWidth + inspector + 3
+    }
 
     static func clamped(_ width: Double) -> Double {
         guard width.isFinite else { return defaultWidth }

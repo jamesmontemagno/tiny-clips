@@ -43,7 +43,7 @@
         </ResourceDictionary>
     </UserControl.Resources>
 
-    <Grid x:Name="Root">
+    <Grid x:Name="Root" Background="Transparent">
         <VisualStateManager.VisualStateGroups>
             <!--
                 The selected clip has a border twice as thick and its name in a heavier weight,
@@ -51,6 +51,13 @@
             -->
             <VisualStateGroup x:Name="SelectionStates">
                 <VisualState x:Name="Unselected" />
+                <VisualState x:Name="Compact">
+                    <VisualState.Setters>
+                        <Setter Target="Fill.Visibility" Value="Collapsed" />
+                        <Setter Target="DurationText.Visibility" Value="Collapsed" />
+                        <Setter Target="NameText.Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </VisualState.Setters>
+                </VisualState>
                 <VisualState x:Name="Selected">
                     <VisualState.Setters>
                         <Setter Target="Fill.Background" Value="{ThemeResource StudioClipTileSelectedFillBrush}" />

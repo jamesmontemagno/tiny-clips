@@ -228,6 +228,58 @@ public sealed class StudioViewModelPlanTests : StudioViewModelTestBase
     }
 
     [Fact]
+    public async Task NarrowPanes_RespectFocusAndRememberExplicitChoices_WithoutEditingTheProject()
+    {
+        var model = await OpenAsync(CreateProject());
+        Assert.True(await model.CreatePlanFromTimelineAsync(TestContext.Current.CancellationToken));
+        model.ShowInspectorPanel(StudioInspectorPanel.Audio);
+        model.ScrubProject(2);
+        var before = StudioProjectJson.WriteProject(model.Manifest!);
+        var clip = model.SelectedClipId;
+
+        model.SetNarrowPanes(true, focusInPlan: true);
+        Assert.True(model.IsPlanExpanded);
+        Assert.False(model.IsInspectorExpanded);
+        model.ShowInspectorPanel(StudioInspectorPanel.Audio);
+        Assert.False(model.IsPlanExpanded);
+        Assert.True(model.IsInspectorExpanded);
+
+        model.ShowBothPanes = true;
+        model.SetNarrowPanes(false);
+        model.SetNarrowPanes(true);
+        Assert.True(model.IsPlanExpanded && model.IsInspectorExpanded);
+        model.ToggleInspector();
+        model.SetNarrowPanes(false);
+        Assert.False(model.ShowBothPanes);
+        Assert.False(model.IsInspectorExpanded);
+        Assert.True(model.IsPlanExpanded);
+        Assert.Equal(StudioInspectorPanel.Audio, model.InspectorPanel);
+        Assert.Equal(clip, model.SelectedClipId);
+        Assert.Equal(2, model.ProjectPlayhead, 5);
+        Assert.Equal(before, StudioProjectJson.WriteProject(model.Manifest!));
+        await CloseAsync(model);
+    }
+
+    [Fact]
+    public async Task SelectingAnAnnotationInThePreview_DoesNotSwapPanesUntilRelease()
+    {
+        var model = await OpenAsync(CreateProject());
+        Assert.True(await model.CreatePlanFromTimelineAsync(TestContext.Current.CancellationToken));
+        model.AddArrowAtPlayhead();
+        model.SetNarrowPanes(true);
+        model.IsPlanExpanded = true;
+        model.SetPreviewPressed(true);
+        Assert.NotNull(model.BeginAnnotationDrag(0));
+        Assert.True(model.IsPlanExpanded);
+        Assert.False(model.IsInspectorExpanded);
+        model.SetPreviewPressed(false);
+        Assert.False(model.IsPlanExpanded);
+        Assert.True(model.IsInspectorExpanded);
+        Assert.Equal(StudioInspectorPanel.Annotate, model.InspectorPanel);
+        await CloseAsync(model);
+    }
+
+    [Fact]
     public async Task UpdatingASegment_TidiesWhatWasTyped_AndChangesNothingWhenNothingChanged()
     {
         var viewModel = await OpenAsync(Projects.CreatePlannedProject("", Plan("One"), "1.9.0").Id);

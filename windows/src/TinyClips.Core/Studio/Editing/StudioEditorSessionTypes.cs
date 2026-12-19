@@ -156,7 +156,12 @@ public enum StudioEditorChanges
     /// <summary>A slider changed the selected annotation without changing its timing or layer.</summary>
     AnnotationSlider = 8192,
 
-    All = State | Project | Playback | Export | Selection | Scene | ScreenRecording | Inspector | ProjectFolder | Captions | Preview | AnnotationGeometry | ZoomFocus | AnnotationSlider,
+    CanvasPadding = 16384,
+    GradientDirection = 32768,
+    CameraPlacement = 65536,
+
+    All = State | Project | Playback | Export | Selection | Scene | ScreenRecording | Inspector | ProjectFolder | Captions
+        | Preview | AnnotationGeometry | ZoomFocus | AnnotationSlider | CanvasPadding | GradientDirection | CameraPlacement,
 }
 
 public sealed class StudioEditorChangedEventArgs(StudioEditorChanges changes) : EventArgs

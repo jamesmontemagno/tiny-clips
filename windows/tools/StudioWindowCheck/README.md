@@ -111,10 +111,12 @@ for the app. A successful experiment does not enable these flags in the shipping
 
 Groups: `open transport inspector trim export close windows accessibility themes zoom zoom-drag crop scene cut speed project annotation annotation-drag captions workspace audio window-memory screenshot-looks`.
 
-`--only workspace,captions` checks the inspector and saves window pictures of synthetic camera and
+`--only workspace,captions` saves window pictures of synthetic single, multi-clip, camera and
 planned projects at 1180 × 760 and 980 × 640 DIPs, plus the same caption with **Show in video**
-Off and On. It uses temporary projects and speech model storage, in-memory settings, and no
-clipboard, microphone, or live app.
+Off and On. It measures the fitted picture with Plan, with the timeline hidden and with **Both
+panes**; checks rail reachability, frame steps, switching and resizing; and checks track expansion,
+source versus project time, lane height and import/undo. It uses temporary projects and speech
+model storage, in-memory settings, and no clipboard, microphone, or live app.
 
 `--only screenshot-looks` opens the shipping screenshot editor on a synthetic PNG with an
 isolated Styles catalog. It hosts the Settings style editor at two widths and checks its live
@@ -164,11 +166,12 @@ The region selector's magnifier must also detach its Win2D `Draw` handler on clo
 
 `--only annotation-drag` measures 60 annotation moves on the preview, checks that
 the selection handle follows without being replaced, and checks one-step undo. It also drives
-Outline width and Fill opacity through the bound sliders, and a text box's Fill opacity, in single
-recordings and two-clip timelines, measuring layout and checking for full binding refreshes during a gesture.
+the bound Outline width, shape and text Fill opacity, Padding and Gradient direction sliders
+in single recordings and two-clip timelines, measuring layout and checking for full binding
+refreshes during a gesture.
 It does not use the clipboard.
 
-`--only audio` checks the clip controls and single-clip width at both window sizes, then splits
+`--only audio` checks the full strip of a narrated single clip at both window sizes, then splits
 from the Clip menu and undoes it. It simulates 200% text in the test window's toolbar to check
 icon-only buttons, accessible names, Tab order, time and label recovery without changing Windows
 settings. It also checks narration and silence selection, the shared three-row viewport, lane

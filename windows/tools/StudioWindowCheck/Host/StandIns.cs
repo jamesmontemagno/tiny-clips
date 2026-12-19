@@ -302,7 +302,7 @@ namespace TinyClips.Tools.StudioWindowCheck.Host
     /// wants (<see cref="SlowRecording"/>). The app's cleanup service writes a cleanup that
     /// threw to the app's crash log, and this tool must never write there.
     /// </summary>
-    internal sealed class GuardedStore : IStudioProjectStore
+    internal sealed class GuardedStore : IStudioProjectStore, IStudioTimelineMediaStore
     {
         private readonly StudioProjectStore _inner;
         private readonly object _gate = new();
@@ -390,6 +390,21 @@ namespace TinyClips.Tools.StudioWindowCheck.Host
         public bool Exists(string projectId) => _inner.Exists(projectId);
 
         public StudioProject Load(string projectId) => _inner.Load(projectId);
+
+        public Task<StudioPreparedTimelineEdit> StageTimelineAsync(StudioProject destination,
+            IReadOnlyList<StudioTimelineImport> imports, CancellationToken cancellationToken = default)
+        {
+            var root = RootDirectory + Path.DirectorySeparatorChar;
+            if (imports.Any(item => !Path.GetFullPath(item.VideoPath).StartsWith(root, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidOperationException("Import only test clips from the tool's temporary folder.");
+            }
+
+            return _inner.StageTimelineAsync(destination, imports, cancellationToken);
+        }
+
+        public StudioProject CommitMediaRemoval(StudioProject expected, StudioProject proposal) =>
+            _inner.CommitMediaRemoval(expected, proposal);
 
         public StudioProject Save(StudioProject project, StudioEditableState? replacing = null)
         {

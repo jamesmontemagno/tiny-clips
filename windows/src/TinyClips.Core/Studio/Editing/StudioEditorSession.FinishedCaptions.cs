@@ -103,7 +103,7 @@ public sealed partial class StudioEditorSession
     private void OpenCaptionReview(CaptionTarget target, string? language, StudioCaptionCue[] cues)
     {
         FinishedCaptionDraft = new(target, language, cues, ProjectPlayhead);
-        SeekCaptionPassage(FinishedCaptionDraft.SelectedCue.Start);
+        ScrubProject(FinishedCaptionDraft.SelectedCue.Start);
     }
 
     public void KeepCurrentCaptions()
@@ -127,7 +127,7 @@ public sealed partial class StudioEditorSession
     {
         if (!IsEditable || FinishedCaptionDraft is not { } draft || index < 0 || index >= draft.Count) return;
         draft.Index = index;
-        SeekCaptionPassage(draft.SelectedCue.Start);
+        ScrubProject(draft.SelectedCue.Start);
         RaiseChanged(StudioEditorChanges.Captions);
     }
 
@@ -137,15 +137,9 @@ public sealed partial class StudioEditorSession
         if (!IsEditable || _preview is null || FinishedCaptionDraft is not { } draft) return;
         var cue = draft.SelectedCue;
         if (cue.Start >= ProjectDuration) return;
-        SeekCaptionPassage(cue.Start);
+        ScrubProject(cue.Start);
         TogglePlayback();
         if (IsPlaying) _captionReplay = (cue.Start, Math.Min(cue.End, ProjectDuration));
-    }
-
-    private void SeekCaptionPassage(double projectTime)
-    {
-        if (IsTimeline) ScrubProject(projectTime);
-        else if (Model is { } model) Scrub(model.TimeMap.OutputToSource(projectTime));
     }
 
     /// <summary>

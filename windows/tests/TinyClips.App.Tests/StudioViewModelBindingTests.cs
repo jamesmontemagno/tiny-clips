@@ -133,6 +133,40 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
     }
 
     [Fact]
+    public async Task CanvasGestures_UpdateControlsAndHandlesWithoutRefreshingTheWindow()
+    {
+        var vm = await OpenAsync(CreateProject(StudioTimelineEditing.ToTimelineProject), _controls);
+        var before = vm.Project!;
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        vm.BeginGesture();
+        vm.CanvasPadding = 0.2;
+        vm.GradientDirectionDegrees = 130;
+        vm.MoveBubbleTopLeft(25, 45);
+        Pump();
+
+        Assert.DoesNotContain(string.Empty, changes);
+        Assert.Contains(nameof(vm.CanvasPaddingText), changes);
+        Assert.Contains(nameof(vm.GradientDirectionText), changes);
+        Assert.Contains(nameof(vm.CameraOffsetXText), changes);
+        Assert.Contains(nameof(vm.BubbleRect), changes);
+        Assert.Equal(25, vm.BubbleRect!.Value.X, Precision);
+        Assert.Equal(45, vm.BubbleRect.Value.Y, Precision);
+        Assert.Null(vm.BackgroundPresetId);
+        Assert.Empty(_controls.OutOfStep());
+
+        vm.EndGesture();
+        Assert.Contains(string.Empty, changes);
+        vm.Undo();
+        Pump();
+        Assert.Equal(before.Canvas, vm.Project!.Canvas);
+        Assert.Equal(before.Scenes[0].Bubble, vm.Project.Scenes[0].Bubble);
+        Assert.False(vm.CanUndo);
+        Assert.Empty(_controls.OutOfStep());
+        await CloseAsync(vm);
+    }
+
+    [Fact]
     public async Task AnnotationSliders_KeepLabelsAndHandlesInStepWithoutRefreshingTheWindow()
     {
         var vm = await OpenAsync(CreateEditedProject(), _controls);
@@ -1086,9 +1120,10 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         var viewModel = await OpenAsync(CreateEditedProject(), _controls);
         foreach (var binding in _controls.Bindings)
         {
-            if (binding.Property is nameof(StudioViewModel.HasError) or nameof(StudioViewModel.NarrationMuted) or nameof(StudioViewModel.NarrationVolume))
+            if (binding.Property is nameof(StudioViewModel.HasError) or nameof(StudioViewModel.NarrationMuted) or nameof(StudioViewModel.NarrationVolume)
+                or nameof(StudioViewModel.IsPlanExpanded) or nameof(StudioViewModel.ShowBothPanes))
             {
-                // The message bar and controls that require a selected narration have separate tests.
+                // The message bar and controls that require a plan or selected narration have separate tests.
                 continue;
             }
 

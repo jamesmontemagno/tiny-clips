@@ -247,6 +247,7 @@ public sealed partial class StudioPreviewOverlay
         _pressedAnnotation = grip;
         _annotationPointerId = e.Pointer.PointerId;
         _annotationPressPoint = point.Position;
+        _viewModel.SetPreviewPressed(true);
         _annotationAtPress = _viewModel.BeginAnnotationDrag(grip.Index);
         e.Handled = true;
     }
@@ -353,6 +354,7 @@ public sealed partial class StudioPreviewOverlay
             _isDraggingAnnotation = false;
             _viewModel.EndGesture();
         }
+        _viewModel.SetPreviewPressed(false);
     }
 
     /// <summary>The center lines of the canvas, while what is dragged has settled on one.</summary>

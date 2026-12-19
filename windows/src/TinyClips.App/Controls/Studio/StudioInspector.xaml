@@ -31,16 +31,15 @@
             An item of the rail: a glyph over the panel's name. The list's own item draws what
             marks the chosen one, under the pointer, pressed and with the focus, in every theme.
             Nothing in the item sets a color of its own, so its text and its glyph take the
-            color the list gives a selected item in a contrast theme. Nine items of this height,
-            with the two gaps between their groups, fit the inspector at the height the window
-            opens with; in a lower window the rail scrolls. The room at its sides keeps the
+            color the list gives a selected item in a contrast theme. In a short window the
+            rail drops decorative glyphs before scrolling. The room at its sides keeps the
             longest name clear of the mark the list draws at the edge of the chosen item, also
             when a large text size has made the rail as wide as that name.
         -->
         <Style x:Key="StudioRailItemStyle" BasedOn="{StaticResource DefaultListViewItemStyle}" TargetType="ListViewItem">
             <Setter Property="MinWidth" Value="0" />
-            <Setter Property="MinHeight" Value="42" />
-            <Setter Property="Padding" Value="8,4,8,4" />
+            <Setter Property="MinHeight" Value="24" />
+            <Setter Property="Padding" Value="8,1,8,1" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         </Style>
         <Style x:Key="StudioRailLabelStyle" BasedOn="{StaticResource CaptionTextBlockStyle}" TargetType="TextBlock">
@@ -258,7 +257,7 @@
                 </Grid.RowDefinitions>
                 <Button
                     x:Name="InspectorToggleButton"
-                    Margin="4,8"
+                    Margin="4,3"
                     HorizontalAlignment="Center"
                     AutomationProperties.AutomationId="StudioInspectorToggleButton"
                     AutomationProperties.Name="{x:Bind ViewModel.InspectorToggleLabel, Mode=OneWay}"
@@ -267,14 +266,17 @@
                     <FontIcon FontSize="16" Glyph="{x:Bind ViewModel.InspectorToggleGlyph, Mode=OneWay}" />
                 </Button>
                 <ScrollViewer
+                    x:Name="RailScroll"
                     Grid.Row="1"
                     HorizontalScrollBarVisibility="Disabled"
                     HorizontalScrollMode="Disabled"
                     IsTabStop="False"
+                    SizeChanged="OnRailViewportSizeChanged"
                     VerticalScrollBarVisibility="Auto">
-                    <Grid Padding="0,4,0,4">
+                    <Grid Padding="0,2,0,2">
                         <ListView
                             x:Name="RailList"
+                            VerticalAlignment="Top"
                             AutomationProperties.AutomationId="StudioInspectorRail"
                             AutomationProperties.Name="Inspector panels"
                             GettingFocus="OnRailGettingFocus"
@@ -286,6 +288,12 @@
                             SelectionChanged="OnRailSelectionChanged"
                             SelectionMode="Single"
                             SizeChanged="OnRailSizeChanged">
+                            <!-- The rail has at most eleven items. Remeasure every row when the window shrinks. -->
+                            <ListView.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel />
+                                </ItemsPanelTemplate>
+                            </ListView.ItemsPanel>
                             <ListView.ItemContainerTransitions>
                                 <TransitionCollection />
                             </ListView.ItemContainerTransitions>

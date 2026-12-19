@@ -238,6 +238,7 @@
                         </Grid.ColumnDefinitions>
                         <Button
                             x:Name="RecordSegmentButton"
+                            Padding="6,5"
                             HorizontalAlignment="Stretch"
                             AutomationProperties.AutomationId="StudioPlanRecordButton"
                             Click="OnRecordSegmentClick"

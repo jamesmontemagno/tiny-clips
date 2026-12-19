@@ -227,20 +227,31 @@ public sealed class StudioEditorSessionEditTests : StudioEditorSessionTestBase
     }
 
     [Fact]
-    public async Task Gesture_IsOneUndoStep()
+    public async Task CanvasGesture_CoalescesPreviewUntilRelease_ThenSavesOneUndoStep()
     {
         var session = await OpenAsync(CreateProject());
-
+        Log.Clear();
+        Changes.Clear();
+        Preview.Calls.Clear();
         session.BeginGesture();
         session.SetCanvasPadding(0.1);
         session.SetCanvasPadding(0.2);
+        session.SetCanvasPadding(0.2);
+        Assert.Single(Preview.Calls, call => call == "UpdateProject");
+        Advance(StudioEditorSession.AutosaveDelay.TotalMilliseconds * 2);
+        Assert.Equal(0.2, Preview.LastProject!.Canvas.Padding);
+        Assert.Equal(0, LogCount("store.save"));
         session.SetCanvasPadding(0.3);
         Assert.False(session.CanUndo);
+        Assert.Equal(Enumerable.Repeat(StudioEditorChanges.CanvasPadding, 3), Changes);
         Changes.Clear();
         session.EndGesture();
 
         Assert.True(session.CanUndo);
         Assert.Equal(new[] { StudioEditorChanges.Project }, Changes);
+        Assert.Equal(0.3, Preview.LastProject.Canvas.Padding);
+        Advance(StudioEditorSession.AutosaveDelay.TotalMilliseconds);
+        Assert.Equal(1, LogCount("store.save"));
 
         session.Undo();
         Assert.Equal(0.06, session.Project!.Canvas.Padding, Precision);

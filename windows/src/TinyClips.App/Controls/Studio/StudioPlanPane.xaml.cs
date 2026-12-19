@@ -379,6 +379,8 @@ public sealed partial class StudioPlanPane : UserControl
         return -1;
     }
 
+    internal bool HasFocus => HasFocusWithin(this, out _);
+
     private bool HasFocusWithin(DependencyObject root, out FocusState state)
     {
         state = FocusState.Unfocused;
