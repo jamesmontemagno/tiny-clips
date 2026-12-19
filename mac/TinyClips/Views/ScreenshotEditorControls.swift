@@ -1,6 +1,71 @@
 import AppKit
 import SwiftUI
 
+struct ScreenshotLookPreview: View {
+    let style: ScreenshotLookStyle
+
+    @ViewBuilder private var backdrop: some View {
+        switch style.canvas.backdrop {
+        case .none, .keep:
+            Color.secondary.opacity(0.15)
+        case .solid(let color):
+            color.color
+        case .gradient(let first, let second, let direction):
+            let points = ScreenshotGradientMath.endpoints(degrees: direction, width: 88, height: 48)
+            LinearGradient(colors: [first.color, second.color], startPoint: points.start, endPoint: points.end)
+        }
+    }
+
+    private var arrow: Path {
+        Path { path in
+            path.move(to: CGPoint(x: 1, y: 14))
+            path.addLine(to: CGPoint(x: 13, y: 3))
+            path.addLine(to: CGPoint(x: 6, y: 3))
+            path.move(to: CGPoint(x: 13, y: 3))
+            path.addLine(to: CGPoint(x: 13, y: 10))
+        }
+    }
+
+    var body: some View {
+        let marks = style.marks
+        let width = min(4, max(1, marks.width / 3))
+        let foreground = marks.foreground?.color ?? marks.boxFill.map { TextBoxStyle.contrastText(on: $0.color, fontPixels: 10) } ?? marks.ink.color
+        ZStack {
+            backdrop
+            RoundedRectangle(cornerRadius: min(7, style.canvas.corners / 4))
+                .fill(.white)
+                .shadow(color: .black.opacity(style.canvas.shadow > 0 ? 0.35 : 0), radius: min(3, style.canvas.shadow / 3), y: 2)
+                .padding(1 + min(6, style.canvas.padding / 10))
+            HStack(spacing: 4) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(marks.fill.color)
+                    .overlay { RoundedRectangle(cornerRadius: 2).strokeBorder(marks.ink.color, lineWidth: width) }
+                    .frame(width: 16, height: 14)
+                ZStack {
+                    if marks.outlineWidth > 0 {
+                        arrow.stroke(marks.outline.color, lineWidth: width + min(3, marks.outlineWidth / 2))
+                    }
+                    arrow.stroke(marks.ink.color, lineWidth: width)
+                }
+                .frame(width: 14, height: 16)
+                Text("Aa")
+                    .foregroundStyle(foreground)
+                    .padding(1)
+                    .background(marks.boxFill?.color ?? .clear, in: RoundedRectangle(cornerRadius: 2))
+                    .overlay { RoundedRectangle(cornerRadius: 2).stroke(marks.boxBorder?.color ?? .clear) }
+                Text("1")
+                    .foregroundStyle(marks.numeral.color)
+                    .frame(width: 15, height: 15)
+                    .background(marks.ink.color, in: Circle())
+            }
+            .font(.system(size: 10, weight: .bold))
+        }
+        .frame(width: 88, height: 48)
+        .clipShape(RoundedRectangle(cornerRadius: 5))
+        .accessibilityHidden(true)
+    }
+}
+
 struct TextStyleToggleButton: View {
     let title: String
     let systemImage: String

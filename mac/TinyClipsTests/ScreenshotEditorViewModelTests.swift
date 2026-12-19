@@ -64,6 +64,79 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testStyleSettingsSaveNameAndPaintTogetherWithoutEditingAnOpenScreenshot() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("ScreenshotLooks.json")
+        let catalog = ScreenshotLookCatalog(url: url)
+        var draft = ScreenshotStyleDraft()
+        draft.name = "  Product docs  "
+        draft.backdrop = .gradient
+        draft.direction = 42.5
+        draft.marks.width = 4.5
+        draft.marks.fill = .init(rawValue: 0x33112233)
+        draft.marks.foreground = .init(.white)
+        draft.marks.boxFill = .init(.black)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        try draft.save(to: catalog)
+        let original = try XCTUnwrap(catalog.looks.first)
+        XCTAssertEqual(original.name, "Product docs")
+        XCTAssertEqual(ScreenshotStyleDraft(original).style, draft.style)
+        let custom = editor.lookStyle
+        editor.applyLook(original)
+        let applied = editor.lookStyle
+        let saved = try Data(contentsOf: url)
+
+        var edit = ScreenshotStyleDraft(original)
+        edit.name = "Custom"
+        edit.backdrop = .keep
+        edit.padding = 0
+        edit.marks.foreground = nil
+        edit.marks.boxBorder = .init(.blue)
+        XCTAssertEqual(edit.style.canvas.backdrop, .keep)
+        XCTAssertEqual(catalog.looks, [original])
+        XCTAssertThrowsError(try edit.save(to: catalog))
+        edit.name = " Client demo "
+        edit.marks.boxFill = .init(.clear)
+        XCTAssertThrowsError(try edit.save(to: catalog))
+        XCTAssertEqual(try Data(contentsOf: url), saved)
+        edit.marks.boxFill = nil
+        try edit.save(to: catalog)
+        XCTAssertThrowsError(try catalog.saveEdit(original, name: "Stale", style: draft.style))
+        let reopened = ScreenshotLookCatalog(url: url)
+        try reopened.reload()
+        let updated = try XCTUnwrap(editor.activeLook(in: reopened))
+        XCTAssertEqual(updated, ScreenshotLook(id: original.id, name: "Client demo", style: edit.style))
+        XCTAssertEqual(ScreenshotStyleDraft(updated).style, edit.style)
+        XCTAssertTrue(editor.isModified(updated))
+        XCTAssertEqual(editor.lookStyle, applied)
+        try catalog.delete(updated)
+        XCTAssertNil(editor.activeLook(in: catalog))
+        XCTAssertEqual(editor.lookStyle, applied)
+        editor.undo()
+        XCTAssertEqual(editor.lookStyle, custom)
+        XCTAssertFalse(editor.canUndo)
+        editor.redo()
+        XCTAssertEqual(editor.lookStyle, applied)
+    }
+
+    @MainActor
+    func testStyleSettingsKeepInactiveGradientValuesOutOfSolidAndTransparentStyles() {
+        var draft = ScreenshotStyleDraft()
+        draft.first = .init(rawValue: 0x77446688)
+        draft.second = .init(rawValue: 0xBB224466)
+        draft.direction = 315
+        draft.backdrop = .solid
+        XCTAssertEqual(draft.style.canvas.backdrop, .solid(draft.first))
+        draft.backdrop = .none
+        XCTAssertEqual(draft.style.canvas.backdrop, .none)
+        draft.backdrop = .gradient
+        XCTAssertEqual(draft.style.canvas.backdrop, .gradient(draft.first, draft.second, 315))
+    }
+
+    @MainActor
     func testLookDefaultsArePerWindowAndKeepAnImageWithoutStarterPadding() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }

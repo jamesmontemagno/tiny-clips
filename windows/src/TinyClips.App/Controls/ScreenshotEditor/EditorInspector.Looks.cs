@@ -58,7 +58,7 @@ public sealed partial class EditorInspector
         var modified = look is not null && _controller.IsModified(look);
         LookName.Text = look?.Name ?? "Custom";
         LookModified.Visibility = modified ? Visibility.Visible : Visibility.Collapsed;
-        AutomationProperties.SetName(LooksButton, $"Looks, {LookName.Text}{(modified ? ", modified" : "")}");
+        AutomationProperties.SetName(LooksButton, $"Styles, {LookName.Text}{(modified ? ", modified" : "")}");
     }
 
     private void OnLooksOpening(object sender, object args)
@@ -77,7 +77,7 @@ public sealed partial class EditorInspector
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
         {
-            LookError.Text = ex is InvalidDataException ? ex.Message : $"Could not access saved Looks. {ex.Message}";
+            LookError.Text = ex is InvalidDataException ? ex.Message : $"Could not access saved styles. {ex.Message}";
             LookError.Visibility = Visibility.Visible;
             return false;
         }
@@ -88,11 +88,11 @@ public sealed partial class EditorInspector
         _editingLook = null;
         LookEditor.Visibility = Visibility.Collapsed;
         LookPicker.Visibility = Visibility.Visible;
-        LookHeading.Text = "Looks";
+        LookHeading.Text = "Styles";
         var enabled = _controller.CanApplyLook;
         LookHint.Text = !enabled ? "Finish the current edit before changing styles."
             : _controller.BgStyle == ExportBackgroundStyle.Image
-                ? "Your image stays in place. Looks never save background images."
+                ? "Your image stays in place. Styles never save background images."
                 : "Changes the canvas and your next mark. Existing markup stays as it is.";
         var active = ActiveLook;
         LookRows.Children.Clear();
@@ -144,7 +144,7 @@ public sealed partial class EditorInspector
         };
         AutomationProperties.SetAutomationId(button, look is null ? "EditorLookCustom" : $"EditorLook_{look.Id:N}");
         AutomationProperties.SetName(button, $"{name}{(selected ? ", selected" : "")}{(keepsBackdrop ? ", keep backdrop" : "")}");
-        ToolTipService.SetToolTip(button, look is null ? "Keep current values without a saved Look" : name);
+        ToolTipService.SetToolTip(button, look is null ? "Keep current values without a saved style" : name);
         button.Click += (_, _) =>
         {
             if (!_controller.CanApplyLook) return;
@@ -199,7 +199,7 @@ public sealed partial class EditorInspector
         _deletingLook = delete;
         LookError.Visibility = LookPicker.Visibility = Visibility.Collapsed;
         LookEditor.Visibility = Visibility.Visible;
-        LookHeading.Text = delete ? "Delete Look?" : look is null ? "Save current as" : "Rename Look";
+        LookHeading.Text = delete ? "Delete style?" : look is null ? "Save current as" : "Rename style";
         LookNameInput.Visibility = delete ? Visibility.Collapsed : Visibility.Visible;
         LookNameInput.Text = look?.Name ?? "";
         LookConfirmation.Text = delete ? $"Delete “{look?.Name}”? Open screenshots keep their current style."

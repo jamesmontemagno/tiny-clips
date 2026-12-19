@@ -129,7 +129,7 @@ internal sealed partial class WindowChecks
             Group("captions", "17. Caption warnings: a mark on each row, Next problem and Auto fix over the list", Captions);
             Group("audio", "Narration and original sound", NarrationLanes);
             Group("window-memory", "Closed screenshot editor, region selector and Library windows", AppWindowsMemoryProbe);
-            Group("screenshot-looks", "Screenshot Looks, markup and editable crop", ScreenshotLooks);
+            Group("screenshot-looks", "Screenshot Styles, markup and editable crop", ScreenshotLooks);
 
             // Last of all: after this the window service opens nothing.
             Group("windows", "7, at the end. The app exits while editors are open", ExitingWithWindowsOpen);

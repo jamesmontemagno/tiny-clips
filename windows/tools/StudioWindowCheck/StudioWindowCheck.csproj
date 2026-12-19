@@ -110,6 +110,8 @@
     <Compile Include="$(AppSource)\Views\ScreenshotEditorWindow*.cs" Link="Views\%(Filename)%(Extension)" />
     <Page Include="$(AppSource)\Controls\ScreenshotEditor\*.xaml" Link="Controls\ScreenshotEditor\%(Filename)%(Extension)" />
     <Compile Include="$(AppSource)\Controls\ScreenshotEditor\*.cs" Link="Controls\ScreenshotEditor\%(Filename)%(Extension)" />
+    <Page Include="$(AppSource)\Controls\Settings\ScreenshotStyleEditor.xaml" Link="Controls\Settings\ScreenshotStyleEditor.xaml" />
+    <Compile Include="$(AppSource)\Controls\Settings\ScreenshotStyleEditor.xaml.cs" Link="Controls\Settings\ScreenshotStyleEditor.xaml.cs" />
     <Page Include="$(AppSource)\Views\RegionSelectWindow.xaml" Link="Views\RegionSelectWindow.xaml" />
     <Compile Include="$(AppSource)\Controls\FocusableOverlaySurface.cs" Link="Controls\FocusableOverlaySurface.cs" />
     <Compile Include="$(AppSource)\Views\RegionSelectWindow.xaml.cs" Link="Views\RegionSelectWindow.xaml.cs" />

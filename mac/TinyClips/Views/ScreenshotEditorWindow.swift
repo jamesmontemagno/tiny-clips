@@ -521,72 +521,7 @@ private struct ExportAlignmentGrid: View {
     }
 }
 
-// MARK: - Screenshot Looks
-
-private struct ScreenshotLookPreview: View {
-    let style: ScreenshotLookStyle
-
-    @ViewBuilder private var backdrop: some View {
-        switch style.canvas.backdrop {
-        case .none, .keep:
-            Color.secondary.opacity(0.15)
-        case .solid(let color):
-            color.color
-        case .gradient(let first, let second, let direction):
-            let points = ScreenshotGradientMath.endpoints(degrees: direction, width: 88, height: 48)
-            LinearGradient(colors: [first.color, second.color], startPoint: points.start, endPoint: points.end)
-        }
-    }
-
-    private var arrow: Path {
-        Path { path in
-            path.move(to: CGPoint(x: 1, y: 14))
-            path.addLine(to: CGPoint(x: 13, y: 3))
-            path.addLine(to: CGPoint(x: 6, y: 3))
-            path.move(to: CGPoint(x: 13, y: 3))
-            path.addLine(to: CGPoint(x: 13, y: 10))
-        }
-    }
-
-    var body: some View {
-        let marks = style.marks
-        let width = min(4, max(1, marks.width / 3))
-        let foreground = marks.foreground?.color ?? marks.boxFill.map { TextBoxStyle.contrastText(on: $0.color, fontPixels: 10) } ?? marks.ink.color
-        ZStack {
-            backdrop
-            RoundedRectangle(cornerRadius: min(7, style.canvas.corners / 4))
-                .fill(.white)
-                .shadow(color: .black.opacity(style.canvas.shadow > 0 ? 0.35 : 0), radius: min(3, style.canvas.shadow / 3), y: 2)
-                .padding(1 + min(6, style.canvas.padding / 10))
-            HStack(spacing: 4) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(marks.fill.color)
-                    .overlay { RoundedRectangle(cornerRadius: 2).strokeBorder(marks.ink.color, lineWidth: width) }
-                    .frame(width: 16, height: 14)
-                ZStack {
-                    if marks.outlineWidth > 0 {
-                        arrow.stroke(marks.outline.color, lineWidth: width + min(3, marks.outlineWidth / 2))
-                    }
-                    arrow.stroke(marks.ink.color, lineWidth: width)
-                }
-                .frame(width: 14, height: 16)
-                Text("Aa")
-                    .foregroundStyle(foreground)
-                    .padding(1)
-                    .background(marks.boxFill?.color ?? .clear, in: RoundedRectangle(cornerRadius: 2))
-                    .overlay { RoundedRectangle(cornerRadius: 2).stroke(marks.boxBorder?.color ?? .clear) }
-                Text("1")
-                    .foregroundStyle(marks.numeral.color)
-                    .frame(width: 15, height: 15)
-                    .background(marks.ink.color, in: Circle())
-            }
-            .font(.system(size: 10, weight: .bold))
-        }
-        .frame(width: 88, height: 48)
-        .clipShape(RoundedRectangle(cornerRadius: 5))
-        .accessibilityHidden(true)
-    }
-}
+// MARK: - Screenshot Styles
 
 private struct ScreenshotLookPicker: View {
     @ObservedObject var editor: ScreenshotEditorViewModel
@@ -613,7 +548,7 @@ private struct ScreenshotLookPicker: View {
             isPresented = true
         } label: {
             HStack(spacing: 6) {
-                Label("Looks", systemImage: "paintpalette")
+                Label("Styles", systemImage: "paintpalette")
                 Spacer(minLength: 2)
                 Text(active?.name ?? "Custom")
                     .lineLimit(1)
@@ -624,9 +559,9 @@ private struct ScreenshotLookPicker: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.bordered)
-        .accessibilityLabel("Looks")
+        .accessibilityLabel("Styles")
         .accessibilityValue("\(active?.name ?? "Custom")\(modified ? ", modified" : "")")
-        .help("Choose a Look for the canvas and your next mark.")
+        .help("Choose a style for the canvas and your next mark.")
         .popover(isPresented: $isPresented, arrowEdge: .trailing) {
             VStack(alignment: .leading, spacing: 10) {
                 if let edit { editForm(edit) }
@@ -645,12 +580,12 @@ private struct ScreenshotLookPicker: View {
     private var picker: some View {
         let count = editor.restyleCount
         return VStack(alignment: .leading, spacing: 10) {
-            Text("Looks").font(.headline)
+            Text("Styles").font(.headline)
             Group {
                 if !editor.canApplyLook {
                     Text("Finish the current edit before changing styles.")
                 } else if editor.backgroundStyle == .wallpaper {
-                    Text("Your image stays in place. Looks never save background images.")
+                    Text("Your image stays in place. Styles never save background images.")
                 } else {
                     Text("Changes the canvas and your next mark. Existing markup stays as it is.")
                 }
@@ -673,7 +608,7 @@ private struct ScreenshotLookPicker: View {
             HStack {
                 Button("Save current as…") { begin(.create) }
                 Spacer()
-                Button("Update Look") {
+                Button("Update style") {
                     guard let active, editor.canApplyLook else { return }
                     if attempt({ try catalog.update(active, style: editor.lookStyle) }) {
                         editor.associateLook(editor.activeLook(in: catalog))
@@ -683,9 +618,10 @@ private struct ScreenshotLookPicker: View {
                 .disabled(!modified)
             }
             .disabled(!catalogAvailable || !editor.canApplyLook)
-            Text("Saves tool defaults and canvas, not the selection.")
+            Text("Saves tool defaults and canvas, not the selection. Edit styles in Settings → Screenshot.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -718,7 +654,7 @@ private struct ScreenshotLookPicker: View {
             .background(selected ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 6))
             .accessibilityLabel("\(title)\(style.canvas.backdrop == .keep ? ", keep backdrop" : "")")
             .accessibilityAddTraits(selected ? .isSelected : [])
-            .help(look == nil ? "Keep current values without a saved Look." : title)
+            .help(look == nil ? "Keep current values without a saved style." : title)
             .disabled(!editor.canApplyLook)
             if let look {
                 Menu {
@@ -753,9 +689,9 @@ private struct ScreenshotLookPicker: View {
                 Text("Save current as").font(.headline)
                 Text("Saves tool defaults and canvas, not the selection.")
             } else {
-                Text("Rename Look").font(.headline)
+                Text("Rename style").font(.headline)
             }
-            TextField("Look name", text: $name)
+            TextField("Style name", text: $name)
                 .focused($nameFocused)
                 .onAppear { nameFocused = true }
                 .onSubmit { confirm(action) }
