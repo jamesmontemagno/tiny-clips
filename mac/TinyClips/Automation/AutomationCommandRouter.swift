@@ -1579,8 +1579,8 @@ extension AutomationCommandRouter {
         }
         let linkedID = try sourceID()
         let linked = try linkedID.map { try currentStudioTimelineImportSource($0) }
-        if let linked, linked.schemaVersion != 1 {
-            throw AutomationError(.notSupported, "A linked multi-clip project cannot be merged. Use mode=file only to import the rendered video.")
+        if let linked, StudioTimelineEditing.singleRecording(from: linked) == nil {
+            throw AutomationError(.notSupported, "The linked project is not a single recording. Use mode=file to import its rendered video.")
         }
         let recheck: () throws -> Void = {
             guard try importURL() == url, try store.videoSourceIdentity(at: url) == identity, try sourceID() == linkedID,
@@ -1706,6 +1706,9 @@ extension AutomationCommandRouter {
                                  revalidate: () throws -> Void) async throws -> (project: StudioProject, takeID: String?) {
         let planned = current.schemaVersion >= 2 && current.plan != nil
         if segmentID != nil && !planned { throw AutomationError(.invalidParams, "This project doesn't have a plan.") }
+        if isRecordedTake, let recording, StudioTimelineEditing.singleRecording(from: recording) == nil {
+            throw AutomationError(.conflict, "The finished recording is no longer a single take.")
+        }
         let prepared = try await studioStore.prepareTimelineImport(destination: current, videoURL: url,
                                                                    recording: recording, expectedVideo: expectedVideo,
                                                                    isRecordedTake: isRecordedTake)
@@ -1731,6 +1734,9 @@ extension AutomationCommandRouter {
             updated.timeline = try Self.inserting(prepared.clip, into: lane, sources: sources, at: time)
         }
         try revalidate()
+        if isRecordedTake, let recording, try currentStudioProject(recording.id) != recording {
+            throw AutomationError(.conflict, "The finished take changed before insertion.")
+        }
         let saved = try saveStudioEdit(updated, replacing: current)
         prepared.finalize()
         return (saved, takeID)

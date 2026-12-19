@@ -76,6 +76,8 @@ public static class StudioProjectJson
     public static string WriteProject(StudioProject project)
     {
         ArgumentNullException.ThrowIfNull(project);
+        if (project.SchemaVersion == 4 && project.Timeline is null)
+            throw new StudioProjectInvalidException("Studio project version 4 requires a timeline.");
         if (project.Plan is not null)
         {
             project = StudioPlanReconciler.Reconcile(project);
@@ -126,6 +128,8 @@ public static class StudioProjectJson
         var schemaVersion = hasSchemaVersion && root.GetProperty("schemaVersion").ValueKind == JsonValueKind.Number
             ? root.GetProperty("schemaVersion").GetInt32()
             : StudioProject.CurrentSchemaVersion;
+        if (schemaVersion == 4 && !HasNonNull(root, "timeline"))
+            throw new StudioProjectInvalidException("Studio project version 4 requires a timeline.");
         if (HasNonNull(root, "timeline", "finishedCaptions"))
         {
             var track = root.GetProperty("timeline").GetProperty("finishedCaptions");

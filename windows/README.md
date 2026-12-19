@@ -489,9 +489,10 @@ not the package version, when replacing the highlights.
   English models only understand English. Manage downloads in **Settings > Studio > Speech models for captions**.
   **Import finished subtitles** reads SRT or WebVTT on the edited clock with no model.
 - **Review finished captions** lets you compare, replay and edit a draft before **Apply**.
-  **Keep current** discards it. Applying requires [project v4](../docs/studio-project-format.md#19-finished-captions-v4),
-  which older versions cannot open. Confirm conversion of a single recording and any required
-  copy of its original. Undo restores the previous version and track. The finished track has its
+  **Keep current** discards it. New Studio recordings start in [project format v4](../docs/studio-project-format.md#19-finished-captions-v4)
+  without a finished track, so the first **Apply** needs no upgrade. Apps that support only v3
+  or earlier cannot open these recordings. On older projects, Studio asks before upgrading and
+  copying any referenced original. Undo restores the previous version and track. The finished track has its
   own look and **Draw on video** setting (initially off). It hides clip captions even between
   cues. Export SRT and WebVTT with or without drawing. If the audio changes, check the captions
   and **Mark reviewed**, regenerate, or **Export without captions** for this movie only.
@@ -602,8 +603,9 @@ not the package version, when replacing the highlights.
   Clips Library, or **Record another segment** (the editor is hidden while the take is recorded
   and comes back with it). Additions go at the end, or at the playhead with **Insert at
   playhead**; video files dropped on the strip go where they are dropped. The first addition
-  turns a single recording into a timeline. A Library video exported from a single-recording
-  project brings that recording's camera, events and current edits; other videos are flat
+  turns a legacy v1 recording into a timeline. A Library video linked to a single recording
+  brings its camera, events and current edits. Projects with timeline-only edits such as
+  narration, silences or finished captions come in as rendered videos. Other videos are flat
   clips. Added media is copied into the project, and the originals are never changed. Each
   join has a transition button: Cut, Fade Through Black, Fade Through White, or
   Cross-Dissolve. Selecting a clip edits it in the inspectors in its own time, while the

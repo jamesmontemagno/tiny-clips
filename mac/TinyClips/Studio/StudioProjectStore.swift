@@ -522,7 +522,9 @@ final class StudioProjectStore {
 
     func completeRecording(id: String, request: StudioProjectCreationRequest) throws -> StudioProject {
         try withLock {
-            let project = try buildDefaultProject(id: id, request: request)
+            let recording = try buildDefaultProject(id: id, request: request)
+            var project = StudioTimelineEditing.timelineProject(from: recording)
+            project.schemaVersion = 4
             return try saveUnlocked(project, updatingModifiedAt: false)
         }
     }
@@ -1239,9 +1241,6 @@ final class StudioProjectStore {
     func prepareTimelineImport(destination: StudioProject, videoURL: URL, recording: StudioProject? = nil,
                                expectedVideo: StudioVideoSourceIdentity? = nil, isRecordedTake: Bool = false)
         async throws -> StudioPreparedTimelineImport {
-        if let recording, recording.schemaVersion != 1 {
-            throw StudioProjectError.invalidProject("Choose a single recording or import its exported video instead.")
-        }
         let ((base, source, clip), finish) = try await stageTimelineEdit(destination, recordingID: recording?.id) { base, staging in
             var (source, clip) = try await self.stageTimelineSource(videoURL: videoURL, recording: recording,
                                                                     destination: base, staging: staging, expected: expectedVideo)
@@ -1351,9 +1350,12 @@ final class StudioProjectStore {
         let clipID = UUID().uuidString.lowercased()
         var source: StudioMediaSource
         var clip: StudioTimelineClip
-        if let recording {
+        if let manifest = recording {
+            guard let recording = StudioTimelineEditing.singleRecording(from: manifest) else {
+                throw StudioProjectError.invalidProject("Choose a single recording or import its exported video instead.")
+            }
             let paths = try paths(for: recording)
-            let flat = isKnownFlat(recording)
+            let flat = isKnownFlat(manifest)
             guard try paths.projectDirectory.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else {
                 throw StudioProjectFolderError.notAProjectFile
             }
@@ -1371,7 +1373,7 @@ final class StudioProjectStore {
                 camera.duration = measured.duration
                 sources.camera = camera
             }
-            if !flat, let name = try eventsName(in: recording) {
+            if !flat, let name = manifest.schemaVersion == 1 ? try eventsName(in: recording) : recording.sources.events {
                 let file = try stageFile(paths.projectDirectory.appendingPathComponent(name), in: staging)
                 _ = try StudioJSON.makeDecoder().decode(StudioEvents.self, from: Data(contentsOf: file))
                 sources.events = file.lastPathComponent
@@ -2021,7 +2023,10 @@ final class StudioProjectStore {
             StudioCameraSource(width: $0.width, height: $0.height, duration: $0.duration, startOffset: $0.startOffset)
         }
         let layout: StudioLayout = cameraSource == nil ? .screen : .bubble
-        let trimStart = max(0, request.camera?.startOffset ?? 0)
+        let cameraStart = max(0, request.camera?.startOffset ?? 0)
+        let trimStart = cameraStart < request.screenDuration ? cameraStart : 0
+        let eventsURL = try pathsUnlocked(forID: id).eventsURL
+        let hasEvents = try fileManager.fileExists(atPath: eventsURL.path) && isPlainFile(eventsURL)
 
         var canvas = request.look?.canvas ?? StudioCanvas()
         canvas.size = .fullHD
@@ -2058,7 +2063,7 @@ final class StudioProjectStore {
                     audioTracks: request.screenAudioTracks
                 ),
                 camera: cameraSource,
-                events: "events.json"
+                events: hasEvents ? eventsURL.lastPathComponent : nil
             ),
             canvas: canvas,
             screen: screen,

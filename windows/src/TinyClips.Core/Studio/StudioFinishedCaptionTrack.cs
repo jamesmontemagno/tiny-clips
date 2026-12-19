@@ -12,9 +12,9 @@ public static class StudioFinishedCaptionTrack
     internal static void Validate(StudioProject project)
     {
         var track = project.Timeline?.FinishedCaptions;
-        if ((project.SchemaVersion == 4) != (track is not null))
-            throw new StudioProjectInvalidException("Finished captions require Studio project version 4 and a timeline.");
         if (track is null) return;
+        if (project.SchemaVersion != 4)
+            throw new StudioProjectInvalidException("Finished captions require Studio project version 4 and a timeline.");
 
         var mix = track.ReviewedMix;
         if (mix is not { Length: 69 } || !mix.StartsWith("mix1:", StringComparison.Ordinal)

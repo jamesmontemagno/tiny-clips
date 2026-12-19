@@ -412,22 +412,21 @@ final class AutomationPolicyTests: XCTestCase {
     }
 
     @MainActor
-    func testFinishedTakeRechecksDestinationAfterStagingAndKeepsItsDraft() async throws {
+    func testFinishedTakeRechecksBothManifestsAfterStagingAndKeepsItsDraft() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = StudioProjectStore(rootURL: root, now: { Date(timeIntervalSince1970: 42) })
-        func makeTake() throws -> StudioProject {
-            let project = StudioProject(id: UUID().uuidString.lowercased(), sources: StudioSources(
-                screen: StudioScreenSource(width: 64, height: 48, frameRate: 24, duration: 1)
-            ))
-            try store.save(project)
-            try FileManager.default.copyItem(
-                at: Self.repoRoot.appendingPathComponent("mac/TinyClipsTests/Fixtures/StudioRendering/native.mp4"),
-                to: store.paths(for: project).screenURL
-            )
-            return try store.load(id: project.id)
-        }
-        let destination = try makeTake(), take = try makeTake()
+        let fixture = Self.repoRoot.appendingPathComponent("mac/TinyClipsTests/Fixtures/StudioRendering/native.mp4")
+        let originalPaths = try store.beginRecording(), takePaths = try store.beginRecording()
+        try FileManager.default.copyItem(at: fixture, to: originalPaths.screenURL)
+        try FileManager.default.copyItem(at: fixture, to: takePaths.screenURL)
+        let destination = try store.save(StudioProject(id: originalPaths.id, sources: StudioSources(
+            screen: StudioScreenSource(width: 64, height: 48, frameRate: 24, duration: 1)
+        )))
+        let take = try store.completeRecording(id: takePaths.id, request: StudioProjectCreationRequest(
+            screenWidth: 64, screenHeight: 48, screenDuration: 1, screenFrameRate: 24, appVersion: "test"
+        ))
+        XCTAssertEqual(take.schemaVersion, 4)
         let controller = AutomationController(contract: try loadContract())
         let router = AutomationCommandRouter(controller: controller, studioStore: store)
         func request() async throws -> [String: Any] {
@@ -456,12 +455,27 @@ final class AutomationPolicyTests: XCTestCase {
         XCTAssertNil(try store.load(id: destination.id).timeline)
         XCTAssertEqual(try store.load(id: take.id), take)
         let fresh = try await request()
+        var changed = take
+        changed.timeline?.clips[0].name = "Changed while importing"
+        checks = 0
+        do {
+            _ = try await router.attachStudioTake(take.id, params: fresh) {
+                checks += 1
+                if checks == 2 { try store.save(changed) }
+            }
+            XCTFail("A source-only projection would have missed the concurrent clip rename.")
+        } catch let error as AutomationError {
+            XCTAssertEqual(error.code, .conflict)
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted(), before)
+        XCTAssertNil(try store.load(id: destination.id).timeline)
         let saved = try await router.attachStudioTake(take.id, params: fresh, validateAccess: {})
+        XCTAssertEqual(saved.schemaVersion, 2)
         XCTAssertEqual(saved.timeline?.clips.count, 3)
         XCTAssertEqual(saved.timeline?.clips.first?.sourceEnd, 0.5)
         XCTAssertEqual(saved.timeline?.clips.last?.sourceStart, 0.5)
         XCTAssertEqual(saved.mediaSources?.count, 2)
-        XCTAssertEqual(try store.load(id: take.id), take)
+        XCTAssertEqual(try store.load(id: take.id), changed)
     }
 
     @MainActor

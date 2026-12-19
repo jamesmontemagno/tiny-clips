@@ -154,9 +154,12 @@ final class StudioRecordingCoordinator {
             cameraCorners: cameraCorners
         )
 
-        if requiresCompleteLayers {
-            // Do not publish a successful editable take without its click/cursor data.
+        // An events file listed in the timeline registry is required on reopen.
+        do {
             try store.saveEvents(events, id: paths.id)
+        } catch where !requiresCompleteLayers {
+            // Standalone recordings can still open without pointer events.
+            NSLog("TinyClips Studio could not save events for project \(paths.id): \(error.localizedDescription)")
         }
         let project = try store.completeRecording(id: paths.id, request: request)
         completedProjectID = paths.id
@@ -168,14 +171,6 @@ final class StudioRecordingCoordinator {
         // A finished project is a draft, which cleanup never removes by itself.
         StudioMaintenance.recordingDidEnd(projectID: paths.id)
 
-        if !requiresCompleteLayers {
-            do {
-                try store.saveEvents(events, id: paths.id)
-            } catch {
-                // Standalone recordings can still open without pointer events.
-                NSLog("TinyClips Studio could not save events for project \(paths.id): \(error.localizedDescription)")
-            }
-        }
         return project
     }
 

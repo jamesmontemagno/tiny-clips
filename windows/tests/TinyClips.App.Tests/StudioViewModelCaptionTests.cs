@@ -290,6 +290,39 @@ public sealed class StudioViewModelCaptionTests : StudioViewModelTestBase
     }
 
     [Fact]
+    public async Task FirstFinishedTrackOnANativeRecordingNeedsNoUpgradeAndUndoKeepsTheTimeline()
+    {
+        var id = CreateNativeRecording();
+        var view = await OpenAsync(id, enableTimelineImports: true);
+        var original = Assert.Single(view.Manifest!.Timeline!.Clips).Id;
+        Assert.Equal((int)StudioCaptionInput.SelectedRecording, view.CaptionInputIndex);
+        Assert.False(view.HasFinishedCaptions);
+        var input = Path.Combine(Projects.RootDirectory, "First.srt");
+        File.WriteAllText(input, TwoCues);
+        view.ChooseCaptionFile = () => Task.FromResult<string?>(input);
+        view.ConfirmFinishedCaptionUpgrade = _ => throw new InvalidOperationException("Already v4");
+        await view.ImportCaptionsAsync(StudioCaptionTiming.EditedVideo, StudioCaptionInput.FinishedVideo);
+        Assert.True(view.HasFinishedCaptionDraft);
+        Assert.Null(Projects.Load(id).Timeline!.FinishedCaptions);
+        await view.ApplyFinishedCaptionsAsync();
+        Pump();
+        Assert.True(view.UsesFinishedCaptions);
+        Assert.False(view.AreCaptionsDrawn);
+        Assert.Equal(["First", "Second"], view.CaptionRows.Select(row => row.Text));
+        Assert.Empty(view.Project!.Captions.Cues);
+        Assert.True(Projects.Load(id).Timeline!.FinishedCaptions!.Active);
+        view.Undo();
+        Pump();
+        Assert.False(view.HasFinishedCaptions);
+        Assert.False(view.CanUndo);
+        await CloseAsync(view);
+        var reopened = Projects.Load(id);
+        Assert.Equal(4, reopened.SchemaVersion);
+        Assert.Null(reopened.Timeline!.FinishedCaptions);
+        Assert.Equal(original, Assert.Single(reopened.Timeline.Clips).Id);
+    }
+
+    [Fact]
     public async Task SwitchingOutputKeepsIndependentLooksAndStaleTextAvailableOnlyForManualReview()
     {
         var viewModel = await OpenAsync(CreateProject(WithFinishedCaptions), new StudioBoundControls());

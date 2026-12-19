@@ -39,8 +39,8 @@ struct StudioLibraryVideoSelection {
         }.value
         guard let stored else { return Self(url: url, recording: nil) }
         let current = try openManifest(stored.id) ?? stored
-        // This action imports a single editable recording, not an entire timeline.
-        return Self(url: url, recording: current.timeline == nil ? current : nil)
+        // Keep the full manifest until the store stages a single recording's layers.
+        return Self(url: url, recording: StudioTimelineEditing.singleRecording(from: current) == nil ? nil : current)
     }
 }
 

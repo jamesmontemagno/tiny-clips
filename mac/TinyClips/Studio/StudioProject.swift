@@ -213,6 +213,9 @@ struct StudioProject: Codable, Equatable, Sendable {
             plan = nil
         }
         timeline = try container.decodeIfPresent(StudioTimeline.self, forKey: StudioJSONKey("timeline"))
+        if schemaVersion == 4, timeline == nil {
+            throw StudioProjectError.invalidProject("Studio project version 4 requires a timeline.")
+        }
         if plan != nil, timeline?.clips.isEmpty ?? true {
             // An empty plan need not have root source metadata yet (section 17.3).
             sources = (try? container.decodeIfPresent(StudioSources.self, forKey: StudioJSONKey("sources"))) ?? StudioSources()
@@ -249,6 +252,9 @@ struct StudioProject: Codable, Equatable, Sendable {
     }
 
     func encode(to encoder: Encoder) throws {
+        if schemaVersion == 4, timeline == nil {
+            throw StudioProjectError.invalidProject("Studio project version 4 requires a timeline.")
+        }
         let value = plan == nil ? self : StudioPlanReconciler.reconcile(self)
         try value.validateTimeline()
         var container = encoder.container(keyedBy: StudioJSONKey.self)

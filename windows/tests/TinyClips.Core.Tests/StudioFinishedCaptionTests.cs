@@ -155,6 +155,74 @@ public sealed class StudioFinishedCaptionTests
         StudioProjectJson.ReadProject(StudioProjectJson.WriteProject(project));
 
     [Fact]
+    public void NativeV4WithoutATrackIsNotAnEmptyReviewedTrack()
+    {
+        var json = Fixture("native-recording-v4.json");
+        var project = StudioProjectJson.ReadProject(json);
+        foreach (var input in new[] { json, json.Replace("\"clips\":", "\"finishedCaptions\": null, \"clips\":") })
+        {
+            var saved = StudioProjectJson.WriteProject(StudioProjectJson.ReadProject(input));
+            Assert.DoesNotContain("\"finishedCaptions\"", saved);
+            var reopened = StudioProjectJson.ReadProject(saved);
+            Assert.Equal(4, reopened.SchemaVersion);
+            Assert.Null(reopened.Timeline!.FinishedCaptions);
+            Assert.False(StudioFinishedCaptionTrack.IsStale(reopened));
+            Assert.Equal("retained", reopened.Timeline.ExtensionData["futureLane"].GetString());
+            Assert.Equal(0.875, StudioTimelineProjection.Duration(reopened));
+        }
+
+        var empty = new StudioFinishedCaptions { Active = true, ReviewedMix = StudioFinishedCaptionTrack.Fingerprint(project) };
+        var reviewed = Reopen(project with { Timeline = project.Timeline! with { FinishedCaptions = empty } });
+        Assert.True(reviewed.Timeline!.FinishedCaptions!.Active);
+        Assert.Empty(reviewed.Timeline.FinishedCaptions.Cues);
+        Assert.Throws<StudioProjectInvalidException>(() => StudioProjectJson.ReadProject(
+            json.Replace("\"clips\":", "\"finishedCaptions\": {}, \"clips\":")));
+        Assert.Throws<StudioProjectInvalidException>(() => StudioProjectJson.ReadProject(json.Replace("\"mediaSources\"", "\"other\"")));
+        Assert.Throws<StudioProjectInvalidException>(() => StudioProjectJson.ReadProject("""{"schemaVersion":4,"id":"plan","plan":{}}"""));
+        Assert.Throws<StudioProjectInvalidException>(() => StudioProjectJson.WriteProject(project with { Timeline = null }));
+    }
+
+    [Fact]
+    public void SingleRecordingProjectsTheNativeClipButNotTimelineOnlyEdits()
+    {
+        var project = StudioProjectJson.ReadProject(Fixture("native-recording-v4.json"));
+        var lane = project.Timeline!;
+        var clip = Assert.Single(lane.Clips) with { Audio = new() { Volume = 0.25 } };
+        var edited = project with { Timeline = lane with { Clips = [clip] } };
+        var local = Assert.IsType<StudioProject>(StudioTimelineProjection.SingleRecording(edited));
+        Assert.Equal(1, local.SchemaVersion);
+        Assert.Null(local.Timeline);
+        Assert.Null(local.MediaSources);
+        Assert.Equal(0.25, local.Audio.Volume);
+        Assert.Equal(0.125, local.Edits.TrimStart);
+        Assert.Null(local.Edits.TrimEnd);
+        Assert.Same(local, StudioTimelineProjection.SingleRecording(local));
+
+        var track = new StudioFinishedCaptions { ReviewedMix = StudioFinishedCaptionTrack.Fingerprint(project) };
+        var silence = new StudioAudio { Silences = [new() { Start = 0.2, End = 0.3 }] };
+        var voice = new StudioNarrationSource { Id = "voice", File = "narration-voice.wav", Duration = 1 };
+        foreach (var timeline in new[]
+        {
+            lane with { FinishedCaptions = track },
+            lane with { AudioSources = [voice] },
+            lane with { AudioSources = [voice], AudioClips = [new() { Id = "line", SourceId = voice.Id, SourceEnd = 1 }] },
+            lane with { Clips = [clip with { Audio = silence }] },
+            lane with { Clips = [clip with { SourceStart = 0.1 }] },
+            lane with { Clips = [clip with { SourceEnd = 0.9 }] },
+            lane with { Clips = [clip, clip with { Id = "another" }] },
+        })
+            Assert.Null(StudioTimelineProjection.SingleRecording(project with { Timeline = timeline }));
+
+        Assert.Null(StudioTimelineProjection.SingleRecording(project with { Plan = new() }));
+        Assert.Null(StudioTimelineProjection.SingleRecording(project with { SchemaVersion = 2 }));
+        Assert.Null(StudioTimelineProjection.SingleRecording(project with { SchemaVersion = 3 }));
+        Assert.Null(StudioTimelineProjection.SingleRecording(project with
+        {
+            MediaSources = [project.MediaSources![0] with { Kind = StudioMediaSourceKind.FlatVideo }],
+        }));
+    }
+
+    [Fact]
     public void PortableTrackUsesTheSameProjectTimeForDrawingAndBothSubtitleFormats()
     {
         var project = Reopen(StudioProjectJson.ReadProject(Fixture()));
@@ -310,7 +378,7 @@ public sealed class StudioFinishedCaptionTests
 
     [Theory]
     [InlineData("\"schemaVersion\": 4", "\"schemaVersion\": 3")]
-    [InlineData("\"finishedCaptions\"", "\"other\"")]
+    [InlineData("\"reviewedMix\"", "\"other\"")]
     [InlineData("\"active\": true", "\"active\": null")]
     [InlineData("mix1:", "mix2:")]
     [InlineData("\"end\": 1.9", "\"end\": -1")]

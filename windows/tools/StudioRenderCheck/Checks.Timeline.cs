@@ -21,6 +21,7 @@ internal static class TimelineChecks
         await harness.Check("timeline", "timeline: slow fade preparation and seeking between fades", SeekBetweenFades);
         await harness.Check("timeline", "timeline: overlapping narration, original silences and a muted incoming clip", Narration);
         await harness.Check("timeline", "timeline: finished captions in preview and decoded MP4", FinishedCaptions);
+        await harness.Check("timeline", "timeline: reopen and export a new native recording without finished captions", NativeRecording);
         await harness.Check("timeline", "timeline: native camera offset and rotated Mac test card", NativeAndRotated);
         await harness.Check("timeline", "timeline: cancellation preserves destination and releases media", Cancellation);
     }
@@ -423,6 +424,29 @@ internal static class TimelineChecks
             if (frame.Index == 45) Compare(frame.Picture, without, "omitted movie");
             return frame.Index < 45;
         });
+    }
+
+    private static async Task NativeRecording(CheckContext context)
+    {
+        var folder = context.Folder();
+        var store = new StudioProjectStore(folder);
+        var paths = store.BeginRecording();
+        var card = Path.Combine(AppContext.BaseDirectory, "TimelineFixture", "native.mp4");
+        File.Copy(card, paths.ScreenPath);
+        File.Copy(card, paths.CameraPath!);
+        store.SaveEvents(paths.ProjectId, new StudioEvents());
+        var recording = store.CompleteRecording(paths.ProjectId, new StudioProjectCreationRequest(
+            "Native", new(64, 48, 1, 24), new(64, 48, 1, 0.125), StudioAnchor.BottomRight, new(), false, "test"));
+        var editor = new StudioEditorModel(recording);
+        editor.SetTrimEnd(0.75);
+        store.Save(editor.Manifest);
+        var reopened = new StudioProjectStore(folder).Load(recording.Id);
+        context.Expect(reopened is { SchemaVersion: 4, Timeline.FinishedCaptions: null }, "a trackless native timeline survives editing");
+        var output = Path.Combine(folder, "native-trimmed.mp4");
+        var result = await new StudioExporter().ExportAsync(reopened, new StudioEvents(), paths, output,
+            new StudioExportOptions(LongSideLimit: 640));
+        context.Expect(result.FrameCount == 15, $"expected [0.125, 0.75) at 24 fps, got {result.FrameCount} frames");
+        context.Expect(Media.ReadAudio(output) is { } audio && Tones.Rms(audio.Left) > 100, "the screen soundtrack survived export");
     }
 
     private static async Task NativeAndRotated(CheckContext context)

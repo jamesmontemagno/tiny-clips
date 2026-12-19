@@ -237,8 +237,12 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
 
         lock (_sync)
         {
-            var project = BuildDefaultProject(projectId, request, _timeProvider.GetUtcNow().ToUniversalTime());
-            SaveProjectFile(ProjectDirectory(projectId), project);
+            var directory = ProjectDirectory(projectId);
+            var recording = BuildDefaultProjectForRecording(projectId, request, _timeProvider.GetUtcNow());
+            if (!File.Exists(Path.Combine(directory, EventsFileName)))
+                recording = recording with { Sources = recording.Sources with { Events = null } };
+            var project = StudioTimelineEditing.ToTimelineProject(recording) with { SchemaVersion = 4 };
+            SaveProjectFile(directory, project);
             _exportIndexLoaded = false;
             return project;
         }
@@ -803,13 +807,14 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
             Scenes = hasCamera
                 ? StudioRecordingBuilder.BuildScenes(firstScene, request.CameraCorners, request.LayoutMarkers, request.Screen.Duration)
                 : [firstScene],
-            Edits = new StudioEdits { TrimStart = hasCamera ? Math.Max(0, request.Camera!.StartOffset) : 0 },
+            Edits = new StudioEdits
+            {
+                TrimStart = request.Camera is { StartOffset: > 0 } cameraSource && cameraSource.StartOffset < request.Screen.Duration
+                    ? cameraSource.StartOffset : 0,
+            },
             Overlays = new StudioOverlays { Clicks = request.ClickOverlay, Branding = request.Branding },
         };
     }
-
-    private StudioProject BuildDefaultProject(string projectId, StudioProjectCreationRequest request, DateTimeOffset now) =>
-        BuildDefaultProjectForRecording(projectId, request, now);
 
     private StudioProjectPaths BuildPaths(string projectId, StudioProject? project)
     {

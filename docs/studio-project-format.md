@@ -48,7 +48,7 @@ Defaults apply when a property is missing. Clamps are applied when the value is 
 
 | Property | Type | Default | Notes |
 |---|---|---|---|
-| `schemaVersion` | int | 1 | Version 1 is the single-source format. Version 2 adds `mediaSources` and `timeline`; version 3 adds narration and original-audio silences (§18); version 4 adds finished captions (§19). Readers refuse versions above the highest one they support. |
+| `schemaVersion` | int | 1 | Version 1 is the single-source format. Version 2 adds `mediaSources` and `timeline`; version 3 adds narration and original-audio silences (§18); version 4 adds optional finished captions (§19) and is the starting format for new native Studio recordings. Readers refuse versions above the highest one they support. |
 | `id` | string | | Lowercase UUID |
 | `name` | string | `""` | Display name |
 | `createdAt`, `modifiedAt`, `lastOpenedAt` | timestamp | | |
@@ -878,10 +878,16 @@ A recording without clicks gets no suggestions.
 
 ## 9. Defaults for a new project
 
+Both recorders finish a native Studio capture as a **v4 timeline without finished captions**. Register the owned screen, optional camera and successfully saved events once as `nativeRecording` (`source-{projectId}`). The sole clip (`clip-{projectId}`) spans `[0, screen.duration)` with the recording's initial trim, scenes and other editable layers. The root keeps the same source metadata and initial defaults. This is the single-source mapping in section 16, not a second copy of the media. Events still use their own v1 format.
+
+Opening or saving an older project does not change its version. New plans start in v2; opening a flat video or continuing from the trimmer still creates a v1 draft. Recording another take creates a separate v4 draft, but importing its layers follows the destination's normal timeline rules, not the draft's version.
+
+When importing a take or a linked recording, keep the actual manifest for revision checks. In addition to v1, a v4 project can supply a single recording's layers only if it has one owned native source and one clip spanning that entire source, no plan, no narration sources or clips, no original-audio silences and no finished track (even an inactive one). Resolve the clip's overrides and defaults, preserving its editable trim, cuts and speed. Never save that source-only view over the original project.
+
 - Canvas `auto`, padding 0.06, background gradient `ocean` (`#2687E8` to `#2EE0BF`).
 - Screen `cornerRadius` 0.02, `shadow` 0.5. Camera `circle`, mirrored, `shadow` 0.35.
 - One scene at 0: `bubble` at the corner the recording used, size 0.24, when there is a camera; otherwise `screen`.
-- `trimStart = max(0, camera.startOffset)` with a camera, otherwise 0. This reproduces the leading trim macOS applies today.
+- `trimStart = max(0, camera.startOffset)` with a camera, otherwise 0. If the camera started at or after the end of a short screen recording, keep the screen untrimmed rather than creating an unplayable clip.
 - Click overlay values and branding come from the app's settings at the moment the project is created.
 - When the user saves a look as the default, it replaces the first two bullets. A look is the canvas (aspect, padding, background), the screen style, and the camera style. It never carries a crop, because a crop belongs to one recording.
 
@@ -1494,7 +1500,7 @@ The editor snaps new silence timings to tenths of a second. It can still reach t
 
 ## 19. Finished captions (v4)
 
-V4 requires exactly one `timeline.finishedCaptions` object, absent in v1–v3. It belongs to the whole edited video, not to a clip, chapter or take. The active video lane and narration use sections 16–18 unchanged.
+V4 requires a `timeline` and **allows one optional** `timeline.finishedCaptions` object, forbidden in v1–v3. The active video lane, media registry, plan and narration follow sections 16–18, including the empty-lane exception for plans. An absent or null track means the project uses source captions; writers omit the key. Do not invent a reviewed track, empty cues or a mix fingerprint for a new recording. A present track belongs to the entire edit, not a clip, chapter or take. An empty object is invalid: even after deleting its last cue, a reviewed track must retain `active` and `reviewedMix`.
 
 | Property | Type | Meaning |
 |---|---|---|
@@ -1506,7 +1512,7 @@ V4 requires exactly one `timeline.finishedCaptions` object, absent in v1–v3. I
 
 **Review and Apply.** Listen locally to the pre-encode movie mix, not a rendered movie or the selected source: keep silent time in place, remove cuts, apply clip/track gains, mutes, the union of original silences and dissolve ramps. Non-1x pieces silence only the original. Add all overlapping narrations on the project clock and stop at picture end. **Import finished subtitles** accepts SRT or WebVTT on that clock, without a recognizer. Unlike a recording's “edited video” import, it does not map back through edits.
 
-Review never writes a track. Only **Apply** (or **Replace finished captions**) selects the proposal, after checking that the target and mix are still current. Warn before upgrading older projects: readers through v3 cannot open v4. For v1, review a temporary one-clip timeline using the authorized original. Confirm conversion and any required private media copy, stage it as in section 16, then recheck the mix before publishing. Failure or cancellation rolls back the staged edit. One Undo restores the prior version, captions and output selection. Do not rewrite source defaults, overrides or stashes.
+Review never writes a track. Only **Apply** (or **Replace finished captions**) selects the proposal, after checking that the target and mix are still current. Readers through v3 cannot open v4, even without captions. Warn before upgrading older projects, not when adding a first track to v4. For v1, review a temporary one-clip timeline using the authorized original. Confirm conversion and any required private media copy, stage it as in section 16, then recheck the mix before publishing. Failure or cancellation rolls back the staged edit. One Undo restores the prior version, captions and output selection, so a new recording stays v4 without a track. Do not rewrite source defaults, overrides or stashes.
 
 **Resolution and review status.** Resolve active finished cues by section 15.2 against one identity interval `[0, video duration)` at 1x. Use that result for section 15.3 files and section 15.4 drawing, once over the final picture, including fades and dissolves. Never fill a gap with source text, including when drawing is off. Turning drawing off does not affect subtitle files. Switching back to clip captions warns that they may contain muted words.
 
