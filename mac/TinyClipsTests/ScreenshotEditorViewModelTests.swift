@@ -5,6 +5,25 @@ import XCTest
 
 final class ScreenshotEditorViewModelTests: XCTestCase {
     @MainActor
+    func testReplacementRefusesBusyCaptureAndDamagedFiles() async throws {
+        let manager = CaptureManager()
+        try await manager.performAutomationCapture {
+            do {
+                _ = try await manager.captureReplacement()
+                XCTFail("An editor must not take over another capture")
+            } catch ScreenshotReplacementError.busy {
+                XCTAssertTrue(manager.isScreenshotCaptureInProgress)
+            }
+        }
+        XCTAssertFalse(manager.isAnyCaptureInProgress)
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let truncated = try Data(contentsOf: editor.sourceURL).dropLast(12)
+        try truncated.write(to: editor.sourceURL)
+        XCTAssertThrowsError(try ScreenshotReplacement.decode(editor.sourceURL))
+    }
+
+    @MainActor
     func testReplacementDraftMapsFullSourcePixelsAndCommitsOnce() throws {
         let (editor, cleanup) = try makeEditor()
         let (other, cleanupOther) = try makeEditor(width: 1200, height: 400)
@@ -50,6 +69,8 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         XCTAssertTrue(editor.originalImage === image)
         XCTAssertEqual(editor.annotations[0].rect, arrow.rect)
         XCTAssertEqual(editor.appliedCropPixelRect, crop)
+        XCTAssertFalse(editor.canPublishImage)
+        editor.confirmPrivacyReview()
         editor.redo()
         XCTAssertTrue(editor.originalImage === source.image)
         XCTAssertEqual(editor.appliedCropPixelRect, draft.appliedCropPixelRect)

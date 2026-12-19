@@ -767,6 +767,14 @@ private struct OutsideMarksMenu: View {
     @ObservedObject var editor: ScreenshotEditorViewModel
     let inPreview: Bool
 
+    private func description(_ mark: ScreenshotAnnotation, index: Int) -> String {
+        let bounds = editor.markBounds(mark)
+        let frame = editor.visiblePixelRect ?? .zero
+        let extent = frame.intersects(bounds) ? "partly outside" : "fully outside"
+        let oversized = bounds.width > frame.width || bounds.height > frame.height
+        return "\(index + 1). \(mark.tool.label), \(extent)\(oversized ? " (too large to fit)" : "")"
+    }
+
     var body: some View {
         let outside = editor.marksOutsideFrame
         let marks = editor.annotations
@@ -775,10 +783,11 @@ private struct OutsideMarksMenu: View {
                 Text("Bring into frame")
                 ForEach(outside, id: \.self) { index in
                     let mark = marks[index]
-                    Button("\(index + 1). \(mark.tool.label)") {
+                    let label = description(mark, index: index)
+                    Button(label) {
                         editor.bringIntoFrame(mark.id, inPreview: inPreview)
                     }
-                    .accessibilityLabel("Bring mark \(index + 1), \(mark.tool.label), into frame")
+                    .accessibilityLabel("Bring into frame: \(label)")
                 }
                 Divider()
                 Text("Oversized marks are centered. Resize them in the editor.")
@@ -856,6 +865,52 @@ private struct ScreenshotReplacementPreview: View {
     }
 }
 
+private struct ScreenshotPrivacyPreview: View {
+    let editor: ScreenshotEditorViewModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.displayScale) private var displayScale
+    @State private var image: CGImage?
+    @State private var actualSize = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Review privacy").font(.title2.bold())
+                Spacer()
+                Toggle("Actual size", isOn: $actualSize)
+            }
+            Text("Inspect the whole image, including magnifiers. Sensitive fields may have moved. If anything is exposed, keep editing and adjust your masks. Finding sensitive text can miss details.")
+                .fixedSize(horizontal: false, vertical: true)
+            Group {
+                if let image {
+                    let picture = Image(image, scale: displayScale, label: Text("Flattened screenshot"))
+                    if actualSize {
+                        ScrollView([.horizontal, .vertical]) { picture.fixedSize() }
+                    } else {
+                        picture.resizable().scaledToFit()
+                    }
+                } else {
+                    Text("Could not render the review. Keep editing and try again.")
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack {
+                Spacer()
+                Button("Keep editing") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("I reviewed the image") {
+                    editor.confirmPrivacyReview()
+                    dismiss()
+                }
+                .disabled(image == nil)
+                .accessibilityHint("Enables copying and saving this replacement.")
+            }
+        }
+        .padding(20)
+        .frame(minWidth: 580, idealWidth: 760, minHeight: 400, idealHeight: 520)
+        .onAppear { image = editor.renderFinalImage()?.cgImage }
+    }
+}
+
 struct ScreenshotEditorView: View {
     let imageURL: URL
     let initialSaveURL: URL
@@ -866,6 +921,8 @@ struct ScreenshotEditorView: View {
     @StateObject private var viewModel: ScreenshotEditorViewModel
     @EnvironmentObject private var captureManager: CaptureManager
     @State private var replacement: ScreenshotReplacement?
+    @State private var isReviewingPrivacy = false
+    private var isPreviewing: Bool { isReviewingPrivacy || viewModel.isReplacingImage }
     @ObservedObject private var lifecycle: ScreenshotEditorLifecycle
     private var isSaving: Bool { lifecycle.isSaving }
     private var lastSavedURL: URL? { lifecycle.lastSavedURL }
@@ -1348,7 +1405,7 @@ struct ScreenshotEditorView: View {
     /// the compiler can type-check in one expression.
     private var canvasPane: some View {
         VStack(spacing: 0) {
-            if viewModel.replacementID != nil { replacementReview }
+            if viewModel.replacementSaves.protectsInputs { replacementReview }
             GeometryReader { geo in
                 ZStack {
                     ScreenshotEditorCanvasView(
@@ -1360,7 +1417,7 @@ struct ScreenshotEditorView: View {
                     )
 
                     ScreenshotEditorViewportEventMonitor(
-                        isEnabled: !isTextInputActive && !viewModel.isReplacingImage,
+                        isEnabled: !isTextInputActive && !isPreviewing && !isSaving,
                         onZoom: { multiplier, focalPoint in
                             setZoom(zoomScale * multiplier, focalPoint: focalPoint)
                         },
@@ -1368,7 +1425,7 @@ struct ScreenshotEditorView: View {
                         onReturn: applyCropFromKeyboard,
                         onDelete: viewModel.deleteSelectedAnnotation,
                         onCalloutShortcut: viewModel.chooseRectangleCallout,
-                        onRightClick: viewModel.clearAnnotationSelection,
+                        onRightClick: { !isPreviewing && !isSaving && viewModel.clearAnnotationSelection() },
                         onEscape: handleEscape,
                         onBackingScaleChange: updateBackingScaleFactor
                     )
@@ -1424,6 +1481,7 @@ struct ScreenshotEditorView: View {
             saveAs: beginSaveAs,
             chooseReplacement: chooseReplacement,
             captureReplacement: captureReplacement,
+            isBusy: isPreviewing || isSaving || lifecycle.isFinishing,
             canReplace: canReplace,
             canSave: !isSaving && viewModel.canPublishImage,
             revealInFinder: openSaveFolder,
@@ -1458,7 +1516,7 @@ struct ScreenshotEditorView: View {
         viewModel.selectedTool == .crop ? nil : viewModel.appliedCropPixelRect
     }
 
-    var body: some View {
+    private var editorContent: some View {
         NavigationSplitView(columnVisibility: $splitVisibility) {
             sidebar
                 .navigationSplitViewColumnWidth(min: 200, ideal: 280, max: 380)
@@ -1487,7 +1545,7 @@ struct ScreenshotEditorView: View {
                 lifecycle.resolve(.cancelled)
             }
         }
-        .focusedSceneValue(\.screenshotEditorCommandActions, viewModel.isReplacingImage ? nil : commandActions)
+        .focusedSceneValue(\.screenshotEditorCommandActions, commandActions)
         .confirmationDialog(closePrompt.title, isPresented: $showExitConfirmation, titleVisibility: .visible) {
             if closePrompt.isDestructive {
                 Button(closePrompt.confirmTitle) {
@@ -1613,50 +1671,60 @@ struct ScreenshotEditorView: View {
                 }
             }
         }
-        .onChange(of: viewModel.canvasPadding) { _, _ in updateZoomForLayoutChange() }
-        .onChange(of: viewModel.annotationOverflow) { _, _ in updateZoomForLayoutChange() }
-        .onChange(of: viewModel.expandsCanvasForAnnotations) { _, _ in updateZoomForLayoutChange() }
-        // Applying, undoing, or redoing a crop changes the shown frame, so the old zoom and pan no longer fit.
-        // Crop mode shows the whole source around an applied crop.
-        .onChange(of: shownCropFrame) { _, _ in updateZoomAfterImageChange() }
-        .onChange(of: viewModel.selectedSensitiveTextID) { _, _ in revealSensitiveTextSuggestion() }
-        .onChange(of: viewModel.exportFramePreset) { _, _ in updateZoomForLayoutChange() }
-        .onChange(of: viewModel.horizontalExportAlignment) { _, _ in updateZoomForLayoutChange() }
-        .onChange(of: viewModel.verticalExportAlignment) { _, _ in updateZoomForLayoutChange() }
-        .disabled(isSaving || viewModel.isReplacingImage)
-        .sheet(item: $replacement, onDismiss: { viewModel.isReplacingImage = false }) { source in
-            ScreenshotReplacementPreview(source: source, editor: viewModel)
-        }
-        .onChange(of: viewModel.replacementID) { _, _ in fitZoom() }
-        .onDisappear { if !viewModel.isReplacingImage { viewModel.invalidateSensitiveText() } }
-        .overlay {
-            if isSaving {
-                ScreenshotEditorProgressOverlayView(title: "Saving…")
+    }
+
+    var body: some View {
+        editorContent
+            .onChange(of: viewModel.canvasPadding) { _, _ in updateZoomForLayoutChange() }
+            .onChange(of: viewModel.annotationOverflow) { _, _ in updateZoomForLayoutChange() }
+            .onChange(of: viewModel.expandsCanvasForAnnotations) { _, _ in updateZoomForLayoutChange() }
+            // Crop mode shows the whole source, so switching in or out changes the zoom frame.
+            .onChange(of: shownCropFrame) { _, _ in updateZoomAfterImageChange() }
+            .onChange(of: viewModel.selectedSensitiveTextID) { _, _ in revealSensitiveTextSuggestion() }
+            .onChange(of: viewModel.exportFramePreset) { _, _ in updateZoomForLayoutChange() }
+            .onChange(of: viewModel.horizontalExportAlignment) { _, _ in updateZoomForLayoutChange() }
+            .onChange(of: viewModel.verticalExportAlignment) { _, _ in updateZoomForLayoutChange() }
+            .disabled(isSaving || isPreviewing)
+            .allowsHitTesting(!isPreviewing)
+            .sheet(isPresented: $isReviewingPrivacy) { ScreenshotPrivacyPreview(editor: viewModel) }
+            .sheet(item: $replacement, onDismiss: { viewModel.isReplacingImage = false }) { source in
+                ScreenshotReplacementPreview(source: source, editor: viewModel)
             }
-        }
+            .onChange(of: viewModel.replacementID) { _, _ in fitZoom() }
+            .onDisappear { if !viewModel.isReplacingImage { viewModel.invalidateSensitiveText() } }
+            .overlay {
+                if isSaving { ScreenshotEditorProgressOverlayView(title: "Saving…") }
+            }
     }
 
     private var replacementReview: some View {
+        // Keep the canvas in place when a mask drag invalidates the review.
         VStack(alignment: .leading, spacing: 6) {
-            if viewModel.requiresPrivacyReview {
-                Label("Review before copying or saving", systemImage: "eye.trianglebadge.exclamationmark")
-                    .font(.headline)
-                Text("Check the whole image. Sensitive fields may have moved, and existing masks are unverified.")
-                    .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    Button("Find sensitive text", action: commandActions.findSensitiveText)
-                        .disabled(!viewModel.canFindSensitiveText)
-                    Button("I reviewed the image", action: viewModel.confirmPrivacyReview)
-                        .disabled(!viewModel.canApplyLook)
-                        .accessibilityHint("Enables copying and saving this replacement.")
+            HStack {
+                if viewModel.requiresPrivacyReview {
+                    Label("Review required", systemImage: "exclamationmark.shield")
+                } else {
+                    Label("Image reviewed", systemImage: "checkmark.shield")
                 }
+                Spacer()
+                OutsideMarksMenu(editor: viewModel, inPreview: false)
             }
-            OutsideMarksMenu(editor: viewModel, inPreview: false)
+            .font(.headline)
+            .frame(minHeight: 22)
+            Text("Sensitive fields may have moved. Check the whole image and verify every mask before copying or saving.")
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Find sensitive text", action: commandActions.findSensitiveText)
+                    .disabled(!viewModel.canFindSensitiveText || !viewModel.canApplyLook)
+                Button("Review privacy…") { isReviewingPrivacy = true }
+                    .disabled(!viewModel.requiresPrivacyReview || !viewModel.canApplyLook)
+                    .accessibilityHint("Shows the flattened image for review before copying or saving.")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
-        .padding(.vertical, viewModel.requiresPrivacyReview ? 10 : 0)
+        .padding(.vertical, 10)
         .background(.regularMaterial)
         .onChange(of: viewModel.requiresPrivacyReview, initial: true) { _, required in
             if required {

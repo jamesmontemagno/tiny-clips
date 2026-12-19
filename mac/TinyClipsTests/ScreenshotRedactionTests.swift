@@ -274,8 +274,19 @@ final class ScreenshotRedactionTests: XCTestCase {
 
     @MainActor
     func testMovedFieldNeedsFreshReviewAndIsMaskedBeforeMagnificationInSavedCopy() throws {
-        let (editor, cleanup) = try makeEditor(source: makeBars(width: 200, height: 100))
-        let (other, cleanupOther) = try makeEditor(source: makeColorQuadrants(width: 400, height: 200), scaleFactor: 2)
+        func field(at x: Int, scale: Int) throws -> CGImage {
+            let ctx = try XCTUnwrap(CGContext(data: nil, width: 200 * scale, height: 100 * scale,
+                                              bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            ctx.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+            ctx.setFillColor(gray: 1, alpha: 1)
+            ctx.fill(CGRect(x: 0, y: 0, width: 200, height: 100))
+            ctx.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+            ctx.fill(CGRect(x: x, y: 73, width: 3, height: 4))
+            return try XCTUnwrap(ctx.makeImage())
+        }
+        let (editor, cleanup) = try makeEditor(source: field(at: 20, scale: 1))
+        let (other, cleanupOther) = try makeEditor(source: field(at: 96, scale: 2), scaleFactor: 2)
         let copy = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("\(UUID()).png")
         defer { cleanup(); cleanupOther(); try? FileManager.default.removeItem(at: copy) }
         let originalBytes = try Data(contentsOf: editor.sourceURL)
@@ -296,7 +307,9 @@ final class ScreenshotRedactionTests: XCTestCase {
         XCTAssertThrowsError(try editor.saveReplacement(to: copy, createNew: true))
         XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
         let unmasked = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
-        XCTAssertGreaterThan(try luminance(unmasked, x: 210, y: 50), 0.1)
+        let exposedField = try XCTUnwrap(unmasked.colorAt(x: 210, y: 50)?.usingColorSpace(.sRGB))
+        XCTAssertGreaterThan(exposedField.redComponent, 0.9)
+        XCTAssertLessThan(exposedField.greenComponent, 0.1)
         editor.confirmPrivacyReview()
         editor.annotations[1].rect.origin.x = 0.48
         XCTAssertFalse(editor.canPublishImage)
@@ -314,6 +327,9 @@ final class ScreenshotRedactionTests: XCTestCase {
         XCTAssertThrowsError(try editor.saveReplacement(to: copy, createNew: true))
         XCTAssertThrowsError(try editor.saveReplacement(to: editor.sourceURL, createNew: false))
         try editor.saveReplacement(to: copy, createNew: false)
+        try originalBytes.write(to: copy, options: .atomic)
+        XCTAssertThrowsError(try editor.saveReplacement(to: copy, createNew: false))
+        XCTAssertEqual(try Data(contentsOf: copy), originalBytes)
         XCTAssertEqual(try Data(contentsOf: editor.sourceURL), originalBytes)
         XCTAssertEqual(try Data(contentsOf: other.sourceURL), replacementBytes)
     }

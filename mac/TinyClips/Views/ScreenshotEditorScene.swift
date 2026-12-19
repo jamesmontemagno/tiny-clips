@@ -9,6 +9,7 @@ struct ScreenshotEditorCommandActions {
     let saveAs: () -> Void
     let chooseReplacement: () -> Void
     let captureReplacement: () -> Void
+    let isBusy: Bool
     let canReplace: Bool
     let canSave: Bool
     let revealInFinder: () -> Void
@@ -45,8 +46,11 @@ extension FocusedValues {
 }
 
 private struct ScreenshotEditorMenuCommands: Commands {
-    @FocusedValue(\.screenshotEditorCommandActions) private var editor
+    @FocusedValue(\.screenshotEditorCommandActions) private var focusedEditor
     @ObservedObject private var registry = ScreenshotEditorRegistry.shared
+    private var editor: ScreenshotEditorCommandActions? {
+        focusedEditor?.isBusy == true ? nil : focusedEditor
+    }
 
     var body: some Commands {
         CommandGroup(replacing: .appTermination) {
@@ -420,6 +424,8 @@ final class ScreenshotEditorLifecycle: ObservableObject {
         self.viewModel = viewModel
     }
 
+    var isReplacingImage: Bool { viewModel?.isReplacingImage == true }
+
     var canCopyImage: Bool {
         guard let viewModel else { return false }
         return !isFinishing && !viewModel.isEditingText && viewModel.canPublishImage
@@ -534,7 +540,7 @@ final class ScreenshotEditorRegistry: ObservableObject {
     ) -> UUID {
         let identity = imageURL.standardizedFileURL.resolvingSymlinksInPath()
         if let (id, session) = sessions.first(where: { $0.value.identity == identity && !$0.value.lifecycle.isFinishing }) {
-            if let window = session.lifecycle.window {
+            if !session.lifecycle.isReplacingImage, let window = session.lifecycle.window {
                 presentWindow(window)
             }
             return id

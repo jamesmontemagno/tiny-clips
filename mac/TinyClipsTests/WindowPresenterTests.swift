@@ -328,6 +328,15 @@ final class WindowPresenterTests: XCTestCase {
         registry.windowDidAttach(window, for: id)
         harness.events.removeAll()
         window.isMiniaturized = true
+        let editor = ScreenshotEditorViewModel(url: source)
+        let lifecycle = try XCTUnwrap(registry.session(for: id)?.lifecycle)
+        lifecycle.attach(editor)
+        editor.isReplacingImage = true
+        registry.present(imageURL: source) { _ in duplicateCompletions += 1 }
+        XCTAssertTrue(harness.events.isEmpty, "Do not reshow the editor in its own replacement capture")
+        XCTAssertEqual(lifecycle.blockReason, .busy)
+        XCTAssertFalse(lifecycle.canCopyImage)
+        editor.isReplacingImage = false
         registry.present(imageURL: source) { _ in duplicateCompletions += 1 }
         XCTAssertEqual(opened.count, 1)
         XCTAssertTrue(harness.events.contains("restore"))

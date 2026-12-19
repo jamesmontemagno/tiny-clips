@@ -85,7 +85,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     @Published private(set) var appliedCropPixelRect: CGRect? {
         didSet {
             guard oldValue != appliedCropPixelRect else { return }
-            if replacementID != nil { requiresPrivacyReview = true }
+            if replacementSaves.protectsInputs { requiresPrivacyReview = true }
             invalidateSensitiveText()
             invalidateRedactionPatches()
             lensPreviews.removeAll()
@@ -98,7 +98,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     @Published var annotations: [ScreenshotAnnotation] = [] {
         didSet {
             invalidateSensitiveText()
-            if replacementID != nil, !requiresPrivacyReview,
+            if replacementSaves.protectsInputs, !requiresPrivacyReview,
                !oldValue.lazy.filter(\.affectsScreenshotPrivacy).elementsEqual(
                     annotations.lazy.filter(\.affectsScreenshotPrivacy), by: { $0.hasSamePrivacySettings(as: $1) }) {
                 requiresPrivacyReview = true
@@ -2746,7 +2746,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     // MARK: - Replacement
 
     var canPublishImage: Bool {
-        !isReplacingImage && !requiresPrivacyReview && (replacementID == nil || canApplyLook)
+        !isReplacingImage && !requiresPrivacyReview && (!replacementSaves.protectsInputs || canApplyLook)
     }
 
     func confirmPrivacyReview() {
@@ -2797,7 +2797,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         return true
     }
 
-    private func markBounds(_ mark: ScreenshotAnnotation) -> CGRect {
+    func markBounds(_ mark: ScreenshotAnnotation) -> CGRect {
         let visual = annotationPixelBounds(mark)
         return visual.isNull || visual.isEmpty ? scaledRect(mark.rect.standardized, imageSize: imagePixelSize, origin: .zero) : visual
     }
@@ -2813,7 +2813,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         var mark = annotations[index]
         let bounds = markBounds(mark)
         func shift(_ start: CGFloat, _ length: CGFloat, _ minEdge: CGFloat, _ extent: CGFloat) -> CGFloat {
-            if length > extent { return minEdge + (extent - length) / 2 - start }
+            if bounds.width > frame.width || bounds.height > frame.height { return minEdge + (extent - length) / 2 - start }
             return min(max(start, minEdge), minEdge + extent - length) - start
         }
         let dx = shift(bounds.minX, bounds.width, frame.minX, frame.width) / imagePixelSize.width
@@ -2902,7 +2902,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         if replacementID != state.replacementID {
             selectedTool = .move
             replacementID = state.replacementID
-            requiresPrivacyReview = replacementID != nil
+            requiresPrivacyReview = true
             replacementSaves.resetDestination()
             imagePixelSize = state.pixelSize
             sourcePixelScale = state.pixelScale

@@ -2,13 +2,14 @@ import AppKit
 import ImageIO
 
 enum ScreenshotReplacementError: LocalizedError {
-    case busy, unsupported, tooLarge, missingDisplay, protectedFile, reviewRequired, renderFailed
+    case busy, unsupported, tooLarge, missingDisplay, protectedFile, changedCopy, reviewRequired, renderFailed
 
     var errorDescription: String? {
         switch self {
         case .busy: return "Finish the current capture before capturing a replacement."
         case .unsupported: return "Choose a readable still PNG, JPEG, or WebP image."
-        case .tooLarge: return "Choose an image no larger than 32 megapixels or 16,384 pixels on either side."
+        case .tooLarge: return "Choose an image up to 128 MB, 32 megapixels and 16,384 pixels per side."
+        case .changedCopy: return "The saved copy changed. Use Save As to create a new copy."
         case .missingDisplay: return "The selected display is no longer available. Try capturing again."
         case .protectedFile: return "Choose a new filename outside the temporary folder. Neither input can be overwritten."
         case .reviewRequired: return "Finish editing and review the replacement before copying or saving."
@@ -39,6 +40,9 @@ struct ScreenshotReplacement: Identifiable {
     }
 
     static func decode(_ url: URL) throws -> (image: CGImage, scale: CGFloat) {
+        let info = try url.resolvingSymlinksInPath().resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+        guard info.isRegularFile == true, let size = info.fileSize else { throw ScreenshotReplacementError.unsupported }
+        guard size <= 128 * 1024 * 1024 else { throw ScreenshotReplacementError.tooLarge }
         let data = try Data(contentsOf: url, options: .mappedIfSafe)
         guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
@@ -133,7 +137,8 @@ extension ScreenshotAnnotation {
 /// Inputs stay protected even after Undo. Only a successful Save can establish a writable copy.
 struct ScreenshotReplacementSaves {
     private var inputs = Set<URL>()
-    private(set) var copyURL: URL?
+    private var copy: StudioExportDestination?
+    var copyURL: URL? { copy?.url }
     var protectsInputs: Bool { !inputs.isEmpty }
 
     mutating func protect(_ url: URL) {
@@ -141,7 +146,7 @@ struct ScreenshotReplacementSaves {
         inputs.insert(url.resolvingSymlinksInPath().standardizedFileURL)
     }
 
-    mutating func resetDestination() { copyURL = nil }
+    mutating func resetDestination() { copy = nil }
 
     mutating func write(_ data: Data, to url: URL, createNew: Bool) throws {
         let target = url.resolvingSymlinksInPath().standardizedFileURL
@@ -149,23 +154,20 @@ struct ScreenshotReplacementSaves {
         guard TinyClipsTemporaryFiles.canSaveScreenshotPermanently(at: target),
               !inputs.contains(where: { $0.resolvingSymlinksInPath().path.caseInsensitiveCompare(target.path) == .orderedSame })
         else { throw ScreenshotReplacementError.protectedFile }
+        let destination = try StudioExportDestination(url: url)
         if createNew {
-            guard !files.fileExists(atPath: url.path) else { throw ScreenshotReplacementError.protectedFile }
-            let directory = try files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url, create: true)
-            defer {
-                do { try files.removeItem(at: directory) }
-                catch { NSLog("Could not remove screenshot staging directory: %@", error.localizedDescription) }
-            }
-            let stage = directory.appendingPathComponent("screenshot")
-            try data.write(to: stage, options: .withoutOverwriting)
-            try files.moveItem(at: stage, to: url)
-            copyURL = target
+            guard destination.size == nil else { throw ScreenshotReplacementError.protectedFile }
         } else {
-            guard target == copyURL, url.standardizedFileURL == copyURL else { throw ScreenshotReplacementError.protectedFile }
-            let attributes = try files.attributesOfItem(atPath: url.path)
-            guard attributes[.type] as? FileAttributeType == .typeRegular,
-                  (attributes[.referenceCount] as? NSNumber)?.intValue == 1 else { throw ScreenshotReplacementError.protectedFile }
-            try data.write(to: url, options: .atomic)
+            guard destination.size != nil, destination == copy else { throw ScreenshotReplacementError.changedCopy }
         }
+        let directory = try files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url, create: true)
+        defer {
+            do { try files.removeItem(at: directory) }
+            catch { NSLog("Could not remove screenshot staging directory: %@", error.localizedDescription) }
+        }
+        let stage = directory.appendingPathComponent("screenshot")
+        try data.write(to: stage, options: .withoutOverwriting)
+        try destination.commit(staged: stage)
+        copy = try StudioExportDestination(url: url)
     }
 }

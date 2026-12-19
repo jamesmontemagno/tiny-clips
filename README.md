@@ -214,8 +214,9 @@ into either input.
 
 Review the **whole** replacement before copying or saving, even if there are no masks.
 Sensitive fields can move. Adjust or add masks, optionally run **Find sensitive text** again,
-then confirm your review. Changing the image, masks, crop, or magnifiers requires another
-review; moving an ordinary callout does not. Only a person in the editor can confirm.
+then choose **Review privacy** and confirm after inspecting the flattened preview.
+Changing the image, masks, crop, or magnifiers requires another review, including Undo
+and Redo; moving an ordinary callout does not. Only a person in the editor can confirm.
 **Save** first asks for a new flattened file and then updates that copy. **Save As** creates
 another copy. Neither input is overwritten.
 
