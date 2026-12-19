@@ -1090,13 +1090,10 @@ private class ClipsViewModel: ObservableObject {
     }
 
     private func presentGifTrimmer(_ item: ClipItem) {
-        let outputURL = item.url.deletingLastPathComponent()
-            .appendingPathComponent(item.url.deletingPathExtension().lastPathComponent + " (trimmed)")
-            .appendingPathExtension("gif")
-
+        let outputURL = GifTrimmerViewModel.trimmedCopyURL(for: item.url)
         var windowRef: GifTrimmerWindow?
         let window = GifTrimmerWindow(outputURL: outputURL, sourceURL: item.url, defaultFrameDelay: 0.08) { [weak self] result in
-            if let result, result != outputURL {
+            if let result {
                 SaveService.shared.handleSavedFile(url: result, type: .gif)
             }
             DispatchQueue.main.async {

@@ -8,6 +8,8 @@ final class GifTrimmerViewModel: ObservableObject {
     static let presets = [1, 2, 5, 10]
 
     let source: GifEditorSource
+    // An immediately saved take still previews in-memory frames, but has an original on disk.
+    private let sourceURL: URL?
     private let sourceReader: GifFrameReader
     private var fittedReader: GifFrameReader?
     private let schedulePlayback: PlaybackScheduler
@@ -70,7 +72,10 @@ final class GifTrimmerViewModel: ObservableObject {
     var canSave: Bool {
         !closed && !isSaving && !isCropping && (preset == 0 || (winner != nil && previewedWinner))
     }
-    var saveTitle: String { preset != 0 ? "Save Fitted Copy" : source.isVideo ? "Save GIF" : "Save Trimmed" }
+    var saveTitle: String {
+        if preset != 0 { return "Save Fitted Copy" }
+        return sourceURL == nil ? "Save GIF" : "Save a Copy"
+    }
     var limit: GifFitLimit? {
         if preset == 0 { return nil }
         let bytes = preset < 0 ? GifFitLimit.parse(customAmount, megabytes: megabytes) ?? 0 : preset * 1_000_000
@@ -103,11 +108,12 @@ final class GifTrimmerViewModel: ObservableObject {
     var durationLabel: String { String(format: "%.2f s", trimmedDurationSeconds) }
 
     convenience init(gifData: GifCaptureData, schedulePlayback: PlaybackScheduler? = nil) {
-        self.init(source: GifEditorSource(capture: gifData), schedulePlayback: schedulePlayback)
+        self.init(source: GifEditorSource(capture: gifData), sourceURL: nil, schedulePlayback: schedulePlayback)
     }
 
-    init(source: GifEditorSource, schedulePlayback: PlaybackScheduler? = nil) {
+    init(source: GifEditorSource, sourceURL: URL?, schedulePlayback: PlaybackScheduler? = nil) {
         self.source = source
+        self.sourceURL = sourceURL
         sourceReader = source.reader()
         self.schedulePlayback = schedulePlayback ?? Self.scheduleTimer
         trimEndFrame = source.count - 1
@@ -298,29 +304,39 @@ final class GifTrimmerViewModel: ObservableObject {
         }
     }
 
-    func save(to url: URL, asCopy: Bool) async throws -> URL {
+    static func trimmedCopyURL(for url: URL) -> URL {
+        let stem = url.deletingPathExtension().lastPathComponent
+        return url.deletingLastPathComponent().appendingPathComponent(stem + " (trimmed).gif")
+    }
+
+    private func destination(for outputURL: URL) -> URL {
+        if preset != 0 {
+            let stem = (sourceURL ?? outputURL).deletingPathExtension().lastPathComponent
+            return outputURL.deletingLastPathComponent().appendingPathComponent(stem + " (fitted).gif")
+        }
+        if sourceURL?.standardizedFileURL == outputURL.standardizedFileURL {
+            return Self.trimmedCopyURL(for: outputURL)
+        }
+        return outputURL
+    }
+
+    func save(to outputURL: URL) async throws -> URL {
         guard canSave else { throw GifEditorError.invalidOutput }
+        try Task.checkCancellation()
         isSaving = true
         defer { isSaving = false }
         saveError = nil
         stopPlayback()
         let edit = self.edit
         let approved = winner
+        let target = destination(for: outputURL)
         let task = Task.detached(priority: .userInitiated) {
             let output = try approved ?? GifFitter.trim(edit)
-            try Task.checkCancellation()
-            return try output.save(to: url, asCopy: asCopy || approved != nil || edit.source.isVideo)
+            return try output.saveCopy(to: target)
         }
         saveTask = task
         defer { saveTask = nil }
         return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
-    }
-
-    func exportGif(to url: URL, trimmed: Bool) throws -> URL {
-        guard canSave, preset == 0 else { throw GifEditorError.invalidOutput }
-        stopPlayback()
-        let snapshot = trimmed ? edit : GifEdit(source: source, range: 0...(totalFrames - 1), speed: speed, crop: nil)
-        return try GifFitter.trim(snapshot).save(to: url, asCopy: source.isVideo)
     }
 
     @discardableResult

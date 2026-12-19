@@ -231,8 +231,9 @@ private struct GuideWindowView: View {
                 feature("Need editable layers?", "Record Video makes a single layer you can zoom or annotate. Start Studio Recording… instead to change the camera layout afterward.")
             }
             sectionCard(title: "Edit a GIF", icon: "crop") {
-                feature("Check the loop", "Set In and Out, choose the speed, and play the selection. Crop applies to every frame. Arrows move the crop, Option + arrows resize it, and Esc cancels. Use More to copy or save a frame. Leave Fit to Size off for Save Trimmed.")
-                feature("Meet a size limit", "Choose a preset or enter decimal KB or MB. Sharp text tries fewer motion samples first. Smooth motion tries smaller dimensions first. Compare Edited and Fitted at 1:1 and drag to pan. Save Fitted Copy writes that exact GIF under the limit and keeps the original file.")
+                feature("Check the loop", "Set In and Out, choose the speed, and play the selection. Crop applies to every frame. Arrows move the crop, Option + arrows resize it, and Esc cancels. Use Frame to copy or save the current frame or save all source frames.")
+                feature("Save your edit", "With File size limit set to Off, Save a Copy writes a new GIF beside the original and keeps earlier edits. Use Save GIF for an unsaved take or a video selection.")
+                feature("Meet a size limit", "Set File size limit to a preset such as Under 5 MB or enter decimal KB or MB. Sharp text tries fewer motion samples first. Smooth motion tries smaller dimensions first. Compare Edited and Fitted at 1:1 and drag to pan. Save Fitted Copy writes that exact GIF under the limit and keeps the original file.")
                 feature("If the loop is still too large", "Check the smallest measured size. Crop, shorten the selection, raise the limit, or turn it off. Fitting never cuts time from the loop.")
             }
         }

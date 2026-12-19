@@ -132,7 +132,7 @@ final class GifTrimmerWindow: NSWindow, NSWindowDelegate {
 
     private func install(_ source: GifEditorSource, outputURL: URL, sourceURL: URL?) {
         guard !didComplete else { return }
-        let model = GifTrimmerViewModel(source: source)
+        let model = GifTrimmerViewModel(source: source, sourceURL: sourceURL)
         self.model = model
         title = "Edit GIF — \(source.suggestedName)"
         contentView = NSHostingView(rootView: GifTrimmerView(
@@ -489,16 +489,10 @@ private struct GifTrimmerView: View {
     }
 
     private func save() {
-        guard model.canSave else { return }
-        let target: URL
-        if model.preset == 0 { target = outputURL }
-        else {
-            let stem = (sourceURL ?? outputURL).deletingPathExtension().lastPathComponent
-            target = outputURL.deletingLastPathComponent().appendingPathComponent(stem + " (fitted).gif")
-        }
         Task {
+            guard model.canSave else { return }
             do {
-                let result = try await model.save(to: target, asCopy: sourceURL == nil)
+                let result = try await model.save(to: outputURL)
                 onDone(result)
             } catch {
                 model.saveError = "Could not save the GIF: \(error.localizedDescription)"
