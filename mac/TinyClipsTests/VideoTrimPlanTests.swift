@@ -191,7 +191,7 @@ final class VideoTrimPlanTests: XCTestCase {
         let plan = plan(start: 0, end: 10, speed: 2)
         XCTAssertEqual(plan.outputDuration, 5, accuracy: 0.0001)
         XCTAssertEqual(plan.resultSummary, "MP4 · 5 s · 2x · Audio included")
-        XCTAssertEqual(plan.previewNote, "Preview muted; saved video includes audio.")
+        XCTAssertEqual(plan.previewNote, "Preview muted. Saved audio plays at 2x.")
         XCTAssertEqual(plan.fileStemSuffix, "trimmed")
     }
 
@@ -283,20 +283,41 @@ final class VideoTrimPlanTests: XCTestCase {
         XCTAssertEqual(VideoTrimRange.formatLength(64.2), "1 min 4.2 s")
     }
 
-    func testUnknownAudioNeverClaimsOrDeniesSound() {
-        var plan = plan(start: 2, speed: 2)
+    func testOnlyConfirmedSilenceReplacesTheAudioControl() {
+        var plan = plan(start: 2, speed: 2, hasAudioTrack: false)
+        XCTAssertTrue(plan.hasNoAudio)
+        XCTAssertEqual(plan.resultSummary, "MP4 · 9 s · 2x · No audio")
+        XCTAssertNil(plan.previewNote)
+
         plan.audioKnown = false
+        XCTAssertFalse(plan.hasNoAudio)
         XCTAssertEqual(plan.resultSummary, "MP4 · 9 s · 2x · Audio as recorded")
-        XCTAssertEqual(plan.previewNote, "Preview muted; saved video keeps any recorded audio.")
+        XCTAssertEqual(plan.previewNote, "Preview muted. Any recorded audio is saved at 2x.")
         plan.removeAudio = true
         XCTAssertTrue(plan.removesAudio)
         XCTAssertEqual(plan.resultSummary, "MP4 · 9 s · 2x · Audio removed")
+        XCTAssertNil(plan.previewNote)
+    }
+
+    func testCloseFollowsOwnershipEvenAfterOnlyTheFullRecordingSaves() {
+        var plan = plan(start: 2, saved: false, keepBoth: true)
+        XCTAssertEqual(plan.action, .saveBoth)
+        XCTAssertEqual(plan.closeTitle, "Discard…")
+
+        plan.sourceIsSaved = true
+        XCTAssertEqual(plan.action, .saveCopy)
+        XCTAssertEqual(plan.closeTitle, "Close")
+        plan.start = 0
+        XCTAssertEqual(plan.action, .done)
+        XCTAssertNil(plan.closeTitle)
     }
 
     func testUnreadableUnsavedTakeCanStillBeSavedAsCaptured() {
         let plan = VideoTrimPlan(duration: 0, start: 0, end: 0, hasAudioTrack: false, sourceIsSaved: false)
         XCTAssertEqual(plan.action, .saveRecording)
         XCTAssertEqual(plan.resultSummary, "MP4 · Saved as captured")
+        XCTAssertFalse(plan.hasNoAudio)
+        XCTAssertEqual(plan.closeTitle, "Discard…")
         let saved = VideoTrimPlan(duration: 0, start: 0, end: 0, sourceIsSaved: true)
         XCTAssertEqual(saved.action, .done)
         XCTAssertEqual(saved.resultSummary, "MP4 · Already saved")

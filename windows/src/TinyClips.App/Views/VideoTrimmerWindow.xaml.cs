@@ -232,11 +232,7 @@ public sealed partial class VideoTrimmerWindow : Window
 
     private void StartWaveform()
     {
-        if (!_hasAudioTrack)
-        {
-            ShowWaveformStatus("No audio recorded");
-            return;
-        }
+        if (!_hasAudioTrack) return;
 
         ShowWaveformStatus("Reading audio…");
         _peaksCancellation?.Cancel();
@@ -308,9 +304,10 @@ public sealed partial class VideoTrimmerWindow : Window
         PrimaryButton.Visibility = _preparing is null ? Visibility.Visible : Visibility.Collapsed;
         CancelButton.Visibility = _preparing is null ? Visibility.Collapsed : Visibility.Visible;
         ResetButton.IsEnabled = idle && (snapshot.IsEdited || _previewSpeed != 1);
+        var noAudio = _ready && !_hasAudioTrack;
         RemoveAudioCheck.IsEnabled = idle && _hasAudioTrack;
-        AutomationProperties.SetHelpText(RemoveAudioCheck, _ready && !_hasAudioTrack
-            ? "No audio recorded." : "Mute the preview and save the video without its recorded sound.");
+        RemoveAudioCheck.Visibility = noAudio ? Visibility.Collapsed : Visibility.Visible;
+        NoAudio.Visibility = noAudio ? Visibility.Visible : Visibility.Collapsed;
         SetInButton.IsEnabled = idle;
         SetOutButton.IsEnabled = idle;
         InValue.IsEnabled = idle;
@@ -330,7 +327,7 @@ public sealed partial class VideoTrimmerWindow : Window
         GifLimitReason.Text = problem ?? string.Empty;
         GifLimitReason.Visibility = problem is null ? Visibility.Collapsed : Visibility.Visible;
         AutomationProperties.SetHelpText(MakeGifButton, problem ?? "Open the silent selection at 1x in the GIF editor.");
-        AutomationProperties.SetHelpText(SelectionMenuButton, problem ?? string.Empty);
+        AutomationProperties.SetHelpText(SelectionMenuButton, problem ?? "Make a GIF or go to and adjust the In and Out marks.");
         SavingRing.IsActive = _isSaving || _preparing is not null;
         AutomationProperties.SetName(SavingRing, _preparing is null ? "Saving" : "Preparing editor");
         SavingRing.Visibility = SavingRing.IsActive ? Visibility.Visible : Visibility.Collapsed;
@@ -383,16 +380,19 @@ public sealed partial class VideoTrimmerWindow : Window
             _ => null,
         };
 
-        if (limitText is not null && (committed is not null || limit != _lastLimit))
+        if (limitText is not null)
         {
-            SetStatus(committed is null ? limitText : $"{committed} {limitText}");
+            if (committed is not null || limit != _lastLimit)
+            {
+                SetStatus(committed is null ? limitText : $"{committed} {limitText}");
+                _lastLimit = limit;
+            }
         }
-        else if (committed is not null)
+        else
         {
-            SetStatus($"{committed} {VideoTrimRange.FormatLength(_end - _start)} selected.");
+            if (_lastLimit != VideoTrimLimit.None) ClearStatus();
+            if (committed is not null) Announce($"{committed} {SelectionLabel.Text}.");
         }
-
-        _lastLimit = limit;
     }
 
     private void OnSetIn(object sender, RoutedEventArgs e) => MarkIn();
@@ -429,7 +429,10 @@ public sealed partial class VideoTrimmerWindow : Window
         RemoveAudioCheck.IsChecked = false;
         SetPreviewSpeed(1);
         UpdateEditState();
-        SetStatus("Edits reset. The full recording is selected with its original sound.");
+        ClearStatus();
+        Announce(_hasAudioTrack
+            ? "Edits reset. The full recording is selected with its original sound."
+            : "Edits reset. The full recording is selected.");
     }
 
     private void OnRemoveAudioChanged(object sender, RoutedEventArgs e)
@@ -443,15 +446,7 @@ public sealed partial class VideoTrimmerWindow : Window
         UpdateEditState();
         if (_ready)
         {
-            SetStatus(remove ? "Audio will be removed from the saved MP4. Preview muted." : "Audio will be included.");
-        }
-    }
-
-    private void OnPlaySelection(object sender, RoutedEventArgs e)
-    {
-        if (_ready && !IsBusy)
-        {
-            StartPlayback();
+            Announce(remove ? "Audio will be removed from the saved MP4. Preview muted." : "Audio will be included.");
         }
     }
 
@@ -493,6 +488,7 @@ public sealed partial class VideoTrimmerWindow : Window
         var length = _end - _start;
         _start = Math.Clamp(range.Start * _duration, 0, Math.Max(0, _duration - length));
         _end = Math.Min(_duration, _start + length);
+        if (_lastLimit != VideoTrimLimit.None) ClearStatus();
         UpdateEditState();
         SeekFromUser(_start);
     }
@@ -875,7 +871,8 @@ public sealed partial class VideoTrimmerWindow : Window
         SaveErrorBar.IsOpen = false;
         _isSaving = true;
         UpdateEditState();
-        SetStatus("Saving a copy…");
+        ClearStatus();
+        Announce("Saving a copy…");
 
         VideoTrimSaveResult result;
         try
@@ -902,7 +899,6 @@ public sealed partial class VideoTrimmerWindow : Window
         UpdateEditState();
         SaveErrorBar.Message = $"{result.Error} Your selection and the original recording are unchanged.";
         SaveErrorBar.IsOpen = true;
-        SetStatus($"The copy was not saved. {result.Error}");
     }
 
     private readonly record struct VideoTrimSaveResult(string? Path, string? Error);
@@ -1109,8 +1105,25 @@ public sealed partial class VideoTrimmerWindow : Window
         }
     }
 
+    private void Announce(string message)
+    {
+        // The title bar remains in the automation tree when the status row is collapsed.
+        var peer = FrameworkElementAutomationPeer.FromElement(AppTitleBar)
+            ?? FrameworkElementAutomationPeer.CreatePeerForElement(AppTitleBar);
+        peer?.RaiseNotificationEvent(AutomationNotificationKind.Other,
+            AutomationNotificationProcessing.MostRecent, message, "VideoTrimmer");
+    }
+
+    private void ClearStatus()
+    {
+        _lastLimit = VideoTrimLimit.None;
+        StatusText.Visibility = Visibility.Collapsed;
+        StatusText.Text = string.Empty;
+    }
+
     private void SetStatus(string message)
     {
+        _lastLimit = VideoTrimLimit.None;
         StatusText.Visibility = Visibility.Visible;
         StatusText.Text = message;
         var peer = FrameworkElementAutomationPeer.FromElement(StatusText)
@@ -1143,7 +1156,7 @@ public sealed partial class VideoTrimmerWindow : Window
     {
         using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _preparing = request;
-        var message = "Back to the video. Your selection is unchanged.";
+        string? error = null;
         try
         {
             var position = PauseAtFrame();
@@ -1192,18 +1205,18 @@ public sealed partial class VideoTrimmerWindow : Window
             {
                 await editor.DrainFrameReadsAsync();
                 if (editor.HasImageLoadFailure)
-                    message = "Couldn't load the frame. Try Annotate this frame again.";
+                    error = "Couldn't load the frame. Try Annotate this frame again.";
             }
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested)
         {
-            message = "Preparation canceled. Your selection is unchanged.";
+            // Announce cancellation once focus returns to the trimmer.
         }
         catch (Exception ex)
         {
             CrashDiagnostics.Log("VideoEditorInput", ex, handled: true);
-            message = makeGif ? "Couldn't open the selection. Check the video and try again."
-                              : "Couldn't open the frame. Check the video and try again.";
+            error = makeGif ? "Couldn't open the selection. Check the video and try again."
+                            : "Couldn't open the frame. Check the video and try again.";
         }
         finally
         {
@@ -1211,10 +1224,14 @@ public sealed partial class VideoTrimmerWindow : Window
             _child = null;
             if (!_isClosed && !_closingWithoutResult)
             {
+                ClearStatus();
                 UpdateEditState();
-                SetStatus(message);
                 Activate();
                 (makeGif ? SelectionMenuButton : FrameMenuButton).Focus(FocusState.Keyboard);
+                if (error is not null) SetStatus(error);
+                else Announce(request.IsCancellationRequested
+                    ? "Preparation canceled. Your selection is unchanged."
+                    : "Back to the video. Your selection is unchanged.");
             }
         }
     }
@@ -1266,7 +1283,8 @@ public sealed partial class VideoTrimmerWindow : Window
             if (_isClosed) return;
             if (editor is null)
             {
-                SetStatus("Your selection is still here.");
+                ClearStatus();
+                Announce("Your selection is still here.");
                 return;
             }
 

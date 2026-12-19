@@ -18,9 +18,9 @@ All notable changes to this project will be documented in this file.
 - The video trimmer was redesigned. A compact waveform shows the recorded sound. **I** and **O** set In and Out at the playhead, and **Space** plays the selection. The footer states the result before you save, including the MP4 length, **Output speed** (now exact presets from 0.5x to 2x), whether audio is included, and what happens to the original. One primary button matches the result:
   - **Done** for an unchanged saved recording.
   - **Save a Copy** for an edited one, which keeps the original.
-  - **Save Recording**, **Save Selection Only**, or **Save Both** for an unsaved take. To save both, turn on **Also keep full recording**.
+  - **Save Recording**, **Save Selection Only**, **Save Edited Video Only**, or **Save Both** for an unsaved take. To save both, turn on **Also keep full recording**.
 
-  Frame actions moved to a **Frame** menu, and **Delete Original…** moved to the **More** menu.
+  **Frame** and **Selection** above the picture lead with **Annotate This Frame** and **Make GIF from Selection**. **Delete Original…** is separate and asks first. **Play from In** restarts the selection. **No audio** replaces **Remove audio** only when there’s no audio track. The muted-preview warning stays visible when the MP4 will have retimed sound. **Continue in Studio** sits beside the movie result and saves an editable draft, not an MP4.
 - Captured GIFs now keep each frame's real timing, so a still screen or a pause no longer makes the GIF shorter or faster than the recording, and a 5 s take plays for 5 s.
 - With the countdown off, the **Screenshot Region** shortcut now freezes the screen before you select so you can capture menus and tooltips. Snap and magnify still work on frozen selections. (#825)
 - Settings has dedicated **Capture Behavior** and **Files & Saving** pages. Temporary files and their purge action are in **Files & Saving**; **Reset all settings** stays in **General**. Saved preferences and Agent Control are unchanged.
