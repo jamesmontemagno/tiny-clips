@@ -16,6 +16,7 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Windows.AppNotifications;
 using Microsoft.Windows.AppNotifications.Builder;
 using TinyClips.App.Controls;
+using TinyClips.App.Infrastructure;
 using TinyClips.App.Models.Studio;
 using TinyClips.App.Services.ClipsLibrary;
 using TinyClips.App.Services.Files;
@@ -1531,6 +1532,8 @@ public partial class App : Application
         var windowAreaDisplayChanged = false;
         var studioTakeStarted = false;
         var studioStartRejected = false;
+        // Set once a recorder's StartAsync returns; from then on the recording is live.
+        var recordingStarted = false;
         try
         {
             CaptureFlowTrace.Begin(type.ToString().ToLowerInvariant() + (forcedMode is null ? string.Empty : $"/{forcedMode}"));
@@ -1793,10 +1796,10 @@ public partial class App : Application
 
                     await Services.GetRequiredService<IVideoRecordingService>()
                         .StartAsync(selection.Target, selection.Region, pick.VideoTimeLimitMinutes, videoOptions, captureFlowCts.Token);
+                    recordingStarted = true;
                     studioTakeStarted = studioTake is not null && videoOptions.RecordForStudio;
                     CaptureFlowTrace.Mark("video: StartAsync returned");
                     ActivateRecordingIndicatorForStartedCapture(CaptureType.Video);
-                    UpdateRecordingState();
                     break;
 
                 case CaptureType.Gif:
@@ -1816,11 +1819,18 @@ public partial class App : Application
                     await AwaitRecorderPrepareAsync(recorderPrepare);
                     await Services.GetRequiredService<IGifRecordingService>()
                         .StartAsync(selection.Target, selection.Region, _activeGifDuration, captureFlowCts.Token);
+                    recordingStarted = true;
                     CaptureFlowTrace.Mark("gif: StartAsync returned");
                     ActivateRecordingIndicatorForStartedCapture(CaptureType.Gif);
-                    UpdateRecordingState();
                     break;
             }
+        }
+        catch (Exception ex) when (recordingStarted)
+        {
+            // The recorder is running and Stop ends it as usual: this is not a failed capture, so
+            // nothing is reset or reported as unsaved.
+            Debug.WriteLine($"Capture flow failed after the recording started: {ex}");
+            CaptureFlowTrace.Mark($"flow failed after the recording started; keeping it: {RecordingActivation.Describe(ex)}");
         }
         catch (OperationCanceledException)
         {
@@ -1866,7 +1876,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             Debug.WriteLine($"Capture failed: {ex}");
-            CaptureFlowTrace.Mark($"flow failed: {ex.GetType().Name}");
+            CaptureFlowTrace.Mark($"flow failed: {RecordingActivation.Describe(ex)}");
             if (_scrollingPanel is not null)
             {
                 Services.GetRequiredService<IScrollingCaptureService>().Cancel();
@@ -4109,8 +4119,8 @@ public partial class App : Application
                 await Services.GetRequiredService<IGifRecordingService>().StartAsync(selection.Target, selection.Region, _activeGifDuration);
             }
 
+            // Never throws: once the recorder runs, a restart can't fail.
             ActivateRecordingIndicatorForStartedCapture(type);
-            UpdateRecordingState();
         }
         catch (Exception ex)
         {
@@ -4296,11 +4306,17 @@ public partial class App : Application
         }
     }
 
+    /// <summary>
+    /// Brings up everything that follows a recorder's start. The recorder is already live, so this
+    /// never throws: Stop and the clock come first, and a failing step is traced and skipped
+    /// rather than failing a capture that is still recording.
+    /// </summary>
     private void ActivateRecordingIndicatorForStartedCapture(CaptureType type)
     {
         // A recording can already have ended while StartAsync was awaited.
         if (_activeRecordingType != type)
         {
+            RecordingActivation.Run([("recording state", UpdateRecordingState)], CaptureFlowTrace.Mark);
             return;
         }
 
@@ -4310,24 +4326,35 @@ public partial class App : Application
         _gifLimitWarningAnnounced = false;
         _recordingStartedUtc = DateTime.UtcNow;
         _recordingElapsedBeforePause = TimeSpan.Zero;
-        _recordingIndicator?.SetStopEnabled(true);
-        var video = Services.GetRequiredService<IVideoRecordingService>();
-        _recordingIndicator?.ConfigureAudioControls(
-            video.CanMuteSystemAudio,
-            video.IsSystemAudioMuted,
-            video.CanMuteMicrophone,
-            video.IsMicrophoneMuted);
-        ShowWebcamPreviewForActiveRecording();
-        if (_activeRecordingSelection is { } selection)
-        {
-            var monitor = selection.Monitor ?? ResolveMonitorForTarget(selection.Target);
-            ShowTeleprompterIfNeeded(
-                type,
-                monitor,
-                Services.GetRequiredService<ICaptureSettings>());
-        }
-        StartRecordingTimer();
-        AnnounceRecordingStarted(type);
+        RecordingActivation.Run(
+        [
+            ("stop", () => _recordingIndicator?.SetStopEnabled(true)),
+            ("clock", StartRecordingTimer),
+            // Registers the recording hotkeys, including Stop.
+            ("recording state", UpdateRecordingState),
+            ("audio controls", () =>
+            {
+                var video = Services.GetRequiredService<IVideoRecordingService>();
+                _recordingIndicator?.ConfigureAudioControls(
+                    video.CanMuteSystemAudio,
+                    video.IsSystemAudioMuted,
+                    video.CanMuteMicrophone,
+                    video.IsMicrophoneMuted);
+            }),
+            ("webcam preview", ShowWebcamPreviewForActiveRecording),
+            ("teleprompter", () =>
+            {
+                if (_activeRecordingSelection is { } selection)
+                {
+                    var monitor = selection.Monitor ?? ResolveMonitorForTarget(selection.Target);
+                    ShowTeleprompterIfNeeded(
+                        type,
+                        monitor,
+                        Services.GetRequiredService<ICaptureSettings>());
+                }
+            }),
+            ("announcement", () => AnnounceRecordingStarted(type)),
+        ], CaptureFlowTrace.Mark);
     }
 
     private void ShowWebcamPreviewForActiveRecording()
@@ -4383,7 +4410,15 @@ public partial class App : Application
         _recordingClockOwner = _recordingIndicator;
         _recordingClockOwner?.StartClock(interval, OnRecordingClockTick);
         CaptureFlowTrace.Mark(_recordingClockOwner is null ? "recording clock started without a panel" : "recording clock started");
-        UpdateRecordingIndicatorTime();
+        try
+        {
+            UpdateRecordingIndicatorTime();
+        }
+        catch (Exception ex)
+        {
+            // The clock is already running; its next tick tries again.
+            CaptureFlowTrace.Mark($"recording clock first update failed: {RecordingActivation.Describe(ex)}");
+        }
     }
 
     private void OnRecordingClockTick()
@@ -4844,7 +4879,18 @@ public partial class App : Application
             string recording = video.IsRecording ? " — Recording video"
                 : gif.IsRecording ? " — Recording GIF"
                 : s_cameraTakeActive ? " — Recording camera take" : string.Empty;
-            icon.ToolTipText = TrayToolTipWithAgentState(BuildFlavor.DisplayName + recording);
+            try
+            {
+                icon.ToolTipText = TrayToolTipWithAgentState(BuildFlavor.DisplayName + recording);
+            }
+            catch (Exception ex)
+            {
+                // H.NotifyIcon throws InvalidOperationException when the shell refuses the change
+                // (Shell_NotifyIcon fails, as it can while Explorer is busy or the icon is gone).
+                // The tooltip is cosmetic; the tiles below must still update.
+                Debug.WriteLine($"Tray tooltip update failed: {ex}");
+                CaptureFlowTrace.Mark($"tray tooltip update failed: {RecordingActivation.Describe(ex)}");
+            }
         }
 
         if (_videoTile is not null)
