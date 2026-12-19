@@ -7,7 +7,7 @@ namespace TinyClips.App.Infrastructure;
 internal static class RecordingActivation
 {
     /// <returns>The phases that failed, in order.</returns>
-    public static IReadOnlyList<string> Run(IEnumerable<(string Phase, Action Step)> steps, Action<string>? trace)
+    public static IReadOnlyList<string> Run((string Phase, Action Step)[] steps, Action<string>? trace)
     {
         var failed = new List<string>();
         foreach (var (phase, step) in steps)
