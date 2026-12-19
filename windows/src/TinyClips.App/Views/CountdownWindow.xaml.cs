@@ -169,7 +169,7 @@ public sealed partial class CountdownWindow : Window
             work.Y + (work.Height - size.Height) / 2));
 
         OverlayWindowHelpers.RemoveSystemBorder(hwnd);
-        OverlayWindowHelpers.ApplyEllipticRegion(hwnd, size.Width, size.Height);
+        OverlayWindowHelpers.ApplyCenteredCircularRegion(hwnd, size.Width, size.Height, side);
     }
 
     [DllImport("dwmapi.dll")]
