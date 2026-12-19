@@ -24,6 +24,24 @@ internal sealed class GifEditorSession(GifEditorSource source) : IAsyncDisposabl
     public IReadOnlyList<GifSample> Edited { get; private set; } = [];
     public IReadOnlyList<GifSample> Samples => ShowingFit && Result?.Winner is { } fit ? fit.Samples : Edited;
     public long Duration => Edited[^1].Start + Edited[^1].Duration;
+    public string SelectionSummary => source.Count == 1
+        ? "1 source frame selected" : $"{Edited.Count} of {source.Count} source frames selected";
+
+    // Comparison changes Samples, not the file that Save writes.
+    public string OutputSummary
+    {
+        get
+        {
+            if (Result?.Winner is { } winner)
+            {
+                var frames = winner.Samples.Count == 1 ? "1 frame" : $"{winner.Samples.Count} frames";
+                return $"Fitted · {winner.Width} × {winner.Height} · {frames} · {Duration / 100d:0.00} s";
+            }
+            var bounds = Edit.Bounds;
+            return $"{(Limit is null ? "GIF" : "Edited")} · {bounds.Width} × {bounds.Height} · {Duration / 100d:0.00} s";
+        }
+    }
+
     public event Action? Changed;
 
     public Task UpdateAsync(GifEdit edit, GifFitLimit? limit, bool retry = false)

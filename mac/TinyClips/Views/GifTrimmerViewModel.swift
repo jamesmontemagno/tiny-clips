@@ -79,26 +79,35 @@ final class GifTrimmerViewModel: ObservableObject {
     var limitLabel: String {
         if preset == 0 { return "Off" }
         if preset > 0 { return "Under \(preset) MB" }
-        if limit?.bytes == 0 { return "Custom" }
+        if limit?.bytes == 0 { return "Custom Limit" }
         return "Under \(customAmount) \(megabytes ? "MB" : "KB")"
     }
-    var status: String {
-        if let saveError { return saveError }
-        if let previewError { return previewError }
-        if isCropping { return "Drag to crop. Arrows move, Option + arrows resize. Esc cancels." }
-        if isMeasuring { return "Measuring…" }
-        if let fitError { return fitError }
+    var selectionSummary: String {
+        totalFrames == 1 ? "1 source frame selected" : "\(edit.samples.count) of \(totalFrames) source frames selected"
+    }
+    var outputSummary: String {
         if let winner {
-            let size = ByteCountFormatter.string(fromByteCount: Int64(winner.byteCount), countStyle: .decimal)
-            return "\(winner.file.width) × \(winner.file.height) · \(winner.samples.count) frames · \(durationLabel) · \(size) measured (\(winner.byteCount.formatted()) bytes)"
+            let frames = winner.samples.count == 1 ? "1 frame" : "\(winner.samples.count) frames"
+            return "Fitted · \(winner.file.width) × \(winner.file.height) · \(frames) · \(durationLabel)"
         }
+        return "\(preset == 0 ? "GIF" : "Edited") · \(Int(edit.size.width)) × \(Int(edit.size.height)) · \(durationLabel)"
+    }
+    var status: String {
+        if let winner {
+            let measured = "\(winner.byteCount.formatted()) bytes measured"
+            if let error = saveError ?? previewError { return "\(measured)\n\(error)" }
+            if !previewedWinner, !showingFitted { return "\(measured) · Preview Fitted to save." }
+            return measured
+        }
+        if let error = saveError ?? previewError ?? fitError { return error }
+        if isMeasuring { return "Measuring…" }
         if let smallest, let limit {
             let over = smallest - limit.bytes
-            let detail = over == 0 ? "Exactly at the limit; needs 1 byte less." : "\(over.formatted()) bytes over the limit."
-            return "Smallest tried: \(smallest.formatted()) bytes. \(detail)"
+            let detail = over == 0 ? "at limit; needs 1 byte less" : "\(over.formatted()) over limit"
+            return "Smallest tried: \(smallest.formatted()) bytes (\(detail))."
         }
         if preset != 0 { return "Measurement canceled." }
-        return "\(Int(edit.size.width)) × \(Int(edit.size.height)) · \(edit.samples.count) frames · \(durationLabel)"
+        return source.isVideo ? "Saves a GIF and returns to the video." : ""
     }
     var durationLabel: String { String(format: "%.2f s", trimmedDurationSeconds) }
 

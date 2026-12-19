@@ -67,7 +67,12 @@ public sealed class GifEditorSessionTests
         session.PreviewDisplayed(fitted);
         Assert.True(session.CanSave);
         Assert.Equal(255, (await session.ReadAsync(60, false, token)).BgraPixels[0]);
+        var summary = session.OutputSummary;
+        Assert.Contains("4 × 2 · 2 frames", summary);
         session.SelectPreview(false);
+        Assert.Equal("3 of 3 source frames selected", session.SelectionSummary);
+        Assert.Equal(summary, session.OutputSummary);
+        Assert.True(session.CanSave);
         Assert.Equal(255, (await session.ReadAsync(60, false, token)).BgraPixels[0]);
         Assert.Equal(8, (await session.ReadAsync(60, true, token)).Width);
         Assert.Same(fitted, session.Result?.Winner);
@@ -75,6 +80,7 @@ public sealed class GifEditorSessionTests
         session.PreviewDisplayed(fitted);
         Assert.False(session.CanSave);
         Assert.Null(session.Result);
+        Assert.DoesNotContain("2 frames", session.OutputSummary);
         await Assert.ThrowsAsync<InvalidOperationException>(() => session.SaveAsync("invalid.gif", token));
     }
 

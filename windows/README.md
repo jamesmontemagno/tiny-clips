@@ -64,18 +64,20 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   **5 s**, **10 s**, or **Manual · up to N s**; presets that don't fit the area at the current frame rate
   are unavailable with the reason shown. Takes end on their own at the preset or limit, excluding pauses,
   and each frame keeps its real timing.
-- **GIF editor** — Set In and Out with the trim handles or `Ctrl`/`Shift` + left/right arrow on the
-  trim bar. **Crop** applies to the whole loop; arrows move it, `Shift` + arrows resize, and `Esc`
-  cancels the crop. **Export frame** saves the displayed frame as a PNG. **Output speed** changes
-  both playback and the saved GIF. Check the dimensions and duration beside **Save Trimmed**,
-  which writes a new GIF. Close with **X** to keep the original instead. The **Original** menu
-  also lets you delete it after confirmation. For a video selection, **Save GIF** returns to the
-  video with a new GIF. **Cancel** or `Esc` returns without saving or asking for confirmation.
-  For a size limit, open **Fit to Size** and choose 1, 2, 5, or 10 MB or custom decimal KB/MB.
-  **Sharp text** tries fewer motion samples first; **Smooth motion** tries smaller dimensions first.
-  Check **Edited** against **Fitted** at **1:1** (drag to pan). **Save fitted copy** writes the exact
-  measured bytes, strictly under the limit. If none fit, crop or shorten the selection, raise the
-  limit, or switch it off. Fitting is UI-only. [Timing and fitting](../docs/macos-gif-timing.md)
+- **GIF editor** — Set In and Out below the preview, using the trim handles or `Ctrl`/`Shift` +
+  left/right arrow on the trim bar. **Crop** enlarges the preview and applies to the whole loop.
+  Arrows move the crop, `Shift` + arrows resize, `Enter` applies, and `Esc` cancels. **Export frame**
+  saves the displayed frame as a PNG. **Output speed** changes playback and the saved GIF.
+  **Save a copy** writes a new GIF even with every frame selected. Close with **X** to keep only
+  the original, or use **… → Delete original…** to delete it after confirmation. For a video
+  selection, **Save GIF** returns to the video with a new GIF; **Cancel** or `Esc` returns without saving.
+  **File size limit** offers 1, 2, 5, or 10 MB or custom decimal KB/MB. **Sharp text** tries fewer
+  frames first; **Smooth motion** tries smaller dimensions first. Once a GIF fits, **Preview only**
+  switches between **Edited** and **Fitted**. **Zoom** fits the picture to the window or shows
+  **1:1** pixels (drag to pan). Neither control changes what you save. The trim bar counts selected
+  source frames; **Save fitted copy** shows the fitted dimensions, frame count, duration, and exact
+  bytes it writes, strictly under the limit. If none fit, use **Adjust** to crop, shorten the
+  selection, raise the limit, or turn it off. Fitting is UI-only. [Timing and fitting](../docs/macos-gif-timing.md)
 - **Recording indicator** — a floating always-on-top panel shows the elapsed time and a Stop button
   (with the stop hotkey) while recording.
 - **Screenshot outputs** — independently save to disk, copy to the clipboard, or open the editor

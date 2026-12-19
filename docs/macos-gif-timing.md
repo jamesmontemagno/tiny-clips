@@ -1,4 +1,4 @@
-# GIF editor timing and Fit to Size
+# GIF editor timing and file size limits
 
 Opening an existing GIF retains each frame's delay. Preview, elapsed/selected
 duration, trimmed export and click/branding overlays use the same ordered timing
@@ -20,9 +20,15 @@ macOS Clips Manager (80 ms). The macOS ImageIO overlay import prefers unclamped
 then clamped metadata and uses the same fallback for nonfinite values. Decoding
 reconstructs the canvas before the first selected frame, including transparent
 patches and restore-background/restore-previous disposal. Crop uses integer
-edges in that upright canvas, before any width limit or scaling.
+edges in that upright canvas, before any width limit or scaling. During Crop,
+playback, trim and Save give way to the image. Arrow keys move the selection;
+hold Option on macOS or Shift on Windows to resize. Return/Enter applies, and
+Esc cancels and returns to the same preview. On macOS, **Frame** saves or copies
+the displayed frame. **Save All Source Frames** saves individual images from
+the entire input, ignoring trim, crop and fitting. This action is unavailable
+for video selections.
 
-## Fit to Size (native editors only)
+## File size limit (native editors only)
 
 **Off** keeps ordinary **Save Trimmed**. Windows writes a new GIF in the GIF
 save folder. On macOS, Recent edits the existing file, Clips Manager targets a
@@ -39,13 +45,16 @@ No upscaling, automatic trim or speed change: endpoints and pauses stay, skipped
 time belongs to the preceding image, and holds longer than the GIF delay field
 are split. A single frame is valid.
 
-After edits settle, a cancellable background job measures finalized bytes, not
-an estimate. It verifies the winning GIF's decode, canvas, loop and delays.
-**Edited** and **Fitted** compare the same instant; **1:1** shows one output
-pixel per physical display pixel. **Save fitted copy** commits only those
-previewed bytes, strictly below the limit, to a unique new GIF. A material
-edit invalidates that result immediately. If none fit, the smallest measured
-attempt is shown; crop, shorten the range, raise the cap or turn fitting off.
+With **File size limit** on, a cancellable background job measures finalized
+bytes, not an estimate. It verifies the winning GIF's decode, canvas, loop and
+delays. Only then does **Preview only** offer **Edited** and **Fitted** at the
+same instant. **Zoom** fits the preview to the window or shows one image pixel
+per physical display pixel at **1:1**. Neither control changes the output.
+The trim range counts selected source frames. Beside **Save fitted copy**,
+check the fitted dimensions, frame count, duration and exact bytes. Save writes
+only that measured GIF, strictly below the limit, to a unique new file.
+A material edit invalidates the result immediately. If none fit, the smallest
+attempt is shown; use **Adjust** to crop, shorten the range, raise the limit or turn it off.
 No candidate is sent to Recent, Library, clipboard or notifications. There is
 no change to Agent Control or recording limits.
 

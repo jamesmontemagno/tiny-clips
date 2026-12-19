@@ -43,6 +43,8 @@ public sealed partial class GifTrimmerWindow : Window
     private bool _actualSize;
     private bool _cropping;
     private bool _restoreFit;
+    private bool _cropFromRecovery;
+    private PointD? _restorePan;
     private PixelRect? _draft;
     private PixelRect? _beforeDrag;
     private PointD? _press;
@@ -84,7 +86,7 @@ public sealed partial class GifTrimmerWindow : Window
             AppTheme.Dark => ElementTheme.Dark,
             _ => ElementTheme.Default,
         };
-        OriginalButton.Visibility = OriginalDivider.Visibility = ShowIf(!IsVideoSelection);
+        OriginalButton.Visibility = ShowIf(!IsVideoSelection);
         RootGrid.KeyDown += OnRootKeyDown;
         RootGrid.Loaded += OnLoaded;
         AppWindow.Closing += (_, args) => args.Cancel = _committing || _confirming;
@@ -154,9 +156,10 @@ public sealed partial class GifTrimmerWindow : Window
             }
         }
         LimitHint.Text = _invalidLimit ?? "1 KB = 1,000 bytes. 1 MB = 1,000,000 bytes.";
-        LimitButton.Content = $"Fit to Size: {label}";
-        ToolTipService.SetToolTip(LimitButton, LimitButton.Content);
-        AutomationProperties.SetName(LimitButton, $"Fit to Size: {label}");
+        var description = $"File size limit: {label}";
+        LimitLabel.Text = limit is { Bytes: > 0 } ? label : description;
+        ToolTipService.SetToolTip(LimitButton, description);
+        AutomationProperties.SetName(LimitButton, description);
         _ = session.UpdateAsync(session.Edit, limit);
     }
 
@@ -185,7 +188,7 @@ public sealed partial class GifTrimmerWindow : Window
         TrimBar.EndFraction = edit.Source.Count == 1 ? 1 : Fraction(edit.Last);
         StartLabel.Text = $"In  {edit.First + 1}";
         EndLabel.Text = $"Out  {edit.Last + 1}";
-        CountLabel.Text = edit.Source.Count == 1 ? "1 frame selected" : $"{session.Edited.Count} of {edit.Source.Count} frames selected";
+        CountLabel.Text = session.SelectionSummary;
         if (_cropping)
         {
             _restoreFit |= session.ShowingFit;
@@ -197,9 +200,6 @@ public sealed partial class GifTrimmerWindow : Window
         }
         RefreshActions();
     }
-
-    private static string MeasuredSize(long bytes) => bytes >= 1_000_000
-        ? $"{bytes / 1_000_000d:N2} MB" : $"{bytes / 1_000d:N2} KB";
 
     private void RefreshActions()
     {
@@ -219,50 +219,37 @@ public sealed partial class GifTrimmerWindow : Window
         LimitButton.IsEnabled = editable;
         CancelButton.Visibility = ShowIf(IsVideoSelection && !_cropping);
         CancelButton.IsEnabled = available;
-        SaveLabel.Text = fitting ? "Save fitted copy" : IsVideoSelection ? "Save GIF" : "Save Trimmed";
+        SaveLabel.Text = fitting ? "Save fitted copy" : IsVideoSelection ? "Save GIF" : "Save a copy";
         AutomationProperties.SetName(SaveTrimmedButton, SaveLabel.Text);
         ToolTipService.SetToolTip(SaveTrimmedButton, $"{SaveLabel.Text} (Ctrl+S)");
         SaveTrimmedButton.IsEnabled = editable && session!.CanSave;
+        Comparison.Visibility = ShowIf(winner is not null);
         EditedButton.IsChecked = session?.ShowingFit != true;
         FittedButton.IsChecked = session?.ShowingFit == true;
         FittedButton.IsEnabled = editable && winner is not null;
-        BusyBar.Visibility = ShowIf(_committing || session?.IsMeasuring == true);
-        AutomationProperties.SetName(BusyBar, _committing ? "Saving" : "Measuring GIF");
+        BusyRing.IsActive = !_cropping && (_committing || session?.IsMeasuring == true);
+        BusyRing.Visibility = ShowIf(BusyRing.IsActive);
+        AutomationProperties.SetName(BusyRing, _committing ? "Saving" : "Measuring GIF");
         Recovery.Visibility = ShowIf(measured && _error is null && editable);
         MeasureAction.Content = session?.IsMeasuring == true && _error is null ? "Cancel fit" : "Retry";
         MeasureAction.Visibility = ShowIf(available && (_retry is not null ||
             (fitting && _invalidLimit is null && session?.Result is null)));
-        ReflowFooter();
-
-        // The footer describes the file Save writes, even when comparing the edited preview.
-        if (_cropping) ResultSummary.Text = "Crop the loop";
-        else if (session is not { Edited.Count: > 0 }) ResultSummary.Text = "GIF";
-        else if (winner is not null)
-        {
-            var frames = winner.Samples.Count == 1 ? "1 frame" : $"{winner.Samples.Count} frames";
-            ResultSummary.Text = $"Fitted GIF · {winner.Width} × {winner.Height} · {frames} · {session.Duration / 100d:0.00} s";
-        }
-        else
-        {
-            var bounds = session.Edit.Bounds;
-            ResultSummary.Text = $"GIF · {bounds.Width} × {bounds.Height} · {session.Duration / 100d:0.00} s";
-        }
-
+        if (_cropping) return;
+        ResultSummary.Text = session is { Edited.Count: > 0 } ? session.OutputSummary : "GIF";
         if (_committing) SetStatus("Saving…");
         else if (_error is not null) SetStatus(_error);
-        else if (_cropping) SetStatus("Drag to crop. Arrows move; Shift + arrows resize. Esc cancels.");
         else if (_invalidLimit is not null) SetStatus(_invalidLimit);
         else if (session?.Error is { } error) SetStatus(error);
         else if (session?.IsMeasuring == true) SetStatus("Measuring…");
         else if (winner is not null)
         {
-            SetStatus($"{MeasuredSize(winner.ByteCount)} measured ({winner.ByteCount:N0} bytes)");
+            SetStatus(session is { CanSave: false, ShowingFit: false } ? "Preview Fitted to save." : string.Empty);
         }
         else if (session?.Result is { } miss && session.Limit is { } cap)
         {
             var over = miss.SmallestBytes - cap.Bytes;
-            SetStatus($"Smallest tried: {miss.SmallestBytes:N0} bytes. " +
-                (over == 0 ? "Exactly at the limit; needs 1 byte less." : $"{over:N0} bytes over the limit."));
+            var detail = over == 0 ? "at limit; needs 1 byte less" : $"{over:N0} over limit";
+            SetStatus($"Smallest tried: {miss.SmallestBytes:N0} bytes ({detail}).");
         }
         else if (fitting) SetStatus("Measurement canceled.");
         else if (session is not null) SetStatus(IsVideoSelection
@@ -270,26 +257,43 @@ public sealed partial class GifTrimmerWindow : Window
             : "Saves a new GIF. The original is kept.");
     }
 
-    private void OnFooterSizeChanged(object sender, SizeChangedEventArgs e) => ReflowFooter();
-
-    private void ReflowFooter()
+    private void OnPlaybackSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        var resultRoom = Footer.ActualWidth - Footer.ColumnSpacing - SaveActions.ActualWidth;
-        var wrap = resultRoom < (MeasureAction.Visibility == Visibility.Visible ? 320 : 216)
-            || Recovery.Visibility == Visibility.Visible || _error is not null;
-        if (Grid.GetRow(SaveActions) == (wrap ? 1 : 0)) return;
-        Grid.SetColumnSpan(ResultPanel, wrap ? 2 : 1);
-        Grid.SetRow(SaveActions, wrap ? 1 : 0);
-        SaveActions.Margin = new Thickness(0, wrap ? 8 : 0, 0, 0);
+        // Stack the captions above their toggles before the clock loses its column at large text sizes.
+        static double InlineWidth(StackPanel panel) => panel.Visibility == Visibility.Collapsed
+            ? 0 : panel.Spacing + panel.Children.Sum(item => item.DesiredSize.Width);
+        var clockRoom = PlaybackRow.ActualWidth - PlayButtons.ActualWidth - 3 * PlaybackRow.ColumnSpacing
+            - InlineWidth(Comparison) - InlineWidth(ZoomControls);
+        Comparison.Orientation = ZoomControls.Orientation = clockRoom < 90 ? Orientation.Vertical : Orientation.Horizontal;
+    }
+
+    private void OnActionsSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var (row, readout, actions) = _cropping ? (CropTools, CropInfo, CropActions) : (Footer, ResultPanel, SaveActions);
+        var wrap = row.ActualWidth - row.ColumnSpacing - actions.ActualWidth < 216;
+        if (Grid.GetRow(actions) == (wrap ? 1 : 0)) return;
+        Grid.SetColumnSpan(readout, wrap ? 2 : 1);
+        Grid.SetRow(actions, wrap ? 1 : 0);
+        actions.Margin = new Thickness(0, wrap ? 8 : 0, 0, 0);
     }
 
     private void SetStatus(string message)
     {
+        if (_session?.Result?.Winner is { } winner)
+        {
+            var measured = $"{winner.ByteCount:N0} bytes measured";
+            message = message.Length == 0 ? measured : $"{measured}\n{message}";
+        }
         AutomationProperties.SetHelpText(SaveTrimmedButton, $"{ResultSummary.Text}. {message}");
         if (StatusText.Text == message) return;
         StatusText.Text = message;
-        var peer = FrameworkElementAutomationPeer.FromElement(StatusText)
-            ?? FrameworkElementAutomationPeer.CreatePeerForElement(StatusText);
+        Announce(StatusText);
+    }
+
+    private static void Announce(TextBlock label)
+    {
+        var peer = FrameworkElementAutomationPeer.FromElement(label)
+            ?? FrameworkElementAutomationPeer.CreatePeerForElement(label);
         peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
@@ -407,6 +411,7 @@ public sealed partial class GifTrimmerWindow : Window
         _frame = null;
         ExportFrameButton.IsEnabled = false;
         PreviewImage.Source = null;
+        CropErrorPanel.Visibility = Visibility.Collapsed;
         _preview = new CancellationTokenSource();
         _ = DisplayAsync(session, time, _preview);
     }
@@ -447,6 +452,12 @@ public sealed partial class GifTrimmerWindow : Window
                         if (preview is not null) session.PreviewDisplayed(preview);
                         LayoutPreview();
                         RefreshActions();
+                        if (!_cropping && _restorePan is { } pan)
+                        {
+                            _restorePan = null;
+                            Viewport.UpdateLayout();
+                            Viewport.ChangeView(pan.X, pan.Y, null, true);
+                        }
                     }
                     if (PlayToggle.IsChecked != true) return;
                     hold = Task.Delay(TimeSpan.FromMilliseconds((sample.Start + sample.Duration - time) * 10), token);
@@ -458,7 +469,14 @@ public sealed partial class GifTrimmerWindow : Window
             {
                 if (request != _preview) return;
                 StopPlayback();
-                Fail($"Could not preview the frame: {ex.Message}", () =>
+                var message = $"Could not preview the frame: {ex.Message}";
+                if (_cropping)
+                {
+                    CropError.Text = message;
+                    CropErrorPanel.Visibility = Visibility.Visible;
+                    Announce(CropError);
+                }
+                else Fail(message, () =>
                 {
                     ClearFailure();
                     Show(_time);
@@ -485,7 +503,10 @@ public sealed partial class GifTrimmerWindow : Window
     private void LayoutPreview()
     {
         if (_frame is not { } frame || Viewport.ActualWidth <= 0 || Viewport.ActualHeight <= 0) return;
-        var fit = Math.Min(Viewport.ActualWidth / frame.Width, Viewport.ActualHeight / frame.Height);
+        // Leave room for the grips centered on the image edges.
+        var inset = _cropping ? 12 : 0;
+        var fit = Math.Min(Math.Max(1, Viewport.ActualWidth - inset) / frame.Width,
+            Math.Max(1, Viewport.ActualHeight - inset) / frame.Height);
         var scale = _actualSize && !_cropping
             ? ScreenshotEditorZoomMath.NativeSizeZoomFactor(1, _root?.RasterizationScale ?? 1) ?? fit : fit;
         PreviewSurface.Width = frame.Width * scale;
@@ -500,33 +521,49 @@ public sealed partial class GifTrimmerWindow : Window
     {
         if (_session is not { } session || _committing) return;
         _restoreFit = session.ShowingFit;
+        _restorePan = _actualSize ? new PointD(Viewport.HorizontalOffset, Viewport.VerticalOffset) : null;
+        _cropFromRecovery = sender is MenuFlyoutItem;
         session.SelectPreview(false);
         _draft = session.Edit.Crop;
         SetCropping(true);
-        PreviewSurface.Focus(FocusState.Keyboard);
     }
 
     private void SetCropping(bool active)
     {
         _cropping = active;
         _press = null;
-        EditTools.Visibility = ShowIf(!active);
+        EditTools.Visibility = Transport.Visibility = Footer.Visibility = ShowIf(!active);
         CropLayer.Visibility = CropTools.Visibility = ShowIf(active);
         PreviewSurface.IsTabStop = active;
         if (!active) _session?.SelectPreview(_restoreFit);
         Show(_time);
         RefreshActions();
-        if (!active)
+        if (active)
+        {
+            DrawCrop();
+            AutomationProperties.SetHelpText(PreviewSurface, "Drag to crop. Arrows move; Shift plus arrows resize. Enter applies. Esc cancels.");
+            PreviewSurface.Focus(FocusState.Keyboard);
+        }
+        else
         {
             AutomationProperties.SetName(PreviewSurface, string.Empty);
-            CropButton.Focus(FocusState.Programmatic);
+            AutomationProperties.SetHelpText(PreviewSurface, string.Empty);
+            Control invoker = _cropFromRecovery && Recovery.Visibility == Visibility.Visible ? Recovery : CropButton;
+            invoker.Focus(FocusState.Keyboard);
         }
+    }
+
+    private void OnRetryCrop(object sender, RoutedEventArgs e)
+    {
+        Show(_time);
+        PreviewSurface.Focus(FocusState.Keyboard);
     }
 
     private void OnResetCrop(object sender, RoutedEventArgs e)
     {
         _draft = null;
         DrawCrop();
+        PreviewSurface.Focus(FocusState.Keyboard);
     }
 
     private void OnAbandonCrop(object sender, RoutedEventArgs e) => SetCropping(false);
@@ -534,23 +571,27 @@ public sealed partial class GifTrimmerWindow : Window
     private void OnApplyCrop(object sender, RoutedEventArgs e)
     {
         if (_session is not { } session) return;
-        if (session.Edit.Crop != _draft)
+        var canvas = new PixelRect(0, 0, session.Edit.Source.Width, session.Edit.Source.Height);
+        var crop = _draft == canvas ? null : _draft;
+        if (session.Edit.Crop != crop)
         {
             _restoreFit = false;
-            _ = session.UpdateAsync(session.Edit with { Crop = _draft }, session.Limit);
+            _restorePan = null;
+            _ = session.UpdateAsync(session.Edit with { Crop = crop }, session.Limit);
         }
         SetCropping(false);
     }
 
     private void DrawCrop()
     {
-        if (!_cropping || _frame is null) return;
+        if (!_cropping || _session is not { Edit.Source: var source }) return;
+        var pixels = _draft ?? new PixelRect(0, 0, source.Width, source.Height);
+        CropReadout.Text = $"{pixels.Width} × {pixels.Height} px at {pixels.X}, {pixels.Y}";
+        AutomationProperties.SetName(PreviewSurface, $"Crop selection: {CropReadout.Text}");
+        CropLayer.Children.Clear();
+        if (_frame is null) return;
         var layout = CropLayout;
         var rect = layout.Bounds(_draft);
-        var pixels = _draft ?? new PixelRect(0, 0, layout.PixelWidth, layout.PixelHeight);
-        CropReadout.Text = $"{pixels.Width} × {pixels.Height} px at {pixels.X}, {pixels.Y}";
-        AutomationProperties.SetName(PreviewSurface, $"Crop: {CropReadout.Text}. Arrows move; Shift plus arrows resize.");
-        CropLayer.Children.Clear();
         var shade = new SolidColorBrush(Microsoft.UI.Colors.Black) { Opacity = 0.48 };
         var white = new SolidColorBrush(Microsoft.UI.Colors.White);
         var black = new SolidColorBrush(Microsoft.UI.Colors.Black);
@@ -617,6 +658,12 @@ public sealed partial class GifTrimmerWindow : Window
     private void OnCropKey(object sender, KeyRoutedEventArgs e)
     {
         if (!_cropping || _frame is null) return;
+        if (e.Key == VirtualKey.Enter)
+        {
+            OnApplyCrop(sender, e);
+            e.Handled = true;
+            return;
+        }
         var (dx, dy) = e.Key switch
         {
             VirtualKey.Left => (-1, 0),
@@ -629,6 +676,7 @@ public sealed partial class GifTrimmerWindow : Window
         var resize = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(CoreVirtualKeyStates.Down);
         _draft = CropLayout.Adjust(resize ? CropDragMode.BottomRight : CropDragMode.Move, _draft, dx, dy);
         DrawCrop();
+        Announce(CropReadout);
         e.Handled = true;
     }
 
