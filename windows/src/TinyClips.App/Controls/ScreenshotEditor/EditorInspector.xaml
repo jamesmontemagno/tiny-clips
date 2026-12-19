@@ -34,13 +34,14 @@
     </UserControl.Resources>
 
     <Border
+        x:Name="InspectorCard"
         Width="268"
         VerticalAlignment="Stretch"
         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
         BorderThickness="1"
         CornerRadius="{ThemeResource ControlCornerRadius}">
-        <ScrollViewer HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer x:Name="PropertiesScroll" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
             <!--  Reserve 16px for the overlay scrollbar without narrowing the controls.  -->
             <StackPanel Padding="12,14,28,14" Spacing="14">
                 <DropDownButton
@@ -64,8 +65,8 @@
                     <DropDownButton.Flyout>
                         <Flyout x:Name="LooksFlyout" Placement="LeftEdgeAlignedTop" Opening="OnLooksOpening">
                             <StackPanel Width="302" Spacing="10">
-                                <TextBlock x:Name="LookHeading" Style="{StaticResource BodyStrongTextBlockStyle}" Text="Styles" />
-                                <StackPanel x:Name="LookPicker" Spacing="8">
+                                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Styles" />
+                                <StackPanel Spacing="8">
                                     <TextBlock x:Name="LookHint" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" />
                                     <ScrollViewer MaxHeight="220" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
                                         <StackPanel x:Name="LookRows" Padding="0,0,12,0" Spacing="2" />
@@ -74,31 +75,8 @@
                                             AutomationProperties.AutomationId="EditorRestyleMarkup"
                                             Click="OnRestyleMarkup" Content="Restyle existing markup (0)" />
                                     <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
-                                    <Grid ColumnSpacing="8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <Button x:Name="SaveLookButton" HorizontalAlignment="Stretch"
-                                                AutomationProperties.AutomationId="EditorSaveLookAs"
-                                                Click="OnSaveLookAs" Content="Save current as…" />
-                                        <Button x:Name="UpdateLookButton" Grid.Column="1"
-                                                AutomationProperties.AutomationId="EditorUpdateLook"
-                                                Click="OnUpdateLook" Content="Update style" />
-                                    </Grid>
-                                    <TextBlock Style="{StaticResource CaptionTextBlockStyle}"
-                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                               Text="Saves tool defaults and canvas, not the selection. Edit styles in Settings → Screenshot." TextWrapping="Wrap" />
-                                </StackPanel>
-                                <StackPanel x:Name="LookEditor" Spacing="10" Visibility="Collapsed">
-                                    <TextBox x:Name="LookNameInput" AutomationProperties.AutomationId="EditorLookName"
-                                             Header="Style name" KeyDown="OnLookNameKeyDown" />
-                                    <TextBlock x:Name="LookConfirmation" TextWrapping="Wrap" />
-                                    <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
-                                        <Button x:Name="CancelLookButton" Click="OnCancelLookEdit" Content="Cancel" />
-                                        <Button x:Name="ConfirmLookButton" AutomationProperties.AutomationId="EditorConfirmLook"
-                                                Click="OnConfirmLookEdit" Style="{StaticResource AccentButtonStyle}" />
-                                    </StackPanel>
+                                    <Button HorizontalAlignment="Stretch" AutomationProperties.AutomationId="EditorManageStyles"
+                                            Click="OnManageStyles" Content="Manage styles…" />
                                 </StackPanel>
                                 <TextBlock x:Name="LookError" AutomationProperties.LiveSetting="Assertive"
                                            Foreground="{ThemeResource SystemFillColorCriticalBrush}"
@@ -461,10 +439,42 @@
                         AutomationProperties.AutomationId="EditorFontSizeSlider"
                         AutomationProperties.Name="Font size"
                         Header="Font size"
-                        Maximum="200"
-                        Minimum="10"
+                        Maximum="400"
+                        Minimum="8"
                         StepFrequency="1"
                         ValueChanged="OnFontSizeChanged" />
+                    <StackPanel x:Name="TextDefaultsPanel" Spacing="6">
+                        <Grid ColumnSpacing="4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ToggleButton x:Name="BoldToggle" HorizontalAlignment="Stretch" FontWeight="Bold" Content="B"
+                                          AutomationProperties.AutomationId="EditorTextBold" AutomationProperties.Name="Bold"
+                                          ToolTipService.ToolTip="Bold" Click="OnTextEmphasisChanged" />
+                            <ToggleButton x:Name="ItalicToggle" Grid.Column="1" HorizontalAlignment="Stretch" FontStyle="Italic" Content="I"
+                                          AutomationProperties.AutomationId="EditorTextItalic" AutomationProperties.Name="Italic"
+                                          ToolTipService.ToolTip="Italic" Click="OnTextEmphasisChanged" />
+                            <ToggleButton x:Name="UnderlineToggle" Grid.Column="2" HorizontalAlignment="Stretch"
+                                          AutomationProperties.AutomationId="EditorTextUnderline" AutomationProperties.Name="Underline"
+                                          ToolTipService.ToolTip="Underline" Click="OnTextEmphasisChanged">
+                                <TextBlock Text="U" TextDecorations="Underline" />
+                            </ToggleButton>
+                            <ToggleButton x:Name="StrikeToggle" Grid.Column="3" HorizontalAlignment="Stretch"
+                                          AutomationProperties.AutomationId="EditorTextStrike" AutomationProperties.Name="Strikethrough"
+                                          ToolTipService.ToolTip="Strikethrough" Click="OnTextEmphasisChanged">
+                                <TextBlock Text="S" TextDecorations="Strikethrough" />
+                            </ToggleButton>
+                        </Grid>
+                        <TextBlock Text="Accent" />
+                        <local:SwatchColorPicker x:Name="TextAccentPicker" IsAlphaEnabled="True"
+                            AutomationProperties.AutomationId="EditorTextAccent" AutomationProperties.Name="Text accent" ColorChanged="OnTextAccentChanged" />
+                        <CheckBox x:Name="AutomaticTextCheck" Content="Automatic text color"
+                                  AutomationProperties.AutomationId="EditorTextAutomatic" Click="OnAutomaticTextChanged"
+                                  ToolTipService.ToolTip="Follow the accent or contrast with the fill" />
+                    </StackPanel>
                     <StackPanel Spacing="4">
                         <TextBlock Text="Text color" />
                         <local:SwatchColorPicker x:Name="TextInkPicker" IsAlphaEnabled="True"
@@ -502,6 +512,8 @@
                                 AutomationProperties.AutomationId="EditorTextCornerRadiusSlider" AutomationProperties.Name="Corner radius"
                                 PointerCaptureLost="OnTextStyleSliderPointerCaptureLost" PointerPressed="OnTextStyleSliderPointerPressed"
                                 PointerReleased="OnTextStyleSliderPointerReleased" ValueChanged="OnTextCornerRadiusChanged" />
+                            <CheckBox x:Name="AutomaticPointerCheck" Content="Automatic pointer size"
+                                      AutomationProperties.AutomationId="EditorTextAutomaticPointer" Click="OnAutomaticPointerChanged" />
                             <Slider x:Name="CalloutPointerWidthSlider" Header="Pointer size" Minimum="0" Maximum="120" StepFrequency="1"
                                 AutomationProperties.AutomationId="EditorCalloutPointerSize" AutomationProperties.Name="Pointer size"
                                 PointerCaptureLost="OnTextStyleSliderPointerCaptureLost" PointerPressed="OnTextStyleSliderPointerPressed"
@@ -540,7 +552,7 @@
                             AutomationProperties.AutomationId="EditorNumberColorButton"
                             AutomationProperties.Name="Number color"
                             ColorChanged="OnNumberColorChanged"
-                            IsAlphaEnabled="False" />
+                            IsAlphaEnabled="True" />
                     </StackPanel>
                 </StackPanel>
 
@@ -754,7 +766,7 @@
                             Style="{StaticResource CaptionTextBlockStyle}"
                             Text="Recent" />
                         <GridView
-                            x:Name="RecentEmojiGrid"
+                            x:Name="RecentEmojiGrid" AutomationProperties.AutomationId="EditorRecentEmojiGrid"
                             Padding="0"
                             AutomationProperties.Name="Recent emoji"
                             IsItemClickEnabled="True"
@@ -769,7 +781,7 @@
                             Style="{StaticResource CaptionTextBlockStyle}"
                             Text="Common" />
                         <GridView
-                            x:Name="CommonEmojiGrid"
+                            x:Name="CommonEmojiGrid" AutomationProperties.AutomationId="EditorCommonEmojiGrid"
                             Padding="0"
                             AutomationProperties.Name="Common emoji"
                             IsItemClickEnabled="True"
@@ -796,6 +808,8 @@
                             <controls:SegmentedItem Content="Solid" />
                         </studio:StudioSegmented>
                     </StackPanel>
+                    <TextBlock Text="Blur and pixelation can leave text readable. Use Solid to cover sensitive information."
+                               Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" />
                     <StackPanel Spacing="4">
                         <TextBlock Text="Strength" />
                         <studio:StudioSegmented
@@ -865,7 +879,7 @@
                     </ComboBox>
 
                     <gallery:BackgroundGallery
-                        x:Name="BackgroundGallery"
+                        x:Name="BackgroundGallery" x:Load="False"
                         AutomationProperties.AutomationId="EditorBackgroundGallery"
                         CustomImageRequested="OnChooseBackgroundImage"
                         Visibility="Collapsed"
@@ -876,7 +890,7 @@
                             AutomationProperties.AutomationId="EditorBackgroundImageName"
                             TextWrapping="Wrap" />
                         <StackPanel Spacing="4">
-                            <TextBlock Text="Placement" />
+                            <TextBlock Text="Background image placement" TextWrapping="Wrap" />
                             <studio:StudioSegmented
                                 x:Name="BackgroundImagePlacementChoice"
                                 HorizontalAlignment="Stretch"
@@ -891,6 +905,7 @@
                         <TextBlock
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Style="{StaticResource CaptionTextBlockStyle}"
+                            x:Name="ImageFileHint"
                             Text="Still PNG, JPEG, or WebP; up to 32 megapixels."
                             TextWrapping="Wrap" />
                         <Button
@@ -908,7 +923,7 @@
                         Style="{StaticResource CaptionTextBlockStyle}"
                         Text="Solid presets" />
                     <GridView
-                        x:Name="SolidPresetGrid"
+                        x:Name="SolidPresetGrid" AutomationProperties.AutomationId="EditorSolidPresetGrid"
                         Padding="0"
                         AutomationProperties.Name="Solid background presets"
                         SelectionMode="None" />
@@ -919,7 +934,7 @@
                         Style="{StaticResource CaptionTextBlockStyle}"
                         Text="Gradient presets" />
                     <GridView
-                        x:Name="GradientPresetGrid"
+                        x:Name="GradientPresetGrid" AutomationProperties.AutomationId="EditorGradientPresetGrid"
                         Padding="0"
                         AutomationProperties.Name="Gradient background presets"
                         SelectionMode="None" />

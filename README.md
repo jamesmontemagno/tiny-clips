@@ -222,27 +222,26 @@ another copy. Neither input is overwritten.
 
 ## Screenshot Styles
 
-In **Settings → Screenshot → Styles**, choose **New style** or edit a saved style. The live
-sample shows a mock window, not one of your screenshots. Adjust the backdrop, padding, corners
-and shadow in **Canvas**. Use **Marks** for ink, stroke width, shape fill, arrow and line outlines,
-and counter numerals. In **Text**, keep automatic colors or override the text, box fill or border.
-You can rename a style while editing it. **Save style** updates the list, not open screenshots.
-**Cancel** discards the draft, and deleting a style requires confirmation.
+Create, edit, rename and delete styles in **Settings → Screenshot → Styles**. From a screenshot,
+choose **Styles → Manage styles…** to open the same settings. **New style** always starts with
+built-in defaults, not the open screenshot. Use the editor’s tool controls and a live sample:
+for example, give *Product docs* tapered orange arrows, thin navy rectangles and boxed text.
+Each shape and each callout has independent settings. Canvas includes framing and alignment;
+the other tools remember their own appearance, including lens and pointer sizes, the starting
+emoji and how to redact new marks. Use **Solid** for secrets: blur and pixelation can leave text readable.
 
-Each screenshot editor starts at **Custom**. Choose **Styles → Save current as…** to name
-your current canvas and defaults for the next mark, not the selected object's style. You can do
-this before drawing anything. For example, save *Product docs* with thin navy strokes on white
-and *Client demo* with coral ink, a gradient, padding and shadow.
+**Save style** updates the list, not open screenshots. **Cancel** discards the draft. Older
+styles still apply their shared paint; editing and saving one adds defaults for every tool.
 
-Choose a style to change the canvas and the next mark. Your tool, selection, crop and existing
-marks stay in place. **Restyle existing markup (N)** separately applies the current colors and
-stroke widths, including unsaved tweaks, to the **N** marks that would change. It preserves text
-layout, numbering and geometry, and skips redactions, lenses, pointers and emoji. Restyling and
-a canvas change each take one Undo. Finish a pending crop or text edit before switching.
+Each screenshot editor starts at **Custom**. Choosing a style changes the canvas and future
+marks, not the current tool, selection, crop or existing markup. Finish a pending crop or text
+edit before switching. **Modified** means your working defaults or canvas differ from the saved
+style. Choose it again to reload. Choosing **Custom** or deleting the style keeps your current values.
 
-**Modified** means the defaults or canvas differ from the saved style. Choose it again to reload,
-use **Update style** to replace it, or save under another name. The row menu also lets you rename
-or delete a style. Deleting it leaves open screenshots unchanged, just like choosing **Custom**.
+**Restyle existing markup (N)** applies each tool or variant’s current colors and stroke widths,
+including local tweaks, only to the **N** marks that would change. It preserves text layout,
+numbering and geometry, and skips redactions, lenses, pointers and emoji. Restyling and a canvas
+change each take one Undo.
 
 Only named styles are saved locally, never screenshot content, background images or paths.
 An image background stays in its own editor: **Keep backdrop** leaves the current background

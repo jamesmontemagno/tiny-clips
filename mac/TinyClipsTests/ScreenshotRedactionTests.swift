@@ -434,13 +434,18 @@ final class ScreenshotRedactionTests: XCTestCase {
         let navy = ScreenshotLookColor(rawValue: 0xFF0C204C)
         let coral = ScreenshotLookColor(rawValue: 0xFFFF7A6B)
         var style = editor.lookStyle
-        style.marks.ink = navy
-        style.marks.width = 2
+        func paint(_ ink: ScreenshotLookColor, _ width: CGFloat) {
+            style.tools.applySharedPaint(.init(ink: ink, width: width, fill: .init(.clear), outline: .init(.black),
+                                                outlineWidth: 0, numeral: .init(.white)))
+        }
+        paint(navy, 2)
         style.canvas.backdrop = .solid(ScreenshotLookColor(.white))
+        style.canvas.layout.expand = false
+        style.tools.lensSize = 80
         let docs = try catalog.create(name: "Product docs", style: style)
-        style.marks.ink = coral
-        style.marks.width = 7
-        style.canvas = ScreenshotLookCanvas(backdrop: .gradient(coral, navy, 35), padding: 12, corners: 6, shadow: 2)
+        paint(coral, 7)
+        style.canvas = ScreenshotLookCanvas(backdrop: .gradient(coral, navy, 35), padding: 12, corners: 6, shadow: 2,
+                                            layout: .init(expand: false))
         let demo = try catalog.create(name: "Client demo", style: style)
         editor.expandsCanvasForAnnotations = false
         editor.applyLook(docs)
@@ -454,6 +459,7 @@ final class ScreenshotRedactionTests: XCTestCase {
         let mark = ScreenshotAnnotation(tool: .rectangle, rect: CGRect(x: 0.12, y: 0.56, width: 0.2, height: 0.25),
                                         color: .white, lineWidth: 3, text: "", points: [])
         editor.annotations = [mark, lens, mask]
+        editor.selectedTool = .number
         editor.placeNumberAnnotation(at: CGPoint(x: 0.75, y: 0.68))
         let ids = editor.annotations.map(\.id)
         editor.selectedTool = .move
@@ -509,7 +515,7 @@ final class ScreenshotRedactionTests: XCTestCase {
         let displaySize = CGSize(width: 800, height: 400)
         editor.handleDrag(start: center, current: end, displaySize: displaySize)
         editor.applyLook(docs)
-        XCTAssertEqual(editor.lookStyle.marks.ink, coral)
+        XCTAssertEqual(editor.lookStyle.tools.badge, coral)
         editor.handleDragEnd(start: center, end: end, displaySize: displaySize)
         let moved = try render()
         XCTAssertNotEqual(moved, restyled)
@@ -520,7 +526,7 @@ final class ScreenshotRedactionTests: XCTestCase {
         let draft = editor.cropRect
         editor.applyLook(docs)
         XCTAssertEqual(editor.cropRect, draft)
-        XCTAssertEqual(editor.lookStyle.marks.ink, coral)
+        XCTAssertEqual(editor.lookStyle.tools.badge, coral)
         XCTAssertTrue(editor.applyCrop())
         let cropped = try render()
         try catalog.delete(demo)
@@ -536,11 +542,11 @@ final class ScreenshotRedactionTests: XCTestCase {
             }
         }
         XCTAssertEqual(editor.activeLook(in: catalog), docs)
-        XCTAssertEqual(editor.lookStyle.marks.ink, navy)
+        XCTAssertEqual(editor.lookStyle.tools.badge, navy)
         editor.markSaved()
         editor.applyLook(docs)
         var defaultsOnly = docs
-        defaultsOnly.style.marks.width = 9
+        defaultsOnly.style.tools.strokes["rectangle"]?.width = 9
         editor.applyLook(defaultsOnly)
         XCTAssertTrue(editor.canRedo)
         XCTAssertFalse(editor.hasUnsavedChanges)
@@ -549,7 +555,7 @@ final class ScreenshotRedactionTests: XCTestCase {
             XCTAssertEqual(try render(), next)
         }
         XCTAssertNil(editor.activeLook(in: catalog))
-        XCTAssertEqual(editor.lookStyle.marks.ink, coral)
+        XCTAssertEqual(editor.lookStyle.tools.badge, coral)
         editor.placeNumberAnnotation(at: CGPoint(x: 0.35, y: 0.5))
         XCTAssertEqual(editor.annotations.last?.text, "2")
     }

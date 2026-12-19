@@ -530,24 +530,21 @@ private struct ScreenshotLookPicker: View {
     @ObservedObject var editor: ScreenshotEditorViewModel
     @ObservedObject private var catalog = ScreenshotLookCatalog.shared
     @Binding var isPresented: Bool
-    @State private var edit: Edit?
-    @State private var name = ""
+    @Environment(\.openWindow) private var openWindow
     @State private var errorMessage: String?
-    @State private var catalogAvailable = false
-    @FocusState private var nameFocused: Bool
-
-    private enum Edit {
-        case create, rename(ScreenshotLook), delete(ScreenshotLook)
-    }
 
     private var active: ScreenshotLook? { editor.activeLook(in: catalog) }
     private var modified: Bool { active.map(editor.isModified) ?? false }
 
     var body: some View {
         Button {
-            edit = nil
-            errorMessage = nil
-            catalogAvailable = attempt { try catalog.reload() }
+            do {
+                try catalog.reload()
+                errorMessage = nil
+            } catch {
+                errorMessage = error.localizedDescription
+                AccessibilityAnnouncementService.shared.announce(error.localizedDescription, priority: .medium)
+            }
             isPresented = true
         } label: {
             HStack(spacing: 6) {
@@ -567,8 +564,7 @@ private struct ScreenshotLookPicker: View {
         .help("Choose a style for the canvas and your next mark.")
         .popover(isPresented: $isPresented, arrowEdge: .trailing) {
             VStack(alignment: .leading, spacing: 10) {
-                if let edit { editForm(edit) }
-                else { picker }
+                picker
                 if let errorMessage {
                     Text(errorMessage)
                         .foregroundStyle(.red)
@@ -608,23 +604,14 @@ private struct ScreenshotLookPicker: View {
             }
             .disabled(!editor.canApplyLook || count == 0)
             Divider()
-            HStack {
-                Button("Save current as…") { begin(.create) }
-                Spacer()
-                Button("Update style") {
-                    guard let active, editor.canApplyLook else { return }
-                    if attempt({ try catalog.update(active, style: editor.lookStyle) }) {
-                        editor.associateLook(editor.activeLook(in: catalog))
-                        isPresented = false
-                    }
-                }
-                .disabled(!modified)
+            Button("Manage styles…") {
+                isPresented = false
+                let manager = SettingsWindowManager.shared
+                manager.styleFocusRequest = .init(styleID: active?.id)
+                manager.selectedTab = .screenshot
+                openWindow(id: "settings-window")
             }
-            .disabled(!catalogAvailable || !editor.canApplyLook)
-            Text("Saves tool defaults and canvas, not the selection. Edit styles in Settings → Screenshot.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            .help("Create and edit styles in Settings → Screenshot.")
         }
     }
 
@@ -632,6 +619,7 @@ private struct ScreenshotLookPicker: View {
         let title = look?.name ?? "Custom"
         let style = look?.style ?? editor.lookStyle
         let selected = look?.id == active?.id
+        let changed = selected && modified
         return HStack(spacing: 6) {
             Button {
                 guard editor.canApplyLook else { return }
@@ -643,6 +631,7 @@ private struct ScreenshotLookPicker: View {
                     ScreenshotLookPreview(style: style)
                     VStack(alignment: .leading) {
                         Text(title).lineLimit(1)
+                        if changed { Text("Modified").font(.caption).foregroundStyle(.secondary) }
                         if style.canvas.backdrop == .keep {
                             Text("Keep backdrop").font(.caption).foregroundStyle(.secondary)
                         }
@@ -655,81 +644,10 @@ private struct ScreenshotLookPicker: View {
             }
             .buttonStyle(.plain)
             .background(selected ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 6))
-            .accessibilityLabel("\(title)\(style.canvas.backdrop == .keep ? ", keep backdrop" : "")")
+            .accessibilityLabel("\(title)\(changed ? ", modified" : "")\(style.canvas.backdrop == .keep ? ", keep backdrop" : "")")
             .accessibilityAddTraits(selected ? .isSelected : [])
             .help(look == nil ? "Keep current values without a saved style." : title)
             .disabled(!editor.canApplyLook)
-            if let look {
-                Menu {
-                    Button("Rename…") { begin(.rename(look)) }
-                    Button("Delete…", role: .destructive) { begin(.delete(look)) }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .accessibilityLabel("Manage \(title)")
-                .help("Manage \(title)")
-                .disabled(!catalogAvailable)
-            }
-        }
-    }
-
-    private func begin(_ action: Edit) {
-        errorMessage = nil
-        if case .rename(let look) = action { name = look.name }
-        else { name = "" }
-        edit = action
-    }
-
-    @ViewBuilder private func editForm(_ action: Edit) -> some View {
-        if case .delete(let look) = action {
-            Text("Delete “\(look.name)”?").font(.headline).fixedSize(horizontal: false, vertical: true)
-            Text("Open screenshots keep their current style.")
-        } else {
-            if case .create = action {
-                Text("Save current as").font(.headline)
-                Text("Saves tool defaults and canvas, not the selection.")
-            } else {
-                Text("Rename style").font(.headline)
-            }
-            TextField("Style name", text: $name)
-                .focused($nameFocused)
-                .onAppear { nameFocused = true }
-                .onSubmit { confirm(action) }
-        }
-        HStack {
-            Spacer()
-            Button("Cancel", role: .cancel) { edit = nil; errorMessage = nil }
-            switch action {
-            case .create: Button("Save") { confirm(action) }.disabled(!editor.canApplyLook)
-            case .rename: Button("Rename") { confirm(action) }
-            case .delete: Button("Delete", role: .destructive) { confirm(action) }
-            }
-        }
-    }
-
-    private func confirm(_ action: Edit) {
-        if case .create = action, !editor.canApplyLook { return }
-        let saved = attempt {
-            switch action {
-            case .create: editor.associateLook(try catalog.create(name: name, style: editor.lookStyle))
-            case .rename(let look): try catalog.rename(look, to: name)
-            case .delete(let look): try catalog.delete(look)
-            }
-        }
-        if saved { isPresented = false }
-    }
-
-    private func attempt(_ operation: () throws -> Void) -> Bool {
-        do {
-            try operation()
-            return true
-        } catch {
-            errorMessage = error.localizedDescription
-            AccessibilityAnnouncementService.shared.announce(error.localizedDescription, priority: .medium)
-            return false
         }
     }
 }
@@ -939,10 +857,6 @@ struct ScreenshotEditorView: View {
     @State private var showClearAnnotationsConfirmation = false
     @State private var currentSaveURL: URL
     @State private var zoomScale: CGFloat = 1
-    @State private var isStrokeAdvancedExpanded = false
-    /// Set when Custom is chosen while the values still match a preset, so the picker stays on
-    /// Custom while the sliders are adjusted.
-    @State private var isChoosingCustomArrow = false
     @State private var panOffset: CGSize = .zero
     @State private var viewportSize: CGSize = .zero
     @State private var backingScaleFactor: CGFloat = 1
@@ -951,7 +865,6 @@ struct ScreenshotEditorView: View {
     @State private var isShapePickerPresented = false
     @State private var isLookPickerPresented = false
     @State private var selectedTextDraft = ""
-    @State private var isTextBoxDetailsExpanded = false
     @FocusState private var isAnnotationTextFocused: Bool
     @FocusState private var isPhraseFocused: Bool
 
@@ -974,6 +887,52 @@ struct ScreenshotEditorView: View {
         _nativeSizeSelected = State(
             initialValue: UserDefaults.standard.bool(forKey: CaptureSettings.screenshotEditorNativeSizeKey)
         )
+    }
+
+    private var propertyInspector: some View {
+        ScreenshotPropertyInspector(viewModel: viewModel, selectedTextDraft: $selectedTextDraft,
+                                    isEmojiTextEntryFocused: $isEmojiTextEntryFocused, textFocus: $isAnnotationTextFocused)
+    }
+}
+
+struct ScreenshotToolTile: View {
+    let tool: EditTool
+    let shape: ShapeKind
+    let isSelected: Bool
+    let title: String
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Image(systemName: tool == .shape ? shape.symbolName : tool.rawValue)
+                .font(.system(size: 16))
+                .frame(height: 20)
+            Text(title)
+                .font(.system(size: 10))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .padding(.horizontal, 2)
+        .frame(maxWidth: .infinity, minHeight: 46)
+        .background(isSelected ? Color.accentColor.opacity(0.2) : Color.clear)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .contentShape(RoundedRectangle(cornerRadius: 6))
+    }
+}
+
+struct ScreenshotPropertyInspector: View {
+    @ObservedObject var viewModel: ScreenshotEditorViewModel
+    @Binding var selectedTextDraft: String
+    @Binding var isEmojiTextEntryFocused: Bool
+    let textFocus: FocusState<Bool>.Binding
+    @State private var isStrokeAdvancedExpanded = false
+    /// Set when Custom is chosen while the values still match a preset, so the picker stays on
+    /// Custom while the sliders are adjusted.
+    @State private var isChoosingCustomArrow = false
+    @State private var isTextBoxDetailsExpanded = false
+
+    var body: some View {
+        if viewModel.selectedTool == .background { backgroundControls }
+        else { styleControls }
     }
 
     private var inspectorTool: EditTool {
@@ -1407,6 +1366,9 @@ struct ScreenshotEditorView: View {
 
     /// The canvas and export bar. Kept out of `body`, whose modifier chain is already near what
     /// the compiler can type-check in one expression.
+}
+
+extension ScreenshotEditorView {
     private var canvasPane: some View {
         VStack(spacing: 0) {
             if viewModel.replacementSaves.protectsInputs { replacementReview }
@@ -1807,14 +1769,14 @@ struct ScreenshotEditorView: View {
 
             if viewModel.showsAnyStyleControls {
                 Section(viewModel.editableSelectionIndex == nil ? "Tool defaults" : "Selection style") {
-                    styleControls
+                    propertyInspector
                         .listRowInsets(EdgeInsets(top: 2, leading: 4, bottom: 4, trailing: 4))
                 }
             }
 
             if viewModel.selectedTool == .background {
                 Section("Background") {
-                    backgroundControls
+                    propertyInspector
                         .listRowInsets(EdgeInsets(top: 2, leading: 4, bottom: 4, trailing: 4))
                 }
             }
@@ -1976,7 +1938,7 @@ struct ScreenshotEditorView: View {
                 viewModel.selectedTool = tool
             }
         } label: {
-            toolTileLabel(tool, isSelected: isSelected)
+            ScreenshotToolTile(tool: tool, shape: viewModel.toolbarShapeKind, isSelected: isSelected, title: tool.label)
         }
         .buttonStyle(.plain)
         .help(isShape ? "Draw a shape. Click to choose rectangle, ellipse, star, and more." : tool.label)
@@ -1991,23 +1953,6 @@ struct ScreenshotEditorView: View {
     private func shapePickerBinding(for tool: EditTool) -> Binding<Bool> {
         guard tool == .shape else { return Binding<Bool>.constant(false) }
         return $isShapePickerPresented
-    }
-
-    private func toolTileLabel(_ tool: EditTool, isSelected: Bool) -> some View {
-        VStack(spacing: 3) {
-            Image(systemName: tool == .shape ? viewModel.toolbarShapeKind.symbolName : tool.rawValue)
-                .font(.system(size: 16))
-                .frame(height: 20)
-            Text(tool.label)
-                .font(.system(size: 10))
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-        }
-        .padding(.horizontal, 2)
-        .frame(maxWidth: .infinity, minHeight: 46)
-        .background(isSelected ? Color.accentColor.opacity(0.2) : Color.clear)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        .contentShape(RoundedRectangle(cornerRadius: 6))
     }
 
     /// The nine shapes the Shape tool draws, with the current one highlighted.
@@ -2097,7 +2042,9 @@ struct ScreenshotEditorView: View {
         guard let size = viewModel.cropSelectionPixelSize else { return "No selection" }
         return "\(Int(size.width)) × \(Int(size.height)) px"
     }
+}
 
+extension ScreenshotPropertyInspector {
     private func pointerBinding<Value>(_ keyPath: WritableKeyPath<PointerAppearance, Value>) -> Binding<Value> {
         Binding(
             get: { viewModel.pointerForInspector()[keyPath: keyPath] },
@@ -2315,7 +2262,10 @@ struct ScreenshotEditorView: View {
                 pointerSlider("Stroke width", value: pointerBinding(\.strokeWidth), range: 0...20, suffix: "px")
 
                 Toggle("Drop shadow", isOn: pointerBinding(\.shadow.enabled))
-                if viewModel.selectedTool == .pointer {
+                if viewModel.isStyleDraft {
+                    Text("Large pointers scale down to fit smaller images.").font(.caption).foregroundStyle(.secondary)
+                }
+                if !viewModel.isStyleDraft && viewModel.selectedTool == .pointer {
                     Button("Place pointer at center") { viewModel.placePointerAtCenter() }
                         .accessibilityHint("Adds a pointer at the center and selects it for adjustment.")
                 }
@@ -2339,7 +2289,7 @@ struct ScreenshotEditorView: View {
 
             // Text: what it says, its shape, its look, its type, then the details.
             if viewModel.showsTextStyleControls {
-                if viewModel.selectedTool.toolbarTool == .text {
+                if !viewModel.isStyleDraft && viewModel.selectedTool.toolbarTool == .text {
                     if viewModel.selectedTextAnnotation == nil && !viewModel.isEditingText {
                         Button("Add text at center…", action: viewModel.beginTextAtCenter)
                     }
@@ -2354,7 +2304,7 @@ struct ScreenshotEditorView: View {
                 }
                 if let annotation = viewModel.selectedTextAnnotation {
                     TextEditor(text: $selectedTextDraft)
-                        .focused($isAnnotationTextFocused)
+                        .focused(textFocus)
                         .frame(minHeight: 55, maxHeight: 100)
                         .border(Color.secondary.opacity(0.35))
                         .accessibilityLabel("Annotation text")
@@ -2451,6 +2401,9 @@ struct ScreenshotEditorView: View {
                 }
 
                 SwatchColorPicker(label: "Text color", color: primaryColorBinding, supportsOpacity: true)
+                if viewModel.hasToolStyles && viewModel.editableSelectionIndex == nil {
+                    textDefaultControls
+                }
 
                 DisclosureGroup("Fill and outline", isExpanded: $isTextBoxDetailsExpanded) {
                     VStack(alignment: .leading, spacing: 10) {
@@ -2498,10 +2451,19 @@ struct ScreenshotEditorView: View {
                             annotationSlider(
                                 "Pointer size",
                                 value: Binding(get: { viewModel.calloutPointerWidthForInspector }, set: viewModel.updateCalloutPointerWidth),
-                                range: 0...120,
+                                range: viewModel.isStyleDraft ? 1...120 : 0...120,
                                 displayValue: "\(Int(viewModel.calloutPointerWidthForInspector)) px",
                                 onEditingChanged: handleTextSliderEditing
                             )
+                            if viewModel.hasToolStyles && viewModel.editableSelectionIndex == nil {
+                                Toggle("Automatic pointer size", isOn: Binding(
+                                    get: { viewModel.usesAutomaticPointerWidth },
+                                    set: { automatic in
+                                        if automatic { viewModel.resetCalloutPointerWidth() }
+                                        else { viewModel.updateCalloutPointerWidth(viewModel.calloutPointerWidthForInspector) }
+                                    }
+                                ))
+                            }
                         }
                     }
                     .padding(.top, 6)
@@ -2643,17 +2605,25 @@ struct ScreenshotEditorView: View {
 
             if viewModel.showsRedactionStrengthControl {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Blur level")
-                        .accessibilityHidden(true)
-                    Picker("Blur level", selection: redactionStrengthBinding) {
-                        ForEach(RedactionStrength.allCases) { strength in
-                            Text(strength.label).tag(strength)
+                    Picker("Redaction style", selection: Binding(get: { viewModel.redactMode }, set: viewModel.setRedactMode)) {
+                        ForEach(ScreenshotEditorViewModel.RedactMode.allCases, id: \.self) { mode in
+                            Text(mode.rawValue).tag(mode)
                         }
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    .controlSize(.small)
-                    Text(redactionStrengthBinding.wrappedValue.guidance)
+                    if viewModel.redactMode != .solid {
+                        Picker("Strength", selection: redactionStrengthBinding) {
+                            ForEach(RedactionStrength.allCases.filter { $0 != .solid }) { strength in
+                                Text(strength.label).tag(strength)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .controlSize(.small)
+                    }
+                    Text(viewModel.redactMode == .solid ? RedactionStrength.solid.guidance
+                         : "Blur and pixelation can leave text readable. Use Solid for secrets.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -2704,6 +2674,21 @@ struct ScreenshotEditorView: View {
         .onChange(of: viewModel.selectedTool) { isChoosingCustomArrow = false }
     }
 
+    @ViewBuilder private var textDefaultControls: some View {
+        Toggle("Automatic text color", isOn: Binding(
+            get: { viewModel.usesAutomaticTextColor },
+            set: { automatic in
+                if automatic { viewModel.useAutomaticTextColor() }
+                else { viewModel.updateTextColor(viewModel.defaultTextAppearance.textColor) }
+            }
+        ))
+        .help("Follow the accent or contrast with the fill.")
+        SwatchColorPicker(label: "Preset accent", color: Binding(get: { viewModel.selectedColor }, set: viewModel.setTextAccent),
+                          supportsOpacity: true)
+        Button("Reset box and color", action: viewModel.resetTextAppearance)
+            .controlSize(.small)
+    }
+
     private var calloutPositionControls: some View {
         DisclosureGroup("Position and size") {
             Text(viewModel.calloutPositionDescription)
@@ -2750,11 +2735,14 @@ struct ScreenshotEditorView: View {
                 Text("None").tag(ExportBackgroundStyle.transparent)
                 Text("Solid").tag(ExportBackgroundStyle.solid)
                 Text("Gradient").tag(ExportBackgroundStyle.gradient)
-                Text("Image").tag(ExportBackgroundStyle.wallpaper)
+                Text(viewModel.isStyleDraft ? "Keep backdrop" : "Image").tag(ExportBackgroundStyle.wallpaper)
             }
             .pickerStyle(.menu)
 
-            if viewModel.backgroundStyleSelection == .wallpaper {
+            if viewModel.isStyleDraft && viewModel.backgroundStyleSelection == .wallpaper {
+                Text("Keep the current backdrop. The sample uses a neutral color.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if viewModel.backgroundStyleSelection == .wallpaper {
                 BackgroundGallery(
                     selectedFileName: viewModel.backgroundStyle == .wallpaper ? "\(viewModel.selectedBackgroundPresetID).jpg" : nil,
                     onSelect: { viewModel.applyGalleryBackground($0) },
@@ -2799,7 +2787,9 @@ struct ScreenshotEditorView: View {
                 get: { viewModel.effectiveExpandsCanvasForAnnotations },
                 set: { expands in
                     viewModel.expandsCanvasForAnnotations = expands
-                    CaptureSettings.shared.screenshotEditorExpandCanvasForAnnotations = expands
+                    if !viewModel.hasToolStyles {
+                        CaptureSettings.shared.screenshotEditorExpandCanvasForAnnotations = expands
+                    }
                 }
             ))
             .toggleStyle(.checkbox)
@@ -2866,7 +2856,9 @@ struct ScreenshotEditorView: View {
             }
         }
     }
+}
 
+extension ScreenshotEditorView {
     private var exportControls: some View {
         HStack(spacing: 12) {
             if let outputResolution = viewModel.outputResolutionText {

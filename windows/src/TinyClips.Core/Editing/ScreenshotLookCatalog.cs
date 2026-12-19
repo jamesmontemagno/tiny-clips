@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Windows.UI;
 
 namespace TinyClips.Core.Editing;
@@ -11,15 +12,34 @@ public sealed partial class ScreenshotLookCatalog(string path)
     private sealed record Catalog(int Version, ImmutableArray<ScreenshotLook> Looks);
 
     private readonly Lock _gate = new();
-    private const int Version = 1;
-    private static readonly LookJsonContext Json = new(new JsonSerializerOptions
+    private const int Version = 2;
+    private static readonly JsonTypeInfo<Catalog> Json = CreateJson();
+
+    private static JsonTypeInfo<Catalog> CreateJson()
     {
-        AllowDuplicateProperties = false,
-        RespectNullableAnnotations = true,
-        RespectRequiredConstructorParameters = true,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        Converters = { new ArgbConverter(), new JsonStringEnumConverter<LookBackdrop>(allowIntegerValues: false) },
-    });
+        // WinRT colors have an explicit converter. Reused geometry structs have parameterless
+        // constructors: require all their fields too, and exclude derived properties like Preset.
+        var options = new JsonSerializerOptions
+        {
+            AllowDuplicateProperties = false,
+            RespectNullableAnnotations = true,
+            RespectRequiredConstructorParameters = true,
+            UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+            Converters = { new ArgbConverter(), new JsonStringEnumConverter<LookBackdrop>(allowIntegerValues: false) },
+            TypeInfoResolver = LookJsonContext.Default.WithAddedModifier(info =>
+            {
+                if (info.Kind != JsonTypeInfoKind.Object) return;
+                for (var i = info.Properties.Count - 1; i >= 0; i--)
+                {
+                    var property = info.Properties[i];
+                    if (property.Set is null) info.Properties.RemoveAt(i);
+                    else if (info.Type.IsValueType) property.IsRequired = true;
+                }
+            }),
+        };
+        options.MakeReadOnly();
+        return (JsonTypeInfo<Catalog>)options.GetTypeInfo(typeof(Catalog));
+    }
 
     public ImmutableArray<ScreenshotLook> Looks { get; private set; } = [];
     public event EventHandler? Changed;
@@ -70,7 +90,7 @@ public sealed partial class ScreenshotLookCatalog(string path)
             Validate(next);
             if (next.SequenceEqual(Looks)) return;
 
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(new Catalog(Version, next), Json.Catalog);
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(new Catalog(Version, next), Json);
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
             var staged = $"{path}.{Guid.NewGuid():N}.tmp";
             try
@@ -92,7 +112,7 @@ public sealed partial class ScreenshotLookCatalog(string path)
         try
         {
             using var input = File.OpenRead(path);
-            var file = JsonSerializer.Deserialize(input, Json.Catalog);
+            var file = JsonSerializer.Deserialize(input, Json);
             if (file is null || file.Version != Version)
                 throw new InvalidDataException("This version of Tiny Clips cannot read the saved styles.");
             Validate(file.Looks);
@@ -113,7 +133,7 @@ public sealed partial class ScreenshotLookCatalog(string path)
         foreach (var look in looks)
         {
             if (look is null || look.Id == Guid.Empty || !ids.Add(look.Id)
-                || look.Style is not { Marks.IsValid: true, Canvas.IsValid: true })
+                || look.Style is not { IsValid: true })
                 throw new InvalidDataException("A style has invalid or unsupported values.");
             if (string.IsNullOrWhiteSpace(look.Name) || look.Name.Trim() != look.Name || look.Name.Any(char.IsControl))
                 throw new InvalidDataException("Enter a name on one line.");

@@ -5490,7 +5490,7 @@ public partial class App : Application
 
     private void OpenSettingsWindow() => OpenSettingsWindow(section: null);
 
-    internal void OpenSettingsWindow(SettingsSectionKind? section)
+    internal void OpenSettingsWindow(SettingsSectionKind? section, bool focusStyles = false, Guid? styleId = null)
     {
         if (_settingsWindow is null)
         {
@@ -5509,9 +5509,13 @@ public partial class App : Application
             };
         }
 
+        if (_settingsWindow.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
+            { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } presenter)
+            presenter.Restore();
+
         if (section is { } kind)
         {
-            _settingsWindow.NavigateTo(kind);
+            _settingsWindow.NavigateTo(kind, focusStyles, styleId);
         }
 
         ActivateWindowToForeground(_settingsWindow);

@@ -135,9 +135,14 @@ public sealed partial class ScreenshotEditorWindow : Window
             settings = App.Services.GetRequiredService<ICaptureSettings>();
             _controller = new EditorController(
                 DispatcherQueue, settings.ScreenshotEditorDefaultTool, settings.ScreenshotEditorShapeDefaults);
-            _controller.ShapeDefaultsChanged += (_, _) => settings.ScreenshotEditorShapeDefaults = _controller.ShapeDefaults;
+            _controller.ShapeDefaultsChanged += (_, _) =>
+            {
+                if (_controller.CanRememberPreferences) settings.ScreenshotEditorShapeDefaults = _controller.ShapeDefaults;
+            };
             Toolbar.Attach(_controller);
             Inspector.Attach(_controller);
+            Inspector.ManageStylesRequested += (_, id) =>
+                (Application.Current as App)?.OpenSettingsWindow(Settings.SettingsSectionKind.Screenshot, focusStyles: true, styleId: id);
             Inspector.ApplyCropRequested += OnApplyCrop;
             Inspector.SelectAllCropRequested += (_, _) => Canvas.SelectAllCrop();
             Canvas.ApplyCropRequested += OnApplyCrop;
@@ -762,7 +767,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         };
         if (tool is { } t)
         {
-            _controller.SetTool(t);
+            _controller.SetTool(t, rememberShape: false);
             e.Handled = true;
         }
     }

@@ -3,30 +3,26 @@ using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using TinyClips.Core.Editing;
 using Windows.Foundation;
-using Windows.System;
 using Windows.UI;
 
 namespace TinyClips.App.ScreenshotEditor;
 
 public sealed partial class EditorInspector
 {
-    private readonly ScreenshotLookCatalog _catalog = App.Services.GetRequiredService<ScreenshotLookCatalog>();
-    private ScreenshotLook? _editingLook;
-    private bool _deletingLook;
-    private bool _catalogAvailable;
-    private ScreenshotLook? ActiveLook => _catalog.Looks.FirstOrDefault(l => l.Id == _controller.ActiveLookId);
+    private ScreenshotLookCatalog _catalog = null!;
+    internal event EventHandler<Guid?>? ManageStylesRequested;
+    private ScreenshotLook? ActiveLook => _controller.ActiveLookId is { } id ? _catalog.Looks.FirstOrDefault(l => l.Id == id) : null;
     internal bool IsLooksOpen => LooksFlyout.IsOpen;
 
     private void AttachLooks()
     {
+        _catalog = App.Services.GetRequiredService<ScreenshotLookCatalog>();
         _catalog.Changed += OnLooksChanged;
         _controller.LookDefaultsChanged += RefreshLookTitle;
-        _controller.TextDefaultsChanged += RefreshLookTitle;
         _controller.BackgroundChanged += RefreshLookTitle;
         _controller.ImageChanged += RefreshLookTitle;
         _controller.LookApplied += (sender, args) =>
@@ -44,7 +40,7 @@ public sealed partial class EditorInspector
     private void OnLooksChanged(object? sender, EventArgs args)
     {
         RefreshLookTitle(sender, args);
-        if (IsLooksOpen && LookPicker.Visibility == Visibility.Visible) ShowLookRows();
+        if (IsLooksOpen) ShowLookRows();
     }
 
     private void RefreshLookTitle(object? sender, EventArgs args)
@@ -56,7 +52,9 @@ public sealed partial class EditorInspector
             return;
         }
         var modified = look is not null && _controller.IsModified(look);
-        LookName.Text = look?.Name ?? "Custom";
+        var name = look?.Name ?? "Custom";
+        if (LookName.Text == name && (LookModified.Visibility == Visibility.Visible) == modified) return;
+        LookName.Text = name;
         LookModified.Visibility = modified ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetName(LooksButton, $"Styles, {LookName.Text}{(modified ? ", modified" : "")}");
     }
@@ -64,31 +62,20 @@ public sealed partial class EditorInspector
     private void OnLooksOpening(object sender, object args)
     {
         LookError.Visibility = Visibility.Collapsed;
-        _catalogAvailable = TryCatalogAction(_catalog.Reload);
-        ShowLookRows();
-    }
-
-    private bool TryCatalogAction(Action action)
-    {
         try
         {
-            action();
-            return true;
+            _catalog.Reload();
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
         {
             LookError.Text = ex is InvalidDataException ? ex.Message : $"Could not access saved styles. {ex.Message}";
             LookError.Visibility = Visibility.Visible;
-            return false;
         }
+        ShowLookRows();
     }
 
     private void ShowLookRows()
     {
-        _editingLook = null;
-        LookEditor.Visibility = Visibility.Collapsed;
-        LookPicker.Visibility = Visibility.Visible;
-        LookHeading.Text = "Styles";
         var enabled = _controller.CanApplyLook;
         LookHint.Text = !enabled ? "Finish the current edit before changing styles."
             : _controller.BgStyle == ExportBackgroundStyle.Image
@@ -101,8 +88,6 @@ public sealed partial class EditorInspector
         var count = _controller.RestyleCount;
         RestyleButton.Content = $"Restyle existing markup ({count})";
         RestyleButton.IsEnabled = enabled && count > 0;
-        SaveLookButton.IsEnabled = enabled && _catalogAvailable;
-        UpdateLookButton.IsEnabled = enabled && _catalogAvailable && active is not null && _controller.IsModified(active);
     }
 
     private void AddLookRow(ScreenshotLook? look, bool selected)
@@ -110,10 +95,7 @@ public sealed partial class EditorInspector
         var name = look?.Name ?? "Custom";
         var style = look?.Style ?? _controller.CaptureLookStyle();
         var keepsBackdrop = style.Canvas.Backdrop == LookBackdrop.Keep;
-        var row = new Grid
-        {
-            ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } },
-        };
+        var modified = selected && look is not null && _controller.IsModified(look);
         var content = new Grid
         {
             ColumnSpacing = 8,
@@ -126,6 +108,8 @@ public sealed partial class EditorInspector
         content.Children.Add(LookPreview(style));
         var label = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         label.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis });
+        if (modified)
+            label.Children.Add(new TextBlock { Text = "Modified", Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] });
         if (keepsBackdrop)
             label.Children.Add(new TextBlock { Text = "Keep backdrop", Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] });
         Grid.SetColumn(label, 1);
@@ -143,7 +127,7 @@ public sealed partial class EditorInspector
             Content = content, IsEnabled = _controller.CanApplyLook,
         };
         AutomationProperties.SetAutomationId(button, look is null ? "EditorLookCustom" : $"EditorLook_{look.Id:N}");
-        AutomationProperties.SetName(button, $"{name}{(selected ? ", selected" : "")}{(keepsBackdrop ? ", keep backdrop" : "")}");
+        AutomationProperties.SetName(button, $"{name}{(selected ? ", selected" : "")}{(modified ? ", modified" : "")}{(keepsBackdrop ? ", keep backdrop" : "")}");
         ToolTipService.SetToolTip(button, look is null ? "Keep current values without a saved style" : name);
         button.Click += (_, _) =>
         {
@@ -152,29 +136,7 @@ public sealed partial class EditorInspector
             else _controller.ApplyLook(look);
             LooksFlyout.Hide();
         };
-        row.Children.Add(button);
-        if (look is not null)
-        {
-            var rename = new MenuFlyoutItem { Text = "Rename…" };
-            var delete = new MenuFlyoutItem { Text = "Delete…" };
-            AutomationProperties.SetAutomationId(rename, "EditorRenameLook");
-            AutomationProperties.SetAutomationId(delete, "EditorDeleteLook");
-            rename.Click += (_, _) => EditLook(look, delete: false);
-            delete.Click += (_, _) => EditLook(look, delete: true);
-            var more = new Button
-            {
-                Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
-                Content = new FontIcon { Glyph = "\uE712", FontSize = 16 },
-                Flyout = new MenuFlyout { Items = { rename, delete } },
-                IsEnabled = _catalogAvailable,
-            };
-            AutomationProperties.SetAutomationId(more, $"EditorLookMenu_{look.Id:N}");
-            AutomationProperties.SetName(more, $"Manage {name}");
-            ToolTipService.SetToolTip(more, $"Manage {name}");
-            Grid.SetColumn(more, 1);
-            row.Children.Add(more);
-        }
-        LookRows.Children.Add(row);
+        LookRows.Children.Add(button);
     }
 
     private void OnRestyleMarkup(object sender, RoutedEventArgs e)
@@ -183,67 +145,19 @@ public sealed partial class EditorInspector
         LooksFlyout.Hide();
     }
 
-    private void OnUpdateLook(object sender, RoutedEventArgs e)
+    private void OnManageStyles(object sender, RoutedEventArgs e)
     {
-        if (!_controller.CanApplyLook || ActiveLook is not { } active) return;
-        if (!TryCatalogAction(() => _catalog.Update(active, _controller.CaptureLookStyle()))) return;
-        _controller.AssociateLook(ActiveLook);
         LooksFlyout.Hide();
+        ManageStylesRequested?.Invoke(this, ActiveLook?.Id);
     }
 
-    private void OnSaveLookAs(object sender, RoutedEventArgs e) => EditLook(null, delete: false);
-
-    private void EditLook(ScreenshotLook? look, bool delete)
-    {
-        _editingLook = look;
-        _deletingLook = delete;
-        LookError.Visibility = LookPicker.Visibility = Visibility.Collapsed;
-        LookEditor.Visibility = Visibility.Visible;
-        LookHeading.Text = delete ? "Delete style?" : look is null ? "Save current as" : "Rename style";
-        LookNameInput.Visibility = delete ? Visibility.Collapsed : Visibility.Visible;
-        LookNameInput.Text = look?.Name ?? "";
-        LookConfirmation.Text = delete ? $"Delete “{look?.Name}”? Open screenshots keep their current style."
-            : "Saves tool defaults and canvas, not the selection.";
-        LookConfirmation.Visibility = !delete && look is not null ? Visibility.Collapsed : Visibility.Visible;
-        ConfirmLookButton.Content = delete ? "Delete" : look is null ? "Save" : "Rename";
-        if (delete) CancelLookButton.Focus(FocusState.Programmatic);
-        else
-        {
-            LookNameInput.Focus(FocusState.Programmatic);
-            LookNameInput.SelectAll();
-        }
-    }
-
-    private void OnLookNameKeyDown(object sender, KeyRoutedEventArgs e)
-    {
-        if (e.Key != VirtualKey.Enter) return;
-        e.Handled = true;
-        OnConfirmLookEdit(sender, e);
-    }
-
-    private void OnCancelLookEdit(object sender, RoutedEventArgs e)
-    {
-        LookError.Visibility = Visibility.Collapsed;
-        ShowLookRows();
-        SaveLookButton.Focus(FocusState.Programmatic);
-    }
-
-    private void OnConfirmLookEdit(object sender, RoutedEventArgs e)
-    {
-        if (_editingLook is null && !_controller.CanApplyLook) return;
-        if (TryCatalogAction(() =>
-        {
-            if (_editingLook is not { } look)
-                _controller.AssociateLook(_catalog.Create(LookNameInput.Text, _controller.CaptureLookStyle()));
-            else if (_deletingLook) _catalog.Delete(look);
-            else _catalog.Rename(look, LookNameInput.Text);
-        })) LooksFlyout.Hide();
-    }
-
-    // A fixed, synthetic example. No screenshot, selection, or background image is sampled.
     private static Border LookPreview(ScreenshotLookStyle style)
     {
-        var (marks, canvas) = style;
+        var canvas = style.Canvas;
+        var tools = style.Tools;
+        var rectangle = tools.Strokes.Rectangle;
+        var arrow = tools.Strokes.Arrow;
+        var text = tools.Labels.Plain;
         var (start, end) = ScreenshotGradientMath.Endpoints(canvas.Direction ?? 0, 88, 48);
         Brush paint = canvas.Secondary is { } second && canvas.Primary is { } first
             ? new LinearGradientBrush
@@ -253,20 +167,21 @@ public sealed partial class EditorInspector
             }
             : new SolidColorBrush(canvas.Primary ?? Color.FromArgb(32, 128, 128, 128));
         var sample = new Grid { Width = 70, Height = 30 };
-        var width = Math.Clamp(marks.Width / 3, 1, 4);
-        var ink = new SolidColorBrush(marks.Ink);
+        var width = Math.Clamp(rectangle.Width / 3, 1, 4);
+        var ink = new SolidColorBrush(rectangle.Ink);
         sample.Children.Add(new Rectangle
         {
             Width = 18, Height = 14, RadiusX = 2, RadiusY = 2, HorizontalAlignment = HorizontalAlignment.Left,
-            StrokeThickness = width, Stroke = ink, Fill = new SolidColorBrush(marks.Fill),
+            StrokeThickness = width, Stroke = ink, Fill = new SolidColorBrush(rectangle.VisibleFill),
         });
         void Arrow(double thickness, Brush brush) => sample.Children.Add(new Polyline
         {
             Stroke = brush, StrokeThickness = thickness, StrokeLineJoin = PenLineJoin.Round,
             Points = new PointCollection { new(22, 19), new(33, 10), new(27, 10), new(33, 10), new(33, 16) },
         });
-        if (marks.OutlineWidth > 0) Arrow(width + Math.Clamp(marks.OutlineWidth / 2, 1, 3), new SolidColorBrush(marks.Outline));
-        Arrow(width, ink);
+        width = Math.Clamp(arrow.Width / 3, 1, 4);
+        if (arrow.OutlineWidth > 0) Arrow(width + Math.Clamp(arrow.OutlineWidth / 2, 1, 3), new SolidColorBrush(arrow.Outline));
+        Arrow(width, new SolidColorBrush(arrow.Ink));
         TextBlock Glyph(string text, Brush color) => new()
         {
             Text = text, FontSize = 10, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = color,
@@ -276,16 +191,15 @@ public sealed partial class EditorInspector
         sample.Children.Add(new Border
         {
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 17, 0), Background = new SolidColorBrush(marks.BoxFill ?? Colors.Transparent),
-            BorderBrush = new SolidColorBrush(marks.BoxBorder ?? Colors.Transparent),
-            BorderThickness = new Thickness(marks.BoxBorder.HasValue ? 1 : 0), CornerRadius = new CornerRadius(2),
-            Child = Glyph("Aa", new SolidColorBrush(marks.Foreground ?? (marks.BoxFill is { } fill
-                ? TextBoxStyle.ContrastTextColor(fill, 10) : marks.Ink))),
+            Margin = new Thickness(0, 0, 17, 0), Background = new SolidColorBrush(text.Box.BackgroundColor),
+            BorderBrush = new SolidColorBrush(text.Box.BorderColor),
+            BorderThickness = new Thickness(text.Box.BorderWidth > 0 ? 1 : 0), CornerRadius = new CornerRadius(2),
+            Child = Glyph("Aa", new SolidColorBrush(text.Color)),
         });
         sample.Children.Add(new Border
         {
             Width = 15, Height = 15, CornerRadius = new CornerRadius(8), HorizontalAlignment = HorizontalAlignment.Right,
-            Background = ink, Child = Glyph("1", new SolidColorBrush(marks.Numeral)),
+            Background = new SolidColorBrush(tools.Counter.Ink), Child = Glyph("1", new SolidColorBrush(tools.Counter.Numeral)),
         });
         var inset = 1 + Math.Min(6, canvas.Padding / 10);
         var radius = new CornerRadius(Math.Min(7, canvas.Corners / 4));

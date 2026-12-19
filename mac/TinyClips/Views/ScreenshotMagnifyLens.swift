@@ -2,7 +2,7 @@ import CoreGraphics
 import Dispatch
 import simd
 
-struct MagnifyLens: Equatable, Sendable {
+struct MagnifyLens: Codable, Equatable, Sendable {
     static let zoomRange: ClosedRange<CGFloat> = 1...5
     static let sizeRange: ClosedRange<CGFloat> = 5...100
     static let defaultSizePercent: CGFloat = 30

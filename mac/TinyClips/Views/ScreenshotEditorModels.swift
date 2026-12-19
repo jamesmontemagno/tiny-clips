@@ -24,7 +24,7 @@ enum ScreenshotGradientMath {
     }
 }
 
-enum TextBoxPreset: String, CaseIterable, Identifiable {
+enum TextBoxPreset: String, Codable, CaseIterable, Identifiable {
     case plain
     case solid
     case outline
@@ -356,7 +356,7 @@ enum ShapeKind: String, CaseIterable, Identifiable {
     }
 }
 
-struct ShapeParameters: Equatable {
+struct ShapeParameters: Codable, Equatable {
     var starPoints = ShapeGeometry.defaultStarPoints
     var starInnerRatio = ShapeGeometry.defaultStarInnerRatio
     var polygonSides = ShapeGeometry.defaultPolygonSides
@@ -583,7 +583,7 @@ enum ShapeGeometry {
 }
 
 /// Where a closed shape's stroke sits relative to its outline. Raw values match the Windows names.
-enum StrokeAlignment: String, CaseIterable, Identifiable {
+enum StrokeAlignment: String, Codable, CaseIterable, Identifiable {
     case center
     case inside
     case outside
@@ -660,7 +660,7 @@ struct RectStrokeRing: Equatable {
 }
 
 /// How an open stroke ends. Raw values match the Windows `StrokeCap` names and the shared contract.
-enum StrokeCap: String, CaseIterable, Identifiable {
+enum StrokeCap: String, Codable, CaseIterable, Identifiable {
     case butt
     case round
     case square
@@ -685,7 +685,7 @@ enum StrokeCap: String, CaseIterable, Identifiable {
 }
 
 /// How a stroke turns a corner. Raw values match the Windows `StrokeJoin` names.
-enum StrokeJoin: String, CaseIterable, Identifiable {
+enum StrokeJoin: String, Codable, CaseIterable, Identifiable {
     case miter
     case round
     case bevel
@@ -709,7 +709,7 @@ enum StrokeJoin: String, CaseIterable, Identifiable {
     }
 }
 
-enum PointerAnnotationStyle: String, CaseIterable, Identifiable {
+enum PointerAnnotationStyle: String, Codable, CaseIterable, Identifiable {
     case arrow
     case hand
     case text
@@ -1584,7 +1584,7 @@ enum RedactionBlurPreset: String, CaseIterable, Identifiable {
 }
 
 /// The levels offered by the Redact tool: three blur levels plus a solid black cover.
-enum RedactionStrength: String, CaseIterable, Identifiable {
+enum RedactionStrength: String, Codable, CaseIterable, Identifiable {
     case light
     case medium
     case heavy
@@ -1646,7 +1646,7 @@ enum ExportBackgroundStyle: String, CaseIterable, Identifiable {
     }
 }
 
-enum ExportFramePreset: String, CaseIterable, Identifiable {
+enum ExportFramePreset: String, Codable, CaseIterable, Identifiable {
     case original
     case square
     case landscapeFourByThree
@@ -1679,7 +1679,7 @@ enum ExportFramePreset: String, CaseIterable, Identifiable {
     }
 }
 
-enum ExportHorizontalAlignment: String, CaseIterable, Identifiable {
+enum ExportHorizontalAlignment: String, Codable, CaseIterable, Identifiable {
     case leading
     case center
     case trailing
@@ -1703,7 +1703,7 @@ enum ExportHorizontalAlignment: String, CaseIterable, Identifiable {
     }
 }
 
-enum ExportVerticalAlignment: String, CaseIterable, Identifiable {
+enum ExportVerticalAlignment: String, Codable, CaseIterable, Identifiable {
     case top
     case center
     case bottom
@@ -2347,7 +2347,7 @@ enum ArrowPreset: String, CaseIterable, Identifiable {
 /// How an arrow is shaped. `bend` is how far the curve's midpoint sits from the chord's midpoint,
 /// as a fraction of the chord length; positive bows to the left of travel. The width scales
 /// multiply the stroke width at the tail and where the shaft meets the head.
-struct ArrowShapeOptions: Equatable {
+struct ArrowShapeOptions: Codable, Equatable {
     var bend: CGFloat
     var startWidthScale: CGFloat
     var endWidthScale: CGFloat

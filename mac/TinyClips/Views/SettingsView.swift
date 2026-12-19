@@ -67,6 +67,67 @@ struct SettingsView: View {
     @State private var availableMicrophones: [MicrophoneDeviceOption] = []
     @State private var availableWebcams: [WebcamDeviceOption] = []
 
+    private var settingsForm: some View {
+        Form {
+            switch selectedTab ?? .general {
+            case .general:
+                GeneralSettingsSection(
+                    settings: settings,
+                    launchAtLogin: launchAtLogin,
+                    resetAllSettings: resetAllSettings,
+                    showInDockBinding: showInDockBinding
+                )
+            case .captureBehavior:
+                CaptureBehaviorSettingsSection(settings: settings)
+            case .filesAndSaving:
+                FilesAndSavingSettingsSection(settings: settings, chooseSaveDirectory: chooseSaveDirectory)
+            case .analytics:
+                AnalyticsSettingsSection(store: captureAnalytics)
+            case .screenshot:
+                ScreenshotSettingsSection(settings: settings)
+            case .video:
+                VideoSettingsSection(
+                    settings: settings,
+                    availableMicrophones: availableMicrophones,
+                    availableWebcams: availableWebcams,
+                    selectedTab: $selectedTab
+                )
+            case .studio:
+                // Its switch is always there. The rest shows once Studio is switched on.
+                StudioSettingsSection(settings: settings)
+            case .teleprompter:
+                TeleprompterSettingsSection(settings: settings)
+            case .gif:
+                GifSettingsSection(
+                    settings: settings,
+                    selectedTab: $selectedTab,
+                    gifMouseClickToggleBinding: gifMouseClickToggleBinding
+                )
+            case .mouseClicks:
+                MouseClicksSettingsSection(settings: settings)
+            case .branding:
+                BrandingSettingsSection(settings: settings)
+            case .shortcuts:
+                ShortcutsSettingsSection(settings: settings, captureManager: captureManager)
+            case .agentControl:
+                AgentControlSettingsSection()
+            case .pro:
+#if APPSTORE
+                ProSettingsSection()
+#endif
+            case .about:
+                AboutSettingsSection(
+                    sparkleController: sparkleController,
+                    reportIssueURL: reportIssueURL,
+                    onFileBug: { showQuickBugReportForm = true },
+                    appVersion: appVersion,
+                    appBuild: appBuild
+                )
+            }
+        }
+        .formStyle(.grouped)
+    }
+
     var body: some View {
         NavigationSplitView(columnVisibility: $splitVisibility) {
             List(selection: $selectedTab) {
@@ -78,64 +139,16 @@ struct SettingsView: View {
             .listStyle(.sidebar)
             .navigationSplitViewColumnWidth(min: 160, ideal: 180, max: 220)
         } detail: {
-            Form {
-                switch selectedTab ?? .general {
-                case .general:
-                    GeneralSettingsSection(
-                        settings: settings,
-                        launchAtLogin: launchAtLogin,
-                        resetAllSettings: resetAllSettings,
-                        showInDockBinding: showInDockBinding
-                    )
-                case .captureBehavior:
-                    CaptureBehaviorSettingsSection(settings: settings)
-                case .filesAndSaving:
-                    FilesAndSavingSettingsSection(settings: settings, chooseSaveDirectory: chooseSaveDirectory)
-                case .analytics:
-                    AnalyticsSettingsSection(store: captureAnalytics)
-                case .screenshot:
-                    ScreenshotSettingsSection(settings: settings)
-                case .video:
-                    VideoSettingsSection(
-                        settings: settings,
-                        availableMicrophones: availableMicrophones,
-                        availableWebcams: availableWebcams,
-                        selectedTab: $selectedTab
-                    )
-                case .studio:
-                    // Its switch is always there. The rest shows once Studio is switched on.
-                    StudioSettingsSection(settings: settings)
-                case .teleprompter:
-                    TeleprompterSettingsSection(settings: settings)
-                case .gif:
-                    GifSettingsSection(
-                        settings: settings,
-                        selectedTab: $selectedTab,
-                        gifMouseClickToggleBinding: gifMouseClickToggleBinding
-                    )
-                case .mouseClicks:
-                    MouseClicksSettingsSection(settings: settings)
-                case .branding:
-                    BrandingSettingsSection(settings: settings)
-                case .shortcuts:
-                    ShortcutsSettingsSection(settings: settings, captureManager: captureManager)
-                case .agentControl:
-                    AgentControlSettingsSection()
-                case .pro:
-#if APPSTORE
-                    ProSettingsSection()
-#endif
-                case .about:
-                    AboutSettingsSection(
-                        sparkleController: sparkleController,
-                        reportIssueURL: reportIssueURL,
-                        onFileBug: { showQuickBugReportForm = true },
-                        appVersion: appVersion,
-                        appBuild: appBuild
-                    )
-                }
+            ScrollViewReader { proxy in
+                settingsForm
+                    .onChange(of: settingsWindowManager.styleFocusRequest, initial: true) { _, request in
+                        guard let request else { return }
+                        selectedTab = .screenshot
+                        DispatchQueue.main.async {
+                            proxy.scrollTo(ScreenshotStyleSettings.focusTarget(for: request), anchor: .center)
+                        }
+                    }
             }
-            .formStyle(.grouped)
         }
         .navigationSplitViewStyle(.balanced)
         .frame(

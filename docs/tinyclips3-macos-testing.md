@@ -12,13 +12,13 @@ open mac/TinyClips.xcodeproj
 In [Xcode](../CONTRIBUTING.md#project-setup), run **TinyClips** (Cmd-R). Allow screen recording and microphone access. From the menu bar camera, open **Settings**:
 
 - **Video** and **GIF:** enable **Open trimmer after recording** and **Save immediately**.
-- **Screenshot → Styles → New style:** preview and save a distinctive gradient and ink color.
+- **Screenshot → Styles → New style:** set a gradient, a tapered orange arrow, a blue rectangle and a bold oval callout. Switch between shapes and callouts to check that each keeps its own settings. Save the style.
 
 ## One recording, three outputs
 
 1. **Record Video → Region.** Turn on the mic, type sample text and speak for 12 seconds. Pause and resume: the clock should stop and restart. Stop recording. On the waveform, scrub to 2 s and press **I**, then 10 s and **O**. Use **Space** to play and pause inside the selection. Set **Output speed** to **2x**. Expect a muted preview but a **4 s MP4 with audio**. Don't save yet.
 
-2. **Frame → Annotate This Frame.** Draw an arrow, crop it out and **Apply Crop**. Reopen Crop, **Select All** and apply. Move the restored arrow. Choose your style in **Styles**: the canvas and new marks change, not the arrow. Try **Restyle existing markup**, then Undo. Copy, close and check the image in Preview (Cmd-N).
+2. **Frame → Annotate This Frame.** Draw an arrow, crop it out and **Apply Crop**. Reopen Crop, **Select All** and apply. Move the restored arrow. Choose your style in **Styles**: the canvas and new marks change, not the arrow. **Manage styles…** should focus the same Styles section, even if Settings is open. Edit and cancel; your screenshot stays put. Draw the saved variants. **Restyle existing markup** should recolor the original arrow without tapering it. Undo, copy, close and check the image in Preview (Cmd-N).
 
 3. **Selection → Make GIF from Selection.** Expect **8 silent seconds at 1x**. Crop the loop. Set **File Size Limit → Under 1 MB** (raise via **Adjust** if needed). Compare **Edited** and **Fitted** at **1:1**. Hover over **File size**, then **Save Fitted Copy**. Finder's **Get Info** should match the exact bytes, strictly below the limit.
 

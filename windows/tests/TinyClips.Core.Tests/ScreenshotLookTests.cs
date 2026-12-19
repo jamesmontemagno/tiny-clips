@@ -11,7 +11,145 @@ public sealed class ScreenshotLookTests
     private static readonly Color Coral = Color.FromArgb(255, 255, 122, 107);
     private static readonly Color White = Color.FromArgb(255, 255, 255, 255);
     private static readonly ScreenshotLookMarks Marks = new(Navy, 2, Coral, White, 3, White, null, null, null);
-    private static readonly ScreenshotLookStyle Docs = new(Marks, new(LookBackdrop.Solid, White, null, null, 0, 0, 0));
+    private static readonly ScreenshotLookStyle Docs = new(new(LookBackdrop.Solid, White, null, null, 0, 0, 0, LookFrame.Default),
+        ScreenshotLookTools.Default.WithPaint(Marks));
+
+    private static ScreenshotLookStyle Complete()
+    {
+        var tools = ScreenshotLookTools.Default;
+        var strokes = tools.Strokes;
+        foreach (var kind in Enum.GetValues<ShapeKind>())
+            strokes = strokes.With(EditTool.Shape, kind, strokes.For(EditTool.Shape, kind) with
+            {
+                Ink = Color.FromArgb((byte)kind, 100, 40, 90), Width = 3 + (int)kind,
+                HasFill = kind.IsFillable(), Position = StrokeAlignment.Inside, Join = StrokeJoin.Bevel,
+            });
+        var labels = tools.Labels;
+        foreach (var shape in Enum.GetValues<CalloutShape>())
+        {
+            var text = labels.For(shape);
+            labels = labels.With(shape, text with
+            {
+                Font = "Georgia", Bold = true, Italic = true, Strikethrough = true, Underline = true,
+                Accent = Navy, Size = 19 + (int)shape, PointerWidth = 11 * (int)shape,
+                Box = text.Box.WithExplicitForeground() with { Padding = 20, CornerRadius = 32, BorderWidth = 2 },
+                Foreground = Color.FromArgb(0, 49, 87, (byte)shape),
+            });
+        }
+        return new(Docs.Canvas with { Frame = new(ExportFramePreset.PortraitThreeByFour,
+            ExportHorizontalAlignment.Left, ExportVerticalAlignment.Bottom, false, BackgroundImagePlacement.Fit) }, tools with
+        {
+            Strokes = strokes with
+            {
+                Arrow = strokes.Arrow with { Ink = Coral, Width = 12, OutlineWidth = 2, Start = StrokeCap.Butt },
+                Line = strokes.Line with { Ink = White, End = StrokeCap.Square },
+                Pen = strokes.Pen with { Ink = Navy, Width = 2 },
+            },
+            Arrow = ArrowShapeOptions.Tapered with { Bend = 0.35 }, Radius = 27, Shapes = new(8, .7, 9),
+            Labels = labels, Counter = new(Coral, Navy, 2),
+            Pointer = PointerAppearance.Default with { Style = PointerStyle.Hand, Stroke = Navy,
+                Shadow = PointerShadow.Default with { Enabled = false } }, PointerSize = 74,
+            Emoji = "👩🏽‍💻", Lens = new(3.1, false), LensSize = 77, Redaction = RedactionStyle.Solid, Strength = RedactionLevel.Light,
+        });
+    }
+
+    [Fact]
+    public void CatalogRejectsPaintOnlyStylesWithoutChangingTheFile()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(folder.FullName, "looks.json");
+            const string old = """
+                {"Version":1,"Looks":[{"Id":"C4F07974-019F-4BD1-B081-C5C0DE5E1157","Name":"Old","Style":{
+                    "Marks":{"Ink":4278190335,"Width":4,"Fill":0,"Outline":4294967295,"OutlineWidth":2,
+                             "Numeral":4294967295,"Foreground":null,"BoxFill":4294967295,"BoxBorder":null},
+                    "Canvas":{"Backdrop":"Keep","Primary":null,"Secondary":null,"Direction":null,"Padding":0,"Corners":4,"Shadow":3}}}]}
+                """;
+            File.WriteAllText(path, old);
+            var catalog = new ScreenshotLookCatalog(path);
+            Assert.Throws<InvalidDataException>(catalog.Reload);
+            Assert.Equal(old, File.ReadAllText(path));
+            Assert.Empty(catalog.Looks);
+            Assert.Throws<InvalidDataException>(() => catalog.Create("Guide", Complete()));
+            Assert.Equal(old, File.ReadAllText(path));
+            var file = JsonNode.Parse(old)!;
+            file["Version"] = 2;
+            var bad = file.ToJsonString();
+            File.WriteAllText(path, bad);
+            Assert.Throws<InvalidDataException>(catalog.Reload);
+            Assert.Equal(bad, File.ReadAllText(path));
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void CorruptToolRecipesAreProtected()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(folder.FullName, "looks.json");
+            var catalog = new ScreenshotLookCatalog(path);
+            var original = catalog.Create("Guide", Complete());
+            var valid = File.ReadAllText(path);
+            Action<JsonNode>[] corruptions = [
+                t => t["Strokes"]!.AsObject().Remove("Star"), t => t["Strokes"]!["Ellipse"]!["Width"] = 0,
+                t => t["Strokes"]!["XMark"]!["Fill"] = 1, t => t["Shapes"]!["StarPoints"] = 13,
+                t => t["Labels"]!["Oval"]!["Box"]!["Overrides"] = 128, t => t["Labels"]!["Plain"]!["PointerWidth"] = -1,
+                t => t["Labels"]!["Thought"]!["Box"]!["BorderColor"] = -1, t => t["Arrow"]!["Bend"] = 2,
+                t => t["Lens"]!.AsObject().Remove("GlassOptics"), t => t["LensSize"] = 101,
+                t => t["Emoji"] = "private 😀", t => t["Pointer"]!["Style"] = 9, t => t["Strength"] = 6,
+                t => t["ImagePath"] = "private", t => t["Counter"]!["Scale"] = 17,
+            ];
+            foreach (var corrupt in corruptions)
+            {
+                var file = JsonNode.Parse(valid)!;
+                corrupt(file["Looks"]![0]!["Style"]!["Tools"]!);
+                var bad = file.ToJsonString();
+                File.WriteAllText(path, bad);
+                Assert.Throws<InvalidDataException>(catalog.Reload);
+                Assert.Throws<InvalidDataException>(() => catalog.Delete(original));
+                Assert.Equal(bad, File.ReadAllText(path));
+                Assert.Equal(original, Assert.Single(catalog.Looks));
+            }
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void RestyleUsesActualVariantsWithoutChangingGeometryOrTypography()
+    {
+        var tools = Complete().Tools;
+        foreach (var kind in Enum.GetValues<ShapeKind>())
+        {
+            var tool = kind switch { ShapeKind.Rectangle => EditTool.Rectangle, ShapeKind.Ellipse => EditTool.Ellipse, _ => EditTool.Shape };
+            var mark = new ScreenshotAnnotation { Tool = tool, Shape = kind, CornerRadius = 31, ShapeOptions = ShapeOptions.Default };
+            Assert.True(tools.Restyle(mark, false));
+            Assert.True(tools.Restyle(mark, true));
+            Assert.Equal((byte)kind, mark.Color.A);
+            Assert.Equal(3 + (int)kind, mark.Thickness);
+            Assert.Equal((31d, ShapeOptions.Default), (mark.CornerRadius, mark.ShapeOptions));
+            Assert.False(tools.Restyle(mark, false));
+        }
+        foreach (var tool in new[] { EditTool.Line, EditTool.Arrow, EditTool.Pen, EditTool.Counter })
+        {
+            var mark = new ScreenshotAnnotation { Tool = tool, Number = 5, Arrow = ArrowShapeOptions.Classic };
+            Assert.True(tools.Restyle(mark, true));
+            Assert.Equal(tool == EditTool.Counter ? tools.Counter.Ink : tools.Strokes.For(tool, default).Ink, mark.Color);
+            Assert.Equal((5, ArrowShapeOptions.Classic), (mark.Number, mark.Arrow));
+            Assert.False(tools.Restyle(mark, true));
+        }
+        foreach (var shape in new CalloutShape?[] { null, CalloutShape.Rectangle, CalloutShape.Oval, CalloutShape.Thought })
+        {
+            var mark = new ScreenshotAnnotation { Tool = shape.HasValue ? EditTool.Callout : EditTool.Text,
+                Color = Navy, FontSize = 47, CalloutShape = shape ?? default, Text = "Keep this" };
+            Assert.True(tools.Restyle(mark, true));
+            Assert.Equal(tools.Labels.For(shape).Color, mark.Color);
+            Assert.Equal((47d, "Keep this", false), (mark.FontSize, mark.Text, mark.Bold));
+            Assert.False(tools.Restyle(mark, false));
+        }
+    }
 
     [Fact]
     public void CatalogRoundTripsOnlyRecipesAndRejectsStaleOrInvalidChanges()
@@ -22,20 +160,21 @@ public sealed class ScreenshotLookTests
             var path = Path.Combine(folder.FullName, "looks.json");
             var catalog = new ScreenshotLookCatalog(path);
             var docs = catalog.Create("  Product docs  ", Docs);
-            var demo = catalog.Create("Client demo", new(Marks with { Ink = Coral },
-                new(LookBackdrop.Gradient, Coral, White, 123, 32, 10, 8)));
+            var demo = catalog.Create("Client demo", new(new(LookBackdrop.Gradient, Coral, White, 123, 32, 10, 8, LookFrame.Default),
+                ScreenshotLookTools.Default.WithPaint(Marks with { Ink = Coral })));
             Assert.Equal("Product docs", docs.Name);
             Assert.Throws<InvalidDataException>(() => catalog.Rename(demo, " product DOCS "));
             Assert.Throws<InvalidDataException>(() => catalog.Create(" ", Docs));
             Assert.Throws<InvalidDataException>(() => catalog.Create("Custom", Docs));
-            Assert.Throws<InvalidDataException>(() => catalog.Update(docs, Docs with { Marks = Marks with { Width = double.NaN } }));
+            Assert.Throws<InvalidDataException>(() => catalog.Update(docs, Docs with { Tools = Docs.Tools.WithPaint(Marks with { Width = double.NaN }) }));
             var other = new ScreenshotLookCatalog(path);
             other.Reload();
             Assert.Equal([docs, demo], other.Looks.ToArray());
             var file = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
             Assert.Equal(["Looks", "Version"], file.Select(p => p.Key).Order());
             Assert.Equal(["Id", "Name", "Style"], file["Looks"]![0]!.AsObject().Select(p => p.Key).Order());
-            Assert.Equal(0xD20C204Cu, file["Looks"]![0]!["Style"]!["Marks"]!["Ink"]!.GetValue<uint>());
+            Assert.Equal(0xD20C204Cu, file["Looks"]![0]!["Style"]!["Tools"]!["Strokes"]!["Rectangle"]!["Ink"]!.GetValue<uint>());
+            Assert.Null(file["Looks"]![0]!["Style"]!["Marks"]);
             catalog.Rename(docs, "Docs");
             Assert.Throws<InvalidDataException>(() => other.Delete(docs));
             Assert.Equal(docs, other.Looks[0]);
@@ -59,14 +198,14 @@ public sealed class ScreenshotLookTests
             var original = catalog.Create("Docs", Docs);
             var other = catalog.Create("Other", Docs);
             var before = File.ReadAllBytes(path);
-            var draft = new ScreenshotLookStyle(
-                Marks with { Ink = Coral, Width = 4.5, Foreground = White, BoxFill = Navy, BoxBorder = Coral },
-                new(LookBackdrop.Keep, null, null, null, 0, 40, 30));
+            var draft = new ScreenshotLookStyle(new(LookBackdrop.Keep, null, null, null, 0, 40, 30, LookFrame.Default),
+                ScreenshotLookTools.Default.WithPaint(Marks with { Ink = Coral, Width = 4.5, Foreground = White,
+                    BoxFill = Navy, BoxBorder = Coral }));
             var changes = 0;
             catalog.Changed += (_, _) => changes++;
             Assert.Throws<InvalidDataException>(() => catalog.SaveEdit(original, " other ", draft));
             Assert.Throws<InvalidDataException>(() => catalog.SaveEdit(original, "Guide",
-                draft with { Marks = draft.Marks with { BoxBorder = default(Color) } }));
+                draft with { Tools = draft.Tools with { PointerSize = -1 } }));
             Assert.Equal(0, changes);
             Assert.Equal(before, File.ReadAllBytes(path));
             catalog.SaveEdit(original, "  Guide  ", draft);
@@ -96,7 +235,7 @@ public sealed class ScreenshotLookTests
             var original = File.ReadAllText(path);
             var invalid = JsonNode.Parse(original)!;
             invalid["Looks"]![0]!["Style"]!["Canvas"]!["Padding"] = -1;
-            foreach (var bad in new[] { "{", """{"Version":2,"Looks":[]}""", """{"Version":1,"Looks":[null]}""",
+            foreach (var bad in new[] { "{", """{"Version":3,"Looks":[]}""", """{"Version":1,"Looks":[null]}""",
                          """{"Version":1,"Looks":null}""", invalid.ToJsonString(), original.Insert(1, "\"ImagePath\":\"private\",") })
             {
                 File.WriteAllText(path, bad);
@@ -121,9 +260,12 @@ public sealed class ScreenshotLookTests
     [Fact]
     public void KeepBackdropNeverSubstitutesAnImageOrAddsStarterPadding()
     {
-        var image = new ScreenshotLookCanvas(LookBackdrop.Keep, null, null, null, 48, 5, 4);
-        Assert.Equal(image with { Padding = 0, Corners = 0, Shadow = 0 }, Docs.Canvas.Over(image));
-        Assert.Equal(Docs.Canvas with { Padding = 48, Corners = 5, Shadow = 4 }, image.Over(Docs.Canvas));
+        var image = new ScreenshotLookCanvas(LookBackdrop.Keep, null, null, null, 48, 5, 4, LookFrame.Default);
+        var frame = LookFrame.Default with { Expand = false };
+        Assert.Equal(image with { Padding = 0, Corners = 0, Shadow = 0, Frame = frame },
+            (Docs.Canvas with { Frame = frame }).Over(image));
+        Assert.Equal(Docs.Canvas with { Padding = 48, Corners = 5, Shadow = 4, Frame = frame },
+            (image with { Frame = frame }).Over(Docs.Canvas));
     }
 
     [Theory]

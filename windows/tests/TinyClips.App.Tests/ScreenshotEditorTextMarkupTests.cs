@@ -8,6 +8,20 @@ public sealed class ScreenshotEditorTextMarkupTests
     private const string AutomationId = "AutomationProperties.AutomationId";
 
     [Fact]
+    public void StylesKeepOnlySelectionRestyleAndSettingsInTheEditor()
+    {
+        var elements = Read("EditorInspector.xaml").Descendants().ToList();
+        var picker = Assert.Single(elements, e => Attribute(e, AutomationId) == "EditorLooksButton");
+        AssertOrder(picker.Descendants().ToList(), "EditorRestyleMarkup", "EditorManageStyles");
+        Assert.DoesNotContain(picker.Descendants(), e => e.Name.LocalName is "TextBox" or "MenuFlyoutItem"
+            || Attribute(e, AutomationId) is "EditorSaveLookAs" or "EditorUpdateLook");
+        AssertOrder(elements, "EditorTextBold", "EditorTextItalic", "EditorTextUnderline", "EditorTextStrike",
+            "EditorTextAccent", "EditorTextAutomatic", "EditorTextAutomaticPointer");
+        Assert.Contains(elements, e => Attribute(e, "Text")?.Contains("readable", StringComparison.Ordinal) == true);
+        Assert.Equal("False", Attribute(Assert.Single(elements, e => Attribute(e, AutomationId) == "EditorBackgroundGallery"), "Load"));
+    }
+
+    [Fact]
     public void BackgroundStyles_UseDropdown_AndGalleryOwnsTheCustomImageAction()
     {
         var elements = Read("EditorInspector.xaml").Descendants().ToList();

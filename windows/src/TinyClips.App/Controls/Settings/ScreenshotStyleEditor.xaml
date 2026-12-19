@@ -3,22 +3,7 @@
     x:Class="TinyClips.App.Settings.Sections.ScreenshotStyleEditor"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:app="using:TinyClips.App"
-    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
-    xmlns:studio="using:TinyClips.App.Controls.Studio">
-
-    <UserControl.Resources>
-        <Style x:Key="SwatchLabel" TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}">
-            <Setter Property="Margin" Value="0,0,158,0" />
-            <Setter Property="TextWrapping" Value="Wrap" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-        </Style>
-        <Style x:Key="StyleSwatch" TargetType="app:SwatchColorPicker">
-            <Setter Property="Width" Value="150" />
-            <Setter Property="HorizontalAlignment" Value="Right" />
-            <Setter Property="IsAlphaEnabled" Value="True" />
-        </Style>
-    </UserControl.Resources>
+    xmlns:editor="using:TinyClips.App.ScreenshotEditor">
 
     <StackPanel Spacing="12">
         <Grid x:Name="Body" SizeChanged="OnBodySizeChanged">
@@ -42,7 +27,7 @@
                     x:Name="SampleHost"
                     Height="194"
                     Padding="8"
-                    AutomationProperties.Name="Sample window with a highlight, arrow, text box and counter"
+                    AutomationProperties.Name="Live sample window"
                     Background="{ThemeResource LayerFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
@@ -54,91 +39,11 @@
                     TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel x:Name="Options" Grid.Row="1" Margin="0,12,0,0" Spacing="12">
-                <studio:StudioSegmented
-                    x:Name="SectionChoice"
-                    HorizontalAlignment="Stretch"
-                    AutomationProperties.AutomationId="ScreenshotStyleSection"
-                    AutomationProperties.Name="Style options"
-                    SelectedIndex="0">
-                    <controls:SegmentedItem Content="Canvas" />
-                    <controls:SegmentedItem Content="Marks" />
-                    <controls:SegmentedItem Content="Text" />
-                </studio:StudioSegmented>
-                <StackPanel x:Name="CanvasOptions" Spacing="6">
-                    <Grid>
-                        <TextBlock Style="{StaticResource SwatchLabel}" Text="Backdrop" />
-                        <ComboBox x:Name="BackdropChoice" Width="150" HorizontalAlignment="Right"
-                                  AutomationProperties.AutomationId="ScreenshotStyleBackdrop" AutomationProperties.Name="Backdrop">
-                            <ComboBoxItem Content="None" />
-                            <ComboBoxItem Content="Solid" />
-                            <ComboBoxItem Content="Gradient" />
-                            <ComboBoxItem Content="Keep backdrop" />
-                        </ComboBox>
-                    </Grid>
-                    <Grid x:Name="FirstColorRow">
-                        <TextBlock Style="{StaticResource SwatchLabel}" Text="Backdrop color" />
-                        <app:SwatchColorPicker x:Name="FirstColor" Style="{StaticResource StyleSwatch}"
-                                               AutomationProperties.Name="Backdrop color" />
-                    </Grid>
-                    <Grid x:Name="SecondColorRow">
-                        <TextBlock Style="{StaticResource SwatchLabel}" Text="End color" />
-                        <app:SwatchColorPicker x:Name="SecondColor" Style="{StaticResource StyleSwatch}"
-                                               AutomationProperties.Name="Gradient end color" />
-                    </Grid>
-                    <studio:StudioSliderRow x:Name="Direction" Maximum="360" Step="1" Title="Gradient direction"
-                                            SliderAutomationId="ScreenshotStyleDirection" />
-                    <studio:StudioSliderRow x:Name="Inset" Maximum="160" Step="1" Title="Padding"
-                                            SliderAutomationId="ScreenshotStylePadding" />
-                    <studio:StudioSliderRow x:Name="Corners" Maximum="60" Step="1" Title="Corner radius"
-                                            SliderAutomationId="ScreenshotStyleCorners" />
-                    <studio:StudioSliderRow x:Name="ShadowRadius" Maximum="40" Step="1" Title="Shadow"
-                                            SliderAutomationId="ScreenshotStyleShadow" />
-                </StackPanel>
-                <StackPanel x:Name="MarkOptions" Spacing="8" Visibility="Collapsed">
-                    <Grid>
-                        <TextBlock Style="{StaticResource SwatchLabel}" Text="Ink" />
-                        <app:SwatchColorPicker x:Name="Ink" Style="{StaticResource StyleSwatch}" AutomationProperties.Name="Ink color" />
-                    </Grid>
-                    <studio:StudioSliderRow x:Name="StrokeWidth" Maximum="40" Minimum="1" Step="1" Title="Stroke width"
-                                            SliderAutomationId="ScreenshotStyleStrokeWidth" />
-                    <Grid>
-                        <TextBlock Style="{StaticResource SwatchLabel}" Text="Shape fill" />
-                        <app:SwatchColorPicker x:Name="ShapeFill" AllowTransparent="True" Style="{StaticResource StyleSwatch}"
-                                               AutomationProperties.Name="Shape fill color" />
-                    </Grid>
-                    <Grid>
-                        <TextBlock Style="{StaticResource SwatchLabel}" Text="Arrow and line outline" />
-                        <app:SwatchColorPicker x:Name="Outline" Style="{StaticResource StyleSwatch}"
-                                               AutomationProperties.Name="Arrow and line outline color" />
-                    </Grid>
-                    <studio:StudioSliderRow x:Name="OutlineWidth" Maximum="20" Step="1" Title="Outline width"
-                                            SliderAutomationId="ScreenshotStyleOutlineWidth" />
-                    <Grid>
-                        <TextBlock Style="{StaticResource SwatchLabel}" Text="Counter numeral" />
-                        <app:SwatchColorPicker x:Name="Numeral" Style="{StaticResource StyleSwatch}"
-                                               AutomationProperties.Name="Counter numeral color" />
-                    </Grid>
-                </StackPanel>
-                <StackPanel x:Name="TextOptions" Spacing="10" Visibility="Collapsed">
-                    <TextBlock Text="Override automatic colors" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                    <Grid>
-                        <CheckBox x:Name="UseForeground" Content="Text" AutomationProperties.Name="Override automatic text color" />
-                        <app:SwatchColorPicker x:Name="TextInk" Style="{StaticResource StyleSwatch}" AutomationProperties.Name="Text color" />
-                    </Grid>
-                    <Grid>
-                        <CheckBox x:Name="UseBoxFill" Content="Box fill" AutomationProperties.Name="Override box fill color" />
-                        <app:SwatchColorPicker x:Name="BoxFill" Style="{StaticResource StyleSwatch}" AutomationProperties.Name="Box fill color" />
-                    </Grid>
-                    <Grid>
-                        <CheckBox x:Name="UseBoxBorder" Content="Box border" AutomationProperties.Name="Override box border color" />
-                        <app:SwatchColorPicker x:Name="BoxBorder" Style="{StaticResource StyleSwatch}" AutomationProperties.Name="Box border color" />
-                    </Grid>
-                    <TextBlock
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="Automatic text follows the ink or contrasts with the fill. Box colors apply only to visible fills and borders."
-                        TextWrapping="Wrap" />
-                </StackPanel>
+                <ComboBox x:Name="ToolChoice" Header="Tool defaults" HorizontalAlignment="Stretch"
+                          AutomationProperties.AutomationId="ScreenshotStyleTool" AutomationProperties.Name="Tool defaults"
+                          SelectionChanged="OnToolChanged" />
+                <editor:EditorInspector x:Name="Inspector" Height="240"
+                                        AutomationProperties.AutomationId="ScreenshotStyleInspector" />
             </StackPanel>
         </Grid>
         <TextBlock x:Name="SaveError" AutomationProperties.LiveSetting="Assertive"

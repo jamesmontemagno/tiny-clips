@@ -6,6 +6,12 @@ import AppKit
 
 class SettingsWindowManager: ObservableObject {
     static let shared = SettingsWindowManager()
+    struct StyleFocusRequest: Equatable {
+        let id = UUID()
+        let styleID: UUID?
+    }
+
+    @Published var styleFocusRequest: StyleFocusRequest?
     @Published var selectedTab: SettingsTab? = nil
     @Published var showQuickBugReportForm = false
     

@@ -160,12 +160,11 @@ internal sealed partial class EditorController : IDisposable
         {
             LastShapeKind = shapes.Kind;
             if (shapes.Kind is not (ShapeKind.Rectangle or ShapeKind.Ellipse)) ShapeToolKind = shapes.Kind;
-            ShapeOptionsDefault = shapes.Options;
-            CornerRadiusDefault = Math.Clamp(shapes.CornerRadius, 0, ShapeGeometry.MaximumCornerRadius);
+            _tools = _tools with { Shapes = shapes.Options, Radius = Math.Clamp(shapes.CornerRadius, 0, ShapeGeometry.MaximumCornerRadius) };
         }
         if (initialTool == EditTool.Shape) initialTool = ToolForShape(LastShapeKind);
         Tool = Enum.IsDefined(initialTool) ? initialTool.ToolbarTool() : EditTool.Background;
-        if (initialTool == EditTool.Callout) SetTextShapeDefault(CalloutShape.Rectangle);
+        if (initialTool == EditTool.Callout) TextShapeDefault = CalloutShape.Rectangle;
     }
 
     // -- State ------------------------------------------------------------------------------
@@ -203,6 +202,7 @@ internal sealed partial class EditorController : IDisposable
 
     private void MarkDirty(bool resettableExportEdit = false)
     {
+        if (IsStyleDraft) return;
         if (resettableExportEdit)
         {
             _hasResettableExportEdits = true;
@@ -250,10 +250,13 @@ internal sealed partial class EditorController : IDisposable
     /// <summary>Per-side canvas growth for committed annotations, frozen while a drag is in progress.</summary>
     public AnnotationOverflow AnnotationOverflow => AllowsCanvasExpansion ? _annotationOverflow : AnnotationOverflow.Zero;
 
+    public event EventHandler<bool>? ExpansionPreferenceChanged;
+
     public void SetExpandCanvasForAnnotations(bool expand)
     {
         if (ExpandCanvasForAnnotations == expand) return;
         ExpandCanvasForAnnotations = expand;
+        if (CanRememberPreferences) ExpansionPreferenceChanged?.Invoke(this, expand);
         var hadOverflow = !_annotationOverflow.IsZero;
         RefreshAnnotationOverflow(raiseChanged: false);
         if (_bitmap is not null && (hadOverflow || !_annotationOverflow.IsZero))
@@ -325,13 +328,17 @@ internal sealed partial class EditorController : IDisposable
 
     public EditTool Tool { get; private set; }
 
-    public Color StrokeColor { get; private set; } = Colors.Red;
-
-    public double StrokeThickness { get; private set; } = 6;
-
-    public bool FillEnabled { get; private set; }
-
-    public Color FillColor { get; private set; } = Color.FromArgb(96, 255, 213, 0);
+    private LookStroke Stroke => _tools.Strokes.For(Tool, CurrentShapeKind);
+    public LookText TextDefault => _tools.Labels.For(TextShapeDefault);
+    public Color StrokeColor => Tool switch
+    {
+        EditTool.Counter => _tools.Counter.Ink,
+        EditTool.Text => TextDefault.Accent,
+        _ => Stroke.Ink,
+    };
+    public double StrokeThickness => Stroke.Width;
+    public bool FillEnabled => Stroke.HasFill;
+    public Color FillColor => Stroke.Fill ?? ScreenshotLookTools.Default.Strokes.Rectangle.Fill!.Value;
 
     /// <summary>The shape the toolbar's Shape button shows and re-selects, including rectangle and ellipse.</summary>
     public ShapeKind LastShapeKind { get; private set; } = ShapeKind.Rectangle;
@@ -339,10 +346,10 @@ internal sealed partial class EditorController : IDisposable
     /// <summary>The outline new <see cref="EditTool.Shape"/> annotations draw; never rectangle or ellipse.</summary>
     public ShapeKind ShapeToolKind { get; private set; } = ShapeKind.Star;
 
-    public ShapeOptions ShapeOptionsDefault { get; private set; } = ShapeOptions.Default;
+    public ShapeOptions ShapeOptionsDefault => _tools.Shapes;
 
     /// <summary>Corner radius for new rectangles, in source-image pixels.</summary>
-    public double CornerRadiusDefault { get; private set; }
+    public double CornerRadiusDefault => _tools.Radius;
 
     public ScreenshotShapeDefaults ShapeDefaults => new(LastShapeKind, ShapeOptionsDefault, CornerRadiusDefault);
 
@@ -355,62 +362,36 @@ internal sealed partial class EditorController : IDisposable
         _ => LastShapeKind,
     };
 
-    public double NumberScale { get; private set; } = 1.0;
-
-    public Color NumberTextColor { get; private set; } = Colors.White;
-
-    public double TextFontSize { get; private set; } = 28;
-
-    public string TextFontFamily { get; private set; } = "Segoe UI";
-
-    public bool TextBold { get; private set; }
-
-    public bool TextItalic { get; private set; }
-
-    public bool TextUnderline { get; private set; }
-
-    public bool TextStrikethrough { get; private set; }
-
-    public TextBoxStyle TextBoxStyleDefault { get; private set; } = TextBoxStyle.Plain;
+    public double NumberScale => _tools.Counter.Scale;
+    public Color NumberTextColor => _tools.Counter.Numeral;
+    public double TextFontSize => TextDefault.Size;
+    public string TextFontFamily => TextDefault.Font;
+    public bool TextBold => TextDefault.Bold;
+    public bool TextItalic => TextDefault.Italic;
+    public bool TextUnderline => TextDefault.Underline;
+    public bool TextStrikethrough => TextDefault.Strikethrough;
+    public TextBoxStyle TextBoxStyleDefault => TextDefault.Box;
     public CalloutShape? TextShapeDefault { get; private set; }
-    public double? CalloutPointerWidthOverride { get; private set; }
+    public double? CalloutPointerWidthOverride => TextDefault.PointerWidth;
     public double CalloutPointerWidthDefault => CalloutPointerWidthOverride ?? CalloutAppearance.InitialPointerWidth(TextFontSize);
-    public Color TextColorDefault { get; private set; } = Colors.Red;
-
-    public RedactionLevel RedactionLevelDefault { get; private set; } = RedactionLevel.Medium;
-
-    public RedactionStyle RedactionStyleDefault { get; private set; } = RedactionStyle.Blur;
-
-    public ArrowShapeOptions ArrowDefault { get; private set; } = ArrowShapeOptions.Classic;
-
-    public StrokeCap StartCapDefault { get; private set; } = AnnotationStroke.DefaultCap;
-
-    public StrokeCap EndCapDefault { get; private set; } = AnnotationStroke.DefaultCap;
-
-    public StrokeJoin LineJoinDefault { get; private set; } = AnnotationStroke.DefaultJoin;
-
-    public StrokeAlignment StrokeAlignmentDefault { get; private set; } = StrokeAlignment.Center;
-
-    public Color OutlineColorDefault { get; private set; } = Colors.Black;
-
-    /// <summary>New arrows and lines start without an outline.</summary>
-    public double OutlineWidthDefault { get; private set; }
-
-    /// <summary>Arrow and line outlines start outside the body, so they frame it rather than cover it.</summary>
-    public StrokeAlignment OutlineAlignmentDefault { get; private set; } = StrokeAlignment.Outside;
-
-    public string EmojiDefault { get; private set; } = EmojiAnnotationMath.DefaultEmoji;
-
-    /// <summary>Appearance for the next pointer placed; lasts for this editor session.</summary>
-    public PointerAppearance PointerDefault { get; private set; } = PointerAppearance.Default;
-
-    private double? _pointerSizeOverride;
+    public Color TextColorDefault => TextDefault.Color;
+    public RedactionLevel RedactionLevelDefault => _tools.Strength;
+    public RedactionStyle RedactionStyleDefault => _tools.Redaction;
+    public ArrowShapeOptions ArrowDefault => _tools.Arrow;
+    public StrokeCap StartCapDefault => Stroke.Start;
+    public StrokeCap EndCapDefault => Stroke.End;
+    public StrokeJoin LineJoinDefault => Stroke.Join;
+    public StrokeAlignment StrokeAlignmentDefault => Stroke.Position;
+    public Color OutlineColorDefault => Stroke.Outline;
+    public double OutlineWidthDefault => Stroke.OutlineWidth;
+    public string EmojiDefault => _tools.Emoji;
+    public PointerAppearance PointerDefault => _tools.Pointer;
 
     // Shared across editor windows for the lifetime of the process so the "Recent" row survives
     // closing and reopening the editor.
     private static List<string> s_recentEmoji = new();
 
-    public IReadOnlyList<string> RecentEmoji => s_recentEmoji;
+    public IReadOnlyList<string> RecentEmoji => IsStyleDraft ? [] : s_recentEmoji;
 
     public ExportBackgroundStyle BgStyle { get; private set; } = ExportBackgroundStyle.Transparent;
 
@@ -699,7 +680,7 @@ internal sealed partial class EditorController : IDisposable
 
     // -- Tool / selection ----------------------------------------------------------------------
 
-    public void SetTool(EditTool tool)
+    public void SetTool(EditTool tool, bool rememberShape = true)
     {
         // A tool hotkey (or toolbar click) can land mid-drag — e.g. the user starts drawing a
         // rectangle, then presses "A" for Arrow before releasing the mouse. Discard any
@@ -709,11 +690,12 @@ internal sealed partial class EditorController : IDisposable
 
         Tool = tool.ToolbarTool();
         SelectedAnnotation = null;
-        if (tool == EditTool.Callout) SetTextShapeDefault(CalloutShape.Rectangle);
-        RememberShapeKind(CurrentShapeKind);
+        if (tool == EditTool.Callout) TextShapeDefault = CalloutShape.Rectangle;
+        if (rememberShape) RememberShapeKind(CurrentShapeKind);
+        else LastShapeKind = CurrentShapeKind; // Keyboard switches update only this window.
         ToolChanged?.Invoke(this, Tool);
         SelectionChanged?.Invoke(this, null);
-        _ = EnsureViewAsync();
+        if (!IsStyleDraft) _ = EnsureViewAsync();
     }
 
     private static EditTool ToolForShape(ShapeKind kind) => kind switch
@@ -772,7 +754,7 @@ internal sealed partial class EditorController : IDisposable
             return;
         }
         if (CornerRadiusDefault == radius) return;
-        CornerRadiusDefault = radius;
+        SetTools(_tools with { Radius = radius });
         ShapeDefaultsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -788,7 +770,7 @@ internal sealed partial class EditorController : IDisposable
             return;
         }
         if (ShapeOptionsDefault == options) return;
-        ShapeOptionsDefault = options;
+        SetTools(_tools with { Shapes = options });
         ShapeDefaultsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -835,17 +817,11 @@ internal sealed partial class EditorController : IDisposable
             return;
         }
         if (Tool == EditTool.Text)
-        {
-            TextColorDefault = color;
-            TextBoxStyleDefault = TextBoxStyleDefault.WithExplicitForeground();
-            TextDefaultsChanged?.Invoke(this, EventArgs.Empty);
-        }
+            SetTextDefault(TextDefault with { Foreground = color, Box = TextBoxStyleDefault.WithExplicitForeground() });
+        else if (Tool == EditTool.Counter)
+            SetTools(_tools with { Counter = _tools.Counter with { Ink = color } });
         else
-        {
-            StrokeColor = color;
-            SetTextShapeDefault(TextShapeDefault); // Unpinned starters follow the annotation ink.
-            LookDefaultsChanged?.Invoke(this, EventArgs.Empty);
-        }
+            SetStroke(Stroke with { Ink = color });
     }
 
     public void SetStrokeOpacity(double opacity)
@@ -864,8 +840,7 @@ internal sealed partial class EditorController : IDisposable
         }
         else
         {
-            NumberTextColor = color;
-            LookDefaultsChanged?.Invoke(this, EventArgs.Empty);
+            SetTools(_tools with { Counter = _tools.Counter with { Numeral = color } });
         }
     }
 
@@ -879,8 +854,7 @@ internal sealed partial class EditorController : IDisposable
         }
         else
         {
-            StrokeThickness = thickness;
-            LookDefaultsChanged?.Invoke(this, EventArgs.Empty);
+            SetStroke(Stroke with { Width = thickness });
         }
     }
 
@@ -894,7 +868,7 @@ internal sealed partial class EditorController : IDisposable
         }
         else
         {
-            ArrowDefault = shape;
+            SetTools(_tools with { Arrow = shape });
             if (ActiveAnnotation is { Tool: EditTool.Arrow } active)
             {
                 active.Arrow = shape;
@@ -938,7 +912,7 @@ internal sealed partial class EditorController : IDisposable
         }
         else
         {
-            StartCapDefault = cap;
+            SetStroke(Stroke with { Start = cap });
         }
     }
 
@@ -952,7 +926,7 @@ internal sealed partial class EditorController : IDisposable
         }
         else
         {
-            EndCapDefault = cap;
+            SetStroke(Stroke with { End = cap });
         }
     }
 
@@ -966,7 +940,7 @@ internal sealed partial class EditorController : IDisposable
         }
         else
         {
-            LineJoinDefault = join;
+            SetStroke(Stroke with { Join = join });
         }
     }
 
@@ -980,8 +954,7 @@ internal sealed partial class EditorController : IDisposable
         }
         else
         {
-            OutlineColorDefault = color;
-            LookDefaultsChanged?.Invoke(this, EventArgs.Empty);
+            SetStroke(Stroke with { Outline = color });
         }
     }
 
@@ -1003,8 +976,7 @@ internal sealed partial class EditorController : IDisposable
         }
         else
         {
-            OutlineWidthDefault = width;
-            LookDefaultsChanged?.Invoke(this, EventArgs.Empty);
+            SetStroke(Stroke with { OutlineWidth = width });
         }
     }
 
@@ -1016,14 +988,7 @@ internal sealed partial class EditorController : IDisposable
             MarkDirty();
             AnnotationVisualInvalidated?.Invoke(this, ann);
         }
-        else if (Tool.UsesOutline())
-        {
-            OutlineAlignmentDefault = alignment;
-        }
-        else
-        {
-            StrokeAlignmentDefault = alignment;
-        }
+        else SetStroke(Stroke with { Position = alignment });
     }
 
     public void SetFillEnabled(bool enabled)
@@ -1032,8 +997,7 @@ internal sealed partial class EditorController : IDisposable
             SetFillColor(enabled ? CurrentFillColor() : Colors.Transparent);
         else
         {
-            FillEnabled = enabled;
-            LookDefaultsChanged?.Invoke(this, EventArgs.Empty);
+            if (Stroke.Fill.HasValue) SetStroke(Stroke with { HasFill = enabled });
         }
     }
 
@@ -1053,9 +1017,7 @@ internal sealed partial class EditorController : IDisposable
         }
         else
         {
-            FillEnabled = color.A > 0;
-            if (FillEnabled) FillColor = color;
-            LookDefaultsChanged?.Invoke(this, EventArgs.Empty);
+            if (Stroke.Fill.HasValue) SetStroke(Stroke with { HasFill = color.A > 0, Fill = color.A > 0 ? color : Stroke.Fill });
         }
     }
 
@@ -1076,8 +1038,7 @@ internal sealed partial class EditorController : IDisposable
             return;
         }
         if (Tool != EditTool.Text) return;
-        TextFontFamily = font;
-        TextDefaultsChanged?.Invoke(this, EventArgs.Empty);
+        SetTextDefault(TextDefault with { Font = font });
     }
 
     public void SetFontSize(double size)
@@ -1092,10 +1053,7 @@ internal sealed partial class EditorController : IDisposable
             return;
         }
         if (Tool != EditTool.Text) return;
-        TextFontSize = size;
-        TextColorDefault = TextBoxStyleDefault.TextColorAtFontSize(TextColorDefault, size);
-        TextBoxStyleDefault = TextBoxStyleDefault.AtFontSize(size);
-        TextDefaultsChanged?.Invoke(this, EventArgs.Empty);
+        SetTextDefault(TextDefault with { Size = size, Box = TextBoxStyleDefault.AtFontSize(size) });
     }
 
     public void SetNumberSize(double scale)
@@ -1111,7 +1069,7 @@ internal sealed partial class EditorController : IDisposable
         }
         else
         {
-            NumberScale = scale;
+            SetTools(_tools with { Counter = _tools.Counter with { Scale = scale } });
         }
     }
 
@@ -1126,7 +1084,7 @@ internal sealed partial class EditorController : IDisposable
         }
         else
         {
-            RedactionLevelDefault = level;
+            SetTools(_tools with { Strength = level });
         }
     }
 
@@ -1141,41 +1099,40 @@ internal sealed partial class EditorController : IDisposable
         }
         else
         {
-            RedactionStyleDefault = style;
+            SetTools(_tools with { Redaction = style });
         }
     }
 
-    /// <summary>
-    /// Remembers the styling chosen in the text-entry dialog as the new tool defaults for the
-    /// next text annotation (mirrors the dialog also doubling as the "current" stroke color).
-    /// </summary>
     private void UpdateTextDefaults(AnnotationText text)
     {
-        TextFontFamily = text.FontFamily;
-        TextFontSize = text.FontSize;
         TextShapeDefault = text.Shape;
-        TextColorDefault = text.Color;
-        CalloutPointerWidthOverride = text.HasExplicitPointerWidth ? text.PointerWidth : null;
-        TextBold = text.Bold;
-        TextItalic = text.Italic;
-        TextUnderline = text.Underline;
-        TextStrikethrough = text.Strikethrough;
-        if (text.Style.Overrides.HasFlag(TextStyleOverrides.Background) && text.Style.BackgroundColor != TextBoxStyleDefault.BackgroundColor)
-            _lookBoxFill = null;
-        if (text.Style.Overrides.HasFlag(TextStyleOverrides.Border) && text.Style.BorderColor != TextBoxStyleDefault.BorderColor)
-            _lookBoxBorder = null;
-        TextBoxStyleDefault = text.Style;
+        SetTextDefault(new(TextDefault.Accent,
+            text.Style.Overrides.HasFlag(TextStyleOverrides.Foreground) ? text.Color : null,
+            text.Style, text.FontFamily, text.FontSize, text.Bold, text.Italic, text.Underline, text.Strikethrough,
+            text.HasExplicitPointerWidth ? text.PointerWidth : null));
+    }
+
+    public void SetTextDefault(LookText text)
+    {
+        SetTools(_tools with { Labels = _tools.Labels.With(TextShapeDefault, text) });
         TextDefaultsChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void SetTextShapeDefault(CalloutShape? shape)
+    public void SetTextAccent(Color color)
     {
-        var (style, color) = CalloutAppearance.ForShape(shape, TextBoxStyleDefault, TextColorDefault, StrokeColor,
-            TextFontSize, TextShapeDefault);
-        if (NewTextLook is { } paint) (style, color) = paint.TextPaint(style, shape, TextFontSize);
-        TextShapeDefault = shape;
-        TextBoxStyleDefault = style;
-        TextColorDefault = color;
+        var text = TextDefault;
+        var preset = text.Box.Preset;
+        var starter = CalloutAppearance.Starter(TextShapeDefault, color, text.Size).Style;
+        var box = preset == TextBoxPreset.Custom ? starter : TextBoxStyle.Resolve(preset, color, text.Size).Style;
+        SetTextDefault(text with
+        {
+            Accent = color,
+            Box = text.Box with
+            {
+                BackgroundColor = text.Box.Overrides.HasFlag(TextStyleOverrides.Background) ? text.Box.BackgroundColor : box.BackgroundColor,
+                BorderColor = text.Box.Overrides.HasFlag(TextStyleOverrides.Border) ? text.Box.BorderColor : box.BorderColor,
+            },
+        });
     }
 
     public void SetTextShape(CalloutShape? shape)
@@ -1184,7 +1141,7 @@ internal sealed partial class EditorController : IDisposable
         {
             if (shape == ann.TextShape) return;
             if (_bitmap is null || !CalloutLayout.TryChangeShape(ann, shape, _bitmap.PixelWidth, _bitmap.PixelHeight,
-                StrokeColor, CalloutTextMetrics.Measure, UpdateTextBounds, CalloutTextMetrics.NaturalWidth,
+                _tools.Labels.For(ann.TextShape).Accent, CalloutTextMetrics.Measure, UpdateTextBounds, CalloutTextMetrics.NaturalWidth,
                 InteractiveCalloutFitBounds()))
             {
                 Select(ann); // Put the picker back on the actual shape.
@@ -1198,7 +1155,7 @@ internal sealed partial class EditorController : IDisposable
         }
         else if (SelectedAnnotation is null && Tool == EditTool.Text && shape != TextShapeDefault)
         {
-            SetTextShapeDefault(shape);
+            TextShapeDefault = shape;
             TextDefaultsChanged?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -1208,7 +1165,7 @@ internal sealed partial class EditorController : IDisposable
         if (SelectedAnnotation is { Tool: EditTool.Text or EditTool.Callout } ann)
         {
             var before = ann.CaptureSnapshot();
-            var resolved = TextBoxStyle.Resolve(preset, StrokeColor, ann.FontSize);
+            var resolved = TextBoxStyle.Resolve(preset, _tools.Labels.For(ann.TextShape).Accent, ann.FontSize);
             if (ann.TextBoxStyle == (resolved.Style with { Overrides = TextStyleOverrides.All }) && ann.Color == resolved.TextColor) return;
             ann.TextBoxStyle = resolved.Style with { Overrides = TextStyleOverrides.All };
             ann.Color = resolved.TextColor;
@@ -1223,11 +1180,8 @@ internal sealed partial class EditorController : IDisposable
             return;
         }
 
-        var defaults = TextBoxStyle.Resolve(preset, StrokeColor, TextFontSize);
-        _lookBoxFill = _lookBoxBorder = null;
-        TextBoxStyleDefault = defaults.Style with { Overrides = TextStyleOverrides.All };
-        TextColorDefault = defaults.TextColor;
-        TextDefaultsChanged?.Invoke(this, EventArgs.Empty);
+        var defaults = TextBoxStyle.Resolve(preset, TextDefault.Accent, TextFontSize);
+        SetTextDefault(TextDefault with { Box = defaults.Style, Foreground = null });
     }
 
     public void SetTextBoxBackground(Color color) =>
@@ -1273,10 +1227,7 @@ internal sealed partial class EditorController : IDisposable
             return;
         }
 
-        if (fields.HasFlag(TextStyleOverrides.Background)) _lookBoxFill = null;
-        if (fields.HasFlag(TextStyleOverrides.Border)) _lookBoxBorder = null;
-        TextBoxStyleDefault = update(TextBoxStyleDefault).AsCustom(fields);
-        TextDefaultsChanged?.Invoke(this, EventArgs.Empty);
+        SetTextDefault(TextDefault with { Box = update(TextBoxStyleDefault).AsCustom(fields) });
     }
 
     public void BeginSelectedTextStyleEdit() => _history.BeginGroup();
@@ -1306,7 +1257,7 @@ internal sealed partial class EditorController : IDisposable
         if (SelectedAnnotation is not { Tool: EditTool.Callout } ann)
         {
             if (SelectedAnnotation is null && Tool == EditTool.Text && TextShapeDefault.HasValue)
-                CalloutPointerWidthOverride = Math.Clamp(width, 0, 120);
+                SetTextDefault(TextDefault with { PointerWidth = Math.Clamp(width, 0, 120) });
             return;
         }
         var before = ann.CaptureSnapshot();
@@ -1330,7 +1281,7 @@ internal sealed partial class EditorController : IDisposable
             return;
         }
 
-        s_recentEmoji = EmojiAnnotationMath.PushRecent(s_recentEmoji, emoji);
+        if (!IsStyleDraft) s_recentEmoji = EmojiAnnotationMath.PushRecent(s_recentEmoji, emoji);
         if (SelectedAnnotation is { Tool: EditTool.Emoji } ann)
         {
             if (ann.Text != emoji)
@@ -1342,7 +1293,7 @@ internal sealed partial class EditorController : IDisposable
         }
         else
         {
-            EmojiDefault = emoji;
+            SetTools(_tools with { Emoji = emoji });
         }
         EmojiChanged?.Invoke(this, emoji);
     }
@@ -1434,48 +1385,47 @@ internal sealed partial class EditorController : IDisposable
 
     public Annotation AddEmojiAnnotation(Point pixelCenter)
     {
-        var imageWidth = _bitmap?.PixelWidth ?? 1000;
-        var imageHeight = _bitmap?.PixelHeight ?? 1000;
-        var side = EmojiAnnotationMath.DefaultSidePixels(imageWidth, imageHeight);
-        var bounds = EmojiAnnotationMath.SquareBounds(new PointD(pixelCenter.X, pixelCenter.Y), side);
-        var ann = new Annotation
-        {
-            Tool = EditTool.Emoji,
-            Color = StrokeColor,
-            Thickness = 0,
-            Text = EmojiDefault,
-            Bounds = new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height),
-        };
-        s_recentEmoji = EmojiAnnotationMath.PushRecent(s_recentEmoji, EmojiDefault);
+        var ann = NewEmoji(EmojiDefault, pixelCenter, _bitmap?.PixelWidth ?? 1000, _bitmap?.PixelHeight ?? 1000);
+        if (!IsStyleDraft) s_recentEmoji = EmojiAnnotationMath.PushRecent(s_recentEmoji, EmojiDefault);
         CommitManualAnnotation(ann);
         EmojiChanged?.Invoke(this, EmojiDefault);
         return ann;
     }
 
-    private MagnifyLens _lensDefault = MagnifyLens.Default;
-    private double _lensSizeDefault = MagnifyLens.DefaultSizePercent;
+    private static Annotation NewEmoji(string emoji, Point pixelCenter, int imageWidth, int imageHeight)
+    {
+        var side = EmojiAnnotationMath.DefaultSidePixels(imageWidth, imageHeight);
+        var bounds = EmojiAnnotationMath.SquareBounds(new PointD(pixelCenter.X, pixelCenter.Y), side);
+        return new Annotation
+        {
+            Tool = EditTool.Emoji,
+            Thickness = 0,
+            Text = emoji,
+            Bounds = new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height),
+        };
+    }
 
-    public MagnifyLens LensForInspector => SelectedAnnotation is { Tool: EditTool.Magnify } ann ? ann.Lens : _lensDefault;
+    public MagnifyLens LensForInspector => SelectedAnnotation is { Tool: EditTool.Magnify } ann ? ann.Lens : _tools.Lens;
     public double LensSizePercent => SelectedAnnotation is { Tool: EditTool.Magnify } ann && _bitmap is not null
-        ? ann.Bounds.Width * 100 / Math.Min(_bitmap.PixelWidth, _bitmap.PixelHeight) : _lensSizeDefault;
+        ? ann.Bounds.Width * 100 / Math.Min(_bitmap.PixelWidth, _bitmap.PixelHeight) : _tools.LensSize;
 
     public void PlaceLens(Point center)
     {
         if (_bitmap is null) return;
-        CommitManualAnnotation(new Annotation
-        {
-            Tool = EditTool.Magnify,
-            Lens = _lensDefault,
-            Bounds = MagnifyLens.Place(center, _lensSizeDefault, _bitmap.PixelWidth, _bitmap.PixelHeight),
-        });
+        CommitManualAnnotation(NewLens(_tools, center, _bitmap.PixelWidth, _bitmap.PixelHeight));
     }
+
+    private static Annotation NewLens(ScreenshotLookTools tools, Point center, int width, int height) => new()
+    {
+        Tool = EditTool.Magnify, Lens = tools.Lens,
+        Bounds = MagnifyLens.Place(center, tools.LensSize, width, height),
+    };
 
     public void UpdateLens(MagnifyLens lens, double? sizePercent = null)
     {
         if (SelectedAnnotation is not { Tool: EditTool.Magnify } ann || _bitmap is null)
         {
-            _lensDefault = lens;
-            if (sizePercent.HasValue) _lensSizeDefault = sizePercent.Value;
+            SetTools(_tools with { Lens = lens, LensSize = sizePercent ?? _tools.LensSize });
             return;
         }
         var b = ann.Bounds;
@@ -1499,7 +1449,7 @@ internal sealed partial class EditorController : IDisposable
         _bitmap?.PixelWidth ?? 1000, _bitmap?.PixelHeight ?? 1000);
 
     private double DefaultPointerSize => Math.Min(
-        _pointerSizeOverride ?? PointerGeometry.DefaultSidePixels, MaximumPointerSize);
+        _tools.PointerSize, MaximumPointerSize);
 
     public double PointerSizeForInspector =>
         SelectedAnnotation is { Tool: EditTool.Pointer } ann ? ann.Bounds.Width : DefaultPointerSize;
@@ -1526,24 +1476,29 @@ internal sealed partial class EditorController : IDisposable
         {
             return;
         }
-        PointerDefault = next;
+        SetTools(_tools with { Pointer = next });
         PointerAppearanceChanged?.Invoke(this, next);
     }
 
     /// <summary>Places a pointer so its hotspot lands on <paramref name="pixelHotspot"/>.</summary>
     public Annotation AddPointerAnnotation(Point pixelHotspot)
     {
-        var bounds = PointerGeometry.Place(new PointD(pixelHotspot.X, pixelHotspot.Y), PointerDefault.Style, DefaultPointerSize);
-        var ann = new Annotation
-        {
-            Tool = EditTool.Pointer,
-            Color = PointerDefault.Stroke,
-            Thickness = 0,
-            Pointer = PointerDefault,
-            Bounds = new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height),
-        };
+        var ann = NewPointer(PointerDefault, DefaultPointerSize, pixelHotspot);
         CommitManualAnnotation(ann);
         return ann;
+    }
+
+    private static Annotation NewPointer(PointerAppearance pointer, double size, Point pixelHotspot)
+    {
+        var bounds = PointerGeometry.Place(new PointD(pixelHotspot.X, pixelHotspot.Y), pointer.Style, size);
+        return new Annotation
+        {
+            Tool = EditTool.Pointer,
+            Color = pointer.Stroke,
+            Thickness = 0,
+            Pointer = pointer,
+            Bounds = new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height),
+        };
     }
 
     /// <summary>Keyboard alternative to clicking: places a pointer at the image center and selects it.</summary>
@@ -1561,7 +1516,7 @@ internal sealed partial class EditorController : IDisposable
         side = Math.Clamp(side, EmojiAnnotationMath.MinimumSidePixels, MaximumPointerSize);
         if (SelectedAnnotation is not { Tool: EditTool.Pointer } ann)
         {
-            _pointerSizeOverride = side;
+            SetTools(_tools with { PointerSize = side });
             return;
         }
         if (side == ann.Bounds.Width)
@@ -1672,7 +1627,7 @@ internal sealed partial class EditorController : IDisposable
         if (!Enum.IsDefined(placement)) throw new ArgumentOutOfRangeException(nameof(placement));
         if (ImagePlacement == placement) return;
         ImagePlacement = placement;
-        if (BgStyle != ExportBackgroundStyle.Image) return;
+        if (!IsStyleDraft && BgStyle != ExportBackgroundStyle.Image) return;
         MarkDirty(resettableExportEdit: true);
         BackgroundChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -1691,7 +1646,7 @@ internal sealed partial class EditorController : IDisposable
 
     public void SetBackgroundStyle(ExportBackgroundStyle style)
     {
-        if (style == ExportBackgroundStyle.Image && !HasBackgroundImage)
+        if (style == ExportBackgroundStyle.Image && !IsStyleDraft && !HasBackgroundImage)
             throw new InvalidOperationException("Choose a background image before selecting Image.");
         CancelBackgroundSelection();
         var paddingChanged = EnsureBackgroundPadding(style);
@@ -1749,6 +1704,7 @@ internal sealed partial class EditorController : IDisposable
 
     private bool EnsureBackgroundPadding(ExportBackgroundStyle style)
     {
+        if (IsStyleDraft) return false;
         if (style == ExportBackgroundStyle.Transparent || CanvasPadding != 0) return false;
         CanvasPadding = 48;
         return true;
@@ -1901,26 +1857,7 @@ internal sealed partial class EditorController : IDisposable
     public Annotation BeginAnnotation(EditTool tool, Point pixelStart)
     {
         pixelStart = ClampToOverflowLimits(tool, pixelStart);
-        var ann = new Annotation
-        {
-            Tool = tool,
-            Color = StrokeColor,
-            FillColor = (tool.UsesFill(ShapeToolKind) && FillEnabled) ? FillColor : Colors.Transparent,
-            Shape = ShapeToolKind,
-            ShapeOptions = ShapeOptionsDefault,
-            CornerRadius = tool == EditTool.Rectangle ? CornerRadiusDefault : 0,
-            Thickness = StrokeThickness,
-            Redaction = RedactionLevelDefault,
-            RedactStyle = RedactionStyleDefault,
-            Arrow = ArrowDefault,
-            StartCap = StartCapDefault,
-            EndCap = EndCapDefault,
-            LineJoin = LineJoinDefault,
-            StrokeAlignment = tool.UsesOutline() ? OutlineAlignmentDefault : StrokeAlignmentDefault,
-            OutlineColor = OutlineColorDefault,
-            OutlineWidth = OutlineWidthDefault,
-            Bounds = new Rect(pixelStart.X, pixelStart.Y, 0, 0),
-        };
+        var ann = NewStroke(_tools, tool, ShapeToolKind, new Rect(pixelStart.X, pixelStart.Y, 0, 0));
 
         if (tool == EditTool.Pen)
         {
@@ -2047,17 +1984,7 @@ internal sealed partial class EditorController : IDisposable
 
     public Annotation AddCounterAnnotation(Point pixelCenter)
     {
-        var radius = CounterRadius(NumberScale);
-        var ann = new Annotation
-        {
-            Tool = EditTool.Counter,
-            Color = StrokeColor,
-            Thickness = StrokeThickness,
-            SizeScale = NumberScale,
-            TextColor = NumberTextColor,
-            Number = _counterValue++,
-            Bounds = new Rect(pixelCenter.X - radius, pixelCenter.Y - radius, radius * 2, radius * 2),
-        };
+        var ann = NewCounter(_tools.Counter, pixelCenter, _counterValue++);
         CommitManualAnnotation(ann);
         return ann;
     }

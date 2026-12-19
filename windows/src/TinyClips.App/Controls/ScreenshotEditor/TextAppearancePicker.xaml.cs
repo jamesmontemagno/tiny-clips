@@ -17,6 +17,7 @@ public sealed partial class TextAppearancePicker : UserControl
     private bool _isSyncing = true;
     private bool _isPinned;
     private TextBoxPreset _matching;
+    private (Color Accent, bool IsLarge)? _previewPaint;
     internal event Action<CalloutShape?>? ShapePicked;
     internal event Action<TextBoxPreset>? StylePicked;
 
@@ -48,6 +49,7 @@ public sealed partial class TextAppearancePicker : UserControl
         ShapeGroup.SelectedIndex = shape.HasValue ? (int)shape + 1 : 0;
         _matching = CalloutAppearance.MatchingChip(shape, style, ink, key, fontSize);
         _isPinned = false;
+        var paint = (key, fontSize >= TextBoxStyle.LargeTextSize);
         for (var i = 0; i < StyleGroup.Items.Count; i++)
         {
             var chip = (SegmentedItem)StyleGroup.Items[i];
@@ -57,13 +59,18 @@ public sealed partial class TextAppearancePicker : UserControl
             if (_matching == preset && style.Overrides == TextStyleOverrides.All)
                 _isPinned = style.Padding == appearance.Style.Padding && style.CornerRadius == appearance.Style.CornerRadius;
             var preview = (Grid)chip.Content;
-            var box = (Border)preview.FindName("SampleBox");
-            box.Background = new SolidColorBrush(appearance.Style.BackgroundColor);
-            box.BorderBrush = new SolidColorBrush(appearance.Style.BorderColor);
-            box.BorderThickness = new Thickness(appearance.Style.BorderWidth);
-            ((TextBlock)box.Child).Foreground = new SolidColorBrush(appearance.TextColor);
+            // These brushes only depend on the accent and contrast size threshold.
+            if (_previewPaint != paint)
+            {
+                var box = (Border)preview.FindName("SampleBox");
+                box.Background = new SolidColorBrush(appearance.Style.BackgroundColor);
+                box.BorderBrush = new SolidColorBrush(appearance.Style.BorderColor);
+                box.BorderThickness = new Thickness(appearance.Style.BorderWidth);
+                ((TextBlock)box.Child).Foreground = new SolidColorBrush(appearance.TextColor);
+            }
             ((Border)preview.FindName("SelectedMark")).Visibility = _matching == preset ? Visibility.Visible : Visibility.Collapsed;
         }
+        _previewPaint = paint;
         SelectMatchingChip();
         CustomLabel.Visibility = _matching == TextBoxPreset.Custom ? Visibility.Visible : Visibility.Collapsed;
         _isSyncing = false;

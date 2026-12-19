@@ -35,9 +35,11 @@ public sealed class SettingsCaptureGroupingTests
         var editor = SettingsMarkup.Elements("ScreenshotStyleEditor.xaml");
         Assert.All(editor.Where(e => e.Name.LocalName is "TextBox" or "CheckBox" or "SwatchColorPicker" or "ComboBox" or "StudioSegmented"),
             e => Assert.False(string.IsNullOrWhiteSpace(e.Attr("AutomationProperties.Name"))));
-        Assert.All(editor.Where(e => e.Name.LocalName == "StudioSliderRow"),
-            e => Assert.False(string.IsNullOrWhiteSpace(e.Attr("Title"))));
-        Assert.DoesNotContain(editor, e => e.Name.LocalName is "Image" or "BackgroundGallery");
+        Assert.Equal("ComboBox", Assert.Single(editor, e => e.Attr(Id) == "ScreenshotStyleTool").Name.LocalName);
+        Assert.Equal("EditorInspector", Assert.Single(editor, e => e.Attr(Id) == "ScreenshotStyleInspector").Name.LocalName);
+        Assert.DoesNotContain(editor, e => e.Name.LocalName is "Image" or "BackgroundGallery" or "StudioSliderRow" or "SwatchColorPicker");
+        Assert.Contains(editor, e => e.Attr(Id) == "SaveScreenshotStyle");
+        Assert.Contains(editor, e => e.Attr(Id) == "CancelScreenshotStyle");
         Assert.Contains(editor, e => e.Attr("AutomationProperties.LiveSetting") == "Assertive");
     }
 
