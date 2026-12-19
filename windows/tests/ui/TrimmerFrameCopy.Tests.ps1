@@ -1,13 +1,15 @@
 <#
 .SYNOPSIS
-    Copies and exports the selected video frame and compares the resulting pixels.
+    Copies and exports the displayed video or GIF frame and compares the resulting pixels.
 .DESCRIPTION
-    Run on Windows with an isolated test app/profile and a synthetic MP4 already open
-    and paused in the video trimmer. SourcePath must be that video's path. ExportDirectory
+    Run on Windows with an isolated test app/profile and a synthetic MP4 or GIF already open
+    and paused in its editor. SourcePath must be that file's path. ExportDirectory
     must be the configured screenshot save directory. This changes the test clipboard
     and exports one PNG, which is retained for inspection. No source is deleted.
     Run at multiple timestamps with a numbered/color-coded fixture; separately check
     Narrator, high contrast, scaling, close/delete races and clipboard contention.
+    For GIFs, test a panned 1:1 crop and a smaller Fitted preview. Supply the expected
+    image dimensions, not the viewport size. Close after the check and paste into Paint.
 .EXAMPLE
     .\TrimmerFrameCopy.Tests.ps1 -AppPid 12345 -SourcePath C:\Tests\frames.mp4 -ExportDirectory C:\Tests\Captures -ExpectedWidth 640 -ExpectedHeight 360
 #>
@@ -33,12 +35,14 @@ function Invoke-UI {
 }
 
 $SourcePath = (Resolve-Path -LiteralPath $SourcePath).Path
+$editor = if ([IO.Path]::GetExtension($SourcePath) -eq '.gif') { 'Gif' } else { 'Video' }
+$title = if ($editor -eq 'Gif') { 'Edit GIF' } else { 'Trim Video' }
 $ExportDirectory = (Resolve-Path -LiteralPath $ExportDirectory).Path
 $sourceHash = (Get-FileHash -LiteralPath $SourcePath).Hash
 $before = @(Get-ChildItem -LiteralPath $ExportDirectory -File | Select-Object -ExpandProperty FullName)
 $windows = @(Invoke-UI list-windows -a $AppPid --json | ConvertFrom-Json |
-    Where-Object { $_.title -match 'Trim Video' })
-if ($windows.Count -ne 1) { throw 'Open exactly one paused video trimmer with the test source.' }
+    Where-Object { $_.title -match $title })
+if ($windows.Count -ne 1) { throw "Open exactly one paused $editor editor with the test source." }
 $target = @('-w', "$($windows[0].hwnd)")
 $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$windows[0].hwnd)
 
@@ -58,15 +62,17 @@ function Find-Control([string]$id) {
     return $element
 }
 
-function Open-FrameMenu {
+function Get-FrameAction([string]$action) {
+    $id = "${editor}${action}FrameButton"
+    if ($editor -eq 'Gif') { return Find-Control $id }
     $menu = Find-Control 'VideoFrameMenuButton'
     $menu.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $deadline = (Get-Date).AddSeconds(5)
     do {
         Start-Sleep -Milliseconds 100
-        try { return Find-Control $args[0] } catch { }
+        try { return Find-Control $id } catch { }
     } while ((Get-Date) -lt $deadline)
-    throw "Frame menu did not show $($args[0])."
+    throw "Frame menu did not show $id."
 }
 
 function Read-Controls {
@@ -91,13 +97,13 @@ function Read-Controls {
     ) -join "`n"
 }
 
-$play = Find-Control 'VideoPlayToggle'
+$play = Find-Control "${editor}PlayToggle"
 $playPattern = $play.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
 if ($playPattern.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::Off) {
-    throw 'Pause the video at a known fixture frame before running this check.'
+    throw 'Pause at a known fixture frame before running this check.'
 }
 $controlsBefore = Read-Controls
-$copy = Open-FrameMenu 'VideoCopyFrameButton'
+$copy = Get-FrameAction 'Copy'
 if (-not $copy.Current.IsEnabled -or $copy.Current.IsOffscreen) { throw 'Copy Frame is not ready/visible.' }
 if ($copy.Current.Name -ne 'Copy current frame to clipboard') { throw 'Copy Frame has an unexpected accessible name.' }
 [System.Windows.Forms.Clipboard]::Clear()
@@ -105,12 +111,12 @@ $copy.SetFocus()
 Invoke-UI send-keys 'enter' @target --via send-input | Out-Null
 $deadline = (Get-Date).AddSeconds(15)
 do {
-    $status = (Find-Control 'VideoTrimmerStatus').Current.Name
-    if ($status -eq 'Frame copied to clipboard.') { break }
-    if ($status -like 'Could not*') { throw $status }
+    $status = (Find-Control "${editor}TrimmerStatus").Current.Name
+    if ($status -like '*Frame copied to clipboard.') { break }
+    if ($status -like '*Could not*' -or $status -like '*clipboard is busy*') { throw $status }
     Start-Sleep -Milliseconds 100
 } while ((Get-Date) -lt $deadline)
-if ($status -ne 'Frame copied to clipboard.') { throw "Copy did not complete: $status" }
+if ($status -notlike '*Frame copied to clipboard.') { throw "Copy did not complete: $status" }
 if (-not [System.Windows.Forms.Clipboard]::ContainsImage()) { throw 'Clipboard has no image.' }
 if ([System.Windows.Forms.Clipboard]::ContainsFileDropList()) { throw 'Copy unexpectedly published a file.' }
 if ((Read-Controls) -ne $controlsBefore) { throw 'Copy changed trim, speed, audio, or playback state.' }
@@ -126,13 +132,13 @@ try {
     if ($clipboard.Width -ne $ExpectedWidth -or $clipboard.Height -ne $ExpectedHeight) {
         throw 'Copied dimensions do not match the known source fixture resolution.'
     }
-    $export = Open-FrameMenu 'VideoExportFrameButton'
+    $export = Get-FrameAction 'Export'
     $export.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $deadline = (Get-Date).AddSeconds(15)
     do {
         $newFiles = @(Get-ChildItem -LiteralPath $ExportDirectory -Filter '*.png' -File |
             Where-Object { $_.FullName -notin $before })
-        if ($newFiles.Count -eq 1 -and (Find-Control 'VideoFrameMenuButton').Current.IsEnabled) { break }
+        if ($newFiles.Count -eq 1 -and (Find-Control "${editor}PlayToggle").Current.IsEnabled) { break }
         Start-Sleep -Milliseconds 100
     } while ((Get-Date) -lt $deadline)
     if ($newFiles.Count -ne 1) { throw 'Expected exactly one exported PNG.' }
@@ -147,7 +153,7 @@ try {
             }
         }
     }
-    Invoke-UI wait-for 'VideoTrimmerTitleBar' @target -t 3000 | Out-Null
+    Invoke-UI wait-for "${editor}TrimmerTitleBar" @target -t 3000 | Out-Null
     if ((Get-FileHash -LiteralPath $SourcePath).Hash -ne $sourceHash) { throw 'Export modified the source.' }
     Write-Output "PASS: keyboard Copy Frame preserved editor/source, created no file, and matched PNG pixels: $($newFiles[0].FullName)"
 }
