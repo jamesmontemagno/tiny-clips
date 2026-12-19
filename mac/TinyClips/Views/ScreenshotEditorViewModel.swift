@@ -69,6 +69,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     @Published var selectedTool: EditTool = .move {
         didSet {
             guard oldValue != selectedTool else { return }
+            if isReviewingSensitiveText { invalidateSensitiveText() }
             cancelAnnotationDrag()
             selectedAnnotationIndex = nil
             // The crop selection belongs to the Crop tool for the same reason. Opening Crop
@@ -109,6 +110,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
     @Published private(set) var sensitiveTextSuggestions: [SensitiveTextSuggestion] = []
     @Published private(set) var isFindingSensitiveText = false
+    @Published private(set) var redactionPhrase: String?
     @Published private(set) var sensitiveTextStatus: String?
     @Published var selectedSensitiveTextID: UUID?
     private var sensitiveTextRequestID: UUID?
@@ -342,21 +344,43 @@ class ScreenshotEditorViewModel: ObservableObject {
         sensitiveTextSuggestions.filter(\.isApproved).count
     }
 
+    var isReviewingSensitiveText: Bool {
+        redactionPhrase != nil || isFindingSensitiveText || !sensitiveTextSuggestions.isEmpty
+    }
+
+    var hidesLensesForReview: Bool {
+        redactionPhrase != nil && (isFindingSensitiveText || !sensitiveTextSuggestions.isEmpty)
+    }
+
+    var canSubmitRedactionPhrase: Bool {
+        canFindSensitiveText && redactionPhrase?.allSatisfy(\.isWhitespace) == false
+    }
+
+    func setRedactionPhrase(_ phrase: String) {
+        guard redactionPhrase != phrase else { return }
+        clearSensitiveTextResults()
+        redactionPhrase = phrase
+    }
+
     func findSensitiveText() {
-        findSensitiveText(recognize: TextRecognitionService.findSensitiveText)
+        let phrase = redactionPhrase
+        findSensitiveText { image in
+            try await TextRecognitionService.findSensitiveText(in: image, phrase: phrase)
+        }
     }
 
     func findSensitiveText(recognize: @escaping (CGImage) async throws -> [SensitiveTextSuggestion]) {
-        guard canFindSensitiveText else { return }
-        invalidateSensitiveText()
-        guard let image = renderFinalImage(includesExportDecorations: false)?.cgImage else {
+        let searchesPhrase = redactionPhrase != nil
+        guard canFindSensitiveText, !searchesPhrase || canSubmitRedactionPhrase else { return }
+        clearSensitiveTextResults()
+        guard let image = renderFinalImage(includesExportDecorations: false, includesLenses: !searchesPhrase)?.cgImage else {
             sensitiveTextStatus = "Could not read this image. Try again."
             return
         }
         let requestID = UUID()
         sensitiveTextRequestID = requestID
         isFindingSensitiveText = true
-        sensitiveTextStatus = "Finding sensitive text on this Mac…"
+        sensitiveTextStatus = searchesPhrase ? "Finding matches on this Mac…" : "Finding sensitive text on this Mac…"
         // Only the applied frame is scanned; results map back to full-source coordinates.
         let frame = visibleNormalizedRect
         sensitiveTextTask = Task { [weak self] in
@@ -370,9 +394,13 @@ class ScreenshotEditorViewModel: ObservableObject {
                 guard !Task.isCancelled, let self, self.sensitiveTextRequestID == requestID else { return }
                 self.sensitiveTextSuggestions = suggestions
                 self.selectedSensitiveTextID = suggestions.first?.id
-                self.sensitiveTextStatus = suggestions.isEmpty
-                    ? "No likely sensitive text found. Review the image manually."
-                    : "\(suggestions.count) suggestions. Review each before applying."
+                if suggestions.isEmpty {
+                    self.sensitiveTextStatus = searchesPhrase
+                        ? "No matches. Try a shorter phrase or redact manually."
+                        : "No likely sensitive text found. Review the image manually."
+                } else {
+                    self.sensitiveTextStatus = "\(suggestions.count) suggestions. Review each before applying."
+                }
                 self.isFindingSensitiveText = false
                 self.sensitiveTextTask = nil
             } catch {
@@ -384,18 +412,25 @@ class ScreenshotEditorViewModel: ObservableObject {
         }
     }
 
-    func invalidateSensitiveText() {
-        guard sensitiveTextRequestID != nil || !sensitiveTextSuggestions.isEmpty || isFindingSensitiveText else {
-            if sensitiveTextStatus != nil { sensitiveTextStatus = nil }
-            return
-        }
+    private func clearSensitiveTextResults() {
         sensitiveTextTask?.cancel()
         sensitiveTextTask = nil
         sensitiveTextRequestID = nil
         if isFindingSensitiveText { isFindingSensitiveText = false }
-        sensitiveTextSuggestions = []
-        selectedSensitiveTextID = nil
-        sensitiveTextStatus = "Image changed or review cancelled. Find sensitive text again to review."
+        if !sensitiveTextSuggestions.isEmpty { sensitiveTextSuggestions = [] }
+        if selectedSensitiveTextID != nil { selectedSensitiveTextID = nil }
+        if sensitiveTextStatus != nil { sensitiveTextStatus = nil }
+    }
+
+    func cancelSensitiveText() {
+        clearSensitiveTextResults()
+        if redactionPhrase != nil { redactionPhrase = nil }
+    }
+
+    func invalidateSensitiveText() {
+        let wasReviewing = isReviewingSensitiveText
+        cancelSensitiveText()
+        if wasReviewing { sensitiveTextStatus = "Review cleared. Search again to review the current image." }
     }
 
     func approveSensitiveText(_ id: UUID) {
@@ -412,7 +447,7 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     func applyApprovedSensitiveText() {
         let approved = sensitiveTextSuggestions.filter(\.isApproved)
-        guard !approved.isEmpty, currentAnnotation == nil, !isEditingText, pendingDragHistoryState == nil else { return }
+        guard sensitiveTextRequestID != nil, canFindSensitiveText, !approved.isEmpty else { return }
         recordHistory()
         annotations.append(contentsOf: approved.map {
             ScreenshotAnnotation(tool: .blur, rect: $0.rect, color: .black, lineWidth: 0,
@@ -2755,6 +2790,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     func markDirty() {
+        if isReviewingSensitiveText { invalidateSensitiveText() }
         hasPendingChanges = true
     }
 
@@ -3752,7 +3788,9 @@ class ScreenshotEditorViewModel: ObservableObject {
         }
         // Crop mode shows the whole source, so marks outside the applied frame appear there too.
         let showsHidden = selectedTool == .crop || appliedCropPixelRect == nil
-        return preview.drawOrderIndices.map { preview[$0] }.filter { showsHidden || !isAnnotationHidden($0) }
+        return preview.drawOrderIndices.map { preview[$0] }.filter {
+            ($0.tool != .magnify || !hidesLensesForReview) && (showsHidden || !isAnnotationHidden($0))
+        }
     }
 
     /// Everything below the opaque redactions, in the order the export stacks it.
@@ -3816,7 +3854,8 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     func renderFinalImage(
         croppingTo explicitCropPixelRect: CGRect? = nil,
-        includesExportDecorations: Bool = true
+        includesExportDecorations: Bool = true,
+        includesLenses: Bool = true
     ) -> NSBitmapImageRep? {
         precondition(Thread.isMainThread, "Screenshot export rendering must run on the main thread.")
 
@@ -3943,7 +3982,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         // Draw annotations
         func drawAnnotations() -> Bool {
             for annotation in annotations.drawOrderIndices.map({ annotations[$0] })
-            where !isAnnotation(annotation, outside: cropPixelRect) {
+            where (includesLenses || annotation.tool != .magnify) && !isAnnotation(annotation, outside: cropPixelRect) {
                 let clipsToImage = drawsAnnotationsOverCanvas && !annotation.tool.canOverflowImage
                 if clipsToImage {
                     context.saveGState()

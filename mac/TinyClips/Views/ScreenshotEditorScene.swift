@@ -14,6 +14,7 @@ struct ScreenshotEditorCommandActions {
     let clearAnnotations: () -> Void
     let applyCrop: () -> Void
     let findSensitiveText: () -> Void
+    let findNameOrPhrase: () -> Void
     let zoomIn: () -> Void
     let zoomOut: () -> Void
     let fitZoom: () -> Void
@@ -141,6 +142,8 @@ private struct ScreenshotEditorMenuCommands: Commands {
 
             Divider()
             Button("Find sensitive text") { editor?.findSensitiveText() }
+                .disabled(editor?.canFindSensitiveText != true)
+            Button("Find name or phrase") { editor?.findNameOrPhrase() }
                 .disabled(editor?.canFindSensitiveText != true)
         }
 

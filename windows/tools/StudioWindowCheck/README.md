@@ -122,6 +122,7 @@ model storage, in-memory settings, and no clipboard, microphone, or live app.
 isolated Styles catalog. It hosts the Settings style editor at two widths and checks its live
 sample, save, rename and cancel behavior. It also exercises the picker, restyle, move, editable
 crop and undo/redo after recipe deletion, comparing rendered pixels and checking redaction under a lens.
+Synthetic phrase matches exercise stale crop rejection, batch undo/redo and masked Copy and Save without running OCR.
 The region-selector stand-ins reject live capture helpers; the tool uses synthetic backdrops.
 
 `--only zoom-drag` measures 60 zoom-focus updates, including UI layout, in single-recording

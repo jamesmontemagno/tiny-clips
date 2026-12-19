@@ -234,6 +234,70 @@ final class ScreenshotRedactionTests: XCTestCase {
     }
 
     @MainActor
+    func testPhraseBatchHidesLensOnlyForReviewAndProtectsPreviewCopyAndSave() async throws {
+        let source = try makeColorQuadrants(width: 200, height: 100)
+        let (editor, cleanup) = try makeEditor(source: source, scaleFactor: 2)
+        defer { cleanup() }
+        editor.expandsCanvasForAnnotations = false
+        editor.saveScale = 100
+        editor.saveFormat = .png
+        editor.selectedTool = .magnify
+        editor.updateLens(MagnifyLens(), sizePercent: 80)
+        editor.placeLens(at: CGPoint(x: 0.45, y: 0.25))
+        let lens = try XCTUnwrap(editor.annotations.first)
+        _ = try XCTUnwrap(editor.lensPreview(for: lens))
+        let matches = [CGRect(x: 0.48, y: 0.23, width: 0.015, height: 0.04),
+                       CGRect(x: 0.75, y: 0.20, width: 0.10, height: 0.10),
+                       CGRect(x: 0.75, y: 0.70, width: 0.10, height: 0.10)]
+            .map { SensitiveTextSuggestion(kind: .phrase, text: "Ann Lee", rect: $0) }
+        editor.selectedTool = .blur
+        editor.setRedactionPhrase("Ann Lee")
+        let finished = expectation(description: "Phrase scanned")
+        let observer = editor.$isFindingSensitiveText.dropFirst().filter { !$0 }.prefix(1)
+            .sink { _ in finished.fulfill() }
+        editor.findSensitiveText(recognize: { image in
+            let scanned = NSBitmapImageRep(cgImage: image)
+            let color = try XCTUnwrap(scanned.colorAt(x: 105, y: 25)?.usingColorSpace(.sRGB))
+            XCTAssertGreaterThan(color.greenComponent, 0.9)
+            return matches
+        })
+        await fulfillment(of: [finished], timeout: 2)
+        withExtendedLifetime(observer) {}
+        XCTAssertTrue(editor.previewAnnotationsInDrawOrder.isEmpty)
+        XCTAssertEqual(editor.approvedSensitiveTextCount, 0)
+        editor.approveSensitiveText(matches[0].id)
+        editor.dismissSensitiveText(matches[1].id)
+        editor.approveSensitiveText(matches[2].id)
+        editor.applyApprovedSensitiveText()
+        XCTAssertNil(editor.redactionPhrase)
+        XCTAssertFalse(editor.hidesLensesForReview)
+        XCTAssertEqual(editor.annotations.count, 3)
+        XCTAssertTrue(editor.annotations.dropFirst().allSatisfy { $0.isOpaqueRedaction && $0.text.isEmpty })
+        let preview = try XCTUnwrap(editor.lensPreview(for: lens))
+        XCTAssertLessThan(try luminance(NSBitmapImageRep(cgImage: preview), x: preview.width / 2 + 15, y: preview.height / 2), 0.01)
+        editor.undo()
+        XCTAssertEqual(editor.annotations.map(\.id), [lens.id])
+        editor.redo()
+        XCTAssertEqual(editor.annotations.count, 3)
+
+        let bitmap = try XCTUnwrap(editor.renderFinalImage())
+        let image = NSImage(size: bitmap.size)
+        image.addRepresentation(bitmap)
+        let clipboard = try XCTUnwrap(SaveService.clipboardRepresentations(for: image))
+        let copied = try XCTUnwrap(NSBitmapImageRep(data: clipboard.pngData))
+        let output = try XCTUnwrap(editor.save(to: editor.sourceURL))
+        let saved = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: output)))
+        for result in [bitmap, copied, saved] {
+            // (105, 25) is outside the first mask, inside its magnified copy.
+            for (x, y) in [(97, 25), (105, 25), (160, 75)] {
+                XCTAssertLessThan(try luminance(result, x: x, y: y), 0.01)
+                XCTAssertEqual(result.colorAt(x: x, y: y)?.alphaComponent, 1)
+            }
+            XCTAssertGreaterThan(try luminance(result, x: 160, y: 25), 0.5)
+        }
+    }
+
+    @MainActor
     func testLensMasksBeforeMagnifyingInPreviewExportAndCrop() throws {
         let source = try makeColorQuadrants(width: 200, height: 100)
         let (editor, cleanup) = try makeEditor(source: source)

@@ -728,6 +728,14 @@ public sealed partial class EditorCanvas : UserControl
 
     private IReadOnlyList<Rect> _sensitiveTextBounds = Array.Empty<Rect>();
     private Rect? _activeSensitiveTextBounds;
+    private bool _hideLensesForReview;
+
+    internal void HideLensesForReview(bool hide)
+    {
+        if (_hideLensesForReview == hide) return;
+        _hideLensesForReview = hide;
+        RefreshLenses();
+    }
 
     internal void SetSensitiveTextHighlights(IReadOnlyList<Rect> bounds, Rect? activeBounds = null)
     {
@@ -1322,7 +1330,7 @@ public sealed partial class EditorCanvas : UserControl
         Canvas.SetTop(image, offY + bounds.Y * scale);
         // While reframing, the original outside the applied crop is visible; a lens there would
         // sample beyond what Copy and Save may show, so lenses wait until the crop is applied.
-        var hidden = _controller.IsReframing;
+        var hidden = _controller.IsReframing || _hideLensesForReview;
         image.Visibility = hidden ? Visibility.Collapsed : Visibility.Visible;
         if (hidden)
         {
