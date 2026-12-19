@@ -648,11 +648,12 @@ preview and window tools are not in the solution.
 
 ### Timeline media transactions
 
-`StudioProjectStore` implements `IStudioTimelineMediaStore` for the v2 format's owned media.
+`StudioProjectStore` implements `IStudioTimelineMediaStore` for the owned media in v2–v4 timelines.
 Call `StageTimelineAsync(destination, imports, cancellationToken)` with the flushed destination
 manifest and an ordered list of `StudioTimelineImport(VideoPath, Recording?, ExpectedVideoIdentity?)`.
-A linked `Recording` is a v1 snapshot, including unsaved source-local edits; its native screen,
-camera, events and background are copied rather than importing its rendered export. A portable
+Pass the full linked `Recording` snapshot, including unsaved edits. For v1 and eligible single-recording
+v4 projects, staging resolves the clip's edits and copies the screen, camera, events and background
+instead of importing the rendered export. Never save that clip view over the manifest. A portable
 flat recording marked with `sources.mediaKind = "flatVideo"` remains flat. An empty batch prepares
 conversion only; opening a v1 project never converts it.
 
