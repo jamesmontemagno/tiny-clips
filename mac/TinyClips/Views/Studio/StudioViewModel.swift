@@ -17,8 +17,8 @@ struct StudioTakeNotice: Equatable {
     var message: String { trimmerMessage ?? "Take also saved as draft “\(libraryName)” in the Library." }
 }
 
-/// Only the annotation inspector and preview handles need to follow intermediate slider values.
-/// Keep a single model so a save or close during a gesture still sees the latest edit.
+/// Only live controls and preview handles follow intermediate values. Keep a single model so
+/// a save or close during a gesture still sees the latest edit.
 @MainActor
 final class StudioEditorState: ObservableObject {
     @Published fileprivate(set) var model: StudioEditorModel?
@@ -207,14 +207,73 @@ final class StudioViewModel: ObservableObject {
     /// The inspector panel on show. Taking hold of a zoom, a cut, a speed change, a scene, or the
     /// camera shows the panel that edits it.
     @Published private(set) var inspectorPanel: StudioInspectorPanel = .background
-    @Published private(set) var isInspectorExpanded = true
     @Published private(set) var isBrowsingBackgroundImages = false
 
+    // A narrow window folds one pane without forgetting the user's choices for a wider one.
+    @Published private(set) var wantsInspector = true
+    @Published private var wantsPlan = true
+    @Published private var prefersPlan = true
+    @Published private var narrowPanes = false
+    @Published private(set) var showBothPanes = false
+    private var previewPressed = false
+    private var revealAfterPress = false
+
+    var offersBothPanes: Bool { narrowPanes && isPlanned && !isPlanOnly }
+    private var sharesPaneSpace: Bool { offersBothPanes && !showBothPanes && wantsPlan && wantsInspector }
+    var isInspectorExpanded: Bool { wantsInspector && !(sharesPaneSpace && prefersPlan) }
     var inspectorToggleLabel: String { isInspectorExpanded ? "Hide Editor Controls" : "Show Editor Controls" }
+
+    var isPlanSidebarVisible: Bool {
+        get { isPlanned && wantsPlan && !(sharesPaneSpace && !prefersPlan) }
+        set {
+            guard isPlanned else { return }
+            commitCaptionText()
+            wantsPlan = newValue
+            prefersPlan = newValue
+            if !newValue { showBothPanes = false }
+        }
+    }
+
+    func setNarrowPanes(_ narrow: Bool, focusInPlan: Bool? = nil) {
+        guard narrowPanes != narrow else { return }
+        narrowPanes = narrow
+        if sharesPaneSpace, let focusInPlan { prefersPlan = focusInPlan }
+    }
+
+    func setShowBothPanes(_ both: Bool) {
+        commitCaptionText()
+        showBothPanes = both
+        if both {
+            wantsPlan = true
+            wantsInspector = true
+        }
+    }
 
     func toggleInspector() {
         commitCaptionText()
-        isInspectorExpanded.toggle()
+        wantsInspector = !isInspectorExpanded
+        prefersPlan = !wantsInspector
+        if !wantsInspector { showBothPanes = false }
+    }
+
+    private func revealInspector() {
+        guard !wantsInspector || (isPlanned && prefersPlan) else { return }
+        if previewPressed {
+            revealAfterPress = true
+            return
+        }
+        if offersBothPanes && !showBothPanes { commitSegmentText() }
+        if !wantsInspector { wantsInspector = true }
+        if isPlanned { prefersPlan = false }
+    }
+
+    // Switching panes under the pointer would move the canvas partway through the drag.
+    func setPreviewPressed(_ pressed: Bool) {
+        previewPressed = pressed
+        if !pressed && revealAfterPress {
+            revealAfterPress = false
+            revealInspector()
+        }
     }
 
     /// Whether the timeline is shown under the preview. Kept per editor, never saved with the project.
@@ -291,7 +350,6 @@ final class StudioViewModel: ObservableObject {
     /// The segment last chosen in the plan, while the timeline's selection is what it was then.
     @Published private var focusedSegmentID: String?
     private var focusedWithClipID: String?
-    @Published var isPlanSidebarVisible = true
     /// What is typed into a segment's details, until the box is left. So typing is one undo step.
     private var pendingSegmentDetails: (id: String, details: StudioSegmentDetails)?
     private var isStartingPlayback = false
@@ -318,8 +376,8 @@ final class StudioViewModel: ObservableObject {
     private var pendingPlaybackPaths: StudioProjectPaths?
     private var playback: StudioPlayback?
     private(set) var isInGesture = false
-    private var annotationGestureChanged = false
-    private var annotationPreviewTask: Task<Void, Never>?
+    private var gestureChanged = false
+    private var gesturePreviewTask: Task<Void, Never>?
     private var needsPreviewRefresh = false
     private var isRefreshingPreview = false
     private var timeObserver: Any?
@@ -578,7 +636,11 @@ final class StudioViewModel: ObservableObject {
     }
 
     private func seekProject(to seconds: Double, preferring clipID: String? = nil) {
-        guard let timelineMap else { return }
+        // Before a v1 project has been converted, its player still runs in source time.
+        guard let timelineMap else {
+            if let editor { seek(to: editor.sourceTime(forOutputTime: seconds)) }
+            return
+        }
         let time = min(max(0, seconds), timelineMap.duration)
         showProjectPosition(time, preferring: clipID)
         player?.seek(to: CMTime(seconds: time, preferredTimescale: 48_000), toleranceBefore: .zero, toleranceAfter: .zero)
@@ -1415,11 +1477,11 @@ final class StudioViewModel: ObservableObject {
         editor?.commitEditingGroup()
         guard isInGesture else { return }
         isInGesture = false
-        if annotationGestureChanged {
-            annotationGestureChanged = false
-            if annotationPreviewTask != nil {
-                annotationPreviewTask?.cancel()
-                annotationPreviewTask = nil
+        if gestureChanged {
+            gestureChanged = false
+            if gesturePreviewTask != nil {
+                gesturePreviewTask?.cancel()
+                gesturePreviewTask = nil
                 if !isTornDown { refreshPreview() }
             }
             if hasUnsavedEdits, !isTornDown { scheduleSave() }
@@ -1760,18 +1822,9 @@ final class StudioViewModel: ObservableObject {
         pause()
         selectNothing()
         draft.select(index)
-        seekCaptionProject(to: draft.cues[index].start)
+        seekProject(to: draft.cues[index].start)
         let position = StudioCaptionPanelText.positionText(index + 1, of: draft.cues.count)
         announce("\(position). \(draft.text(at: index))")
-    }
-
-    /// Before a v1 project has been converted, its player still runs in source time.
-    private func seekCaptionProject(to time: Double) {
-        if let editor, timelineMap == nil {
-            seek(to: editor.sourceTime(forOutputTime: time))
-        } else {
-            seekProject(to: time)
-        }
     }
 
     func replayCaption(_ cue: StudioCaptionCue) {
@@ -1784,7 +1837,7 @@ final class StudioViewModel: ObservableObject {
             reportCaptionProblem("This caption is outside the video. Check its timing.")
             return
         }
-        seekCaptionProject(to: start)
+        seekProject(to: start)
         togglePlayback()
         if isPlaying {
             captionReplay = start..<end
@@ -1865,7 +1918,7 @@ final class StudioViewModel: ObservableObject {
         selectNothing()
         if usesFinishedCaptions {
             pause()
-            seekCaptionProject(to: cues[index].start)
+            seekProject(to: cues[index].start)
         } else {
             seek(to: cues[index].start)
         }
@@ -2114,7 +2167,7 @@ final class StudioViewModel: ObservableObject {
     }
 
     func setCanvasPadding(_ value: Double) {
-        edit { $0.setCanvasPadding(value) }
+        editCanvasGesture(\.manifest.canvas.padding) { $0.setCanvasPadding(value) }
     }
 
     func applyBackgroundPreset(_ preset: ExportBackgroundPreset) {
@@ -2295,7 +2348,7 @@ final class StudioViewModel: ObservableObject {
 
     func setGradientDirectionDegrees(_ degrees: Double) {
         guard let current = project?.canvas.background, degrees.isFinite else { return }
-        edit {
+        editCanvasGesture(\.manifest.canvas.background) {
             $0.setBackground(
                 style: .gradient,
                 preset: nil,
@@ -2355,7 +2408,8 @@ final class StudioViewModel: ObservableObject {
     }
 
     func moveBubble(topLeft: CGPoint, canvasSize: CGSize) {
-        editCurrentScene { $0.moveBubble(topLeft: topLeft, canvasSize: canvasSize) }
+        holdSceneForDrag()
+        editCanvasGesture(\.currentScene.bubble) { $0.moveBubble(topLeft: topLeft, canvasSize: canvasSize) }
     }
 
     func setCameraMirror(_ value: Bool) {
@@ -2712,7 +2766,7 @@ final class StudioViewModel: ObservableObject {
     /// Shows an inspector panel, or the nearest one this recording has. The rail's buttons do
     /// this, and so does taking hold of something a panel edits. Not an edit: Undo leaves it.
     func showInspectorPanel(_ panel: StudioInspectorPanel) {
-        isInspectorExpanded = true
+        revealInspector()
         let resolved = StudioInspectorPanel.resolved(panel, hasCamera: hasCamera)
         if inspectorPanel != resolved {
             if inspectorPanel == .captions, pendingCaptionText != nil { commitCaptionText() }
@@ -3760,22 +3814,7 @@ final class StudioViewModel: ObservableObject {
             editAnnotation(at: index, change)
             return
         }
-        guard editorState.applyAnnotationSample(change) else { return }
-        if !annotationGestureChanged {
-            saveTask?.cancel()
-            saveTask = nil
-            annotationGestureChanged = true
-        }
-        hasUnsavedEdits = true
-
-        // Never restart the delay on a new sample: even a continuous drag gets live frames.
-        guard annotationPreviewTask == nil else { return }
-        annotationPreviewTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 16_000_000)
-            guard !Task.isCancelled, let self, !self.isTornDown else { return }
-            self.annotationPreviewTask = nil
-            self.refreshPreview()
-        }
+        if editorState.applyAnnotationSample(change) { requestGesturePreview() }
     }
 
     /// An edit to one annotation. The selection goes with it when it is the selected one. An edit
@@ -4590,7 +4629,7 @@ final class StudioViewModel: ObservableObject {
         destinationScope?.stopAccessingSecurityScopedResource()
         destinationScope = nil
         saveTask?.cancel()
-        annotationPreviewTask?.cancel()
+        gesturePreviewTask?.cancel()
         previewTask?.cancel()
         sourceEventsTask?.cancel()
         assemblyTask?.cancel()
@@ -4655,6 +4694,43 @@ final class StudioViewModel: ObservableObject {
 
         /// The edit knows where its annotation went, or that it is gone.
         case annotation(Int?)
+    }
+
+    /// The picture can change without re-planning the timeline, sound or selection.
+    private func editCanvasGesture<Value: Equatable>(
+        _ field: KeyPath<StudioEditorModel, Value>, _ change: (inout StudioEditorModel) -> Void
+    ) {
+        guard isEditable, !isTornDown else { return }
+        guard isInGesture, var model = editor, model.isGroupingEdits else {
+            edit(change)
+            return
+        }
+        model.sceneTime = playhead
+        let before = model[keyPath: field]
+        change(&model)
+        guard before != model[keyPath: field] else { return }
+        editorState.model = model
+        requestGesturePreview()
+    }
+
+    private func requestGesturePreview() {
+        hasUnsavedEdits = true
+        if !gestureChanged {
+            saveTask?.cancel()
+            saveTask = nil
+            gestureChanged = true
+            refreshPreview()
+            return
+        }
+
+        // Never restart the delay on a new sample: even a continuous drag gets live frames.
+        guard gesturePreviewTask == nil else { return }
+        gesturePreviewTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 16_000_000)
+            guard !Task.isCancelled, let self, !self.isTornDown else { return }
+            self.gesturePreviewTask = nil
+            self.refreshPreview()
+        }
     }
 
     private func edit(_ change: (inout StudioEditorModel) -> Void) {
@@ -5161,7 +5237,7 @@ final class StudioViewModel: ObservableObject {
         let time = timelineMap == nil ? editor.outputTime(forSourceTime: playerTime) : playerTime
         guard time >= replay.upperBound - 0.000_001 else { return false }
         pause()
-        seekCaptionProject(to: replay.lowerBound)
+        seekProject(to: replay.lowerBound)
         return true
     }
 

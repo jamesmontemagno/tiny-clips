@@ -309,11 +309,12 @@ struct StudioCaptionsInspectorSection: View {
     var body: some View {
         let rows = viewModel.captionRows
         VStack(alignment: .leading, spacing: 10) {
-            if viewModel.finishedCaptionDraft == nil {
-                if viewModel.manifest?.timeline?.finishedCaptions != nil {
-                    trackPicker
-                }
-                header(count: rows.count)
+            header(count: rows.count)
+            if !rows.isEmpty {
+                videoVisibility
+            }
+            if viewModel.finishedCaptionDraft == nil, viewModel.manifest?.timeline?.finishedCaptions != nil {
+                trackPicker
             }
             if let notice = viewModel.captionNotice {
                 StudioCaptionNoticeBanner(
@@ -338,7 +339,7 @@ struct StudioCaptionsInspectorSection: View {
                 }
                 fileButtons
                 footnote(viewModel.usesFinishedCaptions
-                         ? "Subtitle files use finished video time, even when Draw on video is off."
+                         ? "SRT and WebVTT use the whole edited video."
                          : StudioCaptionText.exportNote)
             }
         }
@@ -346,7 +347,9 @@ struct StudioCaptionsInspectorSection: View {
         .animation(motion, value: viewModel.isGeneratingCaptions)
         .onChange(of: viewModel.usesFinishedCaptions) { _, _ in query = "" }
         if viewModel.finishedCaptionDraft == nil, !rows.isEmpty {
-            drawing
+            if overlay.enabled {
+                captionStyle
+            }
             checks
             StudioInspectorSection(title: "All Captions") {
                 transcript(all: rows)
@@ -383,9 +386,9 @@ struct StudioCaptionsInspectorSection: View {
                 Text("Clip captions can include words you muted or replaced with narration. Studio keeps your finished captions so you can switch back.")
             }
             if viewModel.usesFinishedCaptions {
-                footnote("Editing the whole video. Clip captions stay hidden, even in gaps or with drawing off.")
+                footnote("Clip captions stay hidden throughout the video.")
             } else {
-                footnote("Editing the selected recording. Clip captions can include muted words.")
+                footnote("Each clip uses its own captions and look.")
             }
         }
     }
@@ -421,9 +424,12 @@ struct StudioCaptionsInspectorSection: View {
                 .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(StudioCaptionText.countText(count))
+                Text(viewModel.usesFinishedCaptions ? "Finished video" : "Selected clip")
                     .font(.headline)
-                if count == 0 {
+                Text(StudioCaptionText.countText(count))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if count == 0, viewModel.finishedCaptionDraft == nil {
                     Text(emptyHint)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -625,30 +631,42 @@ struct StudioCaptionsInspectorSection: View {
                         viewModel.exportCaptions(.vtt)
                     }
                 } label: {
-                    Label("Export", systemImage: StudioSymbol.exportCaptions)
+                    Label("Export subtitles", systemImage: StudioSymbol.exportCaptions)
                 }
                 .frame(maxWidth: .infinity)
                 .disabled(!viewModel.canExportCaptions)
-                .help(viewModel.activeCaptionsStale ? StudioCaptionPanelText.stale : "Write the video's captions to a file")
-                .accessibilityLabel(viewModel.usesFinishedCaptions ? "Export finished subtitles" : "Export selected recording captions")
+                .help(viewModel.activeCaptionsStale ? StudioCaptionPanelText.stale : "Save a separate SRT or WebVTT file")
+                .accessibilityLabel(viewModel.usesFinishedCaptions ? "Export subtitles for finished video" : "Export subtitles for selected clip")
             }
         }
     }
 
     // MARK: In the Video
 
-    /// Whether, and how, the captions are drawn into the picture.
-    private var drawing: some View {
-        let overlay = viewModel.editor?.editingCaptionOverlay ?? StudioCaptionOverlay()
-        return StudioInspectorSection(title: "In the Video") {
-            Toggle(viewModel.usesFinishedCaptions ? "Draw on video" : "Draw captions on the video", isOn: Binding(
+    private var overlay: StudioCaptionOverlay {
+        viewModel.editor?.editingCaptionOverlay ?? StudioCaptionOverlay()
+    }
+
+    private var videoVisibility: some View {
+        let note = viewModel.activeCaptionsStale
+            ? "Hidden until you review the audio change."
+            : (overlay.enabled ? StudioCaptionText.drawnNote : "Hidden in preview and video export. Subtitle files are separate.")
+        return VStack(alignment: .leading, spacing: 4) {
+            Toggle("Show in video", isOn: Binding(
                 get: { overlay.enabled },
                 set: { viewModel.setCaptionsDrawn($0) }
             ))
             .toggleStyle(.checkbox)
-            .disabled(!viewModel.isEditable)
-            .help("Shows them in the preview, and puts them into the picture of what you export")
-            if overlay.enabled {
+            .disabled(!viewModel.isEditable || viewModel.finishedCaptionDraft != nil)
+            .help("Include these captions in the preview and permanently in the exported video")
+            .accessibilityHint(note)
+            footnote(note)
+        }
+    }
+
+    private var captionStyle: some View {
+        DisclosureGroup("Caption style") {
+            VStack(alignment: .leading, spacing: 10) {
                 LazyVGrid(columns: Self.lookColumns, spacing: 8) {
                     ForEach(Self.looks, id: \.self) { look in
                         StudioCaptionLookButton(appearance: look, isSelected: overlay.appearance == look) {
@@ -689,11 +707,9 @@ struct StudioCaptionsInspectorSection: View {
                     }
                 }
                 .disabled(!viewModel.isEditable)
-                .transition(.opacity)
             }
-            footnote(StudioCaptionText.drawnNote)
+            .padding(.top, 8)
         }
-        .animation(motion, value: overlay.enabled)
     }
 
     // MARK: All Captions
@@ -1002,8 +1018,8 @@ private struct StudioFinishedCaptionReview: View {
     private var actions: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(draft.isReplacement
-                 ? "Replacing removes previous finished captions and manual corrections. The drawing settings are kept."
-                 : "Apply selects the finished captions. Drawing starts off. Your clip captions are kept.")
+                 ? "Replacing removes previous finished captions and manual corrections. Their style and Show in video setting stay the same."
+                 : "Apply selects the finished captions. Show in video starts off. Your clip captions are kept.")
                 .font(.caption)
             if let project = viewModel.manifest, let upgrade = StudioCaptionPanelText.upgradeMessage(project) {
                 Text(upgrade).font(.caption).foregroundStyle(.secondary)

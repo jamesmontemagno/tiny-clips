@@ -30,6 +30,9 @@ public sealed partial class StudioEditorSession
     /// </summary>
     public StudioInspectorPanel InspectorPanel => _inspectorPanel;
 
+    /// <summary>Taking hold of an item can reveal its panel even when it was already selected.</summary>
+    public event Action? InspectorRequested;
+
     /// <summary>
     /// Whether the Crop group of the Screen panel is open. Left to itself it is open while the
     /// screen is cropped, so a panel is not half crop sliders that are rarely moved. Once its
@@ -50,6 +53,7 @@ public sealed partial class StudioEditorSession
     /// </summary>
     public void ShowInspectorPanel(StudioInspectorPanel panel)
     {
+        InspectorRequested?.Invoke();
         var resolved = StudioInspectorPanels.Resolve(panel, HasCamera);
         if (resolved == _inspectorPanel)
         {

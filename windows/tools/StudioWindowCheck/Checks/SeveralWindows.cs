@@ -42,7 +42,7 @@ internal sealed partial class WindowChecks
         // An edit in one window is not an edit in the other.
         Timeline.Mark("7: an edit in one of two windows");
         var lemon = StudioSwatch.Find("lemon");
-        var edited = Find(a, "StudioSwatch_lemon")?.Select() ?? false;
+        var edited = ChooseBackgroundStyle(a, 1) && Find(a, "StudioSwatch_lemon")?.Select() == true;
         Expect(a, p => p with { Canvas = p.Canvas with { Background = new StudioBackground { Style = StudioBackgroundStyle.Solid, Preset = "lemon", Primary = lemon?.PrimaryHex ?? string.Empty, Secondary = null } } });
         var editedA = LookFor(a, s => Corners(s).All(c => Near(c, Lemon)) && s.Shown == Both(a, FrameA), 3);
         var savedA = Until(() => _services.Store.Load(a.Id).Canvas.Background.Preset, preset => preset == "lemon", 3, 50);

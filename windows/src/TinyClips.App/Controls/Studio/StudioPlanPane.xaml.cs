@@ -379,6 +379,8 @@ public sealed partial class StudioPlanPane : UserControl
         return -1;
     }
 
+    internal bool HasFocus => HasFocusWithin(this, out _);
+
     private bool HasFocusWithin(DependencyObject root, out FocusState state)
     {
         state = FocusState.Unfocused;
@@ -932,7 +934,7 @@ public sealed partial class StudioPlanPane : UserControl
             Children =
             {
                 new TextBlock { Text = "Review chapters", Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"] },
-                new TextBlock { Text = "Review the public titles. Leaving out a label does not change the video.", TextWrapping = TextWrapping.Wrap },
+                new TextBlock { Text = "Review and copy timestamps and public titles. Chapters are not embedded in the video.", TextWrapping = TextWrapping.Wrap },
                 scroller,
                 preview,
                 status,

@@ -198,6 +198,7 @@ internal sealed partial class WindowChecks
         }
 
         Try(VolumeSliderId);
+        ChooseBackgroundStyle(editor, 2);
         Find(editor, "StudioSwatch_ocean")?.Select();
         Expect(editor, p => p with { Canvas = p.Canvas with { Background = new StudioBackground() } });
         Try("StudioGradientDirectionSlider");
@@ -264,6 +265,13 @@ internal sealed partial class WindowChecks
 
     private static string CornerText(Sight sight) => string.Join(" ", Corners(sight));
 
+    private bool ChooseBackgroundStyle(Editor editor, int index) => OnUi(() =>
+    {
+        var choice = Descendant<Microsoft.UI.Xaml.Controls.ComboBox>(editor.Window.Content, "StudioBackgroundStyleChoice")!;
+        choice.SelectedIndex = index;
+        return choice.SelectedIndex == index;
+    });
+
     private void Backgrounds(Editor editor)
     {
         var sunset = StudioSwatch.Find("sunset");
@@ -284,33 +292,27 @@ internal sealed partial class WindowChecks
 
         Edit(
             editor,
+            "Background style Solid",
+            () => ChooseBackgroundStyle(editor, 1),
+            p => p with { Canvas = p.Canvas with { Background = p.Canvas.Background with { Style = StudioBackgroundStyle.Solid, Preset = null } } },
+            (_, after) => Corners(after).All(c => Near(c, Hex(sunset.PrimaryHex))) ? null : CornerText(after),
+            () => Gone(editor, "StudioGradientSwatches", 1) ? null : "gradient presets are still shown");
+
+        Edit(
+            editor,
             "a solid background (Lemon)",
             () => Find(editor, "StudioSwatch_lemon")?.Select() ?? false,
             p => p with { Canvas = p.Canvas with { Background = new StudioBackground { Style = StudioBackgroundStyle.Solid, Preset = "lemon", Primary = lemon.PrimaryHex, Secondary = null } } },
             (_, after) => lemon.PrimaryHex == "#FFE040" && Corners(after).All(c => Near(c, Lemon)) ? null : $"corners {CornerText(after)}, asked for {Lemon} ({lemon.PrimaryHex})",
-            () => Selected(editor, "StudioSwatch_lemon") ?? Selected(editor, "StudioSwatch_sunset", false));
+            () => Selected(editor, "StudioSwatch_lemon"));
 
-        // The background is switched off and on by its style (70f84d2e), not by a check box: None
-        // is a black canvas, and a colour style again brings back the colour that was there. What
-        // is chosen in the list is set as choosing an item sets it, through its two-way binding:
-        // an open list is a window of its own, which this tool opens in one check only.
-        bool ChooseStyle(int index) => OnUi(() =>
-        {
-            if (Descendant<Microsoft.UI.Xaml.Controls.ComboBox>(editor.Window.Content, "StudioBackgroundStyleChoice") is not { } choice)
-            {
-                return false;
-            }
-
-            choice.SelectedIndex = index;
-            return true;
-        });
         int ChosenStyle() => OnUi(() => Descendant<Microsoft.UI.Xaml.Controls.ComboBox>(editor.Window.Content, "StudioBackgroundStyleChoice")?.SelectedIndex ?? -1);
 
         var solid = editor.Expected.Canvas.Background;
         Edit(
             editor,
             "Background style None",
-            () => ChooseStyle(0),
+            () => ChooseBackgroundStyle(editor, 0),
             p => p with { Canvas = p.Canvas with { Background = p.Canvas.Background with { Style = StudioBackgroundStyle.None, Preset = null } } },
             (_, after) => Corners(after).All(c => Near(c, Black, 6)) ? null : $"corners {CornerText(after)}, and the canvas should be black",
             () => ChosenStyle() == 0 && Gone(editor, "StudioSolidSwatches", 1) ? null : $"the style chosen is item {ChosenStyle()}, or the swatches are still shown");
@@ -319,7 +321,7 @@ internal sealed partial class WindowChecks
         Edit(
             editor,
             "Background style Solid again",
-            () => ChooseStyle(1),
+            () => ChooseBackgroundStyle(editor, 1),
             p => p with { Canvas = p.Canvas with { Background = p.Canvas.Background with { Style = StudioBackgroundStyle.Solid } } },
             (_, after) => Corners(after).All(c => Near(c, Lemon)) ? null : $"corners {CornerText(after)}, and the colour that was there is {Lemon}",
             () => ChosenStyle() == 1 && Find(editor, "StudioSolidSwatches", 1) is not null ? null : $"the style chosen is item {ChosenStyle()}, or the swatches are not shown");

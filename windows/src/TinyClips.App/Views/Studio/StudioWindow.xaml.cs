@@ -1039,6 +1039,8 @@ public sealed partial class StudioWindow : Window
         ViewModel.ShowInLibraryRequested -= OnShowInLibraryRequested;
         DisconnectTakeNotice();
 
+        _inspector.Detach();
+        Bindings.StopTracking();
         WindowBindingsRelease.LetGo(this, Bindings);
         DetachPreviewView();
         var teardown = ViewModel.CloseAsync(_deleteOnClose);

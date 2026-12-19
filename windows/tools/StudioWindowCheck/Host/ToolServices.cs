@@ -67,7 +67,7 @@ internal sealed class ToolServices : IDisposable
             Storage,
             Tracker,
             cleanup,
-            new StudioCaptionGenerator(new StudioCaptionModelStore(new HttpClient())))
+            new StudioCaptionGenerator(new StudioCaptionModelStore(Path.Combine(root, "SpeechModels"), new HttpClient())))
         {
             ActivateWindow = Show,
 

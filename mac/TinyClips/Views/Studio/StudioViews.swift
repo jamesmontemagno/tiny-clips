@@ -77,9 +77,21 @@ private struct StudioUnavailableView: View {
     }
 }
 
+private struct StudioPaneFocusKey: FocusedValueKey {
+    typealias Value = Bool
+}
+
+private extension FocusedValues {
+    var studioFocusInPlan: Bool? {
+        get { self[StudioPaneFocusKey.self] }
+        set { self[StudioPaneFocusKey.self] = newValue }
+    }
+}
+
 private struct StudioEditorView: View {
     @ObservedObject var viewModel: StudioViewModel
     @State private var isDroppingVideo = false
+    @FocusedValue(\.studioFocusInPlan) private var focusInPlan
 
     /// The width the plan pane was last given. Kept across launches and shared by every Studio window.
     @AppStorage(StudioPlanPaneWidth.storageKey)
@@ -91,6 +103,14 @@ private struct StudioEditorView: View {
             Divider()
             GeometryReader { proxy in
                 editorColumns(totalWidth: proxy.size.width)
+                    .onChange(of: StudioPlanPaneWidth.prefersSinglePane(width: Double(proxy.size.width)), initial: true) { _, narrow in
+                        viewModel.setNarrowPanes(narrow, focusInPlan: focusInPlan)
+                    }
+            }
+            // A lane selection can switch panes. Its time axis must stay still under the pointer.
+            if !viewModel.isPlanOnly {
+                Divider()
+                StudioTimelineView(viewModel: viewModel)
             }
         }
         .disabled(viewModel.isExporting || viewModel.isBusy)
@@ -101,16 +121,15 @@ private struct StudioEditorView: View {
         )) { Button("OK", role: .cancel) {} } message: { Text(viewModel.assemblyError ?? "") }
     }
 
-    private var showsPlanSidebar: Bool { viewModel.isPlanned && viewModel.isPlanSidebarVisible }
-
     private func editorColumns(totalWidth: CGFloat) -> some View {
         let planWidth = StudioPlanPaneWidth.fitted(
             planPaneWidth,
             available: Double(totalWidth) - widthKeptBesidePlan
         )
         return HStack(spacing: 0) {
-            if showsPlanSidebar {
+            if viewModel.isPlanSidebarVisible {
                 StudioPlanSidebar(viewModel: viewModel, width: CGFloat(planWidth))
+                    .focusedValue(\.studioFocusInPlan, true)
                 Divider()
             }
             Group {
@@ -118,14 +137,13 @@ private struct StudioEditorView: View {
                     StudioPlanOnlyCanvas(viewModel: viewModel)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    VStack(spacing: 0) {
-                        editingArea
-                    }
+                    editingArea
                 }
             }
             .overlay(alignment: .leading) {
-                if showsPlanSidebar {
+                if viewModel.isPlanSidebarVisible {
                     StudioPlanPaneHandle(width: $planPaneWidth, shownWidth: planWidth)
+                        .focusedValue(\.studioFocusInPlan, true)
                 }
             }
         }
@@ -134,20 +152,19 @@ private struct StudioEditorView: View {
     /// What the preview, the inspector and the dividers keep, so that a wide plan pane cannot
     /// squeeze them out of a window at its minimum width.
     private var widthKeptBesidePlan: Double {
-        var kept = StudioPlanPaneWidth.minimumPreviewWidth + 1
-        if !viewModel.isPlanOnly {
-            let panel = viewModel.isInspectorExpanded ? StudioInspectorMetrics.panelWidth + 1 : 0
-            kept += Double(StudioInspectorMetrics.railWidth + panel) + 1
-        }
-        return kept
+        if viewModel.isPlanOnly { return StudioPlanPaneWidth.minimumPreviewWidth + 1 }
+        let preview = viewModel.offersBothPanes && viewModel.showBothPanes
+            ? StudioPlanPaneWidth.minimumPreviewWidth : StudioPlanPaneWidth.preferredPreviewWidth
+        let panel = viewModel.isInspectorExpanded ? StudioInspectorMetrics.panelWidth + 1 : 0
+        return preview + Double(StudioInspectorMetrics.railWidth + panel) + 2
     }
 
-    @ViewBuilder private var editingArea: some View {
+    private var editingArea: some View {
         HStack(spacing: 0) {
             StudioPreviewView(viewModel: viewModel)
                 // The window keeps its minimum width, so the preview gives up room to the plan.
                 .frame(
-                    minWidth: showsPlanSidebar ? CGFloat(StudioPlanPaneWidth.minimumPreviewWidth) : 520,
+                    minWidth: viewModel.isPlanSidebarVisible ? CGFloat(StudioPlanPaneWidth.minimumPreviewWidth) : 520,
                     maxWidth: .infinity,
                     maxHeight: .infinity
                 )
@@ -172,8 +189,6 @@ private struct StudioEditorView: View {
             Divider()
             StudioInspectorView(viewModel: viewModel)
         }
-        Divider()
-        StudioTimelineView(viewModel: viewModel)
     }
 
     @ViewBuilder private var overlayContent: some View {
@@ -226,6 +241,8 @@ private struct StudioTakeNoticeView: View {
 
 private struct StudioHeaderView: View {
     @ObservedObject var viewModel: StudioViewModel
+    private enum PaneControl: Hashable { case plan, both }
+    @FocusState private var focusedControl: PaneControl?
 
     /// The resolution Export offers first. The view holds it so that a choice made in another
     /// window, or by an agent, reaches the header, which otherwise follows only its view model.
@@ -246,16 +263,7 @@ private struct StudioHeaderView: View {
 
             Spacer(minLength: 12)
 
-            if viewModel.isPlanned {
-                Toggle(isOn: $viewModel.isPlanSidebarVisible) {
-                    Label("Plan", systemImage: "sidebar.left")
-                }
-                .toggleStyle(.button)
-                .help(viewModel.isPlanSidebarVisible ? "Hide the plan" : "Show the plan")
-                .accessibilityLabel("Plan")
-                .accessibilityValue(viewModel.isPlanSidebarVisible ? "Shown" : "Hidden")
-            }
-
+            if viewModel.isPlanned { paneControls }
             projectMenu
 
             Button {
@@ -294,6 +302,29 @@ private struct StudioHeaderView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
+    }
+
+    private var paneControls: some View {
+        HStack(spacing: 6) {
+            Toggle(isOn: $viewModel.isPlanSidebarVisible) {
+                Label("Plan", systemImage: "sidebar.left")
+            }
+            .focused($focusedControl, equals: .plan)
+            .help(viewModel.isPlanSidebarVisible ? "Hide the plan" : "Show the plan")
+            .accessibilityLabel("Plan")
+            .accessibilityValue(viewModel.isPlanSidebarVisible ? "Shown" : "Hidden")
+            if viewModel.offersBothPanes {
+                Toggle("Both Panes", isOn: Binding(get: { viewModel.showBothPanes }, set: viewModel.setShowBothPanes))
+                    .focused($focusedControl, equals: .both)
+                    .help("Show Plan and the inspector together instead of switching between them")
+                    .accessibilityHint("Keep Plan and the inspector open together in a narrow window.")
+            }
+        }
+        .toggleStyle(.button)
+        .fixedSize()
+        .onChange(of: viewModel.offersBothPanes) { _, offered in
+            if !offered, focusedControl == .both { focusedControl = .plan }
+        }
     }
 
     /// Opening another project, saving this one as a folder, and deleting it.
@@ -480,6 +511,14 @@ private struct StudioCustomCanvasSizeView: View {
 
 // MARK: - Preview
 
+/// Follow a gesture without invalidating the enclosing inspector, player or timeline.
+private struct StudioLiveControls<Content: View>: View {
+    @ObservedObject var editorState: StudioEditorState
+    @ViewBuilder let content: () -> Content
+
+    var body: some View { content() }
+}
+
 private struct StudioPreviewView: View {
     @ObservedObject var viewModel: StudioViewModel
     @State private var dragStartBubble: StudioRect?
@@ -506,8 +545,12 @@ private struct StudioPreviewView: View {
                     .accessibilityValue(previewDescription)
                     .offset(x: CGFloat(canvasRect.x), y: CGFloat(canvasRect.y))
 
-                if let bubble = viewModel.bubbleRect(canvasSize: canvasSize) {
-                    bubbleHandle(bubble: bubble, geometry: geometry, canvasSize: canvasSize)
+                if viewModel.hasCamera {
+                    StudioLiveControls(editorState: viewModel.editorState) {
+                        if let bubble = viewModel.bubbleRect(canvasSize: canvasSize) {
+                            bubbleHandle(bubble: bubble, geometry: geometry, canvasSize: canvasSize)
+                        }
+                    }
                 }
 
                 StudioAnnotationPreviewLayer(viewModel: viewModel, editorState: viewModel.editorState, geometry: geometry, canvasSize: canvasSize, space: Self.space)
@@ -565,6 +608,7 @@ private struct StudioPreviewView: View {
                             start = bubble
                             dragStartBubble = bubble
                             // Taking hold of the camera is a press away from the annotation.
+                            viewModel.setPreviewPressed(true)
                             viewModel.deselectAnnotation()
                             viewModel.showInspectorPanel(.camera)
                             viewModel.beginGesture()
@@ -575,14 +619,19 @@ private struct StudioPreviewView: View {
                         )
                         viewModel.moveBubble(topLeft: topLeft, canvasSize: canvasSize)
                     }
-                    .onEnded { _ in
-                        dragStartBubble = nil
-                        viewModel.endGesture()
-                    }
+                    .onEnded { _ in endBubbleDrag() }
             )
+            .onDisappear { endBubbleDrag() }
             .help("Drag to move the camera")
             .accessibilityHidden(true)
             .offset(x: origin.x, y: origin.y)
+    }
+
+    private func endBubbleDrag() {
+        guard dragStartBubble != nil else { return }
+        dragStartBubble = nil
+        viewModel.endGesture()
+        viewModel.setPreviewPressed(false)
     }
 }
 
@@ -703,6 +752,7 @@ private struct StudioInspectorView: View {
                     .transition(.opacity)
                 }
                 .frame(width: StudioInspectorMetrics.panelWidth, alignment: .leading)
+                .focusedValue(\.studioFocusInPlan, false)
                 .background(Color(nsColor: .controlBackgroundColor))
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: panel)
 
@@ -724,7 +774,7 @@ private struct StudioInspectorView: View {
         case .scene:
             StudioSceneInspectorSection(viewModel: viewModel)
         case .background:
-            backgroundPanel
+            StudioLiveControls(editorState: viewModel.editorState) { backgroundPanel }
         case .screen:
             screenPanel
         case .camera:
@@ -751,25 +801,36 @@ private struct StudioInspectorView: View {
     @ViewBuilder
     private var backgroundPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Picker("Background style", selection: backgroundStyleBinding) {
+            Picker("Style", selection: backgroundStyleBinding) {
                 Text("None").tag(StudioBackgroundStyle.none)
                 Text("Solid").tag(StudioBackgroundStyle.solid)
                 Text("Gradient").tag(StudioBackgroundStyle.gradient)
                 Text("Image").tag(StudioBackgroundStyle.image)
             }
             .pickerStyle(.menu)
+            .accessibilityLabel("Background style")
+            StudioSliderRow(
+                title: "Padding",
+                value: canvasPadding,
+                range: 0...0.4,
+                step: 0.01,
+                valueText: percentText(canvasPadding),
+                onChange: { viewModel.setCanvasPadding($0) },
+                onEditingChanged: { gestureChanged($0) }
+            )
+            .help("The space between the edge of the video and the screen")
             if viewModel.backgroundStyleSelection == .image {
                 backgroundImageSection
             } else if viewModel.backgroundStyleSelection != .none {
                 if background.style == .solid {
-                    swatchGrid(title: "Solid", presets: StudioBackgroundPresets.solid)
+                    swatchGrid(title: "Solid presets", presets: StudioBackgroundPresets.solid)
                 } else {
-                    swatchGrid(title: "Gradient", presets: StudioBackgroundPresets.gradient)
+                    swatchGrid(title: "Gradient presets", presets: StudioBackgroundPresets.gradient)
                 }
-                ColorPicker("Color", selection: backgroundPrimaryColorBinding, supportsOpacity: false)
+                ColorPicker("Custom color", selection: backgroundPrimaryColorBinding, supportsOpacity: false)
                 if background.style == .gradient {
                     let direction = StudioRenderGeometry.clampedGradientDirectionDegrees(background.gradientDirectionDegrees)
-                    ColorPicker("Color 2", selection: backgroundSecondaryColorBinding, supportsOpacity: false)
+                    ColorPicker("Second color", selection: backgroundSecondaryColorBinding, supportsOpacity: false)
                     StudioSliderRow(
                         title: "Direction",
                         value: background.gradientDirectionDegrees,
@@ -784,16 +845,6 @@ private struct StudioInspectorView: View {
                 }
             }
         }
-        StudioSliderRow(
-            title: "Padding",
-            value: canvasPadding,
-            range: 0...0.4,
-            step: 0.01,
-            valueText: percentText(canvasPadding),
-            onChange: { viewModel.setCanvasPadding($0) },
-            onEditingChanged: { gestureChanged($0) }
-        )
-        .help("The space between the edge of the video and the screen")
     }
 
     @ViewBuilder
@@ -883,7 +934,7 @@ private struct StudioInspectorView: View {
             }
         case .bubble:
             StudioInspectorSection(title: "Placement") {
-                bubblePlacementControls
+                StudioLiveControls(editorState: viewModel.editorState) { bubblePlacementControls }
                 placementNote
             }
             StudioInspectorSection(title: "Appearance") {
@@ -1612,31 +1663,40 @@ private struct StudioInspectorRail: View {
                     .frame(width: 28, height: 24)
             }
             .buttonStyle(.borderless)
-            .padding(.vertical, 8)
+            .padding(.vertical, 5)
             .focused($isToggleFocused)
             .help(viewModel.inspectorToggleLabel)
             .accessibilityLabel(viewModel.inspectorToggleLabel)
             .accessibilityIdentifier("StudioInspectorToggle")
-            .onChange(of: viewModel.isInspectorExpanded) { _, expanded in
-                if !expanded { isToggleFocused = true }
+            .onChange(of: viewModel.wantsInspector) { _, wanted in
+                if !wanted { isToggleFocused = true }
             }
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 2) {
-                    ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
-                        if index > 0 {
-                            Divider()
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 5)
-                        }
-                        ForEach(group) { panel in
-                            StudioInspectorRailButton(panel: panel, isSelected: panel == selection) {
-                                viewModel.showInspectorPanel(panel)
+            GeometryReader { geometry in
+                let count = groups.reduce(0) { $0 + $1.count }
+                let room = geometry.size.height - 6 - CGFloat(groups.count - 1) * 7
+                let height = min(46, max(24, (room / CGFloat(count)).rounded(.down)))
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
+                                if index > 0 {
+                                    Divider().padding(.horizontal, 14).padding(.vertical, 3)
+                                }
+                                ForEach(group) { panel in
+                                    StudioInspectorRailButton(panel: panel, isSelected: panel == selection, height: height) {
+                                        viewModel.showInspectorPanel(panel)
+                                    }
+                                    .id(panel)
+                                }
                             }
                         }
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 3)
                     }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .onChange(of: selection) { _, panel in proxy.scrollTo(panel) }
+                    .onChange(of: height) { _, _ in proxy.scrollTo(selection) }
                 }
-                .padding(.horizontal, 4)
-                .padding(.vertical, 8)
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))
@@ -1648,17 +1708,19 @@ private struct StudioInspectorRail: View {
 private struct StudioInspectorRailButton: View {
     let panel: StudioInspectorPanel
     let isSelected: Bool
+    let height: CGFloat
     let action: () -> Void
 
     @State private var isHovering = false
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 3) {
-                Image(systemName: panel.symbolName)
-                    .font(.system(size: 15))
-                    .frame(height: 18)
-                    .foregroundStyle(isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+            VStack(spacing: height >= 38 ? 3 : 0) {
+                if height >= 32 {
+                    Image(systemName: panel.symbolName)
+                        .font(.system(size: height >= 38 ? 15 : 13))
+                        .foregroundStyle(isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+                }
                 Text(panel.title)
                     .font(.caption2.weight(isSelected ? .semibold : .regular))
                     .lineLimit(1)
@@ -1666,11 +1728,12 @@ private struct StudioInspectorRailButton: View {
                     .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 44)
+            .frame(minHeight: height - 2)
             .background {
                 RoundedRectangle(cornerRadius: 7)
                     .fill(fill)
             }
+            .padding(.vertical, 1)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1978,23 +2041,24 @@ struct StudioDragTiming: View {
 private struct StudioTimelineView: View {
     @ObservedObject var viewModel: StudioViewModel
     @State private var viewport = StudioTimelineViewport()
+    @State private var showSingleClipTrack = false
 
     var body: some View {
         VStack(spacing: 6) {
             HStack(spacing: 8) {
+                playback.fixedSize()
+                Spacer(minLength: 0)
                 if viewModel.isTimelineExpanded {
                     ViewThatFits(in: .horizontal) {
-                        transport(spacing: 8)
-                        transport(spacing: 6).labelStyle(.titleOnly)
-                        transport(spacing: 4).labelStyle(.iconOnly).controlSize(.small)
+                        editActions(spacing: 8)
+                        editActions(spacing: 6).labelStyle(.titleOnly)
+                        editActions(spacing: 4).labelStyle(.iconOnly).controlSize(.small)
                     }
-                } else {
-                    Spacer(minLength: 0)
                 }
                 StudioTimelineToggle(viewModel: viewModel)
             }
             if viewModel.isTimelineExpanded {
-                StudioClipStrip(viewModel: viewModel, viewport: $viewport)
+                StudioClipStrip(viewModel: viewModel, viewport: $viewport, showSingleClipTrack: $showSingleClipTrack)
                 VStack(spacing: 0) {
                     lanes
                     StudioTrimBar(viewModel: viewModel, viewport: $viewport)
@@ -2022,7 +2086,7 @@ private struct StudioTimelineView: View {
             viewport.zoom(step == 0 ? 0 : viewport.level + step, at: viewModel.timelinePosition)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, viewModel.isTimelineExpanded ? 8 : 0)
+        .padding(.vertical, viewModel.isTimelineExpanded ? 8 : 4)
     }
 
     private var selectedSourceRange: StudioTimeRange? {
@@ -2038,8 +2102,8 @@ private struct StudioTimelineView: View {
         }
     }
 
-    private func transport(spacing: CGFloat) -> some View {
-        HStack(spacing: spacing) {
+    private var playback: some View {
+        HStack(spacing: 8) {
             Button {
                 viewModel.togglePlayback()
             } label: {
@@ -2071,35 +2135,25 @@ private struct StudioTimelineView: View {
                 .fixedSize()
                 .accessibilityLabel("Time")
                 .accessibilityValue(viewModel.timeText)
+        }
+    }
 
-            Spacer(minLength: 0)
-
+    private func editActions(spacing: CGFloat) -> some View {
+        HStack(spacing: spacing) {
             if viewModel.hasCamera {
-                Button("Split", systemImage: StudioSymbol.splitScene) {
+                Button("Split Scene", systemImage: StudioSymbol.splitScene) {
                     viewModel.splitSceneAtPlayhead()
                 }
                 .disabled(!viewModel.canSplitSceneAtPlayhead)
-                .help(viewModel.splitSceneExplanation ?? "Start a new scene at the playhead (S)")
+                .help(viewModel.splitSceneExplanation ?? "Change camera layout from the playhead without splitting the clip (S)")
                 .accessibilityLabel("Split scene")
             }
 
-            Menu("Clip") {
-                let id = viewModel.selectedClipID ?? viewModel.projectID
-                let clips = viewModel.manifest?.timeline?.clips
-                StudioClipCommands(viewModel: viewModel, id: id, index: clips?.firstIndex { $0.id == id } ?? 0,
-                                   count: clips?.count ?? 1)
-            }
-            .labelStyle(.titleOnly)
-            .fixedSize()
-            .disabled(!viewModel.canAssemble)
-            .help("Split, trim, move or remove the selected clip")
-            .accessibilityLabel("Selected clip actions")
-
-            Button("Add Zoom", systemImage: StudioSymbol.addZoom) {
+            Button("Add Zoom Effect", systemImage: StudioSymbol.addZoom) {
                 viewModel.addZoomAtPlayhead()
             }
             .disabled(!viewModel.canAddZoomAtPlayhead)
-            .help("Add a zoom at the playhead (Z)")
+            .help("Add a zoom effect to the video at the playhead (Z)")
 
             Button("Cut", systemImage: StudioSymbol.addCut) {
                 viewModel.addCutAtPlayhead()
@@ -2251,6 +2305,7 @@ private struct StudioTimelineGestures: NSViewRepresentable {
 private struct StudioClipStrip: View {
     @ObservedObject var viewModel: StudioViewModel
     @Binding var viewport: StudioTimelineViewport
+    @Binding var showSingleClipTrack: Bool
     @State private var dropBoundary: Int?
 
     private struct Item: Identifiable {
@@ -2276,8 +2331,19 @@ private struct StudioClipStrip: View {
     var body: some View {
         let clips = items
         let total = clips.last?.end ?? 0
+        let simple = clips.count == 1 && !viewModel.isPlanned && viewModel.narration.isEmpty
+        let compact = simple && !showSingleClipTrack
         VStack(spacing: 4) {
             HStack(spacing: 8) {
+                Menu("Clip") {
+                    let id = viewModel.selectedClipID ?? viewModel.projectID
+                    StudioClipCommands(viewModel: viewModel, id: id, index: clips.firstIndex { $0.id == id } ?? 0,
+                                       count: clips.count)
+                }
+                .fixedSize()
+                .disabled(!viewModel.canAssemble)
+                .help("Split, trim, move or remove the selected clip")
+                .accessibilityLabel("Selected clip actions")
                 Menu {
                     inputButtons(at: nil)
                     Menu("Insert at Playhead") { inputButtons(at: viewModel.projectPlayhead) }
@@ -2286,69 +2352,17 @@ private struct StudioClipStrip: View {
                 }
                 .fixedSize()
                 .disabled(!viewModel.canAssemble)
-                GeometryReader { geometry in
-                    let tileSpace = max(1, geometry.size.width - CGFloat(clips.count - 1) * (Self.joinWidth + 6))
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 3) {
-                            ForEach(Array(clips.enumerated()), id: \.element.id) { index, clip in
-                                if index > 0 {
-                                    transitionMenu(from: clips[index - 1], to: clip)
-                                }
-                                let nextStart = index + 1 < clips.count ? clips[index + 1].start : total
-                                let fraction = (nextStart - clip.start) / max(0.001, total)
-                                let width = clips.count == 1 ? geometry.size.width : max(88, CGFloat(fraction) * tileSpace)
-                                let selected = clip.id == viewModel.selectedClipID || viewModel.timelineMap == nil
-                                Button {
-                                    viewModel.selectTimelineClip(clip.id)
-                                } label: {
-                                    HStack(spacing: 5) {
-                                        Text("\(index + 1)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                                        Text(clip.name).lineLimit(1).truncationMode(.tail)
-                                        Spacer(minLength: 0)
-                                    }
-                                    .padding(.horizontal, 8)
-                                    .frame(width: width, height: 28)
-                                    .background(selected ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.1),
-                                                in: RoundedRectangle(cornerRadius: 4))
-                                    .overlay { if selected { RoundedRectangle(cornerRadius: 4).strokeBorder(Color.accentColor) } }
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Clip \(index + 1) of \(clips.count): \(clip.name)")
-                                .accessibilityAddTraits(selected ? .isSelected : [])
-                                .accessibilityValue("\(StudioEditorModel.formattedTime(clip.end - clip.start)) duration")
-                                .contextMenu {
-                                    StudioClipCommands(viewModel: viewModel, id: clip.id, index: index, count: clips.count)
-                                }
-                                .onDrag {
-                                    let provider = NSItemProvider()
-                                    provider.registerDataRepresentation(forTypeIdentifier: StudioClipDrop.clipType.identifier,
-                                                                        visibility: .ownProcess) { reply in
-                                        reply(Data(clip.id.utf8), nil)
-                                        return nil
-                                    }
-                                    return provider
-                                }
-                                .onDrop(of: [.fileURL, StudioClipDrop.clipType], delegate: StudioClipDrop(
-                                    index: index, width: width, boundary: $dropBoundary,
-                                    insertFiles: { urls, boundary in
-                                        viewModel.addClip(.dropped(urls), at: boundary < clips.count ? clips[boundary].start : total)
-                                    }, move: { id, boundary in
-                                        guard let from = clips.firstIndex(where: { $0.id == id }) else { return }
-                                        viewModel.moveTimelineClip(id, to: boundary > from ? boundary - 1 : boundary)
-                                    }))
-                                .overlay(alignment: dropBoundary == index ? .leading : .trailing) {
-                                    if dropBoundary == index || (index == clips.count - 1 && dropBoundary == clips.count) {
-                                        Rectangle().fill(Color.accentColor).frame(width: 3).allowsHitTesting(false)
-                                    }
-                                }
-                            }
-                        }
-                        .padding(.vertical, 2)
-                    }
-                }.frame(height: 36)
-                navigation
+                track(clips, compact: compact, total: total)
+                if simple {
+                    Button(compact ? "Show Track" : "Hide Track") { showSingleClipTrack.toggle() }
+                        .buttonStyle(.borderless)
+                        .fixedSize()
+                        .help(compact ? "Show the clip track and project playhead" : "Show only the clip name")
+                        .accessibilityLabel(compact ? "Show clip track" : "Hide clip track")
+                }
+                navigation(compact: compact)
             }
-            if viewModel.timelineMap != nil, total > 0 {
+            if !compact, total > 0 {
                 Slider(value: Binding(get: { viewModel.projectPlayhead }, set: { viewModel.scrubProject(to: $0) }),
                        in: 0...total)
                     .controlSize(.small)
@@ -2359,13 +2373,96 @@ private struct StudioClipStrip: View {
         }
     }
 
-    private var navigation: some View {
+    private func track(_ clips: [Item], compact: Bool, total: Double) -> some View {
+        GeometryReader { geometry in
+            // Keep each name readable, then distribute the remaining width by duration.
+            let minimum: CGFloat = 88
+            let joins = CGFloat(clips.count - 1) * (Self.joinWidth + 6)
+            let extra = max(0, geometry.size.width - joins - CGFloat(clips.count) * minimum)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: clips.count > 1) {
+                    HStack(spacing: 3) {
+                        ForEach(Array(clips.enumerated()), id: \.element.id) { index, clip in
+                            if index > 0 { transitionMenu(from: clips[index - 1], to: clip) }
+                            let nextStart = index + 1 < clips.count ? clips[index + 1].start : total
+                            let fraction = (nextStart - clip.start) / max(0.001, total)
+                            let width = clips.count == 1 ? geometry.size.width : minimum + CGFloat(fraction) * extra
+                            clipButton(in: clips, index: index, width: width, compact: compact).id(clip.id)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                .onChange(of: viewModel.selectedClipID, initial: true) { _, id in
+                    if let id { proxy.scrollTo(id) }
+                }
+            }
+        }
+        .frame(height: compact ? 28 : 36)
+    }
+
+    private func clipButton(in clips: [Item], index: Int, width: CGFloat, compact: Bool) -> some View {
+        let clip = clips[index]
+        let selected = clip.id == viewModel.selectedClipID || viewModel.timelineMap == nil
+        let duration = StudioEditorModel.formattedTime(clip.end - clip.start)
+        let fill = selected ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.1)
+        return Button {
+            viewModel.selectTimelineClip(clip.id)
+        } label: {
+            HStack(spacing: 5) {
+                if !compact {
+                    Text("\(index + 1)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+                Text(clip.name).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .frame(width: width, height: compact ? 24 : 28)
+            .background(compact ? Color.clear : fill, in: RoundedRectangle(cornerRadius: 4))
+            .overlay { if selected && !compact { RoundedRectangle(cornerRadius: 4).strokeBorder(Color.accentColor) } }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("\(clip.name) (\(duration)). Drop videos before or after this clip.")
+        .accessibilityLabel("Clip \(index + 1) of \(clips.count): \(clip.name)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityValue("\(duration) duration")
+        .contextMenu {
+            StudioClipCommands(viewModel: viewModel, id: clip.id, index: index, count: clips.count)
+        }
+        .onDrag {
+            let provider = NSItemProvider()
+            provider.registerDataRepresentation(forTypeIdentifier: StudioClipDrop.clipType.identifier,
+                                                visibility: .ownProcess) { reply in
+                reply(Data(clip.id.utf8), nil)
+                return nil
+            }
+            return provider
+        }
+        .onDrop(of: [.fileURL, StudioClipDrop.clipType], delegate: StudioClipDrop(
+            index: index, width: width, boundary: $dropBoundary,
+            insertFiles: { urls, boundary in
+                viewModel.addClip(.dropped(urls), at: boundary < clips.count ? clips[boundary].start : clip.end)
+            }, move: { id, boundary in
+                guard let from = clips.firstIndex(where: { $0.id == id }) else { return }
+                viewModel.moveTimelineClip(id, to: boundary > from ? boundary - 1 : boundary)
+            }))
+        .overlay(alignment: dropBoundary == index ? .leading : .trailing) {
+            if dropBoundary == index || (index == clips.count - 1 && dropBoundary == clips.count) {
+                Rectangle().fill(Color.accentColor).frame(width: 3).allowsHitTesting(false)
+            }
+        }
+    }
+
+    private func navigation(compact: Bool) -> some View {
         let source = viewport.source
         let narration = viewport.narration
         let label = StudioEditorModel.formattedTime(source.span) + " visible"
             + (narration.span > 0 && narration.span != source.span ? ", narration " + StudioEditorModel.formattedTime(narration.span) : "")
-        return VStack(spacing: 2) {
+        let layout = compact ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(spacing: 2))
+        return layout {
             HStack(spacing: 6) {
+                Text("Timeline zoom").font(.caption).fixedSize().accessibilityHidden(true)
                 Button("Scroll timeline earlier", systemImage: "chevron.left") { viewport.pan(-0.75) }
                     .disabled(!source.canScrollBack && !narration.canScrollBack).help("Scroll earlier (Shift-scroll)")
                 Button("Scroll timeline later", systemImage: "chevron.right") { viewport.pan(0.75) }
@@ -2380,7 +2477,9 @@ private struct StudioClipStrip: View {
                        in: 0...max(0.001, viewport.maximum))
                     .frame(width: 88)
                     .disabled(viewport.maximum == 0)
-                    .accessibilityLabel("Timeline zoom").accessibilityValue(label).help("Timeline zoom: " + label)
+                    .accessibilityLabel("Timeline zoom").accessibilityValue(label)
+                    .accessibilityHint("Magnify the timeline without changing the video.")
+                    .help("Timeline zoom: " + label)
                 Button("Zoom timeline in", systemImage: "plus") { viewport.zoom(viewport.level + 1, at: viewModel.timelinePosition) }
                     .disabled(viewport.level >= viewport.maximum).help("Zoom timeline in (Command-plus)")
             }

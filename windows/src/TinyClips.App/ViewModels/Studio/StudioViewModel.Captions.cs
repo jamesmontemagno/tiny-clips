@@ -140,7 +140,7 @@ public sealed partial class StudioViewModel
         : "Generate captions for one recording or the finished video, or import an SRT or WebVTT file.";
 
     public string CaptionExportNote => UsesFinishedCaptions
-        ? "Subtitle files use the finished video’s timing, even when Draw on video is off."
+        ? "SRT and WebVTT use the whole edited video."
         : StudioCaptionText.ExportNote;
 
     // What to listen to is separate from which captions are in the video. On a new project the
@@ -158,9 +158,11 @@ public sealed partial class StudioViewModel
 
     public bool IsCaptionReviewRequired => UsesFinishedCaptions && FinishedCaptionsStale;
 
+    public string CaptionScope => UsesFinishedCaptions ? "Finished video" : "Selected clip";
+
     public string CaptionOutputText => UsesFinishedCaptions
-        ? "Output: Finished video. Clip captions are hidden throughout the video."
-        : "Output: Clip captions. Each clip uses its own captions and look.";
+        ? "Clip captions stay hidden throughout the video."
+        : "Each clip uses its own captions and look.";
 
     public string CaptionReviewAdvice => UsesFinishedCaptions
         ? "Check the text and timing, then mark reviewed, or replace the finished captions. They won’t be drawn or exported until reviewed."
@@ -201,7 +203,7 @@ public sealed partial class StudioViewModel
         CommitCaptionText();
         _captionInput = StudioCaptionInput.SelectedRecording;
         _session.SetFinishedCaptionsActive(finished);
-        Announce(CaptionOutputText, CaptionActivityId, StudioAnnouncementKind.Information);
+        Announce($"{CaptionScope}. {CaptionOutputText}", CaptionActivityId, StudioAnnouncementKind.Information);
     }
 
     public void MarkFinishedCaptionsReviewed()
@@ -725,7 +727,9 @@ public sealed partial class StudioViewModel
         }
     }
 
-    public string CaptionDrawnNote => StudioCaptionText.DrawnNote;
+    public string CaptionDrawnNote => IsCaptionReviewRequired
+        ? "Hidden until you review the audio change."
+        : AreCaptionsDrawn ? StudioCaptionText.DrawnNote : "Hidden in preview and video export. Subtitle files are separate.";
 
     // Generating
 
@@ -910,8 +914,8 @@ public sealed partial class StudioViewModel
         : "Apply";
 
     public string CaptionDraftApplyNote => _session.FinishedCaptionDraft?.ReplacesFinishedCaptions == true
-        ? "Replace all finished captions, including manual corrections. Their look and draw setting stay the same. Undo restores the previous track."
-        : "Apply selects these captions for the entire video. Clip captions stay in the project. Draw on video starts off.";
+        ? "Replace all finished captions, including manual corrections. Their style and Show in video setting stay the same. Undo restores the previous track."
+        : "Apply selects these captions for the entire video. Clip captions stay in the project. Show in video starts off.";
 
     public bool CanSelectPreviousDraftCaption => _session.FinishedCaptionDraft is { Index: > 0 };
 

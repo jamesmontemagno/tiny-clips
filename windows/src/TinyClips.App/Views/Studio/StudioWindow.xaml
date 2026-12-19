@@ -209,7 +209,8 @@
                         Spacing="12">
                         <StackPanel
                             Orientation="Horizontal"
-                            Spacing="4">
+                            Spacing="4"
+                            Visibility="{x:Bind ViewModel.IsPlanned, Mode=OneWay}">
                             <!--
                                 Shows or hides the plan beside the preview. Only a planned project has
                                 one. The picture and the word say nothing of their own to a screen
@@ -217,15 +218,12 @@
                             -->
                             <ToggleButton
                                 x:Name="PlanToggleButton"
-                                Margin="0,0,8,0"
                                 VerticalAlignment="Stretch"
                                 AutomationProperties.AutomationId="StudioPlanToggleButton"
-                                AutomationProperties.HelpText="Shows or hides the plan's segments beside the preview."
+                                AutomationProperties.HelpText="Show or hide the plan. In a narrow window choose Plan or a panel on the right."
                                 AutomationProperties.Name="Plan"
-                                Click="OnPlanToggleClick"
-                                IsChecked="True"
-                                ToolTipService.ToolTip="Show or hide the plan"
-                                Visibility="{x:Bind ViewModel.IsPlanned, Mode=OneWay}">
+                                IsChecked="{x:Bind ViewModel.IsPlanExpanded, Mode=TwoWay}"
+                                ToolTipService.ToolTip="Show or hide the plan">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <FontIcon
                                         AutomationProperties.AccessibilityView="Raw"
@@ -234,6 +232,18 @@
                                     <TextBlock AutomationProperties.AccessibilityView="Raw" Text="Plan" />
                                 </StackPanel>
                             </ToggleButton>
+                            <ToggleButton
+                                x:Name="BothPanesToggleButton"
+                                VerticalAlignment="Stretch"
+                                AutomationProperties.AutomationId="StudioBothPanesToggleButton"
+                                AutomationProperties.Name="Both panes"
+                                AutomationProperties.HelpText="Keep Plan and the inspector open together in a narrow window."
+                                Content="Both panes"
+                                IsChecked="{x:Bind ViewModel.ShowBothPanes, Mode=TwoWay}"
+                                ToolTipService.ToolTip="Show Plan and the inspector together instead of switching between them"
+                                Visibility="{x:Bind ViewModel.OffersBothPanes, Mode=OneWay}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="4">
                             <!--
                                 The project as a whole: opening another, saving this one as a folder,
                                 deleting it. One button with a menu, left of Undo, as on the Mac: four
@@ -458,7 +468,7 @@
                         Background="{ThemeResource LayerFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
                         BorderThickness="0,0,1,0"
-                        Visibility="Collapsed">
+                        Visibility="{x:Bind ViewModel.IsPlanExpanded, Mode=OneWay}">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -613,15 +623,30 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Button
-                        x:Name="CollapsedPlayPauseButton"
-                        Grid.Column="0"
-                        AutomationProperties.AutomationId="StudioCollapsedPlayPauseButton"
-                        AutomationProperties.Name="{x:Bind ViewModel.PlayPauseLabel, Mode=OneWay}"
-                        Click="{x:Bind ViewModel.TogglePlayback}"
-                        ToolTipService.ToolTip="Play or pause (Space)">
-                        <FontIcon FontSize="14" Glyph="{x:Bind ViewModel.PlayPauseGlyph, Mode=OneWay}" />
-                    </Button>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
+                        <Button
+                            x:Name="CollapsedPlayPauseButton"
+                            AutomationProperties.AutomationId="StudioCollapsedPlayPauseButton"
+                            AutomationProperties.Name="{x:Bind ViewModel.PlayPauseLabel, Mode=OneWay}"
+                            Click="{x:Bind ViewModel.TogglePlayback}"
+                            ToolTipService.ToolTip="Play or pause (Space)">
+                            <FontIcon FontSize="14" Glyph="{x:Bind ViewModel.PlayPauseGlyph, Mode=OneWay}" />
+                        </Button>
+                        <Button
+                            AutomationProperties.AutomationId="StudioCollapsedPreviousFrameButton"
+                            AutomationProperties.Name="Previous frame"
+                            Click="{x:Bind ViewModel.StepPreviousFrame}"
+                            ToolTipService.ToolTip="Previous frame (Left arrow)">
+                            <FontIcon FontSize="14" Glyph="&#xE76B;" />
+                        </Button>
+                        <Button
+                            AutomationProperties.AutomationId="StudioCollapsedNextFrameButton"
+                            AutomationProperties.Name="Next frame"
+                            Click="{x:Bind ViewModel.StepNextFrame}"
+                            ToolTipService.ToolTip="Next frame (Right arrow)">
+                            <FontIcon FontSize="14" Glyph="&#xE76C;" />
+                        </Button>
+                    </StackPanel>
                     <TextBlock
                         Grid.Column="1"
                         Margin="4,0,0,0"

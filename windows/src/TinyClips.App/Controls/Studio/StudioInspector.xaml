@@ -31,16 +31,15 @@
             An item of the rail: a glyph over the panel's name. The list's own item draws what
             marks the chosen one, under the pointer, pressed and with the focus, in every theme.
             Nothing in the item sets a color of its own, so its text and its glyph take the
-            color the list gives a selected item in a contrast theme. Nine items of this height,
-            with the two gaps between their groups, fit the inspector at the height the window
-            opens with; in a lower window the rail scrolls. The room at its sides keeps the
+            color the list gives a selected item in a contrast theme. In a short window the
+            rail drops decorative glyphs before scrolling. The room at its sides keeps the
             longest name clear of the mark the list draws at the edge of the chosen item, also
             when a large text size has made the rail as wide as that name.
         -->
         <Style x:Key="StudioRailItemStyle" BasedOn="{StaticResource DefaultListViewItemStyle}" TargetType="ListViewItem">
             <Setter Property="MinWidth" Value="0" />
-            <Setter Property="MinHeight" Value="42" />
-            <Setter Property="Padding" Value="8,4,8,4" />
+            <Setter Property="MinHeight" Value="24" />
+            <Setter Property="Padding" Value="8,1,8,1" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         </Style>
         <Style x:Key="StudioRailLabelStyle" BasedOn="{StaticResource CaptionTextBlockStyle}" TargetType="TextBlock">
@@ -258,7 +257,7 @@
                 </Grid.RowDefinitions>
                 <Button
                     x:Name="InspectorToggleButton"
-                    Margin="4,8"
+                    Margin="4,3"
                     HorizontalAlignment="Center"
                     AutomationProperties.AutomationId="StudioInspectorToggleButton"
                     AutomationProperties.Name="{x:Bind ViewModel.InspectorToggleLabel, Mode=OneWay}"
@@ -267,14 +266,17 @@
                     <FontIcon FontSize="16" Glyph="{x:Bind ViewModel.InspectorToggleGlyph, Mode=OneWay}" />
                 </Button>
                 <ScrollViewer
+                    x:Name="RailScroll"
                     Grid.Row="1"
                     HorizontalScrollBarVisibility="Disabled"
                     HorizontalScrollMode="Disabled"
                     IsTabStop="False"
+                    SizeChanged="OnRailViewportSizeChanged"
                     VerticalScrollBarVisibility="Auto">
-                    <Grid Padding="0,4,0,4">
+                    <Grid Padding="0,2,0,2">
                         <ListView
                             x:Name="RailList"
+                            VerticalAlignment="Top"
                             AutomationProperties.AutomationId="StudioInspectorRail"
                             AutomationProperties.Name="Inspector panels"
                             GettingFocus="OnRailGettingFocus"
@@ -286,6 +288,12 @@
                             SelectionChanged="OnRailSelectionChanged"
                             SelectionMode="Single"
                             SizeChanged="OnRailSizeChanged">
+                            <!-- The rail has at most eleven items. Remeasure every row when the window shrinks. -->
+                            <ListView.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel />
+                                </ItemsPanelTemplate>
+                            </ListView.ItemsPanel>
                             <ListView.ItemContainerTransitions>
                                 <TransitionCollection />
                             </ListView.ItemContainerTransitions>
@@ -523,6 +531,17 @@
                                     <ComboBoxItem AutomationProperties.AutomationId="StudioBackgroundStyleImage" Content="Image" />
                                 </ComboBox>
                             </StackPanel>
+                            <local:StudioSliderRow
+                                Title="Padding"
+                                GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                GestureStarted="{x:Bind ViewModel.BeginGesture}"
+                                Maximum="0.4"
+                                Minimum="0"
+                                SliderAutomationId="StudioPaddingSlider"
+                                Step="0.01"
+                                ToolTipService.ToolTip="The space between the edge of the video and the screen"
+                                ValueText="{x:Bind ViewModel.CanvasPaddingText, Mode=OneWay}"
+                                Value="{x:Bind ViewModel.CanvasPadding, Mode=TwoWay}" />
                             <gallery:BackgroundGallery
                                 x:Name="BackgroundGallery"
                                 AutomationProperties.AutomationId="StudioBackgroundGallery"
@@ -566,8 +585,28 @@
                                     </Button>
                                 </Grid>
                             </StackPanel>
+                            <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.IsSolidBackground, Mode=OneWay}">
+                                <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="Solid presets" />
+                                <GridView
+                                    x:Name="SolidSwatches"
+                                    AutomationProperties.AutomationId="StudioSolidSwatches"
+                                    Margin="-3"
+                                    AutomationProperties.Name="Solid backgrounds"
+                                    SelectionChanged="OnSwatchSelectionChanged"
+                                    Style="{StaticResource StudioSwatchGridStyle}" />
+                            </StackPanel>
+                            <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.IsGradientBackground, Mode=OneWay}">
+                                <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="Gradient presets" />
+                                <GridView
+                                    x:Name="GradientSwatches"
+                                    AutomationProperties.AutomationId="StudioGradientSwatches"
+                                    Margin="-3"
+                                    AutomationProperties.Name="Gradient backgrounds"
+                                    SelectionChanged="OnSwatchSelectionChanged"
+                                    Style="{StaticResource StudioSwatchGridStyle}" />
+                            </StackPanel>
                             <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.IsColorBackground, Mode=OneWay}">
-                                <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="Color" />
+                                <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="Custom color" />
                                 <color:SwatchColorPicker
                                     x:Name="BackgroundPrimaryColorPicker"
                                     AutomationProperties.AutomationId="StudioBackgroundPrimaryColorPicker"
@@ -575,7 +614,7 @@
                                     Color="{x:Bind ViewModel.BackgroundPrimaryColor, Mode=OneWay}"
                                     ColorChanged="OnBackgroundPrimaryColorChanged" />
                                 <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.IsGradientBackground, Mode=OneWay}">
-                                    <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="Color 2" />
+                                    <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="Second color" />
                                     <color:SwatchColorPicker
                                         x:Name="BackgroundSecondaryColorPicker"
                                         AutomationProperties.AutomationId="StudioBackgroundSecondaryColorPicker"
@@ -595,35 +634,8 @@
                                         ValueText="{x:Bind ViewModel.GradientDirectionText, Mode=OneWay}"
                                         Value="{x:Bind ViewModel.GradientDirectionDegrees, Mode=TwoWay}" />
                                 </StackPanel>
-                                <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="Solid" />
-                                <GridView
-                                    x:Name="SolidSwatches"
-                                    AutomationProperties.AutomationId="StudioSolidSwatches"
-                                    Margin="-3"
-                                    AutomationProperties.Name="Solid backgrounds"
-                                    SelectionChanged="OnSwatchSelectionChanged"
-                                    Style="{StaticResource StudioSwatchGridStyle}" />
-                                <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="Gradient presets" />
-                                <GridView
-                                    x:Name="GradientSwatches"
-                                    AutomationProperties.AutomationId="StudioGradientSwatches"
-                                    Margin="-3"
-                                    AutomationProperties.Name="Gradient backgrounds"
-                                    SelectionChanged="OnSwatchSelectionChanged"
-                                    Style="{StaticResource StudioSwatchGridStyle}" />
                             </StackPanel>
                         </StackPanel>
-                        <local:StudioSliderRow
-                            Title="Padding"
-                            GestureCompleted="{x:Bind ViewModel.EndGesture}"
-                            GestureStarted="{x:Bind ViewModel.BeginGesture}"
-                            Maximum="0.4"
-                            Minimum="0"
-                            SliderAutomationId="StudioPaddingSlider"
-                            Step="0.01"
-                            ToolTipService.ToolTip="The space between the edge of the video and the screen"
-                            ValueText="{x:Bind ViewModel.CanvasPaddingText, Mode=OneWay}"
-                            Value="{x:Bind ViewModel.CanvasPadding, Mode=TwoWay}" />
                     </StackPanel>
                     <!--  Screen: the screen recording's corners, its shadow, the click highlights, and its crop.  -->
                     <StackPanel
@@ -2397,8 +2409,13 @@
                                     VerticalAlignment="Center"
                                     Spacing="2">
                                     <TextBlock
+                                        AutomationProperties.AutomationId="StudioCaptionsScope"
+                                        Style="{StaticResource StudioSectionHeadingStyle}"
+                                        Text="{x:Bind ViewModel.CaptionScope, Mode=OneWay}"
+                                        TextWrapping="Wrap" />
+                                    <TextBlock
                                         AutomationProperties.AutomationId="StudioCaptionsCount"
-                                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                                        Style="{StaticResource StudioCaptionStyle}"
                                         Text="{x:Bind ViewModel.CaptionCountText, Mode=OneWay}"
                                         TextWrapping="Wrap" />
                                     <TextBlock
@@ -2409,9 +2426,23 @@
                                 </StackPanel>
                             </Grid>
 
+                            <StackPanel Visibility="{x:Bind ViewModel.HasCaptions, Mode=OneWay}">
+                                <CheckBox
+                                    AutomationProperties.AutomationId="StudioCaptionsDrawnCheckBox"
+                                    AutomationProperties.HelpText="{x:Bind ViewModel.CaptionDrawnNote, Mode=OneWay}"
+                                    Content="Show in video"
+                                    IsChecked="{x:Bind ViewModel.AreCaptionsDrawn, Mode=TwoWay}"
+                                    ToolTipService.ToolTip="Include these captions in the preview and permanently in the exported video" />
+                                <TextBlock
+                                    Style="{StaticResource StudioCaptionStyle}"
+                                    Text="{x:Bind ViewModel.CaptionDrawnNote, Mode=OneWay}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+
                             <StackPanel Spacing="6" Visibility="{x:Bind ViewModel.HasFinishedCaptions, Mode=OneWay}">
                                 <TextBlock
                                     AutomationProperties.AutomationId="StudioCaptionOutput"
+                                    Style="{StaticResource StudioCaptionStyle}"
                                     Text="{x:Bind ViewModel.CaptionOutputText, Mode=OneWay}"
                                     TextWrapping="Wrap" />
                                 <Button
@@ -2542,6 +2573,10 @@
                                         AutomationProperties.HeadingLevel="Level2"
                                         Style="{StaticResource BodyStrongTextBlockStyle}"
                                         Text="Review finished captions"
+                                        TextWrapping="Wrap" />
+                                    <TextBlock
+                                        Style="{StaticResource StudioCaptionStyle}"
+                                        Text="This draft isn’t saved or exported until you apply it."
                                         TextWrapping="Wrap" />
                                     <TextBlock
                                         AutomationProperties.AutomationId="StudioCaptionDraftPosition"
@@ -2725,8 +2760,8 @@
 
                             <Grid ColumnSpacing="8">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="2*" />
+                                    <ColumnDefinition Width="3*" />
                                 </Grid.ColumnDefinitions>
                                 <DropDownButton
                                     x:Name="CaptionImportButton"
@@ -2759,9 +2794,11 @@
                                     Grid.Column="1"
                                     HorizontalAlignment="Stretch"
                                     AutomationProperties.AutomationId="StudioCaptionsExportButton"
-                                    Content="Export"
+                                    AutomationProperties.Name="Export subtitles"
+                                    AutomationProperties.HelpText="{x:Bind ViewModel.CaptionExportNote, Mode=OneWay}"
                                     IsEnabled="{x:Bind ViewModel.CanExportCaptions, Mode=OneWay}"
-                                    ToolTipService.ToolTip="Write the video's captions to a file">
+                                    ToolTipService.ToolTip="Save a separate SRT or WebVTT file">
+                                    <TextBlock Text="Export subtitles" TextWrapping="Wrap" />
                                     <DropDownButton.Flyout>
                                         <MenuFlyout Placement="Bottom">
                                             <MenuFlyoutItem
@@ -2780,6 +2817,46 @@
                         </StackPanel>
 
                         <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.HasCaptions, Mode=OneWay}">
+                            <Expander
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                AutomationProperties.AutomationId="StudioCaptionsInVideoExpander"
+                                Header="Caption style"
+                                Visibility="{x:Bind ViewModel.AreCaptionsDrawn, Mode=OneWay}">
+                                <StackPanel Spacing="12">
+                                    <GridView
+                                        x:Name="CaptionLooks"
+                                        AutomationProperties.AutomationId="StudioCaptionsLooks"
+                                        AutomationProperties.Name="Caption look"
+                                        SelectedIndex="{x:Bind ViewModel.CaptionAppearanceIndex, Mode=TwoWay}"
+                                        Style="{StaticResource StudioSwatchGridStyle}" />
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Size" />
+                                        <local:StudioSegmented
+                                            HorizontalAlignment="Stretch"
+                                            local:StudioSegmentedChoice.KeepsLatestChoice="True"
+                                            AutomationProperties.AutomationId="StudioCaptionsSizeChoice"
+                                            AutomationProperties.Name="Caption size"
+                                            SelectedIndex="{x:Bind ViewModel.CaptionSizeIndex, Mode=TwoWay}">
+                                            <controls:SegmentedItem AutomationProperties.AutomationId="StudioCaptionsSizeSmall" Content="Small" />
+                                            <controls:SegmentedItem AutomationProperties.AutomationId="StudioCaptionsSizeMedium" Content="Medium" />
+                                            <controls:SegmentedItem AutomationProperties.AutomationId="StudioCaptionsSizeLarge" Content="Large" />
+                                        </local:StudioSegmented>
+                                    </StackPanel>
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Position" />
+                                        <local:StudioSegmented
+                                            HorizontalAlignment="Stretch"
+                                            local:StudioSegmentedChoice.KeepsLatestChoice="True"
+                                            AutomationProperties.AutomationId="StudioCaptionsPositionChoice"
+                                            AutomationProperties.Name="Caption position"
+                                            SelectedIndex="{x:Bind ViewModel.CaptionPositionIndex, Mode=TwoWay}">
+                                            <controls:SegmentedItem AutomationProperties.AutomationId="StudioCaptionsPositionBottom" Content="Bottom" />
+                                            <controls:SegmentedItem AutomationProperties.AutomationId="StudioCaptionsPositionTop" Content="Top" />
+                                        </local:StudioSegmented>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Expander>
                             <!--
                                 What the checks find is a warning mark on each row it is in. Next
                                 problem opens the next of them, and Auto fix makes the safe fixes;
@@ -3116,60 +3193,6 @@
                                 </StackPanel>
                             </Border>
                         </StackPanel>
-
-                        <!--
-                            Whether the captions are drawn into the picture, and how, folded away under
-                            the list: a tile for each look, drawn as the video draws it
-                            (StudioCaptionLookTile, added in code), and the size and the place as segments.
-                        -->
-                        <Expander
-                            HorizontalAlignment="Stretch"
-                            HorizontalContentAlignment="Stretch"
-                            AutomationProperties.AutomationId="StudioCaptionsInVideoExpander"
-                            Header="In the video"
-                            Visibility="{x:Bind ViewModel.HasCaptions, Mode=OneWay}">
-                            <StackPanel Spacing="8">
-                                <CheckBox
-                                    AutomationProperties.AutomationId="StudioCaptionsDrawnCheckBox"
-                                    Content="Draw captions on the video"
-                                    IsChecked="{x:Bind ViewModel.AreCaptionsDrawn, Mode=TwoWay}"
-                                    ToolTipService.ToolTip="Shows them in the preview, and puts them into the picture of what you export" />
-                                <StackPanel Spacing="12" Visibility="{x:Bind ViewModel.AreCaptionsDrawn, Mode=OneWay}">
-                                    <GridView
-                                        x:Name="CaptionLooks"
-                                        AutomationProperties.AutomationId="StudioCaptionsLooks"
-                                        AutomationProperties.Name="Caption look"
-                                        SelectedIndex="{x:Bind ViewModel.CaptionAppearanceIndex, Mode=TwoWay}"
-                                        Style="{StaticResource StudioSwatchGridStyle}" />
-                                    <StackPanel Spacing="4">
-                                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Size" />
-                                        <local:StudioSegmented
-                                            HorizontalAlignment="Stretch"
-                                            local:StudioSegmentedChoice.KeepsLatestChoice="True"
-                                            AutomationProperties.AutomationId="StudioCaptionsSizeChoice"
-                                            AutomationProperties.Name="Caption size"
-                                            SelectedIndex="{x:Bind ViewModel.CaptionSizeIndex, Mode=TwoWay}">
-                                            <controls:SegmentedItem AutomationProperties.AutomationId="StudioCaptionsSizeSmall" Content="Small" />
-                                            <controls:SegmentedItem AutomationProperties.AutomationId="StudioCaptionsSizeMedium" Content="Medium" />
-                                            <controls:SegmentedItem AutomationProperties.AutomationId="StudioCaptionsSizeLarge" Content="Large" />
-                                        </local:StudioSegmented>
-                                    </StackPanel>
-                                    <StackPanel Spacing="4">
-                                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Position" />
-                                        <local:StudioSegmented
-                                            HorizontalAlignment="Stretch"
-                                            local:StudioSegmentedChoice.KeepsLatestChoice="True"
-                                            AutomationProperties.AutomationId="StudioCaptionsPositionChoice"
-                                            AutomationProperties.Name="Caption position"
-                                            SelectedIndex="{x:Bind ViewModel.CaptionPositionIndex, Mode=TwoWay}">
-                                            <controls:SegmentedItem AutomationProperties.AutomationId="StudioCaptionsPositionBottom" Content="Bottom" />
-                                            <controls:SegmentedItem AutomationProperties.AutomationId="StudioCaptionsPositionTop" Content="Top" />
-                                        </local:StudioSegmented>
-                                    </StackPanel>
-                                </StackPanel>
-                                <TextBlock Style="{StaticResource StudioNoteStyle}" Text="{x:Bind ViewModel.CaptionDrawnNote}" />
-                            </StackPanel>
-                        </Expander>
                     </StackPanel>
 
                     <StackPanel x:Name="AudioPanel" Spacing="12" Visibility="Collapsed">

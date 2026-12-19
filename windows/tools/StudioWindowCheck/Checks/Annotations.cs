@@ -169,7 +169,7 @@ internal sealed partial class WindowChecks
                 _report.Check("one undo returns the annotation to its original position", vm.Annotations[0] == start, "60 drag samples");
             });
             CheckLensControls(editor);
-            CheckAnnotationSliders(editor, label);
+            CheckLiveSliders(editor, label);
         }
         finally
         {
@@ -177,7 +177,7 @@ internal sealed partial class WindowChecks
         }
     }
 
-    private void CheckAnnotationSliders(Editor editor, string label)
+    private void CheckLiveSliders(Editor editor, string label)
     {
         OnUi(() =>
         {
@@ -191,6 +191,11 @@ internal sealed partial class WindowChecks
             vm.AddTextAtPlayhead();
             root.UpdateLayout();
             CheckSlider("StudioAnnotationFillOpacitySlider", "Text fill opacity", 0, 0.05, 20, () => vm.AnnotationFillOpacity);
+
+            vm.ShowInspectorPanel(StudioInspectorPanel.Background);
+            root.UpdateLayout();
+            CheckSlider("StudioPaddingSlider", "Padding", 0, 0.01, 40, () => vm.CanvasPadding);
+            CheckSlider("StudioGradientDirectionSlider", "Gradient direction", 0, 1, 60, () => vm.GradientDirectionDegrees);
 
             void CheckSlider(string id, string name, double minimum, double step, int count, Func<double> read)
             {

@@ -12,7 +12,7 @@ namespace TinyClips.App.Controls.Studio;
 /// One clip on the primary clip strip: its name and how long it plays on the timeline. The
 /// strip places it and handles what is done to it; to screen readers it is an item of the
 /// strip's list, which can be selected and pressed. A selected clip is the one the inspectors
-/// edit. It has a visual state called Selected and one called Unselected.
+/// edit. A lone recording can show just the name, keeping its focus, menu and drop edges.
 /// </summary>
 public sealed partial class StudioClipTile : UserControl
 {
@@ -46,16 +46,15 @@ public sealed partial class StudioClipTile : UserControl
     /// <summary>What a screen reader says for the clip, such as "Clip 2 of 3: Intro, 4.5 seconds".</summary>
     internal string Description => _item?.AccessibleName ?? string.Empty;
 
-    /// <summary>Shows a clip in a tile of the given width, and tells screen readers what changed.</summary>
-    internal void Update(StudioClipStripItem item, double width)
+    /// <summary>Shows a clip and tells screen readers what changed.</summary>
+    internal void Update(StudioClipStripItem item)
     {
         var old = Description;
         var indexChanged = _item is null || _item.Index != item.Index;
         _item = item;
-        Width = width;
         NameText.Text = item.Name;
         DurationText.Text = item.DurationText;
-        ToolTipService.SetToolTip(this, item.Name);
+        ToolTipService.SetToolTip(this, $"{item.Name} ({item.DurationText}). Drop videos before or after this clip.");
 
         if (indexChanged)
         {
@@ -65,6 +64,7 @@ public sealed partial class StudioClipTile : UserControl
         // Only the selected clip is a stop of the Tab key: the arrow keys go from clip to clip.
         IsTabStop = item.IsSelected;
         SetSelected(item.IsSelected);
+        ShowSelection();
 
         var description = Description;
         if (description != old
@@ -90,7 +90,6 @@ public sealed partial class StudioClipTile : UserControl
         }
 
         _isSelected = isSelected;
-        ShowSelection();
         if (FrameworkElementAutomationPeer.FromElement(this) is not { } peer)
         {
             return;
@@ -108,7 +107,7 @@ public sealed partial class StudioClipTile : UserControl
     }
 
     private void ShowSelection() =>
-        VisualStateManager.GoToState(this, _isSelected ? "Selected" : "Unselected", false);
+        VisualStateManager.GoToState(this, _track.IsCompact ? "Compact" : _isSelected ? "Selected" : "Unselected", false);
 
     private void OnTapped(object sender, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs e)
     {

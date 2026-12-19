@@ -252,14 +252,14 @@ public sealed partial class StudioViewModel
             {
                 _arePanelsPutAwayForEmptyPlan = true;
                 SetTimelineExpanded(false);
-                SetInspectorExpanded(false);
+                _wantsInspector = false;
             }
         }
         else if (_arePanelsPutAwayForEmptyPlan && !IsPlanOnly)
         {
             _arePanelsPutAwayForEmptyPlan = false;
             SetTimelineExpanded(true);
-            SetInspectorExpanded(true);
+            _wantsInspector = true;
         }
     }
 

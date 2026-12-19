@@ -307,8 +307,14 @@ enum StudioPlanPaneWidth {
     static let maximum: Double = 560
     /// How far one arrow key press, or one VoiceOver adjustment, moves the edge.
     static let keyboardStep: Double = 16
-    /// The least the preview keeps while the plan is shown.
+    /// Keep a useful preview unless the user explicitly asks to squeeze in both panes.
+    static let preferredPreviewWidth: Double = 480
     static let minimumPreviewWidth: Double = 280
+
+    static func prefersSinglePane(width: Double) -> Bool {
+        let inspector = Double(StudioInspectorMetrics.railWidth + StudioInspectorMetrics.panelWidth)
+        return width < minimum + preferredPreviewWidth + inspector + 3
+    }
 
     static func clamped(_ width: Double) -> Double {
         guard width.isFinite else { return defaultWidth }
@@ -441,39 +447,38 @@ struct StudioPlanSidebar: View {
     }
 
     private func header(_ segments: [StudioPlanSegment]) -> some View {
-        HStack(alignment: .center, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
                 Text("Plan")
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
-                Text(StudioPlanText.summary(segments))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                Button("Chapters", systemImage: "list.bullet.rectangle") {
+                    viewModel.beginChapterReview()
+                    isReviewingChapters = true
+                }
+                .buttonStyle(.borderless)
+                .help("Review and copy chapter timestamps")
+                .accessibilityLabel("Review chapters")
+                .accessibilityHint("Review and copy timestamps. Chapters are not embedded in the video.")
+                .popover(isPresented: $isReviewingChapters) {
+                    StudioChapterReviewPopover(viewModel: viewModel)
+                        .onDisappear { viewModel.endChapterReview() }
+                }
+                Button {
+                    viewModel.addSegment()
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .buttonStyle(.borderless)
+                .help("Add Segment")
+                .accessibilityLabel("Add Segment")
+                .disabled(!viewModel.canEditPlan || segments.count >= StudioPlanTemplate.maxSegments)
+                templatesMenu
             }
-            Spacer(minLength: 4)
-            Button {
-                viewModel.addSegment()
-            } label: {
-                Image(systemName: "plus")
-            }
-            .buttonStyle(.borderless)
-            .help("Add Segment")
-            .accessibilityLabel("Add Segment")
-            .disabled(!viewModel.canEditPlan || segments.count >= StudioPlanTemplate.maxSegments)
-            Button {
-                viewModel.beginChapterReview()
-                isReviewingChapters = true
-            } label: {
-                Image(systemName: "list.bullet.rectangle")
-            }
-            .buttonStyle(.borderless)
-            .help("Review chapters")
-            .accessibilityLabel("Review chapters")
-            .popover(isPresented: $isReviewingChapters) {
-                StudioChapterReviewPopover(viewModel: viewModel)
-                    .onDisappear { viewModel.endChapterReview() }
-            }
-            templatesMenu
+            Text(StudioPlanText.summary(segments))
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
@@ -746,7 +751,7 @@ private struct StudioChapterReviewPopover: View {
         let preview = StudioPlanChapters.preview(rows)
         VStack(alignment: .leading, spacing: 12) {
             Text("Review chapters").font(.headline).accessibilityAddTraits(.isHeader)
-            Text("Review the public titles. Leaving out a label does not change the video.")
+            Text("Review and copy timestamps and public titles. Chapters are not embedded in the video.")
                 .foregroundStyle(.secondary)
             if review == nil {
                 Text("Chapter times are unavailable. Reopen the project and try again.")

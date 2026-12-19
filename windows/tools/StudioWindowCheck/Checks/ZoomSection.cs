@@ -68,7 +68,7 @@ internal sealed partial class WindowChecks
         // What each of the new controls is called, as a screen reader says it.
         (string Id, string Name)[] called =
         [
-            ("StudioAddZoomButton", "Add zoom"), ("StudioZoomLane", "Zooms"), ("StudioZoom_0", FirstZoomName),
+            ("StudioAddZoomButton", "Add zoom effect"), ("StudioZoomLane", "Zooms"), ("StudioZoom_0", FirstZoomName),
             ("StudioPreviousZoomButton", "Previous zoom"), ("StudioZoomPositionText", "Zoom 1 of 3"), ("StudioZoomRangeText", "2.0 to 5.0 seconds"), ("StudioNextZoomButton", "Next zoom"),
             ("StudioZoomSectionAddButton", "Add zoom"), ("StudioSuggestZoomsButton", "Suggest zooms"),
             ("StudioZoomScaleSlider", "Zoom level"), ("StudioZoomFocusChoice", "Focus"), ("StudioZoomFocusPoint", "Fixed point"), ("StudioZoomFocusPointer", "Follow pointer"),

@@ -80,11 +80,21 @@ public sealed partial class StudioTimeline : UserControl
     private bool _updatingScale;
     private int _narrationRows;
 
-    private FrameworkElement CreateNavigation()
+    private StackPanel CreateNavigation()
     {
         var navigation = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        var pan = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center };
-        var zoom = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        var pan = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center };
+        var zoom = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center };
+        var title = new TextBlock
+        {
+            Text = "Timeline zoom",
+            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+            Margin = new Thickness(0, 0, 4, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        AutomationProperties.SetAccessibilityView(title, AccessibilityView.Raw);
+        AutomationProperties.SetHelpText(_scale, "Magnify the timeline without changing the video.");
+        pan.Children.Add(title);
         navigation.Children.Add(pan);
         navigation.Children.Add(zoom);
         AutomationProperties.SetAutomationId(navigation, "StudioTimelineNavigation");
@@ -297,14 +307,6 @@ public sealed partial class StudioTimeline : UserControl
     }
 
     private void OnPastEndNarrationClick(object sender, RoutedEventArgs e) => ViewModel.SelectSound(ViewModel.Narrations[0].Id);
-
-    private void OnClipMenuOpening(object sender, object e)
-    {
-        if (ClipStrip.Track.SelectedItem is { } clip)
-        {
-            ClipStrip.Track.FillClipMenu((MenuFlyout)sender, clip);
-        }
-    }
 
     // A paused playhead goes on to where the new scene has been entered, and no scene can be
     // split again that close to its end. Split is then switched off by what it did. The focus

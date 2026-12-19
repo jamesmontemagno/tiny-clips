@@ -252,14 +252,15 @@ private struct GuideWindowView: View {
                 ])
             }
             sectionCard(title: "Tell the story on the timeline", icon: "timeline.selection") {
+                feature("Make room for the preview", "For a single recording, choose Show Track to see the full clip strip. Collapse the timeline to keep just playback, frame steps, and time. In a narrow window, switch between Plan and the inspector or choose Both Panes.")
                 feature("Scenes and zooms", "Scenes change the layout partway through. Add zooms by hand or use Suggest Zooms to propose them from recorded clicks; adjust the ranges and focal points.")
                 feature("Cuts and speed", "Remove a range or speed it up/slow it down. Speed ranges run from 0.25× to 8×; changed-speed stretches play without sound. Select an edit to adjust or delete it.")
                 feature("Annotations", "Add arrows, callouts, text, emoji, or redactions, or choose Shapes for a rectangle, ellipse, star, heart, checkmark, and more. Attach them to the recording so they follow zooms, or to the frame so they stay in place.")
                 feature("Magnify a detail", "Choose Annotate → Magnify at the playhead. Drag the lens over a detail, resize it from the rim, and trim its duration on the timeline. Adjust Zoom, Size, and Glass optics. Under Advanced, choose Screen to follow a recorded point or Frame to stay put. Video plays inside the lens, below captions and other markup.")
             }
             sectionCard(title: "Captions and exports", icon: "captions.bubble") {
-                feature("Generate, import, and review", "Generate captions on device on macOS 26 or later with supported hardware, or import SRT/WebVTT. Correct text and timing, split/merge cues, and review Auto Fix results.")
-                feature("Draw or provide a file", "Drawing captions onto the picture is optional and off by default. Viewers cannot turn these off; export SRT or WebVTT too when selectable captions matter.")
+                feature("Generate, import, and review", "On supported Macs with macOS 26 or later, generate captions on device. Choose Finished video to include all audible clips and narration. You can also import SRT or WebVTT. Correct text and timing, split or merge cues, and review Auto Fix results.")
+                feature("Choose how captions appear", "Check the active track in Captions. Show in video permanently adds its text to the exported movie and is off by default. Export subtitles saves a separate SRT or WebVTT file either way.")
                 feature("Export MP4", "Choose a resolution and quality in Export. Check the shown pixel size and estimated file size; Studio remembers your choices and does not upscale the canvas.")
             }
             sectionCard(title: "Keep your work editable", icon: "folder") {

@@ -1194,11 +1194,11 @@ struct StudioAnnotationPreviewLayer: View {
     }
 
     private func endDrag() {
-        if drag?.isMoving == true {
-            viewModel.endGesture()
-        }
+        guard drag != nil else { return }
+        if drag?.isMoving == true { viewModel.endGesture() }
         drag = nil
         guides = Guides()
+        viewModel.setPreviewPressed(false)
     }
 
     private func view(_ point: StudioAnnotationPoint) -> CGPoint {
@@ -1341,6 +1341,7 @@ struct StudioAnnotationPreviewLayer: View {
         DragGesture(minimumDistance: 0, coordinateSpace: .named(space))
             .onChanged { value in
                 if drag == nil, viewModel.annotations.indices.contains(handle.index) {
+                    viewModel.setPreviewPressed(true)
                     viewModel.selectAnnotation(handle.index)
                     drag = Drag(
                         index: handle.index,

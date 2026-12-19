@@ -10,14 +10,18 @@ using TinyClips.Core.Studio.Editing;
 namespace TinyClips.App.Controls.Studio;
 
 /// <summary>
-/// Add clip and the scrollable clip track, with a project playhead below for multi-clip or narrated videos.
-/// The window owns the pickers and the recorder.
+/// Clip actions, the drop target and timeline navigation. A lone recording starts with just its
+/// name; the full track adds the project playhead. The window owns the pickers and the recorder.
 /// </summary>
 public sealed partial class StudioClipStripView : UserControl
 {
     private readonly StudioViewModel _viewModel;
     private readonly StudioClipTrack _track;
+    private readonly DropDownButton _clipButton;
     private readonly DropDownButton _addButton;
+    private readonly Button _trackToggle;
+    private readonly StackPanel _navigation;
+    private bool _showSingleClipTrack;
     private readonly ProgressBar _progress;
     private readonly Slider _playhead;
     private readonly Grid _playheadRow = new() { Visibility = Visibility.Collapsed };
@@ -25,24 +29,38 @@ public sealed partial class StudioClipStripView : UserControl
     private MenuFlyoutItem? _recordAtPlayheadItem;
     private bool _isUpdatingPlayhead;
 
-    internal StudioClipStripView(StudioViewModel viewModel, FrameworkElement navigation)
+    internal StudioClipStripView(StudioViewModel viewModel, StackPanel navigation)
     {
         _viewModel = viewModel;
+        _navigation = navigation;
         _track = new StudioClipTrack(viewModel);
         _track.AddRequested += (_, request) => AddRequested?.Invoke(this, request);
         IsTabStop = false;
 
-        _addButton = new DropDownButton
+        var menu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
+        menu.Opening += (_, _) =>
         {
-            Content = "Add clip",
-            Flyout = BuildAddMenu(),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 0, 4),
+            if (_track.SelectedItem is { } clip) _track.FillClipMenu(menu, clip);
         };
+        _clipButton = new DropDownButton { Content = "Clip", Flyout = menu };
+        AutomationProperties.SetName(_clipButton, "Clip");
+        AutomationProperties.SetAutomationId(_clipButton, "StudioClipMenuButton");
+        AutomationProperties.SetHelpText(_clipButton, "Split, move or remove the selected clip.");
+        ToolTipService.SetToolTip(_clipButton, "Split, move or remove the selected clip");
+
+        _addButton = new DropDownButton { Content = "Add clip", Flyout = BuildAddMenu() };
         AutomationProperties.SetName(_addButton, "Add clip");
         AutomationProperties.SetAutomationId(_addButton, "StudioAddClipButton");
         AutomationProperties.SetHelpText(_addButton, "Add a video to the end of the timeline, or at the playhead.");
         ToolTipService.SetToolTip(_addButton, "Add a video, or record another segment");
+
+        _trackToggle = new Button { Style = (Style)Application.Current.Resources["SubtleButtonStyle"] };
+        AutomationProperties.SetAutomationId(_trackToggle, "StudioClipTrackToggle");
+        _trackToggle.Click += (_, _) =>
+        {
+            _showSingleClipTrack = !_showSingleClipTrack;
+            Refresh();
+        };
 
         _progress = new ProgressBar { IsIndeterminate = true, Visibility = Visibility.Collapsed };
         AutomationProperties.SetName(_progress, "Adding clips");
@@ -65,14 +83,22 @@ public sealed partial class StudioClipStripView : UserControl
         Grid.SetColumn(_playhead, 1);
         _playheadRow.Children.Add(_playhead);
 
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
+            Spacing = 6, Children = { _clipButton, _addButton },
+        };
         var strip = new Grid { ColumnSpacing = 8 };
         strip.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         strip.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         strip.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        strip.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Grid.SetColumn(_track, 1);
-        Grid.SetColumn(navigation, 2);
-        strip.Children.Add(_addButton);
+        Grid.SetColumn(_trackToggle, 2);
+        Grid.SetColumn(navigation, 3);
+        strip.Children.Add(actions);
         strip.Children.Add(_track);
+        strip.Children.Add(_trackToggle);
         strip.Children.Add(navigation);
         Content = new StackPanel
         {
@@ -167,6 +193,8 @@ public sealed partial class StudioClipStripView : UserControl
             case nameof(StudioViewModel.ClipStrip):
             case nameof(StudioViewModel.SelectedClip):
             case nameof(StudioViewModel.IsAddingClips):
+            case nameof(StudioViewModel.CanEditClips):
+            case nameof(StudioViewModel.CanAddClips):
                 Refresh();
                 break;
             case nameof(StudioViewModel.ProjectPlayhead):
@@ -178,11 +206,21 @@ public sealed partial class StudioClipStripView : UserControl
 
     private void Refresh()
     {
-        _track.Update();
+        var simple = _viewModel.ClipStrip.Count == 1 && !_viewModel.IsPlanned && _viewModel.Narrations.Length == 0;
+        var compact = simple && !_showSingleClipTrack;
+        _track.Update(compact);
+        _clipButton.IsEnabled = _viewModel.CanEditClips && !_viewModel.IsPlanOnly;
         _addButton.IsEnabled = _viewModel.CanAddClips && !_viewModel.IsAddingClips;
         _progress.Visibility = _viewModel.IsAddingClips ? Visibility.Visible : Visibility.Collapsed;
-        _playheadRow.Visibility = _viewModel.ClipStrip.Count > 1 || _viewModel.Narrations.Length > 0
-            ? Visibility.Visible : Visibility.Collapsed;
+        _navigation.Orientation = compact ? Orientation.Horizontal : Orientation.Vertical;
+
+        if (!simple && _trackToggle.FocusState != FocusState.Unfocused) _track.FocusSelected();
+        _trackToggle.Visibility = simple ? Visibility.Visible : Visibility.Collapsed;
+        _trackToggle.Content = compact ? "Show track" : "Hide track";
+        AutomationProperties.SetName(_trackToggle, compact ? "Show clip track" : "Hide clip track");
+        ToolTipService.SetToolTip(_trackToggle, compact ? "Show the clip track and project playhead" : "Show only the clip name");
+        if (compact) StudioFocus.Move(_playhead.FocusState, _trackToggle);
+        _playheadRow.Visibility = !compact && _viewModel.ProjectDuration > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdatePlayhead();
     }
 

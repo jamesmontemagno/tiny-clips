@@ -45,18 +45,33 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center">
-                <TextBlock Style="{StaticResource StudioPlanTitleStyle}" Text="Plan" />
-                <TextBlock
-                    x:Name="SummaryText"
-                    AutomationProperties.AutomationId="StudioPlanSummary"
-                    Style="{StaticResource StudioPlanCaptionStyle}"
-                    Text="{x:Bind ViewModel.PlanSummary, Mode=OneWay}"
-                    TextTrimming="CharacterEllipsis" />
-            </StackPanel>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <TextBlock VerticalAlignment="Center" Style="{StaticResource StudioPlanTitleStyle}" Text="Plan" />
+            <TextBlock
+                x:Name="SummaryText"
+                Grid.Row="1"
+                Grid.ColumnSpan="4"
+                AutomationProperties.AutomationId="StudioPlanSummary"
+                Style="{StaticResource StudioPlanCaptionStyle}"
+                Text="{x:Bind ViewModel.PlanSummary, Mode=OneWay}"
+                TextTrimming="CharacterEllipsis" />
+            <Button
+                x:Name="ReviewChaptersButton"
+                Grid.Column="1"
+                Padding="8,5"
+                VerticalAlignment="Center"
+                AutomationProperties.AutomationId="StudioPlanChaptersButton"
+                AutomationProperties.Name="Review chapters"
+                AutomationProperties.HelpText="Review and copy timestamps. Chapters are not embedded in the video."
+                Click="OnReviewChaptersClick"
+                Content="Chapters"
+                ToolTipService.ToolTip="Review and copy chapter timestamps" />
             <Button
                 x:Name="AddSegmentButton"
-                Grid.Column="1"
+                Grid.Column="2"
                 VerticalAlignment="Center"
                 AutomationProperties.AutomationId="StudioPlanAddSegmentButton"
                 AutomationProperties.Name="Add segment"
@@ -64,16 +79,6 @@
                 Style="{StaticResource StudioPlanIconButtonStyle}"
                 ToolTipService.ToolTip="Add segment">
                 <FontIcon FontSize="16" Glyph="&#xE710;" />
-            </Button>
-            <Button
-                x:Name="ReviewChaptersButton"
-                Grid.Column="2"
-                VerticalAlignment="Center"
-                AutomationProperties.Name="Review chapters"
-                Click="OnReviewChaptersClick"
-                Style="{StaticResource StudioPlanIconButtonStyle}"
-                ToolTipService.ToolTip="Review chapters">
-                <FontIcon FontSize="16" Glyph="&#xE8FD;" />
             </Button>
             <DropDownButton
                 x:Name="TemplatesButton"
@@ -233,6 +238,7 @@
                         </Grid.ColumnDefinitions>
                         <Button
                             x:Name="RecordSegmentButton"
+                            Padding="6,5"
                             HorizontalAlignment="Stretch"
                             AutomationProperties.AutomationId="StudioPlanRecordButton"
                             Click="OnRecordSegmentClick"

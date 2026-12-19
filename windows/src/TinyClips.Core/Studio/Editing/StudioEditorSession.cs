@@ -93,7 +93,7 @@ public sealed partial class StudioEditorSession
     // edit cannot start before the image is taken in.
     private bool _isImportingBackground;
     private int? _selectedZoomIndex;
-    private bool _zoomFocusDragChanged;
+    private bool _geometryDragChanged;
     private double _playhead;
 
     // Read on the threads the preview raises its events on.
@@ -725,11 +725,10 @@ public sealed partial class StudioEditorSession
         var couldRedo = model.CanRedo;
         model.CommitEditingGroup();
         FinishAnnotationPreview();
-        var geometryDragChanged = _annotationDragChanged || _zoomFocusDragChanged;
+        var geometryDragChanged = _geometryDragChanged;
         if (geometryDragChanged)
         {
-            _annotationDragChanged = false;
-            _zoomFocusDragChanged = false;
+            _geometryDragChanged = false;
             if (!_isClosed && _hasUnsavedEdits)
             {
                 ScheduleSave();
@@ -750,7 +749,15 @@ public sealed partial class StudioEditorSession
     public void SetCanvasAspect(StudioCanvasAspect aspect) => Edit(model => model.SetCanvasAspect(aspect));
     public void SetCanvasSize(StudioCanvasDimensions? size) => Edit(model => model.SetCanvasSize(size));
 
-    public void SetCanvasPadding(double value) => Edit(model => model.SetCanvasPadding(value));
+    public void SetCanvasPadding(double value) =>
+        EditCanvasGesture(StudioEditorChanges.CanvasPadding, model => model.SetCanvasPadding(value));
+
+    public void SetGradientDirection(double degrees) => EditCanvasGesture(StudioEditorChanges.GradientDirection, model =>
+    {
+        var background = model.Project.Canvas.Background;
+        model.SetBackground(StudioBackgroundStyle.Gradient, null, background.Primary, background.Secondary,
+            gradientDirectionDegrees: degrees);
+    });
 
     /// <summary>
     /// Fills the canvas with a solid or gradient preset. The preset's id is stored next to the
@@ -906,7 +913,8 @@ public sealed partial class StudioEditorSession
             ShowInspectorPanel(StudioInspectorPanel.Camera);
         }
 
-        EditCurrentScene(model => model.MoveBubbleTopLeft(x, y, canvasWidth, canvasHeight));
+        HoldSceneForDrag();
+        EditCanvasGesture(StudioEditorChanges.CameraPlacement, model => model.MoveBubbleTopLeft(x, y, canvasWidth, canvasHeight));
     }
 
     public void SetCameraMirror(bool isMirrored) => Edit(model => model.SetCameraMirror(isMirrored));
@@ -1097,14 +1105,7 @@ public sealed partial class StudioEditorSession
             return result;
         }
 
-        if (!_zoomFocusDragChanged)
-        {
-            CancelScheduledSave();
-            _zoomFocusDragChanged = true;
-        }
-        _hasUnsavedEdits = true;
-        SyncPreview();
-        RaiseChanged(StudioEditorChanges.ZoomFocus);
+        PublishGestureSample(StudioEditorChanges.ZoomFocus);
         return result;
     }
 
@@ -1217,6 +1218,34 @@ public sealed partial class StudioEditorSession
             change(model);
             return null;
         });
+
+    // These gestures affect the picture, not the time map or selection. Do not rebuild the
+    // timeline or move the panes for each sample. Keys and automation still edit once.
+    private void EditCanvasGesture(StudioEditorChanges changes, Action<StudioEditorModel> change)
+    {
+        if (!IsEditable || Model is not { IsGroupingEdits: true } model)
+        {
+            Edit(change);
+            return;
+        }
+
+        var before = model.Manifest;
+        change(model);
+        if (!ReferenceEquals(before, model.Manifest)) PublishGestureSample(changes);
+    }
+
+    private void PublishGestureSample(StudioEditorChanges changes, StudioAnnotation? previous = null)
+    {
+        if (!_geometryDragChanged)
+        {
+            CancelScheduledSave();
+            _geometryDragChanged = true;
+        }
+        _hasUnsavedEdits = true;
+        if (changes is StudioEditorChanges.AnnotationGeometry or StudioEditorChanges.ZoomFocus) SyncPreview();
+        else RequestAnnotationPreview();
+        RaiseChanged(changes, previous);
+    }
 
     // An edit to the scene the playhead is in: its layout, its bubble, its split, or how long the
     // move into it takes.
@@ -1591,8 +1620,14 @@ public sealed partial class StudioEditorSession
     /// </summary>
     public void ScrubProject(double projectTime)
     {
-        if (!IsEditable || Model is not { IsTimeline: true } model)
+        if (!IsEditable || Model is not { } model)
         {
+            return;
+        }
+
+        if (!model.IsTimeline)
+        {
+            Scrub(model.GetSourceTime(projectTime));
             return;
         }
 
@@ -1772,7 +1807,7 @@ public sealed partial class StudioEditorSession
 
         if (_captionReplay is { } replay && (model.IsTimeline ? position : model.GetOutputTime(position)) >= replay.End)
         {
-            SeekCaptionPassage(replay.Start);
+            ScrubProject(replay.Start);
             return;
         }
 
@@ -1839,7 +1874,7 @@ public sealed partial class StudioEditorSession
         IsPlaying = false;
         if (_captionReplay is { } replay)
         {
-            SeekCaptionPassage(replay.Start);
+            ScrubProject(replay.Start);
             return;
         }
 

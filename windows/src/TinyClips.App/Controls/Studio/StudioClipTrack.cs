@@ -76,7 +76,6 @@ public sealed partial class StudioClipTrack : UserControl
         {
             Orientation = Orientation.Horizontal,
             Spacing = 0,
-            Padding = new Thickness(0, 2, 0, 6),
         };
         _scroll = new ScrollViewer
         {
@@ -92,6 +91,10 @@ public sealed partial class StudioClipTrack : UserControl
         AutomationProperties.SetAutomationId(this, "StudioClipTrack");
         AutomationProperties.SetHelpText(this, "The clips of the timeline, in order. Choose one to edit it.");
 
+        SizeChanged += (_, e) =>
+        {
+            if (e.PreviousSize.Width != e.NewSize.Width) FitTiles();
+        };
         DragOver += OnDragOver;
         DragLeave += (_, _) => ClearDropEdge();
         Drop += OnDrop;
@@ -105,16 +108,20 @@ public sealed partial class StudioClipTrack : UserControl
     /// <summary>The clip the inspectors edit, as the strip last showed it.</summary>
     internal StudioClipStripItem? SelectedItem => SelectedTile?.Item;
 
-    /// <summary>Shows the clips of the editor: as many tiles as it has clips, and a join between each two.</summary>
-    internal void Update()
+    internal bool IsCompact { get; private set; }
+
+    /// <summary>A lone clip can show just its name without replacing the drop or keyboard target.</summary>
+    internal void Update(bool compact)
     {
         var strip = _viewModel.ClipStrip;
         var canEdit = _viewModel.CanEditClips;
-        if (ReferenceEquals(strip, _shown) && canEdit == _joinsAreEnabled)
+        if (ReferenceEquals(strip, _shown) && canEdit == _joinsAreEnabled && compact == IsCompact)
         {
             return;
         }
 
+        IsCompact = compact;
+        _row.Padding = compact ? new Thickness(0) : new Thickness(0, 2, 0, 6);
         _shown = strip;
         _joinsAreEnabled = canEdit;
         while (_tiles.Count < strip.Count)
@@ -134,13 +141,14 @@ public sealed partial class StudioClipTrack : UserControl
         for (var index = 0; index < strip.Count; index++)
         {
             var item = strip[index];
-            _tiles[index].Update(item, single ? double.NaN : GetTileWidth(item));
+            _tiles[index].Update(item);
             if (index > 0)
             {
                 UpdateJoin(_joins[index - 1], strip[index - 1], item, canEdit);
             }
         }
 
+        FitTiles();
         if (SelectedTile is { } selected)
         {
             DispatcherQueue.TryEnqueue(() => selected.StartBringIntoView());
@@ -241,7 +249,7 @@ public sealed partial class StudioClipTrack : UserControl
         FocusSelected();
     }
 
-    /// <summary>Shared by the toolbar's Clip menu and each tile's context menu.</summary>
+    /// <summary>Shared by the strip's Clip menu and each tile's context menu.</summary>
     internal void FillClipMenu(MenuFlyout flyout, StudioClipStripItem item)
     {
         flyout.Items.Clear();
@@ -356,8 +364,26 @@ public sealed partial class StudioClipTrack : UserControl
         }
     }
 
-    private static double GetTileWidth(StudioClipStripItem item) =>
-        Math.Clamp(Math.Round(item.Duration * PixelsPerSecond), MinTileWidth, MaxTileWidth);
+    // Shrink duration-proportional tiles together before scrolling, without shrinking the joins
+    // or the minimum width needed to read a name. A lone clip fills the whole drop target.
+    private void FitTiles()
+    {
+        if (_tiles.Count == 1)
+        {
+            _tiles[0].Width = double.NaN;
+            return;
+        }
+
+        static double Extra(StudioClipTile tile) =>
+            Math.Clamp(tile.Item.Duration * PixelsPerSecond, MinTileWidth, MaxTileWidth) - MinTileWidth;
+        var room = ActualWidth - _joins.Sum(join => join.Width + join.Margin.Left + join.Margin.Right)
+            - _tiles.Count * MinTileWidth;
+        var scale = Math.Clamp(room / Math.Max(1, _tiles.Sum(Extra)), 0, 1);
+        foreach (var tile in _tiles)
+        {
+            tile.Width = MinTileWidth + Math.Floor(Extra(tile) * scale);
+        }
+    }
 
     // What comes in at a clip's start: a cut, a fade through a color, or a dissolve.
     private Button CreateJoin()

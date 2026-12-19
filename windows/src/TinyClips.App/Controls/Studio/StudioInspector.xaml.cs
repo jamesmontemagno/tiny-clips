@@ -37,7 +37,7 @@ namespace TinyClips.App.Controls.Studio;
 public sealed partial class StudioInspector : UserControl
 {
     // Two groups of the rail are this far apart, and the line between them is in the middle of it.
-    private const double RailGroupGap = 9;
+    private const double RailGroupGap = 7;
     private const double RailLineInset = 12;
 
     private readonly List<StudioInspectorPanel> _railPanels = [];
@@ -189,6 +189,9 @@ public sealed partial class StudioInspector : UserControl
         SyncAnnotationStyleChips();
         AnnotationAdvancedGroup.IsExpanded = s_isAnnotationAdvancedExpanded;
     }
+
+    // Native segmented choices can outlive the window. Their x:Bind callbacks cache the model.
+    internal void Detach() => Bindings.StopTracking();
 
     private void OnUnloaded(object sender, RoutedEventArgs e) =>
         ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
@@ -472,7 +475,7 @@ public sealed partial class StudioInspector : UserControl
 
     private void OnRailPreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (!ViewModel.IsInspectorExpanded && e.Key is VirtualKey.Enter or VirtualKey.Space)
+        if (!ViewModel.IsInspectorExpanded && e.Key == VirtualKey.Enter && IsChosenRailItem(e.OriginalSource))
         {
             ViewModel.ShowInspectorPanel(ViewModel.InspectorPanel);
             e.Handled = true;
@@ -537,6 +540,29 @@ public sealed partial class StudioInspector : UserControl
         {
             _isSyncingRail = false;
         }
+        FitRail();
+    }
+
+    private void OnRailViewportSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.PreviousSize.Height != e.NewSize.Height) FitRail();
+    }
+
+    private void FitRail()
+    {
+        if (_railItems.Count == 0 || RailScroll.ActualHeight == 0) return;
+        var room = RailScroll.ActualHeight - 4 - RailGroupGap * _railGroupStarts.Count;
+        var height = Math.Clamp(Math.Floor(room / _railItems.Count), 24, 42);
+        foreach (var item in _railItems)
+        {
+            var content = (StackPanel)item.Content;
+            var glyph = (FontIcon)content.Children[0];
+            glyph.Visibility = height >= 34 ? Visibility.Visible : Visibility.Collapsed;
+            glyph.FontSize = height >= 40 ? 16 : 14;
+            content.Spacing = height >= 40 ? 2 : 0;
+            item.MinHeight = height;
+        }
+        if (RailList.SelectedItem is ListViewItem selected) selected.StartBringIntoView();
     }
 
     /// <summary>
