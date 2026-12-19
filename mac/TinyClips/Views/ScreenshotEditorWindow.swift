@@ -616,6 +616,7 @@ private struct ScreenshotLookPicker: View {
         let title = look?.name ?? "Custom"
         let style = look?.style ?? editor.lookStyle
         let selected = look?.id == active?.id
+        let changed = selected && modified
         return HStack(spacing: 6) {
             Button {
                 guard editor.canApplyLook else { return }
@@ -627,6 +628,7 @@ private struct ScreenshotLookPicker: View {
                     ScreenshotLookPreview(style: style)
                     VStack(alignment: .leading) {
                         Text(title).lineLimit(1)
+                        if changed { Text("Modified").font(.caption).foregroundStyle(.secondary) }
                         if style.canvas.backdrop == .keep {
                             Text("Keep backdrop").font(.caption).foregroundStyle(.secondary)
                         }
@@ -639,7 +641,7 @@ private struct ScreenshotLookPicker: View {
             }
             .buttonStyle(.plain)
             .background(selected ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 6))
-            .accessibilityLabel("\(title)\(style.canvas.backdrop == .keep ? ", keep backdrop" : "")")
+            .accessibilityLabel("\(title)\(changed ? ", modified" : "")\(style.canvas.backdrop == .keep ? ", keep backdrop" : "")")
             .accessibilityAddTraits(selected ? .isSelected : [])
             .help(look == nil ? "Keep current values without a saved style." : title)
             .disabled(!editor.canApplyLook)
@@ -1930,6 +1932,9 @@ extension ScreenshotPropertyInspector {
                 pointerSlider("Stroke width", value: pointerBinding(\.strokeWidth), range: 0...20, suffix: "px")
 
                 Toggle("Drop shadow", isOn: pointerBinding(\.shadow.enabled))
+                if viewModel.isStyleDraft {
+                    Text("Large pointers scale down to fit smaller images.").font(.caption).foregroundStyle(.secondary)
+                }
                 if !viewModel.isStyleDraft && viewModel.selectedTool == .pointer {
                     Button("Place pointer at center") { viewModel.placePointerAtCenter() }
                         .accessibilityHint("Adds a pointer at the center and selects it for adjustment.")
@@ -2066,13 +2071,8 @@ extension ScreenshotPropertyInspector {
                 }
 
                 SwatchColorPicker(label: "Text color", color: primaryColorBinding, supportsOpacity: true)
-                if viewModel.isStyleDraft {
-                    SwatchColorPicker(label: "Preset accent", color: $viewModel.selectedColor, supportsOpacity: true)
-                    HStack {
-                        Button("Automatic text color", action: viewModel.useAutomaticTextColor)
-                        Button("Reset box and color", action: viewModel.resetTextAppearance)
-                    }
-                    .controlSize(.small)
+                if viewModel.hasToolStyles && viewModel.editableSelectionIndex == nil {
+                    textDefaultControls
                 }
 
                 DisclosureGroup("Fill and outline", isExpanded: $isTextBoxDetailsExpanded) {
@@ -2125,8 +2125,14 @@ extension ScreenshotPropertyInspector {
                                 displayValue: "\(Int(viewModel.calloutPointerWidthForInspector)) px",
                                 onEditingChanged: handleTextSliderEditing
                             )
-                            if viewModel.isStyleDraft {
-                                Button("Automatic pointer size", action: viewModel.resetCalloutPointerWidth)
+                            if viewModel.hasToolStyles && viewModel.editableSelectionIndex == nil {
+                                Toggle("Automatic pointer size", isOn: Binding(
+                                    get: { viewModel.usesAutomaticPointerWidth },
+                                    set: { automatic in
+                                        if automatic { viewModel.resetCalloutPointerWidth() }
+                                        else { viewModel.updateCalloutPointerWidth(viewModel.calloutPointerWidthForInspector) }
+                                    }
+                                ))
                             }
                         }
                     }
@@ -2338,6 +2344,21 @@ extension ScreenshotPropertyInspector {
         .onChange(of: viewModel.selectedTool) { isChoosingCustomArrow = false }
     }
 
+    @ViewBuilder private var textDefaultControls: some View {
+        Toggle("Automatic text color", isOn: Binding(
+            get: { viewModel.usesAutomaticTextColor },
+            set: { automatic in
+                if automatic { viewModel.useAutomaticTextColor() }
+                else { viewModel.updateTextColor(viewModel.defaultTextAppearance.textColor) }
+            }
+        ))
+        .help("Follow the accent or contrast with the fill.")
+        SwatchColorPicker(label: "Preset accent", color: Binding(get: { viewModel.selectedColor }, set: viewModel.setTextAccent),
+                          supportsOpacity: true)
+        Button("Reset box and color", action: viewModel.resetTextAppearance)
+            .controlSize(.small)
+    }
+
     private var calloutPositionControls: some View {
         DisclosureGroup("Position and size") {
             Text(viewModel.calloutPositionDescription)
@@ -2436,7 +2457,7 @@ extension ScreenshotPropertyInspector {
                 get: { viewModel.effectiveExpandsCanvasForAnnotations },
                 set: { expands in
                     viewModel.expandsCanvasForAnnotations = expands
-                    if !viewModel.isStyleDraft && viewModel.lookStyle.tools == nil {
+                    if !viewModel.hasToolStyles {
                         CaptureSettings.shared.screenshotEditorExpandCanvasForAnnotations = expands
                     }
                 }

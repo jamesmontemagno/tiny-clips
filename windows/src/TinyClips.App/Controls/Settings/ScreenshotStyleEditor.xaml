@@ -6,6 +6,9 @@
     xmlns:editor="using:TinyClips.App.ScreenshotEditor">
 
     <StackPanel Spacing="12">
+        <TextBlock x:Name="UpgradeHint" Visibility="Collapsed" TextWrapping="Wrap"
+                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                   Text="Saving adds defaults for every tool to this older style." />
         <Grid x:Name="Body" SizeChanged="OnBodySizeChanged">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />

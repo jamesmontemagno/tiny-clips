@@ -68,7 +68,8 @@ class ScreenshotEditorViewModel: ObservableObject {
     let isStyleDraft: Bool
     private var workingRecipe: ScreenshotLookStyle?
     private var projectedSlot: ScreenshotStyleSlot = .other
-    private var persistsShapePreferences: Bool { !isStyleDraft && workingRecipe == nil }
+    var hasToolStyles: Bool { workingRecipe != nil }
+    private var persistsShapePreferences: Bool { !isStyleDraft && !hasToolStyles }
 
     @Published var originalImage: NSImage? {
         didSet {
@@ -1062,11 +1063,11 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     var pointerSizeRange: ClosedRange<CGFloat> {
-        EmojiAnnotationMath.sideRange(forImageSize: imagePixelSize)
+        isStyleDraft ? ScreenshotToolStyles.Pointer.sizeRange : EmojiAnnotationMath.sideRange(forImageSize: imagePixelSize)
     }
 
     var pointerSizeForInspector: CGFloat {
-        guard let index = selectedPointerIndex else { return newPointerSize }
+        guard let index = selectedPointerIndex else { return isStyleDraft ? defaultPointerSize : newPointerSize }
         let bounds = RotatableAnnotationGeometry.scaledRect(annotations[index].rect, in: imagePixelSize)
         return PointerGeometry.fittedRect(in: bounds).width
     }
@@ -1077,7 +1078,7 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     func setPointerSize(_ value: CGFloat) {
         guard imagePixelSize.width > 0, imagePixelSize.height > 0 else { return }
-        let side = EmojiAnnotationMath.clampSidePixels(value.rounded(), imageSize: imagePixelSize)
+        let side = max(pointerSizeRange.lowerBound, min(value.rounded(), pointerSizeRange.upperBound))
         guard let index = selectedPointerIndex else {
             defaultPointerSize = side
             return
@@ -1178,6 +1179,11 @@ class ScreenshotEditorViewModel: ObservableObject {
         let color = defaultTextColor ?? selectedColor
         let theme = creationCalloutShape?.theme(key: selectedColor, fontSize: textFontSize, imageWidth: imagePixelSize.width)
         var style = defaultTextOverrides.contains(.box) ? textBoxStyle : theme?.style ?? textBoxStyle
+        if hasToolStyles && defaultTextOverrides == [.box] {
+            let automatic = ScreenshotLookColor(style.backgroundColor).isClear ? selectedColor
+                : TextBoxStyle.contrastText(on: style.backgroundColor, fontPixels: textFontSize * imagePixelSize.width / 800)
+            return (style, automatic, defaultTextOverrides)
+        }
         if lookBoxFill != nil || lookBoxBorder != nil || defaultTextOverrides == [.box] {
             let paint = lookMarks.textPaint(on: style, shape: creationCalloutShape, overrides: defaultTextOverrides,
                                             fontSize: textFontSize, imageWidth: imagePixelSize.width)
@@ -1376,21 +1382,19 @@ class ScreenshotEditorViewModel: ObservableObject {
             commitTextAnnotation()
         }
         selectedTool = tool
-        var detail: CGRect?
         switch tool {
         case .background:
             drag(.rectangle, CGPoint(x: 0.63, y: 0.24), CGPoint(x: 0.93, y: 0.55))
             drag(.arrow, CGPoint(x: 0.52, y: 0.8), CGPoint(x: 0.64, y: 0.53))
             selectedTool = .number
-            placeNumberAnnotation(at: CGPoint(x: 0.11, y: 0.75))
+            // Straddle the image edge so the expand-to-fit switch has a visible effect.
+            placeNumberAnnotation(at: CGPoint(x: 0.01, y: 0.75))
             label("Share", at: CGPoint(x: 0.32, y: 0.75))
         case .rectangle, .circle, .shape:
             if let shape { selectShapeTool(shape) }
             drag(selectedTool, CGPoint(x: 0.62, y: 0.15), CGPoint(x: 0.94, y: 0.64))
-            detail = CGRect(x: 420, y: 0, width: 380, height: 320)
         case .arrow, .line:
             drag(tool, CGPoint(x: 0.45, y: 0.68), CGPoint(x: 0.68, y: 0.44))
-            detail = CGRect(x: 210, y: 0, width: 540, height: 400)
         case .pencil:
             let start = CGPoint(x: 0.35, y: 0.75)
             for step in 1...24 {
@@ -1399,28 +1403,31 @@ class ScreenshotEditorViewModel: ObservableObject {
                 updateToolDrag(tool, start: start, current: point, isAspectLocked: false, displaySize: imagePixelSize)
             }
             if let mark = currentAnnotation { commitAnnotation(mark) }
-            detail = CGRect(x: 220, y: 180, width: 360, height: 220)
         case .text, .callout:
             label("Share", at: center)
-            if textFontSize <= 32 && callout == nil { detail = CGRect(x: 240, y: 180, width: 320, height: 220) }
-        case .number, .emoji:
-            if tool == .number { placeNumberAnnotation(at: center) }
-            else { placeEmojiAnnotation(at: center) }
-            detail = CGRect(x: 250, y: 180, width: 300, height: 220)
+        case .number: placeNumberAnnotation(at: center)
+        case .emoji: placeEmojiAnnotation(at: center)
         case .pointer:
-            placePointerAnnotation(at: newPointerSize <= 135 ? button : CGPoint(x: 0.3, y: 0.1))
-            if newPointerSize <= 135 { detail = CGRect(x: 440, y: 60, width: 360, height: 260) }
+            let tip = PointerGeometry.hotspot(for: pointerDefault.style)
+            let centered = CGPoint(x: 0.5 + (tip.x - 0.5) * newPointerSize / imagePixelSize.width,
+                                   y: 0.5 + (tip.y - 0.5) * newPointerSize / imagePixelSize.height)
+            placePointerAnnotation(at: newPointerSize <= 135 ? button : centered)
         case .magnify:
-            placeLens(at: button)
-            if lensSizePercent <= 60 { detail = CGRect(x: 420, y: 0, width: 380, height: 320) }
+            placeLens(at: lensSizePercent <= 60 ? button : CGPoint(x: 0.65, y: 0.5))
         case .blur:
             drag(.blur, CGPoint(x: 0.06, y: 0.23), CGPoint(x: 0.43, y: 0.4))
-            detail = CGRect(x: 0, y: 0, width: 400, height: 240)
         case .move, .crop: return nil
         }
-        guard !annotations.isEmpty, let image = renderFinalImage(includesExportDecorations: tool == .background)?.cgImage else { return nil }
-        if let detail { return image.cropping(to: detail) }
-        return image
+        guard let mark = annotations.first,
+              let image = renderFinalImage(includesExportDecorations: tool == .background)?.cgImage else { return nil }
+        if tool == .background { return image }
+        let bounds = tool == .blur ? scaledRect(mark.rect, imageSize: imagePixelSize, origin: .zero) : annotationPixelBounds(mark)
+        let width = min(imagePixelSize.width, max(240, bounds.width + 64))
+        let height = min(imagePixelSize.height, max(140, bounds.height + 64))
+        let detail = CGRect(x: max(0, min(bounds.midX - width / 2, imagePixelSize.width - width)),
+                            y: max(0, min(bounds.midY - height / 2, imagePixelSize.height - height)),
+                            width: width, height: height)
+        return image.cropping(to: detail.integral)
     }
 
     func activeLook(in catalog: ScreenshotLookCatalog) -> ScreenshotLook? {
@@ -1515,16 +1522,18 @@ class ScreenshotEditorViewModel: ObservableObject {
             defaults.labels["plain"] = labelDefaults
             shared = defaults
         }
-        return EditorLookState(association: lookAssociation, ink: selectedColor, fill: selectedFillColor,
-                        outline: outlineColor, numeral: numberTextColor, width: lineWidth, outlineWidth: outlineWidth,
-                        textColor: defaultTextColor, box: textBoxStyle, overrides: defaultTextOverrides,
-                        boxFill: lookBoxFill, boxBorder: lookBoxBorder, background: backgroundStyle,
-                        primary: backgroundColor, secondary: backgroundSecondaryColor, direction: gradientDirectionDegrees,
-                        preset: backgroundStyle == .wallpaper ? nil : selectedBackgroundPresetID,
-                        padding: canvasPadding, corners: canvasCornerRadius, shadow: canvasShadowRadius,
-                        layout: canvasLayout, recipe: workingRecipe == nil ? nil : lookStyle,
-                        sharedDefaults: shared, strokeAlignment: strokeAlignment, outlineAlignment: outlineAlignment,
-                        startCap: startCap, endCap: endCap, join: lineJoin)
+        return EditorLookState(
+            association: lookAssociation, ink: selectedColor, fill: selectedFillColor,
+            outline: outlineColor, numeral: numberTextColor, width: lineWidth, outlineWidth: outlineWidth,
+            textColor: defaultTextColor, box: textBoxStyle, overrides: defaultTextOverrides,
+            boxFill: lookBoxFill, boxBorder: lookBoxBorder, background: backgroundStyle,
+            primary: backgroundColor, secondary: backgroundSecondaryColor, direction: gradientDirectionDegrees,
+            preset: backgroundStyle == .wallpaper ? nil : selectedBackgroundPresetID,
+            padding: canvasPadding, corners: canvasCornerRadius, shadow: canvasShadowRadius,
+            layout: canvasLayout, recipe: hasToolStyles ? lookStyle : nil,
+            sharedDefaults: shared, strokeAlignment: strokeAlignment, outlineAlignment: outlineAlignment,
+            startCap: startCap, endCap: endCap, join: lineJoin
+        )
     }
 
     private func restoreLook(_ state: EditorLookState) {
@@ -1897,13 +1906,29 @@ class ScreenshotEditorViewModel: ObservableObject {
         return annotations[index].textBoxStyle
     }
 
+    private func textAccent(for shape: CalloutShape?) -> Color {
+        let key = shape?.rawValue ?? "plain"
+        if projectedSlot == .text(key) { return selectedColor }
+        return workingRecipe?.tools?.labels[key]?.accent.color ?? selectedColor
+    }
+
     func resolvedTextPreset(_ preset: TextBoxPreset) -> (style: TextBoxStyle, textColor: Color) {
         TextBoxStyle.resolved(preset, currentTextColor: selectedTextColor() ?? defaultTextAppearance.textColor,
-                              key: selectedColor, fontSize: selectedTextFontSize() ?? textFontSize,
+                              key: textAccent(for: inspectorCalloutShape), fontSize: selectedTextFontSize() ?? textFontSize,
                               imageWidth: imagePixelSize.width)
     }
 
-    /// A pointer in proportion to the text, unless a pointer size has been chosen for new callouts.
+    var usesAutomaticPointerWidth: Bool { !hasChosenPointerWidth }
+    var usesAutomaticTextColor: Bool { !defaultTextOverrides.contains(.foreground) }
+
+    func setTextAccent(_ color: Color) {
+        selectedColor = color
+        let preset = textBoxStyle.preset
+        if defaultTextOverrides.contains(.box) && (preset == .solid || preset == .outline) {
+            textBoxStyle = resolvedTextPreset(preset).style
+        }
+    }
+
     func resetCalloutPointerWidth() {
         calloutPointerWidth = 24 * 800 / max(1, imagePixelSize.width)
         hasChosenPointerWidth = false
@@ -1942,9 +1967,14 @@ class ScreenshotEditorViewModel: ObservableObject {
             lookBoxFill = nil
             lookBoxBorder = nil
             textBoxStyle = resolved.style
-            defaultTextColor = resolved.textColor
-            if preset == .plain { defaultTextOverrides.remove(.box) }
-            else { defaultTextOverrides = [.box, .foreground] }
+            if hasToolStyles {
+                defaultTextColor = nil
+                defaultTextOverrides = preset == .plain ? [] : [.box]
+            } else {
+                defaultTextColor = resolved.textColor
+                if preset == .plain { defaultTextOverrides.remove(.box) }
+                else { defaultTextOverrides = [.box, .foreground] }
+            }
         }
     }
 
@@ -2037,9 +2067,12 @@ class ScreenshotEditorViewModel: ObservableObject {
             lookBoxFill = nil
             lookBoxBorder = nil
             textBoxStyle = appearance.style
-            defaultTextColor = appearance.textColor
+            if !hasToolStyles || !usesAutomaticTextColor {
+                defaultTextColor = appearance.textColor
+                defaultTextOverrides.insert(.foreground)
+            }
             mutation(&textBoxStyle)
-            defaultTextOverrides = [.box, .foreground]
+            defaultTextOverrides.insert(.box)
         }
     }
 
@@ -3588,7 +3621,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             ? CalloutTextLayout.contentRect(for: candidate, body: oldBody, scale: size.width / 800)
             : oldBody
         if candidate.tool == .text { candidate.plainTextColor = candidate.color }
-        let theme = shape?.theme(key: selectedColor, fontSize: candidate.fontSize, imageWidth: size.width)
+        let theme = shape?.theme(key: textAccent(for: shape), fontSize: candidate.fontSize, imageWidth: size.width)
         if !candidate.textThemeOverrides.contains(.box) { candidate.textBoxStyle = theme?.style ?? .plain }
         if !candidate.textThemeOverrides.contains(.foreground) {
             candidate.color = theme?.textColor ?? candidate.plainTextColor ?? selectedColor

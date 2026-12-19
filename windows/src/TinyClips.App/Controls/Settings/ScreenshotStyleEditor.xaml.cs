@@ -30,6 +30,7 @@ public sealed partial class ScreenshotStyleEditor : UserControl
         _finished = finished;
         InitializeComponent();
         StyleName.Text = original?.Name ?? "";
+        if (original is { Style.Tools: null }) UpgradeHint.Visibility = Visibility.Visible;
         _draft = EditorController.CreateStyleDraft(DispatcherQueue, original?.Style ?? Starter);
         Inspector.Attach(_draft);
         // Match the toolbar. Shape and Text use the very same variant pickers as the editor.

@@ -255,13 +255,15 @@ struct ScreenshotToolStyles: Codable, Equatable {
         var pointerWidth: CGFloat?
 
         var isValid: Bool {
-            !family.isEmpty && family.rangeOfCharacter(from: .controlCharacters) == nil
+            !family.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && family.count <= 128
+                && family.rangeOfCharacter(from: CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "/\\:"))) == nil
                 && ScreenshotEditorViewModel.textFontSizeRange.contains(size) && box?.isValid != false
-                && (pointerWidth.map { (0...120).contains($0) } ?? true)
+                && (pointerWidth.map { $0 > 0 && $0 <= 120 } ?? true)
         }
     }
 
     struct Pointer: Codable, Equatable {
+        static let sizeRange = emojiMinimumSidePixels...1000
         var kind: PointerAnnotationStyle
         var fill, stroke: ScreenshotLookColor
         var width: CGFloat
@@ -343,7 +345,7 @@ struct ScreenshotToolStyles: Codable, Equatable {
             && ArrowShapeOptions.widthScaleRange.contains(arrow.endWidthScale)
             && ArrowShapeOptions.headScaleRange.contains(arrow.headScale)
             && (0.2...2).contains(numberSize) && (0...20).contains(pointer.width)
-            && (emojiMinimumSidePixels...4096).contains(pointer.size)
+            && Pointer.sizeRange.contains(pointer.size)
             && MagnifyLens.zoomRange.contains(lens.zoom) && MagnifyLens.sizeRange.contains(lensSize)
             && emoji.count == 1 && EmojiAnnotationMath.emoji(from: emoji) == emoji
             && !(pixelate && redaction == .solid)

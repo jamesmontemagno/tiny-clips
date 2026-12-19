@@ -256,6 +256,18 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
             if tool == .arrow { XCTAssertEqual(sample.annotations.first?.arrow, .tapered) }
             if tool == .blur { XCTAssertTrue(sample.annotations.first?.isPixelatedRedaction == true) }
         }
+        draft.selectedTool = .text
+        draft.setCalloutShape(.oval)
+        draft.applyTextBoxPreset(.solid)
+        draft.setTextAccent(.black)
+        draft.updateTextBoxPadding(10)
+        let sample = ScreenshotEditorViewModel(style: draft.lookStyle)
+        XCTAssertNotNil(sample.renderStyleSample(on: window, tool: .text, callout: .oval))
+        let bubble = try XCTUnwrap(sample.annotations.first)
+        XCTAssertEqual(bubble.calloutShape, .oval)
+        XCTAssertEqual(ScreenshotLookColor(bubble.textBoxStyle.backgroundColor), ScreenshotLookColor(.black))
+        XCTAssertEqual(ScreenshotLookColor(bubble.color), ScreenshotLookColor(.white))
+        XCTAssertFalse(bubble.textThemeOverrides.contains(.foreground))
         XCTAssertNil(draft.originalImage)
         XCTAssertTrue(draft.annotations.isEmpty)
     }

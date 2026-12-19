@@ -36,7 +36,7 @@ internal sealed partial class EditorController
     {
         var settings = canvas.Frame ?? LookFrame.Default;
         var badge = NewCounter(tools.Counter, new Point(4, 236), 1).CaptureSnapshot();
-        var overflow = settings.Expand ? AnnotationOverflowMath.Compute([badge], 640, 320) : default;
+        var overflow = settings.Expand ? AnnotationOverflowMath.Compute(new[] { badge }, 640, 320) : default;
         var frame = ExportFrameLayout.Create(640, 320, canvas.Padding, settings.Preset, settings.Horizontal, settings.Vertical, overflow);
         var bounds = new Rect(0, 0, frame.FrameSize.Width, frame.FrameSize.Height);
         switch (canvas.Backdrop)
@@ -64,7 +64,8 @@ internal sealed partial class EditorController
             if (!settings.Expand) DrawAnnotationToSession(ds, badge);
             DrawAnnotationToSession(ds, NewStroke(tools, EditTool.Rectangle, ShapeKind.Rectangle, new Rect(406, 78, 190, 96)).CaptureSnapshot());
             var arrow = NewStroke(tools, EditTool.Arrow, default, default);
-            arrow.Points.AddRange([new(332, 247), new(400, 177)]);
+            arrow.Points.Add(new(332, 247));
+            arrow.Points.Add(new(400, 177));
             DrawAnnotationToSession(ds, arrow.CaptureSnapshot());
             DrawSampleLabel(ds, tools.Labels.Plain, null, new Rect(100, 181, 202, 114));
             ds.Transform = Matrix3x2.Identity;
@@ -87,11 +88,13 @@ internal sealed partial class EditorController
         {
             case EditTool.Arrow:
             case EditTool.Line:
-                mark.Points.AddRange([new(205, 203), new(425, 137)]);
+                mark.Points.Add(new(205, 203));
+                mark.Points.Add(new(425, 137));
                 break;
             case EditTool.Pen:
-                mark.Points.AddRange([new(95, 205), new(133, 239), new(150, 240), new(204, 192), new(220, 195),
-                    new(256, 234), new(280, 232), new(315, 190)]);
+                Vector2[] path = [new(95, 205), new(133, 239), new(150, 240), new(204, 192), new(220, 195),
+                    new(256, 234), new(280, 232), new(315, 190)];
+                mark.Points.AddRange(path);
                 break;
             case EditTool.Text:
                 var box = new Rect(46, 179, 290, 132);
