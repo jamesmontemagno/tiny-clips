@@ -11,12 +11,6 @@ namespace TinyClips.App.ViewModels.Studio;
 // the inspector is on show is the session's to say as well.
 public sealed partial class StudioViewModel
 {
-    private const string DefaultLookSavedText = "Saved. New Studio recordings will start with this look.";
-    private const string DefaultLookSavedWithoutImageText =
-        "Saved. New Studio recordings will start with this look, using the background colors: the image stays in this project.";
-
-    private StudioEditableState? _defaultLookState;
-
     // Width can temporarily hide a pane. Only the user's toggles change what comes back.
     internal const double ExpandedInspectorWidth = 368;
     private bool _wantsInspector = true;
@@ -734,38 +728,6 @@ public sealed partial class StudioViewModel
         }
     }
 
-    // Default look
-
-    /// <summary>Says that the look was saved as the default, until the project is edited again.</summary>
-    public string DefaultLookStatus
-    {
-        get => _defaultLookStatus;
-        private set
-        {
-            if (SetProperty(ref _defaultLookStatus, value))
-            {
-                OnPropertyChanged(nameof(HasDefaultLookStatus));
-            }
-        }
-    }
-
-    public bool HasDefaultLookStatus => _defaultLookStatus.Length > 0;
-
-    /// <summary>Makes the canvas, screen and camera styling the look new recordings start with.</summary>
-    public void SaveDefaultLook()
-    {
-        if (_session.Model is not { } model)
-        {
-            return;
-        }
-
-        _session.SaveDefaultLook();
-        _defaultLookState = model.EditableState;
-        var text = IsImageBackground ? DefaultLookSavedWithoutImageText : DefaultLookSavedText;
-        DefaultLookStatus = text;
-        Announce(text, "StudioDefaultLookSaved", StudioAnnouncementKind.Completed);
-    }
-
     private void SetLayoutFromKey(StudioLayout layout)
     {
         var before = Layout;
@@ -774,22 +736,5 @@ public sealed partial class StudioViewModel
         {
             Announce($"Layout: {StudioEditorModel.GetLayoutName(Layout)}.", "StudioLayoutChanged", StudioAnnouncementKind.Completed);
         }
-    }
-
-    /// <summary>Takes the saved-as-default note away once the project is no longer what was saved.</summary>
-    private void ClearDefaultLookStatusIfEdited()
-    {
-        if (_defaultLookState is not { } saved)
-        {
-            return;
-        }
-
-        if (_session.Model is { } model && saved.ContentEquals(model.EditableState))
-        {
-            return;
-        }
-
-        _defaultLookState = null;
-        _defaultLookStatus = string.Empty;
     }
 }

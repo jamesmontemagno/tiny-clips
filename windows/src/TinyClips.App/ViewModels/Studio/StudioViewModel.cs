@@ -85,7 +85,6 @@ public sealed partial class StudioViewModel : ObservableObject
     private StudioEditorLoadState _lastState = StudioEditorLoadState.Loading;
     private string _errorMessage = string.Empty;
     private bool _isSaveErrorShown;
-    private string _defaultLookStatus = string.Empty;
 
     public StudioViewModel(
         string projectId,
@@ -780,7 +779,6 @@ public sealed partial class StudioViewModel : ObservableObject
         if (e.Includes(StudioEditorChanges.State) || e.Includes(StudioEditorChanges.Project))
         {
             RefreshChapterReview();
-            ClearDefaultLookStatusIfEdited();
             ClearSaveErrorIfSaved();
             RememberZoomStateAtPlayhead();
             RememberCutStateAtPlayhead();

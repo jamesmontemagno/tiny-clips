@@ -20,61 +20,6 @@ struct StudioCameraCreationInfo: Equatable, Sendable {
     }
 }
 
-/// The styling a new project starts with: the `canvas`, `screen`, and `camera` objects of
-/// project.json, without the project resolution or recording-specific crops.
-struct StudioLook: Codable, Equatable, Sendable {
-    var canvas: StudioCanvas
-    var screen: StudioScreenStyle
-    var camera: StudioCameraStyle
-
-    init(
-        canvas: StudioCanvas = StudioCanvas(),
-        screen: StudioScreenStyle = StudioScreenStyle(),
-        camera: StudioCameraStyle = StudioCameraStyle()
-    ) {
-        self.canvas = canvas
-        self.screen = screen
-        self.camera = camera
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        canvas = try container.decodeIfPresent(StudioCanvas.self, forKey: .canvas) ?? StudioCanvas()
-        screen = try container.decodeIfPresent(StudioScreenStyle.self, forKey: .screen) ?? StudioScreenStyle()
-        camera = try container.decodeIfPresent(StudioCameraStyle.self, forKey: .camera) ?? StudioCameraStyle()
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case canvas
-        case screen
-        case camera
-    }
-
-    var stylingOnly: StudioLook {
-        var copy = self
-        copy.canvas.size = nil
-        copy.screen.crop = nil
-        copy.camera.crop = nil
-        return copy
-    }
-
-    /// The look as JSON text, for keeping in app settings.
-    func settingsText() -> String? {
-        guard let data = try? JSONEncoder().encode(stylingOnly) else { return nil }
-        return String(data: data, encoding: .utf8)
-    }
-
-    /// Reads text written by `settingsText()`. Nil when there is no text or it is not a look.
-    init?(settingsText: String) {
-        guard !settingsText.isEmpty,
-              let look = try? StudioJSON.makeDecoder().decode(StudioLook.self, from: Data(settingsText.utf8))
-        else {
-            return nil
-        }
-        self = look.stylingOnly
-    }
-}
-
 struct StudioProjectCreationRequest: Equatable, Sendable {
     var name: String
     var screenWidth: Int
@@ -90,7 +35,9 @@ struct StudioProjectCreationRequest: Equatable, Sendable {
     var clickOverlay: StudioClickOverlay
     var branding: Bool
     var appVersion: String
-    var look: StudioLook?
+
+    /// The style the project starts with, or nil for the built-in look. Every section is applied.
+    var style: StudioStyle?
 
     /// The corners the camera was in while recording, with the time it got to each. With
     /// `layoutMarkers` they become the project's scenes (section 9.1 of the format).
@@ -111,7 +58,7 @@ struct StudioProjectCreationRequest: Equatable, Sendable {
         clickOverlay: StudioClickOverlay = StudioClickOverlay(),
         branding: Bool = false,
         appVersion: String,
-        look: StudioLook? = nil,
+        style: StudioStyle? = nil,
         cameraCorners: [StudioCameraCornerEvent] = [],
         layoutMarkers: [StudioLayoutMarker] = []
     ) {
@@ -126,7 +73,7 @@ struct StudioProjectCreationRequest: Equatable, Sendable {
         self.clickOverlay = clickOverlay
         self.branding = branding
         self.appVersion = appVersion
-        self.look = look
+        self.style = style
         self.cameraCorners = cameraCorners
         self.layoutMarkers = layoutMarkers
     }
@@ -584,15 +531,13 @@ final class StudioProjectStore {
     /// Starts a planned project with nothing recorded (section 17 of the format): a blank plan with one
     /// segment to fill in, or the segments of a template. The root sources are a placeholder until
     /// the first take lands.
-    func createPlannedProject(name: String, template: StudioPlanTemplate? = nil, look: StudioLook? = nil,
+    func createPlannedProject(name: String, template: StudioPlanTemplate? = nil, style: StudioStyle? = nil,
                               appVersion: String) throws -> StudioProject {
         try withLock {
             let date = now()
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            let look = look?.stylingOnly ?? StudioLook()
-            var canvas = look.canvas
+            var canvas = StudioCanvas()
             canvas.size = .fullHD
-            canvas.background.image = validBackgroundImage(canvas.background.image)
             var project = StudioProject(
                 schemaVersion: 2,
                 id: UUID().uuidString.lowercased(),
@@ -603,10 +548,11 @@ final class StudioProjectStore {
                 app: StudioAppInfo(platform: "macos", version: appVersion),
                 sources: StudioSources(),
                 canvas: canvas,
-                screen: look.screen,
-                camera: look.camera,
+                screen: StudioScreenStyle(),
+                camera: StudioCameraStyle(),
                 scenes: [StudioScene(layout: .screen)]
             )
+            style?.apply(to: &project, sections: StudioStyleSection.allSections)
             project.mediaSources = []
             project.timeline = StudioTimeline(clips: [])
             project.plan = StudioPlan(segments: [])
@@ -2028,14 +1974,8 @@ final class StudioProjectStore {
         let eventsURL = try pathsUnlocked(forID: id).eventsURL
         let hasEvents = try fileManager.fileExists(atPath: eventsURL.path) && isPlainFile(eventsURL)
 
-        var canvas = request.look?.canvas ?? StudioCanvas()
+        var canvas = StudioCanvas()
         canvas.size = .fullHD
-        var screen = request.look?.screen ?? StudioScreenStyle()
-        var camera = request.look?.camera ?? StudioCameraStyle()
-        screen.crop = nil
-        camera.crop = nil
-        canvas.background.image = validBackgroundImage(canvas.background.image)
-
         // With a camera, what was changed while recording becomes scenes (section 9.1).
         let firstScene = StudioScene(start: 0, layout: layout, bubble: StudioBubble(anchor: request.bubbleAnchor))
         let scenes = cameraSource == nil
@@ -2047,7 +1987,7 @@ final class StudioProjectStore {
                 duration: request.screenDuration
             )
 
-        return StudioProject(
+        var project = StudioProject(
             id: id,
             name: request.name,
             createdAt: date,
@@ -2066,12 +2006,14 @@ final class StudioProjectStore {
                 events: hasEvents ? eventsURL.lastPathComponent : nil
             ),
             canvas: canvas,
-            screen: screen,
-            camera: camera,
+            screen: StudioScreenStyle(),
+            camera: StudioCameraStyle(),
             scenes: scenes,
             edits: StudioEdits(trimStart: trimStart),
             overlays: StudioOverlays(clicks: request.clickOverlay, branding: request.branding)
         )
+        request.style?.apply(to: &project, sections: StudioStyleSection.allSections)
+        return project
     }
 
     private func pathsUnlocked(forID id: String) throws -> StudioProjectPaths {

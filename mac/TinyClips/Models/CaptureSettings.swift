@@ -532,12 +532,8 @@ class CaptureSettings: ObservableObject {
     @CapturePreference("gifMouseClickOpacity") var gifMouseClickOpacity: Double = 0.85
     @CapturePreference("gifMouseClickDuration") var gifMouseClickDuration: Double = 0.45
     @CapturePreference("showTrimmer") var showTrimmer: Bool = true
-    @CapturePreference("studioDefaultLook") private var storedStudioDefaultLook: String = ""
-    /// The look new Studio recordings start with, or nil for the built-in one.
-    var studioDefaultLook: StudioLook? {
-        get { StudioLook(settingsText: storedStudioDefaultLook) }
-        set { storedStudioDefaultLook = newValue?.settingsText() ?? "" }
-    }
+    /// The id of the saved Studio style new recordings start with, or empty for the built-in look.
+    @CapturePreference("studioDefaultStyleId") var studioDefaultStyleID: String = ""
     /// Days an exported Studio project is kept after it was last opened. Zero keeps it until deleted.
     @CapturePreference("studioSourceRetentionDays") var studioSourceRetentionDays: Int = 30
     /// The most disk space the Studio projects that cleanup may remove can use before the ones
@@ -1077,7 +1073,7 @@ class CaptureSettings: ObservableObject {
         "gifMouseClicksUseVideoSettings",
         "videoMouseClickColorHex", "videoMouseClickSize", "videoMouseClickStrokeWidth", "videoMouseClickOpacity", "videoMouseClickDuration",
         "gifMouseClickColorHex", "gifMouseClickSize", "gifMouseClickStrokeWidth", "gifMouseClickOpacity", "gifMouseClickDuration",
-        "showTrimmer", "studioPreviewEnabled", "videoAfterRecording", "studioDefaultLook",
+        "showTrimmer", "studioPreviewEnabled", "videoAfterRecording", "studioDefaultStyleId",
         "studioSourceRetentionDays", "studioStorageCapGigabytes", StudioProjectSaveLocation.settingsKey, studioCaptionLanguageKey,
         "studioRevealAfterFirstSave", "studioAskHowToStart", "preventDisplaySleepWhileRecording",
         studioExportResolutionKey, CaptureSettingsDefaultsKey.studioExportQuality,

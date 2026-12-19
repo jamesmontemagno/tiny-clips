@@ -218,6 +218,9 @@ public partial class App : Application
             .AddSingleton<StudioRecentDrafts>()
             .AddSingleton(_ => new ScreenshotLookCatalog(
                 Path.Combine(ClipsLibraryPaths.LocalDataDirectory(), "TinyClips", "ScreenshotLooks.json")))
+            .AddSingleton(provider => new StudioStyleCatalog(
+                Path.Combine(ClipsLibraryPaths.LocalDataDirectory(), "TinyClips", "StudioStyles.json"),
+                provider.GetRequiredService<ICaptureSettings>()))
             .AddSingleton(provider => new ScreenshotTemporaryCleanupService(
                 provider.GetRequiredService<ScreenshotTemporaryFileStore>()))
             .AddSingleton<AgentControlService>(CreateAgentControlService)
@@ -2033,7 +2036,7 @@ public partial class App : Application
     /// with, and only while Studio is switched on. The recording setup panel has no say in it.
     /// </summary>
     private StudioRecordingIntent StudioRecording =>
-        _studioRecordingIntent ??= new StudioRecordingIntent(Services.GetRequiredService<ICaptureSettings>());
+        _studioRecordingIntent ??= new StudioRecordingIntent(Services.GetRequiredService<StudioStyleCatalog>());
 
     /// <summary>
     /// The per-recording options for a video. Anything other than a recording made for Studio gets
@@ -3791,6 +3794,7 @@ public partial class App : Application
                 finally { _captureFlowCts = null; }
             };
             _studioWindows.PlanTemplates = Services.GetRequiredService<StudioPlanTemplateStore>();
+            _studioWindows.StyleCatalog = Services.GetRequiredService<StudioStyleCatalog>();
 #if TINYCLIPS_STORE_BUILD
             _studioWindows.EditorClosed += OnStudioEditorClosed;
 #endif

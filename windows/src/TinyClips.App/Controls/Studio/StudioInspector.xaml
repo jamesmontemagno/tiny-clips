@@ -518,6 +518,11 @@
                         Spacing="8"
                         Visibility="Collapsed">
                         <StackPanel Spacing="8">
+                            <Button
+                                x:Name="InspectorStylesButton"
+                                HorizontalAlignment="Stretch"
+                                AutomationProperties.AutomationId="StudioInspectorStylesButton"
+                                IsEnabled="{x:Bind ViewModel.IsEditable, Mode=OneWay}" />
                             <StackPanel Spacing="4">
                                 <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Style" />
                                 <ComboBox
@@ -3295,25 +3300,6 @@
                                 AutomationProperties.AutomationId="StudioKeepProjectNote"
                                 Style="{StaticResource StudioNoteStyle}"
                                 Text="Storage cleanup skips a kept project, so its video stays editable." />
-                        </StackPanel>
-                        <StackPanel Spacing="8">
-                            <TextBlock Style="{StaticResource StudioSectionHeadingStyle}" Text="New recordings" />
-                            <Button
-                                AutomationProperties.AutomationId="StudioSaveDefaultLookButton"
-                                AutomationProperties.Name="Save as default look"
-                                Click="{x:Bind ViewModel.SaveDefaultLook}"
-                                ToolTipService.ToolTip="New Studio recordings start with this canvas, background, screen, and camera styling">
-                                <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.SaveDefaultLook}" Text="Save as default look" />
-                            </Button>
-                            <TextBlock
-                                AutomationProperties.AutomationId="StudioDefaultLookNote"
-                                Style="{StaticResource StudioNoteStyle}"
-                                Text="New Studio recordings start with this background, screen, and camera styling." />
-                            <TextBlock
-                                AutomationProperties.AutomationId="StudioDefaultLookStatus"
-                                Style="{StaticResource StudioNoteStyle}"
-                                Text="{x:Bind ViewModel.DefaultLookStatus, Mode=OneWay}"
-                                Visibility="{x:Bind ViewModel.HasDefaultLookStatus, Mode=OneWay}" />
                         </StackPanel>
                         <!--  The project as a folder of its own (#429). Each button's name is its words; its picture says nothing.  -->
                         <StackPanel Spacing="8">

@@ -71,7 +71,7 @@ public sealed class StudioBackgroundImageTests : StudioEditorSessionTestBase, ID
     }
 
     [Fact]
-    public async Task Session_ADefaultLookKeepsTheColorsButNotTheImage()
+    public async Task Session_AStyleKeepsTheColorsButNotTheImage()
     {
         var session = await OpenAsync(CreateProject());
         session.SetBackgroundPreset(StudioBackgroundStyle.Gradient, "candy", "#ff6bad", "#8cc7ff");
@@ -79,11 +79,10 @@ public sealed class StudioBackgroundImageTests : StudioEditorSessionTestBase, ID
             TestContext.Current.CancellationToken);
         Pump();
 
-        var look = session.Model!.CurrentLook.Canvas.Background;
+        var look = session.CurrentStyle!.Canvas.Background;
 
-        Assert.Null(look.Image);
         Assert.Equal(StudioBackgroundStyle.Gradient, look.Style);
-        Assert.Equal("#ff6bad", look.Primary, ignoreCase: true);
+        Assert.Equal("#FF6BAD", look.Primary);
     }
 
     [Fact]

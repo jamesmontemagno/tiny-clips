@@ -172,7 +172,6 @@ internal sealed partial class WindowChecks
         VolumeSlider(editor);
         Extras(editor);
         Gestures(editor);
-        DefaultLook(editor);
         WhatWasSaved(editor);
         SliderEnds(editor);
         CloseQuietly(editor);
@@ -980,21 +979,6 @@ internal sealed partial class WindowChecks
             apart && Math.Abs(one - 0.32) < 1e-6 && Math.Abs(two - 0.30) < 1e-6 && undoKey == StudioShortcutAction.Undo && Math.Abs(three - 0.08) < 1e-6 && redoKey == StudioShortcutAction.Redo && Math.Abs(four - 0.30) < 1e-6,
             $"padding after Undo {F(one)}, after another {F(two)}, after what Ctrl+Z runs {F(three)}, after what Ctrl+Y runs {F(four)}");
         LookFor(editor, s => s.Shown == Both(editor, InspectorFrame), 3);
-    }
-
-    private void DefaultLook(Editor editor)
-    {
-        Timeline.Mark("3: save as default look");
-        var pressed = Invoke(editor, "StudioSaveDefaultLookButton");
-        var status = NameOf(editor, "StudioDefaultLookStatus");
-        var look = _services.Settings.StudioDefaultLook;
-        var expected = editor.Expected;
-        _report.Check(
-            "Save as default look says that it saved, and the settings hold this project's canvas, screen and camera styling",
-            pressed && status.StartsWith("Saved.", StringComparison.Ordinal) && look is not null
-                && look.Canvas.Padding == expected.Canvas.Padding && look.Canvas.Background.Preset == expected.Canvas.Background.Preset
-                && look.Screen.CornerRadius == expected.Screen.CornerRadius && look.Camera.Shape == expected.Camera.Shape && look.Camera.Mirror == expected.Camera.Mirror,
-            $"\"{status}\"; saved look: {(look is null ? "none" : $"padding {F(look.Canvas.Padding)}, background {look.Canvas.Background.Preset}, screen radius {F(look.Screen.CornerRadius)}, camera {look.Camera.Shape}, mirrored {look.Camera.Mirror}")}");
     }
 
     /// <summary>The project file, once the editor has saved by itself, holds every edit the checks made.</summary>

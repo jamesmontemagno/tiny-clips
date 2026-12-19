@@ -330,6 +330,77 @@ public class ContractTests
     }
 
     [Fact]
+    public void StudioStyleCommandsHaveLeastPrivilegeScopesAndTokensOnApply()
+    {
+        var contract = Contract.Current;
+        var scopes = new Dictionary<string, string>
+        {
+            ["studio.style.list"] = "read",
+            ["studio.style.get"] = "read",
+            ["studio.style.save"] = "edit",
+            ["studio.style.apply"] = "edit",
+            ["studio.style.delete"] = "delete",
+            ["screenshot.style.list"] = "read",
+            ["screenshot.style.get"] = "read",
+            ["screenshot.style.save"] = "edit",
+            ["screenshot.style.delete"] = "delete",
+        };
+        foreach (var (name, scope) in scopes)
+        {
+            var command = contract.Find(name)!;
+            Assert.Equal(scope, command.Scope);
+            Assert.Contains(command, contract.CommandsForPlatform("macos"));
+            Assert.Contains(command, contract.CommandsForPlatform("windows"));
+        }
+
+        var required = Contract.InputSchema(contract.Find("studio.style.apply")!)["required"]!.AsArray().Select(parameter => parameter!.GetValue<string>()).ToArray();
+        Assert.Contains("projectId", required);
+        Assert.Contains("styleId", required);
+        Assert.Contains("expectedModifiedAt", required);
+        Assert.Contains("expectedRevision", required);
+        Assert.Equal("approve", FakeApp.Decide(contract, true, ["delete"], "studio.style.delete"));
+        Assert.Equal("approve", FakeApp.Decide(contract, true, ["delete"], "screenshot.style.delete"));
+        Assert.Equal("missing_scope", FakeApp.Decide(contract, true, ["edit"], "studio.style.delete"));
+    }
+
+    [Theory]
+    [InlineData("""{"projectId":"p","expectedModifiedAt":"t","expectedRevision":"r","styleId":"s","sections":["background","marks"]}""", null)]
+    [InlineData("""{"projectId":"p","expectedModifiedAt":"t","expectedRevision":"r","styleId":"s","sections":["lighting"]}""", "one of")]
+    [InlineData("""{"projectId":"p","styleId":"s"}""", "Missing required")]
+    public void StudioStyleApplyValidatesSections(string json, string? expected)
+    {
+        var problem = Contract.Validate(Contract.Current.Find("studio.style.apply")!, JsonNode.Parse(json)!.AsObject());
+        if (expected is null) Assert.Null(problem);
+        else Assert.Contains(expected, problem, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("""{"name":"Docs","style":{"canvas":{"backdrop":"gradient","primary":"#0B1F3A","secondary":"#1D4ED8","padding":48,"corners":12,"shadow":16},"marks":{"ink":"#F97316","width":4}}}""", null)]
+    [InlineData("""{"name":"Docs","style":{"canvas":{"backdrop":"sparkle"}}}""", "one of")]
+    [InlineData("""{"name":"Docs","style":{"canvas":{"padding":500}}}""", "at most")]
+    [InlineData("""{"name":"Docs"}""", "Missing required")]
+    public void ScreenshotStyleSaveValidatesPalette(string json, string? expected)
+    {
+        var problem = Contract.Validate(Contract.Current.Find("screenshot.style.save")!, JsonNode.Parse(json)!.AsObject());
+        if (expected is null) Assert.Null(problem);
+        else Assert.Contains(expected, problem, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void StudioProjectEditAcceptsMarkDefaultsInCanvas()
+    {
+        var command = Contract.Current.Find("studio.project.edit")!;
+        var patch = new JsonObject
+        {
+            ["projectId"] = "p",
+            ["expectedModifiedAt"] = "t",
+            ["expectedRevision"] = "r",
+            ["patch"] = new JsonObject { ["canvas"] = new JsonObject { ["markDefaults"] = new JsonObject { ["arrow"] = new JsonObject { ["fill"] = "#FF0000" } } } },
+        };
+        Assert.Null(Contract.Validate(command, patch));
+    }
+
+    [Fact]
     public void StudioPlanWindowHintsAreDocumentedAsPreservedButIgnored()
     {
         var schema = Contract.InputSchema(Contract.Current.Find("studio.plan.edit")!);

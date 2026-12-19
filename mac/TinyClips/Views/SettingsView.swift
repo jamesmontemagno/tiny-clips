@@ -9,6 +9,7 @@ enum SettingsTab: String, CaseIterable {
     case filesAndSaving = "Files & Saving"
     case analytics = "Analytics"
     case screenshot = "Screenshot"
+    case styles = "Styles"
     case video = "Video"
     case studio = "Studio"
     case teleprompter = "Teleprompter"
@@ -27,6 +28,7 @@ enum SettingsTab: String, CaseIterable {
         case .filesAndSaving: return "folder"
         case .analytics: return "chart.bar.xaxis"
         case .screenshot: return "camera"
+        case .styles: return "paintpalette"
         case .video: return "video"
         case .studio: return "square.stack.3d.up"
         case .teleprompter: return "text.alignleft"
@@ -85,6 +87,8 @@ struct SettingsView: View {
                 AnalyticsSettingsSection(store: captureAnalytics)
             case .screenshot:
                 ScreenshotSettingsSection(settings: settings)
+            case .styles:
+                StylesSettingsSection()
             case .video:
                 VideoSettingsSection(
                     settings: settings,
@@ -143,7 +147,7 @@ struct SettingsView: View {
                 settingsForm
                     .onChange(of: settingsWindowManager.styleFocusRequest, initial: true) { _, request in
                         guard let request else { return }
-                        selectedTab = .screenshot
+                        selectedTab = .styles
                         DispatchQueue.main.async {
                             proxy.scrollTo(ScreenshotStyleSettings.focusTarget(for: request), anchor: .center)
                         }

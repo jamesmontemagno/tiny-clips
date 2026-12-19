@@ -16,7 +16,7 @@ public sealed class CaptureSettingsStudioTests
         Assert.True(settings.ShowTrimmer);
         Assert.Equal(30, settings.StudioSourceRetentionDays);
         Assert.Equal(10, settings.StudioStorageCapGigabytes);
-        Assert.Null(settings.StudioDefaultLook);
+        Assert.Null(settings.StudioDefaultStyleId);
     }
 
     [Fact]
@@ -212,174 +212,30 @@ public sealed class CaptureSettingsStudioTests
     }
 
     [Fact]
-    public void StudioDefaultLook_RoundTripsAsProjectJson()
+    public void StudioDefaultStyleId_IsNullByDefault_AndRoundTripsThroughItsOwnKey()
     {
         var settings = Create(out var service);
+        Assert.Null(settings.StudioDefaultStyleId);
 
-        settings.StudioDefaultLook = new StudioLook(
-            new StudioCanvas
-            {
-                Aspect = StudioCanvasAspect.Landscape16X9,
-                Padding = 0.12,
-                Background = new StudioBackground
-                {
-                    Style = StudioBackgroundStyle.Solid,
-                    Preset = null,
-                    Primary = "#101820",
-                    Secondary = null,
-                },
-            },
-            new StudioScreenStyle { CornerRadius = 0.05, Shadow = 0.25 },
-            new StudioCameraStyle
-            {
-                Shape = StudioCameraShape.Squircle,
-                CornerRadius = 0.2,
-                Mirror = false,
-                BorderWidth = 0.01,
-                BorderColor = "#FF8800",
-                Shadow = 0.1,
-            });
+        settings.StudioDefaultStyleId = "  0f8fad5b-d9cb-469f-a165-70867728950e ";
 
-        var look = Assert.IsType<StudioLook>(settings.StudioDefaultLook);
-        Assert.Equal(StudioCanvasAspect.Landscape16X9, look.Canvas.Aspect);
-        Assert.Equal(0.12, look.Canvas.Padding);
-        Assert.Equal(StudioBackgroundStyle.Solid, look.Canvas.Background.Style);
-        Assert.Null(look.Canvas.Background.Preset);
-        Assert.Equal("#101820", look.Canvas.Background.Primary);
-        Assert.Null(look.Canvas.Background.Secondary);
-        Assert.Equal(0.05, look.Screen.CornerRadius);
-        Assert.Equal(0.25, look.Screen.Shadow);
-        Assert.Equal(StudioCameraShape.Squircle, look.Camera.Shape);
-        Assert.Equal(0.2, look.Camera.CornerRadius);
-        Assert.False(look.Camera.Mirror);
-        Assert.Equal(0.01, look.Camera.BorderWidth);
-        Assert.Equal("#FF8800", look.Camera.BorderColor);
-        Assert.Equal(0.1, look.Camera.Shadow);
-
-        // Stored with the same names and enum strings as project.json.
-        var stored = service.Get("studioDefaultLook", string.Empty);
-        Assert.Contains("\"aspect\": \"landscape16x9\"", stored);
-        Assert.Contains("\"shape\": \"squircle\"", stored);
-        Assert.Contains("\"borderColor\": \"#FF8800\"", stored);
-    }
-
-    [Fact]
-    public void StudioDefaultLook_NeverKeepsCrops()
-    {
-        var settings = Create(out var service);
-
-        settings.StudioDefaultLook = new StudioLook(
-            new StudioCanvas(),
-            new StudioScreenStyle { Shadow = 0.9, Crop = new StudioRect(0.1, 0.2, 0.3, 0.4) },
-            new StudioCameraStyle { Shadow = 0.8, Crop = new StudioRect(0.5, 0.25, 0.125, 0.0625) });
-
-        var look = Assert.IsType<StudioLook>(settings.StudioDefaultLook);
-        Assert.Null(look.Screen.Crop);
-        Assert.Null(look.Camera.Crop);
-        Assert.Equal(0.9, look.Screen.Shadow);
-        Assert.Equal(0.8, look.Camera.Shadow);
-
-        var stored = service.Get("studioDefaultLook", string.Empty);
-        Assert.DoesNotContain("0.0625", stored);
-        Assert.DoesNotContain("\"width\"", stored);
-    }
-
-    [Fact]
-    public void StudioDefaultLook_DropsCropsFoundInStoredText()
-    {
-        var settings = Create(out var service);
-        service.Set(
-            "studioDefaultLook",
-            """
-            {
-              "screen": { "shadow": 0.7, "crop": { "x": 0.1, "y": 0.1, "width": 0.5, "height": 0.5 } },
-              "camera": { "mirror": false, "crop": { "x": 0.2, "y": 0.2, "width": 0.5, "height": 0.5 } }
-            }
-            """);
-
-        var look = Assert.IsType<StudioLook>(settings.StudioDefaultLook);
-
-        Assert.Equal(0.7, look.Screen.Shadow);
-        Assert.Null(look.Screen.Crop);
-        Assert.False(look.Camera.Mirror);
-        Assert.Null(look.Camera.Crop);
+        Assert.Equal("0f8fad5b-d9cb-469f-a165-70867728950e", settings.StudioDefaultStyleId);
+        Assert.Equal("0f8fad5b-d9cb-469f-a165-70867728950e", service.Get("studioDefaultStyleId", "unset"));
     }
 
     [Theory]
-    [InlineData("{}")]
-    [InlineData("""{ "canvas": null, "screen": null, "camera": null }""")]
-    [InlineData("""{ "canvas": { "background": null } }""")]
-    [InlineData("""{ "canvas": { "background": { "primary": null } }, "camera": { "borderColor": null } }""")]
-    public void StudioDefaultLook_MissingPartsReadAsDefaults(string stored)
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void StudioDefaultStyleId_ABlankValueClearsTheDefault(string? value)
     {
         var settings = Create(out var service);
-        service.Set("studioDefaultLook", stored);
+        settings.StudioDefaultStyleId = "0f8fad5b-d9cb-469f-a165-70867728950e";
 
-        var look = Assert.IsType<StudioLook>(settings.StudioDefaultLook);
+        settings.StudioDefaultStyleId = value;
 
-        Assert.Equal(StudioCanvasAspect.Auto, look.Canvas.Aspect);
-        Assert.Equal(0.06, look.Canvas.Padding);
-        Assert.Equal(StudioBackgroundStyle.Gradient, look.Canvas.Background.Style);
-        Assert.Equal("#2687E8", look.Canvas.Background.Primary);
-        Assert.Equal(0.02, look.Screen.CornerRadius);
-        Assert.Equal(0.5, look.Screen.Shadow);
-        Assert.Equal(StudioCameraShape.Circle, look.Camera.Shape);
-        Assert.True(look.Camera.Mirror);
-        Assert.Equal("#FFFFFF", look.Camera.BorderColor);
-    }
-
-    [Fact]
-    public void StudioDefaultLook_MissingMembersTakeTheirProjectDefaults()
-    {
-        var settings = Create(out var service);
-        service.Set(
-            "studioDefaultLook",
-            """{ "canvas": { "padding": 0.2, "futureThing": 3 }, "camera": { "shape": "rectangle" } }""");
-
-        var look = Assert.IsType<StudioLook>(settings.StudioDefaultLook);
-
-        Assert.Equal(0.2, look.Canvas.Padding);
-        Assert.Equal(StudioBackgroundStyle.Gradient, look.Canvas.Background.Style);
-        Assert.Equal("#2EE0BF", look.Canvas.Background.Secondary);
-        Assert.Equal(0.5, look.Screen.Shadow);
-        Assert.Equal(StudioCameraShape.Rectangle, look.Camera.Shape);
-        Assert.True(look.Camera.Mirror);
-        Assert.Equal(0.12, look.Camera.CornerRadius);
-        Assert.Equal(0.35, look.Camera.Shadow);
-
-        // Members this build does not know survive being saved again, as they do in project.json.
-        settings.StudioDefaultLook = look;
-        Assert.Contains("\"futureThing\": 3", service.Get("studioDefaultLook", string.Empty));
-    }
-
-    [Fact]
-    public void StudioDefaultLook_NullClearsTheStoredLook()
-    {
-        var settings = Create(out var service);
-        settings.StudioDefaultLook = new StudioLook(new StudioCanvas(), new StudioScreenStyle(), new StudioCameraStyle());
-        Assert.NotNull(settings.StudioDefaultLook);
-
-        settings.StudioDefaultLook = null;
-
-        Assert.Null(settings.StudioDefaultLook);
-        Assert.Equal(string.Empty, service.Get("studioDefaultLook", "unset"));
-    }
-
-    [Theory]
-    [InlineData("not json")]
-    [InlineData("{")]
-    [InlineData("null")]
-    [InlineData("42")]
-    [InlineData("[1, 2]")]
-    [InlineData("""{ "canvas": 5 }""")]
-    [InlineData("""{ "canvas": { "padding": "wide" } }""")]
-    [InlineData("""{ "camera": { "mirror": "yes" } }""")]
-    public void StudioDefaultLook_UnreadableStoredTextReadsAsNull(string stored)
-    {
-        var settings = Create(out var service);
-        service.Set("studioDefaultLook", stored);
-
-        Assert.Null(settings.StudioDefaultLook);
+        Assert.Null(settings.StudioDefaultStyleId);
+        Assert.Equal(string.Empty, service.Get("studioDefaultStyleId", "unset"));
     }
 
     [Fact]
@@ -406,7 +262,7 @@ public sealed class CaptureSettingsStudioTests
         settings.StudioSourceRetentionDays = 90;
         settings.StudioStorageCapGigabytes = 250;
         settings.StudioPlanPaneWidth = 500;
-        settings.StudioDefaultLook = new StudioLook(new StudioCanvas { Padding = 0.2 }, new StudioScreenStyle(), new StudioCameraStyle());
+        settings.StudioDefaultStyleId = "0f8fad5b-d9cb-469f-a165-70867728950e";
         settings.StudioProjectFolder = @"D:\Projects";
 
         settings.ResetToDefaults();
@@ -416,10 +272,10 @@ public sealed class CaptureSettingsStudioTests
         Assert.True(settings.ShowTrimmer);
         Assert.Equal(30, settings.StudioSourceRetentionDays);
         Assert.Equal(10, settings.StudioStorageCapGigabytes);
-        Assert.Null(settings.StudioDefaultLook);
+        Assert.Null(settings.StudioDefaultStyleId);
         Assert.Equal(30, service.Get("studioSourceRetentionDays", -1));
         Assert.Equal(10, service.Get("studioStorageCapGigabytes", -1));
-        Assert.Equal(string.Empty, service.Get("studioDefaultLook", "unset"));
+        Assert.Equal(string.Empty, service.Get("studioDefaultStyleId", "unset"));
     }
 
     private static CaptureSettings Create(out TestSettingsService service)

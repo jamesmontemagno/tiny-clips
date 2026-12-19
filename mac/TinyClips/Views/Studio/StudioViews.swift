@@ -801,6 +801,7 @@ private struct StudioInspectorView: View {
     @ViewBuilder
     private var backgroundPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
+            StudioStyleFlyoutButton(viewModel: viewModel)
             Picker("Style", selection: backgroundStyleBinding) {
                 Text("None").tag(StudioBackgroundStyle.none)
                 Text("Solid").tag(StudioBackgroundStyle.solid)
@@ -1200,13 +1201,6 @@ private struct StudioInspectorView: View {
             .disabled(!viewModel.canSaveProjectFolder)
             .help("Choose a new project name and folder (Shift-Command-S)")
             noteText(viewModel.projectFolderHelp)
-        }
-        StudioInspectorSection(title: "New Recordings") {
-            Button("Save as Default Look", systemImage: StudioSymbol.saveDefaultLook) {
-                viewModel.saveDefaultLook()
-            }
-            .help("New Studio recordings start with this canvas, background, screen, and camera styling")
-            noteText("New Studio recordings start with this background, screen, and camera styling.")
         }
         Divider()
         VStack(alignment: .leading, spacing: 8) {

@@ -217,81 +217,16 @@
                 Style="{StaticResource BodyStrongTextBlockStyle}"
                 Text="Styles" />
             <StackPanel Spacing="2">
-                <controls:SettingsCard
-                    x:Name="StylesCard" SizeChanged="OnStylesCardSizeChanged"
-                    Description="Set independent defaults for the canvas and each tool. Choose a saved style in the screenshot editor."
-                    Header="Saved styles"
-                    HeaderIcon="{ui:FontIcon Glyph=&#xE790;}">
-                    <StackPanel x:Name="StyleActions" Orientation="Horizontal" Spacing="6">
-                        <ComboBox
-                            x:Name="StylePicker"
-                            Width="164"
-                            AutomationProperties.AutomationId="ScreenshotStylePicker"
-                            AutomationProperties.Name="Saved screenshot style">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate x:DataType="editing:ScreenshotLook">
-                                    <TextBlock
-                                        MaxWidth="240"
-                                        Text="{x:Bind Name}"
-                                        TextTrimming="CharacterEllipsis"
-                                        ToolTipService.ToolTip="{x:Bind Name}" />
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <Button
-                                x:Name="EditStyleButton"
-                                AutomationProperties.AutomationId="EditScreenshotStyle"
-                                AutomationProperties.Name="Edit or rename selected style"
-                                Click="OnEditStyle"
-                                ToolTipService.ToolTip="Edit or rename style">
-                                <FontIcon FontSize="16" Glyph="&#xE70F;" />
-                            </Button>
-                            <Button
-                                x:Name="DeleteStyleButton"
-                                AutomationProperties.AutomationId="DeleteScreenshotStyle"
-                                AutomationProperties.Name="Delete selected style"
-                                ToolTipService.ToolTip="Delete style">
-                                <FontIcon FontSize="16" Glyph="&#xE74D;" />
-                                <Button.Flyout>
-                                    <Flyout x:Name="DeleteStyleFlyout" Opening="OnDeleteStyleOpening">
-                                        <StackPanel Width="260" Spacing="10">
-                                            <TextBlock x:Name="DeleteStyleQuestion" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
-                                            <TextBlock Text="Open screenshots keep their current style." TextWrapping="Wrap" />
-                                            <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
-                                                <Button AutomationProperties.AutomationId="CancelDeleteScreenshotStyle" Click="OnCancelStyleDelete" Content="Cancel" />
-                                                <Button
-                                                    x:Name="ConfirmDeleteStyleButton"
-                                                    AutomationProperties.AutomationId="ConfirmDeleteScreenshotStyle"
-                                                    AutomationProperties.Name="Confirm style deletion"
-                                                    Click="OnConfirmStyleDelete"
-                                                    Content="Delete"
-                                                    Style="{StaticResource AccentButtonStyle}" />
-                                            </StackPanel>
-                                        </StackPanel>
-                                    </Flyout>
-                                </Button.Flyout>
-                            </Button>
-                            <Button
-                                x:Name="NewStyleButton"
-                                AutomationProperties.AutomationId="NewScreenshotStyle"
-                                AutomationProperties.Name="New screenshot style"
-                                Click="OnNewStyle"
-                                Content="New style" />
-                        </StackPanel>
-                    </StackPanel>
-                </controls:SettingsCard>
-                <Border x:Name="StyleEditorHost" Style="{StaticResource SettingCardStyle}" Visibility="Collapsed" />
-                <InfoBar
-                    x:Name="StyleStatus"
-                    AutomationProperties.LiveSetting="Assertive"
-                    IsClosable="False"
-                    Severity="Error"
-                    Title="Could not access saved styles">
-                    <InfoBar.ActionButton>
-                        <Button x:Name="ReloadStylesButton" AutomationProperties.AutomationId="ReloadScreenshotStyles" Click="OnReloadStyles" Content="Reload styles" />
-                    </InfoBar.ActionButton>
-                </InfoBar>
+            <controls:SettingsCard
+                Description="Screenshot styles and Studio styles are managed on the Styles page."
+                Header="Manage styles"
+                HeaderIcon="{ui:FontIcon Glyph=&#xE790;}">
+                <Button
+                    AutomationProperties.AutomationId="ManageScreenshotStylesButton"
+                    AutomationProperties.Name="Manage screenshot styles"
+                    Click="OnManageStyles"
+                    Content="Manage styles" />
+            </controls:SettingsCard>
             </StackPanel>
         </StackPanel>
     </Border>

@@ -95,10 +95,12 @@ public interface ICaptureSettings
     int StudioStorageCapGigabytes { get; set; }
 
     /// <summary>
-    /// The look (canvas, screen style, camera style) new Studio projects start with, or null for the
-    /// built-in default. A look never carries a crop, because a crop belongs to one recording.
+    /// The id of the Studio style new Studio projects start from (a lowercase <c>D</c> format GUID),
+    /// or null for the built-in look. It can name a style that no longer exists, which also means the
+    /// built-in look. See <c>StudioStyleCatalog.DefaultStyle</c>, which resolves it and clears it
+    /// when the style is deleted.
     /// </summary>
-    StudioLook? StudioDefaultLook { get; set; }
+    string? StudioDefaultStyleId { get; set; }
 
     /// <summary>
     /// The folder Save project and Save project as start in, chosen in Settings. Empty for the

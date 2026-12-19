@@ -23,6 +23,7 @@ video (MP4), and animated GIFs of a selected screen region — on **macOS** and 
 - **Capture Picker** — Choose **Region**, **Screen**, or **Window** before any capture. When asked which display to capture, use the screen previews to recognize the one you want. The previews aren't saved.
 - **Editor & Trimmers** — Post-capture screenshot editor plus video and GIF trimmers. In the editor, choose **Magnify** and click a detail to highlight it with a circular lens. Drag to move it, pull its rim handle to resize, and adjust **Zoom**, **Size**, or **Glass optics** in the inspector. Unlike view zoom, the lens stays in the saved or copied image. The video trimmer shows a compact waveform, sets In and Out with **I** and **O**, and states what the save produces before you press it. Saved recordings get a new copy with the original kept; failed saves stay open with **Retry**.
 - **[Screenshot Styles](#screenshot-styles)** — Preview and save canvas and markup settings, then switch styles without repainting existing marks.
+- **[Studio Styles](#studio-styles)** — Save a video's background, frame, screen, camera, click and caption looks, and the colors new annotations get, then apply them to any project.
 - **Menu Bar / Tray App** — Lives in the macOS menu bar or Windows system tray with no Dock/taskbar icon
 - **Region Selection** — Drag to select any portion of a screen; press **M** to toggle a pixel-grid magnifier, or **S** to snap to the pane, web content, or window under the pointer (scroll or **↑**/**↓** for a larger or smaller area). On macOS, areas are found from the window's visible edges, with no extra permission. Snapping resets after each selection.
   Turn off **Show region capture instructions** in Settings → Capture Behavior to hide hints, coordinates, and dimensions while keeping the crosshair, selection border, and magnifier. Instructions are on by default.
@@ -222,7 +223,7 @@ another copy. Neither input is overwritten.
 
 ## Screenshot Styles
 
-Create, edit, rename and delete styles in **Settings → Screenshot → Styles**. From a screenshot,
+Create, edit, rename and delete styles in **Settings → Styles → Screenshot**. From a screenshot,
 choose **Styles → Manage styles…** to open the same settings. **New style** always starts with
 built-in defaults, not the open screenshot. Use the editor’s tool controls and a live sample:
 for example, give *Product docs* tapered orange arrows, thin navy rectangles and boxed text.
@@ -246,7 +247,28 @@ change each take one Undo.
 Only named styles are saved locally, never screenshot content, background images or paths.
 An image background stays in its own editor: **Keep backdrop** leaves the current background
 alone, and applying any style over an image keeps that image. Padding (including zero), corners
-and shadow still apply. Styles don't affect capture settings, Studio or Agent Control.
+and shadow still apply. Screenshot styles don't affect capture settings or Studio projects; to carry one
+into a video, see Studio Styles.
+
+## Studio Styles
+
+**Settings → Styles → Studio** keeps a separate list for videos, because a video needs different
+things from a screenshot: a backdrop and frame, a rounded screen card, camera styling, click rings
+and caption looks, and the colors the Annotate tools give a **new** arrow, shape, callout or text.
+A style never holds your recording, crops, captions text or an image background.
+
+In the Studio editor, open **Styles** beside the background controls to pick a style and preview
+which of its sections will apply: background, frame, screen, camera, annotation colors, clicks and
+captions. **Apply** is one Undo, leaves existing annotations and an image background alone, and
+copies the values into the project, so it looks the same on another computer and after you rename or
+delete the style. **Save current as style** captures the open project's look. **Make default** starts
+new recordings from a style.
+
+**New from screenshot style** is a one-time copy that brings over as much as it can: the backdrop,
+frame shape, and arrow, shape, callout and text colors exactly; padding, corners and shadow scaled
+from pixels. Stroke widths, outlines, fonts, badges, pens and redactions don't carry over, and the
+screenshot style isn't changed or linked afterward. Agents can list, create, apply and delete styles
+for both editors; see the [agent guide](docs/agent-integration.md#styles).
 
 ## Nightly Builds
 

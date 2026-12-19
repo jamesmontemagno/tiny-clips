@@ -949,7 +949,7 @@ final class StudioProjectTests: XCTestCase {
                 screenFirstSampleTime: nil, cameraFirstSampleTime: nil,
                 recordedAudioTracks: [], mouseClicks: [], cameraCornerChanges: [],
                 clickOverlayStyle: .init(colorHex: "#FFFFFF", size: 10, strokeWidth: 2, opacity: 1, duration: 0.5),
-                branding: false, appVersion: "test", look: nil
+                branding: false, appVersion: "test", style: nil
             )
             XCTFail("A directory at project.json must prevent the project write")
         } catch {
@@ -978,7 +978,7 @@ final class StudioProjectTests: XCTestCase {
                 screenFirstSampleTime: nil, cameraFirstSampleTime: nil,
                 recordedAudioTracks: [.microphone], mouseClicks: [], cameraCornerChanges: [],
                 clickOverlayStyle: .init(colorHex: "#FFFFFF", size: 10, strokeWidth: 2, opacity: 1, duration: 0.5),
-                branding: false, appVersion: "test", look: nil, requiresCompleteLayers: true
+                branding: false, appVersion: "test", style: nil, requiresCompleteLayers: true
             )
         }
         try fm.createDirectory(at: coordinator.paths.eventsURL, withIntermediateDirectories: false)
@@ -2342,55 +2342,49 @@ final class StudioProjectTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: outputURL.deletingLastPathComponent().path))
     }
 
-    func testSavedLookAppliesStylesAndResetsCrops() throws {
+    func testNewProjectTakesEverySectionOfTheDefaultStyle() throws {
         let store = StudioProjectStore(rootURL: directoryURL, now: { self.fixedDate })
-        let look = StudioLook(
-            canvas: StudioCanvas(size: StudioCanvasSize(width: 720, height: 1280), aspect: .square, padding: 0.2, background: StudioBackground(style: .solid, preset: "custom", primary: "#000000", secondary: "#111111", image: "bad/path.png")),
-            screen: StudioScreenStyle(cornerRadius: 0.08, shadow: 0.1, crop: StudioRect(x: 0.1, y: 0.1, width: 0.5, height: 0.5)),
-            camera: StudioCameraStyle(shape: .rectangle, mirror: false, shadow: 0.2, crop: StudioRect(x: 0.2, y: 0.2, width: 0.5, height: 0.5))
-        )
-        let project = try store.completeRecording(id: validID, request: creationRequest(look: look))
+        var style = StudioStyle()
+        style.canvas.aspect = .square
+        style.canvas.padding = 0.2
+        style.canvas.background = .init(style: .solid, primary: "#000000", secondary: nil, gradientDirectionDegrees: 45)
+        style.canvas.markDefaults.arrow = .init(fill: "#FF0000")
+        style.screen = .init(cornerRadius: 0.08, shadow: 0.1)
+        style.camera.shape = .rectangle
+        style.camera.mirror = false
+        style.camera.shadow = 0.2
+        style.clicks.color = "#00FF00"
+        style.captions.position = .top
+        let project = try store.completeRecording(id: validID, request: creationRequest(style: style))
 
         XCTAssertEqual(project.canvas.aspect, .square)
         XCTAssertEqual(project.canvas.size, .fullHD)
         XCTAssertEqual(project.canvas.padding, 0.2)
+        XCTAssertEqual(project.canvas.background.style, .solid)
+        XCTAssertNil(project.canvas.background.preset)
         XCTAssertNil(project.canvas.background.image)
+        XCTAssertEqual(project.canvas.markDefaults.arrow.fill, "#FF0000")
         XCTAssertEqual(project.screen.cornerRadius, 0.08)
         XCTAssertEqual(project.screen.shadow, 0.1)
         XCTAssertNil(project.screen.crop)
         XCTAssertEqual(project.camera.shape, .rectangle)
         XCTAssertFalse(project.camera.mirror)
         XCTAssertNil(project.camera.crop)
+        XCTAssertTrue(project.overlays.clicks.enabled, "the recording decides whether clicks show")
+        XCTAssertEqual(project.overlays.clicks.color, "#00FF00")
+        XCTAssertEqual(project.overlays.captions.position, .top)
     }
 
-    func testLookSettingsTextRoundTripsWithoutCrops() throws {
-        let look = StudioLook(
-            canvas: StudioCanvas(size: .fullHD, aspect: .portrait9x16, padding: 0.1, background: StudioBackground(style: .solid, preset: "ink", primary: "#141719", secondary: nil)),
-            screen: StudioScreenStyle(cornerRadius: 0.05, shadow: 0.8, crop: StudioRect(x: 0.1, y: 0.1, width: 0.5, height: 0.5)),
-            camera: StudioCameraStyle(shape: .squircle, mirror: false, borderWidth: 0.01, shadow: 0.6, crop: StudioRect(x: 0.2, y: 0.2, width: 0.5, height: 0.5))
-        )
+    func testNewProjectWithoutAStyleKeepsTheBuiltInLookAndTheRequestsClicks() throws {
+        let store = StudioProjectStore(rootURL: directoryURL, now: { self.fixedDate })
+        let project = try store.completeRecording(id: validID, request: creationRequest())
 
-        let text = try XCTUnwrap(look.settingsText())
-        let restored = try XCTUnwrap(StudioLook(settingsText: text))
-
-        XCTAssertEqual(restored, look.stylingOnly)
-        XCTAssertNil(restored.canvas.size)
-        XCTAssertNil(restored.screen.crop)
-        XCTAssertNil(restored.camera.crop)
-        XCTAssertEqual(restored.canvas.aspect, .portrait9x16)
-        XCTAssertEqual(restored.camera.shape, .squircle)
-    }
-
-    func testLookSettingsTextFillsMissingPartsAndRejectsOtherText() throws {
-        let partial = try XCTUnwrap(StudioLook(settingsText: #"{"canvas":{"padding":0.2}}"#))
-        XCTAssertEqual(partial.canvas.padding, 0.2)
-        XCTAssertEqual(partial.canvas.background, StudioBackground())
-        XCTAssertEqual(partial.screen, StudioScreenStyle())
-        XCTAssertEqual(partial.camera, StudioCameraStyle())
-
-        XCTAssertNil(StudioLook(settingsText: ""))
-        XCTAssertNil(StudioLook(settingsText: "not json"))
-        XCTAssertNil(StudioLook(settingsText: "[1, 2]"))
+        var expected = StudioStyle.builtIn
+        expected.clicks.color = "#FF0000"
+        XCTAssertEqual(StudioStyle.snapshot(of: project).clicks.color, "#FF0000")
+        XCTAssertEqual(StudioStyle.snapshot(of: project).canvas, expected.canvas)
+        XCTAssertEqual(StudioStyle.snapshot(of: project).screen, expected.screen)
+        XCTAssertEqual(StudioStyle.snapshot(of: project).camera, expected.camera)
     }
 
     func testGenericNullAndMissingGuardForProjectsAndEvents() throws {
@@ -2520,7 +2514,7 @@ final class StudioProjectTests: XCTestCase {
 
     private func creationRequest(
         camera: StudioCameraCreationInfo? = StudioCameraCreationInfo(width: 640, height: 480, duration: 10, startOffset: 0.25),
-        look: StudioLook? = nil
+        style: StudioStyle? = nil
     ) -> StudioProjectCreationRequest {
         StudioProjectCreationRequest(
             name: "Test",
@@ -2532,7 +2526,7 @@ final class StudioProjectTests: XCTestCase {
             clickOverlay: StudioClickOverlay(enabled: true, color: "#FF0000"),
             branding: true,
             appVersion: "1.0",
-            look: look
+            style: style
         )
     }
 

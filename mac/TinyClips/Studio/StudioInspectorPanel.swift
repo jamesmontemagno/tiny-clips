@@ -204,7 +204,6 @@ enum StudioSymbol {
     static let trimEnd = "arrow.right.to.line"
     static let resetCrop = "arrow.counterclockwise"
     static let showScene = StudioInspectorPanel.scene.symbolName
-    static let saveDefaultLook = "paintpalette"
     static let saveRecording = "square.and.arrow.down"
     static let generateCaptions = "waveform"
     static let noSpeech = "waveform.slash"
@@ -221,7 +220,7 @@ enum StudioSymbol {
     static var all: [String] {
         StudioInspectorPanel.allCases.map(\.symbolName) + [
             splitScene, addZoom, addCut, addSpeed, addArrow, addCallout, addText, addRectangle, addEllipse, addRedaction, addEmoji, addMagnify, bringForward, sendBack, suggestZooms, removeSuggestions, delete,
-            trimStart, trimEnd, resetCrop, showScene, saveDefaultLook, saveRecording, addNarration, addSilence,
+            trimStart, trimEnd, resetCrop, showScene, saveRecording, addNarration, addSilence,
             generateCaptions, noSpeech, importCaptions, exportCaptions, splitCaption, mergeCaption,
             captionProblem, autoFixCaptions, nextCaptionProblem, searchCaptions,
         ]

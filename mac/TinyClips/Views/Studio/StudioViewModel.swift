@@ -2319,6 +2319,14 @@ final class StudioViewModel: ObservableObject {
         applyBackgroundPreset(preset)
     }
 
+    /// Applies the chosen parts of a saved style as one edit, so one undo takes it back.
+    @discardableResult
+    func applyStyle(_ style: StudioStyle, sections: Set<StudioStyleSection>) -> StudioStyleApplyReport? {
+        var report: StudioStyleApplyReport?
+        edit { report = $0.applyStyle(style, sections: sections) }
+        return report
+    }
+
     func setBackgroundPrimaryColor(_ color: Color) {
         guard let current = project?.canvas.background else { return }
         let style = current.style == .gradient ? StudioBackgroundStyle.gradient : .solid
@@ -4002,15 +4010,6 @@ final class StudioViewModel: ObservableObject {
     func setTrimEndAtPlayhead() {
         let time = playhead
         edit { $0.setTrimEnd(time) }
-    }
-
-    func saveDefaultLook() {
-        guard let editor else { return }
-        let hasImage = editor.project.canvas.background.style == .image
-        CaptureSettings.shared.studioDefaultLook = editor.currentLook
-        SaveService.shared.showNotice(hasImage
-            ? "Saved. New Studio recordings will start with this look, using the background colors: the image stays in this project."
-            : "Saved. New Studio recordings will start with this look.")
     }
 
     // MARK: - Transport

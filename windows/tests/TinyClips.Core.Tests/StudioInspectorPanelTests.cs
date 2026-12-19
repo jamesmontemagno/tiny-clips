@@ -165,12 +165,12 @@ public sealed class StudioInspectorPanelTests
     [InlineData(nameof(StudioGlyphs.BringForward), '\uE74A')]
     [InlineData(nameof(StudioGlyphs.SendBack), '\uE74B')]
     [InlineData(nameof(StudioGlyphs.ShowScene), '\uE8B2')]
-    [InlineData(nameof(StudioGlyphs.SaveDefaultLook), '\uE790')]
     [InlineData(nameof(StudioGlyphs.SaveRecording), '\uE74E')]
     [InlineData(nameof(StudioGlyphs.OpenProject), '\uE838')]
     [InlineData(nameof(StudioGlyphs.OpenRecentProject), '\uE823')]
     [InlineData(nameof(StudioGlyphs.SaveProject), '\uE74E')]
     [InlineData(nameof(StudioGlyphs.DeleteProject), '\uE74D')]
+    [InlineData(nameof(StudioGlyphs.Styles), '\uE790')]
     public void AButtonsGlyph_IsTheOneTheHandoffNames(string button, char glyph)
     {
         // The table of windows/docs/studio-button-icons.md, so that a glyph is not changed in passing.
@@ -222,7 +222,7 @@ public sealed class StudioInspectorPanelTests
     [InlineData(StudioInspectorPanel.Speed, "Speed", "Speed changes")]
     [InlineData(StudioInspectorPanel.Captions, "Captions", "Captions: import, edit, and export")]
     [InlineData(StudioInspectorPanel.Audio, "Audio", "Audio: narration, silences, mute and volume")]
-    [InlineData(StudioInspectorPanel.Project, "Project", "Project: badge, storage, and default look")]
+    [InlineData(StudioInspectorPanel.Project, "Project", "Project: badge, storage, and project folder")]
     public void APanel_IsCalledWhatItsRailItemSays_AndItsHelpSaysWhatItHoldsOnWindows(
         StudioInspectorPanel panel,
         string title,

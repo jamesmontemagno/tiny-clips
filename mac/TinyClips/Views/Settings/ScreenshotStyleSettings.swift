@@ -14,7 +14,7 @@ struct ScreenshotStyleSettings: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        SettingsFormSection("Styles", icon: "paintpalette",
+        SettingsFormSection("Screenshot styles", icon: "camera",
                             footer: "Choose a style in the screenshot editor to apply it to the canvas and your next mark.") {
             SettingsActionRow(title: catalog.looks.isEmpty ? "Create your first style" : "Saved styles") {
                 Button("New style…") { draft = ScreenshotStyleDraft() }

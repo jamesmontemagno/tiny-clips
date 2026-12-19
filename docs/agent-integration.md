@@ -117,6 +117,9 @@ Give these to an agent with Tiny Clips CLI or MCP access. Tell it which app or p
 **Polish a Studio project**
 > Inspect my latest Tiny Clips Studio project, suggest zooms from click events, preserve manual zooms, adjust the canvas padding, and export a new MP4 into my configured video folder. Use the current revision for edits; re-read and reconcile if the project changes. Do not overwrite any file.
 
+**Brand a project**
+> Use Tiny Clips to list my screenshot styles, start a Studio style from "Product docs", then apply its background, screen, camera and mark colors to my latest Studio project. Use the current revision, keep any image background, and tell me what carried over.
+
 **Find recent clips**
 > List my ten most recent Tiny Clips screenshots and reveal the one I choose. Do not delete anything.
 
@@ -517,6 +520,32 @@ tinyclips call studio.plan.segment.import --params '{"projectId":"<id>","expecte
 ```
 
 `studio.plan.create` and `studio.plan.segment.import` can copy large recordings, so the CLI and MCP give them the two-hour media deadline that `studio.timeline.import` has.
+
+#### Styles
+
+Tiny Clips keeps two lists of local styles, in **Settings → Styles**: one for the screenshot editor and one for Studio. Agents can list, read, create, replace and delete both, and apply a Studio style to a project. The catalogs belong to one computer and one platform, so a `styleId` is not portable, but a style's content is: copy it between computers with `studio.style.get` and `studio.style.save`.
+
+| Command | Scope | Effect |
+|---|---|---|
+| `studio.style.list`, `studio.style.get` | `read` | List saved Studio styles (`styleId`, `name`, `description`, `isDefault`), or read one as the content of its `.tinyclips-style.json` file. |
+| `studio.style.save` | `edit` | Save a Studio style from exactly one of `style` (the parts of a style file), `projectId` (that project's current look) or `screenshotStyleId` (brought over as far as it maps, with `exact`, `approximate` and `skipped` lists). The same name is a `conflict` unless `replace` is true. |
+| `studio.style.apply` | `edit` | Copy a style's values into a project as one undoable edit, with the revision tokens of `studio.project.edit`. `sections` picks from `background`, `frame`, `screen`, `camera`, `marks`, `clicks` and `captions`; without it every section except `frame` is applied. Returns `applied` and `skipped`. |
+| `studio.style.delete` | `delete` | Delete a saved Studio style. Always asks for in-app approval. Projects that used it are unchanged. |
+| `screenshot.style.list`, `screenshot.style.get` | `read` | List saved screenshot styles (`styleId`, `name`, `customized`), or read one as the palette `screenshot.style.save` accepts. |
+| `screenshot.style.save` | `edit` | Create or replace a screenshot style from a palette. |
+| `screenshot.style.delete` | `delete` | Delete a saved screenshot style. Always asks for in-app approval. |
+
+A Studio style holds how a video looks, never what it contains: the background colors and direction, framing (`aspect`, `padding`), screen card and camera styling, click-ring and caption looks, and `canvas.markDefaults`, the colors the Annotate tools give a **new** annotation. It never holds crops, the project size, an image background, captions text or an on/off switch. The format is in [studio-style-format.md](studio-style-format.md), and `studio.project.edit` accepts `canvas.markDefaults` too.
+
+Applying copies values, so a project keeps looking the same on a computer without the style and after the style is renamed or deleted. `studio.style.apply` never replaces an image background (it reports `background` as skipped with reason `image`), and on a multi-clip project it applies only `background`, `frame` and `marks`; the other sections are reported as skipped with reason `multiClip`, as `studio.project.edit` allows only canvas changes there.
+
+A screenshot style palette has a `canvas` (`backdrop`, `primary`, `secondary`, `direction`, `padding`, `corners`, `shadow`, `frame`) and `marks` (`ink`, `width`, `fill`, `outline`, `outlineWidth`, `numeral`, and `text` with `foreground`, `boxFill`, `boxBorder`). Saving starts from the built-in style, then applies the palette to the canvas and to every mark tool, keeping each tool's own geometry and typography. Canvas colors are `#RRGGBB` and mark colors `#RRGGBB` or `#RRGGBBAA`. Without `backdrop` the style stays a gradient and any `primary`, `secondary` or `direction` you send replaces just that value; an explicit `solid` needs `primary`, an explicit `gradient` needs both colors, and `none` and `keep` ignore colors. `fill: null` clears the shape fill, while `text.foreground`, `boxFill` and `boxBorder` left out or `null` stay automatic, so a saved style cannot ask for no text box. `customized` is true for a style tuned per tool in Settings; `screenshot.style.get` then returns only the closest palette, and replacing it discards the per-tool settings, which is why replacing needs `replace: true`. Screenshot styles never hold images or paths, and apply to an editor only from inside the app.
+
+```sh
+tinyclips call studio.style.save --params '{"name":"Product docs","screenshotStyleId":"<id>"}'
+tinyclips call studio.style.apply --params '{"projectId":"<id>","expectedModifiedAt":"<timestamp>","expectedRevision":"<revision>","styleId":"<id>","sections":["background","screen","camera","marks"]}'
+tinyclips call screenshot.style.save --params '{"name":"Docs","style":{"canvas":{"backdrop":"gradient","primary":"#0B1F3A","secondary":"#1D4ED8","padding":48,"corners":12,"shadow":16},"marks":{"ink":"#F97316","width":4}}}'
+```
 
 ### Policy order
 
