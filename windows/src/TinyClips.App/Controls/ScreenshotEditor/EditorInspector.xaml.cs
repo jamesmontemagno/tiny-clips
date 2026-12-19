@@ -51,8 +51,45 @@ public sealed partial class EditorInspector : UserControl
     {
         CalloutPointerWidthSlider.Visibility = shape.HasValue ? Visibility.Visible : Visibility.Collapsed;
         CalloutPointerWidthSlider.Value = pointerWidth;
+        AutomaticPointerCheck.Visibility = !isSelected && shape.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        AutomaticPointerCheck.IsChecked = !_controller.CalloutPointerWidthOverride.HasValue;
+        TextDefaultsPanel.Visibility = isSelected ? Visibility.Collapsed : Visibility.Visible;
+        if (!isSelected)
+        {
+            var text = _controller.TextDefault;
+            BoldToggle.IsChecked = text.Bold;
+            ItalicToggle.IsChecked = text.Italic;
+            UnderlineToggle.IsChecked = text.Underline;
+            StrikeToggle.IsChecked = text.Strikethrough;
+            TextAccentPicker.Color = text.Accent;
+            AutomaticTextCheck.IsChecked = !text.Foreground.HasValue;
+        }
         TextActionButton.Content = isSelected ? "Edit text…" : "Add text at center";
     }
+
+    private void OnTextEmphasisChanged(object sender, RoutedEventArgs e) =>
+        _controller.SetTextDefault(_controller.TextDefault with
+        {
+            Bold = BoldToggle.IsChecked == true, Italic = ItalicToggle.IsChecked == true,
+            Underline = UnderlineToggle.IsChecked == true, Strikethrough = StrikeToggle.IsChecked == true,
+        });
+
+    private void OnTextAccentChanged(object? sender, Color color)
+    {
+        if (!_inspectorInitializing) _controller.SetTextAccent(color);
+    }
+
+    private void OnAutomaticTextChanged(object sender, RoutedEventArgs e)
+    {
+        var text = _controller.TextDefault;
+        _controller.SetTextDefault(AutomaticTextCheck.IsChecked == true
+            ? text with { Foreground = null, Box = text.Box with { Overrides = text.Box.Overrides & ~TextStyleOverrides.Foreground } }
+            : text with { Foreground = text.Color, Box = text.Box.WithExplicitForeground() });
+    }
+
+    private void OnAutomaticPointerChanged(object sender, RoutedEventArgs e) =>
+        _controller.SetTextDefault(_controller.TextDefault with
+        { PointerWidth = AutomaticPointerCheck.IsChecked == true ? null : _controller.CalloutPointerWidthDefault });
 
     private void OnCalloutPointerWidthChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
@@ -110,6 +147,13 @@ public sealed partial class EditorInspector : UserControl
     internal void Attach(EditorController controller)
     {
         _controller = controller;
+        if (controller.IsStyleDraft)
+        {
+            InspectorCard.Width = double.NaN;
+            LooksButton.Visibility = TextActionButton.Visibility = Visibility.Collapsed;
+            BackgroundImageName.Visibility = ImageFileHint.Visibility = RemoveBackgroundImageButton.Visibility = Visibility.Collapsed;
+            ((ComboBoxItem)BackgroundStyleChoice.Items[3]).Content = "Keep backdrop";
+        }
         AppearancePicker.Configure("EditorText", showNames: false);
         AppearancePicker.ShapePicked += shape => { if (!_inspectorInitializing) _controller.SetTextShape(shape); };
         AppearancePicker.StylePicked += OnTextPresetPicked;
@@ -123,7 +167,8 @@ public sealed partial class EditorInspector : UserControl
         InitializeShapeControls();
         InitializeBackgroundControls();
         InitializeEmojiControls();
-        AttachLooks();
+        if (!controller.IsStyleDraft) AttachLooks();
+        SyncBackgroundControls();
 
         foreach (var slider in new[] { LensZoomSlider, LensSizeSlider })
         {
@@ -137,7 +182,9 @@ public sealed partial class EditorInspector : UserControl
             slider.GestureStarted += (_, _) => controller.BeginAnnotationEdit();
             slider.GestureCompleted += (_, _) => controller.EndAnnotationEdit();
         }
-        controller.ToolChanged += (_, tool) => ShowForTool(tool);
+        // SelectionChanged refreshes the controls once, after the new tool is active.
+        if (controller.IsStyleDraft)
+            controller.ToolChanged += (_, _) => PropertiesScroll.ChangeView(null, 0, null, disableAnimation: true);
         controller.EmojiChanged += (_, emoji) => SyncEmojiSelection(emoji);
         controller.PointerAppearanceChanged += (_, _) => SyncPointerControls();
         controller.AnnotationVisualInvalidated += (_, ann) =>
@@ -177,7 +224,10 @@ public sealed partial class EditorInspector : UserControl
         {
             if (_controller.Tool == EditTool.Text && _controller.SelectedAnnotation is null)
             {
-                ShowForTool(EditTool.Text);
+                var initializing = _inspectorInitializing;
+                _inspectorInitializing = true;
+                ShowTextDefaults();
+                _inspectorInitializing = initializing;
             }
         };
         controller.ImageChanged += (_, _) => UpdateExportFrameControls();
@@ -329,10 +379,11 @@ public sealed partial class EditorInspector : UserControl
             return;
         }
 
-        _controller.SetShapeOptions(new ShapeOptions(
-            (int)Math.Round(StarPointsSlider.Value),
-            1 - StarPointinessSlider.Value / 100,
-            (int)Math.Round(PolygonSidesSlider.Value)));
+        // Do not round another variant's hidden slider back into the working recipe.
+        var options = _controller.SelectedAnnotation?.ShapeOptions ?? _controller.ShapeOptionsDefault;
+        _controller.SetShapeOptions(ReferenceEquals(sender, PolygonSidesSlider) ? options with { PolygonSides = (int)e.NewValue }
+            : ReferenceEquals(sender, StarPointsSlider) ? options with { StarPoints = (int)e.NewValue }
+            : options with { StarInnerRatio = 1 - e.NewValue / 100 });
         UpdateShapeHeaders();
     }
 
@@ -465,6 +516,7 @@ public sealed partial class EditorInspector : UserControl
         };
         ToolTipService.SetToolTip(button, preset.Label);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, $"{preset.Label} background");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(button, $"EditorBackgroundPreset_{preset.Id}");
         button.Click += OnPresetSwatchClick;
         return button;
     }
@@ -507,19 +559,19 @@ public sealed partial class EditorInspector : UserControl
             _controller.StartCapDefault,
             _controller.EndCapDefault,
             _controller.LineJoinDefault,
-            tool.UsesOutline() ? _controller.OutlineAlignmentDefault : _controller.StrokeAlignmentDefault,
+            _controller.StrokeAlignmentDefault,
             shapeKind ?? ShapeKind.Rectangle);
         ShowShape(shapeKind, _controller.ShapeOptionsDefault, _controller.CornerRadiusDefault);
         FillSection.Visibility = showsFill ? Visibility.Visible : Visibility.Collapsed;
         TextSection.Visibility = showsText ? Visibility.Visible : Visibility.Collapsed;
         CounterSection.Visibility = showsNumber ? Visibility.Visible : Visibility.Collapsed;
         RedactSection.Visibility = showsRedact ? Visibility.Visible : Visibility.Collapsed;
-        SensitiveTextSection.Visibility = showsRedact ? Visibility.Visible : Visibility.Collapsed;
+        SensitiveTextSection.Visibility = showsRedact && !_controller.IsStyleDraft ? Visibility.Visible : Visibility.Collapsed;
         EmojiSection.Visibility = showsEmoji ? Visibility.Visible : Visibility.Collapsed;
         PointerSection.Visibility = showsPointer ? Visibility.Visible : Visibility.Collapsed;
         MagnifySection.Visibility = tool == EditTool.Magnify ? Visibility.Visible : Visibility.Collapsed;
         if (tool == EditTool.Magnify) SyncLensControls();
-        PointerPlaceAtCenterButton.Visibility = Visibility.Visible;
+        PointerPlaceAtCenterButton.Visibility = _controller.IsStyleDraft ? Visibility.Collapsed : Visibility.Visible;
         BackgroundSection.Visibility = showsBackground ? Visibility.Visible : Visibility.Collapsed;
         RotationSection.Visibility = Visibility.Collapsed;
         if (showsPointer)
@@ -556,15 +608,10 @@ public sealed partial class EditorInspector : UserControl
         if (showsRedact)
         {
             RedactStyleChoice.SelectedIndex = (int)_controller.RedactionStyleDefault;
+            RedactionChoice.IsEnabled = _controller.RedactionStyleDefault != RedactionStyle.Solid;
             RedactionChoice.SelectedIndex = (int)_controller.RedactionLevelDefault;
         }
-        if (showsText)
-        {
-            ShowTextShape(_controller.TextShapeDefault, _controller.CalloutPointerWidthDefault, isSelected: false);
-            FontSizeSlider.Value = _controller.TextFontSize;
-            SelectFontInCombo(_controller.TextFontFamily);
-            SyncTextBoxStyle(_controller.TextBoxStyleDefault);
-        }
+        if (showsText) ShowTextDefaults();
         SyncFillOpacityControls();
 
         InspectorTitle.Text = tool switch
@@ -680,6 +727,7 @@ public sealed partial class EditorInspector : UserControl
         {
             RedactionChoice.SelectedIndex = (int)ann.Redaction;
             RedactStyleChoice.SelectedIndex = (int)ann.RedactStyle;
+            RedactionChoice.IsEnabled = ann.RedactStyle != RedactionStyle.Solid;
         }
 
         SyncFillOpacityControls();
@@ -825,6 +873,15 @@ public sealed partial class EditorInspector : UserControl
     private void OnPointerPlaceAtCenterClick(object sender, RoutedEventArgs e) =>
         _controller.PlacePointerAtCenter();
 
+    private void ShowTextDefaults()
+    {
+        ShowTextShape(_controller.TextShapeDefault, _controller.CalloutPointerWidthDefault, isSelected: false);
+        FontSizeSlider.Value = _controller.TextFontSize;
+        SelectFontInCombo(_controller.TextFontFamily);
+        SyncTextBoxStyle(_controller.TextBoxStyleDefault);
+        UpdateInspectorHeaders();
+    }
+
     private void SelectFontInCombo(string font)
     {
         for (var i = 0; i < FontFamilyCombo.Items.Count; i++)
@@ -847,7 +904,7 @@ public sealed partial class EditorInspector : UserControl
         var selected = _controller.SelectedAnnotation;
         var shape = selected is null ? _controller.TextShapeDefault : selected.TextShape;
         var color = selected?.Color ?? _controller.TextColorDefault;
-        var custom = AppearancePicker.Show(shape, style, color, _controller.StrokeColor,
+        var custom = AppearancePicker.Show(shape, style, color, _controller.Labels.For(shape).Accent,
             selected?.FontSize ?? _controller.TextFontSize) == TextBoxPreset.Custom;
         if (custom != _isCustomTextStyle || selected != _detailsOwner) TextDetailsExpander.IsExpanded = custom;
         _isCustomTextStyle = custom;
@@ -873,7 +930,7 @@ public sealed partial class EditorInspector : UserControl
         if (!_inspectorInitializing)
         {
             _controller.SetStrokeColor(color);
-            if (_controller.SelectedAnnotation?.Tool.ToolbarTool() == EditTool.Text || _controller.Tool == EditTool.Text)
+            if (_controller.SelectedAnnotation?.Tool.ToolbarTool() == EditTool.Text)
                 SyncTextBoxStyle(CurrentTextBoxStyle());
             SyncPrimaryFillOpacity(color);
         }
@@ -1177,9 +1234,7 @@ public sealed partial class EditorInspector : UserControl
     {
         if (_inspectorInitializing) return;
         _controller.ApplyTextBoxPreset(preset);
-        SyncTextBoxStyle(_controller.SelectedAnnotation is { Tool: EditTool.Text or EditTool.Callout } selected
-            ? selected.TextBoxStyle
-            : _controller.TextBoxStyleDefault);
+        if (_controller.SelectedAnnotation is not null) SyncTextBoxStyle(CurrentTextBoxStyle());
     }
 
     private void OnTextBackgroundColorChanged(object? sender, Color color)
@@ -1189,7 +1244,7 @@ public sealed partial class EditorInspector : UserControl
             return;
         }
         _controller.SetTextBoxBackground(color);
-        SyncTextBoxStyle(CurrentTextBoxStyle());
+        if (_controller.SelectedAnnotation is not null) SyncTextBoxStyle(CurrentTextBoxStyle());
         UpdateInspectorHeaders();
     }
 
@@ -1201,7 +1256,7 @@ public sealed partial class EditorInspector : UserControl
         }
 
         _controller.SetTextBoxBackgroundOpacity(e.NewValue / 100);
-        SyncTextBoxStyle(CurrentTextBoxStyle());
+        if (_controller.SelectedAnnotation is not null) SyncTextBoxStyle(CurrentTextBoxStyle());
         UpdateInspectorHeaders();
     }
 
@@ -1212,7 +1267,7 @@ public sealed partial class EditorInspector : UserControl
             return;
         }
         _controller.SetTextBoxBorderColor(color);
-        SyncTextBoxStyle(CurrentTextBoxStyle());
+        if (_controller.SelectedAnnotation is not null) SyncTextBoxStyle(CurrentTextBoxStyle());
     }
 
     private void OnTextBorderWidthChanged(object sender, RangeBaseValueChangedEventArgs e)
@@ -1222,7 +1277,7 @@ public sealed partial class EditorInspector : UserControl
             return;
         }
         _controller.SetTextBoxBorderWidth(e.NewValue);
-        SyncTextBoxStyle(CurrentTextBoxStyle());
+        if (_controller.SelectedAnnotation is not null) SyncTextBoxStyle(CurrentTextBoxStyle());
     }
 
     private void OnTextPaddingChanged(object sender, RangeBaseValueChangedEventArgs e)
@@ -1232,7 +1287,7 @@ public sealed partial class EditorInspector : UserControl
             return;
         }
         _controller.SetTextBoxPadding(e.NewValue);
-        SyncTextBoxStyle(CurrentTextBoxStyle());
+        if (_controller.SelectedAnnotation is not null) SyncTextBoxStyle(CurrentTextBoxStyle());
     }
 
     private void OnTextCornerRadiusChanged(object sender, RangeBaseValueChangedEventArgs e)
@@ -1242,7 +1297,7 @@ public sealed partial class EditorInspector : UserControl
             return;
         }
         _controller.SetTextBoxCornerRadius(e.NewValue);
-        SyncTextBoxStyle(CurrentTextBoxStyle());
+        if (_controller.SelectedAnnotation is not null) SyncTextBoxStyle(CurrentTextBoxStyle());
     }
 
     private void OnTextStyleSliderPointerPressed(object sender, PointerRoutedEventArgs e) =>
@@ -1411,7 +1466,9 @@ public sealed partial class EditorInspector : UserControl
             return;
         }
 
-        _controller.SetRedactionStyle((RedactionStyle)RedactStyleChoice.SelectedIndex);
+        var style = (RedactionStyle)RedactStyleChoice.SelectedIndex;
+        RedactionChoice.IsEnabled = style != RedactionStyle.Solid;
+        _controller.SetRedactionStyle(style);
     }
 
     // -- Export background handlers -----------------------------------------------------------
@@ -1446,7 +1503,7 @@ public sealed partial class EditorInspector : UserControl
             3 => ExportBackgroundStyle.Image,
             _ => ExportBackgroundStyle.Transparent,
         };
-        if (style == ExportBackgroundStyle.Image && !_controller.HasBackgroundImage)
+        if (style == ExportBackgroundStyle.Image && !_controller.IsStyleDraft && !_controller.HasBackgroundImage)
         {
             _isBrowsingBackgroundImages = true;
             UpdateBackgroundStyleUi();
@@ -1472,10 +1529,10 @@ public sealed partial class EditorInspector : UserControl
             ShadowSlider.Value = _controller.CanvasShadow;
             GradientDirectionSlider.Value = _controller.GradientDirectionDegrees;
             UpdateSliderHeaders();
-            BackgroundGallery.IsEnabled = !_backgroundSelectionBusy;
-            BackgroundGallery.SetSelectedFileName(_controller.BgStyle == ExportBackgroundStyle.Image ? _controller.BackgroundFileName : null);
+            ExportFrameCombo.SelectedIndex = (int)_controller.FramePreset;
+            SyncAlignmentGrid();
             BackgroundImagePlacementChoice.SelectedIndex = (int)_controller.ImagePlacement;
-            BackgroundImagePlacementChoice.IsEnabled = !_backgroundSelectionBusy && _controller.HasBackgroundImage;
+            BackgroundImagePlacementChoice.IsEnabled = _controller.IsStyleDraft || (!_backgroundSelectionBusy && _controller.HasBackgroundImage);
             RemoveBackgroundImageButton.IsEnabled = !_backgroundSelectionBusy && _controller.HasBackgroundImage;
             BackgroundImageName.Text = _backgroundSelectionBusy ? "Choosing image..." : _controller.BackgroundFileName ?? "No image selected";
             SyncExpandCanvasCheck();
@@ -1493,7 +1550,10 @@ public sealed partial class EditorInspector : UserControl
     private void OnGalleryImageChosen(object? sender, Models.BackgroundGalleryItem item) =>
         GalleryImageRequested?.Invoke(this, item);
 
-    private void OnRemoveBackgroundImage(object sender, RoutedEventArgs e) => _controller.RemoveBackgroundImage();
+    private void OnRemoveBackgroundImage(object sender, RoutedEventArgs e)
+    {
+        if (!_controller.IsStyleDraft) _controller.RemoveBackgroundImage();
+    }
 
     private void OnBackgroundImagePlacementChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -1506,8 +1566,16 @@ public sealed partial class EditorInspector : UserControl
         var showSolid = !_isBrowsingBackgroundImages && _controller.BgStyle == ExportBackgroundStyle.Solid;
         var showGradient = !_isBrowsingBackgroundImages && _controller.BgStyle == ExportBackgroundStyle.Gradient;
         var showImage = _isBrowsingBackgroundImages || _controller.BgStyle == ExportBackgroundStyle.Image;
-        BackgroundGallery.Visibility = showImage ? Visibility.Visible : Visibility.Collapsed;
-        BackgroundImagePanel.Visibility = showImage && (_controller.HasBackgroundImage || _backgroundSelectionBusy)
+        if (!_controller.IsStyleDraft && showImage)
+        {
+            // The image gallery reads files. Realize it only for an actual document.
+            var gallery = (Controls.BackgroundGallery)FindName("BackgroundGallery");
+            gallery.Visibility = Visibility.Visible;
+            gallery.IsEnabled = !_backgroundSelectionBusy;
+            gallery.SetSelectedFileName(_controller.BgStyle == ExportBackgroundStyle.Image ? _controller.BackgroundFileName : null);
+        }
+        else if (!_controller.IsStyleDraft && BackgroundGallery is not null) BackgroundGallery.Visibility = Visibility.Collapsed;
+        BackgroundImagePanel.Visibility = _controller.IsStyleDraft || (showImage && (_controller.HasBackgroundImage || _backgroundSelectionBusy))
             ? Visibility.Visible : Visibility.Collapsed;
 
         SolidPresetHeader.Visibility = showSolid ? Visibility.Visible : Visibility.Collapsed;
@@ -1575,7 +1643,7 @@ public sealed partial class EditorInspector : UserControl
         {
             Color = initialColor,
             ColorSpectrumShape = ColorSpectrumShape.Box,
-            IsAlphaEnabled = false,
+            IsAlphaEnabled = true,
             IsColorChannelTextInputVisible = false,
             IsColorPreviewVisible = true,
             IsColorSliderVisible = true,
@@ -1583,6 +1651,7 @@ public sealed partial class EditorInspector : UserControl
             IsMoreButtonVisible = false,
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(picker, title);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(picker, "EditorBackdropPicker");
 
         var dialog = new ContentDialog
         {
@@ -1742,7 +1811,8 @@ public sealed partial class EditorInspector : UserControl
     {
         // Placement only matters when the export frame leaves room on at least one axis
         // (Original has none). A cell's other axis is harmless when that axis has no space.
-        var enabled = _controller.HasHorizontalExportFrameSpace || _controller.HasVerticalExportFrameSpace;
+        var enabled = _controller.IsStyleDraft ? _controller.FramePreset != ExportFramePreset.Original
+            : _controller.HasHorizontalExportFrameSpace || _controller.HasVerticalExportFrameSpace;
         AlignmentHeader.Opacity = enabled ? 1.0 : 0.5;
         foreach (var cell in AlignmentCells)
         {

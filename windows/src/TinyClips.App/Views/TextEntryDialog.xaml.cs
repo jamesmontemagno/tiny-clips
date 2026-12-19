@@ -26,13 +26,14 @@ public sealed partial class TextEntryDialog : ContentDialog
     private double _pointerWidth;
     private bool _hasExplicitPointerWidth;
     private readonly double? _placedFontSize;
-    private readonly Color _key;
+    private Color _key;
     private readonly int _imageWidth;
     private readonly double? _fixedWidth;
     private readonly double _minimumHeight;
     private bool _isCustom;
     internal bool IsKeyboardConfirmed { get; private set; }
-    internal ScreenshotLookMarks? NewTextLook { private get; init; }
+    internal LookLabels? NewLabels { private get; init; }
+    private LookLabels? _dialogLabels;
     private TextBoxStyle _textBoxStyle;
 
     public TextEntryDialog(
@@ -198,19 +199,31 @@ public sealed partial class TextEntryDialog : ContentDialog
     private void OnShapePicked(CalloutShape? shape)
     {
         if (_initializing || shape == _shape) return;
-        (_textBoxStyle, ResultColor) = CalloutAppearance.ForShape(shape, _textBoxStyle, ResultColor, _key, PreviewFontSize, _shape);
-        if (NewTextLook is { } look)
+        if ((_dialogLabels ?? NewLabels) is { } labels)
         {
-            // A swatch picked in this dialog wins over the Look when the box becomes visible.
-            var edits = _textBoxStyle.Overrides;
-            var paint = look with
-            {
-                Foreground = edits.HasFlag(TextStyleOverrides.Foreground) ? ResultColor : null,
-                BoxFill = edits.HasFlag(TextStyleOverrides.Background) ? null : look.BoxFill,
-                BoxBorder = edits.HasFlag(TextStyleOverrides.Border) ? null : look.BoxBorder,
-            };
-            (_textBoxStyle, ResultColor) = paint.TextPaint(_textBoxStyle, shape, PreviewFontSize);
+            // Keep unfinished formatting local to this dialog. Only OK on the final
+            // variant publishes defaults; switching variants never copies another label.
+            _dialogLabels = labels.With(_shape, new(_key,
+                _textBoxStyle.Overrides.HasFlag(TextStyleOverrides.Foreground) ? ResultColor : null,
+                _textBoxStyle, ResultFont, PreviewFontSize, ResultBold, ResultItalic, ResultUnderline,
+                ResultStrikethrough, _hasExplicitPointerWidth ? _pointerWidth : null));
+            var next = labels.For(shape);
+            _initializing = true;
+            _key = next.Accent;
+            SelectFont(next.Font);
+            SizeBox.Value = next.Size;
+            BoldToggle.IsChecked = next.Bold;
+            ItalicToggle.IsChecked = next.Italic;
+            UnderlineToggle.IsChecked = next.Underline;
+            StrikeToggle.IsChecked = next.Strikethrough;
+            _hasExplicitPointerWidth = next.PointerWidth.HasValue;
+            _pointerWidth = next.PointerWidth ?? CalloutAppearance.InitialPointerWidth(next.Size);
+            _textBoxStyle = next.Box;
+            ResultColor = next.Color;
+            _initializing = false;
         }
+        else
+            (_textBoxStyle, ResultColor) = CalloutAppearance.ForShape(shape, _textBoxStyle, ResultColor, _key, PreviewFontSize, _shape);
         _shape = shape;
         IsPrimaryButtonEnabled = CanConfirm;
         SyncTextBoxControls();
@@ -292,6 +305,9 @@ public sealed partial class TextEntryDialog : ContentDialog
     {
         var wasInitializing = _initializing;
         _initializing = true;
+        if (!_isEdit && !_textBoxStyle.Overrides.HasFlag(TextStyleOverrides.Foreground))
+            ResultColor = _textBoxStyle.BackgroundColor.A > 0
+                ? TextBoxStyle.ContrastTextColor(_textBoxStyle.BackgroundColor, PreviewFontSize) : _key;
         BackgroundColorPicker.Color = _textBoxStyle.BackgroundColor;
         BorderColorPicker.Color = _textBoxStyle.BorderColor;
         BorderWidthBox.Value = _textBoxStyle.BorderWidth;

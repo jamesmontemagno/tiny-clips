@@ -24,6 +24,7 @@ public sealed partial class EditorToolbar : UserControl
         _controller = controller;
         _controller.ToolChanged += (_, tool) => SyncCheckedState(tool);
         _controller.ShapeDefaultsChanged += (_, _) => SyncShapeIcon();
+        _controller.LookApplied += (_, _) => SyncShapeIcon();
         BuildShapeGrid();
         SyncCheckedState(controller.Tool);
     }

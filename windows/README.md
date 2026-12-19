@@ -100,11 +100,18 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   closes each of them, asking first unless **Confirm before closing editors with Esc** is turned
   off in General settings; in the editor it clears a crop or annotation selection first.
   Create, edit, rename or delete **[Styles](../README.md#screenshot-styles)** in
-  **Settings → Screenshot** with a live sample that uses no personal images. In the editor,
-  choose **Styles → Save current as…** at the top of the inspector to name the current canvas
-  and tool defaults. Choosing a style changes the canvas and future
-  marks only. **Restyle existing markup (N)** updates eligible marks in a separate Undo step.
-  Styles are local to the app, start at **Custom** in each editor and never save image backgrounds.
+  **Settings → Screenshot → Styles**. New starts from built-in defaults, not your screenshot.
+  Pick a tool to edit its defaults on a live sample; each of the nine shapes and four text
+  variants has its own settings. You can also set the frame and canvas, arrow, line, pen,
+  number, pointer, emoji, lens and redaction. **Save style** commits the name and all options;
+  **Cancel** discards them. Styles never store screenshots, markup content or background images.
+  In the editor, **Styles** applies a recipe to the canvas and future marks only. Changes here
+  are local to the window. Reapply a **Modified** style, choose **Custom** to keep the values
+  without the association, or use **Manage styles…** to return to Settings. Each editor starts
+  at Custom. **Restyle existing markup (N)** repaints eligible marks by variant in one Undo
+  step without changing their layout. It skips pointers, emoji, lenses and every redaction.
+  Blur and pixelation can leave text readable; use Solid for sensitive information.
+  Older styles remain paint-only until you save them in Settings.
   In **Crop** (`C`), drag a corner or side to trim the screenshot without scaling it, or draw a
   selection starting inside the image or in the margin. Drag inside a selection to move it.
   With the canvas focused, `Alt+Left` or `Alt+Up` trims the right or bottom edge. Use `Alt+Right`

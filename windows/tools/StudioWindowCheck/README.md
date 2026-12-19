@@ -119,10 +119,25 @@ source versus project time, lane height and import/undo. It uses temporary proje
 model storage, in-memory settings, and no clipboard, microphone, or live app.
 
 `--only screenshot-looks` opens the shipping screenshot editor on a synthetic PNG with an
-isolated Styles catalog. It hosts the Settings style editor at two widths and checks its live
-sample, save, rename and cancel behavior. It also exercises the picker, restyle, move, editable
-crop and undo/redo after recipe deletion, comparing rendered pixels and checking redaction under a lens.
-The region-selector stand-ins reject live capture helpers; the tool uses synthetic backdrops.
+isolated Styles catalog. It hosts the inline Settings editor at two widths, uses the shared
+inspector for each tool and checks the sample, independent variants, name errors, save, rename
+and Cancel. Two screenshot windows exercise Custom, Modified, new marks, legacy paint, restyle,
+move, editable crop and undo/redo after deletion. The check compares PNG and Copy pixels and
+checks a solid redaction under a lens. The stand-ins reject live capture helpers.
+
+The probe checks **Manage styles…** requests, not app-shell navigation. In the running app:
+
+1. From Custom with an empty list, open Manage. Settings should open to Screenshot, scroll to
+   Styles and focus New. Save a style with distinct rectangle, ellipse, arrow and callout values.
+2. Select it in two screenshots. Try Manage with Settings closed, minimized, already on Screenshot
+   and on another tab. The same window should focus the saved style. Leave a draft open, change
+   tabs and repeat from the other editor: the unsaved name and options must survive.
+3. Cancel, try duplicate and reserved names, then rename and save. Neither screenshot should change.
+   Reapply in just one editor. Check image placement, zero padding, frame alignment, expansion with
+   and without a crop, opacity, automatic colors, large text and Undo. Cancel and confirm deletion.
+4. Repeat at narrow/wide widths, in light, dark and high contrast, with text scaling, keyboard and
+   Narrator. Check visible focus, scrolling, the editable tool selector and error announcements.
+   Relaunch to verify saved values and that each screenshot starts at Custom.
 
 `--only zoom-drag` measures 60 zoom-focus updates, including UI layout, in single-recording
 and two-clip editors. It rejects full-editor refreshes during the drag and a p95 UI-update

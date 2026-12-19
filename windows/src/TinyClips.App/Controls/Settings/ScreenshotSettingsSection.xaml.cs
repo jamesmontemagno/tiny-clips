@@ -12,6 +12,8 @@ public sealed partial class ScreenshotSettingsSection : UserControl, ISettingsSe
     private readonly IDisposable _realizationScope;
     private readonly ScreenshotLookCatalog _styles = App.Services.GetRequiredService<ScreenshotLookCatalog>();
     private ScreenshotLook? _deleting;
+    private bool _hasStylesRequest;
+    private Guid? _requestedStyle;
 
     public SettingsViewModel ViewModel { get; }
 
@@ -29,6 +31,8 @@ public sealed partial class ScreenshotSettingsSection : UserControl, ISettingsSe
     {
         Loaded -= OnStylesLoaded;
         _styles.Changed -= OnStylesChanged;
+        _hasStylesRequest = false;
+        (StyleEditorHost.Child as ScreenshotStyleEditor)?.CloseDraft();
         StyleEditorHost.Child = null;
     }
 
@@ -36,6 +40,34 @@ public sealed partial class ScreenshotSettingsSection : UserControl, ISettingsSe
     {
         _styles.Changed += OnStylesChanged;
         OnReloadStyles(sender, e);
+        QueueStylesFocus();
+    }
+
+    internal void RequestStylesFocus(Guid? styleId)
+    {
+        _requestedStyle = styleId;
+        _hasStylesRequest = true;
+        QueueStylesFocus();
+    }
+
+    private void QueueStylesFocus()
+    {
+        if (!_hasStylesRequest || !IsLoaded) return;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!_hasStylesRequest || !IsLoaded) return;
+            _hasStylesRequest = false;
+            if (StyleEditorHost.Child is ScreenshotStyleEditor draft)
+            {
+                draft.FocusDraft();
+                return;
+            }
+            var match = _styles.Looks.FirstOrDefault(s => s.Id == _requestedStyle);
+            if (match is not null) StylePicker.SelectedItem = match;
+            var target = StyleStatus.IsOpen ? ReloadStylesButton : match is null ? NewStyleButton : EditStyleButton;
+            target.Focus(FocusState.Keyboard);
+            target.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.5 });
+        });
     }
 
     private void OnReloadStyles(object sender, RoutedEventArgs e)
@@ -57,6 +89,9 @@ public sealed partial class ScreenshotSettingsSection : UserControl, ISettingsSe
         StylesCard.Header = styles.IsEmpty ? "Create your first style" : "Saved styles";
         StylesCard.IsEnabled = !StyleStatus.IsOpen && StyleEditorHost.Child is null;
     }
+
+    private void OnStylesCardSizeChanged(object sender, SizeChangedEventArgs e) =>
+        StyleActions.Orientation = e.NewSize.Width < 540 ? Orientation.Vertical : Orientation.Horizontal;
 
     private void OnNewStyle(object sender, RoutedEventArgs e) => BeginStyleEdit(null);
 

@@ -1,4 +1,4 @@
-using Microsoft.UI;
+using Windows.Foundation;
 using TinyClips.Core.Editing;
 using Windows.UI;
 
@@ -8,12 +8,35 @@ internal sealed partial class EditorController
 {
     private sealed record ActiveLook(Guid Id, ScreenshotLookStyle Saved, ScreenshotLookStyle Applied);
     private sealed record LookSnapshot(ScreenshotLookStyle Style, ActiveLook? Active,
-        Color Fill, Color Text, TextBoxStyle TextBox, Color Primary, Color Secondary, double Direction);
+        Color Primary, Color Secondary, double Direction, bool CanRememberPreferences, LegacyLabels? Legacy);
     private sealed record LookSwitch(LookSnapshot Before, LookSnapshot After);
+    private sealed record LegacyLabels(ScreenshotLookMarks Paint, LookLabels Applied);
     private ActiveLook? _activeLook;
-    // A plain next label can't display these swatches, but existing boxes and new callouts can.
-    private Color? _lookBoxFill;
-    private Color? _lookBoxBorder;
+    private LegacyLabels? _legacyLabels;
+    private ScreenshotLookTools _tools = ScreenshotLookTools.Default;
+
+    public LookLabels Labels => _tools.Labels;
+    public bool CanRememberPreferences { get; private set; } = true;
+    public bool IsStyleDraft { get; private set; }
+
+    private void SetTools(ScreenshotLookTools tools)
+    {
+        _tools = tools;
+        LookDefaultsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void SetStroke(LookStroke stroke) =>
+        SetTools(_tools with { Strokes = _tools.Strokes.With(Tool, CurrentShapeKind, stroke) });
+
+    // Settings gets a controller with no document, service subscriptions or global preferences.
+    internal static EditorController CreateStyleDraft(Microsoft.UI.Dispatching.DispatcherQueue queue, ScreenshotLookStyle style)
+    {
+        var draft = new EditorController(queue) { IsStyleDraft = true, CanRememberPreferences = false };
+        draft._tools = style.Resolve(ScreenshotLookTools.Default);
+        draft.SetLookCanvas(style.Canvas);
+        if (style.Canvas.Backdrop == LookBackdrop.Keep) draft.BgStyle = ExportBackgroundStyle.Image;
+        return draft;
+    }
 
     public event EventHandler? LookDefaultsChanged;
     public event EventHandler? LookApplied;
@@ -24,18 +47,6 @@ internal sealed partial class EditorController
     public bool CanApplyLook => CanExport && !HasPendingCrop && !IsEnteringText && !IsCapturingPointer
         && !_history.IsGrouping && ActiveAnnotation is null && !_isUndoing && _backgroundCancellation is null
         && _view == DesiredView;
-    public ScreenshotLookMarks? NewTextLook => _lookBoxFill.HasValue || _lookBoxBorder.HasValue ? CaptureLookMarks() : null;
-
-    // A selection can own every inspector swatch. Read only the next-mark defaults here.
-    private ScreenshotLookMarks CaptureLookMarks()
-    {
-        var box = TextBoxStyleDefault;
-        return new(StrokeColor, StrokeThickness, FillEnabled ? FillColor : Colors.Transparent,
-            OutlineColorDefault, OutlineWidthDefault, NumberTextColor,
-            box.Overrides.HasFlag(TextStyleOverrides.Foreground) ? TextColorDefault : null,
-            box.Overrides.HasFlag(TextStyleOverrides.Background) && box.BackgroundColor.A > 0 ? box.BackgroundColor : _lookBoxFill,
-            box.Overrides.HasFlag(TextStyleOverrides.Border) && box.BorderWidth > 0 && box.BorderColor.A > 0 ? box.BorderColor : _lookBoxBorder);
-    }
 
     private ScreenshotLookCanvas CaptureLookCanvas() => new(
         BgStyle switch
@@ -48,14 +59,15 @@ internal sealed partial class EditorController
         BgStyle is ExportBackgroundStyle.Solid or ExportBackgroundStyle.Gradient ? BgColor : null,
         BgStyle == ExportBackgroundStyle.Gradient ? BgColor2 : null,
         BgStyle == ExportBackgroundStyle.Gradient ? GradientDirectionDegrees : null,
-        CanvasPadding, CanvasCornerRadius, CanvasShadow);
+        CanvasPadding, CanvasCornerRadius, CanvasShadow,
+        new(FramePreset, HorizontalExportAlignment, VerticalExportAlignment, ExpandCanvasForAnnotations, ImagePlacement));
 
-    public ScreenshotLookStyle CaptureLookStyle() => new(CaptureLookMarks(), CaptureLookCanvas());
+    public ScreenshotLookStyle CaptureLookStyle() => new(null, CaptureLookCanvas(), _tools);
 
-    // An image backdrop or an incompatible text box can make the applied paint differ from
-    // the recipe. Editing a shared recipe in another window never pushes paint into this one.
+    // Compare to the applied result, not a possibly incompatible backdrop or v1 recipe.
+    // Catalog changes update the indicator, never a live document.
     public bool IsModified(ScreenshotLook look) => _activeLook is { } active && active.Id == look.Id
-        && (active.Saved == look.Style ? active.Applied : look.Style) != CaptureLookStyle();
+        && (active.Saved != look.Style || active.Applied.Tools != _tools || active.Applied.Canvas != CaptureLookCanvas());
 
     public void AssociateLook(ScreenshotLook? look)
     {
@@ -63,8 +75,8 @@ internal sealed partial class EditorController
         LookDefaultsChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private LookSnapshot CaptureLook() => new(CaptureLookStyle(), _activeLook, FillColor, TextColorDefault,
-        TextBoxStyleDefault, BgColor, BgColor2, GradientDirectionDegrees);
+    private LookSnapshot CaptureLook() => new(CaptureLookStyle(), _activeLook, BgColor, BgColor2,
+        GradientDirectionDegrees, CanRememberPreferences, _legacyLabels);
 
     public void ApplyLook(ScreenshotLook look)
     {
@@ -73,9 +85,10 @@ internal sealed partial class EditorController
         var before = CaptureLook();
         var canvas = look.Style.Canvas.Over(before.Style.Canvas);
         var changedCanvas = canvas != before.Style.Canvas;
-        SetLookMarks(look.Style.Marks);
-        (TextBoxStyleDefault, TextColorDefault) = look.Style.Marks.TextPaint(TextBoxStyleDefault, TextShapeDefault, TextFontSize);
-        if (changedCanvas) SetLookCanvas(canvas);
+        CanRememberPreferences = false;
+        _tools = look.Style.Resolve(_tools);
+        _legacyLabels = look.Style.Marks is { } paint ? new(paint, Labels) : null;
+        SetLookCanvas(canvas);
         AssociateLook(look);
         if (changedCanvas)
         {
@@ -84,19 +97,6 @@ internal sealed partial class EditorController
             BackgroundChanged?.Invoke(this, EventArgs.Empty);
         }
         LookApplied?.Invoke(this, EventArgs.Empty);
-    }
-
-    private void SetLookMarks(ScreenshotLookMarks marks)
-    {
-        StrokeColor = marks.Ink;
-        StrokeThickness = marks.Width;
-        FillEnabled = marks.Fill.A > 0;
-        if (FillEnabled) FillColor = marks.Fill;
-        OutlineColorDefault = marks.Outline;
-        OutlineWidthDefault = marks.OutlineWidth;
-        NumberTextColor = marks.Numeral;
-        _lookBoxFill = marks.BoxFill;
-        _lookBoxBorder = marks.BoxBorder;
     }
 
     private void SetLookCanvas(ScreenshotLookCanvas canvas)
@@ -117,22 +117,22 @@ internal sealed partial class EditorController
         CanvasPadding = canvas.Padding;
         CanvasCornerRadius = canvas.Corners;
         CanvasShadow = canvas.Shadow;
+        if (canvas.Frame is { } frame)
+        {
+            FramePreset = frame.Preset;
+            HorizontalExportAlignment = frame.Horizontal;
+            VerticalExportAlignment = frame.Vertical;
+            ExpandCanvasForAnnotations = frame.Expand;
+            ImagePlacement = frame.Placement;
+        }
     }
 
     private void RestoreLook(LookSnapshot snapshot)
     {
         _activeLook = snapshot.Active;
-        SetLookMarks(snapshot.Style.Marks);
-        FillColor = snapshot.Fill;
-        TextColorDefault = snapshot.Text;
-        const TextStyleOverrides paint = TextStyleOverrides.Foreground | TextStyleOverrides.Background | TextStyleOverrides.Border;
-        TextBoxStyleDefault = TextBoxStyleDefault with
-        {
-            BackgroundColor = snapshot.TextBox.BackgroundColor,
-            BorderColor = snapshot.TextBox.BorderColor,
-            Preset = snapshot.TextBox.Preset,
-            Overrides = (TextBoxStyleDefault.Overrides & ~paint) | (snapshot.TextBox.Overrides & paint),
-        };
+        _tools = snapshot.Style.Tools!;
+        _legacyLabels = snapshot.Legacy;
+        CanRememberPreferences = snapshot.CanRememberPreferences;
         BgColor = snapshot.Primary;
         BgColor2 = snapshot.Secondary;
         GradientDirectionDegrees = snapshot.Direction;
@@ -142,24 +142,49 @@ internal sealed partial class EditorController
         LookApplied?.Invoke(this, EventArgs.Empty);
     }
 
-    public int RestyleCount
+    private bool Restyle(Annotation mark, bool apply)
     {
-        get
-        {
-            var marks = CaptureLookMarks();
-            return _annotations.Count(a => marks.Restyle(a, apply: false));
-        }
+        // A legacy box override also works on placed boxes when the next label is plain.
+        if (mark.Tool is EditTool.Text or EditTool.Callout && _legacyLabels is { } legacy
+            && legacy.Applied.For(mark.TextShape) == Labels.For(mark.TextShape))
+            return legacy.Paint.Restyle(mark, apply);
+        return _tools.Restyle(mark, apply);
     }
+
+    public int RestyleCount => _annotations.Count(a => Restyle(a, apply: false));
 
     public void RestyleExistingMarkup()
     {
         VerifyAccess();
         if (!CanApplyLook) return;
-        var marks = CaptureLookMarks();
         var changed = false;
-        foreach (var annotation in _annotations) changed |= marks.Restyle(annotation, apply: true);
+        foreach (var annotation in _annotations) changed |= Restyle(annotation, apply: true);
         if (!changed) return;
         MarkDirty();
         AnnotationsStructureChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private static Annotation NewStroke(ScreenshotLookTools tools, EditTool tool, ShapeKind kind, Rect bounds)
+    {
+        var stroke = tools.Strokes.For(tool, kind);
+        return new()
+        {
+            Tool = tool, Bounds = bounds, Shape = kind, ShapeOptions = tools.Shapes,
+            CornerRadius = tool == EditTool.Rectangle ? tools.Radius : 0,
+            Color = stroke.Ink, FillColor = stroke.VisibleFill, Thickness = stroke.Width,
+            Redaction = tools.Strength, RedactStyle = tools.Redaction, Arrow = tools.Arrow,
+            StartCap = stroke.Start, EndCap = stroke.End, LineJoin = stroke.Join,
+            StrokeAlignment = stroke.Position, OutlineColor = stroke.Outline, OutlineWidth = stroke.OutlineWidth,
+        };
+    }
+
+    private static Annotation NewCounter(LookCounter badge, Point center, int number)
+    {
+        var radius = CounterRadius(badge.Scale);
+        return new()
+        {
+            Tool = EditTool.Counter, Color = badge.Ink, SizeScale = badge.Scale, TextColor = badge.Numeral,
+            Number = number, Bounds = new Rect(center.X - radius, center.Y - radius, radius * 2, radius * 2),
+        };
     }
 }

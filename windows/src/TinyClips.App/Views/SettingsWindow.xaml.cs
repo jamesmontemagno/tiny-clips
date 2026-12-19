@@ -201,7 +201,7 @@ public sealed partial class SettingsWindow : Window
     }
 
     /// <summary>Selects the navigation item for <paramref name="kind"/> (e.g. from the Library's gear button).</summary>
-    public void NavigateTo(SettingsSectionKind kind)
+    public void NavigateTo(SettingsSectionKind kind, bool focusStyles = false, Guid? styleId = null)
     {
         var item = SettingsNavigation.MenuItems.Concat(SettingsNavigation.FooterMenuItems)
             .OfType<NavigationViewItem>()
@@ -209,6 +209,10 @@ public sealed partial class SettingsWindow : Window
         if (item is not null)
         {
             SettingsNavigation.SelectedItem = item;
+            // SelectionChanged need not fire when Screenshot is already selected. Reuse its
+            // cached control (including any unfinished style draft) in either case.
+            if (focusStyles && kind == SettingsSectionKind.Screenshot)
+                ((ScreenshotSettingsSection)GetOrCreateSection(kind)).RequestStylesFocus(styleId);
         }
     }
 

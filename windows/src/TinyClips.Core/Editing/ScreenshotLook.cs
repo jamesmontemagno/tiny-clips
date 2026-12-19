@@ -4,19 +4,28 @@ namespace TinyClips.Core.Editing;
 
 public sealed record ScreenshotLook(Guid Id, string Name, ScreenshotLookStyle Style);
 
-public sealed record ScreenshotLookStyle(ScreenshotLookMarks Marks, ScreenshotLookCanvas Canvas);
+// Exactly one representation. Legacy entries remain paint-only even when a different entry
+// upgrades the file to v2. Only saving that entry's Settings draft materializes its defaults.
+public sealed record ScreenshotLookStyle(ScreenshotLookMarks? Marks, ScreenshotLookCanvas Canvas, ScreenshotLookTools? Tools = null)
+{
+    internal bool IsValid => Canvas is { IsValid: true } && (Tools is null
+        ? Marks is { IsValid: true } && Canvas.Frame is null
+        : Tools.IsValid && Marks is null && Canvas.Frame is { IsValid: true });
+
+    public ScreenshotLookTools Resolve(ScreenshotLookTools current) => Tools ?? current.WithPaint(Marks!);
+}
 
 public enum LookBackdrop { None, Solid, Gradient, Keep }
 
 public sealed record ScreenshotLookCanvas(
     LookBackdrop Backdrop, Color? Primary, Color? Secondary, double? Direction,
-    double Padding, double Corners, double Shadow)
+    double Padding, double Corners, double Shadow, LookFrame? Frame = null)
 {
     // Keep is a paint instruction, never an image reference. The other decorations still apply.
     public ScreenshotLookCanvas Over(ScreenshotLookCanvas current) =>
         Backdrop == LookBackdrop.Keep || current.Backdrop == LookBackdrop.Keep
-            ? current with { Padding = Padding, Corners = Corners, Shadow = Shadow }
-            : this;
+            ? current with { Padding = Padding, Corners = Corners, Shadow = Shadow, Frame = Frame ?? current.Frame }
+            : this with { Frame = Frame ?? current.Frame };
 
     internal bool IsValid =>
         Padding is >= 0 and <= 160 && Corners is >= 0 and <= 60 && Shadow is >= 0 and <= 40
@@ -51,7 +60,7 @@ public sealed record ScreenshotLookMarks(
             border = BoxBorder ?? (shape.HasValue && !box.Overrides.HasFlag(TextStyleOverrides.Border)
                 ? starter.Style.BorderColor : border);
 
-        var foreground = Foreground ?? (hasFill ? TextBoxStyle.ContrastTextColor(fill, fontSize) : Ink);
+        var foreground = Foreground ?? (fill.A > 0 ? TextBoxStyle.ContrastTextColor(fill, fontSize) : Ink);
         var fields = box.Overrides & ~TextStyleOverrides.Foreground;
         if (Foreground.HasValue) fields |= TextStyleOverrides.Foreground;
         if (hasFill && BoxFill.HasValue) fields |= TextStyleOverrides.Background;

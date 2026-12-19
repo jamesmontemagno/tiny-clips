@@ -165,6 +165,7 @@ public sealed partial class EditorCanvas : UserControl
         _nativeSizeSelected = settings.ScreenshotEditorNativeSize;
         NativeSizeToggleButton.IsChecked = _nativeSizeSelected;
         _controller.SetExpandCanvasForAnnotations(settings.ScreenshotEditorExpandCanvasForAnnotations);
+        _controller.ExpansionPreferenceChanged += (_, expand) => settings.ScreenshotEditorExpandCanvasForAnnotations = expand;
         _controller.ImageChanged += OnControllerImageChanged;
         _controller.AnnotationsStructureChanged += (_, _) =>
         {
@@ -445,11 +446,6 @@ public sealed partial class EditorCanvas : UserControl
 
     private void OnControllerBackgroundChanged(object? sender, EventArgs e)
     {
-        if (_settings is not null
-            && _settings.ScreenshotEditorExpandCanvasForAnnotations != _controller.ExpandCanvasForAnnotations)
-        {
-            _settings.ScreenshotEditorExpandCanvasForAnnotations = _controller.ExpandCanvasForAnnotations;
-        }
         LayoutCanvas();
         RepositionAll();
         ApplyNativeSizeZoom();
@@ -2553,10 +2549,10 @@ public sealed partial class EditorCanvas : UserControl
             _controller.TextBoxStyleDefault,
             isEdit: false, shape: _controller.TextShapeDefault, pointerWidth: _controller.CalloutPointerWidthDefault,
             hasExplicitPointerWidth: _controller.CalloutPointerWidthOverride.HasValue,
-            key: _controller.StrokeColor, imageWidth: bitmap.PixelWidth)
+            key: _controller.TextDefault.Accent, imageWidth: bitmap.PixelWidth)
         {
             XamlRoot = XamlRoot,
-            NewTextLook = _controller.NewTextLook,
+            NewLabels = _controller.Labels,
         };
 
         while (true)
@@ -2577,7 +2573,7 @@ public sealed partial class EditorCanvas : UserControl
             EditorFonts.Choices, ann.Text, ann.FontFamily, ann.FontSize, ann.Color,
             ann.Bold, ann.Italic, ann.Underline, ann.Strikethrough, ann.TextBoxStyle,
             isEdit: true, shape: ann.TextShape, pointerWidth: ann.PointerWidth,
-            hasExplicitPointerWidth: ann.HasExplicitCalloutPointerWidth, key: _controller.StrokeColor, imageWidth: bitmap.PixelWidth,
+            hasExplicitPointerWidth: ann.HasExplicitCalloutPointerWidth, key: _controller.Labels.For(ann.TextShape).Accent, imageWidth: bitmap.PixelWidth,
             fixedWidth: ann.TextShape.HasValue && !ann.IsCalloutAutoWidth ? ann.Bounds.Width : null,
             minimumHeight: ann.CalloutMinimumHeight)
         {

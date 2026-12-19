@@ -22,7 +22,7 @@ namespace TinyClips.App
         public Microsoft.UI.Xaml.Window? OpenStudioWindow(string projectId) => throw new NotSupportedException("No app-shell navigation.");
         public void OpenRecentCaptureFromLibrary(RecentCapture capture) => throw new NotSupportedException("No app-shell navigation.");
         public Task OpenVideoInStudioAsync(string path) => throw new NotSupportedException("No app-shell navigation.");
-        public void OpenSettingsWindow(Settings.SettingsSectionKind section) => throw new NotSupportedException("No app-shell navigation.");
+        public void OpenSettingsWindow(Settings.SettingsSectionKind section, bool focusStyles = false, Guid? styleId = null) => throw new NotSupportedException("No app-shell navigation.");
 
         public static void ShowMessageNotification(string message) => throw new InvalidOperationException(message);
         public static void ShowImageLoadFailureNotification(string name) => throw new InvalidOperationException($"Image load failed: {name}");

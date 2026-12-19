@@ -3,7 +3,7 @@ using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
-using TinyClips.App.Controls.Studio;
+using Microsoft.UI.Xaml.Automation;
 using TinyClips.App.ScreenshotEditor;
 using TinyClips.Core.Editing;
 using Windows.Foundation;
@@ -20,7 +20,7 @@ public sealed partial class ScreenshotStyleEditor : UserControl
     private readonly ScreenshotLookCatalog _catalog;
     private readonly ScreenshotLook? _original;
     private readonly Action<Guid?> _finished;
-    private readonly List<(StudioSliderRow Row, long Token)> _subscriptions = [];
+    private readonly EditorController _draft;
     private CanvasControl? _sample;
 
     internal ScreenshotStyleEditor(ScreenshotLookCatalog catalog, ScreenshotLook? original, Action<Guid?> finished)
@@ -30,78 +30,73 @@ public sealed partial class ScreenshotStyleEditor : UserControl
         _finished = finished;
         InitializeComponent();
         StyleName.Text = original?.Name ?? "";
-        var (marks, canvas) = original?.Style ?? Starter;
-        BackdropChoice.SelectedIndex = (int)canvas.Backdrop;
-        FirstColor.Color = canvas.Primary ?? Starter.Canvas.Primary!.Value;
-        SecondColor.Color = canvas.Secondary ?? Starter.Canvas.Secondary!.Value;
-        Direction.Value = canvas.Direction ?? Starter.Canvas.Direction!.Value;
-        Inset.Value = canvas.Padding;
-        Corners.Value = canvas.Corners;
-        ShadowRadius.Value = canvas.Shadow;
-        Ink.Color = marks.Ink;
-        StrokeWidth.Value = marks.Width;
-        ShapeFill.Color = marks.Fill;
-        Outline.Color = marks.Outline;
-        OutlineWidth.Value = marks.OutlineWidth;
-        Numeral.Color = marks.Numeral;
-        UseForeground.IsChecked = marks.Foreground.HasValue;
-        TextInk.Color = marks.Foreground ?? TextBoxStyle.Ink;
-        UseBoxFill.IsChecked = marks.BoxFill.HasValue;
-        BoxFill.Color = marks.BoxFill ?? Colors.White;
-        UseBoxBorder.IsChecked = marks.BoxBorder.HasValue;
-        BoxBorder.Color = marks.BoxBorder ?? marks.Ink;
-
-        SectionChoice.SelectionChanged += (_, _) => ShowOptions();
-        BackdropChoice.SelectionChanged += (_, _) => RefreshPreview();
-        foreach (var swatch in new[] { FirstColor, SecondColor, Ink, ShapeFill, Outline, Numeral, TextInk, BoxFill, BoxBorder })
-            swatch.ColorChanged += (_, _) => RefreshPreview();
-        foreach (var check in new[] { UseForeground, UseBoxFill, UseBoxBorder })
-        {
-            check.Checked += OnOverrideChanged;
-            check.Unchecked += OnOverrideChanged;
-        }
+        _draft = EditorController.CreateStyleDraft(DispatcherQueue, original?.Style ?? Starter);
+        Inspector.Attach(_draft);
+        // Match the toolbar. Shape and Text use the very same variant pickers as the editor.
+        AddTool(EditTool.Background, "Canvas", "\uE7F4");
+        AddTool(EditTool.Shape, "Shape", null);
+        AddTool(EditTool.Arrow, "Arrow", "\uE72A");
+        AddTool(EditTool.Line, "Line", "\uE738");
+        AddTool(EditTool.Pen, "Draw", "\uE70F");
+        AddTool(EditTool.Text, "Text", "\uE8D2");
+        AddTool(EditTool.Counter, "Number", null);
+        AddTool(EditTool.Emoji, "Emoji", "\uE76E");
+        AddTool(EditTool.Pointer, "Pointer", "\uE7C9");
+        AddTool(EditTool.Magnify, "Magnify", "\uE721");
+        AddTool(EditTool.Redact, "Redact", "\uED1A");
+        ToolChoice.SelectedIndex = 0;
+        _draft.ToolChanged += (_, _) => UpdateSampleHint();
+        _draft.LookDefaultsChanged += (_, _) => _sample?.Invalidate();
+        _draft.TextDefaultsChanged += (_, _) => _sample?.Invalidate();
+        _draft.BackgroundChanged += (_, _) => UpdateSampleHint();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
     }
 
-    // Read only the active options. Switching tabs or backdrop type can keep values in the
-    // controls, but inactive swatches and directions never enter the preview or saved recipe.
-    internal ScreenshotLookStyle ReadDraft()
+    private void AddTool(EditTool tool, string label, string? glyph)
     {
-        var backdrop = (LookBackdrop)BackdropChoice.SelectedIndex;
-        var gradient = backdrop == LookBackdrop.Gradient;
-        return new(
-            new(Ink.Color, StrokeWidth.Value, ShapeFill.Color, Outline.Color, OutlineWidth.Value, Numeral.Color,
-                UseForeground.IsChecked == true ? TextInk.Color : null,
-                UseBoxFill.IsChecked == true ? BoxFill.Color : null,
-                UseBoxBorder.IsChecked == true ? BoxBorder.Color : null),
-            new(backdrop, gradient || backdrop == LookBackdrop.Solid ? FirstColor.Color : null,
-                gradient ? SecondColor.Color : null, gradient ? Direction.Value : null,
-                Inset.Value, Corners.Value, ShadowRadius.Value));
+        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        content.Children.Add(tool switch
+        {
+            EditTool.Shape => ShapeIcon.Create(ShapeKind.Rectangle, ShapeOptions.Default, 18),
+            EditTool.Counter => new TextBlock { Text = "#", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
+            _ => new FontIcon { Glyph = glyph!, FontSize = 18 },
+        });
+        content.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+        var item = new ComboBoxItem { Tag = tool, Content = content };
+        AutomationProperties.SetName(item, label);
+        AutomationProperties.SetAutomationId(item, $"ScreenshotStyleTool{tool}");
+        ToolChoice.Items.Add(item);
     }
+
+    private void OnToolChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ToolChoice.SelectedItem is not ComboBoxItem { Tag: EditTool tool }) return;
+        if (tool == EditTool.Shape) _draft.SelectShapeTool(_draft.LastShapeKind);
+        else _draft.SetTool(tool);
+    }
+
+    internal ScreenshotLookStyle ReadDraft() => _draft.CaptureLookStyle();
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        foreach (var slider in new[] { Direction, Inset, Corners, ShadowRadius, StrokeWidth, OutlineWidth })
-        {
-            _subscriptions.Add((slider, slider.RegisterPropertyChangedCallback(StudioSliderRow.ValueProperty, OnSliderChanged)));
-            OnSliderChanged(slider, StudioSliderRow.ValueProperty);
-        }
         _sample = new CanvasControl();
         _sample.Draw += OnDraw;
         SampleHost.Child = _sample;
-        ShowOptions();
-        RefreshPreview();
-        StyleName.Focus(FocusState.Programmatic);
-        StyleName.SelectAll();
-        StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.5 });
+        UpdateSampleHint();
+        FocusDraft();
     }
+
+    internal void FocusDraft()
+    {
+        StyleName.Focus(FocusState.Keyboard);
+        StyleName.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0, AnimationDesired = false });
+    }
+
+    internal void CloseDraft() => _draft.Dispose();
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
-        foreach (var (row, token) in _subscriptions)
-            row.UnregisterPropertyChangedCallback(StudioSliderRow.ValueProperty, token);
-        _subscriptions.Clear();
         if (_sample is not null)
         {
             _sample.Draw -= OnDraw;
@@ -113,56 +108,38 @@ public sealed partial class ScreenshotStyleEditor : UserControl
 
     private void OnBodySizeChanged(object sender, SizeChangedEventArgs e)
     {
-        var wide = e.NewSize.Width >= 650;
+        var wide = e.NewSize.Width >= 630;
+        Inspector.Height = wide ? 328 : 240;
+        SampleHost.Height = wide ? 244 : 156;
         OptionsColumn.Width = wide ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
         Grid.SetColumn(Options, wide ? 1 : 0);
         Grid.SetRow(Options, wide ? 0 : 1);
         Options.Margin = wide ? new Thickness(20, 0, 0, 0) : new Thickness(0, 12, 0, 0);
     }
 
-    private void ShowOptions()
+    private void UpdateSampleHint()
     {
-        CanvasOptions.Visibility = SectionChoice.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
-        MarkOptions.Visibility = SectionChoice.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
-        TextOptions.Visibility = SectionChoice.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void OnSliderChanged(DependencyObject sender, DependencyProperty property)
-    {
-        var slider = (StudioSliderRow)sender;
-        slider.ValueText = slider == Direction ? $"{slider.Value:0.##}°" : $"{slider.Value:0.##} px";
-        _sample?.Invalidate();
-    }
-
-    private void OnOverrideChanged(object sender, RoutedEventArgs e) => RefreshPreview();
-
-    private void RefreshPreview()
-    {
-        var backdrop = (LookBackdrop)BackdropChoice.SelectedIndex;
-        FirstColorRow.Visibility = backdrop is LookBackdrop.Solid or LookBackdrop.Gradient ? Visibility.Visible : Visibility.Collapsed;
-        SecondColorRow.Visibility = Direction.Visibility = backdrop == LookBackdrop.Gradient ? Visibility.Visible : Visibility.Collapsed;
-        SampleHint.Text = backdrop == LookBackdrop.Keep
-            ? "The sample uses a neutral backdrop. Your current background stays in place."
-            : "This sample uses no screenshots. Styles never replace an image background.";
-        TextInk.IsEnabled = UseForeground.IsChecked == true;
-        BoxFill.IsEnabled = UseBoxFill.IsChecked == true;
-        BoxBorder.IsEnabled = UseBoxBorder.IsChecked == true;
+        SampleHint.Text = _draft.Tool != EditTool.Background
+            ? "Close-up of a new mark. Each tool and variant keeps its own settings."
+            : _draft.BgStyle == ExportBackgroundStyle.Image
+                ? "The sample uses a neutral backdrop. Your current background stays in place."
+                : "Styles never replace a background image. Placement still applies.";
         _sample?.Invalidate();
     }
 
     private void OnDraw(CanvasControl sender, CanvasDrawEventArgs args) =>
-        EditorController.DrawStyleSample(args.DrawingSession, new Size(sender.ActualWidth, sender.ActualHeight), ReadDraft());
+        EditorController.DrawStyleSample(args.DrawingSession, new Size(sender.ActualWidth, sender.ActualHeight),
+            ReadDraft(), _draft.Tool, _draft.CurrentShapeKind, _draft.TextShapeDefault);
 
-    private void OnCancel(object sender, RoutedEventArgs e) => _finished(null);
+    private void OnCancel(object sender, RoutedEventArgs e)
+    {
+        CloseDraft();
+        _finished(null);
+    }
 
     private void OnSave(object sender, RoutedEventArgs e)
     {
         var style = ReadDraft();
-        if (style.Marks.BoxFill is { A: 0 } || style.Marks.BoxBorder is { A: 0 })
-        {
-            ShowError("Choose a visible box color or turn off its override in Text.");
-            return;
-        }
         Guid id;
         try
         {
@@ -179,6 +156,7 @@ public sealed partial class ScreenshotStyleEditor : UserControl
             ShowError(ex.Message);
             return;
         }
+        CloseDraft();
         _finished(id);
     }
 
