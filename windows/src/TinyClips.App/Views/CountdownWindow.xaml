@@ -14,7 +14,7 @@
             <ResourceDictionary>
                 <ResourceDictionary.ThemeDictionaries>
                     <ResourceDictionary x:Key="Default">
-                        <SolidColorBrush x:Key="CountdownFill" Color="#BF000000" />
+                        <SolidColorBrush x:Key="CountdownFill" Color="#99000000" />
                         <SolidColorBrush x:Key="CountdownRim" Color="#4DFFFFFF" />
                         <SolidColorBrush x:Key="CountdownText" Color="White" />
                     </ResourceDictionary>

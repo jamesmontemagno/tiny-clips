@@ -72,11 +72,19 @@ internal static class OverlayWindowHelpers
     /// Clips a borderless overlay to an ellipse inscribed in the window bounds (a circle when the
     /// window is square). Same HRGN ownership rules as <see cref="ApplyRoundedRegion"/>.
     /// </summary>
-    public static void ApplyEllipticRegion(nint hwnd, int widthPx, int heightPx)
+    public static void ApplyEllipticRegion(nint hwnd, int widthPx, int heightPx) =>
+        ApplyEllipticRegion(hwnd, 0, 0, widthPx, heightPx);
+
+    public static void ApplyCenteredCircularRegion(nint hwnd, int widthPx, int heightPx, int diameterPx)
     {
-        var hrgn = CreateEllipticRgn(0, 0, widthPx + 1, heightPx + 1);
-        ApplyRegion(hwnd, hrgn);
+        var diameter = Math.Min(diameterPx, Math.Min(widthPx, heightPx));
+        var left = (widthPx - diameter) / 2;
+        var top = (heightPx - diameter) / 2;
+        ApplyEllipticRegion(hwnd, left, top, diameter, diameter);
     }
+
+    private static void ApplyEllipticRegion(nint hwnd, int left, int top, int widthPx, int heightPx) =>
+        ApplyRegion(hwnd, CreateEllipticRgn(left, top, left + widthPx + 1, top + heightPx + 1));
 
     private static void ApplyRegion(nint hwnd, nint hrgn)
     {

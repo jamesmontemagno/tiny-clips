@@ -11,7 +11,7 @@ own `CHANGELOG.md` at the repository root.
 
 ### Changed
 - With the countdown off, **Screenshot region** now freezes all eligible displays before the selector takes focus, preserving menus and tooltips. Snap and magnify still work. The **Re-capture screen after region selection** setting was removed. To capture later, use a countdown after selection. (#825)
-- The centered countdown stays circular even when Windows widens its window. It fades out during the final second and clears before capture so the last number stays out of screenshots and recordings.
+- The centered countdown's outline and more translucent dark background both stay circular even when Windows widens its window. It fades out during the final second and clears before capture so the last number stays out of screenshots and recordings.
 - Settings has dedicated **Capture Behavior** and **Files & Saving** pages. Temporary files and their purge action are in **Files & Saving**; **Reset all settings** stays in **General**. Saved preferences and Agent Control are unchanged.
 - When approving a Microsoft Store release, start the approval comment with `Release notes:` to publish the text in the Store's **What's new in this version** section. Comments without that marker are ignored, and the existing Store notes stay unchanged.
 - Update checks and **Update now** wait until no capture is being set up, recording, or saving, and starting a capture cancels a check that is still running. Installing also waits until editors and Studio are closed, because updating closes Tiny Clips.
