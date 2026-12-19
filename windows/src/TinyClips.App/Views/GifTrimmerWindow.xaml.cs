@@ -40,6 +40,7 @@ public sealed partial class GifTrimmerWindow : Window
     private string? _invalidLimit;
     private CancellationTokenSource? _preview;
     private CancellationTokenSource? _frameCopy;
+    private bool _closeAfterCopy;
     private CapturedFrame? _frame;
     private long _time;
     private bool _actualSize;
@@ -62,6 +63,7 @@ public sealed partial class GifTrimmerWindow : Window
 
     internal void CloseForExit()
     {
+        _frameCopy?.Cancel();
         if (IsVideoSelection && _committing) _closing.Cancel();
         else Close();
     }
@@ -92,7 +94,7 @@ public sealed partial class GifTrimmerWindow : Window
         OriginalButton.Visibility = ShowIf(!IsVideoSelection);
         RootGrid.KeyDown += OnRootKeyDown;
         RootGrid.Loaded += OnLoaded;
-        AppWindow.Closing += (_, args) => args.Cancel = _committing || _confirming;
+        AppWindow.Closing += (_, args) => args.Cancel = _committing || _confirming || DeferCloseForCopy();
         Closed += OnWindowClosed;
         RefreshActions();
     }
@@ -240,6 +242,7 @@ public sealed partial class GifTrimmerWindow : Window
         if (_cropping) return;
         ResultSummary.Text = session is { Edited.Count: > 0 } ? session.OutputSummary : "GIF";
         if (_committing) SetStatus("Saving…");
+        else if (_frameCopy is { IsCancellationRequested: false }) SetStatus("Copying frame…");
         else if (_error is not null) SetStatus(_error);
         else if (_invalidLimit is not null) SetStatus(_invalidLimit);
         else if (session?.Error is { } error) SetStatus(error);
@@ -384,8 +387,7 @@ public sealed partial class GifTrimmerWindow : Window
 
     private void StopPlayback(bool cancelSeek = false)
     {
-        // A seek, crop, save, confirmation or close supersedes any pending frame publication.
-        _frameCopy?.Cancel();
+        if (cancelSeek) _frameCopy?.Cancel();
         // A pending first paint is also the paused preview if a save fails or a prompt is dismissed.
         if (cancelSeek || _frame is not null)
         {
@@ -685,8 +687,12 @@ public sealed partial class GifTrimmerWindow : Window
     private CapturedFrame? FrameForOutput =>
         _closed || _committing || _confirming || _cropping || _frameCopy is not null ? null : _frame;
 
-    private void RefreshFrameActions() =>
-        CopyFrameButton.IsEnabled = ExportFrameButton.IsEnabled = FrameForOutput is not null;
+    private void RefreshFrameActions()
+    {
+        ExportFrameButton.IsEnabled = FrameForOutput is not null;
+        // A measurement can replace the displayed preview without any further user input.
+        CopyFrameButton.IsEnabled = ExportFrameButton.IsEnabled && _session is { IsMeasuring: false };
+    }
 
     private static async Task WriteFramePngAsync(CapturedFrame frame, IRandomAccessStream stream, CancellationToken token)
     {
@@ -699,11 +705,12 @@ public sealed partial class GifTrimmerWindow : Window
 
     private async void OnCopyFrame(object sender, RoutedEventArgs e)
     {
-        if (FrameForOutput is not { } frame || FitFlyout.IsOpen) return;
+        if (!CopyFrameButton.IsEnabled || FrameForOutput is not { } frame || FitFlyout.IsOpen) return;
         StopPlayback();
+        ClearFailure();
+        _closeAfterCopy = false;
         using var copy = _frameCopy = new CancellationTokenSource();
-        RefreshFrameActions();
-        SetStatus("Copying frame…");
+        RefreshActions();
         try
         {
             var request = ClipboardService.BeginCopy();
@@ -712,22 +719,25 @@ public sealed partial class GifTrimmerWindow : Window
             copy.Token.ThrowIfCancellationRequested();
             stream.Seek(0);
             await ClipboardService.SetBitmapContentAsync(stream, copy.Token, request: request);
+            copy.Token.ThrowIfCancellationRequested();
             HasCopiedFrame = true;
             SetStatus("Frame copied to clipboard.");
         }
-        catch (OperationCanceledException) when (copy.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (copy.IsCancellationRequested) { return; }
         catch (Exception ex)
         {
             if (!copy.IsCancellationRequested)
                 SetStatus(ex.HResult == ClipboardPublisher.ClipboardBusy
                     ? "The clipboard is busy. Try Copy frame again."
                     : "Could not copy the frame to the clipboard. Try Copy frame again.");
+            return;
         }
         finally
         {
             _frameCopy = null;
             if (!_closed) RefreshFrameActions();
         }
+        if (_closeAfterCopy && !_closed) Close();
     }
 
     private async void OnExportFrame(object sender, RoutedEventArgs e)
@@ -770,6 +780,7 @@ public sealed partial class GifTrimmerWindow : Window
     private async Task SaveAsync()
     {
         if (_session is not { CanSave: true } session || !SaveTrimmedButton.IsEnabled || _committing || _closed) return;
+        _frameCopy?.Cancel();
         StopPlayback();
         _committing = true;
         RefreshActions();
@@ -805,6 +816,7 @@ public sealed partial class GifTrimmerWindow : Window
     private async void OnDeleteGif(object sender, RoutedEventArgs e)
     {
         if (_filePath is null || _committing || _confirming || _closed) return;
+        _frameCopy?.Cancel();
         StopPlayback();
         _confirming = true;
         RefreshActions();
@@ -862,9 +874,17 @@ public sealed partial class GifTrimmerWindow : Window
 
     private void OnDone(object sender, RoutedEventArgs e) => Finish(null);
 
+    // Keep the editor open through Flush. If copying fails, leave the error visible for retry.
+    private bool DeferCloseForCopy()
+    {
+        if (_frameCopy is not { IsCancellationRequested: false }) return false;
+        _closeAfterCopy = true;
+        return true;
+    }
+
     private void Finish(string? path, bool discarded = false)
     {
-        if (_finished || _committing || _confirming || _closed) return;
+        if (_finished || _committing || _confirming || _closed || DeferCloseForCopy()) return;
         _finished = true;
         if (discarded) Discarded?.Invoke(this, EventArgs.Empty);
         else Completed?.Invoke(this, path);

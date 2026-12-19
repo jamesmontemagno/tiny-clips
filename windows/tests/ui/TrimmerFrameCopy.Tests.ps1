@@ -9,7 +9,8 @@
     Run at multiple timestamps with a numbered/color-coded fixture; separately check
     Narrator, high contrast, scaling, close/delete races and clipboard contention.
     For GIFs, test a panned 1:1 crop and a smaller Fitted preview. Supply the expected
-    image dimensions, not the viewport size. Close after the check and paste into Paint.
+    image dimensions, not the viewport size. With -CloseGifAfterCopy the test closes
+    the GIF editor without saving edits and checks the clipboard instead of exporting.
 .EXAMPLE
     .\TrimmerFrameCopy.Tests.ps1 -AppPid 12345 -SourcePath C:\Tests\frames.mp4 -ExportDirectory C:\Tests\Captures -ExpectedWidth 640 -ExpectedHeight 360
 #>
@@ -18,7 +19,8 @@ param(
     [Parameter(Mandatory)][string]$SourcePath,
     [Parameter(Mandatory)][string]$ExportDirectory,
     [Parameter(Mandatory)][ValidateRange(1, 65535)][int]$ExpectedWidth,
-    [Parameter(Mandatory)][ValidateRange(1, 65535)][int]$ExpectedHeight
+    [Parameter(Mandatory)][ValidateRange(1, 65535)][int]$ExpectedHeight,
+    [switch]$CloseGifAfterCopy
 )
 $ErrorActionPreference = 'Stop'
 if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') {
@@ -36,6 +38,7 @@ function Invoke-UI {
 
 $SourcePath = (Resolve-Path -LiteralPath $SourcePath).Path
 $editor = if ([IO.Path]::GetExtension($SourcePath) -eq '.gif') { 'Gif' } else { 'Video' }
+if ($CloseGifAfterCopy -and $editor -ne 'Gif') { throw '-CloseGifAfterCopy requires a GIF.' }
 $title = if ($editor -eq 'Gif') { 'Edit GIF' } else { 'Trim Video' }
 $ExportDirectory = (Resolve-Path -LiteralPath $ExportDirectory).Path
 $sourceHash = (Get-FileHash -LiteralPath $SourcePath).Hash
@@ -80,6 +83,8 @@ function Read-Controls {
     $elements = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
         [System.Windows.Automation.Condition]::TrueCondition)
     @(
+        (Find-Control "${editor}TrimBar").Current.Name
+        if ($editor -eq 'Gif') { (Find-Control 'GifResultSummary').Current.Name }
         foreach ($element in $elements) {
             $range = $null
             $toggle = $null
@@ -117,9 +122,13 @@ do {
     Start-Sleep -Milliseconds 100
 } while ((Get-Date) -lt $deadline)
 if ($status -notlike '*Frame copied to clipboard.') { throw "Copy did not complete: $status" }
+if ((Read-Controls) -ne $controlsBefore) { throw 'Copy changed the selection, preview or output.' }
+if ($CloseGifAfterCopy) {
+    $root.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
+    Invoke-UI wait-for 'GifTrimmerTitleBar' -a $AppPid --gone -t 5000 | Out-Null
+}
 if (-not [System.Windows.Forms.Clipboard]::ContainsImage()) { throw 'Clipboard has no image.' }
 if ([System.Windows.Forms.Clipboard]::ContainsFileDropList()) { throw 'Copy unexpectedly published a file.' }
-if ((Read-Controls) -ne $controlsBefore) { throw 'Copy changed trim, speed, audio, or playback state.' }
 $afterCopy = @(Get-ChildItem -LiteralPath $ExportDirectory -File | Select-Object -ExpandProperty FullName)
 if (@(Compare-Object -ReferenceObject (@('sentinel') + $before) -DifferenceObject (@('sentinel') + $afterCopy)).Count -ne 0) {
     throw 'Copy created or removed a file.'
@@ -131,6 +140,10 @@ $saved = $null
 try {
     if ($clipboard.Width -ne $ExpectedWidth -or $clipboard.Height -ne $ExpectedHeight) {
         throw 'Copied dimensions do not match the known source fixture resolution.'
+    }
+    if ($CloseGifAfterCopy) {
+        Write-Output 'PASS: GIF frame remained on the clipboard after close without saving a file.'
+        return
     }
     $export = Get-FrameAction 'Export'
     $export.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
