@@ -11,7 +11,7 @@ internal sealed class ClipboardPublisher(
     Func<TimeSpan, CancellationToken, Task>? delay = null,
     Action<string>? report = null)
 {
-    private const int ClipboardBusy = unchecked((int)0x800401D0);
+    internal const int ClipboardBusy = unchecked((int)0x800401D0);
     private long _request;
 
     public long BeginCopy() => Interlocked.Increment(ref _request);

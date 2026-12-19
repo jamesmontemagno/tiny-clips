@@ -151,7 +151,11 @@ public sealed class VideoTrimSelectionTests
         Assert.DoesNotContain("_lastTrimmerSourcePath", source, StringComparison.Ordinal);
         Assert.Contains("_trimmerWindow is { IsCommitting: false } previous", body, StringComparison.Ordinal);
         Assert.Contains("previous.CloseWithoutCompletion();", body, StringComparison.Ordinal);
-        Assert.Equal(2, body.Split("OnTrimmerCompleted(path, result, isRecentCapture)").Length - 1);
+        Assert.Contains("OnTrimmerCompleted(path, result, isRecentCapture)", body, StringComparison.Ordinal);
+        Assert.Contains("OnTrimmerCompleted(path, result, isRecentCapture,", body, StringComparison.Ordinal);
+        Assert.Contains("preserveClipboard: result is null && gifTrimmer.HasCopiedFrame", body, StringComparison.Ordinal);
+        Assert.Contains("FinalizeClipAsync(path, type, detail, preserveClipboard)", body, StringComparison.Ordinal);
+        Assert.Contains("if (!preserveClipboard) await CopyToClipboardAsync(path, type);", source, StringComparison.Ordinal);
         Assert.Contains("TrimmerFollowUp.PathToFinalize(sourcePath, trimmedPath, isRecentCapture)", body, StringComparison.Ordinal);
     }
 }

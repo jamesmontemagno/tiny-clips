@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- In the GIF editor, **Copy frame** (`Ctrl+C`) copies the displayed **Edited** or **Fitted** frame at image resolution, including the applied crop, without saving a PNG. **Export frame** is still available.
 - **Replace image** in the screenshot editor keeps editable marks, the crop and canvas style when you choose a still image or capture a new one. Preview placement, bring individual marks into frame, or undo the swap. Review privacy before copying or saving a new flattened copy. Both input files are protected; no Agent API change.
 - In the screenshot editor, **Redact → Find name or phrase** searches the applied crop on your device. Review each match with lenses temporarily hidden, then cover only approved matches in black. Undo and Redo now handle the entire batch for **Find sensitive text** too. OCR can miss text, including phrases split across lines.
 - In the video trimmer, **Annotate this frame** opens the picture at the playhead in the screenshot editor. **Make GIF from selection** opens up to 30 seconds in the GIF editor, silent at 1x. Close either editor to return to the paused video with your edits intact.
