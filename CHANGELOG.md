@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+Try the new editors with the [Tiny Clips 3 Mac walkthrough](docs/tinyclips3-macos-testing.md).
+
 ### Added
 - **Annotate This Frame** opens the picture at the playhead in the screenshot editor. **Make GIF from Selection** opens up to 30 seconds in the GIF editor, silent at 1x. Close either editor to return to the same paused video without losing your edits or saving an unsaved take.
 - **Caption finished video** in Studio listens to the whole edit, including replacement narration. Review, replay and correct a draft or import SRT/WebVTT before applying it. The separate finished track keeps your original captions and warns when audio changes. New Studio recordings start in v4 without a finished track. Apps that only support v3 or earlier cannot open them. Studio asks before upgrading an older project on Apply.
