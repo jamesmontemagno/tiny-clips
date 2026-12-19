@@ -292,9 +292,12 @@ final class ScreenshotRedactionTests: XCTestCase {
         }
         paint(navy, 2)
         style.canvas.backdrop = .solid(ScreenshotLookColor(.white))
+        style.canvas.layout.expand = false
+        style.tools.lensSize = 80
         let docs = try catalog.create(name: "Product docs", style: style)
         paint(coral, 7)
-        style.canvas = ScreenshotLookCanvas(backdrop: .gradient(coral, navy, 35), padding: 12, corners: 6, shadow: 2, layout: .init())
+        style.canvas = ScreenshotLookCanvas(backdrop: .gradient(coral, navy, 35), padding: 12, corners: 6, shadow: 2,
+                                            layout: .init(expand: false))
         let demo = try catalog.create(name: "Client demo", style: style)
         editor.expandsCanvasForAnnotations = false
         editor.applyLook(docs)
@@ -308,6 +311,7 @@ final class ScreenshotRedactionTests: XCTestCase {
         let mark = ScreenshotAnnotation(tool: .rectangle, rect: CGRect(x: 0.12, y: 0.56, width: 0.2, height: 0.25),
                                         color: .white, lineWidth: 3, text: "", points: [])
         editor.annotations = [mark, lens, mask]
+        editor.selectedTool = .number
         editor.placeNumberAnnotation(at: CGPoint(x: 0.75, y: 0.68))
         let ids = editor.annotations.map(\.id)
         editor.selectedTool = .move
