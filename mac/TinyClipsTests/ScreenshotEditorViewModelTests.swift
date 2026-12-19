@@ -45,7 +45,7 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         XCTAssertEqual(catalog.looks.first?.id, docs.id)
         let renamed = try XCTUnwrap(catalog.looks.first)
         XCTAssertEqual(renamed.name, "Docs")
-        for bad in ["{", #"{"version":2,"looks":[]}"#, #"{"version":1,"looks":[],"imagePath":"private"}"#] {
+        for bad in ["{", #"{"version":3,"looks":[]}"#, #"{"version":1,"looks":[],"imagePath":"private"}"#] {
             try Data(bad.utf8).write(to: url)
             XCTAssertThrowsError(try catalog.reload())
             XCTAssertThrowsError(try catalog.delete(renamed))
@@ -73,12 +73,13 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         let catalog = ScreenshotLookCatalog(url: url)
         var draft = ScreenshotStyleDraft()
         draft.name = "  Product docs  "
-        draft.backdrop = .gradient
-        draft.direction = 42.5
-        draft.marks.width = 4.5
-        draft.marks.fill = .init(rawValue: 0x33112233)
-        draft.marks.foreground = .init(.white)
-        draft.marks.boxFill = .init(.black)
+        draft.inspector.gradientDirectionDegrees = 42.5
+        draft.inspector.selectShapeTool(.rectangle)
+        draft.inspector.lineWidth = 4.5
+        draft.inspector.selectedFillColor = ScreenshotLookColor(rawValue: 0x33112233).color
+        draft.inspector.selectedTool = .text
+        draft.inspector.updateTextColor(.white)
+        draft.inspector.updateTextBoxBackgroundColor(.black)
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
         try draft.save(to: catalog)
         let original = try XCTUnwrap(catalog.looks.first)
@@ -91,18 +92,19 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
 
         var edit = ScreenshotStyleDraft(original)
         edit.name = "Custom"
-        edit.backdrop = .keep
-        edit.padding = 0
-        edit.marks.foreground = nil
-        edit.marks.boxBorder = .init(.blue)
+        edit.inspector.setBackgroundStyle(.wallpaper)
+        edit.inspector.canvasPadding = 0
+        edit.inspector.selectedTool = .text
+        edit.inspector.updateTextBoxBorderColor(.blue)
+        edit.inspector.useAutomaticTextColor()
         XCTAssertEqual(edit.style.canvas.backdrop, .keep)
         XCTAssertEqual(catalog.looks, [original])
         XCTAssertThrowsError(try edit.save(to: catalog))
         edit.name = " Client demo "
-        edit.marks.boxFill = .init(.clear)
+        edit.inspector.selectedEmoji = "Not a sticker"
         XCTAssertThrowsError(try edit.save(to: catalog))
         XCTAssertEqual(try Data(contentsOf: url), saved)
-        edit.marks.boxFill = nil
+        edit.inspector.selectedEmoji = EmojiPalette.defaultEmoji
         try edit.save(to: catalog)
         XCTAssertThrowsError(try catalog.saveEdit(original, name: "Stale", style: draft.style))
         let reopened = ScreenshotLookCatalog(url: url)
@@ -124,16 +126,138 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
 
     @MainActor
     func testStyleSettingsKeepInactiveGradientValuesOutOfSolidAndTransparentStyles() {
-        var draft = ScreenshotStyleDraft()
-        draft.first = .init(rawValue: 0x77446688)
-        draft.second = .init(rawValue: 0xBB224466)
-        draft.direction = 315
-        draft.backdrop = .solid
-        XCTAssertEqual(draft.style.canvas.backdrop, .solid(draft.first))
-        draft.backdrop = .none
+        let draft = ScreenshotStyleDraft()
+        let first = ScreenshotLookColor(rawValue: 0x77446688)
+        let second = ScreenshotLookColor(rawValue: 0xBB224466)
+        draft.inspector.backgroundColor = first.color
+        draft.inspector.backgroundSecondaryColor = second.color
+        draft.inspector.gradientDirectionDegrees = 315
+        draft.inspector.setBackgroundStyle(.solid)
+        XCTAssertEqual(draft.style.canvas.backdrop, .solid(first))
+        draft.inspector.setBackgroundStyle(.transparent)
         XCTAssertEqual(draft.style.canvas.backdrop, .none)
-        draft.backdrop = .gradient
-        XCTAssertEqual(draft.style.canvas.backdrop, .gradient(draft.first, draft.second, 315))
+        draft.inspector.setBackgroundStyle(.gradient)
+        XCTAssertEqual(draft.style.canvas.backdrop, .gradient(first, second, 315))
+    }
+
+    @MainActor
+    func testPerVariantDefaultsRoundTripAndRestyleOnlyMatchingPaint() throws {
+        let (editor, cleanup) = try makeEditor(width: 800, height: 400)
+        defer { cleanup() }
+        let draft = ScreenshotStyleDraft().inspector
+        draft.horizontalExportAlignment = .leading
+        draft.expandsCanvasForAnnotations = false
+        draft.selectedTool = .arrow
+        draft.selectedColor = .orange
+        draft.arrowShape = .tapered
+        draft.outlineWidth = 5
+        for (index, kind) in ShapeKind.allCases.enumerated() {
+            draft.selectShapeTool(kind)
+            draft.lineWidth = CGFloat(index + 2)
+        }
+        draft.selectedTool = .text
+        draft.textIsItalic = true
+        for (index, shape) in CalloutShape.allCases.enumerated() {
+            draft.setCalloutShape(shape)
+            draft.textFontSize = CGFloat(30 + index)
+            draft.updateTextBoxPadding(23)
+            draft.updateTextColor(.purple)
+        }
+        draft.updateLens(MagnifyLens(zoom: 3, glassOptics: false), sizePercent: 55)
+        draft.pointerDefault.style = .hand
+        draft.setPointerSize(88)
+        draft.chooseEmoji("👍")
+        draft.setRedactMode(.pixelate)
+        draft.redactionStrength = .heavy
+        let style = try JSONDecoder().decode(ScreenshotLookStyle.self, from: JSONEncoder().encode(draft.lookStyle))
+        XCTAssertTrue(try XCTUnwrap(style.tools).isValid)
+        let look = ScreenshotLook(id: UUID(), name: "Docs", style: style)
+        let bounds = CGRect(x: 0.2, y: 0.2, width: 0.3, height: 0.2)
+        editor.annotations = [
+            .init(tool: .shape, rect: bounds, color: .green, lineWidth: 1, text: "", points: [], shapeKind: .star),
+            .init(tool: .callout, rect: bounds, color: .black, lineWidth: 1, text: "Keep", points: [], fontSize: 18, calloutShape: .oval),
+            .init(tool: .blur, rect: bounds, color: .black, lineWidth: 1, text: "", points: [], isOpaqueRedaction: true)
+        ]
+        editor.selectedTool = .arrow
+        editor.selectedAnnotationIndex = 0
+        editor.applyLook(look)
+        XCTAssertEqual(editor.selectedAnnotationIndex, 0)
+        XCTAssertEqual(editor.annotations[0].lineWidth, 1)
+        XCTAssertEqual(editor.arrowShape, .tapered)
+        XCTAssertEqual(editor.outlineWidth, 5)
+        XCTAssertEqual(editor.horizontalExportAlignment, .leading)
+        XCTAssertFalse(editor.expandsCanvasForAnnotations)
+        XCTAssertEqual(editor.restyleCount, 2)
+        editor.restyleExistingMarkup()
+        XCTAssertEqual(editor.restyleCount, 0)
+        XCTAssertEqual(editor.annotations[0].lineWidth, 4)
+        XCTAssertEqual(editor.annotations[1].fontSize, 18)
+        XCTAssertEqual(editor.annotations[1].text, "Keep")
+        XCTAssertTrue(editor.annotations[2].isOpaqueRedaction)
+        editor.undo()
+        XCTAssertEqual(editor.restyleCount, 2)
+        for (index, kind) in ShapeKind.allCases.enumerated() {
+            editor.selectShapeTool(kind)
+            XCTAssertEqual(editor.lineWidth, CGFloat(index + 2))
+        }
+        editor.selectedTool = .text
+        for (index, shape) in CalloutShape.allCases.enumerated() {
+            editor.setCalloutShape(shape)
+            XCTAssertEqual(editor.textFontSize, CGFloat(30 + index))
+            XCTAssertEqual(editor.defaultTextAppearance.style.padding, 23)
+        }
+        editor.setCalloutShape(nil)
+        XCTAssertTrue(editor.textIsItalic)
+        XCTAssertEqual(editor.lensSizePercent, 55)
+        XCTAssertEqual(editor.pointerSizeForInspector, 88)
+        XCTAssertEqual(editor.redactMode, .pixelate)
+        XCTAssertEqual(editor.selectedEmoji, "👍")
+        XCTAssertFalse(editor.isModified(look))
+        editor.textFontSize = 48
+        editor.selectedTool = .arrow
+        XCTAssertTrue(editor.isModified(look))
+        XCTAssertEqual(ScreenshotLookColor(editor.selectedColor), ScreenshotLookColor(.orange))
+        editor.applyLook(look)
+        XCTAssertFalse(editor.isModified(look))
+    }
+
+    @MainActor
+    func testLegacyCatalogIsReadWithoutRewritingAndOnlyEditedStyleGainsTools() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let legacy = ScreenshotLook(id: UUID(), name: "Before", style: ScreenshotStyleDraft.starter)
+        struct OldFile: Encodable { let version = 1; let looks: [ScreenshotLook] }
+        let bytes = try JSONEncoder().encode(OldFile(looks: [legacy]))
+        try bytes.write(to: url)
+        let catalog = ScreenshotLookCatalog(url: url)
+        try catalog.reload()
+        XCTAssertEqual(catalog.looks, [legacy])
+        XCTAssertEqual(try Data(contentsOf: url), bytes)
+        _ = try catalog.create(name: "New", style: ScreenshotStyleDraft().style)
+        try catalog.reload()
+        XCTAssertEqual(catalog.looks.first, legacy)
+        let draft = ScreenshotStyleDraft(legacy)
+        try draft.save(to: catalog)
+        try catalog.reload()
+        XCTAssertEqual(catalog.looks.first?.id, legacy.id)
+        XCTAssertEqual(catalog.looks.first?.style.tools?.strokes["arrow"]?.ink, legacy.style.marks.ink)
+    }
+
+    @MainActor
+    func testStyleSamplesRenderActualNewMarksWithoutDocumentContent() throws {
+        let window = try XCTUnwrap(ScreenshotStyleSample.window)
+        let draft = ScreenshotStyleDraft().inspector
+        draft.selectedTool = .arrow
+        draft.arrowShape = .tapered
+        draft.setRedactMode(.pixelate)
+        for tool in EditTool.toolbarTools where tool != .crop && tool != .move {
+            let sample = ScreenshotEditorViewModel(style: draft.lookStyle)
+            XCTAssertNotNil(sample.renderStyleSample(on: window, tool: tool), tool.label)
+            if tool == .arrow { XCTAssertEqual(sample.annotations.first?.arrow, .tapered) }
+            if tool == .blur { XCTAssertTrue(sample.annotations.first?.isPixelatedRedaction == true) }
+        }
+        XCTAssertNil(draft.originalImage)
+        XCTAssertTrue(draft.annotations.isEmpty)
     }
 
     @MainActor

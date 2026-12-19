@@ -27,9 +27,12 @@ struct ScreenshotLookPreview: View {
     }
 
     var body: some View {
-        let marks = style.marks
+        let marks = style.paint(for: .stroke("arrow"))
+        let shape = style.paint(for: .stroke("rectangle"))
+        let text = style.paint(for: .text("plain"))
+        let number = style.paint(for: .number)
         let width = min(4, max(1, marks.width / 3))
-        let foreground = marks.foreground?.color ?? marks.boxFill.map { TextBoxStyle.contrastText(on: $0.color, fontPixels: 10) } ?? marks.ink.color
+        let foreground = text.foreground?.color ?? text.boxFill.map { TextBoxStyle.contrastText(on: $0.color, fontPixels: 10) } ?? text.ink.color
         ZStack {
             backdrop
             RoundedRectangle(cornerRadius: min(7, style.canvas.corners / 4))
@@ -38,8 +41,8 @@ struct ScreenshotLookPreview: View {
                 .padding(1 + min(6, style.canvas.padding / 10))
             HStack(spacing: 4) {
                 RoundedRectangle(cornerRadius: 2)
-                    .fill(marks.fill.color)
-                    .overlay { RoundedRectangle(cornerRadius: 2).strokeBorder(marks.ink.color, lineWidth: width) }
+                    .fill(shape.fill.color)
+                    .overlay { RoundedRectangle(cornerRadius: 2).strokeBorder(shape.ink.color, lineWidth: min(4, max(1, shape.width / 3))) }
                     .frame(width: 16, height: 14)
                 ZStack {
                     if marks.outlineWidth > 0 {
@@ -51,12 +54,12 @@ struct ScreenshotLookPreview: View {
                 Text("Aa")
                     .foregroundStyle(foreground)
                     .padding(1)
-                    .background(marks.boxFill?.color ?? .clear, in: RoundedRectangle(cornerRadius: 2))
-                    .overlay { RoundedRectangle(cornerRadius: 2).stroke(marks.boxBorder?.color ?? .clear) }
+                    .background(text.boxFill?.color ?? .clear, in: RoundedRectangle(cornerRadius: 2))
+                    .overlay { RoundedRectangle(cornerRadius: 2).stroke(text.boxBorder?.color ?? .clear) }
                 Text("1")
-                    .foregroundStyle(marks.numeral.color)
+                    .foregroundStyle(number.numeral.color)
                     .frame(width: 15, height: 15)
-                    .background(marks.ink.color, in: Circle())
+                    .background(number.ink.color, in: Circle())
             }
             .font(.system(size: 10, weight: .bold))
         }

@@ -11,6 +11,40 @@ struct ScreenshotLook: Codable, Equatable, Identifiable {
 struct ScreenshotLookStyle: Codable, Equatable {
     var marks: ScreenshotLookMarks
     var canvas: ScreenshotLookCanvas
+    // A v1 recipe has paint only. Missing defaults must not reset the receiving editor.
+    var tools: ScreenshotToolStyles?
+
+    func paint(for slot: ScreenshotStyleSlot) -> ScreenshotLookMarks {
+        var paint = marks
+        guard let tools else { return paint }
+        switch slot {
+        case .stroke(let key):
+            if let stroke = tools.strokes[key] {
+                paint.ink = stroke.ink
+                paint.width = stroke.width
+                paint.fill = stroke.fill
+                paint.outline = stroke.outline
+                paint.outlineWidth = stroke.outlineWidth
+            }
+        case .text(let key):
+            if let text = tools.labels[key] {
+                paint.ink = text.accent
+                paint.foreground = text.foreground
+                paint.boxFill = text.box.flatMap { $0.fill.isClear ? nil : $0.fill }
+                paint.boxBorder = text.box.flatMap { $0.width == 0 || $0.border.isClear ? nil : $0.border }
+            }
+        case .number:
+            paint.ink = tools.badge
+            paint.numeral = tools.numeral
+        case .other: break
+        }
+        return paint
+    }
+
+    func restyled(_ mark: ScreenshotAnnotation, imageWidth: CGFloat) -> ScreenshotAnnotation? {
+        let slot = ScreenshotStyleSlot(mark.tool, shape: mark.shapeKind, callout: mark.tool == .callout ? mark.calloutShape : nil)
+        return paint(for: slot).restyled(mark, imageWidth: imageWidth)
+    }
 }
 
 /// Eight bits per sRGB component, including alpha. Resolve dynamic colors when saving the swatch.
@@ -49,6 +83,14 @@ struct ScreenshotLookCanvas: Codable, Equatable {
     var padding: CGFloat
     var corners: CGFloat
     var shadow: CGFloat
+    var layout: Layout?
+
+    struct Layout: Codable, Equatable {
+        var frame: ExportFramePreset = .original
+        var horizontal: ExportHorizontalAlignment = .center
+        var vertical: ExportVerticalAlignment = .center
+        var expand = true
+    }
 
     var isValid: Bool {
         if case .gradient(_, _, let direction) = backdrop, !(0...360).contains(direction) { return false }
@@ -57,6 +99,7 @@ struct ScreenshotLookCanvas: Codable, Equatable {
 
     func over(_ current: ScreenshotLookCanvas) -> ScreenshotLookCanvas {
         var result = self
+        result.layout = layout ?? current.layout
         if backdrop == .keep || current.backdrop == .keep { result.backdrop = current.backdrop }
         return result
     }
@@ -144,6 +187,169 @@ struct ScreenshotLookMarks: Codable, Equatable {
     }
 }
 
+/// Which defaults share the inspector's color, stroke and text bindings. These are stable IDs,
+/// not the labels or symbols that happen to be shown on the toolbar.
+enum ScreenshotStyleSlot: Equatable {
+    case stroke(String), text(String), number, other
+
+    init(_ tool: EditTool, shape: ShapeKind, callout: CalloutShape?) {
+        switch tool {
+        case .shape: self = .stroke(shape.rawValue)
+        case .rectangle, .circle, .arrow, .line, .pencil: self = .stroke(tool.settingID)
+        case .text, .callout: self = .text(callout?.rawValue ?? "plain")
+        case .number: self = .number
+        case .move, .crop, .background, .pointer, .emoji, .blur, .magnify: self = .other
+        }
+    }
+}
+
+struct ScreenshotToolStyles: Codable, Equatable {
+    struct Stroke: Codable, Equatable {
+        var ink: ScreenshotLookColor
+        var width: CGFloat
+        var fill: ScreenshotLookColor
+        var outline: ScreenshotLookColor
+        var outlineWidth: CGFloat
+        var alignment: StrokeAlignment
+        var start: StrokeCap = .round
+        var end: StrokeCap = .round
+        var join: StrokeJoin = .round
+
+        var isValid: Bool { AnnotationStrokeMath.widthRange.contains(width) && (0...20).contains(outlineWidth) }
+    }
+
+    struct Box: Codable, Equatable {
+        var preset: TextBoxPreset
+        var fill, border: ScreenshotLookColor
+        var width, padding, radius: CGFloat
+
+        init(_ box: TextBoxStyle) {
+            preset = box.preset
+            fill = ScreenshotLookColor(box.backgroundColor)
+            border = ScreenshotLookColor(box.borderColor)
+            width = box.borderWidth
+            padding = box.padding
+            radius = box.cornerRadius
+        }
+
+        var style: TextBoxStyle {
+            TextBoxStyle(preset: preset, backgroundColor: fill.color, borderColor: border.color,
+                         borderWidth: width, padding: padding, cornerRadius: radius)
+        }
+
+        var isValid: Bool {
+            TextBoxStyle.borderWidthRange.contains(width) && TextBoxStyle.paddingRange.contains(padding)
+                && TextBoxStyle.cornerRadiusRange.contains(radius)
+        }
+    }
+
+    struct Label: Codable, Equatable {
+        var accent: ScreenshotLookColor
+        var foreground: ScreenshotLookColor?
+        var box: Box?
+        var family = textSystemFontFamily
+        var size: CGFloat = 16
+        var bold = false
+        var italic = false
+        var underline = false
+        var pointerWidth: CGFloat?
+
+        var isValid: Bool {
+            !family.isEmpty && family.rangeOfCharacter(from: .controlCharacters) == nil
+                && ScreenshotEditorViewModel.textFontSizeRange.contains(size) && box?.isValid != false
+                && (pointerWidth.map { (0...120).contains($0) } ?? true)
+        }
+    }
+
+    struct Pointer: Codable, Equatable {
+        var kind: PointerAnnotationStyle
+        var fill, stroke: ScreenshotLookColor
+        var width: CGFloat
+        var shadow: Bool
+        var size: CGFloat
+
+        init(_ pointer: PointerAppearance, size: CGFloat) {
+            kind = pointer.style
+            fill = ScreenshotLookColor(pointer.fill)
+            stroke = ScreenshotLookColor(pointer.stroke)
+            width = pointer.strokeWidth
+            shadow = pointer.shadow.enabled
+            self.size = size
+        }
+
+        var appearance: PointerAppearance {
+            PointerAppearance(style: kind, fill: fill.color, stroke: stroke.color, strokeWidth: width,
+                              shadow: PointerShadow(enabled: shadow))
+        }
+    }
+
+    static let strokeKeys = ShapeKind.allCases.map(\.rawValue) + [EditTool.arrow, .line, .pencil].map(\.settingID)
+    static let labelKeys = ["plain"] + CalloutShape.allCases.map(\.rawValue)
+    var strokes: [String: Stroke] = [:]
+    var labels: [String: Label] = [:]
+    var shapes = ShapeParameters()
+    var arrow = ArrowShapeOptions.classic
+    var badge, numeral: ScreenshotLookColor
+    var numberSize: CGFloat = 1
+    var pointer = Pointer(PointerAppearance(), size: PointerGeometry.defaultSidePixels)
+    var lens = MagnifyLens()
+    var lensSize = MagnifyLens.defaultSizePercent
+    var emoji = EmojiPalette.defaultEmoji
+    var redaction: RedactionStrength = .medium
+    var pixelate = false
+
+    init(marks: ScreenshotLookMarks) {
+        badge = marks.ink
+        numeral = marks.numeral
+        applySharedPaint(marks)
+    }
+
+    mutating func applySharedPaint(_ marks: ScreenshotLookMarks) {
+        badge = marks.ink
+        numeral = marks.numeral
+        for key in Self.strokeKeys {
+            let previous = strokes[key]
+            let outlined = key == "arrow" || key == "line"
+            strokes[key] = Stroke(ink: marks.ink, width: marks.width,
+                                  fill: ShapeKind(rawValue: key)?.isClosed == true ? marks.fill : .init(.clear),
+                                  outline: marks.outline, outlineWidth: outlined ? marks.outlineWidth : 0,
+                                  alignment: previous?.alignment ?? (outlined ? .outside : .center),
+                                  start: previous?.start ?? .round, end: previous?.end ?? .round, join: previous?.join ?? .round)
+        }
+        for key in Self.labelKeys {
+            let shape = CalloutShape(rawValue: key)
+            var label = labels[key] ?? Label(accent: marks.ink)
+            label.accent = marks.ink
+            label.foreground = marks.foreground
+            if label.box != nil || marks.boxFill != nil || marks.boxBorder != nil {
+                let box = label.box?.style ?? shape?.theme(key: marks.ink.color, fontSize: label.size).style ?? .plain
+                let paint = marks.textPaint(on: box, shape: shape, overrides: label.box == nil ? [] : [.box],
+                                            fontSize: label.size, imageWidth: 800)
+                label.box = paint.overrides.contains(.box) ? Box(paint.style) : nil
+            }
+            labels[key] = label
+        }
+    }
+
+    var isValid: Bool {
+        Set(strokes.keys) == Set(Self.strokeKeys) && strokes.values.allSatisfy(\.isValid)
+            && Set(labels.keys) == Set(Self.labelKeys) && labels.values.allSatisfy(\.isValid)
+            && ShapeGeometry.cornerRadiusRange.contains(shapes.cornerRadius)
+            && ShapeGeometry.starPointsRange.contains(shapes.starPoints)
+            && ShapeGeometry.starInnerRatioRange.contains(shapes.starInnerRatio)
+            && ShapeGeometry.polygonSidesRange.contains(shapes.polygonSides)
+            && ArrowShapeOptions.bendRange.contains(arrow.bend)
+            && ArrowShapeOptions.widthScaleRange.contains(arrow.startWidthScale)
+            && ArrowShapeOptions.widthScaleRange.contains(arrow.endWidthScale)
+            && ArrowShapeOptions.headScaleRange.contains(arrow.headScale)
+            && (0.2...2).contains(numberSize) && (0...20).contains(pointer.width)
+            && (emojiMinimumSidePixels...4096).contains(pointer.size)
+            && MagnifyLens.zoomRange.contains(lens.zoom) && MagnifyLens.sizeRange.contains(lensSize)
+            && emoji.count == 1 && EmojiAnnotationMath.emoji(from: emoji) == emoji
+            && !(pixelate && redaction == .solid)
+    }
+}
+
 /// Settings and the editors share recipes, not their working styles.
 @MainActor
 final class ScreenshotLookCatalog: ObservableObject {
@@ -212,7 +418,7 @@ final class ScreenshotLookCatalog: ObservableObject {
         guard try read() == looks else { throw Failure.changed }
         try validate(next)
         guard next != looks else { return }
-        let data = try JSONEncoder().encode(File(version: 1, looks: next))
+        let data = try JSONEncoder().encode(File(version: 2, looks: next))
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)
         looks = next
@@ -222,7 +428,9 @@ final class ScreenshotLookCatalog: ObservableObject {
         do {
             let data = try Data(contentsOf: url)
             let file = try JSONDecoder().decode(File.self, from: data)
-            guard file.version == 1 else { throw Failure.invalid }
+            guard file.version == 2 || (file.version == 1 && file.looks.allSatisfy({ $0.style.tools == nil })) else {
+                throw Failure.invalid
+            }
             try validate(file.looks)
             // Codable ignores unknown keys. Do not silently discard fields from another writer.
             let original = try JSONSerialization.jsonObject(with: data) as? NSDictionary
@@ -240,7 +448,9 @@ final class ScreenshotLookCatalog: ObservableObject {
         var names: Set<String> = ["custom"]
         var ids: Set<UUID> = []
         for look in entries {
-            guard ids.insert(look.id).inserted, look.style.marks.isValid, look.style.canvas.isValid else { throw Failure.invalid }
+            guard ids.insert(look.id).inserted, look.style.marks.isValid, look.style.canvas.isValid,
+                  (look.style.tools == nil) == (look.style.canvas.layout == nil),
+                  look.style.tools?.isValid != false else { throw Failure.invalid }
             guard !look.name.isEmpty, look.name == look.name.trimmingCharacters(in: .whitespacesAndNewlines),
                   look.name.rangeOfCharacter(from: .controlCharacters) == nil else { throw Failure.name }
             guard names.insert(look.name.folding(options: .caseInsensitive, locale: nil)).inserted else { throw Failure.duplicate }
