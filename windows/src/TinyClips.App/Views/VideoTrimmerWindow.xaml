@@ -29,10 +29,21 @@
                     VerticalAlignment="Stretch"
                     AutomationProperties.AutomationId="VideoFrameMenuButton"
                     AutomationProperties.Name="Frame actions"
-                    ToolTipService.ToolTip="Copy, save or annotate the frame at the playhead">
+                    AutomationProperties.HelpText="Annotate, copy or save the frame at the playhead."
+                    ToolTipService.ToolTip="Annotate, copy or save the frame at the playhead">
                     <studio:StudioButtonLabel Glyph="&#xE722;" Text="Frame" />
                     <DropDownButton.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                            <MenuFlyoutItem
+                                x:Name="AnnotateFrameButton"
+                                AutomationProperties.AutomationId="VideoAnnotateFrameButton"
+                                AutomationProperties.HelpText="Open the picture at the playhead in the screenshot editor"
+                                AutomationProperties.Name="Annotate this frame"
+                                Click="OnAnnotateFrame"
+                                Icon="Edit"
+                                IsEnabled="False"
+                                Text="Annotate this frame" />
+                            <MenuFlyoutSeparator />
                             <MenuFlyoutItem
                                 x:Name="CopyFrameButton"
                                 AutomationProperties.AutomationId="VideoCopyFrameButton"
@@ -49,15 +60,6 @@
                                 Icon="Save"
                                 IsEnabled="False"
                                 Text="Save frame as PNG" />
-                            <MenuFlyoutItem
-                                x:Name="AnnotateFrameButton"
-                                AutomationProperties.AutomationId="VideoAnnotateFrameButton"
-                                AutomationProperties.HelpText="Open the picture at the playhead in the screenshot editor"
-                                AutomationProperties.Name="Annotate this frame"
-                                Click="OnAnnotateFrame"
-                                Icon="Edit"
-                                IsEnabled="False"
-                                Text="Annotate this frame" />
                         </MenuFlyout>
                     </DropDownButton.Flyout>
                 </DropDownButton>
@@ -67,15 +69,10 @@
                     VerticalAlignment="Stretch"
                     AutomationProperties.AutomationId="VideoSelectionMenuButton"
                     AutomationProperties.Name="Selection actions"
-                    ToolTipService.ToolTip="Play the selection, change the marks or make a GIF">
+                    ToolTipService.ToolTip="Make a GIF or go to and adjust the In and Out marks">
                     <studio:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.AddCut}" Text="Selection" />
                     <DropDownButton.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedLeft">
-                            <MenuFlyoutItem
-                                AutomationProperties.AutomationId="VideoPlaySelectionItem"
-                                Click="OnPlaySelection"
-                                Icon="Play"
-                                Text="Play selection" />
                             <MenuFlyoutItem
                                 x:Name="MakeGifButton"
                                 AutomationProperties.AutomationId="VideoMakeGifButton"
@@ -123,12 +120,23 @@
                     MinWidth="0"
                     VerticalAlignment="Center"
                     AutomationProperties.AutomationId="VideoRemoveAudioCheck"
+                    AutomationProperties.HelpText="Mute the preview and save the video without its recorded sound."
                     AutomationProperties.Name="Remove audio"
                     Checked="OnRemoveAudioChanged"
                     Content="Remove audio"
                     IsEnabled="False"
                     ToolTipService.ToolTip="Mute the preview and save the video without its recorded sound."
                     Unchecked="OnRemoveAudioChanged" />
+                <StackPanel
+                    x:Name="NoAudio"
+                    Grid.Column="3"
+                    VerticalAlignment="Center"
+                    Orientation="Horizontal"
+                    Spacing="6"
+                    Visibility="Collapsed">
+                    <FontIcon AutomationProperties.AccessibilityView="Raw" FontSize="16" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="{x:Bind editing:StudioGlyphs.AddSilence}" />
+                    <TextBlock AutomationProperties.AutomationId="VideoNoAudio" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="No audio" />
+                </StackPanel>
                 <Button
                     x:Name="ResetButton"
                     Grid.Column="5"
@@ -201,6 +209,7 @@
                             Padding="0"
                             AutomationProperties.AcceleratorKey="Space"
                             AutomationProperties.AutomationId="VideoPlayToggle"
+                            AutomationProperties.HelpText="Play or pause the selection. Playback resumes inside the selection or starts at In."
                             AutomationProperties.Name="Play selection"
                             Checked="OnPlayToggled"
                             ToolTipService.ToolTip="Play selection (Space)"

@@ -254,11 +254,15 @@ Nightlies are Developer ID signed and notarized on macOS and signed with Azure A
 
 To edit an existing MP4 or MOV in Studio, right-click it in Finder or File Explorer and choose **Open With → Tiny Clips**. On Windows, choose **Just once** if prompted. Tiny Clips opens the video in Studio without changing your default player.
 
-In the video trimmer, **Frame → Annotate This Frame** opens the picture at the playhead in the screenshot editor at its original resolution, even outside the selection. Copy or save there to keep the image. **Selection → Make GIF from Selection** opens the GIF editor from In up to, but not including, Out. Select up to 30 seconds (900 frames). The GIF starts silent at 1x, using your GIF frame rate (up to 30 fps) and maximum width without enlarging the video.
+In the video trimmer, press **I** and **O** or drag the handles below the picture to set In and Out. **Play** (Space) resumes within the selection or starts at In. On macOS, **Selection → Play from In** always restarts it. **Remove audio** mutes the preview and the edited MP4. **No audio** means the recording has no sound track; a missing waveform alone doesn’t mean it’s silent.
+
+Above the picture, **Frame → Annotate This Frame** opens the frame at the playhead in the screenshot editor at its original resolution, even outside the selection. Copy or save there to keep the image. **Selection → Make GIF from Selection** opens the GIF editor from In up to, but not including, Out. Select up to 30 seconds (900 frames). The GIF starts silent at 1x, using your GIF frame rate (up to 30 fps) and maximum width without enlarging the video.
 
 Both commands are available in the native trimmer only, including the **Trim** menu on macOS. Press **Esc** to cancel preparation. Close the editor to return to the same paused video, marks, speed and audio settings. Neither command saves or discards the recording.
 
-In the video trimmer, choose **Continue in Studio** to keep editing without exporting first. Studio opens paused on the same frame, or the nearest frame inside the selection. Drag the trim handles to bring footage back, or turn off **Mute** in **Audio** to restore sound. The video is one layer: a camera already in the picture can't be moved separately.
+The footer shows the movie save result. On Windows, **Preview speed** leaves the MP4 at 1x. On macOS, **Output speed** changes the movie’s length and retimes its sound; at other speeds only the preview is muted. **Save a Copy** keeps the original. For an unsaved Mac recording, turn on **Also keep full recording** to save both the edit and the full take.
+
+Beside the movie result, **Continue in Studio** saves an editable draft, not an MP4. Studio opens paused on the same frame, or the nearest frame inside the selection. Drag the trim handles to bring footage back, or turn off **Mute** in **Audio** to restore sound. The video is one layer: a camera already in the picture can't be moved separately.
 
 If a project already uses the video, open it unchanged and keep the trimmer open, or start a **new draft** with its own copy of the full video. On macOS, keeping an unsaved take in Studio also copies the entire recording, including trimmed-out footage and audio, into the draft. It doesn't save a separate movie.
 

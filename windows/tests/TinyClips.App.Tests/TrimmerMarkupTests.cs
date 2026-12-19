@@ -4,6 +4,23 @@ namespace TinyClips.App.Tests;
 
 public sealed class TrimmerMarkupTests
 {
+    [Fact]
+    public void VideoMenusLeadWithReturningEditorsAndLeavePlayToTheTransport()
+    {
+        using var stream = typeof(TrimmerMarkupTests).Assembly.GetManifestResourceStream("VideoEditor.Window.xaml");
+        var markup = XDocument.Load(Assert.IsAssignableFrom<Stream>(stream));
+        XElement Menu(string id) => markup.Descendants().Single(item => item.Attr("AutomationProperties.AutomationId") == id)
+            .Descendants().Single(item => item.Name.LocalName == "MenuFlyout");
+
+        var frame = Menu("VideoFrameMenuButton");
+        var selection = Menu("VideoSelectionMenuButton");
+        Assert.Equal("Annotate this frame", frame.Elements().First().Attr("Text"));
+        Assert.Equal("Make GIF from selection", selection.Elements().First().Attr("Text"));
+        Assert.DoesNotContain(selection.Elements(), item => item.Attr("Text") == "Play selection");
+        Assert.Single(markup.Descendants(), item => item.Attr("AutomationProperties.AcceleratorKey") == "Space"
+            && item.Attr("AutomationProperties.Name") == "Play selection");
+    }
+
     [Theory]
     [InlineData("Gif")]
     [InlineData("Video")]

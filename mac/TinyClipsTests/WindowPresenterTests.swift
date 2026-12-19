@@ -504,7 +504,9 @@ final class WindowPresenterTests: XCTestCase {
         registry.installOpener { frameID = $0; opened.fulfill() }
         let returned = expectation(description: "The video regained focus once")
         var returns = 0
-        handoff.start(input: input, position: .zero, selection: nil, maxWidth: 640) { _ in
+        handoff.start(input: input, position: .zero, selection: nil, maxWidth: 640) { outcome in
+            XCTAssertTrue(outcome.status.isEmpty)
+            XCTAssertTrue(outcome.announcement.contains("unchanged"))
             returns += 1
             returned.fulfill()
         }
@@ -552,8 +554,9 @@ final class WindowPresenterTests: XCTestCase {
         let registry = ScreenshotEditorRegistry(presentWindow: { _ in }, applyActivationPolicy: {})
         let handoff = VideoEditorHandoff(registry: registry)
         let cancelled = expectation(description: "Preparation cancelled")
-        handoff.start(input: input, position: .zero, selection: nil, maxWidth: 640) { message in
-            XCTAssertTrue(message.contains("cancelled"))
+        handoff.start(input: input, position: .zero, selection: nil, maxWidth: 640) { outcome in
+            XCTAssertTrue(outcome.status.isEmpty)
+            XCTAssertTrue(outcome.announcement.contains("cancelled"))
             cancelled.fulfill()
         }
         handoff.cancelOrFocus()
@@ -566,8 +569,9 @@ final class WindowPresenterTests: XCTestCase {
             failedURL = registry.session(for: id)?.imageURL
             registry.failPendingPresentation(id)
         }
-        handoff.start(input: input, position: .zero, selection: nil, maxWidth: 640) { message in
-            XCTAssertTrue(message.contains("screenshot editor"))
+        handoff.start(input: input, position: .zero, selection: nil, maxWidth: 640) { outcome in
+            XCTAssertTrue(outcome.status.contains("screenshot editor"))
+            XCTAssertEqual(outcome.status, outcome.announcement)
             failed.fulfill()
         }
         await fulfillment(of: [failed], timeout: 10)

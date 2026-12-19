@@ -153,17 +153,18 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   as their style key unless colors are supplied. A legacy `screenshotEditorDefaultTool` of
   `callout` opens **Text** with **Rectangle**.
 - **Video trimmer** — Press `I` / `O` to set In and Out at the playhead (Out is not included),
-  `Space` to play the selection, and `Left` / `Right` to step frames. A compact waveform shows
-  the recorded sound. **Remove audio** mutes the preview and
-  leaves sound out of the copy. **Preview speed** changes playback only; the MP4 is always 1x.
+  `Space` to play or pause, and `Left` / `Right` to step frames. Play resumes inside the
+  selection or starts at In. A compact waveform shows the recorded sound. **Remove audio**
+  mutes the preview and leaves sound out of the copy. **No audio** appears instead only if
+  the recording has no audio track. **Preview speed** changes playback only; the MP4 is always 1x.
   The footer shows what you'll get: **Done** for an unchanged recording, or **Save a copy** for
   a new MP4 that leaves the original intact. If a save fails, the trimmer keeps your selection
   and offers **Retry**. **X** keeps the original without applying edits. For a new recording,
   your usual clipboard, Explorer and notification settings still apply. **Delete original…** is
-  separate on the toolbar and asks for confirmation. The **Frame** menu's
-  **Copy frame** copies the frame at the playhead at source resolution without saving a file;
-  **Save frame as PNG** saves an image. **Annotate this frame** opens the screenshot editor at
-  source resolution, even outside the selection. Copy or save there to keep the image.
+  separate on the toolbar and asks for confirmation. Above the picture, **Frame → Annotate this
+  frame** opens the frame at the playhead in the screenshot editor at source resolution, even
+  outside the selection. Copy or save there to keep the image. The same menu also offers
+  **Copy frame** without saving a file and **Save frame as PNG**.
   **Selection → Make GIF from selection** opens the silent interval from In up to (but not
   including) Out at 1x in the GIF editor. Select up to 30 seconds (900 frames). Tiny Clips uses
   your GIF frame rate (up to 30 fps) and maximum width, without upscaling. Both actions are

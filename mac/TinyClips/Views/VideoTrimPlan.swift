@@ -142,7 +142,9 @@ struct VideoTrimPlan: Equatable, Sendable {
         start > VideoTrimRange.tolerance || end < duration - VideoTrimRange.tolerance
     }
 
-    var removesAudio: Bool { removeAudio && hasAudioTrack }
+    var hasNoAudio: Bool { duration > 0 && audioKnown && !hasAudioTrack }
+
+    var removesAudio: Bool { removeAudio && (hasAudioTrack || !audioKnown) }
 
     var isEdited: Bool {
         isRangeEdited || abs(speed - 1) > 0.0001 || removesAudio
@@ -175,10 +177,16 @@ struct VideoTrimPlan: Equatable, Sendable {
         }
     }
 
+    /// Close can confirm abandoning edits; Done and the native close both keep an unchanged file.
+    var closeTitle: String? {
+        if !sourceIsSaved { return "Discard…" }
+        return isEdited ? "Close" : nil
+    }
+
     private var audioText: String {
-        if !audioKnown { return removeAudio ? "Audio removed" : "Audio as recorded" }
-        if !hasAudioTrack { return "No audio" }
-        return removeAudio ? "Audio removed" : "Audio included"
+        if hasNoAudio { return "No audio" }
+        if removesAudio { return "Audio removed" }
+        return audioKnown ? "Audio included" : "Audio as recorded"
     }
 
     var resultSummary: String {
@@ -203,7 +211,7 @@ struct VideoTrimPlan: Equatable, Sendable {
         case .saveRecording: "Saved once to \(folderName), without re-encoding."
         case .saveSelectionOnly, .saveEditedOnly:
             "Only the edited video is kept. The full take is discarded after it saves."
-        case .saveBoth: "Two files in \(folderName): the edit and the full recording with its original sound."
+        case .saveBoth: "Full recording kept with any original audio. Two files in \(folderName)."
         }
     }
 
@@ -215,15 +223,12 @@ struct VideoTrimPlan: Equatable, Sendable {
         return "edited"
     }
 
-    /// The preview cannot play retimed sound, so say whether the saved file still has it.
+    /// Only warn when the silent preview can differ from the saved movie.
     var previewNote: String? {
-        if removesAudio { return "Audio will be removed from the saved video. Preview muted." }
-        if hasAudioTrack, abs(speed - 1) > 0.0001 {
-            return audioKnown
-                ? "Preview muted; saved video includes audio."
-                : "Preview muted; saved video keeps any recorded audio."
-        }
-        return nil
+        guard duration > 0, !hasNoAudio, !removesAudio, abs(speed - 1) > 0.0001 else { return nil }
+        return audioKnown
+            ? "Preview muted. Saved audio plays at \(Self.speedLabel(speed))."
+            : "Preview muted. Any recorded audio is saved at \(Self.speedLabel(speed))."
     }
 }
 

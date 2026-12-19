@@ -204,9 +204,9 @@ enum TrimmerMenuCommands {
 
         let trimMenu = NSMenu(title: "Trim")
         trimMenu.delegate = visibility
+        trimMenu.addItem(menuItem("Annotate This Frame", action: "trimmerAnnotateFrame:", tag: videoOnlyTag))
         trimMenu.addItem(menuItem("Save Frame", action: "trimmerSaveFrame:"))
         trimMenu.addItem(menuItem("Copy Frame", action: "trimmerCopyFrame:"))
-        trimMenu.addItem(menuItem("Annotate This Frame", action: "trimmerAnnotateFrame:", tag: videoOnlyTag))
         trimMenu.addItem(.separator())
         trimMenu.addItem(menuItem("Make GIF from Selection", action: "trimmerMakeGif:", tag: videoOnlyTag))
         trimMenu.addItem(menuItem("Save Video", action: "trimmerSaveVideo:", tag: videoOnlyTag))
@@ -405,6 +405,23 @@ final class VideoTrimmerWindow: NSWindow, NSWindowDelegate {
 final class VideoEditorHandoff: ObservableObject {
     enum Phase { case idle, preparing, presented, terminating }
 
+    enum Outcome {
+        case returned, cancelled, failed(String)
+
+        var announcement: String {
+            switch self {
+            case .returned: "Back to the video. Your selection is unchanged."
+            case .cancelled: "Preparation cancelled. Your selection is unchanged."
+            case .failed(let message): message
+            }
+        }
+
+        var status: String {
+            if case .failed(let message) = self { return message }
+            return ""
+        }
+    }
+
     private enum Draft: Sendable {
         case frame(ScreenshotTemporaryFileLease)
         case gif(GifEditorSource)
@@ -425,7 +442,7 @@ final class VideoEditorHandoff: ObservableObject {
     private var preparation: Task<Draft, Error>?
     private var frameID: UUID?
     private var gifWindow: GifTrimmerWindow?
-    private var onReturn: ((String) -> Void)?
+    private var onReturn: ((Outcome) -> Void)?
     private var cancelled = false
 
     init(registry: ScreenshotEditorRegistry) {
@@ -433,7 +450,7 @@ final class VideoEditorHandoff: ObservableObject {
     }
 
     func start(input: VideoEditorInput, position: CMTime, selection: VideoEditorInput.Selection?, maxWidth: Int,
-               onReturn: @escaping (String) -> Void) {
+               onReturn: @escaping (Outcome) -> Void) {
         guard !isBusy else { return }
         let id = UUID()
         requestID = id
@@ -518,8 +535,7 @@ final class VideoEditorHandoff: ObservableObject {
         let callback = onReturn
         onReturn = nil
         phase = .idle
-        callback?(cancelled ? "Preparation cancelled. Your selection is unchanged." :
-                    error ?? "Back to the video. Your selection is unchanged.")
+        callback?(cancelled ? .cancelled : error.map(Outcome.failed) ?? .returned)
     }
 
     func cancelOrFocus() {
@@ -602,54 +618,13 @@ private struct VideoTrimmerView: View {
     private var isReady: Bool { viewModel.isReady && !handoff.isBusy }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            PlayerView(player: viewModel.player)
-                .frame(minWidth: 400, minHeight: 240)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .allowsHitTesting(!handoff.isBusy)
-                .disabled(handoff.isBusy)
-                .padding(.horizontal)
-                .task { await viewModel.load() }
-                .accessibilityLabel("Video preview")
-
-            transportRow
-            timeline
-            marksRow
-            editRow
-
-            if let loadError = viewModel.loadError {
-                Text(loadError)
-                    .font(.callout)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 6)
-            } else if !viewModel.isLoaded {
-                Text("Reading video…")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 6)
-            }
-
-            if !viewModel.statusMessage.isEmpty {
-                Text(viewModel.statusMessage)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 6)
-            }
-
-            if let error = viewModel.saveError {
-                errorBanner(error)
-            }
-
-            Spacer(minLength: 8)
+        VStack(spacing: 10) {
+            editTools
+            preview
             footer
         }
-        .frame(minWidth: 700, minHeight: 600)
+        .padding(16)
+        .frame(minWidth: 700, minHeight: 580)
         .disabled(isOpeningStudio || handoff.phase == .presented || handoff.phase == .terminating)
         .confirmationDialog("Discard unsaved recording?", isPresented: $showDiscardConfirmation, titleVisibility: .visible) {
             Button("Discard Recording", role: .destructive) { finish() }
@@ -677,6 +652,12 @@ private struct VideoTrimmerView: View {
         } message: {
             Text("This permanently deletes \(viewModel.sourceURL.lastPathComponent) and closes the trimmer. This cannot be undone.")
         }
+        .onChange(of: viewModel.sourceLabel, initial: true) { _, source in
+            window?.title = "Trim Video — \(source)"
+        }
+        .onChange(of: plan.previewNote) { _, note in
+            if let note { viewModel.announce(note) }
+        }
         .onAppear {
             configureMenuActions()
             installKeyMonitor()
@@ -691,26 +672,117 @@ private struct VideoTrimmerView: View {
 
     // MARK: Sections
 
-    private var header: some View {
-        HStack {
-            Text(viewModel.sourceLabel)
-                .font(.headline)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .accessibilityLabel("Source: \(viewModel.sourceLabel)")
-            Spacer()
-            if isOpeningStudio {
-                ProgressView().controlSize(.small).accessibilityLabel("Opening Studio")
+    private var editTools: some View {
+        HStack(spacing: 8) {
+            frameMenu
+            selectionMenu
+            Divider().frame(height: 20)
+            if plan.hasNoAudio {
+                Label("No audio", systemImage: "speaker.slash")
+                    .foregroundStyle(.secondary)
+            } else {
+                Toggle("Remove audio", isOn: $viewModel.removeAudio)
+                    .toggleStyle(.checkbox)
+                    .help("Mute the preview and save the movie without recorded sound.")
+                    .accessibilityHint("Mutes the preview and removes audio from the saved movie.")
             }
-            Button(action: continueInStudio) {
-                Label("Continue in Studio", systemImage: "wand.and.stars")
+
+            Spacer(minLength: 0)
+            Button("Reset Edits", systemImage: "arrow.counterclockwise") { viewModel.resetEdits() }
+                .disabled(!plan.isEdited)
+                .help("Restore the full range, original sound, and normal speed.")
+            if viewModel.openedSaved {
+                Divider().frame(height: 20)
+                Button("Delete Original…", systemImage: "trash", role: .destructive) {
+                    viewModel.stopPlayback()
+                    showDeleteConfirmation = true
+                }
+                .buttonStyle(.borderless)
+                .disabled(viewModel.isBusy)
+                .help("Ask before permanently deleting the original recording.")
             }
-            .help("Start an editable Studio draft with this selection and the full video in one layer.")
-            .accessibilityHint("Keeps the full video with editable trim and audio settings.")
-            .disabled(!isReady || viewModel.isSaving || viewModel.isBusy)
         }
-        .padding(.horizontal)
-        .padding(.vertical, 10)
+        .labelStyle(.titleAndIcon)
+        .padding(10)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+        .disabled(!isReady || viewModel.isSaving)
+    }
+
+    private var frameMenu: some View {
+        Menu {
+            Button("Annotate This Frame", systemImage: "pencil.tip") { openEditor(.frame) }
+                .help("Open the picture at the playhead in the screenshot editor.")
+            Divider()
+            Button("Copy Frame", systemImage: "doc.on.doc") { viewModel.copyCurrentFrame() }
+                .help("Copy the frame at the playhead to the clipboard.")
+            Button("Save Frame as Image", systemImage: "square.and.arrow.down") { viewModel.exportCurrentFrame() }
+                .help("Save the frame at the playhead as an image. The video is not saved.")
+        } label: {
+            Label("Frame", systemImage: "camera")
+        }
+        .focused($editorFocus, equals: .frame)
+        .fixedSize()
+        .help("Annotate, copy or save the frame at the playhead.")
+        .disabled(!viewModel.canReadFrame)
+    }
+
+    private var selectionMenu: some View {
+        Menu {
+            Button("Make GIF from Selection", systemImage: "film") { openEditor(.gif) }
+                .disabled(!viewModel.canReadFrame || viewModel.gifProblem != nil)
+            if let problem = viewModel.gifProblem { Text(problem) }
+            Divider()
+            Button("Play from In", systemImage: "play.fill") { viewModel.playSelection() }
+            Button("Go to In") { viewModel.seek(to: viewModel.trimStart) }
+            Button("Go to Out") { viewModel.seek(to: viewModel.trimEnd) }
+            Divider()
+            Button("Move In to Start") { viewModel.adjustStart(to: 0) }
+                .disabled(viewModel.trimStart <= VideoTrimRange.tolerance)
+            Button("Move Out to End") { viewModel.adjustEnd(to: viewModel.duration) }
+                .disabled(viewModel.trimEnd >= viewModel.duration - VideoTrimRange.tolerance)
+        } label: {
+            Label("Selection", systemImage: "scissors")
+        }
+        .focused($editorFocus, equals: .gif)
+        .fixedSize()
+        .help("Make a GIF, play from In, or adjust the selection.")
+        .accessibilityHint(viewModel.gifProblem ?? "Open the silent selection at 1x in the GIF editor, play from In, or adjust the marks.")
+    }
+
+    private var preview: some View {
+        VStack(spacing: 0) {
+            PlayerView(player: viewModel.player)
+                .frame(maxWidth: .infinity, minHeight: 140, maxHeight: .infinity)
+                .allowsHitTesting(!handoff.isBusy)
+                .disabled(handoff.isBusy)
+                .task { await viewModel.load() }
+                .accessibilityLabel("Video preview")
+                .accessibilityValue(viewModel.sourceLabel)
+            Divider()
+            VStack(alignment: .leading, spacing: 6) {
+                transportRow
+                timeline
+                marksRow
+                if let note = plan.previewNote {
+                    Label(note, systemImage: "speaker.slash")
+                        .font(.callout)
+                }
+                if let loadError = viewModel.loadError {
+                    Text(loadError).font(.callout)
+                } else if !viewModel.isLoaded {
+                    Text("Reading video…").font(.caption).foregroundStyle(.secondary)
+                }
+                if !viewModel.statusMessage.isEmpty {
+                    Text(handoff.phase == .presented ? "Close the editor to return to the video." : viewModel.statusMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let error = viewModel.saveError { errorBanner(error) }
+            }
+            .padding(12)
+        }
+        .background(.quaternary.opacity(0.5))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 
     private var transportRow: some View {
@@ -742,57 +814,42 @@ private struct VideoTrimmerView: View {
 
             Spacer()
 
-            Menu {
-                Button("Copy Frame", systemImage: "doc.on.doc") { viewModel.copyCurrentFrame() }
-                    .help("Copy the frame at the playhead to the clipboard.")
-                Button("Save Frame as Image", systemImage: "square.and.arrow.down") { viewModel.exportCurrentFrame() }
-                    .help("Save the frame at the playhead as an image. The video is not saved.")
-                Button("Annotate This Frame", systemImage: "pencil.tip") { openEditor(.frame) }
-                    .help("Open the picture at the playhead in the screenshot editor.")
-            } label: {
-                Label("Frame", systemImage: "camera")
+            Text("Output speed")
+                .foregroundStyle(.secondary)
+            Picker("Output speed", selection: $viewModel.speed) {
+                ForEach(VideoTrimPlan.speedOptions, id: \.self) { speed in
+                    Text(VideoTrimPlan.speedLabel(speed)).tag(speed)
+                }
             }
-            .focused($editorFocus, equals: .frame)
+            .labelsHidden()
+            .pickerStyle(.menu)
             .fixedSize()
-            .help("Copy, save or annotate the frame at the playhead.")
-            .disabled(!viewModel.canReadFrame)
+            .accessibilityLabel("Output speed")
+            .help("Changes playback and the saved movie. Sound is muted here at other speeds but retimed when saved.")
         }
-        .padding(.horizontal)
-        .padding(.top, 8)
         .disabled(!isReady || viewModel.isSaving)
     }
 
     private var timeline: some View {
-        VStack(spacing: 2) {
-            TrimRangeSlider(
-                trimStart: Binding(get: { viewModel.trimStart }, set: { viewModel.trimStart = $0 }),
-                trimEnd: Binding(get: { viewModel.trimEnd }, set: { viewModel.trimEnd = $0 }),
-                currentTime: viewModel.currentTime,
-                duration: viewModel.duration,
-                waveform: viewModel.waveform,
-                waveformSubdued: plan.removesAudio,
-                frameStep: viewModel.frameStepDuration,
-                onSeek: { viewModel.seek(to: $0) },
-                onLimit: { viewModel.announce($0.announcement) }
-            )
-            .frame(height: 44)
-            .padding(.horizontal, 16)
-
-            if let status = viewModel.waveformStatus {
-                Text(status)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-            }
-        }
-        .padding(.top, 6)
+        TrimRangeSlider(
+            trimStart: $viewModel.trimStart,
+            trimEnd: $viewModel.trimEnd,
+            currentTime: viewModel.currentTime,
+            duration: viewModel.duration,
+            waveform: viewModel.waveform,
+            waveformSubdued: plan.removesAudio,
+            frameStep: viewModel.frameStepDuration,
+            onSeek: { viewModel.seek(to: $0) },
+            onLimit: { viewModel.announce($0.announcement) }
+        )
+        .frame(height: 44)
         .disabled(!isReady || viewModel.isSaving)
     }
 
     private var marksRow: some View {
         HStack(spacing: 10) {
-            Button("Set In") { viewModel.setIn() }
+            Button("Set In (I)") { viewModel.setIn() }
+                .accessibilityLabel("Set In")
                 .help("Start the selection at the playhead (I).")
                 .accessibilityHint("Shortcut: I")
 
@@ -804,14 +861,21 @@ private struct VideoTrimmerView: View {
                 Text(VideoTrimRange.formatTime(viewModel.trimStart))
                     .font(.system(.callout, design: .monospaced))
             }
+            .fixedSize()
             .accessibilityLabel("In")
             .accessibilityValue(VideoTrimRange.formatTime(viewModel.trimStart))
             .help("Fine-tune In by 0.1 second.")
 
-            Spacer()
-            Text("\(VideoTrimRange.formatLength(plan.selectionLength)) selected")
-                .font(.callout.weight(.semibold))
-            Spacer()
+            VStack(spacing: 2) {
+                if viewModel.isReady {
+                    Text("\(VideoTrimRange.formatLength(plan.selectionLength)) selected")
+                        .font(.callout.weight(.semibold))
+                }
+                if let status = viewModel.waveformStatus {
+                    Text(status).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity)
 
             Stepper(
                 value: Binding(get: { viewModel.trimEnd }, set: { viewModel.adjustEnd(to: $0) }),
@@ -821,81 +885,16 @@ private struct VideoTrimmerView: View {
                 Text(VideoTrimRange.formatTime(viewModel.trimEnd))
                     .font(.system(.callout, design: .monospaced))
             }
+            .fixedSize()
             .accessibilityLabel("Out")
             .accessibilityValue(VideoTrimRange.formatTime(viewModel.trimEnd))
             .help("Fine-tune Out by 0.1 second. Out is not included in the saved video.")
 
-            Button("Set Out") { viewModel.setOut() }
+            Button("Set Out (O)") { viewModel.setOut() }
+                .accessibilityLabel("Set Out")
                 .help("End the selection at the playhead (O). The frame at Out is not included.")
                 .accessibilityHint("Shortcut: O")
         }
-        .padding(.horizontal)
-        .padding(.top, 6)
-        .disabled(!isReady || viewModel.isSaving)
-    }
-
-    private var editRow: some View {
-        HStack(spacing: 10) {
-            Button("Reset Edits") { viewModel.resetEdits() }
-                .disabled(!plan.isEdited)
-                .help("Restore the full range, original sound, and normal speed.")
-
-            Menu("Selection") {
-                Button("Play Selection") { viewModel.playSelection() }
-                Button("Make GIF from Selection", systemImage: "film") { openEditor(.gif) }
-                    .disabled(!viewModel.canReadFrame || viewModel.gifProblem != nil)
-                if let problem = viewModel.gifProblem { Text(problem) }
-                Divider()
-                Button("Go to In") { viewModel.seek(to: viewModel.trimStart) }
-                Button("Go to Out") { viewModel.seek(to: viewModel.trimEnd) }
-                Divider()
-                Button("Move In to Start") { viewModel.adjustStart(to: 0) }
-                    .disabled(viewModel.trimStart <= VideoTrimRange.tolerance)
-                Button("Move Out to End") { viewModel.adjustEnd(to: viewModel.duration) }
-                    .disabled(viewModel.trimEnd >= viewModel.duration - VideoTrimRange.tolerance)
-            }
-            .focused($editorFocus, equals: .gif)
-            .accessibilityHint(viewModel.gifProblem ?? "Open the silent selection at 1x in the GIF editor.")
-            .fixedSize()
-
-            Spacer()
-
-            Text("Output speed")
-                .foregroundStyle(.secondary)
-            Picker("Output speed", selection: Binding(get: { viewModel.speed }, set: { viewModel.speed = $0 })) {
-                ForEach(VideoTrimPlan.speedOptions, id: \.self) { speed in
-                    Text(VideoTrimPlan.speedLabel(speed)).tag(speed)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .fixedSize()
-            .accessibilityLabel("Output speed")
-            .help("Speed of the saved video. The saved length is the selection divided by this speed.")
-
-            Toggle("Remove audio", isOn: Binding(get: { viewModel.removeAudio }, set: { viewModel.removeAudio = $0 }))
-                .toggleStyle(.checkbox)
-                .disabled(!viewModel.hasAudioTrack)
-                .help(viewModel.hasAudioTrack ? "Save the video without its sound." : "This recording has no audio.")
-
-            if viewModel.openedSaved {
-                Menu {
-                    Button("Delete Original…", systemImage: "trash", role: .destructive) {
-                        viewModel.stopPlayback()
-                        showDeleteConfirmation = true
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .accessibilityLabel("More")
-                .help("More actions")
-            }
-        }
-        .font(.callout)
-        .padding(.horizontal)
-        .padding(.top, 8)
         .disabled(!isReady || viewModel.isSaving)
     }
 
@@ -913,65 +912,100 @@ private struct VideoTrimmerView: View {
         }
         .padding(10)
         .background(.yellow.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-        .padding(.horizontal)
-        .padding(.top, 8)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Save failed")
     }
 
     private var footer: some View {
-        VStack(spacing: 8) {
-            if plan.offersKeepFullRecording {
-                Toggle("Also keep full recording", isOn: Binding(
-                    get: { viewModel.keepFullRecording },
-                    set: { viewModel.keepFullRecording = $0 }
-                ))
-                .toggleStyle(.checkbox)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .help("Save the whole take, including excluded footage and its original sound, next to the edited video.")
-                .disabled(viewModel.isSaving || handoff.isBusy)
+        HStack(spacing: 12) {
+            studioAction
+            Divider()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    movieResult.frame(idealWidth: 224, maxWidth: .infinity, alignment: .leading)
+                    movieActions.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    movieResult
+                    movieActions.frame(maxWidth: .infinity, alignment: .trailing)
+                }
             }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(12)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+    }
 
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(plan.resultSummary)
-                        .font(.headline)
-                    Text(plan.originalPolicy)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityElement(children: .combine)
+    private var movieResult: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(plan.resultSummary)
+                    .font(.headline.monospacedDigit())
+                Text(plan.originalPolicy)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(plan.sourceIsSaved || plan.action.keepsTake ? 3 : nil)
+                    .truncationMode(.middle)
+                    .help(plan.originalPolicy)
+            }
+            .accessibilityElement(children: .combine)
+            if plan.offersKeepFullRecording {
+                Toggle("Also keep full recording", isOn: $viewModel.keepFullRecording)
+                    .toggleStyle(.checkbox)
+                    .help("Save the whole take, including excluded footage and any recorded sound, next to the edited video.")
+                    .disabled(viewModel.isSaving || handoff.isBusy)
+            }
+        }
+    }
 
-                Spacer(minLength: 12)
-
-                if viewModel.isSaving || handoff.phase == .preparing {
-                    ProgressView()
-                        .controlSize(.small)
-                        .accessibilityLabel(viewModel.isSaving ? "Saving" : "Preparing editor")
-                }
-
-                if handoff.phase == .preparing {
-                    Button("Cancel") { handoff.cancelOrFocus() }
-                        .help("Cancel preparation and return to the video (Esc).")
-                } else {
-                    Button(viewModel.sourceIsSaved ? "Close" : "Discard…") {
-                        _ = requestClose(fromEscape: false, fromButton: true)
+    private var studioAction: some View {
+        let note = "Saves an editable draft, not an MP4."
+        let detail = "\(note) Keeps the full video in one layer with editable trim and audio settings."
+        return VStack(spacing: 4) {
+            Button(action: continueInStudio) {
+                if isOpeningStudio {
+                    HStack {
+                        ProgressView().controlSize(.small)
+                        Text("Opening Studio…")
                     }
-                    .disabled(viewModel.isSaving)
-                    .help(viewModel.sourceIsSaved ? "Close the trimmer. The saved recording is kept." : "Discard this unsaved recording.")
+                } else {
+                    Label("Continue in Studio", systemImage: "wand.and.stars")
+                        .labelStyle(.titleAndIcon)
                 }
+            }
+            .controlSize(.large)
+            .disabled(!isReady || viewModel.isSaving || viewModel.isBusy)
+            .help(detail)
+            .accessibilityHint(detail)
+            Text(note).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+        }
+        .fixedSize()
+    }
 
+    private var movieActions: some View {
+        HStack(spacing: 8) {
+            if viewModel.isSaving || handoff.phase == .preparing {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel(viewModel.isSaving ? "Saving" : "Preparing editor")
+            }
+            if handoff.phase == .preparing {
+                Button("Cancel") { handoff.cancelOrFocus() }
+                    .help("Cancel preparation and return to the video (Esc).")
+            } else {
+                if !viewModel.isSaving, let title = plan.closeTitle {
+                    Button(title) { _ = requestClose(fromEscape: false, fromButton: true) }
+                        .help(plan.sourceIsSaved ? "Close without saving edits. The original is kept." : "Ask before discarding this unsaved recording.")
+                }
                 Button(plan.primaryTitle) { save() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(!viewModel.canSave || handoff.isBusy)
                     .help("\(plan.resultSummary). \(plan.originalPolicy)")
+                    .accessibilityHint("\(plan.resultSummary). \(plan.originalPolicy)")
             }
         }
-        .padding(12)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
-        .padding([.horizontal, .bottom])
+        .controlSize(.large)
     }
 
     // MARK: Actions
@@ -993,13 +1027,13 @@ private struct VideoTrimmerView: View {
                 ? "Preparing silent GIF at 1x… Esc to cancel."
                 : "Preparing frame… Esc to cancel."
             viewModel.announce(viewModel.statusMessage)
-            handoff.start(input: input, position: position, selection: selection, maxWidth: settings.gifMaxWidth) { [weak window] message in
+            handoff.start(input: input, position: position, selection: selection, maxWidth: settings.gifMaxWidth) { [weak window] outcome in
                 guard let window else { return }
                 viewModel.holdingForEditor = false
-                viewModel.statusMessage = message
+                viewModel.statusMessage = outcome.status
                 WindowPresenter.shared.present(window)
                 editorFocus = action
-                viewModel.announce(message)
+                viewModel.announce(outcome.announcement)
             }
         } catch {
             viewModel.statusMessage = error.localizedDescription
@@ -1008,9 +1042,11 @@ private struct VideoTrimmerView: View {
     }
 
     private func save() {
-        guard !isOpeningStudio, !handoff.isBusy else { return }
-        viewModel.save { result in
-            onDone(result)
+        guard !isOpeningStudio, !handoff.isBusy, viewModel.canSave else { return }
+        if plan.action == .done {
+            finish()
+        } else {
+            viewModel.save(onFinished: onDone)
         }
     }
 
@@ -1085,7 +1121,7 @@ private struct VideoTrimmerView: View {
         isOpeningStudio = true
         window.isOpeningStudio = true
         menuActions.clear()
-        viewModel.statusMessage = plan.previewNote ?? ""
+        viewModel.statusMessage = ""
         Task { @MainActor in
             defer {
                 if window.isContinuing {
@@ -1410,7 +1446,7 @@ private final class TrimmerViewModel: ObservableObject {
     @Published var removeAudio = false { didSet { applyPreviewAudio() } }
     @Published var keepFullRecording = false
     @Published private(set) var hasAudioTrack = false
-    @Published private(set) var audioKnown = true
+    @Published private(set) var audioKnown = false
     @Published private(set) var isLoaded = false
     @Published private(set) var loadError: String?
     @Published private(set) var waveform: [Float]?
@@ -1461,9 +1497,9 @@ private final class TrimmerViewModel: ObservableObject {
         VideoEditorInput.Selection.problem(start: trimStart, end: trimEnd, duration: duration)
     }
 
-    /// An unreadable unsaved take can still be saved as captured, so it is never stranded.
+    /// Unreadable media can still be kept as captured or closed with Done.
     var canSave: Bool {
-        !isSaving && (isReady || (isLoaded && plan.action == .saveRecording))
+        !isSaving && isLoaded && (isReady || !plan.action.writesEdit)
     }
 
     /// The saved file the trimmer now stands for, or the take while it is still unsaved.
@@ -1508,12 +1544,9 @@ private final class TrimmerViewModel: ObservableObject {
                     frameStepDuration = VideoTrimRange.frameDuration(1.0 / Double(rate))
                 }
             }
-            do {
-                hasAudioTrack = !(try await asset.loadTracks(withMediaType: .audio)).isEmpty
-            } catch {
-                // Unknown is not silence: keep any sound and let removing it still work.
-                hasAudioTrack = true
-                audioKnown = false
+            if let tracks = try? await asset.loadTracks(withMediaType: .audio) {
+                hasAudioTrack = !tracks.isEmpty
+                audioKnown = true
             }
             duration = loaded.seconds
             trimEnd = loaded.seconds
@@ -1537,11 +1570,7 @@ private final class TrimmerViewModel: ObservableObject {
     }
 
     private func loadWaveform() async {
-        guard hasAudioTrack else {
-            waveformStatus = "No audio recorded"
-            return
-        }
-        guard duration > 0 else { return }
+        guard hasAudioTrack, duration > 0 else { return }
         waveformStatus = "Reading audio…"
         let url = assetURL
         let duration = duration
@@ -1589,7 +1618,7 @@ private final class TrimmerViewModel: ObservableObject {
         if isPlaying {
             player.rate = Float(speed)
         }
-        statusMessage = plan.previewNote ?? ""
+        statusMessage = ""
     }
 
     func stopPlayback() {
@@ -1694,7 +1723,7 @@ private final class TrimmerViewModel: ObservableObject {
             announce("In set to \(VideoTrimRange.formatTime(clamped.value)). \(VideoTrimRange.formatLength(plan.selectionLength)) selected.")
         }
         if currentTime < trimStart { seek(to: trimStart) }
-        statusMessage = plan.previewNote ?? ""
+        statusMessage = ""
     }
 
     func adjustEnd(to value: Double, announceSuccess: Bool = false) {
@@ -1706,7 +1735,7 @@ private final class TrimmerViewModel: ObservableObject {
             announce("Out set to \(VideoTrimRange.formatTime(clamped.value)). \(VideoTrimRange.formatLength(plan.selectionLength)) selected.")
         }
         if currentTime > trimEnd { seek(to: trimEnd) }
-        statusMessage = plan.previewNote ?? ""
+        statusMessage = ""
     }
 
     func resetEdits() {
