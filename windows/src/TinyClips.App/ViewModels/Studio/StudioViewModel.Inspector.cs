@@ -167,10 +167,13 @@ public sealed partial class StudioViewModel
             OnPropertyChanged(nameof(BackgroundStyleIndex));
             OnPropertyChanged(nameof(IsImageBackground));
             OnPropertyChanged(nameof(IsColorBackground));
+            OnPropertyChanged(nameof(IsSolidBackground));
             OnPropertyChanged(nameof(IsGradientBackground));
             OnPropertyChanged(nameof(BackgroundImageStatusText));
         }
     }
+
+    public bool IsSolidBackground => !_isBrowsingBackgroundImages && Background.Style == StudioBackgroundStyle.Solid;
 
     public bool IsGradientBackground => !_isBrowsingBackgroundImages && Background.Style == StudioBackgroundStyle.Gradient;
 

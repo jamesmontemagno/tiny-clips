@@ -495,8 +495,10 @@ not the package version, when replacing the highlights.
   without a finished track, so the first **Apply** needs no upgrade. Apps that support only v3
   or earlier cannot open these recordings. On older projects, Studio asks before upgrading and
   copying any referenced original. Undo restores the previous version and track. The finished track has its
-  own look and **Draw on video** setting (initially off). It hides clip captions even between
-  cues. Export SRT and WebVTT with or without drawing. If the audio changes, check the captions
+  own **Caption style** and **Show in video** setting (initially off). The active track and
+  checkbox appear above the transcript. Turning it on shows captions in preview and permanently
+  in the movie. The finished track hides clip captions even between cues. **Export subtitles**
+  saves a separate SRT or WebVTT file either way. If the audio changes, check the captions
   and **Mark reviewed**, regenerate, or **Export without captions** for this movie only.
 - **The editor** has a live preview, an inspector, a scene lane, a zoom lane, a cut lane, and a
   speed lane above a trim bar, a Project menu, undo and redo, and Export. A recording without a
@@ -571,7 +573,7 @@ not the package version, when replacing the highlights.
   Playback follows the playhead until you pan away; play or seek to resume following.
   The **Fit timeline** icon (Ctrl+0) restores the full view. Narration follows edited project time; the other
   lanes and trim follow the selected source. Clip tiles and the project scrubber stay at overview
-  scale. Unlike **Add zoom**, this changes only the editor view, never the project or export.
+  scale. Unlike **Add zoom effect**, this changes only the editor view, never the project or export.
   **Keep this project**, in the Project panel, pins a project against the storage
   cleanup; it is written at once and is not undone by `Ctrl+Z`.
   A project the editor cannot show says why, and where its screen recording is still there,
@@ -611,7 +613,7 @@ not the package version, when replacing the highlights.
   clips. Added media is copied into the project, and the originals are never changed. Each
   join has a transition button: Cut, Fade Through Black, Fade Through White, or
   Cross-Dissolve. Selecting a clip edits it in the inspectors in its own time, while the
-  playhead and transport follow the whole project. **Clip** beside **Add zoom** splits the selected
+  playhead and transport follow the whole project. **Clip** beside **Add zoom effect** splits the selected
   clip at the playhead, moves it (`Alt+Shift+Left`/`Alt+Shift+Right`) or removes it (`Delete`).
   If the editing buttons show only icons, hover to see what they do or widen the window
   to restore their labels.

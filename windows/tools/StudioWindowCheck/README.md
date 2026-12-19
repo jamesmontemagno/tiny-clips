@@ -109,7 +109,12 @@ The reported ready time includes project loading, not just XAML construction. Ch
 combination with `accessibility`, `themes`, `inspector` and `window-memory` before considering it
 for the app. A successful experiment does not enable these flags in the shipping entry point.
 
-Groups: `open transport inspector trim export close windows accessibility themes zoom zoom-drag crop scene cut speed project annotation annotation-drag captions audio window-memory screenshot-looks`.
+Groups: `open transport inspector trim export close windows accessibility themes zoom zoom-drag crop scene cut speed project annotation annotation-drag captions workspace audio window-memory screenshot-looks`.
+
+`--only workspace,captions` checks the inspector and saves window pictures of synthetic camera and
+planned projects at 1180 × 760 and 980 × 640 DIPs, plus the same caption with **Show in video**
+Off and On. It uses temporary projects and speech model storage, in-memory settings, and no
+clipboard, microphone, or live app.
 
 `--only screenshot-looks` opens the shipping screenshot editor on a synthetic PNG with an
 isolated Styles catalog. It hosts the Settings style editor at two widths and checks its live

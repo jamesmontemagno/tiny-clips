@@ -64,30 +64,32 @@ internal sealed partial class WindowChecks
             header is { Next: true, Fix: true, Count: "1" },
             header.ToString());
 
+        Resize(editor, SmallestWindowWidth, SmallestWindowHeight);
+        OnUi(() => editor.Window.ViewModel.Scrub(4));
+        var drawn = Find(editor, "StudioCaptionsDrawnCheckBox");
+        _report.Check("the active caption scope and Show in video are visible without opening a disclosure",
+            Find(editor, "StudioCaptionsScope") is { Name: "Selected clip", IsOffscreen: false }
+            && drawn is { Name: "Show in video", IsToggledOn: false, IsOffscreen: false }
+            && Find(editor, "StudioCaptionsExportButton") is { Name: "Export subtitles", IsEnabled: true });
+        ProjectPicture(editor, "captions-off");
+        var toggled = drawn?.Toggle() == true && Until(() => OnUi(() => editor.Window.ViewModel.AreCaptionsDrawn), value => value, 2);
+        _report.Check("turning on video captions is visible and leaves subtitle export available",
+            toggled && drawn is { IsToggledOn: true, IsOffscreen: false }
+            && Find(editor, "StudioCaptionsExportButton") is { IsEnabled: true });
+        ProjectPicture(editor, "captions-on");
         var layout = OnUi(() =>
         {
             var inspector = InspectorIn(editor.Window.Content)!;
-            var list = (FrameworkElement)inspector.FindName("CaptionList");
-            var expander = DescendantIn<Expander>(editor.Window.Content, "StudioCaptionsInVideoExpander");
-            if (expander is null)
-            {
-                return (Below: false, Collapsed: false, Opens: false);
-            }
-
-            var listTop = list.TransformToVisual(inspector).TransformPoint(default).Y;
-            var expanderTop = expander.TransformToVisual(inspector).TransformPoint(default).Y;
+            var expander = DescendantIn<Expander>(inspector, "StudioCaptionsInVideoExpander")!;
+            double Top(FrameworkElement item) => item.TransformToVisual(inspector).TransformPoint(default).Y;
+            var ordered = Top(DescendantIn<CheckBox>(inspector, "StudioCaptionsDrawnCheckBox")!) < Top(expander)
+                && Top(expander) < Top((FrameworkElement)inspector.FindName("CaptionList"));
             var collapsed = !expander.IsExpanded;
             expander.IsExpanded = true;
             expander.UpdateLayout();
-            var drawn = DescendantIn<CheckBox>(expander, "StudioCaptionsDrawnCheckBox");
-            return (Below: expanderTop > listTop, Collapsed: collapsed, Opens: drawn is { IsEnabled: true });
+            return ordered && collapsed;
         });
-        _report.Check(
-            "In the video is a collapsed expander under the list, and opening it shows Draw captions on the video",
-            layout is { Below: true, Collapsed: true, Opens: true },
-            layout.ToString());
-
-        OnUi(() => editor.Window.ViewModel.AreCaptionsDrawn = true);
+        _report.Check("caption styling is folded between Show in video and the transcript", layout);
         WhenTheUiThreadHasNothingWaiting();
         var looks = OnUi(() =>
         {

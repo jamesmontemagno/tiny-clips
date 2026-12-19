@@ -751,25 +751,36 @@ private struct StudioInspectorView: View {
     @ViewBuilder
     private var backgroundPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Picker("Background style", selection: backgroundStyleBinding) {
+            Picker("Style", selection: backgroundStyleBinding) {
                 Text("None").tag(StudioBackgroundStyle.none)
                 Text("Solid").tag(StudioBackgroundStyle.solid)
                 Text("Gradient").tag(StudioBackgroundStyle.gradient)
                 Text("Image").tag(StudioBackgroundStyle.image)
             }
             .pickerStyle(.menu)
+            .accessibilityLabel("Background style")
+            StudioSliderRow(
+                title: "Padding",
+                value: canvasPadding,
+                range: 0...0.4,
+                step: 0.01,
+                valueText: percentText(canvasPadding),
+                onChange: { viewModel.setCanvasPadding($0) },
+                onEditingChanged: { gestureChanged($0) }
+            )
+            .help("The space between the edge of the video and the screen")
             if viewModel.backgroundStyleSelection == .image {
                 backgroundImageSection
             } else if viewModel.backgroundStyleSelection != .none {
                 if background.style == .solid {
-                    swatchGrid(title: "Solid", presets: StudioBackgroundPresets.solid)
+                    swatchGrid(title: "Solid presets", presets: StudioBackgroundPresets.solid)
                 } else {
-                    swatchGrid(title: "Gradient", presets: StudioBackgroundPresets.gradient)
+                    swatchGrid(title: "Gradient presets", presets: StudioBackgroundPresets.gradient)
                 }
-                ColorPicker("Color", selection: backgroundPrimaryColorBinding, supportsOpacity: false)
+                ColorPicker("Custom color", selection: backgroundPrimaryColorBinding, supportsOpacity: false)
                 if background.style == .gradient {
                     let direction = StudioRenderGeometry.clampedGradientDirectionDegrees(background.gradientDirectionDegrees)
-                    ColorPicker("Color 2", selection: backgroundSecondaryColorBinding, supportsOpacity: false)
+                    ColorPicker("Second color", selection: backgroundSecondaryColorBinding, supportsOpacity: false)
                     StudioSliderRow(
                         title: "Direction",
                         value: background.gradientDirectionDegrees,
@@ -784,16 +795,6 @@ private struct StudioInspectorView: View {
                 }
             }
         }
-        StudioSliderRow(
-            title: "Padding",
-            value: canvasPadding,
-            range: 0...0.4,
-            step: 0.01,
-            valueText: percentText(canvasPadding),
-            onChange: { viewModel.setCanvasPadding($0) },
-            onEditingChanged: { gestureChanged($0) }
-        )
-        .help("The space between the edge of the video and the screen")
     }
 
     @ViewBuilder
@@ -2075,11 +2076,11 @@ private struct StudioTimelineView: View {
             Spacer(minLength: 0)
 
             if viewModel.hasCamera {
-                Button("Split", systemImage: StudioSymbol.splitScene) {
+                Button("Split Scene", systemImage: StudioSymbol.splitScene) {
                     viewModel.splitSceneAtPlayhead()
                 }
                 .disabled(!viewModel.canSplitSceneAtPlayhead)
-                .help(viewModel.splitSceneExplanation ?? "Start a new scene at the playhead (S)")
+                .help(viewModel.splitSceneExplanation ?? "Change camera layout from the playhead without splitting the clip (S)")
                 .accessibilityLabel("Split scene")
             }
 
@@ -2095,11 +2096,11 @@ private struct StudioTimelineView: View {
             .help("Split, trim, move or remove the selected clip")
             .accessibilityLabel("Selected clip actions")
 
-            Button("Add Zoom", systemImage: StudioSymbol.addZoom) {
+            Button("Add Zoom Effect", systemImage: StudioSymbol.addZoom) {
                 viewModel.addZoomAtPlayhead()
             }
             .disabled(!viewModel.canAddZoomAtPlayhead)
-            .help("Add a zoom at the playhead (Z)")
+            .help("Add a zoom effect to the video at the playhead (Z)")
 
             Button("Cut", systemImage: StudioSymbol.addCut) {
                 viewModel.addCutAtPlayhead()

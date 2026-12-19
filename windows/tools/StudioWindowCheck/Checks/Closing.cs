@@ -40,7 +40,8 @@ internal sealed partial class WindowChecks
 
         // Edits to find again when the draft is opened later.
         var lemon = StudioSwatch.Find("lemon");
-        var edited = (Find(editor, "StudioSwatch_lemon")?.Select() ?? false)
+        var edited = ChooseBackgroundStyle(editor, 1)
+            & (Find(editor, "StudioSwatch_lemon")?.Select() ?? false)
             & SetSlider(editor, "StudioPaddingSlider", 0.12)
             & (Find(editor, "StudioLayoutSideBySide")?.Select() ?? false)
             & SetSlider(editor, "StudioTrimStart", 1.0);

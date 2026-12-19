@@ -461,7 +461,7 @@ internal sealed partial class WindowChecks
             "without zooms the Zoom panel says so, has nothing to step to, says how to add the first one, and offers Add zoom; a recording without clicks has Suggest zooms disabled, with the reason next to it and as the button's description",
             NameOf(editor, "StudioZoomPositionText") == "No zooms yet"
                 && Find(editor, "StudioPreviousZoomButton") is { IsEnabled: false, Name: "Previous zoom" } && Find(editor, "StudioNextZoomButton") is { IsEnabled: false, Name: "Next zoom" }
-                && Find(editor, "StudioAddZoomButton") is { IsEnabled: true, Name: "Add zoom" } && Find(editor, "StudioZoomSectionAddButton") is { IsEnabled: true, Name: "Add zoom" }
+                && Find(editor, "StudioAddZoomButton") is { IsEnabled: true, Name: "Add zoom effect" } && Find(editor, "StudioZoomSectionAddButton") is { IsEnabled: true, Name: "Add zoom" }
                 && suggest is { IsEnabled: false, Name: "Suggest zooms" } && suggest.HelpText == StudioEditorText.NoClicksExplanation && note == StudioEditorText.NoClicksExplanation
                 && Gone(editor, "StudioZoomScaleSlider", 0.5) && Gone(editor, "StudioDeleteZoomButton", 0.5) && Gone(editor, "StudioRemoveSuggestionsButton", 0.5) && Gone(editor, "StudioZoomHint", 0.5)
                 && NameOf(editor, "StudioZoomEmptyHint", 0.5) == ZoomEmptyHint,
@@ -605,6 +605,7 @@ internal sealed partial class WindowChecks
         var selectedEvents = heard.WaitFor(mark, "selected", e => false, 0.3).Where(e => e.Id.StartsWith("StudioZoom_", StringComparison.Ordinal)).ToArray();
 
         // For comparison, a control of the framework that tells of its selection by itself: a background swatch.
+        ChooseBackgroundStyle(editor, 1);
         var swatchMark = heard.Mark();
         var lemon = StudioSwatch.Find("lemon");
         if (lemon is not null && Find(editor, "StudioSwatch_lemon")?.Select() == true)

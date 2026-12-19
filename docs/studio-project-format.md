@@ -1480,7 +1480,7 @@ Readers reconcile a planned project after reading it and after every timeline ed
 
 ### 17.6 Reviewing chapters
 
-On Windows and macOS, **Plan → Review chapters** uses the first clip of each included, recorded run on the edited timeline. The start of an incoming dissolve is the chapter boundary; a color fade leaves the boundary at the cut. Jump buttons use the exact edited starts. Only the displayed and copied times are rounded to milliseconds.
+On Windows and macOS, **Plan → Chapters** opens **Review chapters**, which uses the first clip of each included, recorded run on the edited timeline. The start of an incoming dissolve is the chapter boundary; a color fade leaves the boundary at the cut. Jump buttons use the exact edited starts. Only the displayed and copied times are rounded to milliseconds.
 
 Review the suggested public titles or leave individual labels out. Replace blank or file-like labels, and combine wording and omit a label if two times display the same. **Copy chapters** copies exactly the preview, one `[HH:]MM:SS[.fff] Title` line per included row. It does not copy notes, scripts, capture hints, take names, or paths. The review draft is temporary: changes to the cut or working titles refresh it, and closing it discards it. Chapter review does not modify the project, affect exports, or add an Agent command.
 

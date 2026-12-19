@@ -19,7 +19,7 @@ internal sealed partial class WindowChecks
 {
     private static readonly (string Id, string Name)[] RowButtons =
     [
-        ("StudioSplitSceneButton", "Split scene"), ("StudioAddZoomButton", "Add zoom"), ("StudioAddCutButton", "Add cut"),
+        ("StudioSplitSceneButton", "Split scene"), ("StudioAddZoomButton", "Add zoom effect"), ("StudioAddCutButton", "Add cut"),
         ("StudioAddSpeedButton", "Add speed change"), ("StudioStartHereButton", "Start here"), ("StudioEndHereButton", "End here"),
     ];
 

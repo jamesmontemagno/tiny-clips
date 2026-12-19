@@ -80,9 +80,9 @@
                 AutomationProperties.Name="Split scene"
                 Click="OnSplitSceneClick"
                 IsEnabled="{x:Bind ViewModel.CanSplitSceneAtPlayhead, Mode=OneWay}"
-                ToolTipService.ToolTip="Start a new scene at the playhead (S)"
+                ToolTipService.ToolTip="Change camera layout from the playhead without splitting the clip (S)"
                 Visibility="{x:Bind ViewModel.HasCamera, Mode=OneWay}">
-                <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.SplitScene}" Text="Split" />
+                <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.SplitScene}" Text="Split scene" />
             </Button>
             <DropDownButton
                 Grid.Column="5"
@@ -100,11 +100,11 @@
                 x:Name="AddZoomButton"
                 Grid.Column="6"
                 AutomationProperties.AutomationId="StudioAddZoomButton"
-                AutomationProperties.Name="Add zoom"
+                AutomationProperties.Name="Add zoom effect"
                 Click="{x:Bind ViewModel.AddZoomAtPlayhead}"
                 IsEnabled="{x:Bind ViewModel.CanAddZoomAtPlayhead, Mode=OneWay}"
-                ToolTipService.ToolTip="Add a zoom at the playhead (Z)">
-                <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.AddZoom}" Text="Add zoom" />
+                ToolTipService.ToolTip="Add a zoom effect to the video at the playhead (Z)">
+                <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.AddZoom}" Text="Add zoom effect" />
             </Button>
             <Button
                 x:Name="AddCutButton"
