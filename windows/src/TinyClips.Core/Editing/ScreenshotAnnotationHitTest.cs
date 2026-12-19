@@ -62,7 +62,7 @@ public static class ScreenshotAnnotationHitTest
                 return true;
             var outline = ann.Tool == EditTool.Line
                 ? LineGeometry.Outline(start, end, ann.Thickness, ann.StartCap, ann.EndCap)
-                : ArrowGeometry.Build(start, end, ann.Thickness, ann.Arrow, ann.StartCap, ann.LineJoin).Points;
+                : ArrowGeometry.Build(start, end, ann.Thickness, ann.Arrow, ann.StartCap, ann.LineJoin, sizeScale: ann.SizeScale).Points;
             var reach = ann.StrokeAlignment == StrokeAlignment.Inside ? 0 : ann.OutlineWidth;
             return ArrowGeometry.OutlineContains(outline, point, reach + 6);
         }

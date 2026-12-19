@@ -766,6 +766,154 @@ enum ScreenshotEditorSaveDestination {
     }
 }
 
+private struct OutsideMarksMenu: View {
+    @ObservedObject var editor: ScreenshotEditorViewModel
+    let inPreview: Bool
+
+    private func description(_ mark: ScreenshotAnnotation, index: Int) -> String {
+        let bounds = editor.markBounds(mark)
+        let frame = editor.visiblePixelRect ?? .zero
+        let extent = frame.intersects(bounds) ? "partly outside" : "fully outside"
+        let oversized = bounds.width > frame.width || bounds.height > frame.height
+        return "\(index + 1). \(mark.tool.label), \(extent)\(oversized ? " (too large to fit)" : "")"
+    }
+
+    var body: some View {
+        let outside = editor.marksOutsideFrame
+        let marks = editor.annotations
+        if !outside.isEmpty {
+            Menu {
+                Text("Bring into frame")
+                ForEach(outside, id: \.self) { index in
+                    let mark = marks[index]
+                    let label = description(mark, index: index)
+                    Button(label) {
+                        editor.bringIntoFrame(mark.id, inPreview: inPreview)
+                    }
+                    .accessibilityLabel("Bring into frame: \(label)")
+                }
+                Divider()
+                Text("Oversized marks are centered. Resize them in the editor.")
+            } label: {
+                Label("Outside frame: \(outside.count)", systemImage: "exclamationmark.triangle")
+            }
+            .fixedSize()
+            .disabled(!editor.canApplyLook)
+            .help("Keep these marks or bring them into the frame individually.")
+        }
+    }
+}
+
+private struct ScreenshotReplacementPreview: View {
+    let source: ScreenshotReplacement
+    let editor: ScreenshotEditorViewModel
+    @StateObject private var draft: ScreenshotEditorViewModel
+    @State private var placement: ScreenshotPlacement = .fit
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.displayScale) private var displayScale
+
+    init(source: ScreenshotReplacement, editor: ScreenshotEditorViewModel) {
+        self.source = source
+        self.editor = editor
+        _draft = StateObject(wrappedValue: editor.replacementPreview(source))
+    }
+
+    private var dimensions: String {
+        let size = draft.imagePixelSize
+        let pixels = "\(Int(size.width)) × \(Int(size.height)) px"
+        guard let crop = draft.appliedCropPixelRect else { return pixels }
+        return "\(pixels) · Crop: \(Int(crop.width)) × \(Int(crop.height)) at (\(Int(crop.minX)), \(Int(crop.minY)))"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Replace Image").font(.title2.bold())
+                Spacer()
+                Text(dimensions).monospacedDigit().foregroundStyle(.secondary)
+            }
+            Picker("Marks and crop", selection: $placement) {
+                ForEach(ScreenshotPlacement.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: placement) { _, mode in draft.placeMarks(from: editor, placement: mode) }
+            GeometryReader { geo in
+                ScreenshotEditorCanvasView(viewModel: draft, containerSize: geo.size, zoomScale: 1,
+                                           backingScale: displayScale, panOffset: .zero)
+                    .allowsHitTesting(false)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Replacement preview, \(draft.annotations.count) editable marks")
+            }
+            .clipped()
+            if draft.replacementCropEmpty {
+                Label("The crop misses the image. Switch placement or cancel and adjust the crop.", systemImage: "exclamationmark.triangle")
+            } else if draft.replacementCropClipped {
+                Label("The crop is clipped to the new image bounds.", systemImage: "exclamationmark.triangle")
+            }
+            Text("Sensitive fields may have moved. All masks are unverified. Review the new image after applying before you copy or save.")
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                OutsideMarksMenu(editor: draft, inPreview: true)
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Apply") {
+                    if editor.applyReplacement(source, preview: draft) { dismiss() }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(draft.replacementCropEmpty || !editor.canApplyLook)
+            }
+        }
+        .padding(20)
+        .frame(minWidth: 580, idealWidth: 760, minHeight: 400, idealHeight: 520)
+    }
+}
+
+private struct ScreenshotPrivacyPreview: View {
+    let editor: ScreenshotEditorViewModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.displayScale) private var displayScale
+    @State private var image: CGImage?
+    @State private var actualSize = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Review privacy").font(.title2.bold())
+                Spacer()
+                Toggle("Actual size", isOn: $actualSize)
+            }
+            Text("Inspect the whole image, including magnifiers. Sensitive fields may have moved. If anything is exposed, keep editing and adjust your masks. Finding sensitive text can miss details.")
+                .fixedSize(horizontal: false, vertical: true)
+            Group {
+                if let image {
+                    let picture = Image(image, scale: displayScale, label: Text("Flattened screenshot"))
+                    if actualSize {
+                        ScrollView([.horizontal, .vertical]) { picture.fixedSize() }
+                    } else {
+                        picture.resizable().scaledToFit()
+                    }
+                } else {
+                    Text("Could not render the review. Keep editing and try again.")
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack {
+                Spacer()
+                Button("Keep editing") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("I reviewed the image") {
+                    editor.confirmPrivacyReview()
+                    dismiss()
+                }
+                .disabled(image == nil)
+                .accessibilityHint("Enables copying and saving this replacement.")
+            }
+        }
+        .padding(20)
+        .frame(minWidth: 580, idealWidth: 760, minHeight: 400, idealHeight: 520)
+        .onAppear { image = editor.renderFinalImage()?.cgImage }
+    }
+}
+
 struct ScreenshotEditorView: View {
     let imageURL: URL
     let initialSaveURL: URL
@@ -774,6 +922,10 @@ struct ScreenshotEditorView: View {
     let onDone: (URL?) -> Void
 
     @StateObject private var viewModel: ScreenshotEditorViewModel
+    @EnvironmentObject private var captureManager: CaptureManager
+    @State private var replacement: ScreenshotReplacement?
+    @State private var isReviewingPrivacy = false
+    private var isPreviewing: Bool { isReviewingPrivacy || viewModel.isReplacingImage }
     @ObservedObject private var lifecycle: ScreenshotEditorLifecycle
     private var isSaving: Bool { lifecycle.isSaving }
     private var lastSavedURL: URL? { lifecycle.lastSavedURL }
@@ -1257,6 +1409,7 @@ struct ScreenshotEditorView: View {
     /// the compiler can type-check in one expression.
     private var canvasPane: some View {
         VStack(spacing: 0) {
+            if viewModel.replacementSaves.protectsInputs { replacementReview }
             GeometryReader { geo in
                 ZStack {
                     ScreenshotEditorCanvasView(
@@ -1268,7 +1421,7 @@ struct ScreenshotEditorView: View {
                     )
 
                     ScreenshotEditorViewportEventMonitor(
-                        isEnabled: !isTextInputActive,
+                        isEnabled: !isTextInputActive && !isPreviewing && !isSaving,
                         isReviewingSensitiveText: viewModel.isReviewingSensitiveText,
                         onZoom: { multiplier, focalPoint in
                             setZoom(zoomScale * multiplier, focalPoint: focalPoint)
@@ -1277,7 +1430,7 @@ struct ScreenshotEditorView: View {
                         onReturn: applyCropFromKeyboard,
                         onDelete: viewModel.deleteSelectedAnnotation,
                         onCalloutShortcut: viewModel.chooseRectangleCallout,
-                        onRightClick: viewModel.clearAnnotationSelection,
+                        onRightClick: { !isPreviewing && !isSaving && viewModel.clearAnnotationSelection() },
                         onEscape: handleEscape,
                         onBackingScaleChange: updateBackingScaleFactor
                     )
@@ -1317,12 +1470,25 @@ struct ScreenshotEditorView: View {
         selectedTextDraft = viewModel.selectedTextAnnotation?.text ?? ""
     }
 
+    private var canReplace: Bool {
+        !isSaving && !lifecycle.isFinishing && !viewModel.isReplacingImage && viewModel.canApplyLook && !isTextInputActive
+    }
+
+    private var canDeleteSource: Bool {
+        !lifecycle.isVideoFrame && !viewModel.replacementSaves.protectsInputs && !viewModel.isReplacingImage
+    }
+
     private var commandActions: ScreenshotEditorCommandActions {
         ScreenshotEditorCommandActions(
             close: requestClose,
-            deleteSource: lifecycle.isVideoFrame ? nil : { showDeleteConfirmation = true },
+            deleteSource: canDeleteSource ? { showDeleteConfirmation = true } : nil,
             save: saveCurrentImage,
             saveAs: beginSaveAs,
+            chooseReplacement: chooseReplacement,
+            captureReplacement: captureReplacement,
+            isBusy: isPreviewing || isSaving || lifecycle.isFinishing,
+            canReplace: canReplace,
+            canSave: !isSaving && viewModel.canPublishImage,
             revealInFinder: openSaveFolder,
             undo: viewModel.undo,
             redo: viewModel.redo,
@@ -1352,7 +1518,7 @@ struct ScreenshotEditorView: View {
         viewModel.selectedTool == .crop ? nil : viewModel.appliedCropPixelRect
     }
 
-    var body: some View {
+    private var editorContent: some View {
         NavigationSplitView(columnVisibility: $splitVisibility) {
             sidebar
                 .navigationSplitViewColumnWidth(min: 200, ideal: 280, max: 380)
@@ -1453,11 +1619,21 @@ struct ScreenshotEditorView: View {
                 .disabled(!viewModel.hasAnnotations)
                 .help("Clear all annotations.")
 
+                Menu {
+                    Button("Choose File…", action: chooseReplacement)
+                    Button("Capture Replacement…", action: captureReplacement)
+                } label: {
+                    Label("Replace Image", systemImage: "photo.on.rectangle")
+                }
+                .disabled(!canReplace)
+                .help("Replace the screenshot and keep your editable marks. Finish any text or crop edit first.")
+
                 Button {
                     viewModel.copyToClipboard()
                 } label: {
                     Label("Copy", systemImage: "doc.on.doc")
                 }
+                .disabled(!viewModel.canPublishImage)
                 .help("Copy the edited image to the clipboard (⌘C).")
 
                 Button {
@@ -1467,7 +1643,8 @@ struct ScreenshotEditorView: View {
                         .labelStyle(.titleAndIcon)
                 }
                 .keyboardShortcut("s", modifiers: .command)
-                .help("Save the edited image to the current file.")
+                .disabled(!viewModel.canPublishImage)
+                .help(viewModel.replacementSaves.protectsInputs ? "Save the flattened copy." : "Save the edited image to the current file.")
 
                 Button {
                     activePopover = .saveOptions
@@ -1475,6 +1652,7 @@ struct ScreenshotEditorView: View {
                     Label("Save As", systemImage: "square.and.arrow.down.on.square")
                         .labelStyle(.titleAndIcon)
                 }
+                .disabled(!viewModel.canPublishImage)
                 .help("Choose export options and save the edited image to a new file.")
                 .popover(item: $activePopover) { item in
                     switch item {
@@ -1483,7 +1661,7 @@ struct ScreenshotEditorView: View {
                     }
                 }
 
-                if !lifecycle.isVideoFrame {
+                if canDeleteSource {
                     Button(role: .destructive) {
                         showDeleteConfirmation = true
                     } label: {
@@ -1495,21 +1673,109 @@ struct ScreenshotEditorView: View {
                 }
             }
         }
-        .onChange(of: viewModel.canvasPadding) { _, _ in updateZoomForLayoutChange() }
-        .onChange(of: viewModel.annotationOverflow) { _, _ in updateZoomForLayoutChange() }
-        .onChange(of: viewModel.expandsCanvasForAnnotations) { _, _ in updateZoomForLayoutChange() }
-        // Applying, undoing, or redoing a crop changes the shown frame, so the old zoom and pan no longer fit.
-        // Crop mode shows the whole source around an applied crop.
-        .onChange(of: shownCropFrame) { _, _ in updateZoomAfterImageChange() }
-        .onChange(of: viewModel.selectedSensitiveTextID) { _, _ in revealSensitiveTextSuggestion() }
-        .onChange(of: viewModel.exportFramePreset) { _, _ in updateZoomForLayoutChange() }
-        .onChange(of: viewModel.horizontalExportAlignment) { _, _ in updateZoomForLayoutChange() }
-        .onChange(of: viewModel.verticalExportAlignment) { _, _ in updateZoomForLayoutChange() }
-        .disabled(isSaving)
-        .onDisappear { viewModel.invalidateSensitiveText() }
-        .overlay {
-            if isSaving {
-                ScreenshotEditorProgressOverlayView(title: "Saving…")
+    }
+
+    var body: some View {
+        editorContent
+            .onChange(of: viewModel.canvasPadding) { _, _ in updateZoomForLayoutChange() }
+            .onChange(of: viewModel.annotationOverflow) { _, _ in updateZoomForLayoutChange() }
+            .onChange(of: viewModel.expandsCanvasForAnnotations) { _, _ in updateZoomForLayoutChange() }
+            // Crop mode shows the whole source, so switching in or out changes the zoom frame.
+            .onChange(of: shownCropFrame) { _, _ in updateZoomAfterImageChange() }
+            .onChange(of: viewModel.selectedSensitiveTextID) { _, _ in revealSensitiveTextSuggestion() }
+            .onChange(of: viewModel.exportFramePreset) { _, _ in updateZoomForLayoutChange() }
+            .onChange(of: viewModel.horizontalExportAlignment) { _, _ in updateZoomForLayoutChange() }
+            .onChange(of: viewModel.verticalExportAlignment) { _, _ in updateZoomForLayoutChange() }
+            .disabled(isSaving || isPreviewing)
+            .allowsHitTesting(!isPreviewing)
+            .sheet(isPresented: $isReviewingPrivacy) { ScreenshotPrivacyPreview(editor: viewModel) }
+            .sheet(item: $replacement, onDismiss: { viewModel.isReplacingImage = false }) { source in
+                ScreenshotReplacementPreview(source: source, editor: viewModel)
+            }
+            .onChange(of: viewModel.replacementID) { _, _ in fitZoom() }
+            .onDisappear { if !viewModel.isReplacingImage { viewModel.invalidateSensitiveText() } }
+            .overlay {
+                if isSaving { ScreenshotEditorProgressOverlayView(title: "Saving…") }
+            }
+    }
+
+    private var replacementReview: some View {
+        // Keep the canvas in place when a mask drag invalidates the review.
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                if viewModel.requiresPrivacyReview {
+                    Label("Review required", systemImage: "exclamationmark.shield")
+                } else {
+                    Label("Image reviewed", systemImage: "checkmark.shield")
+                }
+                Spacer()
+                OutsideMarksMenu(editor: viewModel, inPreview: false)
+            }
+            .font(.headline)
+            .frame(minHeight: 22)
+            Text("Sensitive fields may have moved. Check the whole image and verify every mask before copying or saving.")
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Find sensitive text", action: commandActions.findSensitiveText)
+                    .disabled(!viewModel.canFindSensitiveText || !viewModel.canApplyLook)
+                Button("Review privacy…") { isReviewingPrivacy = true }
+                    .disabled(!viewModel.requiresPrivacyReview || !viewModel.canApplyLook)
+                    .accessibilityHint("Shows the flattened image for review before copying or saving.")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.regularMaterial)
+        .onChange(of: viewModel.requiresPrivacyReview, initial: true) { _, required in
+            if required {
+                AccessibilityAnnouncementService.shared.announce("Review the replacement before copying or saving.", priority: .high)
+            }
+        }
+    }
+
+    private func chooseReplacement() {
+        guard canReplace else { return }
+        let panel = NSOpenPanel()
+        panel.title = "Choose replacement image"
+        panel.allowedContentTypes = [.png, .jpeg, .webP]
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        viewModel.isReplacingImage = true
+        guard panel.runModal() == .OK, let url = panel.url else {
+            viewModel.isReplacingImage = false
+            return
+        }
+        Task {
+            do {
+                let frame = try await Task.detached(priority: .userInitiated) { try ScreenshotReplacement.decode(url) }.value
+                guard lifecycle.window != nil, !lifecycle.isFinishing else { return }
+                replacement = try ScreenshotReplacement(image: frame.image, scale: frame.scale, fileURL: url)
+            } catch {
+                viewModel.isReplacingImage = false
+                SaveService.shared.showError("Could not open replacement: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func captureReplacement() {
+        guard canReplace, let window = lifecycle.window as? NSWindow else { return }
+        viewModel.isReplacingImage = true
+        window.orderOut(nil)
+        Task {
+            let result: Result<ScreenshotReplacement?, Error>
+            do { result = .success(try await captureManager.captureReplacement()) }
+            catch { result = .failure(error) }
+            guard lifecycle.window === window, !lifecycle.isFinishing else { return }
+            WindowPresenter.shared.present(window)
+            switch result {
+            case .success(let image):
+                replacement = image
+                viewModel.isReplacingImage = image != nil
+            case .failure(let error):
+                viewModel.isReplacingImage = false
+                SaveService.shared.showError("Could not capture replacement: \(error.localizedDescription)")
             }
         }
     }
@@ -2937,7 +3203,17 @@ struct ScreenshotEditorView: View {
     }
 
     private func saveCurrentImage() {
-        guard !isSaving else { return }
+        guard !isSaving, viewModel.canPublishImage else { return }
+        if viewModel.replacementSaves.protectsInputs {
+            if let copy = viewModel.replacementSaves.copyURL,
+               copy.pathExtension.lowercased() == viewModel.saveFormat.rawValue
+                || (viewModel.saveFormat == .jpeg && copy.pathExtension.lowercased() == "jpeg") {
+                saveEditedImage(to: copy, createNew: false)
+            } else {
+                saveAsImage()
+            }
+            return
+        }
         lifecycle.isSaving = true
 
         DispatchQueue.main.async {
@@ -2961,28 +3237,17 @@ struct ScreenshotEditorView: View {
                 lifecycle.isSaving = false
                 return
             }
-            if let url = viewModel.save(to: saveURL) {
-                currentSaveURL = url
-                lifecycle.lastSavedURL = url
-                viewModel.markSaved()
-                if onSaved == nil {
-                    removeTemporarySourceAfterSave(to: url)
-                }
-                onSaved?(url)
-            } else {
-                SaveService.shared.showError("Could not save the edited image.")
-            }
-            lifecycle.isSaving = false
+            saveEditedImage(to: saveURL, createNew: false)
         }
     }
 
     private func beginSaveAs() {
-        guard !isSaving else { return }
+        guard !isSaving, viewModel.canPublishImage else { return }
         activePopover = .saveOptions
     }
 
     private func saveAsImage() {
-        guard !isSaving else { return }
+        guard !isSaving, viewModel.canPublishImage else { return }
 
         guard let targetURL = chooseSaveLocation() else { return }
         guard isPermanentSaveLocation(targetURL) else {
@@ -2990,28 +3255,38 @@ struct ScreenshotEditorView: View {
             return
         }
 
+        saveEditedImage(to: targetURL, createNew: true)
+    }
+
+    private func saveEditedImage(to url: URL, createNew: Bool) {
         lifecycle.isSaving = true
         DispatchQueue.main.async {
-            if let url = viewModel.save(to: targetURL) {
-                currentSaveURL = url
-                lifecycle.lastSavedURL = url
-                viewModel.markSaved()
-                if onSaved == nil {
-                    removeTemporarySourceAfterSave(to: url)
+            defer { lifecycle.isSaving = false }
+            if viewModel.replacementSaves.protectsInputs {
+                do { try viewModel.saveReplacement(to: url, createNew: createNew) }
+                catch {
+                    SaveService.shared.showError("Could not save the copy: \(error.localizedDescription)")
+                    return
                 }
-                onSaved?(url)
-                activePopover = nil
-            } else {
+            } else if viewModel.save(to: url) == nil {
                 SaveService.shared.showError("Could not save the edited image.")
+                return
             }
-            lifecycle.isSaving = false
+            currentSaveURL = url
+            lifecycle.lastSavedURL = url
+            viewModel.markSaved()
+            if onSaved == nil { removeTemporarySourceAfterSave(to: url) }
+            onSaved?(url)
+            activePopover = nil
         }
     }
 
     private func chooseSaveLocation() -> URL? {
         let panel = NSSavePanel()
         panel.title = "Save edited screenshot"
-        panel.message = "Choose where to save the edited screenshot."
+        panel.message = viewModel.replacementSaves.protectsInputs
+            ? "Choose a new filename for the flattened copy. Both inputs will be kept."
+            : "Choose where to save the edited screenshot."
         panel.nameFieldLabel = "Name"
         panel.canCreateDirectories = true
         panel.allowedContentTypes = [viewModel.saveFormat.utType]
@@ -3032,7 +3307,8 @@ struct ScreenshotEditorView: View {
     private var suggestedSaveName: String {
         let baseName = currentSaveURL.deletingPathExtension().lastPathComponent
         let stem = baseName.isEmpty ? imageURL.deletingPathExtension().lastPathComponent : baseName
-        return "\(stem).\(viewModel.saveFormat.rawValue)"
+        let name = viewModel.replacementSaves.protectsInputs ? "\(stem) (edited)" : stem
+        return "\(name).\(viewModel.saveFormat.rawValue)"
     }
 
     private func openSaveFolder() {
@@ -3060,7 +3336,7 @@ struct ScreenshotEditorView: View {
     }
 
     private func close(trigger: ScreenshotEditorClosePrompt.Trigger) {
-        guard !isSaving else { return }
+        guard !isSaving, !viewModel.isReplacingImage else { return }
         let prompt = ScreenshotEditorClosePrompt.resolve(
             trigger: trigger,
             confirmOnEscape: confirmOnEscape,
@@ -3076,6 +3352,7 @@ struct ScreenshotEditorView: View {
     }
 
     private func deleteSource() {
+        guard canDeleteSource else { return }
         do {
             try FileManager.default.removeItem(at: imageURL)
             completeSourceDeletion()
@@ -3092,7 +3369,7 @@ struct ScreenshotEditorView: View {
     }
 
     private func handleEscape(textFieldHasFocus: Bool) -> Bool {
-        guard !isSaving else { return true }
+        guard !isSaving, !viewModel.isReplacingImage else { return true }
         if isLookPickerPresented {
             isLookPickerPresented = false
             return true

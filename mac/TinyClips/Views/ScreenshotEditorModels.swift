@@ -1103,6 +1103,7 @@ struct ScreenshotAnnotation: Identifiable {
     var isOpaqueRedaction = false
     var isPixelatedRedaction = false
     var arrow: ArrowShapeOptions = .classic
+    var arrowSizeScale: CGFloat = 1
     var startCap: StrokeCap = .round
     var endCap: StrokeCap = .round
     var lineJoin: StrokeJoin = .round
@@ -1139,6 +1140,12 @@ struct ScreenshotAnnotation: Identifiable {
     var usesJoin: Bool { drawnShapeKind?.usesJoin ?? tool.usesJoin }
     var usesAlignment: Bool { drawnShapeKind?.isClosed ?? tool.usesAlignment }
     var isFillableShape: Bool { drawnShapeKind?.isClosed ?? false }
+
+    func arrowOutline(start: CGPoint, end: CGPoint, scale: CGFloat = 1) -> ArrowOutline {
+        // Build in the arrow's original units so even a thin arrow's minimum head size scales.
+        ArrowGeometry.build(start: start, end: end, width: lineWidth / arrowSizeScale, options: arrow,
+                            startCap: startCap, join: lineJoin, scale: scale * arrowSizeScale)
+    }
 
     var redactionStrength: RedactionStrength {
         get { isOpaqueRedaction ? .solid : RedactionStrength(blurPreset: redactionBlurPreset) }

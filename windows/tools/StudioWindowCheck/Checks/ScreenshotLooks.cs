@@ -257,6 +257,7 @@ internal sealed partial class WindowChecks
         await other.UndoAsync();
         _report.Check("history preserves the next number even after an earlier badge was deleted",
             other.AddCounterAnnotation(new Point(55, 50)).Number == 2);
+        await CheckReplacementAsync(editor, other);
 
         await editor.LoadAsync(image);
         editor.PlaceLens(new Point(160, 120));
@@ -281,6 +282,87 @@ internal sealed partial class WindowChecks
         _report.Check("one Undo removes the entire batch, not the lens", editor.Annotations.Single() == originalLens);
         await editor.RedoAsync();
         _report.Check("one Redo restores the same protected Copy and Save pixels", (await Render()).SequenceEqual(redacted));
+    }
+
+    // Reuse both real editors and the crop, image background, mask and lens from the style check.
+    // No desktop capture, clipboard access or external files are needed.
+    private async Task CheckReplacementAsync(EditorController editor, EditorController other)
+    {
+        var ids = editor.Annotations.ToArray();
+        var mask = ids.Single(a => a.Tool == EditTool.Redact);
+        var lens = ids.Single(a => a.Tool == EditTool.Magnify);
+        var oldLens = editor.CaptureLensPreview(lens);
+        var oldCrop = editor.AppliedCrop;
+        var oldRevision = editor.Revision;
+        var selected = editor.SelectedAnnotation;
+        var style = editor.CaptureLookStyle();
+        var otherRevision = other.Revision;
+        async Task<byte[]> PixelsAsync(EditorRenderSnapshot snapshot)
+        {
+            using (snapshot)
+            using (var bitmap = await editor.RenderToBitmapAsync(snapshot, snapshot.DocumentCancellation))
+            {
+                var bytes = new byte[bitmap.PixelWidth * bitmap.PixelHeight * 4];
+                bitmap.CopyToBuffer(bytes.AsBuffer());
+                return bytes;
+            }
+        }
+        ReplacementDraft Draft(int width, int height)
+        {
+            var bgra = Enumerable.Repeat((byte)255, width * height * 4).ToArray();
+            for (var i = 0; i < bgra.Length; i += 4) bgra[i] = 0;
+            var pixels = ScreenshotReplacementInput.CopyFrame(new(bgra, width, height), 4096, CancellationToken.None);
+            pixels.DpiX = pixels.DpiY = 144;
+            return editor.CreateReplacement(pixels);
+        }
+
+        var before = await PixelsAsync(editor.CaptureRenderSnapshot());
+        using var draft = Draft(640, 500);
+        var proposal = draft.Propose(ReplacementPlacement.FitAndCenter);
+        var proposedPixels = await PixelsAsync(editor.PreviewReplacement(draft, proposal));
+        _report.Check("preview leaves the edit, selection and output untouched",
+            editor.IsCurrent(oldRevision) && editor.SelectedAnnotation == selected && !editor.NeedsPrivacyReview);
+        await editor.ApplyReplacementAsync(draft, proposal, CancellationToken.None);
+        _report.Check("apply matches preview pixels and retains mark identity, style and density",
+            (await PixelsAsync(editor.CaptureRenderSnapshot())).SequenceEqual(proposedPixels)
+            && editor.Annotations.SequenceEqual(ids) && editor.AppliedCrop == proposal.Crop
+            && editor.CaptureLookStyle() == style && editor.Bitmap!.DpiX == 144 && other.IsCurrent(otherRevision));
+        _report.Check("old approval and lens work cannot target the new source",
+            oldLens.Document.IsCancellationRequested && !editor.ConfirmPrivacy(oldRevision) && !editor.CanPublish && editor.CanExport);
+        editor.ConfirmPrivacy(editor.Revision);
+        await editor.UndoAsync();
+        _report.Check("one Undo restores original pixels and crop but not review approval",
+            !editor.CanPublish && editor.AppliedCrop == oldCrop && (await PixelsAsync(editor.CaptureRenderSnapshot())).SequenceEqual(before));
+        await editor.RedoAsync();
+        _report.Check("one Redo restores the proposed output and still requires review",
+            !editor.CanPublish && (await PixelsAsync(editor.CaptureRenderSnapshot())).SequenceEqual(proposedPixels));
+        editor.ConfirmPrivacy(editor.Revision);
+        editor.MoveAnnotationBy(ids[0], 2, 2);
+        _report.Check("moving a shape preserves review", editor.CanPublish);
+        editor.BeginAnnotationEdit();
+        editor.MoveAnnotationBy(mask, 3, 1);
+        _report.Check("moving a mask blocks output even while layout is frozen", !editor.CanPublish && editor.IsLayoutFrozen);
+        editor.EndAnnotationEdit();
+        editor.ConfirmPrivacy(editor.Revision);
+        await editor.UndoAsync();
+        _report.Check("undoing a mask move also requires review", !editor.CanPublish);
+
+        using var sameSize = Draft(640, 500);
+        await editor.ApplyReplacementAsync(sameSize, sameSize.Propose(ReplacementPlacement.KeepPixels), CancellationToken.None);
+        _report.Check("same dimensions still change the document", !editor.IsSameDocument(sameSize.Revision));
+        await editor.UndoAsync();
+        editor.MoveAnnotationBy(mask, 1, 1); // discard the redo source
+        bool released = false;
+        try { using var lease = sameSize.Source.Acquire(); }
+        catch (ObjectDisposedException) { released = true; }
+        _report.Check("branching history releases a discarded source", released && !editor.CanRedo);
+
+        SensitiveTextSuggestion[] matches = [new("Name or phrase", "Ann Lee", new Rect(32, 40, 40, 16))];
+        _report.Check("matches from before replacement cannot be applied",
+            !editor.ApplySensitiveTextRedactions(oldRevision, matches));
+        _report.Check("applying fresh matches requires another privacy review",
+            editor.ConfirmPrivacy(editor.Revision) && editor.ApplySensitiveTextRedactions(editor.Revision, matches)
+            && editor.NeedsPrivacyReview && !editor.CanPublish);
     }
 
     private static void PressStyleButton(Button action)

@@ -339,6 +339,8 @@ Optional `calloutShape` selects `rectangle` (default), `oval`, or `thought`. The
 }
 ```
 
+On macOS and Windows, **Replace Image** is available only in the screenshot editor. A person must review the whole image before copying or saving because existing masks may no longer cover sensitive content. Agent Control cannot replace the image, confirm the review, or export the open draft. `editor.annotate` reads the saved file, not the draft.
+
 Studio annotation Copy/Paste is also UI-only. It transfers one annotation through the system clipboard between clips or editor windows; Agent Control does not read or write that clipboard. Existing direct annotation editing commands are unchanged.
 
 ### Screenshot editor windows on macOS

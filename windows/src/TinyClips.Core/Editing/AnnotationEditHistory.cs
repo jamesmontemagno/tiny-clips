@@ -14,6 +14,9 @@ public sealed class AnnotationEditHistory<T>(T initialState, IEqualityComparer<T
     public bool CanRedo => _index + 1 < _states.Count;
     public bool IsGrouping => _groupStart.HasValue;
     public T Current => _states[_index];
+    public T Previous => _states[_index - 1];
+    public T Next => _states[_index + 1];
+    public IEnumerable<T> States => _states;
 
     public void BeginGroup() => _groupStart ??= _index;
 

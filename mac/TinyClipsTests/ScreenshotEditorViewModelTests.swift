@@ -5,6 +5,123 @@ import XCTest
 
 final class ScreenshotEditorViewModelTests: XCTestCase {
     @MainActor
+    func testReplacementRefusesBusyCaptureAndDamagedFiles() async throws {
+        let manager = CaptureManager()
+        try await manager.performAutomationCapture {
+            do {
+                _ = try await manager.captureReplacement()
+                XCTFail("An editor must not take over another capture")
+            } catch ScreenshotReplacementError.busy {
+                XCTAssertTrue(manager.isScreenshotCaptureInProgress)
+            }
+        }
+        XCTAssertFalse(manager.isAnyCaptureInProgress)
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let truncated = try Data(contentsOf: editor.sourceURL).dropLast(12)
+        try truncated.write(to: editor.sourceURL)
+        XCTAssertThrowsError(try ScreenshotReplacement.decode(editor.sourceURL))
+    }
+
+    @MainActor
+    func testReplacementDraftMapsFullSourcePixelsAndCommitsOnce() throws {
+        let (editor, cleanup) = try makeEditor()
+        let (other, cleanupOther) = try makeEditor(width: 1200, height: 400)
+        defer { cleanup(); cleanupOther() }
+        let source = try ScreenshotReplacement(image: XCTUnwrap(other.originalImage?.cgImage(forProposedRect: nil, context: nil, hints: nil)), scale: 2)
+        let crop = CGRect(x: 100, y: 25, width: 250, height: 150)
+        XCTAssertTrue(applyCrop(editor, to: crop, sourceSize: editor.imagePixelSize))
+        let arrow = ScreenshotAnnotation(tool: .arrow, rect: CGRect(x: 0.75, y: 0.5, width: -0.25, height: 0),
+                                         color: .red, lineWidth: 1, text: "", points: [])
+        var label = ScreenshotAnnotation(tool: .callout, rect: CGRect(x: 0.3, y: 0.4, width: 0.25, height: 0.2),
+                                         color: .blue, lineWidth: 2, text: "Check", points: [CGPoint(x: 0.25, y: 0.75)])
+        label.rotation = .pi / 4
+        editor.annotations = [arrow, label]
+        editor.placeNumberAnnotation(at: CGPoint(x: 0.7, y: 0.6))
+        editor.selectedAnnotationIndex = 0
+        editor.canvasPadding = 12
+        let ids = editor.annotations.map(\.id)
+        let image = editor.originalImage
+        let draft = editor.replacementPreview(source)
+        draft.placeMarks(from: editor, placement: .pixels)
+        XCTAssertEqual(draft.appliedCropPixelRect, crop)
+        XCTAssertEqual(draft.annotations[0].rect.origin.x * 1200, 300, accuracy: 0.001)
+        draft.placeMarks(from: editor, placement: .fit)
+        XCTAssertEqual(draft.appliedCropPixelRect, CGRect(x: 400, y: 50, width: 500, height: 300))
+        XCTAssertEqual(draft.annotations[0].rect.size.width * 1200, -200, accuracy: 0.001)
+        XCTAssertEqual(draft.annotations[0].lineWidth, 2)
+        XCTAssertEqual(draft.markBounds(draft.annotations[0]).height, editor.markBounds(arrow).height * 2, accuracy: 0.001)
+        XCTAssertEqual(draft.annotations[1].points[0].x * 1200, 400, accuracy: 0.001)
+        XCTAssertEqual(draft.annotations[1].rotation, label.rotation)
+        XCTAssertEqual(draft.annotations[1].fontSize * 1200, label.fontSize * 800, accuracy: 0.001)
+        XCTAssertEqual(editor.selectedAnnotationIndex, 0)
+        XCTAssertEqual(editor.appliedCropPixelRect, crop)
+        XCTAssertTrue(editor.originalImage === image)
+        XCTAssertFalse(editor.replacementSaves.protectsInputs)
+
+        XCTAssertTrue(editor.applyReplacement(source, preview: draft))
+        XCTAssertEqual(editor.annotations.map(\.id), ids)
+        XCTAssertEqual(editor.annotations.map(\.rect), draft.annotations.map(\.rect))
+        XCTAssertEqual(editor.nextNumberLabel, 2)
+        XCTAssertEqual(editor.canvasPadding, 12)
+        XCTAssertFalse(editor.canPublishImage)
+        editor.confirmPrivacyReview()
+        editor.undo()
+        XCTAssertTrue(editor.originalImage === image)
+        XCTAssertEqual(editor.annotations[0].rect, arrow.rect)
+        XCTAssertEqual(editor.appliedCropPixelRect, crop)
+        XCTAssertFalse(editor.canPublishImage)
+        editor.confirmPrivacyReview()
+        editor.redo()
+        XCTAssertTrue(editor.originalImage === source.image)
+        XCTAssertEqual(editor.appliedCropPixelRect, draft.appliedCropPixelRect)
+        XCTAssertFalse(editor.canPublishImage)
+        editor.confirmPrivacyReview()
+        editor.annotations[1].rect.origin.x += 0.01
+        XCTAssertTrue(editor.canPublishImage)
+        XCTAssertTrue(applyCrop(editor, to: CGRect(x: 0, y: 0, width: 1200, height: 400), sourceSize: editor.imagePixelSize))
+        XCTAssertFalse(editor.canPublishImage)
+        editor.confirmPrivacyReview()
+        editor.undo()
+        XCTAssertFalse(editor.canPublishImage)
+    }
+
+    @MainActor
+    func testReplacementRejectsDisjointCropAndRecoversHiddenMarksWithoutResizing() throws {
+        let (editor, cleanup) = try makeEditor()
+        let (other, cleanupOther) = try makeEditor(width: 150, height: 100)
+        defer { cleanup(); cleanupOther() }
+        let source = try ScreenshotReplacement(image: XCTUnwrap(other.originalImage?.cgImage(forProposedRect: nil, context: nil, hints: nil)), scale: 1)
+        let mask = ScreenshotAnnotation(tool: .blur, rect: CGRect(x: 0.85, y: 0.5, width: 0.05, height: 0.1),
+                                        color: .black, lineWidth: 0, text: "", points: [])
+        let box = ScreenshotAnnotation(tool: .rectangle, rect: CGRect(x: 0.25, y: 0.1, width: 0.5, height: 0.2),
+                                       color: .red, lineWidth: 4, text: "", points: [])
+        editor.annotations = [mask, box]
+        XCTAssertTrue(applyCrop(editor, to: CGRect(x: 200, y: 0, width: 200, height: 200), sourceSize: editor.imagePixelSize))
+        let draft = editor.replacementPreview(source)
+        draft.placeMarks(from: editor, placement: .pixels)
+        XCTAssertFalse(editor.applyReplacement(source, preview: draft))
+        XCTAssertNil(editor.replacementID)
+        XCTAssertTrue(applyCrop(editor, to: CGRect(x: 50, y: 0, width: 200, height: 200), sourceSize: editor.imagePixelSize))
+        draft.placeMarks(from: editor, placement: .pixels)
+        XCTAssertTrue(draft.replacementCropClipped)
+        XCTAssertEqual(draft.marksOutsideFrame, [0, 1])
+        draft.bringIntoFrame(box.id, inPreview: true)
+        XCTAssertEqual(draft.annotations[1].rect.midX * 150, 100, accuracy: 0.001)
+        XCTAssertEqual(draft.annotations[1].rect.width * 150, 200, accuracy: 0.001)
+        XCTAssertTrue(editor.applyReplacement(source, preview: draft))
+        editor.confirmPrivacyReview()
+        editor.bringIntoFrame(mask.id)
+        XCTAssertEqual(editor.selectedAnnotationIndex, 0)
+        XCTAssertEqual(editor.marksOutsideFrame, [1])
+        XCTAssertFalse(editor.canPublishImage)
+        editor.confirmPrivacyReview()
+        editor.undo()
+        XCTAssertEqual(editor.marksOutsideFrame, [0, 1])
+        XCTAssertFalse(editor.canPublishImage)
+    }
+
+    @MainActor
     func testLookCatalogPublishesOnlyValidatedLocalRecipes() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }

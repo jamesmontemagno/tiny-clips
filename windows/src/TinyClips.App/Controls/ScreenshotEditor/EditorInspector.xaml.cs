@@ -62,7 +62,7 @@ public sealed partial class EditorInspector : UserControl
     internal event EventHandler<bool>? SensitiveTextRequested;
 
     private void OnFindSensitiveTextClick(object sender, RoutedEventArgs e) =>
-        SensitiveTextRequested?.Invoke(this, sender == FindNameOrPhraseButton);
+        SensitiveTextRequested?.Invoke(this, ReferenceEquals(sender, FindNameOrPhraseButton));
 
     internal void SetCropSelectionAvailable(bool available) =>
         ApplyCropButton.IsEnabled = available;

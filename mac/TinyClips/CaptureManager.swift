@@ -1179,7 +1179,7 @@ class CaptureManager: ObservableObject {
 
     private func showScreenshotPicker(cursorScreen: NSScreen? = nil) {
         // A previous editor's close callback may request its picker during a new Studio take.
-        guard screenshotPickerPanel == nil, studioSegmentReceiver == nil else { return }
+        guard screenshotPickerPanel == nil, studioSegmentReceiver == nil, !isCapturingReplacement else { return }
         dismissRecordingPicker()
         let settings = CaptureSettings.shared
         let panel = CapturePickerPanel(
@@ -1248,107 +1248,7 @@ class CaptureManager: ObservableObject {
             return
         }
 
-        let hasCountdown = countdownEnabled && countdownDuration > 0
-        let freezeBeforeSelecting = mode.shouldFreezeBeforeSelection(
-            isRegionShortcut: isRegionShortcut, hasCountdown: hasCountdown,
-            freezeAfterCountdown: CaptureSettings.shared.screenshotFreezeBeforeSelecting
-        )
-        var frozenFrames: [CGDirectDisplayID: FrozenDisplayFrame]?
-        if freezeBeforeSelecting {
-            if hasCountdown {
-                await waitForScreenshotCountdown(duration: countdownDuration, screen: cursorScreen)
-            }
-            do {
-                frozenFrames = try await ScreenshotCapture.freezeDisplays()
-            } catch {
-                SaveService.shared.showError("Screenshot could not freeze the displays: \(error.localizedDescription)")
-                if shouldReturnToPicker {
-                    showScreenshotPicker(cursorScreen: cursorScreen)
-                }
-                return
-            }
-        }
-        let selectionCountdownEnabled = hasCountdown && !freezeBeforeSelecting
-
-        switch mode {
-        case .region:
-            guard let region = await RegionSelector.selectRegion(
-                on: nil,
-                excludingApplications: CaptureSettings.shared.screenshotExcludedApplicationBundleIdentifiers,
-                frozenFrames: frozenFrames
-            ) else {
-                if shouldReturnToPicker {
-                    showScreenshotPicker(cursorScreen: cursorScreen)
-                }
-                return
-            }
-            doScreenshotCapture(
-                region: region,
-                window: nil,
-                request: request,
-                countdownEnabled: selectionCountdownEnabled,
-                countdownDuration: countdownDuration,
-                shouldReturnToPickerAfterCapture: shouldReturnToPicker,
-                frozenFrames: frozenFrames,
-                countdownCompleted: hasCountdown && freezeBeforeSelecting
-            )
-
-        case .screen:
-            let screen = await chooseScreenForCapture(cursorScreen: cursorScreen, frozenFrames: frozenFrames)
-            guard let screen, let region = CaptureRegion.fullScreen(for: screen) else {
-                if shouldReturnToPicker {
-                    showScreenshotPicker(cursorScreen: cursorScreen)
-                }
-                return
-            }
-            doScreenshotCapture(
-                region: region,
-                window: nil,
-                request: request,
-                countdownEnabled: selectionCountdownEnabled,
-                countdownDuration: countdownDuration,
-                shouldReturnToPickerAfterCapture: shouldReturnToPicker,
-                frozenFrames: frozenFrames,
-                countdownCompleted: freezeBeforeSelecting
-            )
-
-        case .window:
-            guard let window = await WindowSelector.selectWindow() else {
-                if shouldReturnToPicker {
-                    showScreenshotPicker(cursorScreen: cursorScreen)
-                }
-                return
-            }
-            doScreenshotCapture(
-                region: nil,
-                window: window,
-                request: request,
-                countdownEnabled: selectionCountdownEnabled,
-                countdownDuration: countdownDuration,
-                shouldReturnToPickerAfterCapture: shouldReturnToPicker
-            )
-
-        case .windowArea:
-            guard let window = await WindowSelector.selectWindowArea(frozenFrames: frozenFrames),
-                  let selection = WindowAreaCaptureResolver.resolve(window: window)
-            else {
-                if shouldReturnToPicker {
-                    showScreenshotPicker(cursorScreen: cursorScreen)
-                }
-                return
-            }
-            doScreenshotCapture(
-                region: selection.region,
-                window: nil,
-                request: request,
-                countdownEnabled: selectionCountdownEnabled,
-                countdownDuration: countdownDuration,
-                shouldReturnToPickerAfterCapture: shouldReturnToPicker,
-                frozenFrames: frozenFrames,
-                countdownCompleted: freezeBeforeSelecting
-            )
-
-        case .scrolling:
+        if mode == .scrolling {
             guard let region = await RegionSelector.selectRegion(
                 excludingApplications: CaptureSettings.shared.screenshotExcludedApplicationBundleIdentifiers
             ) else {
@@ -1366,6 +1266,28 @@ class CaptureManager: ObservableObject {
             } catch {
                 debugPrint("Scrolling capture could not start: \(error)")
             }
+            return
+        }
+
+        defer {
+            isScreenshotCaptureInProgress = false
+            notifyStoreReviewCaptureWorkBecameIdle()
+        }
+        do {
+            guard let frame = try await acquireScreenshot(
+                mode: mode, isRegionShortcut: isRegionShortcut,
+                countdown: countdownEnabled ? countdownDuration : 0, cursorScreen: cursorScreen
+            ) else {
+                if shouldReturnToPicker { showScreenshotPicker(cursorScreen: cursorScreen) }
+                return
+            }
+            if try deliverScreenshot(frame.image, scaleFactor: frame.scaleFactor, request: request,
+                                     reopenPickerAfterClose: shouldReturnToPicker) { return }
+        } catch {
+            SaveService.shared.showError("Screenshot failed: \(error.localizedDescription)")
+        }
+        if shouldReturnToPicker && (!isScreenshotCaptureInProgress || CaptureSettings.shared.shouldShowCapturePickerAfterCapture(for: .screenshot)) {
+            showScreenshotPicker(cursorScreen: cursorScreen)
         }
     }
 
@@ -1647,115 +1569,106 @@ class CaptureManager: ObservableObject {
         }
     }
 
-    private func doScreenshotCapture(
-        region: CaptureRegion?,
-        window: SCWindow?,
-        request: ScreenshotCaptureRequest,
-        countdownEnabled: Bool,
-        countdownDuration: Int,
-        shouldReturnToPickerAfterCapture: Bool,
-        frozenFrames: [CGDirectDisplayID: FrozenDisplayFrame]? = nil,
-        countdownCompleted: Bool = false
-    ) {
-        let frozenFrame: FrozenDisplayFrame?
-        if let region, let frozenFrames {
-            guard let frame = frozenFrames[region.displayID] else {
-                SaveService.shared.showError("Screenshot could not find the selected display in the frozen frames.")
-                if shouldReturnToPickerAfterCapture,
-                   CaptureSettings.shared.shouldShowCapturePickerAfterCapture(for: .screenshot) {
-                    showScreenshotPicker()
-                }
-                return
-            }
-            frozenFrame = frame
-        } else {
-            frozenFrame = nil
-        }
-        guard !countdownCompleted || frozenFrame != nil else {
-            SaveService.shared.showError("Screenshot could not use the frozen display frame. Please try again.")
-            if shouldReturnToPickerAfterCapture,
-               CaptureSettings.shared.shouldShowCapturePickerAfterCapture(for: .screenshot) {
-                showScreenshotPicker()
-            }
-            return
-        }
+    private var isCapturingReplacement = false
 
-        let doCapture = { [weak self] in
-            guard let self else { return }
-            self.dismissRegionIndicator()
-            self.isScreenshotCaptureInProgress = true
-            AccessibilityAnnouncementService.shared.announceCaptureStart(
-                for: .screenshot,
-                countdownCompleted: countdownEnabled || countdownCompleted
+    func captureReplacement() async throws -> ScreenshotReplacement? {
+        guard !isAnyCaptureInProgress, !isScreenshotRecoveryInProgress else {
+            throw ScreenshotReplacementError.busy
+        }
+        isCapturePreparationInProgress = true
+        isCapturingReplacement = true
+        defer {
+            isCapturingReplacement = false
+            isScreenshotCaptureInProgress = false
+            isCapturePreparationInProgress = false
+        }
+        guard await PermissionManager.shared.checkPermission() else { return nil }
+        let screen = screenUnderMouseCursor()
+        let settings = CaptureSettings.shared
+        let pick: (CapturePickerMode, Int)? = await withCheckedContinuation { continuation in
+            let panel = CapturePickerPanel(
+                countdownEnabled: settings.screenshotCountdownEnabled,
+                countdownDuration: settings.screenshotCountdownDuration,
+                freezeBeforeSelecting: settings.screenshotFreezeBeforeSelecting,
+                isReplacement: true,
+                onCapture: { mode, enabled, duration, _ in
+                    continuation.resume(returning: (mode, enabled ? duration : 0))
+                },
+                onCancel: { continuation.resume(returning: nil) }
             )
-            Task {
-                defer {
-                    self.isScreenshotCaptureInProgress = false
-                    self.notifyStoreReviewCaptureWorkBecameIdle()
-                }
-                var didPresentEditor = false
-                do {
-                    let captured: (image: CGImage, scaleFactor: CGFloat)
-                    if let window {
-                        captured = try await ScreenshotCapture.captureWindowImage(window)
-                    } else if let region {
-                        if let frozenFrame {
-                            let screen = NSScreen.screens.first {
-                                CaptureRegion.fullScreen(for: $0)?.displayID == region.displayID
-                            }
-                            captured = (
-                                try frozenFrame.crop(region, currentScreenFrame: screen?.frame),
-                                frozenFrame.geometry.scale
-                            )
-                        } else {
-                            captured = try await ScreenshotCapture.captureImageWithScale(region: region)
-                        }
-                    } else {
-                        return
-                    }
-
-                    didPresentEditor = try self.deliverScreenshot(
-                        captured.image,
-                        scaleFactor: captured.scaleFactor,
-                        request: request,
-                        reopenPickerAfterClose: shouldReturnToPickerAfterCapture
-                    )
-                } catch {
-                    SaveService.shared.showError("Screenshot failed: \(error.localizedDescription)")
-                }
-                if !didPresentEditor {
-                    if shouldReturnToPickerAfterCapture,
-                       CaptureSettings.shared.shouldShowCapturePickerAfterCapture(for: .screenshot) {
-                        self.showScreenshotPicker()
-                    }
-                }
-            }
+            screenshotPickerPanel = panel
+            panel.show(at: screenshotPickerPosition)
         }
-        if let region,
-           countdownEnabled,
-           CaptureSettings.shared.showRegionIndicator {
-            let panel = RegionIndicatorPanel(region: region)
-            panel.show()
-            self.regionIndicatorPanel = panel
-        }
-        guard countdownEnabled else {
-            doCapture()
-            return
-        }
-        let window = CountdownWindow(duration: countdownDuration) { [weak self] in
-            self?.countdownWindow = nil
-            doCapture()
-        }
-        self.countdownWindow = window
-        window.show()
+        dismissScreenshotPicker()
+        guard let (mode, countdown) = pick,
+              let frame = try await acquireScreenshot(mode: mode, countdown: countdown, cursorScreen: screen)
+        else { return nil }
+        return try ScreenshotReplacement(image: frame.image, scale: frame.scaleFactor)
     }
 
-    private func waitForScreenshotCountdown(duration: Int, screen: NSScreen?) async {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            let window = CountdownWindow(duration: duration) { [weak self] in
-                self?.countdownWindow = nil
-                continuation.resume()
+    // Acquisition has no output policy or file lease. Only the ordinary capture caller delivers it.
+    private func acquireScreenshot(
+        mode: CapturePickerMode, isRegionShortcut: Bool = false, countdown: Int, cursorScreen: NSScreen?
+    ) async throws -> (image: CGImage, scaleFactor: CGFloat)? {
+        let freeze = mode.shouldFreezeBeforeSelection(
+            isRegionShortcut: isRegionShortcut, hasCountdown: countdown > 0,
+            freezeAfterCountdown: CaptureSettings.shared.screenshotFreezeBeforeSelecting
+        )
+        var frames: [CGDirectDisplayID: FrozenDisplayFrame]?
+        if freeze {
+            if countdown > 0, !(await waitForScreenshotCountdown(duration: countdown, screen: cursorScreen)) { return nil }
+            frames = try await ScreenshotCapture.freezeDisplays()
+        }
+
+        var region: CaptureRegion?
+        var window: SCWindow?
+        switch mode {
+        case .region:
+            region = await RegionSelector.selectRegion(
+                on: nil, excludingApplications: CaptureSettings.shared.screenshotExcludedApplicationBundleIdentifiers,
+                frozenFrames: frames
+            )
+        case .screen:
+            if let screen = await chooseScreenForCapture(cursorScreen: cursorScreen, frozenFrames: frames) {
+                region = CaptureRegion.fullScreen(for: screen)
             }
+        case .window:
+            window = await WindowSelector.selectWindow()
+        case .windowArea:
+            if let selected = await WindowSelector.selectWindowArea(frozenFrames: frames) {
+                region = WindowAreaCaptureResolver.resolve(window: selected)?.region
+            }
+        case .scrolling:
+            throw ScreenshotReplacementError.unsupported
+        }
+        guard region != nil || window != nil else { return nil }
+        if !freeze && countdown > 0 {
+            if let region, CaptureSettings.shared.showRegionIndicator {
+                let panel = RegionIndicatorPanel(region: region)
+                panel.show()
+                regionIndicatorPanel = panel
+            }
+            let completed = await waitForScreenshotCountdown(duration: countdown, screen: nil)
+            dismissRegionIndicator()
+            guard completed else { return nil }
+        }
+        isScreenshotCaptureInProgress = true
+        AccessibilityAnnouncementService.shared.announceCaptureStart(for: .screenshot, countdownCompleted: countdown > 0)
+        if let window { return try await ScreenshotCapture.captureWindowImage(window) }
+        guard let region else { return nil }
+        if let frames {
+            guard let frame = frames[region.displayID] else { throw ScreenshotReplacementError.missingDisplay }
+            let screen = NSScreen.screens.first { CaptureRegion.fullScreen(for: $0)?.displayID == region.displayID }
+            return (try frame.crop(region, currentScreenFrame: screen?.frame), frame.geometry.scale)
+        }
+        return try await ScreenshotCapture.captureImageWithScale(region: region)
+    }
+
+    private func waitForScreenshotCountdown(duration: Int, screen: NSScreen?) async -> Bool {
+        defer { countdownWindow = nil }
+        return await withCheckedContinuation { continuation in
+            let cancel: (() -> Void)? = isCapturingReplacement ? { continuation.resume(returning: false) } : nil
+            let window = CountdownWindow(duration: duration, onCancel: cancel) { continuation.resume(returning: true) }
             countdownWindow = window
             window.show(on: screen)
         }

@@ -63,17 +63,15 @@ public static class ScreenshotCropFrame
     /// </summary>
     public static bool IsVisible(AnnotationSnapshot snapshot, double width, double height)
     {
-        RectD bounds;
-        if (snapshot.Tool == EditTool.Redact || AnnotationOverflowMath.VisualBounds(snapshot) is not { } visual)
-        {
-            var normalized = ScreenshotAnnotationHitTest.NormalizeBounds(snapshot.Bounds);
-            bounds = new RectD(normalized.X, normalized.Y, normalized.Width, normalized.Height);
-        }
-        else
-        {
-            bounds = visual;
-        }
+        var bounds = VisualBounds(snapshot);
         return bounds.Right > 0 && bounds.Bottom > 0 && bounds.Left < width && bounds.Top < height;
+    }
+
+    public static RectD VisualBounds(AnnotationSnapshot snapshot)
+    {
+        if (AnnotationOverflowMath.VisualBounds(snapshot) is { } visual) return visual;
+        var b = ScreenshotAnnotationHitTest.NormalizeBounds(snapshot.Bounds);
+        return new RectD(b.X, b.Y, b.Width, b.Height);
     }
 
     /// <summary>

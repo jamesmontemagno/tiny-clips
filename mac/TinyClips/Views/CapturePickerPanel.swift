@@ -22,6 +22,7 @@ private final class CapturePickerState: ObservableObject {
     @Published var countdownDuration: Int
     @Published var freezeBeforeSelecting: Bool
     @Published var videoTimeLimitMinutes: Int
+    var isReplacement = false
 
     init(countdownEnabled: Bool, countdownDuration: Int, freezeBeforeSelecting: Bool, videoTimeLimitMinutes: Int) {
         self.countdownEnabled = countdownEnabled
@@ -60,6 +61,7 @@ class CapturePickerPanel: NSPanel {
         countdownEnabled: Bool,
         countdownDuration: Int,
         freezeBeforeSelecting: Bool = false,
+        isReplacement: Bool = false,
         videoTimeLimitMinutes: Int = 0,
         onCapture: @escaping (CapturePickerMode, Bool, Int, Int) -> Void,
         onCancel: @escaping () -> Void
@@ -73,6 +75,7 @@ class CapturePickerPanel: NSPanel {
         self.state.countdownEnabled = countdownEnabled
         self.state.countdownDuration = countdownDuration
         self.state.freezeBeforeSelecting = freezeBeforeSelecting
+        self.state.isReplacement = isReplacement
         self.state.videoTimeLimitMinutes = videoTimeLimitMinutes
         self.intent = intent
         self.onCapture = onCapture
@@ -119,6 +122,7 @@ class CapturePickerPanel: NSPanel {
     }
 
     func dismiss() {
+        if state.isReplacement { finishCancel() }
         removeKeyboardMonitors()
         orderOut(nil)
     }
@@ -176,7 +180,7 @@ class CapturePickerPanel: NSPanel {
             )
             return true
         case "p":
-            if intent.captureType == .screenshot {
+            if intent.captureType == .screenshot && !state.isReplacement {
                 finishCapture(
                     mode: .scrolling,
                     countdownEnabled: false,
@@ -258,7 +262,7 @@ private struct CapturePickerView: View {
     }
 
     private var modeLabel: String {
-        intent.label
+        state.isReplacement ? "Replace Image" : intent.label
     }
 
     var body: some View {
@@ -356,7 +360,7 @@ private struct CapturePickerView: View {
                 )
             }
 
-            if intent.captureType == .screenshot {
+            if intent.captureType == .screenshot && !state.isReplacement {
                 Button { onCapture(.scrolling, false, 0, 0) } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "arrow.down.doc")

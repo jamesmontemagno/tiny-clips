@@ -32,6 +32,11 @@ public sealed partial record StudioExportTarget(string Path, long? Length, DateT
         };
     }
 
+    internal bool NamesSameFile(StudioExportTarget other) =>
+        string.Equals(ResolvedPath, other.ResolvedPath, StringComparison.OrdinalIgnoreCase) ||
+        (Version is { } a && other.Version is { } b && a.VolumeSerialNumber == b.VolumeSerialNumber &&
+            a.IdLow == b.IdLow && a.IdHigh == b.IdHigh);
+
     public void Commit(string stagedPath)
     {
         var current = Capture(Path);

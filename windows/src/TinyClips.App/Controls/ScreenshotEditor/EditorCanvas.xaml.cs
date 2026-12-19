@@ -1514,7 +1514,7 @@ public sealed partial class EditorCanvas : UserControl
             ann.Arrow,
             ann.StartCap,
             ann.LineJoin,
-            scale);
+            scale, ann.SizeScale);
 
         PositionBody(ann, visual, outline.Points, scale);
     }
