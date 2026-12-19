@@ -35,6 +35,7 @@ enum ScreenshotEditorKeyboardShortcut {
 
 struct ScreenshotEditorViewportEventMonitor: NSViewRepresentable {
     let isEnabled: Bool
+    let isReviewingSensitiveText: Bool
     let onZoom: (CGFloat, CGPoint) -> Void
     let onPan: (CGSize) -> Void
     /// Called for an unmodified Return/Enter outside text input; returns whether it was handled.
@@ -72,7 +73,8 @@ struct ScreenshotEditorViewportEventMonitor: NSViewRepresentable {
 
     func updateNSView(_ nsView: NSView, context: Context) {
         context.coordinator.isEnabled = isEnabled
-        if !isEnabled {
+        context.coordinator.isReviewingSensitiveText = isReviewingSensitiveText
+        if !isEnabled || isReviewingSensitiveText {
             context.coordinator.resetSpaceState()
         }
         context.coordinator.onZoom = onZoom
@@ -93,6 +95,7 @@ struct ScreenshotEditorViewportEventMonitor: NSViewRepresentable {
 
     final class Coordinator {
         var isEnabled: Bool
+        var isReviewingSensitiveText = false
         var onZoom: (CGFloat, CGPoint) -> Void
         var onPan: (CGSize) -> Void
         var onReturn: () -> Bool
@@ -178,7 +181,7 @@ struct ScreenshotEditorViewportEventMonitor: NSViewRepresentable {
 
             switch event.type {
             case .keyDown where event.keyCode == 49:
-                guard pointerIsInside(view),
+                guard !isReviewingSensitiveText, pointerIsInside(view),
                       !(view.window?.firstResponder is NSTextView) else {
                     return event
                 }
@@ -950,6 +953,7 @@ struct ScreenshotEditorView: View {
     @State private var selectedTextDraft = ""
     @State private var isTextBoxDetailsExpanded = false
     @FocusState private var isAnnotationTextFocused: Bool
+    @FocusState private var isPhraseFocused: Bool
 
     init(
         imageURL: URL,
@@ -1418,6 +1422,7 @@ struct ScreenshotEditorView: View {
 
                     ScreenshotEditorViewportEventMonitor(
                         isEnabled: !isTextInputActive && !isPreviewing && !isSaving,
+                        isReviewingSensitiveText: viewModel.isReviewingSensitiveText,
                         onZoom: { multiplier, focalPoint in
                             setZoom(zoomScale * multiplier, focalPoint: focalPoint)
                         },
@@ -1490,11 +1495,8 @@ struct ScreenshotEditorView: View {
             deleteSelectedAnnotation: { viewModel.deleteSelectedAnnotation() },
             clearAnnotations: { showClearAnnotationsConfirmation = true },
             applyCrop: applyCrop,
-            findSensitiveText: {
-                // Review controls live in the Redact tool's sidebar section.
-                viewModel.selectedTool = .blur
-                viewModel.findSensitiveText()
-            },
+            findSensitiveText: findSensitivePatterns,
+            findNameOrPhrase: showPhraseSearch,
             zoomIn: zoomIn,
             zoomOut: zoomOut,
             fitZoom: fitZoom,
@@ -1596,7 +1598,7 @@ struct ScreenshotEditorView: View {
                 } label: {
                     Label("Undo", systemImage: "arrow.uturn.backward")
                 }
-                .disabled(!viewModel.canUndo)
+                .disabled(!viewModel.canUndo || isPhraseFocused)
                 .keyboardShortcut("z", modifiers: .command)
                 .help("Undo the last edit.")
 
@@ -1605,7 +1607,7 @@ struct ScreenshotEditorView: View {
                 } label: {
                     Label("Redo", systemImage: "arrow.uturn.forward")
                 }
-                .disabled(!viewModel.canRedo)
+                .disabled(!viewModel.canRedo || isPhraseFocused)
                 .keyboardShortcut("Z", modifiers: [.command, .shift])
                 .help("Redo the last undone edit.")
 
@@ -1820,18 +1822,68 @@ struct ScreenshotEditorView: View {
         .listStyle(.sidebar)
     }
 
+    private func findSensitivePatterns() {
+        splitVisibility = .all
+        viewModel.selectedTool = .blur
+        viewModel.cancelSensitiveText()
+        viewModel.findSensitiveText()
+    }
+
+    private func showPhraseSearch() {
+        splitVisibility = .all
+        viewModel.selectedTool = .blur
+        if viewModel.redactionPhrase == nil { viewModel.setRedactionPhrase("") }
+        isPhraseFocused = true
+    }
+
+    private func submitPhraseSearch() {
+        guard viewModel.canSubmitRedactionPhrase else { return }
+        isPhraseFocused = false
+        viewModel.findSensitiveText()
+    }
+
+    private var phraseSearchField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            TextField("Name or phrase", text: Binding(
+                get: { viewModel.redactionPhrase ?? "" },
+                set: { if viewModel.redactionPhrase != nil { viewModel.setRedactionPhrase($0) } }
+            ))
+            .textFieldStyle(.roundedBorder)
+            .autocorrectionDisabled()
+            .privacySensitive()
+            .focused($isPhraseFocused)
+            .onAppear { isPhraseFocused = true }
+            .onSubmit(submitPhraseSearch)
+            Button("Find", action: submitPhraseSearch)
+                .disabled(!viewModel.canSubmitRedactionPhrase)
+            Text("Matches whole words on one line, ignoring case and extra spaces. Lenses are hidden during review.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     private var sensitiveTextControls: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button("Find sensitive text", action: viewModel.findSensitiveText)
+            Button("Find sensitive text", action: findSensitivePatterns)
                 .disabled(!viewModel.canFindSensitiveText)
                 .accessibilityHint("Uses on-device OCR to suggest emails, phone numbers, and IP addresses. Does not change the image.")
-            Text("Processed on this device. Suggestions may miss sensitive text; review before sharing.")
+            if viewModel.redactionPhrase == nil {
+                Button("Find name or phrase", action: showPhraseSearch)
+                    .disabled(!viewModel.canFindSensitiveText)
+            } else {
+                phraseSearchField
+            }
+            Text("On-device OCR can miss text, including wrapped phrases. Review the entire image before sharing.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if viewModel.isFindingSensitiveText {
                 ProgressView().controlSize(.small)
-                Button("Cancel", action: viewModel.invalidateSensitiveText)
+            }
+            if viewModel.isReviewingSensitiveText {
+                Button("Cancel", action: viewModel.cancelSensitiveText)
+                    .accessibilityHint("Clears the search and suggestions without applying redactions.")
             }
             if let status = viewModel.sensitiveTextStatus {
                 Text(status)
@@ -1848,14 +1900,19 @@ struct ScreenshotEditorView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("\(index + 1). \(suggestion.kind.rawValue)")
                             Text(suggestion.text)
+                                .privacySensitive()
                                 .font(.caption)
                                 .lineLimit(3)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    .accessibilityLabel("Review suggestion \(index + 1), \(suggestion.kind.rawValue): \(suggestion.text)")
+                    .accessibilityLabel("Review suggestion \(index + 1), \(suggestion.kind.rawValue): \(suggestion.text), \(suggestionLocation(suggestion))")
                     .accessibilityValue(suggestion.isApproved ? "Approved" : "Not approved")
-                    .accessibilityHint("Matches the numbered highlight on the image, \(Int(suggestion.rect.minX * 100)) percent from the left and \(Int(suggestion.rect.minY * 100)) percent from the top.")
+                    .accessibilityHint("Reveals the numbered highlight on the screenshot.")
+                    Text(suggestionLocation(suggestion))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                     HStack {
                         Button(suggestion.isApproved ? "Unapprove" : "Approve") {
                             viewModel.approveSensitiveText(suggestion.id)
@@ -1873,18 +1930,25 @@ struct ScreenshotEditorView: View {
                 Button("Apply approved redactions (\(viewModel.approvedSensitiveTextCount))", action: viewModel.applyApprovedSensitiveText)
                     .disabled(viewModel.approvedSensitiveTextCount == 0 || !viewModel.canFindSensitiveText)
                     .accessibilityValue("\(viewModel.approvedSensitiveTextCount) approved")
-                    .accessibilityHint("Adds opaque black redactions to approved regions. Can be undone. Unapproved suggestions are cleared.")
+                    .accessibilityHint("Adds opaque black redactions to approved regions in one undoable step. Unapproved suggestions are cleared.")
             }
         }
+        .buttonStyle(.bordered)
+    }
+
+    private func suggestionLocation(_ suggestion: SensitiveTextSuggestion) -> String {
+        let rect = viewModel.displayedRect(for: suggestion)
+        return "\(Int(100 * rect.minX))% from left, \(Int(100 * rect.minY))% from top"
     }
 
     private func revealSensitiveTextSuggestion() {
         guard let suggestion = viewModel.sensitiveTextSuggestions.first(where: { $0.id == viewModel.selectedSensitiveTextID }),
               viewportSize.width > 0, viewportSize.height > 0 else { return }
         let layout = viewModel.displayLayout(in: viewportSize, zoomScale: zoomScale, backingScale: backingScaleFactor)
+        let rect = viewModel.displayedRect(for: suggestion)
         panOffset = ScreenshotEditorZoomMath.clampedPan(
-            CGSize(width: layout.frameSize.width / 2 - layout.imageRect.minX - suggestion.rect.midX * layout.imageRect.width,
-                   height: layout.frameSize.height / 2 - layout.imageRect.minY - suggestion.rect.midY * layout.imageRect.height),
+            CGSize(width: layout.frameSize.width / 2 - layout.imageRect.minX - rect.midX * layout.imageRect.width,
+                   height: layout.frameSize.height / 2 - layout.imageRect.minY - rect.midY * layout.imageRect.height),
             contentSize: layout.frameSize,
             viewportSize: viewportSize
         )
@@ -3021,7 +3085,7 @@ struct ScreenshotEditorView: View {
     }
 
     private var isTextInputActive: Bool {
-        viewModel.isEditingText || isAnnotationTextFocused || isEmojiTextEntryFocused || isLookPickerPresented
+        viewModel.isEditingText || isAnnotationTextFocused || isEmojiTextEntryFocused || isPhraseFocused || isLookPickerPresented
     }
 
     private func fitZoom() {
@@ -3308,6 +3372,11 @@ struct ScreenshotEditorView: View {
         guard !isSaving, !viewModel.isReplacingImage else { return true }
         if isLookPickerPresented {
             isLookPickerPresented = false
+            return true
+        }
+        if viewModel.isReviewingSensitiveText {
+            isPhraseFocused = false
+            viewModel.cancelSensitiveText()
             return true
         }
         if !textFieldHasFocus && viewModel.cancelAnnotationDrag() { return true }

@@ -234,24 +234,34 @@
                 x:Name="Inspector"
                 Grid.Column="1"
                 Margin="12,0,12,0">
-                <!--  Opened from the Redact tool's "Find sensitive text" button in the inspector.  -->
                 <FlyoutBase.AttachedFlyout>
-                    <Flyout x:Name="SensitiveTextFlyout" Placement="RightEdgeAlignedTop"
+                    <Flyout x:Name="SensitiveTextFlyout" Placement="LeftEdgeAlignedTop"
                             Opened="OnSensitiveTextReviewOpened" Closed="OnSensitiveTextReviewClosed">
                         <ScrollViewer MaxHeight="520" VerticalScrollBarVisibility="Auto">
-                            <StackPanel Width="340" Spacing="12">
-                                <TextBlock Text="Find sensitive text" Style="{ThemeResource SubtitleTextBlockStyle}" />
-                                <TextBlock Text="Processed only on this device using Windows OCR. Suggestions may miss sensitive text. Review the entire image before sharing."
+                            <StackPanel Width="284" Spacing="10">
+                                <TextBlock x:Name="SensitiveTextTitle" TextWrapping="Wrap" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                                <TextBlock Text="On-device OCR can miss text, including wrapped phrases. Review the entire image before sharing."
                                            TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <StackPanel x:Name="PhraseSearchPanel" Spacing="6" Visibility="Collapsed">
+                                    <Border x:Name="PhraseInputHost" />
+                                    <TextBlock Text="Matches whole words on one line, ignoring case and extra spaces. Lenses are hidden during review."
+                                               TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button x:Name="SensitiveTextFindAgain" Content="Find again" Click="OnSensitiveTextFindAgain"
+                                            AutomationProperties.AutomationId="EditorSensitiveTextFindAgain" />
+                                    <Button Content="Cancel" Click="OnSensitiveTextCancel"
+                                            AutomationProperties.AutomationId="EditorSensitiveTextCancel" />
+                                </StackPanel>
                                 <ProgressBar x:Name="SensitiveTextProgress" IsIndeterminate="True" Visibility="Collapsed"
                                              AutomationProperties.Name="Finding sensitive text locally" />
                                 <TextBlock x:Name="SensitiveTextStatus" TextWrapping="Wrap"
                                            AutomationProperties.LiveSetting="Polite" />
                                 <StackPanel x:Name="SensitiveTextReviewPanel" Spacing="12" Visibility="Collapsed">
-                                    <TextBlock x:Name="SensitiveTextPosition" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                                    <TextBlock x:Name="SensitiveTextPosition" TextWrapping="Wrap" Style="{ThemeResource BodyStrongTextBlockStyle}" />
                                     <TextBlock x:Name="SensitiveTextValue" TextWrapping="Wrap"
                                                AutomationProperties.AutomationId="EditorSensitiveTextValue" />
-                                    <TextBlock x:Name="SensitiveTextDecision" AutomationProperties.LiveSetting="Polite" />
+                                    <TextBlock x:Name="SensitiveTextDecision" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                         <Button x:Name="SensitiveTextPrevious" Content="Previous" Click="OnSensitiveTextPrevious"
                                                 AutomationProperties.AutomationId="EditorSensitiveTextPrevious" />
@@ -270,9 +280,7 @@
                                 <Button x:Name="SensitiveTextApply" Content="Apply approved redactions" IsEnabled="False"
                                         Style="{ThemeResource AccentButtonStyle}" Click="OnSensitiveTextApply"
                                         AutomationProperties.AutomationId="EditorSensitiveTextApply" />
-                                <Button x:Name="SensitiveTextFindAgain" Content="Find again" Click="OnSensitiveTextFindAgain"
-                                        AutomationProperties.AutomationId="EditorSensitiveTextFindAgain" />
-                                <TextBlock Text="Nothing changes until you apply. Each black redaction can be undone with Ctrl+Z."
+                                <TextBlock Text="Nothing changes until you apply. Ctrl+Z undoes all masks from this batch."
                                            TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}"
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </StackPanel>

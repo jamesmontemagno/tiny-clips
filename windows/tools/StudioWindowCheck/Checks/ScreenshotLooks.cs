@@ -258,6 +258,30 @@ internal sealed partial class WindowChecks
         _report.Check("history preserves the next number even after an earlier badge was deleted",
             other.AddCounterAnnotation(new Point(55, 50)).Number == 2);
         await CheckReplacementAsync(editor, other);
+
+        await editor.LoadAsync(image);
+        editor.PlaceLens(new Point(160, 120));
+        var originalLens = editor.Annotations.Single();
+        SensitiveTextSuggestion[] approved =
+        [
+            new("Name or phrase", "Ann Lee", new Rect(152, 105, 16, 30)),
+            new("Name or phrase", "ANN LEE", new Rect(32, 40, 40, 16)),
+        ];
+        using var scan = editor.CaptureRenderSnapshot(includeBackground: false, includeLenses: false);
+        _report.Check("phrase scan omits the lens without removing it", scan.State.Annotations.IsEmpty);
+        await editor.ApplyCropAsync(new PixelRect(10, 10, 280, 200));
+        await editor.ApplyCropAsync(null);
+        _report.Check("widening back to the original size does not revive old matches",
+            !editor.ApplySensitiveTextRedactions(scan.Revision, approved) && editor.Annotations.Single() == originalLens);
+        using var fresh = editor.CaptureRenderSnapshot(includeBackground: false, includeLenses: false);
+        _report.Check("Apply covers both matches before the lens resamples",
+            editor.ApplySensitiveTextRedactions(fresh.Revision, approved)
+            && editor.CaptureLensPreview(originalLens).Masks.SequenceEqual(approved.Select(s => s.Bounds)));
+        var redacted = await Render();
+        await editor.UndoAsync();
+        _report.Check("one Undo removes the entire batch, not the lens", editor.Annotations.Single() == originalLens);
+        await editor.RedoAsync();
+        _report.Check("one Redo restores the same protected Copy and Save pixels", (await Render()).SequenceEqual(redacted));
     }
 
     // Reuse both real editors and the crop, image background, mask and lens from the style check.
@@ -332,6 +356,13 @@ internal sealed partial class WindowChecks
         try { using var lease = sameSize.Source.Acquire(); }
         catch (ObjectDisposedException) { released = true; }
         _report.Check("branching history releases a discarded source", released && !editor.CanRedo);
+
+        SensitiveTextSuggestion[] matches = [new("Name or phrase", "Ann Lee", new Rect(32, 40, 40, 16))];
+        _report.Check("matches from before replacement cannot be applied",
+            !editor.ApplySensitiveTextRedactions(oldRevision, matches));
+        _report.Check("applying fresh matches requires another privacy review",
+            editor.ConfirmPrivacy(editor.Revision) && editor.ApplySensitiveTextRedactions(editor.Revision, matches)
+            && editor.NeedsPrivacyReview && !editor.CanPublish);
     }
 
     private static void PressStyleButton(Button action)

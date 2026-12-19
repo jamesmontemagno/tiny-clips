@@ -177,7 +177,7 @@ public sealed partial class ScreenshotEditorWindow
                 if (find)
                 {
                     _controller.SetTool(EditTool.Redact);
-                    SensitiveTextFlyout.ShowAt(ReviewButton);
+                    ShowSensitiveTextReview(phraseSearch: false);
                 }
             }
         }
