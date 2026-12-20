@@ -996,7 +996,8 @@ class VideoRecorder: NSObject, @unchecked Sendable {
         recordSystemAudio: Bool,
         recordMicrophone: Bool,
         selectedMicrophoneID: String,
-        requestMicrophonePermission: Bool = true
+        requestMicrophonePermission: Bool = true,
+        showsCursor: Bool = true
     ) async throws {
         debugLifecycle("start requested")
         let preparedTarget = try await target.prepare(alwaysExcluding: alwaysExcludedWindows)
@@ -1007,7 +1008,8 @@ class VideoRecorder: NSObject, @unchecked Sendable {
         let settings = CaptureSettings.shared
         config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(settings.videoFrameRate))
         videoFallbackFrameDuration = config.minimumFrameInterval
-        config.showsCursor = true
+        // A Studio recording leaves the pointer out and Studio draws it from the recorded events.
+        config.showsCursor = showsCursor
         config.queueDepth = 8
         config.pixelFormat = kCVPixelFormatType_32BGRA
 

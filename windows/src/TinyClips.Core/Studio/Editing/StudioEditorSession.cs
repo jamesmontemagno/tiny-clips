@@ -287,6 +287,12 @@ public sealed partial class StudioEditorSession
     /// <summary>Whether the recording has pointer positions for a zoom to follow. One of a window has none.</summary>
     public bool HasPointerPositions => _events.Cursor is { Length: > 0 };
 
+    /// <summary>
+    /// Whether the selected clip was recorded without the pointer in its video, so Studio draws
+    /// it and its pointer settings apply (section 6.11).
+    /// </summary>
+    public bool HasStudioPointer => StudioPointer.IsDrawnByStudio(_events);
+
     // Text
 
     /// <summary>The project name, or "Untitled recording".</summary>
@@ -965,6 +971,16 @@ public sealed partial class StudioEditorSession
     public void SetClickRingsEnabled(bool isEnabled) => Edit(model => model.SetClickRingsEnabled(isEnabled));
 
     public void SetBrandingEnabled(bool isEnabled) => Edit(model => model.SetBrandingEnabled(isEnabled));
+
+    public void SetCursorEnabled(bool isEnabled) => Edit(model => model.SetCursorEnabled(isEnabled));
+
+    public void SetCursorSize(double size) => Edit(model => model.SetCursorSize(size));
+
+    public void SetCursorSmoothing(double smoothing) => Edit(model => model.SetCursorSmoothing(smoothing));
+
+    public void SetCursorHideWhenIdle(bool hide) => Edit(model => model.SetCursorHideWhenIdle(hide));
+
+    public void SetCursorIdleDelay(double seconds) => Edit(model => model.SetCursorIdleDelay(seconds));
 
     // Zooms. An index is a zoom's place in Project.Zooms, which is kept in time order. Every edit
     // answers with the place the zoom has afterwards, or none when it is gone. An edit that is

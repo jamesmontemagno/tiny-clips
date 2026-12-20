@@ -186,6 +186,29 @@ final class StudioCaptureEventsTests: XCTestCase {
         ])
     }
 
+    func testCursorSamplesKeepAShapeOrHiddenChangeAtTheSamePoint() {
+        let point = CGPoint(x: 20, y: 20)
+        let samples = [
+            StudioCaptureCursorSampleInput(t: 0, point: point, shape: "1"),
+            StudioCaptureCursorSampleInput(t: 0.1, point: point, shape: "1"),
+            StudioCaptureCursorSampleInput(t: 0.2, point: point, shape: "2"),
+            StudioCaptureCursorSampleInput(t: 0.3, point: point, shape: "2", hidden: true),
+            StudioCaptureCursorSampleInput(t: 0.4, point: point, shape: "2", hidden: false),
+        ]
+
+        let cursor = StudioCaptureEvents.normalizedCursorSamples(
+            samples,
+            captureRect: CGRect(x: 10, y: 20, width: 100, height: 100)
+        )
+
+        XCTAssertEqual(cursor, [
+            StudioCursorSample(t: 0, x: 0.1, y: 0, shape: "1"),
+            StudioCursorSample(t: 0.2, x: 0.1, y: 0, shape: "2"),
+            StudioCursorSample(t: 0.3, x: 0.1, y: 0, shape: "2", hidden: true),
+            StudioCursorSample(t: 0.4, x: 0.1, y: 0, shape: "2"),
+        ])
+    }
+
     func testCursorSamplesCanFallOutsideCaptureRect() {
         let cursor = StudioCaptureEvents.normalizedCursorSamples(
             [StudioCaptureCursorSampleInput(t: 1, point: CGPoint(x: 0, y: 220))],
@@ -387,5 +410,48 @@ final class StudioCaptureEventsTests: XCTestCase {
         XCTAssertEqual(events.clicks, [StudioClickEvent(t: 1, x: 0.2, y: 0.3, button: .other)])
         XCTAssertEqual(events.cursor, [StudioCursorSample(t: 2, x: 0.4, y: 0.5)])
         XCTAssertEqual(events.cameraCorners, [StudioCameraCornerEvent(t: 0, corner: .bottomRight)])
+        XCTAssertNil(events.capture.cursorInVideo)
+        XCTAssertNil(events.pointerTrack)
+    }
+
+    func testARecordingWithoutThePointerSaysSoEvenWithoutImages() throws {
+        let events = StudioCaptureEvents.makeEvents(
+            captureWidth: 100,
+            captureHeight: 50,
+            captureScale: 2,
+            captureKind: .display,
+            clicks: [],
+            cursor: [StudioCursorSample(t: 0, x: 0.5, y: 0.5)],
+            cursorInVideo: false,
+            cameraCorners: []
+        )
+
+        XCTAssertEqual(events.capture.cursorInVideo, false)
+        XCTAssertNil(StudioPointer.state(at: 0, events: events, overlay: StudioCursorOverlay()))
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: StudioJSON.makeEncoder().encode(events)) as? [String: Any])
+        XCTAssertEqual((json["capture"] as? [String: Any])?["cursorInVideo"] as? Bool, false)
+        XCTAssertNil(json["cursorShapes"])
+    }
+
+    func testEventsWithoutThePointerInTheVideoCarryItsImages() throws {
+        let shape = StudioCursorShape(id: "1", image: "iVBORw0KGgo=", width: 17, height: 23, hotX: 4, hotY: 3)
+        let events = StudioCaptureEvents.makeEvents(
+            captureWidth: 100,
+            captureHeight: 50,
+            captureScale: 2,
+            captureKind: .display,
+            clicks: [],
+            cursor: [StudioCursorSample(t: 0, x: 0.5, y: 0.5, shape: "1")],
+            cursorShapes: [shape],
+            cursorInVideo: false,
+            cameraCorners: []
+        )
+
+        XCTAssertEqual(events.capture.cursorInVideo, false)
+        XCTAssertEqual(events.cursorShapes, [shape])
+        XCTAssertNotNil(events.pointerTrack)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: StudioJSON.makeEncoder().encode(events)) as? [String: Any])
+        XCTAssertEqual((json["capture"] as? [String: Any])?["cursorInVideo"] as? Bool, false)
+        XCTAssertEqual((json["cursorShapes"] as? [[String: Any]])?.first?["hotX"] as? Double, 4)
     }
 }

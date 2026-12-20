@@ -912,6 +912,9 @@ private struct StudioInspectorView: View {
             Toggle("Click highlights", isOn: clickRingsBinding)
                 .toggleStyle(.checkbox)
                 .help("Draws a ring where each mouse click happened")
+            if viewModel.drawsPointer {
+                pointerGroup
+            }
         }
         cropGroup(
             name: "Screen crop",
@@ -1416,6 +1419,92 @@ private struct StudioInspectorView: View {
             get: { camera.cutout },
             set: { viewModel.setCameraCutout($0) }
         )
+    }
+
+    private static let pointerSizes: [(value: Double, name: String)] = [
+        (0.75, "75%"), (1, "100%"), (1.25, "125%"), (1.5, "150%"), (2, "200%"), (3, "300%"),
+    ]
+    private static let pointerSmoothings: [(value: Double, name: String)] = [
+        (0, "Off"), (0.25, "Low"), (0.5, "Medium"), (0.75, "High"), (1, "Max"),
+    ]
+    private static let pointerIdleDelays: [(value: Double, name: String)] = [
+        (1, "1 s"), (2, "2 s"), (3, "3 s"), (5, "5 s"),
+    ]
+
+    /// The pointer Studio draws for a recording made without it. Each choice is one edit, so
+    /// the pickers need no gesture fast path.
+    @ViewBuilder
+    private var pointerGroup: some View {
+        let cursor = viewModel.project?.overlays.cursor ?? StudioCursorOverlay()
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Pointer")
+                .font(.subheadline.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            Toggle("Show pointer", isOn: Binding(
+                get: { cursor.enabled },
+                set: { viewModel.setCursorOverlayEnabled($0) }
+            ))
+            .toggleStyle(.checkbox)
+            .help("Draws the mouse pointer over the recording")
+            Group {
+                pointerPicker(
+                    "Size",
+                    value: cursor.size,
+                    presets: Self.pointerSizes,
+                    custom: { percentText($0) },
+                    set: { viewModel.setCursorOverlaySize($0) }
+                )
+                .help("How large the pointer is drawn, relative to its size on screen")
+                pointerPicker(
+                    "Smoothing",
+                    value: cursor.smoothing,
+                    presets: Self.pointerSmoothings,
+                    custom: { percentText($0) },
+                    set: { viewModel.setCursorOverlaySmoothing($0) }
+                )
+                .help("Smooths out shaky pointer movement. Clicks stay where they happened.")
+                Toggle("Hide when idle", isOn: Binding(
+                    get: { cursor.hideWhenIdle },
+                    set: { viewModel.setCursorOverlayHideWhenIdle($0) }
+                ))
+                .toggleStyle(.checkbox)
+                .help("Fades the pointer out while it rests")
+                pointerPicker(
+                    "Idle delay",
+                    value: cursor.idleDelay,
+                    presets: Self.pointerIdleDelays,
+                    custom: { String(format: "%.1f s", $0) },
+                    set: { viewModel.setCursorOverlayIdleDelay($0) }
+                )
+                .disabled(!cursor.hideWhenIdle)
+                .help("How long the pointer rests before it fades out")
+            }
+            .disabled(!cursor.enabled)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Pointer")
+    }
+
+    /// A menu of preset values. A stored value that matches none shows as Custom rather than
+    /// being snapped to a preset.
+    private func pointerPicker(
+        _ title: String,
+        value: Double,
+        presets: [(value: Double, name: String)],
+        custom: (Double) -> String,
+        set: @escaping (Double) -> Void
+    ) -> some View {
+        let isPreset = presets.contains { $0.value == value }
+        return Picker(title, selection: Binding(get: { value }, set: set)) {
+            ForEach(presets, id: \.value) { preset in
+                Text(preset.name).tag(preset.value)
+            }
+            if !isPreset {
+                Text("Custom (\(custom(value)))").tag(value)
+            }
+        }
+        .pickerStyle(.menu)
+        .accessibilityLabel("Pointer \(title.lowercased())")
     }
 
     private var clickRingsBinding: Binding<Bool> {

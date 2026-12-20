@@ -10,7 +10,7 @@ import CoreMedia
 final class StudioRecordingCoordinator {
     let paths: StudioProjectPaths
 
-    private static let cursorSampleInterval: TimeInterval = 1.0 / 30.0
+    private static let cursorSampleInterval: TimeInterval = 1.0 / 60.0
 
     private let store: StudioProjectStore
     private var captureRegion: CaptureRegion
@@ -18,19 +18,27 @@ final class StudioRecordingCoordinator {
     private let initialCameraCorner: StudioAnchor
     private let clickVisualsEnabled: Bool
     private let configuredFrameRate: Double
+    /// Whether the screen is recorded without the pointer, so Studio draws it from the samples
+    /// and their pointer images (section 6.11 of the project format).
+    let drawsPointer: Bool
+    private let cursorShapes = StudioCursorShapeRecorder()
     private(set) var cursorTimer: Timer?
     private var cursorSamples: [StudioCaptureCursorSampleInput] = []
     private var completedProjectID: String?
     private var keepsUnfinishedFolder = false
 
-    /// - Parameter frameRate: The frame rate the screen recording is made at.
+    /// - Parameters:
+    ///   - frameRate: The frame rate the screen recording is made at.
+    ///   - drawsPointer: Whether the screen is recorded without the pointer. The coordinator then
+    ///     records the pointer's images too.
     init(
         store: StudioProjectStore = .shared,
         captureRegion: CaptureRegion,
         captureKind: StudioCaptureKind,
         initialCameraCorner: StudioAnchor,
         clickVisualsEnabled: Bool,
-        frameRate: Int
+        frameRate: Int,
+        drawsPointer: Bool = false
     ) throws {
         self.store = store
         self.captureRegion = captureRegion
@@ -38,6 +46,7 @@ final class StudioRecordingCoordinator {
         self.initialCameraCorner = initialCameraCorner
         self.clickVisualsEnabled = clickVisualsEnabled
         self.configuredFrameRate = Double(frameRate)
+        self.drawsPointer = drawsPointer
         self.paths = try store.beginRecording()
         StudioMaintenance.recordingDidBegin(projectID: paths.id)
     }
@@ -64,6 +73,7 @@ final class StudioRecordingCoordinator {
     ) {
         stopCursorSampling()
         cursorSamples = []
+        cursorShapes.reset()
 
         let timer = Timer(timeInterval: Self.cursorSampleInterval, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
@@ -120,6 +130,11 @@ final class StudioRecordingCoordinator {
         let captureRect = CGRect(origin: .zero, size: captureRegion.sourceRect.size)
         let clicks = StudioCaptureEvents.normalizedClicks(clickSamples, captureRect: captureRect)
         let cursor = StudioCaptureEvents.normalizedCursorSamples(cursorSamples, captureRect: captureRect)
+        // Section 4: a recording made without the pointer says so, even if no image was seen.
+        let pointerShapes = drawsPointer ? cursorShapes.shapes : []
+        if drawsPointer, pointerShapes.isEmpty {
+            NSLog("TinyClips Studio recorded no pointer images for project \(paths.id); the recording has no pointer")
+        }
         let cameraCorners = StudioCaptureEvents.cameraCornerEvents(
             initialCorner: initialCameraCorner,
             changes: studioCameraCornerEvents(from: cameraCornerChanges)
@@ -131,6 +146,8 @@ final class StudioRecordingCoordinator {
             captureKind: captureKind,
             clicks: clicks,
             cursor: cursor,
+            cursorShapes: pointerShapes,
+            cursorInVideo: drawsPointer ? false : nil,
             cameraCorners: cameraCorners
         )
         let audioTracks = StudioCaptureEvents.screenAudioTracks(
@@ -154,11 +171,20 @@ final class StudioRecordingCoordinator {
             cameraCorners: cameraCorners
         )
 
-        // An events file listed in the timeline registry is required on reopen.
+        // An events file listed in the timeline registry is required on reopen. A recording made
+        // without the pointer keeps its only copy of the pointer there, so it needs one too.
         do {
-            try store.saveEvents(events, id: paths.id)
+            do {
+                try store.saveEvents(events, id: paths.id)
+            } catch where drawsPointer {
+                // The samples are still in memory; one retry covers a passing write failure.
+                try store.saveEvents(events, id: paths.id)
+            }
+        } catch where drawsPointer && !requiresCompleteLayers {
+            NSLog("TinyClips Studio could not save the pointer for project \(paths.id): \(error.localizedDescription)")
+            throw StudioEditorInputError("The pointer could not be saved, so this recording has no pointer: \(error.localizedDescription)")
         } catch where !requiresCompleteLayers {
-            // Standalone recordings can still open without pointer events.
+            // Standalone recordings with the pointer in their video can still open without events.
             NSLog("TinyClips Studio could not save events for project \(paths.id): \(error.localizedDescription)")
         }
         let project = try store.completeRecording(id: paths.id, request: request)
@@ -168,6 +194,7 @@ final class StudioRecordingCoordinator {
             try? FileManager.default.removeItem(at: cameraURL)
         }
         cursorSamples = []
+        cursorShapes.reset()
         // A finished project is a draft, which cleanup never removes by itself.
         StudioMaintenance.recordingDidEnd(projectID: paths.id)
 
@@ -215,11 +242,13 @@ final class StudioRecordingCoordinator {
         else {
             return
         }
+        let moved = cursorSamples.last?.point != point
+        let shape = drawsPointer ? cursorShapes.currentShapeID(pointerMoved: moved) : nil
         // A resting cursor adds nothing: samples are steps, so the last one still applies.
-        if let last = cursorSamples.last, last.point == point {
+        if let last = cursorSamples.last, !moved, last.shape == shape {
             return
         }
-        cursorSamples.append(StudioCaptureCursorSampleInput(t: max(0, time), point: point))
+        cursorSamples.append(StudioCaptureCursorSampleInput(t: max(0, time), point: point, shape: shape))
     }
 
     private func studioClickSamples(from events: [MouseClickEvent]) -> [StudioCaptureClickSample] {
@@ -321,5 +350,111 @@ final class StudioRecordingCoordinator {
             opacity: Double(style.opacity),
             duration: style.duration
         )
+    }
+}
+// MARK: - Pointer Images
+
+/// Records each pointer image the system shows during a Studio recording, once, and names it
+/// with a short id (section 4 of the project format).
+///
+/// It runs on every pointer sample, sixty times a second on the main run loop, so it stays cheap:
+/// a resting pointer is looked at only every few samples, a shape is recognized by hashing the
+/// pixels of its smallest image, and only a new shape is encoded as PNG.
+@MainActor
+final class StudioCursorShapeRecorder {
+    /// A recording that sees more images than this, such as a long busy animation, keeps the
+    /// last known one for the rest.
+    static let maximumShapes = 64
+    /// How often, in samples, a pointer that has not moved is looked at for a new image.
+    static let restingProbeInterval = 4
+
+    private struct Key: Hashable {
+        var pixels: Int
+        var pixelWidth: Int
+        var pixelHeight: Int
+        var width: Double
+        var height: Double
+        var hotX: Double
+        var hotY: Double
+    }
+
+    private(set) var shapes: [StudioCursorShape] = []
+    private var idsByKey: [Key: String] = [:]
+    private var lastID: String?
+    private var restingSamples = 0
+
+    func reset() {
+        shapes = []
+        idsByKey = [:]
+        lastID = nil
+        restingSamples = 0
+    }
+
+    /// The id of the pointer image showing now. When the system does not say, the last one
+    /// carries on, and before any the standard arrow is assumed.
+    func currentShapeID(pointerMoved: Bool) -> String? {
+        if !pointerMoved, lastID != nil {
+            restingSamples += 1
+            if restingSamples < Self.restingProbeInterval { return lastID }
+        }
+        restingSamples = 0
+        guard let cursor = NSCursor.currentSystem ?? (lastID == nil ? NSCursor.arrow : nil) else {
+            return lastID
+        }
+        if let id = shapeID(for: cursor) {
+            lastID = id
+        }
+        return lastID
+    }
+
+    private func shapeID(for cursor: NSCursor) -> String? {
+        let image = cursor.image
+        let size = image.size
+        guard size.width > 0, size.height > 0 else { return nil }
+        let bitmaps = image.representations.compactMap { $0 as? NSBitmapImageRep }
+        guard let small = bitmaps.min(by: { $0.pixelsWide < $1.pixelsWide })?.cgImage
+                ?? image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let data = small.dataProvider?.data
+        else { return nil }
+
+        var hasher = Hasher()
+        hasher.combine(bytes: UnsafeRawBufferPointer(start: CFDataGetBytePtr(data), count: CFDataGetLength(data)))
+        let hotSpot = cursor.hotSpot
+        let key = Key(
+            pixels: hasher.finalize(),
+            pixelWidth: small.width,
+            pixelHeight: small.height,
+            width: Double(size.width),
+            height: Double(size.height),
+            hotX: Double(hotSpot.x),
+            hotY: Double(hotSpot.y)
+        )
+        if let id = idsByKey[key] { return id }
+        guard shapes.count < Self.maximumShapes, let png = Self.png(of: image, bitmaps: bitmaps, fallback: small) else {
+            return nil
+        }
+
+        let id = String(shapes.count + 1)
+        // NSCursor's hot spot is in points from the image's top left, as section 4 wants.
+        shapes.append(StudioCursorShape(
+            id: id,
+            image: png.base64EncodedString(),
+            width: key.width,
+            height: key.height,
+            hotX: key.hotX,
+            hotY: key.hotY
+        ))
+        idsByKey[key] = id
+        return id
+    }
+
+    /// The image as PNG, at a size that still looks sharp on a Retina recording drawn larger:
+    /// the smallest bitmap at least four pixels a point wide, or else the largest there is.
+    private static func png(of image: NSImage, bitmaps: [NSBitmapImageRep], fallback: CGImage) -> Data? {
+        let wanted = Int((image.size.width * 4).rounded(.up))
+        let sorted = bitmaps.sorted { $0.pixelsWide < $1.pixelsWide }
+        let chosen = sorted.first(where: { $0.pixelsWide >= wanted }) ?? sorted.last
+        let cgImage = chosen?.cgImage ?? fallback
+        return NSBitmapImageRep(cgImage: cgImage).representation(using: .png, properties: [:])
     }
 }

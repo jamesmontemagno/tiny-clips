@@ -289,6 +289,7 @@ public sealed partial class StudioSceneRenderer : IDisposable
 
                         DrawLayer(screenBrush, picture.Width, picture.Height, screenRect, screen.Source, screen.CornerRadius, screenShape, mirror: false, request.Quality, picture.RotationDegrees);
                         DrawClickRings(project, request.Events, request.SourceTimeSeconds, screen, screenRect);
+                        DrawPointer(project, request.Events, request.SourceTimeSeconds, screen, screenRect);
                     }
                     finally
                     {
@@ -449,6 +450,7 @@ public sealed partial class StudioSceneRenderer : IDisposable
         DisposePeople();
         DisposeAnnotations();
         DisposeCaption();
+        DisposePointerImages();
         _badge?.Dispose();
         _underlay?.Dispose();
         _backgroundImage?.Dispose();

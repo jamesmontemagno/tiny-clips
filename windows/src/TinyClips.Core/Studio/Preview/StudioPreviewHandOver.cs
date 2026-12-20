@@ -178,6 +178,23 @@ internal static class StudioPreviewStillness
             }
         }
 
+        // The pointer Studio draws moves, fades and changes shape from one frame to the next.
+        if (StudioPointer.IsActive(project, events))
+        {
+            var shown = StudioPointer.TryGetState(project, events, from, out var pointer);
+            for (var frame = first + 1; frame <= last; frame++)
+            {
+                if (StudioPointer.TryGetState(project, events, StudioPreviewTimeMath.FrameMiddle(frame, frameRate), out var next) != shown
+                    || (shown && (!string.Equals(next.Shape, pointer.Shape, StringComparison.Ordinal)
+                        || Math.Abs(next.X - pointer.X) > SourceTolerance
+                        || Math.Abs(next.Y - pointer.Y) > SourceTolerance
+                        || Math.Abs(next.Opacity - pointer.Opacity) > ShareTolerance)))
+                {
+                    return false;
+                }
+            }
+        }
+
         // A caption that comes or goes names the frame it does so at.
         if (project.Overlays.Captions.Enabled)
         {

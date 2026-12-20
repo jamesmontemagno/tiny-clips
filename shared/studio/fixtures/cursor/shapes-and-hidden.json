@@ -1,0 +1,250 @@
+{
+  "description": "The shape is the latest sample's, as a step even while the position glides. A hidden sample, a sample without a shape, and a shape that is not in cursorShapes draw nothing.",
+  "project": {
+    "schemaVersion": 1,
+    "id": "00000000-0000-4000-8000-000000000909",
+    "name": "Shapes and hidden",
+    "createdAt": "2026-10-02T22:41:00Z",
+    "modifiedAt": "2026-10-02T22:41:00Z",
+    "lastOpenedAt": "2026-10-02T22:41:00Z",
+    "app": {
+      "platform": "windows",
+      "version": "1.9.0"
+    },
+    "keepSources": false,
+    "sources": {
+      "screen": {
+        "file": "screen.mp4",
+        "width": 1920,
+        "height": 1080,
+        "frameRate": 30,
+        "duration": 20,
+        "external": false
+      },
+      "camera": null,
+      "events": "events.json"
+    },
+    "canvas": {
+      "aspect": "auto",
+      "padding": 0,
+      "background": {
+        "style": "gradient",
+        "preset": "ocean",
+        "primary": "#2687E8",
+        "secondary": "#2EE0BF",
+        "image": null
+      }
+    },
+    "screen": {
+      "cornerRadius": 0,
+      "shadow": 0,
+      "crop": null
+    },
+    "camera": {
+      "shape": "circle",
+      "cornerRadius": 0.12,
+      "mirror": true,
+      "borderWidth": 0,
+      "borderColor": "#FFFFFF",
+      "shadow": 0.35,
+      "crop": null,
+      "cutout": "none"
+    },
+    "scenes": [
+      {
+        "start": 0,
+        "layout": "screen",
+        "bubble": {
+          "anchor": "bottomRight",
+          "size": 0.24,
+          "offsetX": 0,
+          "offsetY": 0
+        },
+        "split": {
+          "cameraSide": "trailing",
+          "cameraFraction": 0.3
+        },
+        "transition": {
+          "kind": "cut",
+          "duration": 0.35
+        }
+      }
+    ],
+    "zooms": [],
+    "edits": {
+      "trimStart": 0,
+      "trimEnd": null,
+      "cuts": [],
+      "speed": []
+    },
+    "audio": {
+      "muted": false,
+      "systemVolume": 1,
+      "microphoneVolume": 1
+    },
+    "overlays": {
+      "clicks": {
+        "enabled": true,
+        "color": "#0A84FF",
+        "size": 40,
+        "strokeWidth": 3,
+        "opacity": 0.85,
+        "duration": 0.45
+      },
+      "branding": false
+    },
+    "exports": []
+  },
+  "events": {
+    "schemaVersion": 1,
+    "capture": {
+      "width": 1920,
+      "height": 1080,
+      "scale": 1.0,
+      "kind": "display",
+      "cursorInVideo": false
+    },
+    "clicks": [],
+    "cursor": [
+      {
+        "t": 0,
+        "x": 0.2,
+        "y": 0.2,
+        "shape": "1"
+      },
+      {
+        "t": 1,
+        "x": 0.4,
+        "y": 0.4,
+        "shape": "2"
+      },
+      {
+        "t": 2,
+        "x": 0.4,
+        "y": 0.4,
+        "shape": "2",
+        "hidden": true
+      },
+      {
+        "t": 3,
+        "x": 0.5,
+        "y": 0.5
+      },
+      {
+        "t": 4,
+        "x": 0.5,
+        "y": 0.5,
+        "shape": "9"
+      },
+      {
+        "t": 5,
+        "x": 0.6,
+        "y": 0.6,
+        "shape": "1"
+      }
+    ],
+    "cameraCorners": [],
+    "markers": [],
+    "cursorShapes": [
+      {
+        "id": "1",
+        "image": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==",
+        "width": 17,
+        "height": 23,
+        "hotX": 4,
+        "hotY": 4
+      },
+      {
+        "id": "2",
+        "image": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==",
+        "width": 9,
+        "height": 18,
+        "hotX": 4.5,
+        "hotY": 9
+      }
+    ]
+  },
+  "cases": [
+    {
+      "time": 0.95,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.2444444444444444,
+        "y": 0.2444444444444444,
+        "shape": "1",
+        "opacity": 1.0,
+        "rect": {
+          "x": 465.33333333333326,
+          "y": 259.99999999999994,
+          "width": 17.0,
+          "height": 23.0
+        }
+      }
+    },
+    {
+      "time": 1.05,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.3555555555555556,
+        "y": 0.3555555555555556,
+        "shape": "2",
+        "opacity": 1.0,
+        "rect": {
+          "x": 678.1666666666667,
+          "y": 375.00000000000006,
+          "width": 9.0,
+          "height": 18.0
+        }
+      }
+    },
+    {
+      "time": 2.5,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": null
+    },
+    {
+      "time": 3.5,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": null
+    },
+    {
+      "time": 4.5,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": null
+    },
+    {
+      "time": 5.5,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.6,
+        "y": 0.6,
+        "shape": "1",
+        "opacity": 1.0,
+        "rect": {
+          "x": 1148.0,
+          "y": 644.0,
+          "width": 17.0,
+          "height": 23.0
+        }
+      }
+    }
+  ]
+}

@@ -2534,6 +2534,83 @@ final class StudioProjectTests: XCTestCase {
         StudioFlatProjectRequest(videoURL: videoURL, width: 1920, height: 1080, duration: 5, appVersion: "1.0")
     }
 
+    func testCursorOverlayDefaultsWhenMissingOrNullAndKeepsUnknownKeys() throws {
+        let decoder = StudioJSON.makeDecoder()
+        let missing = try decoder.decode(StudioOverlays.self, from: Data("{}".utf8))
+        XCTAssertEqual(missing.cursor, StudioCursorOverlay())
+        XCTAssertEqual(missing.cursor.size, 1)
+        XCTAssertEqual(missing.cursor.smoothing, 0.5)
+        XCTAssertEqual(missing.cursor.idleDelay, 2)
+        XCTAssertTrue(missing.cursor.enabled)
+        XCTAssertFalse(missing.cursor.hideWhenIdle)
+        XCTAssertEqual(try decoder.decode(StudioOverlays.self, from: Data(#"{"cursor":null}"#.utf8)).cursor, StudioCursorOverlay())
+
+        let json = #"{"cursor":{"enabled":false,"size":2,"smoothing":0,"hideWhenIdle":true,"idleDelay":5,"future":"kept"}}"#
+        let overlays = try decoder.decode(StudioOverlays.self, from: Data(json.utf8))
+        XCTAssertEqual(overlays.cursor.enabled, false)
+        XCTAssertEqual(overlays.cursor.size, 2)
+        XCTAssertEqual(overlays.cursor.smoothing, 0)
+        XCTAssertTrue(overlays.cursor.hideWhenIdle)
+        XCTAssertEqual(overlays.cursor.idleDelay, 5)
+        let encoded = try XCTUnwrap(JSONSerialization.jsonObject(with: StudioJSON.makeEncoder().encode(overlays)) as? [String: Any])
+        let cursor = try XCTUnwrap(encoded["cursor"] as? [String: Any])
+        XCTAssertEqual(cursor["future"] as? String, "kept")
+        XCTAssertEqual(cursor["idleDelay"] as? Double, 5)
+        XCTAssertEqual(try decoder.decode(StudioOverlays.self, from: StudioJSON.makeEncoder().encode(overlays)), overlays)
+    }
+
+    func testPointerEventFieldsRoundTripAndOldFilesStayAsTheyWere() throws {
+        let old = #"{"schemaVersion":1,"capture":{"width":100,"height":50,"scale":2,"kind":"display"},"cursor":[{"t":0,"x":0.1,"y":0.2}]}"#
+        let oldEvents = try StudioJSON.makeDecoder().decode(StudioEvents.self, from: Data(old.utf8))
+        XCTAssertNil(oldEvents.capture.cursorInVideo)
+        XCTAssertNil(oldEvents.pointerTrack)
+        let oldJSON = try XCTUnwrap(EventDocument.encode(EventDocument(events: oldEvents)) as? [String: Any])
+        XCTAssertNil((oldJSON["capture"] as? [String: Any])?["cursorInVideo"])
+        XCTAssertNil(oldJSON["cursorShapes"])
+        let oldSample = try XCTUnwrap((oldJSON["cursor"] as? [[String: Any]])?.first)
+        XCTAssertNil(oldSample["shape"])
+        XCTAssertNil(oldSample["hidden"])
+
+        let new = """
+        {"schemaVersion":1,
+         "capture":{"width":100,"height":50,"scale":2,"kind":"display","cursorInVideo":false},
+         "cursor":[{"t":0,"x":0.1,"y":0.2,"shape":"1"},{"t":1,"x":0.1,"y":0.2,"shape":"1","hidden":true},{"t":2,"x":0.3,"y":0.2,"hidden":false}],
+         "cursorShapes":[{"id":"1","image":"AAAA","width":17,"height":23,"hotX":4,"hotY":3,"tint":"kept"}]}
+        """
+        let events = try StudioJSON.makeDecoder().decode(StudioEvents.self, from: Data(new.utf8))
+        XCTAssertEqual(events.capture.cursorInVideo, false)
+        XCTAssertEqual(events.cursor.map(\.shape), ["1", "1", nil])
+        XCTAssertEqual(events.cursor.map(\.isHidden), [false, true, false])
+        XCTAssertEqual(events.cursorShapes.first?.hotY, 3)
+        XCTAssertNotNil(events.pointerTrack)
+        let json = try XCTUnwrap(EventDocument.encode(EventDocument(events: events)) as? [String: Any])
+        XCTAssertEqual((json["capture"] as? [String: Any])?["cursorInVideo"] as? Bool, false)
+        let samples = try XCTUnwrap(json["cursor"] as? [[String: Any]])
+        XCTAssertEqual(samples[1]["hidden"] as? Bool, true)
+        XCTAssertNil(samples[2]["hidden"])
+        XCTAssertEqual((json["cursorShapes"] as? [[String: Any]])?.first?["tint"] as? String, "kept")
+    }
+
+    func testAPointerSettingChangeIsOneUndoStep() {
+        var model = StudioEditorModel(project: makeProject(id: validID))
+        let before = model.project.overlays.cursor
+        model.setCursorOverlaySize(2)
+        model.setCursorOverlayHideWhenIdle(true)
+        model.setCursorOverlayIdleDelay(60)
+        XCTAssertEqual(model.project.overlays.cursor.size, 2)
+        XCTAssertTrue(model.project.overlays.cursor.hideWhenIdle)
+        XCTAssertEqual(model.project.overlays.cursor.idleDelay, StudioPointer.longestIdleDelay)
+        model.undo()
+        XCTAssertEqual(model.project.overlays.cursor.idleDelay, 2)
+        XCTAssertTrue(model.project.overlays.cursor.hideWhenIdle)
+        model.undo()
+        XCTAssertFalse(model.project.overlays.cursor.hideWhenIdle)
+        XCTAssertEqual(model.project.overlays.cursor.size, 2)
+        model.undo()
+        XCTAssertEqual(model.project.overlays.cursor, before)
+        XCTAssertFalse(model.canUndo)
+    }
+
     private func makeProject(id: String) -> StudioProject {
         StudioProject(
             id: id,

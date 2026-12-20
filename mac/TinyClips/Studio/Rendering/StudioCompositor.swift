@@ -96,6 +96,7 @@ private final class StudioCompositorImageCache: @unchecked Sendable {
         case branding
         case annotation
         case caption
+        case pointer
     }
 
     static let shared = StudioCompositorImageCache()
@@ -118,6 +119,7 @@ private final class StudioCompositorImageCache: @unchecked Sendable {
         .branding: Bucket(capacity: 2),
         .annotation: Bucket(capacity: 16),
         .caption: Bucket(capacity: 3),
+        .pointer: Bucket(capacity: 16),
     ]
 
     /// The measured size of an annotation's text. Shaping text is far slower than drawing it, and
@@ -387,6 +389,21 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
                         screenSourceWidth: snapshot.project.sources.screen.width
                     ),
                     color: snapshot.project.overlays.clicks.color,
+                    clippedTo: alignedScreen,
+                    shape: screenShape,
+                    over: layer,
+                    renderSize: renderSize
+                )
+            }
+            // Section 6.7: the pointer goes over the click rings, inside the screen card.
+            if let pointer = StudioPointer.drawing(
+                at: sourceTime,
+                project: snapshot.project,
+                events: snapshot.events,
+                frame: frame
+            ) {
+                layer = drawPointer(
+                    pointer,
                     clippedTo: alignedScreen,
                     shape: screenShape,
                     over: layer,
@@ -700,6 +717,90 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             output = clippedRing.composited(over: output)
         }
         return output
+    }
+
+    /// Draws the pointer image into its rect (section 6.11), scaled with Lanczos so a small
+    /// image enlarged by zoom stays smooth, and clipped to the screen card like the click rings.
+    private func drawPointer(
+        _ pointer: StudioPointerDrawing,
+        clippedTo screen: StudioResolvedScreen,
+        shape: StudioCameraShape,
+        over image: CIImage,
+        renderSize: CGSize
+    ) -> CIImage {
+        let opacity = StudioCanvasMath.clamped(pointer.state.opacity, 0, 1)
+        let target = StudioRenderGeometry.ciRect(forTopLeftRect: pointer.rect, renderSize: renderSize)
+        guard opacity > 0,
+              target.width.isFinite, target.height.isFinite,
+              target.width > 0, target.height > 0,
+              target.width <= 8192, target.height <= 8192,
+              let source = pointerImage(for: pointer.state.shape)
+        else { return image }
+        let extent = source.extent
+        guard extent.width > 0, extent.height > 0 else { return image }
+
+        let scaleY = target.height / extent.height
+        let scaleX = target.width / extent.width
+        var scaled = source.applyingFilter(
+            "CILanczosScaleTransform",
+            parameters: [
+                kCIInputScaleKey: scaleY,
+                kCIInputAspectRatioKey: scaleX / scaleY,
+            ]
+        )
+        let scaledExtent = scaled.extent
+        scaled = scaled.transformed(by: CGAffineTransform(
+            translationX: target.minX - scaledExtent.minX,
+            y: target.minY - scaledExtent.minY
+        ))
+        if opacity < 1 {
+            scaled = faded(scaled, opacity: opacity)
+        }
+
+        let clipped: CIImage
+        if let clipMask = translatedMask(
+            for: screen.rect,
+            radius: screen.cornerRadius,
+            shape: shape,
+            renderSize: renderSize
+        ) {
+            clipped = scaled.applyingFilter(
+                "CIBlendWithAlphaMask",
+                parameters: [
+                    kCIInputBackgroundImageKey: clearImage(extent: CGRect(origin: .zero, size: renderSize)),
+                    kCIInputMaskImageKey: clipMask,
+                ]
+            )
+        } else {
+            clipped = scaled.cropped(to: StudioRenderGeometry.ciRect(forTopLeftRect: screen.rect, renderSize: renderSize))
+        }
+        return clipped.composited(over: image)
+    }
+
+    /// The pointer image decoded once from its PNG and redrawn premultiplied in device RGB, like
+    /// every other image the compositor draws.
+    private func pointerImage(for shape: StudioCursorShape) -> CIImage? {
+        let key = "\(shape.id)#\(shape.image.utf8.count)#\(shape.image.hashValue)"
+        return StudioCompositorImageCache.shared.image(for: key, in: .pointer) {
+            guard let data = Data(base64Encoded: shape.image, options: .ignoreUnknownCharacters),
+                  let imageSource = CGImageSourceCreateWithData(data as CFData, nil),
+                  let decoded = CGImageSourceCreateImageAtIndex(imageSource, 0, nil),
+                  decoded.width > 0, decoded.height > 0,
+                  decoded.width <= 1024, decoded.height <= 1024,
+                  let context = CGContext(
+                      data: nil,
+                      width: decoded.width,
+                      height: decoded.height,
+                      bitsPerComponent: 8,
+                      bytesPerRow: 0,
+                      space: CGColorSpaceCreateDeviceRGB(),
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                  )
+            else { return nil }
+            context.interpolationQuality = .high
+            context.draw(decoded, in: CGRect(x: 0, y: 0, width: decoded.width, height: decoded.height))
+            return context.makeImage().map { CIImage(cgImage: $0) }
+        }
     }
 
     private func drawBorder(

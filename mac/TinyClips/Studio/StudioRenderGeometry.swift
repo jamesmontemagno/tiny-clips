@@ -179,12 +179,7 @@ enum StudioRenderGeometry {
             x: screen.rect.x + normalizedX * screen.rect.width,
             y: screen.rect.y + normalizedY * screen.rect.height
         )
-        let captureWidth = capture.width > 0 ? Double(capture.width) : Double(screenSourceWidth ?? 0)
-        let sourceWidth = screenSourceWidth.map { max(1, Double($0)) } ?? max(1, captureWidth)
-        let sourcePixelsPerCapturePoint = captureWidth > 0 ? sourceWidth / captureWidth : 1
-        let visibleSourcePixels = max(1, sourceWidth * source.width)
-        let sourcePixelsPerCanvasPixel = visibleSourcePixels / max(screen.rect.width, 1)
-        let pointScale = max(0.000_001, capture.scale) * sourcePixelsPerCapturePoint / sourcePixelsPerCanvasPixel
+        let pointScale = canvasPixelsPerCapturePoint(screen: screen, capture: capture, screenSourceWidth: screenSourceWidth)
         let baseSize = max(0, overlay.size) * pointScale
         let radius = (baseSize / 2.0) + (baseSize * 0.58 * progress)
         let opacity = max(0, (1 - progress) * StudioCanvasMath.clamped(overlay.opacity, 0, 1))
@@ -194,6 +189,21 @@ enum StudioRenderGeometry {
             strokeWidth: max(0, overlay.strokeWidth) * pointScale,
             opacity: opacity
         )
+    }
+
+    /// `k` of section 6.7: canvas pixels per point of the captured screen. Click rings and the
+    /// pointer (section 6.11) are sized with it.
+    static func canvasPixelsPerCapturePoint(
+        screen: StudioResolvedScreen,
+        capture: StudioCaptureInfo,
+        screenSourceWidth: Int? = nil
+    ) -> Double {
+        let captureWidth = capture.width > 0 ? Double(capture.width) : Double(screenSourceWidth ?? 0)
+        let sourceWidth = screenSourceWidth.map { max(1, Double($0)) } ?? max(1, captureWidth)
+        let sourcePixelsPerCapturePoint = captureWidth > 0 ? sourceWidth / captureWidth : 1
+        let visibleSourcePixels = max(1, sourceWidth * screen.source.width)
+        let sourcePixelsPerCanvasPixel = visibleSourcePixels / max(screen.rect.width, 1)
+        return max(0.000_001, capture.scale) * sourcePixelsPerCapturePoint / sourcePixelsPerCanvasPixel
     }
 
     static func clampedGradientDirectionDegrees(_ degrees: Double) -> Double {

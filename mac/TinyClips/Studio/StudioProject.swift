@@ -1495,6 +1495,8 @@ struct StudioAudio: Codable, Equatable, Sendable {
 
 struct StudioOverlays: Codable, Equatable, Sendable {
     var clicks: StudioClickOverlay
+    /// The pointer Studio draws over a recording made without it (section 6.11).
+    var cursor: StudioCursorOverlay
     var branding: Bool
     /// What is drawn over the picture, bottom first within each group (section 6.10).
     var annotations: [StudioAnnotation]
@@ -1503,12 +1505,14 @@ struct StudioOverlays: Codable, Equatable, Sendable {
 
     init(
         clicks: StudioClickOverlay = StudioClickOverlay(),
+        cursor: StudioCursorOverlay = StudioCursorOverlay(),
         branding: Bool = false,
         annotations: [StudioAnnotation] = [],
         captions: StudioCaptionOverlay = StudioCaptionOverlay(),
         extra: [String: StudioJSONValue] = [:]
     ) {
         self.clicks = clicks
+        self.cursor = cursor
         self.branding = branding
         self.annotations = annotations
         self.captions = captions
@@ -1518,16 +1522,18 @@ struct StudioOverlays: Codable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: StudioJSONKey.self)
         clicks = try container.decodeIfPresent(StudioClickOverlay.self, forKey: StudioJSONKey("clicks")) ?? StudioClickOverlay()
+        cursor = try container.decodeIfPresent(StudioCursorOverlay.self, forKey: StudioJSONKey("cursor")) ?? StudioCursorOverlay()
         branding = try container.decodeBool("branding", default: false)
         annotations = try container.decodeCompactArray("annotations", default: [])
         captions = try container.decodeIfPresent(StudioCaptionOverlay.self, forKey: StudioJSONKey("captions")) ?? StudioCaptionOverlay()
-        extra = try StudioJSON.decodeExtra(from: container, excluding: ["clicks", "branding", "annotations", "captions"])
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["clicks", "cursor", "branding", "annotations", "captions"])
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: StudioJSONKey.self)
         try StudioJSON.encodeExtra(extra, to: &container)
         try container.encode(clicks, forKey: StudioJSONKey("clicks"))
+        try container.encode(cursor, forKey: StudioJSONKey("cursor"))
         try container.encode(branding, forKey: StudioJSONKey("branding"))
         try container.encode(annotations, forKey: StudioJSONKey("annotations"))
         try container.encode(captions, forKey: StudioJSONKey("captions"))
@@ -1723,6 +1729,46 @@ struct StudioClickOverlay: Codable, Equatable, Sendable {
         try container.encode(strokeWidth, forKey: StudioJSONKey("strokeWidth"))
         try container.encode(opacity, forKey: StudioJSONKey("opacity"))
         try container.encode(duration, forKey: StudioJSONKey("duration"))
+    }
+}
+
+/// How Studio draws the pointer of a recording made without it (section 6.11 of the project
+/// format). The values are stored as written and clamped where they are used.
+struct StudioCursorOverlay: Codable, Equatable, Sendable {
+    var enabled: Bool
+    var size: Double
+    var smoothing: Double
+    var hideWhenIdle: Bool
+    var idleDelay: Double
+    var extra: [String: StudioJSONValue]
+
+    init(enabled: Bool = true, size: Double = 1, smoothing: Double = 0.5, hideWhenIdle: Bool = false, idleDelay: Double = 2, extra: [String: StudioJSONValue] = [:]) {
+        self.enabled = enabled
+        self.size = size
+        self.smoothing = smoothing
+        self.hideWhenIdle = hideWhenIdle
+        self.idleDelay = idleDelay
+        self.extra = extra
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: StudioJSONKey.self)
+        enabled = try container.decodeBool("enabled", default: true)
+        size = try container.decodeDouble("size", default: 1)
+        smoothing = try container.decodeDouble("smoothing", default: 0.5)
+        hideWhenIdle = try container.decodeBool("hideWhenIdle", default: false)
+        idleDelay = try container.decodeDouble("idleDelay", default: 2)
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["enabled", "size", "smoothing", "hideWhenIdle", "idleDelay"])
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: StudioJSONKey.self)
+        try StudioJSON.encodeExtra(extra, to: &container)
+        try container.encode(enabled, forKey: StudioJSONKey("enabled"))
+        try container.encode(size, forKey: StudioJSONKey("size"))
+        try container.encode(smoothing, forKey: StudioJSONKey("smoothing"))
+        try container.encode(hideWhenIdle, forKey: StudioJSONKey("hideWhenIdle"))
+        try container.encode(idleDelay, forKey: StudioJSONKey("idleDelay"))
     }
 }
 

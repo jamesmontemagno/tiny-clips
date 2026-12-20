@@ -7,6 +7,12 @@ namespace TinyClips.Core.Studio;
 internal readonly record struct StudioPointSample(TimeSpan Time, int X, int Y)
 {
     internal (double X, double Y)? CapturePoint { get; init; }
+
+    /// <summary>The id of the pointer image, for a recording that leaves the pointer out of its video.</summary>
+    internal string? Shape { get; init; }
+
+    /// <summary>True while the system hid the pointer, for a recording that leaves it out of its video.</summary>
+    internal bool? Hidden { get; init; }
 }
 
 internal static class StudioRecordingBuilder
@@ -50,7 +56,7 @@ internal static class StudioRecordingBuilder
         var ordered = samples.OrderBy(sample => sample.Time).ToArray();
         var result = new List<StudioCursorSample>(ordered.Length);
         TimeSpan? lastTime = null;
-        (double X, double Y)? lastPoint = null;
+        StudioCursorSample? last = null;
 
         foreach (var sample in ordered)
         {
@@ -71,14 +77,16 @@ internal static class StudioRecordingBuilder
                 point = ((sample.X - originX) / (double)width, (sample.Y - originY) / (double)height);
             }
 
-            if (lastPoint is { } previous && previous.X == point.X && previous.Y == point.Y)
+            // A sample repeats the one before only when its place, shape and visibility all do.
+            if (last is not null && last.X == point.X && last.Y == point.Y
+                && string.Equals(last.Shape, sample.Shape, StringComparison.Ordinal) && last.Hidden == sample.Hidden)
             {
                 continue;
             }
 
-            result.Add(new StudioCursorSample { T = sample.Time.TotalSeconds, X = point.X, Y = point.Y });
+            last = new StudioCursorSample { T = sample.Time.TotalSeconds, X = point.X, Y = point.Y, Shape = sample.Shape, Hidden = sample.Hidden };
+            result.Add(last);
             lastTime = sample.Time;
-            lastPoint = point;
         }
 
         return result.ToArray();
