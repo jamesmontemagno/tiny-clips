@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using TinyClips.Core.Capture;
 using TinyClips.Core.Editing;
 using TinyClips.Core.Services;
 using Windows.Graphics;
@@ -36,6 +37,7 @@ internal sealed class ScreenshotPinWindow : Window
     private bool _clickThrough;
     private int _opacity = 100;
     private XamlRoot? _xamlRoot;
+    private (PixelRect WorkArea, double Scale)? _nativeLayoutInputs;
     private (PointInt32 Cursor, PointInt32 Origin, int Width, bool Resize)? _drag;
 
     private ScreenshotPinWindow(byte[] png, BitmapImage source, string title)
@@ -101,18 +103,21 @@ internal sealed class ScreenshotPinWindow : Window
         var height = Math.Max(1, (int)Math.Round(_pixelHeight * scale));
         AppWindow.MoveAndResize(new RectInt32(work.X + (work.Width - width) / 2,
             work.Y + (work.Height - height) / 2, width, height));
+        AppWindow.Changed += OnAppWindowChanged;
     }
 
-    internal static async Task<ScreenshotPinWindow> CreateAsync(SoftwareBitmap bitmap, string title)
+    internal static async Task<ScreenshotPinWindow> CreateAsync(
+        SoftwareBitmap bitmap, string title, CancellationToken cancellationToken = default)
     {
-        using var encoded = await ClipboardService.EncodeBitmapAsync(bitmap);
+        using var encoded = await ClipboardService.EncodeBitmapAsync(bitmap, cancellationToken);
         using var input = encoded.GetInputStreamAt(0).AsStreamForRead();
         using var bytes = new MemoryStream();
-        await input.CopyToAsync(bytes);
+        await input.CopyToAsync(bytes, cancellationToken);
         var png = bytes.ToArray();
         using var displayStream = new MemoryStream(png, writable: false).AsRandomAccessStream();
         var source = new BitmapImage();
         await source.SetSourceAsync(displayStream);
+        cancellationToken.ThrowIfCancellationRequested();
         var pin = new ScreenshotPinWindow(png, source, title);
         WindowCaptureVisibility.Register(pin, alwaysExcluded: true);
         try
@@ -266,7 +271,8 @@ internal sealed class ScreenshotPinWindow : Window
     private void ShowNativePixels()
     {
         _nativeSize = true;
-        UpdateImageLayout(fitNativeViewport: true);
+        _nativeLayoutInputs = null;
+        UpdateImageLayout();
     }
 
     private void MoveAndFit(RectInt32 work, int width, int height)
@@ -278,37 +284,44 @@ internal sealed class ScreenshotPinWindow : Window
     private void OnClosed(object sender, WindowEventArgs args)
     {
         Closed -= OnClosed;
+        AppWindow.Changed -= OnAppWindowChanged;
         if (_xamlRoot is not null) _xamlRoot.Changed -= OnRasterizationChanged;
     }
 
     private void OnRasterizationChanged(XamlRoot sender, XamlRootChangedEventArgs args)
     {
-        if (_nativeSize && _image.Width != _pixelWidth / sender.RasterizationScale)
-            UpdateImageLayout(fitNativeViewport: true);
+        if (_nativeSize) RefitNativeViewport();
     }
 
-    private void UpdateImageLayout(bool fitNativeViewport = false)
+    private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
     {
-        if (_nativeSize)
+        if (_nativeSize && (args.DidPositionChange || args.DidSizeChange)) RefitNativeViewport();
+    }
+
+    private void RefitNativeViewport()
+    {
+        var work = WorkArea(DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest));
+        var workArea = new PixelRect(work.X, work.Y, work.Width, work.Height);
+        var scale = _xamlRoot?.RasterizationScale ?? AppWindowPlacement.GetScaleForWindow(_hwnd);
+        if (_nativeLayoutInputs is { } previous && previous == (workArea, scale)) return;
+        _nativeLayoutInputs = (workArea, scale);
+
+        var origin = AppWindow.Position;
+        var layout = ScreenshotPinNativeLayout.Create(_pixelWidth, _pixelHeight, scale, workArea, origin.X, origin.Y);
+        _image.Width = layout.ImageWidthDip;
+        _image.Height = layout.ImageHeightDip;
+        var viewport = layout.Viewport;
+        if (origin.X != viewport.X || origin.Y != viewport.Y ||
+            AppWindow.Size.Width != viewport.Width || AppWindow.Size.Height != viewport.Height)
         {
-            var work = WorkArea(DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest));
-            var origin = AppWindow.Position;
-            var layout = ScreenshotPinNativeLayout.Create(
-                _pixelWidth, _pixelHeight, _xamlRoot?.RasterizationScale ?? AppWindowPlacement.GetScaleForWindow(_hwnd),
-                new(work.X, work.Y, work.Width, work.Height), origin.X, origin.Y);
-            _image.Width = layout.ImageWidthDip;
-            _image.Height = layout.ImageHeightDip;
-            var viewport = layout.Viewport;
-            if (fitNativeViewport && (origin.X != viewport.X || origin.Y != viewport.Y ||
-                                      AppWindow.Size.Width != viewport.Width || AppWindow.Size.Height != viewport.Height))
-            {
-                AppWindow.MoveAndResize(new RectInt32(viewport.X, viewport.Y, viewport.Width, viewport.Height));
-            }
+            AppWindow.MoveAndResize(new RectInt32(viewport.X, viewport.Y, viewport.Width, viewport.Height));
         }
-        else
-        {
-            _image.Width = _image.Height = double.NaN;
-        }
+    }
+
+    private void UpdateImageLayout()
+    {
+        if (_nativeSize) RefitNativeViewport();
+        else _image.Width = _image.Height = double.NaN;
         _image.Stretch = _nativeSize ? Stretch.Fill : Stretch.Uniform;
         _viewport.HorizontalScrollMode = _viewport.VerticalScrollMode = _nativeSize ? ScrollMode.Enabled : ScrollMode.Disabled;
         _viewport.HorizontalScrollBarVisibility = _viewport.VerticalScrollBarVisibility =

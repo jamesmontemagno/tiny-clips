@@ -1208,12 +1208,19 @@ public sealed partial class ScreenshotEditorWindow : Window
             using var snapshot = _controller.CaptureRenderSnapshot();
             token = snapshot.DocumentCancellation;
             using var rendered = await _controller.RenderToBitmapAsync(snapshot, token);
-            if (!_isClosed && _controller.IsCurrent(snapshot.Revision))
-                await ((App)Application.Current).PinScreenshotAsync(rendered, "Edited screenshot");
+            bool CanPublishPin() => !_isClosed && _controller.CanPublish
+                && _controller.IsCurrent(snapshot.Revision, token);
+
+            var published = CanPublishPin() && await ((App)Application.Current).PinScreenshotAsync(
+                rendered, "Edited screenshot", CanPublishPin, token);
+            if (!published && !_isClosed && !token.IsCancellationRequested)
+            {
+                ShowOutputWarning("Couldn't pin the current screenshot. Try again.");
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            // Replacement or closure canceled the render.
+            // Replacement or closure canceled the pin before publication.
         }
         catch (Exception ex) when (ex is COMException or IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {

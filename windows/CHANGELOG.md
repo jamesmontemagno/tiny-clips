@@ -6,7 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
-- **Pin to screen** keeps screenshots from the editor, Recent captures, or Clips Library floating above other windows. Right-click or press Space for zoom, size, opacity, copy, and editor actions. Use **Pinned screenshots** in the tray to recover a click-through pin. Pins are excluded from Tiny Clips captures and clear when you quit.
+- **Pin to screen** keeps screenshots from the editor, Recent captures, or Clips Library floating above other windows. Right-click or press Space for zoom, size, opacity, copy, and editor actions. At 1:1, the pin refits when moved to a display with a different work area. Use **Pinned screenshots** in the tray to recover a click-through pin. Pins are excluded from Tiny Clips captures and clear when you quit.
 - **Redact → Find sensitive text** now suggests likely payment cards and common API keys or tokens on-device, alongside email addresses, phone numbers and IP addresses. Approve suggestions individually or all remaining; nothing is redacted until you apply.
 - **Precision tools** in the tray: pick a frozen screen pixel as HEX, RGB or HSL, measure a region in capture pixels and DIPs, or read QR codes and barcodes locally. Results aren't saved, and opening a decoded web link requires confirmation. Set an optional HEX shortcut in Settings.
 - In the GIF editor, **Preview loop join** plays the end into the start without changing the trim. **Final frame hold** adds time to the last frame in the preview and saved copy. File size limit remeasures the edit without dropping the hold.

@@ -33,8 +33,9 @@ The app runs **Per-Monitor-V2** DPI aware (the WinUI 3 default). Consequences:
 ## Pinned screenshots
 
 Pinned screenshots use **1:1** to map each image pixel to one pixel on the current display. The
-image's WinUI size is its pixel size divided by the current rasterization scale; moving to a display
-with a different scale updates that size. Images larger than the work area scroll without resampling.
+image's WinUI size is its pixel size divided by the current rasterization scale. Moving the pin
+between displays refits the viewport to the new work area, even when the scales match. Images
+larger than the work area scroll without resampling.
 
 ## Region capture
 

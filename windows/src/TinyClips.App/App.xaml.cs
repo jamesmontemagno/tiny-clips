@@ -1269,21 +1269,24 @@ public partial class App : Application
         }
     }
 
-    internal async Task PinScreenshotAsync(Windows.Graphics.Imaging.SoftwareBitmap bitmap, string title)
-        => ShowScreenshotPin(await ScreenshotPinWindow.CreateAsync(bitmap, title));
+    internal async Task<bool> PinScreenshotAsync(Windows.Graphics.Imaging.SoftwareBitmap bitmap, string title,
+        Func<bool>? canPublish = null, CancellationToken cancellationToken = default)
+        => ShowScreenshotPin(await ScreenshotPinWindow.CreateAsync(bitmap, title, cancellationToken),
+            () => !cancellationToken.IsCancellationRequested && canPublish?.Invoke() != false);
 
-    private void ShowScreenshotPin(ScreenshotPinWindow pin)
+    private bool ShowScreenshotPin(ScreenshotPinWindow pin, Func<bool>? canPublish = null)
     {
-        if (_isExiting)
+        if (_isExiting || canPublish?.Invoke() == false)
         {
             pin.Close();
-            return;
+            return false;
         }
         _screenshotPins.Add(pin);
         pin.Closed += OnPinClosed;
         if (_pinnedScreenshotsButton is { } button)
             button.Visibility = Visibility.Visible;
         pin.RestoreInteraction();
+        return true;
 
         void OnPinClosed(object sender, WindowEventArgs args)
         {
