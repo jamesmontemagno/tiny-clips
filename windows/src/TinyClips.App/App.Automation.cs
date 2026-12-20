@@ -1095,13 +1095,11 @@ public partial class App : IAutomationAppActions
             ? found.OverlappingNarration.Select(clip => clip.Id).ToArray()
             : [];
         var movie = StudioSegmentExport.Build(project, segmentId, narration).Project;
-        if (StudioFinishedCaptionTrack.WouldDrawStale(movie))
-        {
-            if (parameters["captions"]?.GetValue<bool>() != false)
-                throw new AutomationException(AutomationErrorCodes.Conflict,
-                    "The finished captions were reviewed for the full video, not this step. Export it with captions false, or review the step in Studio.");
+        if (parameters["captions"]?.GetValue<bool>() == false)
             movie = StudioFinishedCaptionTrack.OmitForMovie(movie);
-        }
+        else if (StudioFinishedCaptionTrack.WouldDrawStale(movie))
+            throw new AutomationException(AutomationErrorCodes.Conflict,
+                "The finished captions were reviewed for the full video, not this step. Export it with captions false, or review the step in Studio.");
         return (segmentId, narration, movie);
     }
 

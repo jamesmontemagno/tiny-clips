@@ -2106,8 +2106,8 @@ public sealed partial class StudioEditorSession
     /// <summary>Captions drawn in a step movie must have been reviewed against that step's own mix.</summary>
     public static StudioProject SegmentMovie(StudioProject step, string? reviewedMix, bool omitCaptions)
     {
-        if (!StudioFinishedCaptionTrack.WouldDrawStale(step)) return step;
         if (omitCaptions) return StudioFinishedCaptionTrack.OmitForMovie(step);
+        if (!StudioFinishedCaptionTrack.WouldDrawStale(step)) return step;
         return reviewedMix is null
             ? throw new StudioProjectInvalidException("Review the captions for this step, or export it without captions.")
             : StudioSegmentExport.MarkReviewed(step, reviewedMix);

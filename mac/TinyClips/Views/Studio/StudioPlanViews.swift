@@ -760,26 +760,31 @@ private struct StudioSegmentExportPopover: View {
     @State private var reviewedMix: String?
     @State private var previewError: String?
     @State private var previewTask: Task<Void, Never>?
+    @State private var previewGeneration = 0
+    @State private var reviewNote: String?
 
     private var needsCaptionReview: Bool {
         step.map { StudioFinishedCaptionTrack.wouldDrawStale($0.project) } ?? false
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Export Step").font(.headline).accessibilityAddTraits(.isHeader)
-            if let step {
-                content(step)
-            } else {
-                Text("Include and record this segment to export it on its own.")
-                HStack {
-                    Spacer()
-                    Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Export Step").font(.headline).accessibilityAddTraits(.isHeader)
+                if let step {
+                    content(step)
+                } else {
+                    Text("Include and record this segment to export it on its own.")
+                    HStack {
+                        Spacer()
+                        Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                    }
                 }
             }
+            .padding(16)
         }
-        .padding(16)
-        .frame(width: 400)
+        .frame(width: 432)
+        .frame(maxHeight: 640)
         .onAppear { rebuild() }
         .onDisappear {
             previewTask?.cancel()
@@ -787,7 +792,9 @@ private struct StudioSegmentExportPopover: View {
             viewModel.endSegmentExport()
         }
         .onChange(of: narrationIDs) {
+            previewNarrationID = nil
             reviewedMix = nil
+            reviewNote = nil
             rebuild()
         }
         .onChange(of: viewModel.manifest) {
@@ -803,6 +810,7 @@ private struct StudioSegmentExportPopover: View {
         Group {
             if let playback {
                 VideoPlayer(player: playback.player)
+                    .id(ObjectIdentifier(playback))
             } else if let previewError {
                 Text(previewError).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -833,7 +841,7 @@ private struct StudioSegmentExportPopover: View {
                             }
                         ))
                         .toggleStyle(.checkbox)
-                        .accessibilityLabel("Include \(name)")
+                        .accessibilityLabel(clip.muted ? "Include \(name), muted" : "Include \(name)")
                         Spacer()
                         Button("Preview", systemImage: "play.fill") { preview(clip, in: step) }
                             .labelStyle(.iconOnly)
@@ -858,6 +866,9 @@ private struct StudioSegmentExportPopover: View {
                     set: { isOn in markReviewed(isOn, step: step) }
                 ))
                 .toggleStyle(.checkbox)
+                if let reviewNote {
+                    Text(reviewNote).font(.caption).fixedSize(horizontal: false, vertical: true)
+                }
             }
             .padding(10)
             .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
@@ -906,21 +917,25 @@ private struct StudioSegmentExportPopover: View {
         refreshPreview(previewStep, then: nil)
     }
 
+    /// Each request builds a player of its own, and only the latest one to finish is shown.
     private func refreshPreview(_ previewStep: StudioSegmentStep, then action: (() -> Void)?) {
         previewTask?.cancel()
+        previewGeneration += 1
+        let generation = previewGeneration
+        playback?.player.pause()
         previewTask = Task { @MainActor in
             do {
-                if let playback {
-                    try await playback.apply(project: previewStep.project)
-                } else if let created = viewModel.makeSegmentPlayback(for: previewStep) {
-                    try await created.makePlayerItem()
-                    guard !Task.isCancelled else { return }
-                    playback = created
-                }
+                guard let created = viewModel.makeSegmentPlayback(for: previewStep) else { return }
+                try await created.makePlayerItem()
+                guard !Task.isCancelled, generation == previewGeneration else { return }
+                playback = created
                 previewError = nil
                 action?()
             } catch {
-                if !Task.isCancelled { previewError = "The step can’t be previewed: \(error.localizedDescription)" }
+                guard !Task.isCancelled, generation == previewGeneration else { return }
+                playback?.player.pause()
+                playback = nil
+                previewError = "The step can’t be previewed: \(error.localizedDescription)"
             }
         }
     }
@@ -943,11 +958,15 @@ private struct StudioSegmentExportPopover: View {
             reviewedMix = nil
             return
         }
-        // Review only what will be exported: drop any narration that was only previewed.
+        // The confirmation must describe the mix just played. After a narration-only preview,
+        // go back to the chosen mix and ask again once it has been heard.
         if previewNarrationID != nil {
             previewNarrationID = nil
+            reviewNote = "Play the step with the narration you chose, then mark the captions reviewed."
             refreshPreview(step, then: nil)
+            return
         }
+        reviewNote = nil
         reviewedMix = try? StudioFinishedCaptionTrack.fingerprint(step.project)
     }
 

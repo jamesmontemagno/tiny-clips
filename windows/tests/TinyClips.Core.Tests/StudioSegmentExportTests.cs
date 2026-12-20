@@ -123,6 +123,8 @@ public sealed class StudioSegmentExportTests
         var reviewed = TinyClips.Core.Studio.Editing.StudioEditorSession.SegmentMovie(step, mix, false);
         Assert.Equal(mix, reviewed.Timeline!.FinishedCaptions!.ReviewedMix);
         Assert.True(reviewed.Timeline.FinishedCaptions.Overlay.Enabled);
+        var omittedAfterReview = TinyClips.Core.Studio.Editing.StudioEditorSession.SegmentMovie(reviewed, null, true);
+        Assert.False(omittedAfterReview.Timeline!.FinishedCaptions!.Overlay.Enabled);
     }
 
     private static StudioProject Project()

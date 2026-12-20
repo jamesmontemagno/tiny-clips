@@ -1356,12 +1356,11 @@ final class AutomationCommandRouter {
         }
         let narration = params["includeNarration"] as? Bool == true ? found.overlappingNarration.map(\.id) : []
         var movie = try StudioSegmentExport.build(project, segmentID: segmentID, narrationIDs: Set(narration)).project
-        if StudioFinishedCaptionTrack.wouldDrawStale(movie) {
-            guard params["captions"] as? Bool == false else {
-                throw AutomationError(.conflict,
-                    "The finished captions were reviewed for the full video, not this step. Export it with captions false, or review the step in Studio.")
-            }
+        if params["captions"] as? Bool == false {
             movie = StudioFinishedCaptionTrack.omittingForMovie(movie)
+        } else if StudioFinishedCaptionTrack.wouldDrawStale(movie) {
+            throw AutomationError(.conflict,
+                "The finished captions were reviewed for the full video, not this step. Export it with captions false, or review the step in Studio.")
         }
         return (segmentID, narration, movie)
     }

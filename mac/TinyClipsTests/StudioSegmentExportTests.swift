@@ -130,6 +130,8 @@ final class StudioSegmentExportTests: XCTestCase {
         let reviewed = try StudioViewModel.segmentMovie(step, reviewedMix: mix, omittingCaptions: false)
         XCTAssertEqual(reviewed.timeline?.finishedCaptions?.reviewedMix, mix)
         XCTAssertEqual(reviewed.timeline?.finishedCaptions?.overlay.enabled, true)
+        let omittedAfterReview = try StudioViewModel.segmentMovie(reviewed, reviewedMix: nil, omittingCaptions: true)
+        XCTAssertEqual(omittedAfterReview.timeline?.finishedCaptions?.overlay.enabled, false)
     }
 
     @MainActor

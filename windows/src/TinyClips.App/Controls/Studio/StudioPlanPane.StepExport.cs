@@ -20,6 +20,7 @@ public sealed partial class StudioPlanPane
     private const string PlayGlyph = "\uE768";
     private const string PauseGlyph = "\uE769";
     private const double StepPreviewWidth = 400;
+    private const double StepPreviewMaxHeight = 260;
 
     private void ShowStepExport(string segmentId)
     {
@@ -33,17 +34,24 @@ public sealed partial class StudioPlanPane
         IStudioPreview? preview = null;
         var previewCancel = new CancellationTokenSource();
         var open = true;
+        var playRequested = false;
+        var endedOnItsOwn = false;
 
+        // The panel's pixel size is the render size, so keep the step's own aspect ratio.
         var size = options.Size;
+        var fit = Math.Min(StepPreviewWidth / Math.Max(1, size.Width), StepPreviewMaxHeight / Math.Max(1, size.Height));
         var surface = new StudioPreviewPanel
         {
-            Width = StepPreviewWidth,
-            Height = Math.Round(StepPreviewWidth * Math.Clamp(size.Height / Math.Max(1, size.Width), 0.25, 1)),
+            Width = Math.Max(1, Math.Round(size.Width * fit)),
+            Height = Math.Max(1, Math.Round(size.Height * fit)),
+            HorizontalAlignment = HorizontalAlignment.Center,
         };
         AutomationProperties.SetName(surface, "Step preview");
+        var surfaceFrame = new Grid { Height = StepPreviewMaxHeight, Children = { surface } };
+        surface.VerticalAlignment = VerticalAlignment.Center;
         var surfaceHost = new Border
         {
-            Child = surface,
+            Child = surfaceFrame,
             CornerRadius = new CornerRadius(6),
             Background = new SolidColorBrush(Microsoft.UI.Colors.Black),
         };
@@ -89,7 +97,7 @@ public sealed partial class StudioPlanPane
             {
                 var name = string.IsNullOrWhiteSpace(clip.Name) ? "Narration" : clip.Name;
                 var include = new CheckBox { Content = clip.Muted ? $"{name} (muted)" : name, Tag = clip.Id, MinWidth = 0 };
-                AutomationProperties.SetName(include, $"Include {name}");
+                AutomationProperties.SetName(include, clip.Muted ? $"Include {name}, muted" : $"Include {name}");
                 var listen = new Button { Content = new FontIcon { Glyph = PlayGlyph, FontSize = 12 } };
                 AutomationProperties.SetName(listen, $"Preview {name}");
                 ToolTipService.SetToolTip(listen, $"Play this step from where {name} starts, with it included");
@@ -192,7 +200,14 @@ public sealed partial class StudioPlanPane
         void OnPreviewChanged(object? sender, EventArgs e) =>
             DispatcherQueue.TryEnqueue(() =>
             {
-                if (open && ReferenceEquals(sender, preview)) UpdatePosition();
+                if (!open || !ReferenceEquals(sender, preview) || preview is not { } shown) return;
+                // The preview reports the start of its last frame, so a stop it made by itself is the end.
+                if (playRequested && !shown.IsPlaying)
+                {
+                    playRequested = false;
+                    endedOnItsOwn = true;
+                }
+                UpdatePosition();
             });
 
         void OnPreviewFailed(object? sender, StudioPreviewFailedEventArgs e) =>
@@ -220,6 +235,8 @@ public sealed partial class StudioPlanPane
             previewCancel = new CancellationTokenSource();
             var token = previewCancel.Token;
             play.IsEnabled = false;
+            playRequested = false;
+            endedOnItsOwn = false;
             await ClosePreviewAsync();
             var shown = new HashSet<string>(narration, StringComparer.Ordinal);
             if (previewNarrationId is { } extra) shown.Add(extra);
@@ -243,6 +260,7 @@ public sealed partial class StudioPlanPane
                 if (startAt is { } time)
                 {
                     opened.Seek(time);
+                    playRequested = true;
                     opened.Play();
                 }
                 UpdatePosition();
@@ -254,6 +272,12 @@ public sealed partial class StudioPlanPane
             {
                 if (open) SetStatus(previewStatus, $"The step can't be previewed: {ex.Message}");
             }
+        }
+
+        async Task ExplainAfterReopenAsync()
+        {
+            await ReopenPreviewAsync();
+            if (open) SetStatus(previewStatus, "Play the step with the narration you chose, then mark the captions reviewed.");
         }
 
         void NarrationChanged()
@@ -291,22 +315,28 @@ public sealed partial class StudioPlanPane
             if (preview is not { } shown) return;
             if (shown.IsPlaying)
             {
+                playRequested = false;
                 shown.Pause();
             }
             else
             {
-                if (shown.Position >= step.Duration - 0.01) shown.Seek(0);
+                if (endedOnItsOwn) shown.Seek(0);
+                endedOnItsOwn = false;
+                playRequested = true;
                 shown.Play();
             }
             UpdatePosition();
         };
         reviewBox.Checked += (_, _) =>
         {
-            // Review only what will be exported: drop any narration that was only previewed.
+            // The confirmation must describe the mix just played. After a narration-only preview,
+            // go back to the chosen mix and ask again once it has been heard.
             if (previewNarrationId is not null)
             {
                 previewNarrationId = null;
-                _ = ReopenPreviewAsync();
+                reviewBox.IsChecked = false;
+                _ = ExplainAfterReopenAsync();
+                return;
             }
             reviewedMix = StudioViewModel.StepMix(step);
             UpdateCaptions();
@@ -334,9 +364,10 @@ public sealed partial class StudioPlanPane
             var chosen = narration.ToArray();
             var mix = reviewedMix;
             var omit = StudioViewModel.StepNeedsCaptionReview(step) && mix is null;
+            var reviewed = step;
             preview?.Pause();
             flyout.Hide();
-            Later(async () => await ViewModel.ExportSegmentAsync(segmentId, chosen, options, mix, omit));
+            Later(async () => await ViewModel.ExportSegmentAsync(reviewed, chosen, options, mix, omit));
         };
 
         UpdateEstimate();

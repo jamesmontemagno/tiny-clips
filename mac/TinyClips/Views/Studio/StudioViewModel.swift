@@ -4333,10 +4333,17 @@ final class StudioViewModel: ObservableObject {
     }
 
     /// A player of its own for the step, so the editor's preview and playhead stay where they are.
+    /// Finished captions are drawn against the step's own mix so the user sees what they are asked
+    /// to review; that preview-only copy never approves them for export.
     func makeSegmentPlayback(for step: StudioSegmentStep) -> StudioPlayback? {
         guard let paths else { return nil }
-        return StudioPlayback(project: step.project, events: events, paths: paths,
-                              renderSize: Self.renderSize(for: step.project, longSide: Self.posterLongSide))
+        var shown = step.project
+        if StudioFinishedCaptionTrack.wouldDrawStale(shown), let mix = try? StudioFinishedCaptionTrack.fingerprint(shown),
+           let reviewed = try? StudioSegmentExport.markingReviewed(shown, reviewedMix: mix) {
+            shown = reviewed
+        }
+        return StudioPlayback(project: shown, events: events, paths: paths,
+                              renderSize: Self.renderSize(for: shown, longSide: Self.posterLongSide))
     }
 
     func makeSegmentExportOptions(for step: StudioSegmentStep) -> StudioExportOptionsModel {
@@ -4388,6 +4395,11 @@ final class StudioViewModel: ObservableObject {
         let choice = options.choice
         let title = StudioPlanChapters.publicTitle(step.title) ?? clipName
         guard let destination = chooseExportDestination(paths: paths, suggestedName: title) else { return }
+        // A step must not replace an existing movie, such as the project's own export.
+        guard !FileManager.default.fileExists(atPath: destination.url.path) else {
+            SaveService.shared.showError("Choose a new filename: a step export can’t replace an existing file.")
+            return
+        }
         // The edit can change while the save panel is up. Export what the user reviewed or nothing.
         guard !isTornDown, canExportSegment(id), self.paths == paths,
               segmentStep(id, narrationIDs: narrationIDs)?.project == step.project else {
@@ -4438,8 +4450,8 @@ final class StudioViewModel: ObservableObject {
 
     /// Captions drawn in a step movie must have been reviewed against that step's own mix.
     static func segmentMovie(_ step: StudioProject, reviewedMix: String?, omittingCaptions: Bool) throws -> StudioProject {
-        guard StudioFinishedCaptionTrack.wouldDrawStale(step) else { return step }
         if omittingCaptions { return StudioFinishedCaptionTrack.omittingForMovie(step) }
+        guard StudioFinishedCaptionTrack.wouldDrawStale(step) else { return step }
         guard let reviewedMix else {
             throw StudioProjectError.invalidProject("Review the captions for this step, or export it without captions.")
         }

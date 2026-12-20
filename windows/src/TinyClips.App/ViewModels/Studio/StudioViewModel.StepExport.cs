@@ -40,9 +40,18 @@ public sealed partial class StudioViewModel
         Pause();
     }
 
-    /// <summary>A preview of its own for the step. The caller disposes it.</summary>
-    public Task<IStudioPreview?> OpenStepPreviewAsync(StudioSegmentStep step, CancellationToken cancellationToken) =>
-        _session.OpenStepPreviewAsync(step.Project, cancellationToken);
+    /// <summary>
+    /// A preview of its own for the step. The caller disposes it. Finished captions are drawn
+    /// against the step's own mix so the user sees what they are asked to review; that preview-only
+    /// copy never approves them for export.
+    /// </summary>
+    public Task<IStudioPreview?> OpenStepPreviewAsync(StudioSegmentStep step, CancellationToken cancellationToken)
+    {
+        var shown = StepNeedsCaptionReview(step)
+            ? StudioSegmentExport.MarkReviewed(step.Project, StepMix(step))
+            : step.Project;
+        return _session.OpenStepPreviewAsync(shown, cancellationToken);
+    }
 
     public StudioExportOptionsModel SegmentExportOptions(StudioSegmentStep step) =>
         StudioExportPresets.CreateOptions(step.Project, _settings.VideoCodec,
@@ -55,19 +64,25 @@ public sealed partial class StudioViewModel
     public static bool StepNeedsCaptionReview(StudioSegmentStep step) => StudioFinishedCaptionTrack.WouldDrawStale(step.Project);
 
     /// <summary>
-    /// Asks for the file and renders the step. <paramref name="reviewedMix"/> is the step mix the user
-    /// marked reviewed; <paramref name="omitCaptions"/> is an explicit "Export without captions".
+    /// Asks for the file and renders the step the user previewed, <paramref name="reviewed"/>.
+    /// <paramref name="reviewedMix"/> is the step mix the user marked reviewed;
+    /// <paramref name="omitCaptions"/> is an explicit "Export without captions".
     /// </summary>
     public async Task<StudioExportOutcome> ExportSegmentAsync(
-        string segmentId,
+        StudioSegmentStep reviewed,
         IReadOnlyCollection<string> narrationIds,
         StudioExportOptionsModel options,
         string? reviewedMix,
         bool omitCaptions)
     {
         CommitCaptionText();
-        if (!CanExportSegment(segmentId) || SegmentStep(segmentId, narrationIds) is not { } step)
+        var segmentId = reviewed.SegmentId;
+        var step = reviewed;
+        if (!IsUnchanged(step))
+        {
+            ShowError("The step changed. Open Export step again to review it.");
             return StudioExportOutcome.NotStarted;
+        }
         try
         {
             StudioEditorSession.SegmentMovie(step.Project, omitCaptions ? null : reviewedMix, omitCaptions);
@@ -100,6 +115,12 @@ public sealed partial class StudioViewModel
             var path = await ChooseExportFile(folder, StudioProjectFolder.FolderName(name) + ".mp4");
             if (path is null) return StudioExportOutcome.Cancelled;
             target = StudioExportTarget.Capture(path);
+            // A step must not replace an existing movie, such as the project's own export.
+            if (target.Length.HasValue)
+            {
+                ShowError("Choose a new filename: a step export can't replace an existing file.");
+                return StudioExportOutcome.NotStarted;
+            }
         }
         catch (Exception ex)
         {
@@ -113,8 +134,7 @@ public sealed partial class StudioViewModel
 
         // The edit can change while the picker is up. Export what the user reviewed or nothing.
         CommitCaptionText();
-        if (!CanExportSegment(segmentId) || SegmentStep(segmentId, narrationIds) is not { } current
-            || StudioProjectJson.WriteProject(current.Project) != StudioProjectJson.WriteProject(step.Project))
+        if (!IsUnchanged(step))
         {
             ShowError("The step changed. Open Export step again to review it.");
             return StudioExportOutcome.NotStarted;
@@ -138,5 +158,10 @@ public sealed partial class StudioViewModel
         }
 
         return outcome;
+
+        bool IsUnchanged(StudioSegmentStep shown) =>
+            CanExportSegment(segmentId)
+            && SegmentStep(segmentId, narrationIds) is { } current
+            && StudioProjectJson.WriteProject(current.Project) == StudioProjectJson.WriteProject(shown.Project);
     }
 }
