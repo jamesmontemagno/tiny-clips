@@ -53,6 +53,19 @@ public interface IVideoRecordingService
 
     bool IsPaused { get; }
 
+    /// <summary>
+    /// Where the recording is now, on the clock of the saved video: time since the recording
+    /// started, without pauses. Null when not recording, while paused, or before the first frame
+    /// was produced, so a mark made then has nothing to point at.
+    /// </summary>
+    TimeSpan? PlayableRecordingTime { get; }
+
+    /// <summary>
+    /// Leaves presses on this window out of the click rings of the current recording, for
+    /// recording controls that are not in the picture. Zero clears it; a new recording starts clear.
+    /// </summary>
+    void IgnoreClicksOnWindow(nint hwnd);
+
     bool CanMuteSystemAudio { get; }
 
     bool CanMuteMicrophone { get; }

@@ -34,6 +34,24 @@ enum RecordingTimelineMath {
         )
     }
 
+    /// Recording time a mark can point at: nil until a screen frame is in the file, since a
+    /// dropped first sample still starts the clock but leaves nothing to show.
+    static func playableTime(
+        now: CMTime,
+        firstSampleTime: CMTime?,
+        hasWrittenVideoFrame: Bool,
+        totalPausedDuration: CMTime,
+        pauseStartedAt: CMTime?
+    ) -> CMTime? {
+        guard hasWrittenVideoFrame, let firstSampleTime else { return nil }
+        return timelineTime(
+            now: now,
+            firstSampleTime: firstSampleTime,
+            totalPausedDuration: totalPausedDuration,
+            pauseStartedAt: pauseStartedAt
+        )
+    }
+
     static func adjustedTimestamp(_ timestamp: CMTime, totalPausedDuration: CMTime) -> CMTime {
         guard timestamp.isValid else { return timestamp }
         return CMTimeSubtract(timestamp, totalPausedDuration)
@@ -952,6 +970,19 @@ class VideoRecorder: NSObject, @unchecked Sendable {
             return RecordingTimelineMath.timelineTime(
                 now: now,
                 firstSampleTime: firstSampleTime,
+                totalPausedDuration: self.totalPausedDuration,
+                pauseStartedAt: self.pauseStartedAt
+            )
+        }
+    }
+
+    /// The playable recording time for a marked moment, or nil before a frame was written.
+    func currentPlayableTime() -> CMTime? {
+        writingQueue.sync { () -> CMTime? in
+            RecordingTimelineMath.playableTime(
+                now: CMClockGetTime(CMClockGetHostTimeClock()),
+                firstSampleTime: self.firstScreenSampleTime,
+                hasWrittenVideoFrame: self.hasWrittenVideoFrame,
                 totalPausedDuration: self.totalPausedDuration,
                 pauseStartedAt: self.pauseStartedAt
             )

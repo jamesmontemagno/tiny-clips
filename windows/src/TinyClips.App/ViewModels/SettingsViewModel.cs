@@ -1047,6 +1047,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     public string GifHotKeyDisplay => _hotKeys.GetBinding(HotKeyAction.RecordGif).DisplayString;
 
     public string OcrHotKeyDisplay => _hotKeys.GetBinding(HotKeyAction.RecognizeText).DisplayString;
+    public string PickScreenColorHotKeyDisplay => _hotKeys.GetBinding(HotKeyAction.PickScreenColor).DisplayString;
 
     public string ScreenshotRegionHotKeyDisplay => _hotKeys.GetBinding(HotKeyAction.ScreenshotRegion).DisplayString;
 
@@ -1094,6 +1095,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(StudioRecordingHotKeyDisplay));
         OnPropertyChanged(nameof(GifHotKeyDisplay));
         OnPropertyChanged(nameof(OcrHotKeyDisplay));
+        OnPropertyChanged(nameof(PickScreenColorHotKeyDisplay));
         OnPropertyChanged(nameof(ScreenshotRegionHotKeyDisplay));
         OnPropertyChanged(nameof(ScreenshotWindowHotKeyDisplay));
         OnPropertyChanged(nameof(ScreenshotScreenHotKeyDisplay));

@@ -96,11 +96,13 @@ detection so checks can report a successful skip without leaving required checks
 pending. Platform build/test jobs only allocate macOS or Windows runners when their
 inputs change:
 
-- macOS: files under `mac/`, shared Studio fixtures, shared automation contracts/fixtures,
+- macOS: files under `mac/`, shared Studio and screenshot fixtures, screenshot sensitive-text
+  rules, shared automation contracts/fixtures,
   or `.github/workflows/build.yml`.
 - Windows: files under `windows/src/` or `windows/tests/`, top-level Windows MSBuild
   properties/targets and solutions, the direct-package validation script, shared
-  Studio fixtures, shared automation contracts/fixtures, root .NET/NuGet/MSBuild
+  Studio and screenshot fixtures, screenshot sensitive-text rules, shared automation
+  contracts/fixtures, root .NET/NuGet/MSBuild
   configuration, or `.github/workflows/windows-build.yml`.
 
 Markdown-only changes do not trigger either platform's builds. Documentation,

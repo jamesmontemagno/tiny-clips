@@ -85,7 +85,9 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   strictly under the limit. If none fit, use **Adjust** to crop, shorten the selection, raise
   the limit, or turn it off. Fitting and frame copying are UI-only. [Timing and fitting](../docs/macos-gif-timing.md)
 - **Recording indicator** — a floating always-on-top panel shows the elapsed time and a Stop button
-  (with the stop hotkey) while recording.
+  (with the stop hotkey) while recording. For an ordinary video that opens in the trimmer,
+  **Mark moment** (or `M` while the panel has focus) notes the playable recording time without
+  pausing or taking focus; the panel then stays out of the recording.
 - **Screenshot outputs** — independently save to disk, copy to the clipboard, or open the editor
   for normal and scrolling screenshots. At least one output must stay enabled. Saving is on by
   default; when it is off, use the editor's **Save** or **Save a copy** to keep a file. Temporary
@@ -116,6 +118,12 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   **Manage styles…** to return to Settings. **Restyle existing markup (N)** repaints eligible marks by variant in one Undo
   step without changing their layout. It skips pointers, emoji, lenses and every redaction.
   Blur and pixelation can leave text readable; use Solid for sensitive information.
+
+  **Redact → Find sensitive text** suggests regions for emails, formatted phone numbers, IP
+  addresses, likely payment card numbers, and common API keys or tokens using local OCR.
+  Approve one at a time or choose **Approve all remaining** after dismissing unwanted
+  matches. **Apply approved redactions** covers those regions in solid black in one undoable
+  step. Review the entire image before sharing; matching can miss text.
 
   **Replace image** keeps the marks, crop and canvas style in the open edit. **Choose file…**
   reads a still PNG, JPEG or WebP (up to 128 MB and 32 megapixels, subject to the graphics
@@ -189,7 +197,9 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   as their style key unless colors are supplied. A legacy `screenshotEditorDefaultTool` of
   `callout` opens **Text** with **Rectangle**.
 - **Video trimmer** — Press `I` / `O` to set In and Out at the playhead (Out is not included),
-  `Space` to play or pause, and `Left` / `Right` to step frames. Play resumes inside the
+  `Space` to play or pause, `Left` / `Right` to step frames, and `Up` / `Down` (or **Previous
+  moment** / **Next moment**) to jump between moments marked while recording; a jump moves only
+  the playhead. Play resumes inside the
   selection or starts at In. A compact waveform shows the recorded sound. **Remove audio**
   mutes the preview and leaves sound out of the copy. **No audio** appears instead only if
   the recording has no audio track. **Preview speed** changes playback only; the MP4 is always 1x.
@@ -253,10 +263,18 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   Preferences live in **Settings → Clips Library** (defaults, density, quick actions, confirm delete,
   auto-refresh, archive-old-clips). Metadata is stored in `clip-metadata.json` in the app's local
   data folder; the files themselves are never modified.
+- **Precision tools** — open the tray's **Precision tools** flyout. Click a highlighted pixel, or
+  use the arrow keys and Enter, to copy its color. After aiming with the arrows, clicking without
+  moving the pointer copies the same highlighted pixel. Drag an area to measure its width, height,
+  area and diagonal in capture pixels and DIPs; use **S** to snap to an existing target.
+  Scan a selected region to read QR codes and barcodes locally with ZXing.Net; exact barcode format
+  support can differ from macOS, which uses Apple Vision. Review the decoded text
+  before copying it or confirming a web link. These tools do not save clips or expose results
+  through Agent Control.
 - **Global hotkeys** — only Screenshot (`Ctrl+Shift+5`) is assigned by default. Record video, Studio recording,
-  Record GIF, Stop recording, Recognize Text (OCR), and direct Screenshot region, screen, and
+  Record GIF, Stop recording, Recognize Text (OCR), Pick screen color (HEX), and direct Screenshot region, screen, and
   window shortcuts start unassigned. All can be edited, cleared, or reset in
-  **Settings → Keyboard shortcuts**, grouped into Screenshots, Recording, and Text recognition.
+  **Settings → Keyboard shortcuts**, grouped into Screenshots, Recording, and Precision tools and text recognition.
   Existing saved choices are preserved. An assigned Stop recording shortcut is registered only
   during recording and released afterward; it never reserves a key while idle. The floating
   Stop button and tray remain available without a shortcut. Record video always makes an ordinary

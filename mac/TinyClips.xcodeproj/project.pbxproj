@@ -100,6 +100,8 @@
 		AC7000000000000000000014 /* AgentControlSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7000000000000000000014 /* AgentControlSettingsSection.swift */; };
 		AB700000000000000000001E /* commands.json in Resources */ = {isa = PBXBuildFile; fileRef = AA700000000000000000001E /* commands.json */; };
 		AC700000000000000000001E /* commands.json in Resources */ = {isa = PBXBuildFile; fileRef = AA700000000000000000001E /* commands.json */; };
+		D51700000000000000000011 /* sensitive-text-patterns.json in Resources */ = {isa = PBXBuildFile; fileRef = D51700000000000000000013 /* sensitive-text-patterns.json */; };
+		D51700000000000000000012 /* sensitive-text-patterns.json in Resources */ = {isa = PBXBuildFile; fileRef = D51700000000000000000013 /* sensitive-text-patterns.json */; };
 		AD7000000000000000000028 /* AutomationPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7000000000000000000028 /* AutomationPolicyTests.swift */; };
 		AD7000000000000000000029 /* AutomationClientStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7000000000000000000029 /* AutomationClientStoreTests.swift */; };
 		AB7000000000000000000009 /* AutomationCaptureTargets.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7000000000000000000009 /* AutomationCaptureTargets.swift */; };
@@ -479,6 +481,7 @@
 		AA7000000000000000000008 /* AutomationSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationSettings.swift; sourceTree = "<group>"; };
 		AA7000000000000000000014 /* AgentControlSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentControlSettingsSection.swift; sourceTree = "<group>"; };
 		AA700000000000000000001E /* commands.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = commands.json; path = ../shared/automation/commands.json; sourceTree = SOURCE_ROOT; };
+		D51700000000000000000013 /* sensitive-text-patterns.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "sensitive-text-patterns.json"; path = "../shared/screenshot/sensitive-text-patterns.json"; sourceTree = SOURCE_ROOT; };
 		AA7000000000000000000028 /* AutomationPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationPolicyTests.swift; sourceTree = "<group>"; };
 		AA7000000000000000000029 /* AutomationClientStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationClientStoreTests.swift; sourceTree = "<group>"; };
 		AA7000000000000000000009 /* AutomationCaptureTargets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationCaptureTargets.swift; sourceTree = "<group>"; };
@@ -712,6 +715,7 @@
 				AA7000000000000000000A01 /* AutomationStyleCommands.swift */,
 				AA7000000000000000000A02 /* AutomationScreenshotStylePalette.swift */,
 				AA700000000000000000001E /* commands.json */,
+				D51700000000000000000013 /* sensitive-text-patterns.json */,
 			);
 			path = Automation;
 			sourceTree = "<group>";
@@ -1143,6 +1147,7 @@
 			files = (
 				B71300000000000000000003 /* backgrounds in Resources */,
 				AB700000000000000000001E /* commands.json in Resources */,
+				D51700000000000000000011 /* sensitive-text-patterns.json in Resources */,
 				B61550000000000000000005 /* StudioMagnify.hlsl in Resources */,
 				B1000000000000000000000B /* Assets.xcassets in Resources */,
 				BFB235822D6F16066CBE6B53 /* basic-video.tinyclips-plan.json in Resources */,
@@ -1157,6 +1162,7 @@
 			files = (
 				B71300000000000000000004 /* backgrounds in Resources */,
 				AC700000000000000000001E /* commands.json in Resources */,
+				D51700000000000000000012 /* sensitive-text-patterns.json in Resources */,
 				B61550000000000000000006 /* StudioMagnify.hlsl in Resources */,
 				B2000000000000000000000B /* Assets.xcassets in Resources */,
 				235F3D6ADCBABC7B6EE35BE7 /* basic-video.tinyclips-plan.json in Resources */,

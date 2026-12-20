@@ -6,6 +6,8 @@ using TinyClips.Core.Services;
 
 namespace TinyClips.App;
 
+public enum PrecisionTool { Color, Measure, Barcode }
+
 /// <summary>
 /// The user's region choice. <see cref="Backdrop"/> is the frozen monitor frame that was shown
 /// behind the overlay (null when backdrop capture failed); <see cref="Region"/> is relative to it.
@@ -123,7 +125,8 @@ public static class RegionSelectController
         IReadOnlyList<MonitorInfo> monitors,
         CancellationToken cancellationToken = default,
         bool requireFrozenBackdrop = false,
-        IReadOnlyDictionary<nint, CapturedFrame>? frozenBackdrops = null)
+        IReadOnlyDictionary<nint, CapturedFrame>? frozenBackdrops = null,
+        PrecisionTool? precisionTool = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -151,8 +154,8 @@ public static class RegionSelectController
         var magnifierActive = false;
         var snapActive = false;
         var settings = App.Services.GetRequiredService<ICaptureSettings>();
-        var confirmRegionSelection = settings.ConfirmRegionSelectionAfterDragging;
-        var showInstructions = settings.ShowRegionCaptureInstructions;
+        var confirmRegionSelection = precisionTool is null && settings.ConfirmRegionSelectionAfterDragging;
+        var showInstructions = precisionTool is not null || settings.ShowRegionCaptureInstructions;
         var cursorAvailable = GetCursorPos(out var cursor);
         var cursorMonitor = cursorAvailable
             ? Array.FindIndex(monitors.ToArray(), monitor =>
@@ -459,7 +462,7 @@ public static class RegionSelectController
                     monitor, backdrops[i], Complete, OnMagnifierKeyDown, OnDeactivated,
                     OnSnapKeyDown, OnHover, OnSnapStep, OnSnapWheel, OnSnapCommit,
                     KeyboardOwner, TryClaimMonitor, OnKeyboardSelectionStarted, OnSelectionReview,
-                    confirmRegionSelection, showInstructions, initialX, initialY, requireFrozenBackdrop));
+                    confirmRegionSelection, showInstructions, initialX, initialY, requireFrozenBackdrop, precisionTool));
             }
 
             if (requireFrozenBackdrop)
@@ -486,7 +489,7 @@ public static class RegionSelectController
 
             initialActive = windows[focusedIndex];
             SetInputOwner(initialActive);
-            SetMagnifierActive(settings.RegionMagnifierEnabled);
+            SetMagnifierActive(precisionTool == PrecisionTool.Color || settings.RegionMagnifierEnabled);
 
             for (var i = 0; i < windows.Count; i++)
             {

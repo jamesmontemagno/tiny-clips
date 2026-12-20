@@ -48,6 +48,7 @@ jobs:
               - 'shared/studio/fixtures/**'
               - 'shared/automation/**'
               - 'shared/screenshot/fixtures/**'
+              - 'shared/screenshot/sensitive-text-*.json'
               - '.github/workflows/build.yml'
               - '!**/*.md'
           base: ${{ github.ref }}

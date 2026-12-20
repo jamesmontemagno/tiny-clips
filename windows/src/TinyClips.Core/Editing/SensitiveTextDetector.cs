@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Windows.Foundation;
 
@@ -10,22 +11,24 @@ namespace TinyClips.Core.Editing;
 public sealed record SensitiveTextWord(string Text, Rect Bounds);
 public sealed record SensitiveTextSuggestion(string Kind, string Text, Rect Bounds);
 
-/// <summary>Deterministic heuristics over local OCR words. These are suggestions, not a secret scanner.</summary>
+/// <summary>Deterministic heuristics over local OCR words. Suggestions are not exhaustive.</summary>
 public static class SensitiveTextDetector
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromMilliseconds(250);
-    private static readonly Regex Email = new(
-        @"(?<![\w.+%-])[\w.!#$%&'*+/=?^`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,63}(?![\w-])",
-        RegexOptions.CultureInvariant, Timeout);
-    private static readonly Regex Ip = new(
-        @"(?<![\w.])[0-9]{1,3}(?:\.[0-9]{1,3}){3}(?!\w|\.[0-9])|(?<![\w.:])(?:[0-9A-Fa-f]{0,4}:){2,7}(?:[0-9]{1,3}(?:\.[0-9]{1,3}){3}|[0-9A-Fa-f]{1,4})?(?![\w:]|\.[0-9])",
-        RegexOptions.CultureInvariant, Timeout);
-    private static readonly Regex Phone = new(
-        @"(?<![\w.+])\+?(?:\([0-9]{2,4}\)|[0-9]{1,4})(?:[ .-]?(?:\([0-9]{2,4}\)|[0-9]{1,4})){1,7}(?![\w.])",
-        RegexOptions.CultureInvariant, Timeout);
-    private static readonly Regex Date = new(
-        @"^(?:[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}|[0-9]{1,2}-[0-9]{1,2}-[0-9]{4})$",
-        RegexOptions.CultureInvariant, Timeout);
+    private const string PaymentCard = "Payment card";
+    private const string PhoneNumber = "Phone number";
+    private const string IpAddress = "IP address";
+    private sealed record Rule(string Kind, string Pattern, string? ValueGroup);
+
+    private static readonly Lazy<(Rule Rule, Regex Regex)[]> Rules = new(() =>
+    {
+        using var resource = typeof(SensitiveTextDetector).Assembly.GetManifestResourceStream(
+            "TinyClips.Core.Editing.sensitive-text-patterns.json")
+            ?? throw new InvalidOperationException("The shared sensitive text rules are missing.");
+        var rules = JsonSerializer.Deserialize<Rule[]>(resource, JsonSerializerOptions.Web)
+            ?? throw new InvalidOperationException("The shared sensitive text rules are invalid.");
+        return rules.Select(rule => (rule, new Regex(rule.Pattern, RegexOptions.CultureInvariant, Timeout))).ToArray();
+    });
 
     /// <summary>
     /// Match within each OCR line; take whole overlapping word boxes (never estimate character
@@ -47,13 +50,15 @@ public static class SensitiveTextDetector
             var text = new StringBuilder();
             var spans = new List<(int Start, int End, Rect Bounds)>();
             string? previous = null;
-            foreach (var word in words)
+            for (var i = 0; i < words.Count; i++)
             {
+                var word = words[i];
                 // OCR sometimes splits address punctuation into separate words. Join only explicit
                 // punctuation, not arbitrary neighboring words (which creates false positives).
                 var joinsAddress = word.Text is "@" or "." or ":" || previous is "@" or "." or ":" ||
                     word.Text.StartsWith('@') || (previous?.EndsWith('@') ?? false);
-                var joinsPrevious = query is null ? joinsAddress : word.Text is "." or "," or ":" or ";" or "!" or "?";
+                var joinsToken = IsSplitTokenPunctuation(words, i) || IsSplitTokenPunctuation(words, i - 1);
+                var joinsPrevious = query is null ? joinsAddress || joinsToken : word.Text is "." or "," or ":" or ";" or "!" or "?";
                 if (text.Length > 0 && !joinsPrevious) text.Append(' ');
                 var start = text.Length;
                 text.Append(word.Text);
@@ -62,43 +67,31 @@ public static class SensitiveTextDetector
             }
             var line = text.ToString();
             var occupied = new List<(int Start, int End)>();
+            var lineSuggestions = new List<(int Start, SensitiveTextSuggestion Suggestion)>();
             if (query is not null)
+                Add(query, "Name or phrase", "1");
+            else
             {
-                Add(query, "Name or phrase", _ => true);
-                continue;
+                foreach (var (rule, regex) in Rules.Value)
+                    Add(regex, rule.Kind, rule.ValueGroup);
             }
-            Add(Email, "Email address", _ => true);
-            Add(Ip, "IP address", value =>
-            {
-                if (!IPAddress.TryParse(value, out var address)) return false;
-                return address.AddressFamily == AddressFamily.InterNetworkV6 ||
-                    value.Split('.').All(part => part.Length == 1 || part[0] != '0');
-            });
-            Add(Phone, "Phone number", value =>
-            {
-                var digits = value.Count(char.IsAsciiDigit);
-                // Shared platform policy: 7–15 digits with explicit phone formatting. Dots
-                // are accepted only as 3-3-4, never as version-like or mixed dotted identifiers.
-                if (digits is < 7 or > 15 || Date.IsMatch(value)) return false;
-                if (value.Contains('.'))
-                    return Regex.IsMatch(value, @"^[0-9]{3}\.[0-9]{3}\.[0-9]{4}$",
-                        RegexOptions.CultureInvariant, Timeout);
-                return value.StartsWith('+') || value.Contains('(') ||
-                    value.Contains(' ') || value.Contains('-');
-            });
+            suggestions.AddRange(lineSuggestions.OrderBy(s => s.Start).Select(s => s.Suggestion));
 
-            void Add(Regex pattern, string kind, Func<string, bool> accept)
+            void Add(Regex pattern, string kind, string? valueGroup)
             {
                 foreach (Match result in pattern.Matches(line))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var match = query is null ? result : result.Groups[1];
-                    if (query is not null && (IsWordAt(line, match.Index - 1) || IsWordAt(line, match.Index + match.Length)))
+                    var match = valueGroup is null ? result : result.Groups[valueGroup];
+                    var start = match.Index;
+                    var end = start + match.Length;
+                    if (!match.Success || (query is not null && (IsWordAt(line, start - 1) || IsWordAt(line, end))))
                         continue;
-                    if (!accept(match.Value) ||
-                        occupied.Any(s => s.Start < match.Index + match.Length && s.End > match.Index))
-                        continue;
-                    var boxes = spans.Where(s => s.Start < match.Index + match.Length && s.End > match.Index)
+                    if (kind == PaymentCard && !PassesLuhn(match.Value)) continue;
+                    if (kind == IpAddress && !IsIpAddress(match.Value)) continue;
+                    if (kind == PhoneNumber && !IsPhone(match.Value)) continue;
+                    if (occupied.Any(s => s.Start < end && s.End > start)) continue;
+                    var boxes = spans.Where(s => s.Start < end && s.End > start)
                         .Select(s => s.Bounds).ToArray();
                     if (boxes.Length == 0) continue;
                     var left = boxes.Min(b => b.X);
@@ -108,12 +101,52 @@ public static class SensitiveTextDetector
                     var bounds = MapBounds(new Rect(left, top, right - left, bottom - top),
                         ocrWidth, ocrHeight, imageWidth, imageHeight, textAngleDegrees);
                     if (bounds.Width < 1 || bounds.Height < 1) continue;
-                    if (query is null) occupied.Add((match.Index, match.Index + match.Length));
-                    suggestions.Add(new(kind, match.Value, bounds));
+                    if (query is null) occupied.Add((start, end));
+                    lineSuggestions.Add((start, new(kind, match.Value, bounds)));
                 }
             }
         }
         return suggestions;
+    }
+
+    private static bool IsSplitTokenPunctuation(IReadOnlyList<SensitiveTextWord> words, int index)
+    {
+        if (index < 1 || index >= words.Count - 1 || words[index].Text is not ("-" or "~")) return false;
+        var left = words[index - 1].Text;
+        var right = words[index + 1].Text;
+        return left.Length > 0 && right.Length > 0 &&
+            char.IsAsciiLetterOrDigit(left[^1]) && char.IsAsciiLetterOrDigit(right[0]) &&
+            (left.Any(char.IsAsciiLetter) || right.Any(char.IsAsciiLetter));
+    }
+
+    private static bool PassesLuhn(string value)
+    {
+        var digits = value.Where(char.IsAsciiDigit).Select(c => c - '0').ToArray();
+        if (digits.Length == 0 || digits.All(d => d == digits[0])) return false;
+        var sum = 0;
+        for (var i = 0; i < digits.Length; i++)
+        {
+            var digit = digits[digits.Length - 1 - i] * (i % 2 == 0 ? 1 : 2);
+            sum += digit > 9 ? digit - 9 : digit;
+        }
+        return sum % 10 == 0;
+    }
+
+    private static bool IsIpAddress(string value)
+    {
+        if (!IPAddress.TryParse(value, out var address)) return false;
+        if (!value.Contains('.')) return address.AddressFamily == AddressFamily.InterNetworkV6;
+        var parts = value[(value.LastIndexOf(':') + 1)..].Split('.');
+        return parts.Length == 4 && parts.All(part => part.Length == 1 || part[0] != '0');
+    }
+
+    private static bool IsPhone(string value)
+    {
+        if (value.Count(char.IsAsciiDigit) is < 7 or > 15 ||
+            !value.Any(c => "+() .-".Contains(c)) ||
+            value.Count(c => c == '(') != value.Count(c => c == ')')) return false;
+        return !value.Contains('.') || (value.All(c => c == '.' || char.IsAsciiDigit(c)) &&
+            value.Split('.').Select(part => part.Length).SequenceEqual([3, 3, 4]));
     }
 
     private static Regex PhrasePattern(string phrase)

@@ -26,37 +26,37 @@ final class SensitiveTextDetectionTests: XCTestCase {
         XCTAssertEqual(name.matches(in: "\u{10400}Ann Ann\u{10400} Ann\u{301} 🔒Ann").count, 1)
     }
 
-    func testEmailRangesUseUTF16AndExcludeSurroundingText() {
+    func testEmailRangesUseUTF16AndExcludeSurroundingText() throws {
         let text = "🔒 Contact first.last+tag@example.co.uk, please."
-        let matches = SensitiveTextDetection.matches(in: text)
+        let matches = try SensitiveTextDetection.matches(in: text)
         XCTAssertEqual(matches.count, 1)
         XCTAssertEqual(matches.first?.kind, .email)
         XCTAssertEqual(matches.first.map { (text as NSString).substring(with: $0.range) },
                        "first.last+tag@example.co.uk")
         for address in ["o'brien@example.com", "first!#$%&'*+/=?^_`{|}~-last@example.com"] {
-            let results = SensitiveTextDetection.matches(in: "Contact \(address), please.")
+            let results = try SensitiveTextDetection.matches(in: "Contact \(address), please.")
             XCTAssertEqual(results.count, 1)
             XCTAssertEqual(results.first?.kind, .email)
             XCTAssertEqual(results.first.map { ("Contact \(address), please." as NSString).substring(with: $0.range) }, address)
         }
     }
 
-    func testFormattedPhoneNumbers() {
+    func testFormattedPhoneNumbers() throws {
         for value in ["555-0123", "555 0123", "+1 (415) 555-0123", "(415) 555-0123",
                       "415.555.0123", "+44 20 7946 0958", "+123456789012345"] {
-            XCTAssertEqual(SensitiveTextDetection.matches(in: value).map(\.kind), [.phone], value)
+            XCTAssertEqual(try SensitiveTextDetection.matches(in: value).map(\.kind), [.phone], value)
         }
     }
 
-    func testIPv4AndIPv6IncludingCompressedAndMappedAddresses() {
+    func testIPv4AndIPv6IncludingCompressedAndMappedAddresses() throws {
         for value in ["0.0.0.0", "192.168.1.1", "255.255.255.255", "2001:db8:0:1:2:3:4:5",
                       "2001:db8::1", "::1", "::", "::ffff:192.0.2.128"] {
-            XCTAssertEqual(SensitiveTextDetection.matches(in: "[\(value)]").map(\.kind), [.ipAddress], value)
+            XCTAssertEqual(try SensitiveTextDetection.matches(in: "[\(value)]").map(\.kind), [.ipAddress], value)
         }
-        XCTAssertEqual(SensitiveTextDetection.matches(in: "Server 192.168.1.1.").map(\.kind), [.ipAddress])
+        XCTAssertEqual(try SensitiveTextDetection.matches(in: "Server 192.168.1.1.").map(\.kind), [.ipAddress])
     }
 
-    func testFalsePositivesAndInvalidAddressesAreRejected() {
+    func testFalsePositivesAndInvalidAddressesAreRejected() throws {
         for value in ["hello@example", "12345", "5550123", "4155550123", "1234567890123456",
                       "2026-10-30", "30-10-2026", "01-02-2026", "1-2-2026",
                       "2026-10-30 1234", "1.2.3", "999.168.1.1", "192.168.1.1.2",
@@ -65,16 +65,36 @@ final class SensitiveTextDetectionTests: XCTestCase {
                       "1.2.3.456", "2001:::1", "1:2:3:4:5:6:7", "1:2:3:4:5:6:7:8:9",
                       "::ffff:999.2.3.4", "1:2:3:4:5:6:7::8", "1:2:3:4:5:6:7:8::",
                       "gggg::1", "12:30:45", "version 123.456.789.012", "abc192.168.1.1xyz"] {
-            XCTAssertTrue(SensitiveTextDetection.matches(in: value).isEmpty, value)
+            XCTAssertTrue(try SensitiveTextDetection.matches(in: value).isEmpty, value)
         }
     }
 
-    func testMultipleKindsDoNotOverlapAndPreserveReadingOrder() {
+    func testMultipleKindsDoNotOverlapAndPreserveReadingOrder() throws {
         let text = "user@example.com\n+1 (415) 555-0123\n192.168.1.1\n2001:db8::1"
-        let matches = SensitiveTextDetection.matches(in: text)
+        let matches = try SensitiveTextDetection.matches(in: text)
         XCTAssertEqual(matches.map(\.kind), [.email, .phone, .ipAddress, .ipAddress])
         for pair in zip(matches, matches.dropFirst()) {
             XCTAssertLessThanOrEqual(NSMaxRange(pair.0.range), pair.1.range.location)
+        }
+    }
+
+    func testSharedPatternCasesReturnExactMatchedValuesInReadingOrder() throws {
+        struct Match: Decodable, Equatable {
+            let kind: SensitiveTextKind
+            let text: String
+        }
+        struct Fixture: Decodable {
+            let text: String
+            let expected: [Match]
+        }
+        let file = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("shared/screenshot/sensitive-text-cases.json")
+        for fixture in try JSONDecoder().decode([Fixture].self, from: Data(contentsOf: file)) {
+            let actual = try SensitiveTextDetection.matches(in: fixture.text).map {
+                Match(kind: $0.kind, text: (fixture.text as NSString).substring(with: $0.range))
+            }
+            XCTAssertEqual(actual, fixture.expected, fixture.text)
         }
     }
 
@@ -122,6 +142,35 @@ final class SensitiveTextDetectionTests: XCTestCase {
         let editor = ScreenshotEditorViewModel(url: url)
         XCTAssertNotNil(editor.originalImage)
         return editor
+    }
+
+    @MainActor
+    func testApproveAllRespectsDismissalsAndDoesNotApplyUntilRequested() async throws {
+        let editor = try makeEditor()
+        let card = SensitiveTextSuggestion(kind: .paymentCard, text: "4111111111111111",
+                                          rect: CGRect(x: 0.1, y: 0.1, width: 0.5, height: 0.1))
+        let dismissed = SensitiveTextSuggestion(kind: .email, text: "demo@example.com",
+                                               rect: CGRect(x: 0.1, y: 0.3, width: 0.5, height: 0.1))
+        let token = SensitiveTextSuggestion(kind: .token, text: "synthetic_token",
+                                           rect: CGRect(x: 0.1, y: 0.5, width: 0.5, height: 0.1))
+        let finished = expectation(description: "Detection finished")
+        let observer = editor.$isFindingSensitiveText
+            .drop(while: { !$0 }).filter { !$0 }.prefix(1)
+            .sink { _ in finished.fulfill() }
+        editor.findSensitiveText(recognize: { _ in [card, dismissed, token] })
+        await fulfillment(of: [finished], timeout: 2)
+        withExtendedLifetime(observer) {}
+
+        editor.dismissSensitiveText(dismissed.id)
+        editor.approveAllSensitiveText()
+        XCTAssertEqual(editor.approvedSensitiveTextCount, 2)
+        XCTAssertTrue(editor.annotations.isEmpty)
+        XCTAssertFalse(editor.canUndo)
+        editor.applyApprovedSensitiveText()
+        XCTAssertEqual(editor.annotations.map(\.rect), [card.rect, token.rect])
+        XCTAssertTrue(editor.annotations.allSatisfy(\.isOpaqueRedaction))
+        editor.undo()
+        XCTAssertTrue(editor.annotations.isEmpty)
     }
 
     @MainActor
