@@ -44,6 +44,25 @@ public sealed partial class ScreenshotLookCatalog(string path)
     public ImmutableArray<ScreenshotLook> Looks { get; private set; } = [];
     public event EventHandler? Changed;
 
+    internal static string EncodeToolDefaults(ScreenshotLookTools tools)
+    {
+        if (!tools.IsValid) throw new InvalidDataException("The default annotation settings contain unsupported values.");
+        return JsonSerializer.Serialize(tools, (JsonTypeInfo<ScreenshotLookTools>)Json.Options.GetTypeInfo(typeof(ScreenshotLookTools)));
+    }
+
+    internal static ScreenshotLookTools DecodeToolDefaults(string text)
+    {
+        try
+        {
+            var tools = JsonSerializer.Deserialize(text, (JsonTypeInfo<ScreenshotLookTools>)Json.Options.GetTypeInfo(typeof(ScreenshotLookTools)));
+            return tools is { IsValid: true } ? tools : throw new InvalidDataException("The default annotation settings are invalid.");
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException("The default annotation settings could not be read.", ex);
+        }
+    }
+
     public void Reload()
     {
         lock (_gate)
@@ -155,5 +174,6 @@ public sealed partial class ScreenshotLookCatalog(string path)
     }
 
     [JsonSerializable(typeof(Catalog))]
+    [JsonSerializable(typeof(ScreenshotLookTools))]
     private sealed partial class LookJsonContext : JsonSerializerContext;
 }

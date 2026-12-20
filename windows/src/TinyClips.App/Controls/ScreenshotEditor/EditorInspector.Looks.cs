@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using TinyClips.Core.Editing;
+using TinyClips.Core.Services;
 using Windows.Foundation;
 using Windows.UI;
 
@@ -52,7 +53,7 @@ public sealed partial class EditorInspector
             return;
         }
         var modified = look is not null && _controller.IsModified(look);
-        var name = look?.Name ?? "Custom";
+        var name = look?.Name ?? (_controller.CanRememberPreferences ? "Default" : "Custom");
         if (LookName.Text == name && (LookModified.Visibility == Visibility.Visible) == modified) return;
         LookName.Text = name;
         LookModified.Visibility = modified ? Visibility.Visible : Visibility.Collapsed;
@@ -80,20 +81,35 @@ public sealed partial class EditorInspector
         LookHint.Text = !enabled ? "Finish the current edit before changing styles."
             : _controller.BgStyle == ExportBackgroundStyle.Image
                 ? "Your image stays in place. Styles never save background images."
-                : "Changes the canvas and your next mark. Existing markup stays as it is.";
+                : "Default remembers tool settings. Named styles also change the canvas. Existing markup stays as it is.";
         var active = ActiveLook;
         LookRows.Children.Clear();
-        AddLookRow(null, active is null);
+        AddLookRow(null, _controller.CanRememberPreferences, isDefault: true);
+        AddLookRow(null, active is null && !_controller.CanRememberPreferences);
         foreach (var look in _catalog.Looks) AddLookRow(look, look.Id == active?.Id);
         var count = _controller.RestyleCount;
         RestyleButton.Content = $"Restyle existing markup ({count})";
         RestyleButton.IsEnabled = enabled && count > 0;
     }
 
-    private void AddLookRow(ScreenshotLook? look, bool selected)
+    private void AddLookRow(ScreenshotLook? look, bool selected, bool isDefault = false)
     {
-        var name = look?.Name ?? "Custom";
+        var name = look?.Name ?? (isDefault ? "Default" : "Custom");
         var style = look?.Style ?? _controller.CaptureLookStyle();
+        var description = isDefault ? "Remembers tool settings" : look is null ? "This editor only" : null;
+        if (isDefault)
+        {
+            try
+            {
+                style = style with { Tools = App.Services.GetRequiredService<ICaptureSettings>().ReadScreenshotEditorToolDefaults() };
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+            {
+                LookError.Text = $"Could not load default annotation settings. {ex.Message}";
+                LookError.Visibility = Visibility.Visible;
+                return;
+            }
+        }
         var keepsBackdrop = style.Canvas.Backdrop == LookBackdrop.Keep;
         var modified = selected && look is not null && _controller.IsModified(look);
         var content = new Grid
@@ -108,6 +124,8 @@ public sealed partial class EditorInspector
         content.Children.Add(LookPreview(style));
         var label = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         label.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis });
+        if (description is not null)
+            label.Children.Add(new TextBlock { Text = description, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] });
         if (modified)
             label.Children.Add(new TextBlock { Text = "Modified", Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] });
         if (keepsBackdrop)
@@ -126,13 +144,15 @@ public sealed partial class EditorInspector
             Padding = new Thickness(6), Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
             Content = content, IsEnabled = _controller.CanApplyLook,
         };
-        AutomationProperties.SetAutomationId(button, look is null ? "EditorLookCustom" : $"EditorLook_{look.Id:N}");
+        AutomationProperties.SetAutomationId(button, isDefault ? "EditorLookDefault" : look is null ? "EditorLookCustom" : $"EditorLook_{look.Id:N}");
         AutomationProperties.SetName(button, $"{name}{(selected ? ", selected" : "")}{(modified ? ", modified" : "")}{(keepsBackdrop ? ", keep backdrop" : "")}");
-        ToolTipService.SetToolTip(button, look is null ? "Keep current values without a saved style" : name);
+        ToolTipService.SetToolTip(button, isDefault ? "Use remembered annotation settings without changing the canvas"
+            : look is null ? "Keep current values without saving changes for other screenshots" : name);
         button.Click += (_, _) =>
         {
             if (!_controller.CanApplyLook) return;
-            if (look is null) _controller.AssociateLook(null);
+            if (isDefault) _controller.ApplyDefaultTools(style.Tools);
+            else if (look is null) _controller.AssociateLook(null);
             else _controller.ApplyLook(look);
             LooksFlyout.Hide();
         };

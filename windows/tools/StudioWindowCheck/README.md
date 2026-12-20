@@ -130,8 +130,8 @@ capture helpers; the tool uses synthetic backdrops.
 
 The probe checks **Manage styles…** requests, not app-shell navigation. In the running app:
 
-1. From Custom with an empty list, open Manage. Settings should open to Screenshot, scroll to
-   Styles and focus New. Save a style with distinct rectangle, ellipse, arrow and callout values.
+1. From Default with no named styles, open Manage. Settings should open to Styles → Screenshot
+   and focus New. Save a style with distinct rectangle, ellipse, arrow and callout values.
 2. Select it in two screenshots. Try Manage with Settings closed, minimized, already on Screenshot
    and on another tab. The same window should focus the saved style. Leave a draft open, change
    tabs and repeat from the other editor: the unsaved name and options must survive.
@@ -140,7 +140,8 @@ The probe checks **Manage styles…** requests, not app-shell navigation. In the
    and without a crop, opacity, automatic colors, large text and Undo. Cancel and confirm deletion.
 4. Repeat at narrow/wide widths, in light, dark and high contrast, with text scaling, keyboard and
    Narrator. Check visible focus, scrolling, the editable tool selector and error announcements.
-   Relaunch to verify saved values and that each screenshot starts at Custom.
+   Relaunch to verify that each screenshot starts at Default with the last-used tool settings,
+   not changes made in a named style or Custom.
 
 `--only zoom-drag` measures 60 zoom-focus updates, including UI layout, in single-recording
 and two-clip editors. It rejects full-editor refreshes during the drag and a p95 UI-update

@@ -17,4 +17,5 @@ public interface ILargeTextSettingsService
     /// <summary>Reads editable text without substituting a default for an inaccessible persisted file.</summary>
     string GetLargeTextForEditing(string key, string defaultValue) => GetLargeText(key, defaultValue);
     void SetLargeText(string key, string value);
+    void SetLargeTextForEditing(string key, string value) => SetLargeText(key, value);
 }

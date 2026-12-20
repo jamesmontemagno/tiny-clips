@@ -160,6 +160,8 @@ public interface ICaptureSettings
     EditTool ScreenshotEditorDefaultTool { get; set; }
     /// <summary>The screenshot editor's last shape kind, star and polygon options, and rectangle corner radius.</summary>
     ScreenshotShapeDefaults ScreenshotEditorShapeDefaults { get; set; }
+    ScreenshotLookTools ReadScreenshotEditorToolDefaults();
+    void RememberScreenshotEditorToolDefaults(ScreenshotLookTools before, ScreenshotLookTools after);
 
     /// <summary>
     /// Ask before Esc closes the screenshot editor, video trimmer, or GIF trimmer. When false, Esc

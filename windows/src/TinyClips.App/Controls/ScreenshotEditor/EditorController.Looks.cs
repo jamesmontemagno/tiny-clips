@@ -19,7 +19,11 @@ internal sealed partial class EditorController
 
     private void SetTools(ScreenshotLookTools tools)
     {
+        var previous = _tools;
+        if (tools == previous) return;
         _tools = tools;
+        if (CanRememberPreferences && SelectedAnnotation is null)
+            DefaultToolsEdited?.Invoke(this, (previous, tools));
         LookDefaultsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -38,6 +42,7 @@ internal sealed partial class EditorController
 
     public event EventHandler? LookDefaultsChanged;
     public event EventHandler? LookApplied;
+    public event EventHandler<(ScreenshotLookTools Before, ScreenshotLookTools After)>? DefaultToolsEdited;
     public Guid? ActiveLookId => _activeLook?.Id;
     public bool HasPendingCrop { get; set; }
     public bool IsCapturingPointer { get; set; }
@@ -69,8 +74,19 @@ internal sealed partial class EditorController
 
     public void AssociateLook(ScreenshotLook? look)
     {
+        CanRememberPreferences = false;
         _activeLook = look is null ? null : new(look.Id, look.Style, CaptureLookStyle());
         LookDefaultsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void ApplyDefaultTools(ScreenshotLookTools tools)
+    {
+        VerifyAccess();
+        if (!CanApplyLook) return;
+        CanRememberPreferences = true;
+        _activeLook = null;
+        _tools = tools;
+        LookApplied?.Invoke(this, EventArgs.Empty);
     }
 
     private LookSnapshot CaptureLook() => new(CaptureLookStyle(), _activeLook, BgColor, BgColor2,
@@ -83,7 +99,6 @@ internal sealed partial class EditorController
         var before = CaptureLook();
         var canvas = look.Style.Canvas.Over(before.Style.Canvas);
         var changedCanvas = canvas != before.Style.Canvas;
-        CanRememberPreferences = false;
         _tools = look.Style.Tools;
         SetLookCanvas(canvas);
         AssociateLook(look);

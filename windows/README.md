@@ -105,10 +105,11 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   variants has its own settings. You can also set the frame and canvas, arrow, line, pen,
   number, pointer, emoji, lens and redaction. **Save style** commits the name and all options;
   **Cancel** discards them. Styles never store screenshots, markup content or background images.
-  In the editor, **Styles** applies a recipe to the canvas and future marks only. Changes here
-  are local to the window. Reapply a **Modified** style, choose **Custom** to keep the values
-  without the association, or use **Manage styles…** to return to Settings. Each editor starts
-  at Custom. **Restyle existing markup (N)** repaints eligible marks by variant in one Undo
+  Each editor starts at **Default**, which remembers changes to future annotations when no mark
+  is selected. Canvas changes and edits to selected marks don't update Default. Named styles
+  apply to the canvas and future marks; edits to them stay local to the window. Reapply a
+  **Modified** style, choose **Custom** to keep the values without remembering changes, or use
+  **Manage styles…** to return to Settings. **Restyle existing markup (N)** repaints eligible marks by variant in one Undo
   step without changing their layout. It skips pointers, emoji, lenses and every redaction.
   Blur and pixelation can leave text readable; use Solid for sensitive information.
 

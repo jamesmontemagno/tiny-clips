@@ -1083,6 +1083,7 @@ class CaptureSettings: ObservableObject {
         "recordAudio", "recordMicrophone", "audioOffsetMs", "microphoneLimiterEnabled", "windNoiseRemovalEnabled", "selectedMicrophoneID",
         "webcamEnabled", "selectedWebcamID", "webcamShape", "webcamSize", "webcamCorner", "webcamCornerRadius",
         "showScreenshotEditor", screenshotEditorNativeSizeKey, screenshotEditorDefaultToolKey,
+        ScreenshotDefaultToolPreferences.key,
         screenshotEditorExpandCanvasForAnnotationsKey, confirmEditorEscapeKey, "showGifTrimmer",
         saveScreenshotToDiskKey, legacySaveImmediatelyScreenshotKey, "saveImmediatelyVideo", "saveImmediatelyGif",
         "showScreenshotCapturePicker", "showScreenshotCapturePickerAfterCapture",

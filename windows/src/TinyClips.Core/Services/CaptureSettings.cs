@@ -559,6 +559,28 @@ public sealed class CaptureSettings : ICaptureSettings
         }
     }
 
+    private const string ScreenshotEditorToolDefaultsKey = "screenshotEditorToolDefaults";
+
+    public ScreenshotLookTools ReadScreenshotEditorToolDefaults()
+    {
+        var text = _settings is ILargeTextSettingsService large
+            ? large.GetLargeTextForEditing(ScreenshotEditorToolDefaultsKey, string.Empty)
+            : _settings.Get(ScreenshotEditorToolDefaultsKey, string.Empty);
+        if (text.Length > 0) return ScreenshotLookCatalog.DecodeToolDefaults(text);
+        var shapes = ScreenshotEditorShapeDefaults;
+        return ScreenshotLookTools.Default with { Shapes = shapes.Options, Radius = shapes.CornerRadius };
+    }
+
+    public void RememberScreenshotEditorToolDefaults(ScreenshotLookTools before, ScreenshotLookTools after)
+    {
+        var saved = ReadScreenshotEditorToolDefaults();
+        var next = saved.RememberChanges(before, after);
+        if (saved == next) return;
+        var text = ScreenshotLookCatalog.EncodeToolDefaults(next);
+        if (_settings is ILargeTextSettingsService large) large.SetLargeTextForEditing(ScreenshotEditorToolDefaultsKey, text);
+        else _settings.Set(ScreenshotEditorToolDefaultsKey, text);
+    }
+
     public bool ConfirmEditorEscape
     {
         get => _settings.Get("confirmEditorEscape", true);
@@ -1105,6 +1127,8 @@ public sealed class CaptureSettings : ICaptureSettings
         // Stored, so finishing onboarding again can't make the migration treat this as an upgrade.
         ScreenshotEditorDefaultTool = EditTool.Background;
         ScreenshotEditorShapeDefaults = ScreenshotShapeDefaults.Default;
+        if (_settings is ILargeTextSettingsService large) large.SetLargeText(ScreenshotEditorToolDefaultsKey, string.Empty);
+        else _settings.Set(ScreenshotEditorToolDefaultsKey, string.Empty);
         ConfirmEditorEscape = true;
         ShowGifTrimmer = true;
         SaveImmediatelyScreenshot = true;
