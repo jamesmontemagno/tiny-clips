@@ -44,7 +44,9 @@ final class ScreenshotPins: ObservableObject {
         let panel = ScreenshotPinPanel(image: image, title: title, screen: screen)
         panel.onClose = { [weak self, weak panel] in
             guard let panel else { return }
-            self?.panels.removeAll { $0 === panel }
+            DispatchQueue.main.async { [weak self] in
+                self?.panels.removeAll { $0 === panel }
+            }
         }
         panels.append(panel)
         panel.restoreInteraction()
@@ -89,6 +91,7 @@ final class ScreenshotPinPanel: NSPanel, NSWindowDelegate {
         picture.image = displayImage
         picture.imageScaling = .scaleAxesIndependently
         picture.setAccessibilityLabel(title)
+        picture.setAccessibilityHelp(String(localized: "Space opens pin actions. Escape closes the pin. Arrow keys move it; Shift and arrow keys resize it."))
         viewport.drawsBackground = false
         viewport.borderType = .noBorder
         viewport.scrollerStyle = .overlay
@@ -116,9 +119,8 @@ final class ScreenshotPinPanel: NSPanel, NSWindowDelegate {
 
     func windowDidResize(_ notification: Notification) { layoutPicture() }
 
-    func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
+    func windowWillStartLiveResize(_ notification: Notification) {
         atNativeSize = false
-        return frameSize
     }
 
     func windowDidChangeBackingProperties(_ notification: Notification) {

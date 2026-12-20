@@ -359,7 +359,16 @@ internal sealed class RecentCaptureCard : UserControl
         ToolTipService.SetToolTip(_title, $"{title}\n{kind} · {date}");
 
         _copyButton.Visibility = entry.Capture is null ? Visibility.Collapsed : Visibility.Visible;
-        _pinButton.Visibility = entry.Capture is { Type: CaptureType.Screenshot } ? Visibility.Visible : Visibility.Collapsed;
+        var isScreenshot = entry.Capture is { Type: CaptureType.Screenshot };
+        _pinButton.Visibility = isScreenshot ? Visibility.Visible : Visibility.Collapsed;
+        var diameter = isScreenshot ? 28 : ActionDiameter;
+        _actions.Spacing = isScreenshot ? 3 : 6;
+        _actions.Margin = new Thickness(0, (ThumbnailHeight - diameter) / 2, 0, 0);
+        foreach (var button in _actions.Children.OfType<Button>())
+        {
+            button.Width = button.Height = diameter;
+            button.CornerRadius = new CornerRadius(diameter / 2);
+        }
         if (changed)
         {
             _thumbnailRequested = false;

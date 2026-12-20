@@ -1205,7 +1205,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         CancellationToken token = default;
         try
         {
-            using var snapshot = _controller.CaptureRenderSnapshot(_outputScalePercent);
+            using var snapshot = _controller.CaptureRenderSnapshot();
             token = snapshot.DocumentCancellation;
             using var rendered = await _controller.RenderToBitmapAsync(snapshot, token);
             if (!_isClosed && _controller.IsCurrent(snapshot.Revision))

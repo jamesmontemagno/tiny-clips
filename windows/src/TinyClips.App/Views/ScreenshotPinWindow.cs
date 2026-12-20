@@ -58,6 +58,7 @@ internal sealed class ScreenshotPinWindow : Window
         _viewport = new ScrollViewer
         {
             Content = _image,
+            IsTabStop = true,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Stretch,
             HorizontalScrollMode = ScrollMode.Disabled,
@@ -201,7 +202,10 @@ internal sealed class ScreenshotPinWindow : Window
         switch (e.Key)
         {
             case VirtualKey.Escape: Close(); break;
-            case VirtualKey.Space: _actions.ShowAt(_root); break;
+            case VirtualKey.Space:
+            case VirtualKey.F10 when ShiftDown():
+                _actions.ShowAt(_root);
+                break;
             case VirtualKey.C when InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
                 .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down):
                 _ = CopyAsync();
