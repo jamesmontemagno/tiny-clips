@@ -14,11 +14,11 @@ internal static partial class ShareService
 {
     private static readonly Guid DataTransferManagerIid = new("A5CAEE9B-8708-49D1-8D36-67D25A8DA00C");
 
-    public static void Share(nint hwnd, IReadOnlyList<string> paths, string title)
+    public static bool Share(nint hwnd, IReadOnlyList<string> paths, string title)
     {
-        if (paths.Count == 0)
+        if (hwnd == 0 || paths.Count == 0)
         {
-            return;
+            return false;
         }
 
         try
@@ -57,11 +57,22 @@ internal static partial class ShareService
             }
 
             manager.DataRequested += OnDataRequested;
-            interop.ShowShareUIForWindow(hwnd);
+            try
+            {
+                interop.ShowShareUIForWindow(hwnd);
+                return true;
+            }
+            catch
+            {
+                // Don't serve this clip on a later Share from the same owner.
+                manager.DataRequested -= OnDataRequested;
+                throw;
+            }
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"ShareService: share failed: {ex}");
+            return false;
         }
     }
 
