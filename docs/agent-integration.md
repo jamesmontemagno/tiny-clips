@@ -209,6 +209,8 @@ does not start that feature or change its settings.
 5. **No bypasses.** OS permissions (Screen Recording, Microphone, Camera) and platform-specific feature availability still apply. Commands return `permission_required` when an OS permission is missing.
 6. **Visibility.** The menu bar / tray menu shows when agent control is on, and **Turn off agent control** stops it immediately. Every command is written to an audit log (`automation-audit.jsonl` next to the app's settings).
 
+Studio's **Show keyboard shortcuts** option is interactive and off for each new take. Agents cannot enable it, request Input Monitoring, or continue shortcut capture by restarting a take. Labels a person has already recorded are ordinary text annotations in the Studio project, not a separate input log.
+
 ## Transport
 
 | Platform | Endpoint |

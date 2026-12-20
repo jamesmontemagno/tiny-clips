@@ -27,7 +27,8 @@ public sealed record RecordingSetupResult(
     WebcamCornerPosition WebcamCornerPosition,
     double? WebcamCornerRadius,
     bool ShowMouseClicks,
-    GifTakeDuration GifDuration = GifTakeDuration.Manual);
+    GifTakeDuration GifDuration = GifTakeDuration.Manual,
+    bool RecordStudioShortcuts = false);
 
 /// <summary>
 /// The plan segment a Studio recording is for: where it is in the plan, the devices it asks for
@@ -353,6 +354,7 @@ public sealed partial class RecordingSetupWindow : Window
         {
             // An ordinary recording shows nothing of this.
             StudioRecordingLabel.Visibility = Visibility.Visible;
+            StudioShortcutSetup.Visibility = Visibility.Visible;
 
             // Read after the Record button's name, which changes with the devices being ready.
             AutomationProperties.SetHelpText(StartButton, "Starts a Studio recording. Tiny Clips Studio opens when it ends.");
@@ -944,7 +946,8 @@ public sealed partial class RecordingSetupWindow : Window
             WebcamOptions.WebcamCornerPosition,
             WebcamOptions.WebcamCornerRadiusOrNull,
             _showMouseClicks,
-            _gifDuration));
+            _gifDuration,
+            _isStudioRecording && !_cameraOnly && StudioShortcuts.IsChecked == true));
     }
 
     /// <summary>

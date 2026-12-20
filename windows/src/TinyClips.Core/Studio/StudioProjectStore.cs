@@ -242,6 +242,16 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
             if (!File.Exists(Path.Combine(directory, EventsFileName)))
                 recording = recording with { Sources = recording.Sources with { Events = null } };
             var project = StudioTimelineEditing.ToTimelineProject(recording) with { SchemaVersion = 4 };
+            if (request.Annotations.Length > 0 && project.Timeline is { Clips: [var clip] } timeline)
+            {
+                project = project with
+                {
+                    Timeline = timeline with
+                    {
+                        Clips = [clip with { Overlays = recording.Overlays with { Annotations = request.Annotations } }],
+                    },
+                };
+            }
             SaveProjectFile(directory, project);
             _exportIndexLoaded = false;
             return project;
@@ -1069,7 +1079,10 @@ public sealed record StudioProjectCreationRequest(
     string AppVersion,
     StudioStyle? Style = null,
     IReadOnlyList<StudioCameraCornerEvent>? CameraCorners = null,
-    IReadOnlyList<StudioLayoutMarker>? LayoutMarkers = null);
+    IReadOnlyList<StudioLayoutMarker>? LayoutMarkers = null)
+{
+    public StudioAnnotation[] Annotations { get; init; } = [];
+}
 
 public sealed record StudioProjectPaths(
     string ProjectId,

@@ -45,6 +45,7 @@ struct StudioProjectCreationRequest: Equatable, Sendable {
 
     /// The layouts chosen while recording, with the time of each.
     var layoutMarkers: [StudioLayoutMarker]
+    var annotations: [StudioAnnotation] = []
 
     init(
         name: String = "",
@@ -472,6 +473,11 @@ final class StudioProjectStore {
             let recording = try buildDefaultProject(id: id, request: request)
             var project = StudioTimelineEditing.timelineProject(from: recording)
             project.schemaVersion = 4
+            if !request.annotations.isEmpty {
+                var overlays = recording.overlays
+                overlays.annotations = request.annotations
+                project.timeline?.clips[0].overlays = overlays
+            }
             return try saveUnlocked(project, updatingModifiedAt: false)
         }
     }

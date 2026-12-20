@@ -1881,6 +1881,15 @@ public partial class App : Application
                 // The pre-warm below and the start after the countdown get this same value: the
                 // recorder only reuses a prepared pipeline for a start with matching options.
                 videoOptions = BuildVideoRecordingOptions(type);
+                if (videoOptions.RecordForStudio && recordingSetup?.RecordStudioShortcuts == true)
+                {
+                    videoOptions = videoOptions with
+                    {
+                        RecordStudioShortcuts = true,
+                        ReportShortcutCaptureUnavailable = () => ShowMessageNotification(
+                            "Shortcut capture is unavailable. The Studio recording will continue."),
+                    };
+                }
                 if (segment is not null && recordingSetup is not null)
                 {
                     videoOptions = WithStudioSegment(videoOptions, segment.Request, recordingSetup);
@@ -4349,6 +4358,8 @@ public partial class App : Application
             {
                 restartOptions = restartOptions.ResolveDevices(Services.GetRequiredService<ICaptureSettings>()) with
                     {
+                        RecordStudioShortcuts = false,
+                        ReportShortcutCaptureUnavailable = null,
                         ValidateDeviceAccess = EnsureAutomationDevicePermissions,
                     };
                 EnsureAutomationDevicePermissions(restartOptions);

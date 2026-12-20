@@ -890,6 +890,8 @@ class VideoRecorder: NSObject, @unchecked Sendable {
     private var pauseStartedAt: CMTime?
     private var totalPausedDuration = CMTime.zero
     private var lastVideoPresentationTime: CMTime?
+    private var keepsFinalScreenFrame = false
+    private var finalScreenFrame: CMSampleBuffer?
     private var lastSystemAudioPresentationTime: CMTime?
     private var lastMicrophonePresentationTime: CMTime?
     private var videoFallbackFrameDuration = CMTime(value: 1, timescale: 60)
@@ -997,7 +999,8 @@ class VideoRecorder: NSObject, @unchecked Sendable {
         recordMicrophone: Bool,
         selectedMicrophoneID: String,
         requestMicrophonePermission: Bool = true,
-        showsCursor: Bool = true
+        showsCursor: Bool = true,
+        keepsFinalScreenFrame: Bool = false
     ) async throws {
         debugLifecycle("start requested")
         let preparedTarget = try await target.prepare(alwaysExcluding: alwaysExcludedWindows)
@@ -1094,6 +1097,8 @@ class VideoRecorder: NSObject, @unchecked Sendable {
         self.microphoneFormatWatch = MicrophoneSampleWatch()
         self.microphoneTimingWatch = MicrophoneSampleWatch()
         self.lastVideoPresentationTime = nil
+        self.keepsFinalScreenFrame = keepsFinalScreenFrame
+        self.finalScreenFrame = nil
         self.lastSystemAudioPresentationTime = nil
         self.lastMicrophonePresentationTime = nil
         self.writerSessionStartTime = nil
@@ -1437,7 +1442,7 @@ class VideoRecorder: NSObject, @unchecked Sendable {
         microphoneObservers.append(interruptionEndedObserver)
     }
 
-    func stop() async throws -> URL {
+    func stop(holdingScreenThrough screenEnd: CMTime? = nil) async throws -> URL {
         defer { recordingStartedAtUptime = nil }
         debugLifecycle("stop requested")
 
@@ -1457,7 +1462,43 @@ class VideoRecorder: NSObject, @unchecked Sendable {
         stream = nil
         debugLifecycle("stream stopped")
 
+        if let screenEnd {
+            // The stream has stopped, but the encoder can still be draining its last frames.
+            for attempt in 0..<25 {
+                if writingQueue.sync(execute: { finishScreenDuration(at: screenEnd) }) { break }
+                if attempt == 24 {
+                    NSLog("TinyClips could not extend the Studio screen track: the encoder was busy.")
+                } else {
+                    try? await Task.sleep(for: .milliseconds(10))
+                }
+            }
+        }
         return try await finishWriting()
+    }
+
+    private func finishScreenDuration(at screenEnd: CMTime) -> Bool {
+        guard let firstScreenSampleTime, let lastVideoPresentationTime,
+              let finalScreenFrame, let videoInput, writer?.status == .writing else { return true }
+        let end = CMTimeAdd(firstScreenSampleTime, screenEnd)
+        guard end.isNumeric, end > CMTimeAdd(lastVideoPresentationTime, videoFallbackFrameDuration) else { return true }
+        guard videoInput.isReadyForMoreMediaData else { return false }
+        guard let hold = Self.screenEndFrame(finalScreenFrame, at: end, frameDuration: videoFallbackFrameDuration),
+              videoInput.append(hold) else {
+            NSLog("TinyClips could not extend the Studio screen track to the recording end.")
+            return true
+        }
+        return true
+    }
+
+    static func screenEndFrame(_ frame: CMSampleBuffer, at end: CMTime, frameDuration: CMTime) -> CMSampleBuffer? {
+        // A real sample extends the encoded video track without capping the audio session.
+        var timing = CMSampleTimingInfo(duration: frameDuration, presentationTimeStamp: end, decodeTimeStamp: .invalid)
+        var hold: CMSampleBuffer?
+        let status = CMSampleBufferCreateCopyWithNewTiming(
+            allocator: kCFAllocatorDefault, sampleBuffer: frame, sampleTimingEntryCount: 1,
+            sampleTimingArray: &timing, sampleBufferOut: &hold
+        )
+        return status == noErr ? hold : nil
     }
 
     func finishAfterStreamFailure() async throws -> URL {
@@ -1514,6 +1555,7 @@ class VideoRecorder: NSObject, @unchecked Sendable {
     private func completeWriting(_ continuation: CheckedContinuation<URL, Error>) {
         let result = RecordingWriterResult.release(&writer)
         videoInput = nil
+        finalScreenFrame = nil
         systemAudioInput = nil
         micAudioInput = nil
         // Studio still needs firstScreenSampleTime and audioTrackKinds after stop.
@@ -1604,6 +1646,8 @@ class VideoRecorder: NSObject, @unchecked Sendable {
         pauseStartedAt = nil
         totalPausedDuration = .zero
         lastVideoPresentationTime = nil
+        finalScreenFrame = nil
+        keepsFinalScreenFrame = false
         lastSystemAudioPresentationTime = nil
         lastMicrophonePresentationTime = nil
         recordSystemAudio = false
@@ -1724,6 +1768,7 @@ extension VideoRecorder: SCStreamOutput, SCStreamDelegate {
                 if videoInput.append(adjustedSampleBuffer) {
                     hasWrittenVideoFrame = true
                     lastVideoPresentationTime = proposedLastPresentationTime
+                    if keepsFinalScreenFrame { finalScreenFrame = adjustedSampleBuffer }
                 } else if writer.status == .failed {
                     reportWriterFailure(writer)
                 }

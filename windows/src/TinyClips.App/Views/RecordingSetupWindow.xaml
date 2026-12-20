@@ -255,6 +255,23 @@
                         <FontIcon FontFamily="Segoe Fluent Icons" FontSize="12" Glyph="&#xE711;" />
                     </Button>
                 </StackPanel>
+                <StackPanel
+                    x:Name="StudioShortcutSetup"
+                    Spacing="2"
+                    Visibility="Collapsed">
+                    <CheckBox
+                        x:Name="StudioShortcuts"
+                        AutomationProperties.AutomationId="SetupStudioShortcuts"
+                        AutomationProperties.HelpText="For this take only. Records system-wide shortcuts, not regular typing."
+                        Content="Show keyboard shortcuts" />
+                    <TextBlock
+                        MaxWidth="440"
+                        HorizontalAlignment="Left"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="This take only. Records system-wide shortcuts, not regular typing."
+                        TextWrapping="Wrap" />
+                </StackPanel>
                 <TextBlock
                     x:Name="GifDurationNote"
                     MaxWidth="440"

@@ -29,6 +29,25 @@ struct StudioCaptureCursorSampleInput: Equatable, Sendable {
     }
 }
 
+struct StudioShortcutSample: Equatable, Sendable {
+    var time: Double
+    var label: String
+
+    static func annotations(_ samples: [Self], duration: Double) -> [StudioAnnotation] {
+        guard duration.isFinite, duration > 0 else { return [] }
+        let visible = samples.filter { $0.time.isFinite && $0.time >= 0 && $0.time < duration }
+        return visible.enumerated().compactMap { index, sample in
+            let next = index + 1 < visible.count ? visible[index + 1].time : duration
+            let end = min(duration, next, sample.time + 1.5)
+            guard end > sample.time else { return nil }
+            return StudioAnnotation(
+                id: UUID().uuidString.lowercased(), kind: StudioAnnotationKind.text, attach: .frame,
+                start: sample.time, end: end, x: 0.5, y: 0.12, text: sample.label, style: .dark
+            )
+        }
+    }
+}
+
 struct StudioCaptureMediaInfo: Equatable, Sendable {
     var width: Int
     var height: Int

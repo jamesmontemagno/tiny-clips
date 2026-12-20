@@ -9,6 +9,10 @@ public sealed record VideoRecordingOptions
 
     public bool RecordForStudio { get; init; }
 
+    public bool RecordStudioShortcuts { get; init; }
+
+    public Action? ReportShortcutCaptureUnavailable { get; init; }
+
     /// <summary>Fail a planned take if any enabled capture device cannot start.</summary>
     public bool RequireRequestedDevices { get; init; }
 
@@ -53,6 +57,7 @@ public sealed record VideoRecordingOptions
 
     public bool MatchesCaptureOptions(VideoRecordingOptions other) =>
         RecordForStudio == other.RecordForStudio &&
+        RecordStudioShortcuts == other.RecordStudioShortcuts &&
         RequireRequestedDevices == other.RequireRequestedDevices &&
         RecordMicrophone == other.RecordMicrophone &&
         WebcamEnabled == other.WebcamEnabled &&
