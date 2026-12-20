@@ -2648,7 +2648,8 @@ class CaptureManager: ObservableObject {
                             captureKind: target.studioCaptureKind,
                             initialCameraCorner: StudioRecordingCoordinator.studioAnchor(from: webcamSelection.corner),
                             clickVisualsEnabled: mouseClicksEnabled,
-                            frameRate: settings.videoFrameRate
+                            frameRate: settings.videoFrameRate,
+                            drawsPointer: true
                         )
                     } else {
                         studioCoordinator = nil
@@ -2819,7 +2820,8 @@ class CaptureManager: ObservableObject {
                         recordSystemAudio: systemAudio,
                         recordMicrophone: microphone,
                         selectedMicrophoneID: selectedMicrophoneID,
-                        requestMicrophonePermission: automationDevices == nil
+                        requestMicrophonePermission: automationDevices == nil,
+                        showsCursor: !(studioCoordinator?.drawsPointer ?? false)
                     )
                     guard self.isRecording,
                           self.activeRecordingSessionID == sessionID,

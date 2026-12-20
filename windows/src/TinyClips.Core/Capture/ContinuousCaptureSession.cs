@@ -71,6 +71,9 @@ internal sealed class ContinuousCaptureSession : IDisposable
     public event Action<CapturedFrame>? FrameArrived;
 
     /// <summary>Output width in pixels (region width, or full monitor width), rounded down to even.</summary>
+    /// <summary>True when the pointer was asked to be left out and the capture session left it out of its frames.</summary>
+    public bool CursorExcluded { get; private set; }
+
     public int OutputWidth { get; private set; }
 
     /// <summary>Output height in pixels (region height, or full monitor height), rounded down to even.</summary>
@@ -143,7 +146,7 @@ internal sealed class ContinuousCaptureSession : IDisposable
         _framePool = _hdr.CreatePool(_device, size);
 
         _session = _framePool.CreateCaptureSession(item);
-        WgcInterop.TryConfigureSession(_session, _includeCursor);
+        CursorExcluded = WgcInterop.TryConfigureSession(_session, _includeCursor);
 
         _running = true;
         _processingGate.Start();

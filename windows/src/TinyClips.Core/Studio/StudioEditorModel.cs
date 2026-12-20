@@ -1522,6 +1522,45 @@ public sealed partial class StudioEditorModel
     public void SetBrandingEnabled(bool isEnabled) =>
         Mutate(project => project with { Overlays = project.Overlays with { Branding = isEnabled } });
 
+    // The pointer Studio draws over a recording made without it (section 6.11).
+
+    public void SetCursorEnabled(bool isEnabled) => MutateCursor(cursor => cursor with { Enabled = isEnabled });
+
+    /// <summary>How much larger than recorded the pointer is drawn. Kept as given; drawing clamps it to 0.5–3.</summary>
+    public void SetCursorSize(double size)
+    {
+        if (double.IsFinite(size))
+        {
+            MutateCursor(cursor => cursor with { Size = size });
+        }
+    }
+
+    /// <summary>How much the pointer's movement is smoothed. Kept as given; drawing clamps it to 0–1.</summary>
+    public void SetCursorSmoothing(double smoothing)
+    {
+        if (double.IsFinite(smoothing))
+        {
+            MutateCursor(cursor => cursor with { Smoothing = smoothing });
+        }
+    }
+
+    public void SetCursorHideWhenIdle(bool hide) => MutateCursor(cursor => cursor with { HideWhenIdle = hide });
+
+    /// <summary>Seconds a resting pointer waits before it fades. Kept as given; drawing clamps it to 0.5–10.</summary>
+    public void SetCursorIdleDelay(double seconds)
+    {
+        if (double.IsFinite(seconds))
+        {
+            MutateCursor(cursor => cursor with { IdleDelay = seconds });
+        }
+    }
+
+    private void MutateCursor(Func<StudioCursorOverlay, StudioCursorOverlay> change) =>
+        Mutate(project => project with
+        {
+            Overlays = project.Overlays with { Cursor = change(project.Overlays.Cursor) },
+        });
+
     // Styles
 
     /// <summary>

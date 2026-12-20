@@ -602,6 +602,7 @@ public static class StudioProjectJson
 
         var overlays = project.Overlays ?? new StudioOverlays();
         var clicks = overlays.Clicks ?? new StudioClickOverlay();
+        var cursorOverlay = overlays.Cursor ?? new StudioCursorOverlay();
         var captionOverlay = overlays.Captions ?? new StudioCaptionOverlay();
         overlays = overlays with
         {
@@ -613,6 +614,14 @@ public static class StudioProjectJson
                 StrokeWidth = HasNonNull(root, "overlays", "clicks", "strokeWidth") ? clicks.StrokeWidth : defaultProject.Overlays.Clicks.StrokeWidth,
                 Opacity = HasNonNull(root, "overlays", "clicks", "opacity") ? clicks.Opacity : defaultProject.Overlays.Clicks.Opacity,
                 Duration = HasNonNull(root, "overlays", "clicks", "duration") ? clicks.Duration : defaultProject.Overlays.Clicks.Duration,
+            },
+            Cursor = cursorOverlay with
+            {
+                Enabled = HasNonNull(root, "overlays", "cursor", "enabled") ? cursorOverlay.Enabled : defaultProject.Overlays.Cursor.Enabled,
+                Size = HasNonNull(root, "overlays", "cursor", "size") ? cursorOverlay.Size : defaultProject.Overlays.Cursor.Size,
+                Smoothing = HasNonNull(root, "overlays", "cursor", "smoothing") ? cursorOverlay.Smoothing : defaultProject.Overlays.Cursor.Smoothing,
+                HideWhenIdle = HasNonNull(root, "overlays", "cursor", "hideWhenIdle") ? cursorOverlay.HideWhenIdle : defaultProject.Overlays.Cursor.HideWhenIdle,
+                IdleDelay = HasNonNull(root, "overlays", "cursor", "idleDelay") ? cursorOverlay.IdleDelay : defaultProject.Overlays.Cursor.IdleDelay,
             },
             Annotations = NormalizeAnnotations(overlays.Annotations, root),
             Captions = captionOverlay with
@@ -1025,6 +1034,9 @@ public static class StudioProjectJson
             },
             Clicks = NormalizeClickEvents(events.Clicks, root),
             Cursor = NormalizeCursorSamples(events.Cursor, root),
+            CursorShapes = events.CursorShapes is { } shapes
+                ? NonNullItems(shapes).Select(static shape => shape with { Id = shape.Id ?? string.Empty, Image = shape.Image ?? string.Empty }).ToArray()
+                : null,
             CameraCorners = NormalizeCameraCornerEvents(events.CameraCorners, root),
             Markers = HasNonNull(root, "markers") ? events.Markers.Where(marker => marker.ValueKind != JsonValueKind.Null).ToArray() : [],
         };
@@ -1215,6 +1227,57 @@ internal sealed class StudioNullAsDefaultBoolJsonConverter : JsonConverter<bool>
 
     public override void Write(Utf8JsonWriter writer, bool value, JsonSerializerOptions options) =>
         writer.WriteBooleanValue(value);
+}
+
+/// <summary>A JSON boolean as it is; anything else, a string or a number included, reads as null.</summary>
+internal sealed class StudioLenientNullableBoolJsonConverter : JsonConverter<bool?>
+{
+    public override bool? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        bool? value = reader.TokenType switch
+        {
+            JsonTokenType.True => true,
+            JsonTokenType.False => false,
+            _ => null,
+        };
+        reader.Skip();
+        return value;
+    }
+
+    public override void Write(Utf8JsonWriter writer, bool? value, JsonSerializerOptions options)
+    {
+        if (value is { } flag)
+        {
+            writer.WriteBooleanValue(flag);
+        }
+        else
+        {
+            writer.WriteNullValue();
+        }
+    }
+}
+
+/// <summary>A JSON string as it is; anything else reads as null.</summary>
+internal sealed class StudioLenientStringJsonConverter : JsonConverter<string?>
+{
+    public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        var value = reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
+        reader.Skip();
+        return value;
+    }
+
+    public override void Write(Utf8JsonWriter writer, string? value, JsonSerializerOptions options)
+    {
+        if (value is null)
+        {
+            writer.WriteNullValue();
+        }
+        else
+        {
+            writer.WriteStringValue(value);
+        }
+    }
 }
 
 /// <summary>A flag that is on only for JSON <c>true</c>. Anything else, a string or a number included, reads as false.</summary>

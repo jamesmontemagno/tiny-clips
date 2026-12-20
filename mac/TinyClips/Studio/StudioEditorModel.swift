@@ -1825,6 +1825,29 @@ struct StudioEditorModel: Equatable, Sendable {
         mutate { $0.overlays.clicks.enabled = isEnabled }
     }
 
+    mutating func setCursorOverlayEnabled(_ isEnabled: Bool) {
+        mutate { $0.overlays.cursor.enabled = isEnabled }
+    }
+
+    mutating func setCursorOverlaySize(_ size: Double) {
+        guard size.isFinite else { return }
+        mutate { $0.overlays.cursor.size = StudioCanvasMath.clamped(size, StudioPointer.smallestSize, StudioPointer.largestSize) }
+    }
+
+    mutating func setCursorOverlaySmoothing(_ smoothing: Double) {
+        guard smoothing.isFinite else { return }
+        mutate { $0.overlays.cursor.smoothing = StudioCanvasMath.clamped(smoothing, 0, 1) }
+    }
+
+    mutating func setCursorOverlayHideWhenIdle(_ hides: Bool) {
+        mutate { $0.overlays.cursor.hideWhenIdle = hides }
+    }
+
+    mutating func setCursorOverlayIdleDelay(_ delay: Double) {
+        guard delay.isFinite else { return }
+        mutate { $0.overlays.cursor.idleDelay = StudioCanvasMath.clamped(delay, StudioPointer.shortestIdleDelay, StudioPointer.longestIdleDelay) }
+    }
+
     mutating func setBrandingEnabled(_ isEnabled: Bool) {
         mutate { $0.overlays.branding = isEnabled }
     }

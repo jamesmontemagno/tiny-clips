@@ -30,6 +30,9 @@ public sealed class StudioProjectFolderFromAMacTests : StudioProjectFolderTestBa
     private const string CaptionsWindowsAdds = "captions: only the Windows file has it: { \"cues\": [] }";
     private const string CaptionStyleWindowsAdds = "overlays.captions: only the Windows file has it: { \"enabled\": false, \"size\": \"medium\", \"position\": \"bottom\", \"appearance\": \"classicOutline\" }";
 
+    /// <summary>The same of <c>overlays.cursor</c>, the pointer Studio draws (section 6.11), at its defaults.</summary>
+    private const string CursorWindowsAdds = "overlays.cursor: only the Windows file has it: { \"enabled\": true, \"size\": 1, \"smoothing\": 0.5, \"hideWhenIdle\": false, \"idleDelay\": 2 }";
+
     /// <summary>The same of <c>overlays.annotations</c>, which is an empty list by default.</summary>
     private const string AnnotationsWindowsAdds = "overlays.annotations: only the Windows file has it: []";
 
@@ -101,12 +104,13 @@ public sealed class StudioProjectFolderFromAMacTests : StudioProjectFolderTestBa
 
         // Nothing the Mac wrote is dropped or changed. One value differs, the id the project
         // got when it was opened. New fields absent from this older file are written at
-        // their defaults: volume, gradient direction, annotations, and captions.
+        // their defaults: volume, gradient direction, the pointer, annotations, and captions.
         Assert.Equal(
             [
                 VolumeWindowsAdds,
                 "canvas.background.gradientDirectionDegrees: only the Windows file has it: 45",
                 $"id: the Mac's file has \"{IdInTheMacsFile}\", the Windows file has \"{opened.Id}\"",
+                CursorWindowsAdds,
                 AnnotationsWindowsAdds,
                 CaptionStyleWindowsAdds,
                 CaptionsWindowsAdds,
@@ -200,6 +204,11 @@ public sealed class StudioProjectFolderFromAMacTests : StudioProjectFolderTestBa
         if (macProject["audio"]?["volume"] is null)
         {
             expected.Add(VolumeWindowsAdds);
+        }
+
+        if (macProject["overlays"]?["cursor"] is null)
+        {
+            expected.Add(CursorWindowsAdds);
         }
 
         if (macProject["overlays"]?["annotations"] is null)

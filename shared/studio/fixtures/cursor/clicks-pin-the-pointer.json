@@ -1,0 +1,323 @@
+{
+  "description": "A click pins the smoothed pointer to where it happened: at the click the pointer is on it exactly, and the pull fades out over the smoothing radius, or half the gap to a neighbouring click when that is shorter.",
+  "project": {
+    "schemaVersion": 1,
+    "id": "00000000-0000-4000-8000-000000000906",
+    "name": "Clicks pin the pointer",
+    "createdAt": "2026-10-02T22:41:00Z",
+    "modifiedAt": "2026-10-02T22:41:00Z",
+    "lastOpenedAt": "2026-10-02T22:41:00Z",
+    "app": {
+      "platform": "windows",
+      "version": "1.9.0"
+    },
+    "keepSources": false,
+    "sources": {
+      "screen": {
+        "file": "screen.mp4",
+        "width": 1920,
+        "height": 1080,
+        "frameRate": 30,
+        "duration": 20,
+        "external": false
+      },
+      "camera": null,
+      "events": "events.json"
+    },
+    "canvas": {
+      "aspect": "auto",
+      "padding": 0,
+      "background": {
+        "style": "gradient",
+        "preset": "ocean",
+        "primary": "#2687E8",
+        "secondary": "#2EE0BF",
+        "image": null
+      }
+    },
+    "screen": {
+      "cornerRadius": 0,
+      "shadow": 0,
+      "crop": null
+    },
+    "camera": {
+      "shape": "circle",
+      "cornerRadius": 0.12,
+      "mirror": true,
+      "borderWidth": 0,
+      "borderColor": "#FFFFFF",
+      "shadow": 0.35,
+      "crop": null,
+      "cutout": "none"
+    },
+    "scenes": [
+      {
+        "start": 0,
+        "layout": "screen",
+        "bubble": {
+          "anchor": "bottomRight",
+          "size": 0.24,
+          "offsetX": 0,
+          "offsetY": 0
+        },
+        "split": {
+          "cameraSide": "trailing",
+          "cameraFraction": 0.3
+        },
+        "transition": {
+          "kind": "cut",
+          "duration": 0.35
+        }
+      }
+    ],
+    "zooms": [],
+    "edits": {
+      "trimStart": 0,
+      "trimEnd": null,
+      "cuts": [],
+      "speed": []
+    },
+    "audio": {
+      "muted": false,
+      "systemVolume": 1,
+      "microphoneVolume": 1
+    },
+    "overlays": {
+      "clicks": {
+        "enabled": true,
+        "color": "#0A84FF",
+        "size": 40,
+        "strokeWidth": 3,
+        "opacity": 0.85,
+        "duration": 0.45
+      },
+      "branding": false,
+      "cursor": {
+        "smoothing": 1
+      }
+    },
+    "exports": []
+  },
+  "events": {
+    "schemaVersion": 1,
+    "capture": {
+      "width": 1920,
+      "height": 1080,
+      "scale": 1.0,
+      "kind": "display",
+      "cursorInVideo": false
+    },
+    "clicks": [
+      {
+        "t": 1.1,
+        "x": 0.7,
+        "y": 0.6,
+        "button": "left"
+      },
+      {
+        "t": 1.2,
+        "x": 0.7,
+        "y": 0.6,
+        "button": "left"
+      },
+      {
+        "t": 2,
+        "x": 0.3,
+        "y": 0.3,
+        "button": "left"
+      }
+    ],
+    "cursor": [
+      {
+        "t": 0,
+        "x": 0.2,
+        "y": 0.2,
+        "shape": "1"
+      },
+      {
+        "t": 1,
+        "x": 0.5,
+        "y": 0.5,
+        "shape": "1"
+      },
+      {
+        "t": 1.05,
+        "x": 0.7,
+        "y": 0.6,
+        "shape": "1"
+      },
+      {
+        "t": 2,
+        "x": 0.3,
+        "y": 0.3,
+        "shape": "1"
+      }
+    ],
+    "cameraCorners": [],
+    "markers": [],
+    "cursorShapes": [
+      {
+        "id": "1",
+        "image": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==",
+        "width": 17,
+        "height": 23,
+        "hotX": 4,
+        "hotY": 4
+      }
+    ]
+  },
+  "cases": [
+    {
+      "time": 1.0,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.4194444444444444,
+        "y": 0.3847222222222222,
+        "shape": "1",
+        "opacity": 1.0,
+        "rect": {
+          "x": 801.3333333333333,
+          "y": 411.49999999999994,
+          "width": 17.0,
+          "height": 23.0
+        }
+      }
+    },
+    {
+      "time": 1.1,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.7,
+        "y": 0.6,
+        "shape": "1",
+        "opacity": 1.0,
+        "rect": {
+          "x": 1340.0,
+          "y": 644.0,
+          "width": 17.0,
+          "height": 23.0
+        }
+      }
+    },
+    {
+      "time": 1.13,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.6459666666666671,
+        "y": 0.5606333333333338,
+        "shape": "1",
+        "opacity": 1.0,
+        "rect": {
+          "x": 1236.256000000001,
+          "y": 601.4840000000005,
+          "width": 17.0,
+          "height": 23.0
+        }
+      }
+    },
+    {
+      "time": 1.2,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.7,
+        "y": 0.6,
+        "shape": "1",
+        "opacity": 1.0,
+        "rect": {
+          "x": 1340.0,
+          "y": 644.0,
+          "width": 17.0,
+          "height": 23.0
+        }
+      }
+    },
+    {
+      "time": 1.3,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.6972222222222222,
+        "y": 0.5986111111111111,
+        "shape": "1",
+        "opacity": 1.0,
+        "rect": {
+          "x": 1334.6666666666665,
+          "y": 642.5,
+          "width": 17.0,
+          "height": 23.0
+        }
+      }
+    },
+    {
+      "time": 1.8,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.6259259259259259,
+        "y": 0.5444444444444445,
+        "shape": "1",
+        "opacity": 1.0,
+        "rect": {
+          "x": 1197.7777777777776,
+          "y": 584.0000000000001,
+          "width": 17.0,
+          "height": 23.0
+        }
+      }
+    },
+    {
+      "time": 2,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.3,
+        "y": 0.3,
+        "shape": "1",
+        "opacity": 1.0,
+        "rect": {
+          "x": 572.0,
+          "y": 320.0,
+          "width": 17.0,
+          "height": 23.0
+        }
+      }
+    },
+    {
+      "time": 2.25,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.29074074074074074,
+        "y": 0.2930555555555555,
+        "shape": "1",
+        "opacity": 1.0,
+        "rect": {
+          "x": 554.2222222222222,
+          "y": 312.49999999999994,
+          "width": 17.0,
+          "height": 23.0
+        }
+      }
+    }
+  ]
+}

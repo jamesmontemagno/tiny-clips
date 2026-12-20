@@ -99,6 +99,9 @@ internal sealed class GpuCaptureSession : IDisposable
         _perf = perf;
     }
 
+    /// <summary>True when the pointer was asked to be left out and the capture session left it out of its frames.</summary>
+    public bool CursorExcluded { get; private set; }
+
     public int OutputWidth { get; private set; }
 
     public int OutputHeight { get; private set; }
@@ -163,7 +166,7 @@ internal sealed class GpuCaptureSession : IDisposable
         _framePool = _hdr.CreatePool(_device, size);
 
         _session = _framePool.CreateCaptureSession(item);
-        WgcInterop.TryConfigureSession(_session, _includeCursor);
+        CursorExcluded = WgcInterop.TryConfigureSession(_session, _includeCursor);
     }
 
     /// <summary>Starts capture after initialization and overlay preparation, without emitting.</summary>

@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 Try the new editors with the [Tiny Clips 3 Mac walkthrough](docs/tinyclips3-macos-testing.md).
 
 ### Added
+- **Pointer polish** in Studio: new Studio recordings keep the pointer out of the screen video and record its position and shape, so the Screen inspector's **Pointer** group can smooth its movement, draw it larger, or fade it out while it rests. Click highlights stay under the pointer. Projects recorded earlier, and ordinary video recordings, keep the pointer they recorded and look unchanged. Agents can set the same options in `overlays.cursor` with `studio.project.edit`.
 - In the GIF editor, **Preview Loop Join** plays the end into the start without changing the trim. **Final Frame Hold** adds time to the last frame in the preview and saved copy. File Size Limit remeasures the edit without dropping the hold.
 - **Demo Kit** in Studio makes a local set of release files: choose a finished MP4, reviewed subtitles, a size-limited step or Highlight GIF, a PNG from the final composition, and reviewed public chapters. Remember the output choices without saving private content or destinations, and retry failed items without replacing saved files. Regular MP4 export is unchanged. (#844)
 - Save named **Highlights** from a recorded Studio step. Mark In and Out in the step preview, replay the range, and export it without changing the main edit. Earlier steps can change without moving the highlighted action; a new take or a removed boundary asks for review. (#843)

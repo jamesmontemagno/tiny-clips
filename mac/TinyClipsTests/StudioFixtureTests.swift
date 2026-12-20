@@ -43,6 +43,44 @@ final class StudioFixtureTests: XCTestCase {
         }
     }
 
+    func testSharedCursorFixtures() throws {
+        let files = try fixtureFiles(in: "cursor")
+        XCTAssertFalse(files.isEmpty, "Expected shared Studio cursor fixtures")
+
+        for file in files {
+            let fixture = try StudioJSON.makeDecoder().decode(CursorFixture.self, from: Data(contentsOf: file))
+            for index in fixture.cases.indices {
+                let testCase = fixture.cases[index]
+                let frame = StudioLayoutResolver.resolve(
+                    project: fixture.project,
+                    time: testCase.time,
+                    canvasWidth: testCase.canvas.width,
+                    canvasHeight: testCase.canvas.height,
+                    events: fixture.events
+                )
+                let actual = StudioPointer.drawing(
+                    at: testCase.time,
+                    project: fixture.project,
+                    events: fixture.events,
+                    frame: frame
+                )
+                guard let expected = testCase.expected else {
+                    XCTAssertNil(actual, message(file, index, "pointer"))
+                    continue
+                }
+                guard let actual else {
+                    XCTFail(message(file, index, "expected a pointer"))
+                    continue
+                }
+                XCTAssertEqual(actual.state.x, expected.x, accuracy: 1e-6, message(file, index, "x"))
+                XCTAssertEqual(actual.state.y, expected.y, accuracy: 1e-6, message(file, index, "y"))
+                XCTAssertEqual(actual.state.shape.id, expected.shape, message(file, index, "shape"))
+                XCTAssertEqual(actual.state.opacity, expected.opacity, accuracy: 1e-6, message(file, index, "opacity"))
+                assertRect(actual.rect, expected.rect, file: file, caseIndex: index, prefix: "rect")
+            }
+        }
+    }
+
     func testSharedAutoZoomFixtures() throws {
         let files = try fixtureFiles(in: "autozoom")
         XCTAssertFalse(files.isEmpty, "Expected shared Studio auto-zoom fixtures")
@@ -234,6 +272,31 @@ final class StudioFixtureTests: XCTestCase {
         var cameraCorners: [StudioCameraCornerEvent]
         var markers: [StudioLayoutMarker]
         var expected: [StudioScene]
+    }
+
+    private struct CursorFixture: Decodable {
+        struct Canvas: Decodable {
+            var width: Double
+            var height: Double
+        }
+
+        struct Expected: Decodable {
+            var x: Double
+            var y: Double
+            var shape: String
+            var opacity: Double
+            var rect: StudioRect
+        }
+
+        struct Case: Decodable {
+            var time: Double
+            var canvas: Canvas
+            var expected: Expected?
+        }
+
+        var project: StudioProject
+        var events: StudioEvents
+        var cases: [Case]
     }
 
     private struct LayoutFixture: Decodable {

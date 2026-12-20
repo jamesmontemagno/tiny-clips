@@ -539,6 +539,10 @@ public sealed record StudioAudio
 public sealed record StudioOverlays
 {
     public StudioClickOverlay Clicks { get; init; } = new();
+
+    /// <summary>How Studio draws the pointer of a recording made without it (section 6.11).</summary>
+    public StudioCursorOverlay Cursor { get; init; } = new();
+
     public bool Branding { get; init; }
 
     /// <summary>What is drawn over the picture, bottom first within each group (section 6.10).</summary>
@@ -736,6 +740,30 @@ public sealed record StudioClickOverlay
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
 }
 
+/// <summary>
+/// The pointer Studio draws over a recording whose video was made without it (section 6.11).
+/// For any other recording these settings do nothing. Values are stored as given and clamped
+/// when used.
+/// </summary>
+public sealed record StudioCursorOverlay
+{
+    public bool Enabled { get; init; } = true;
+
+    /// <summary>How much larger than recorded the pointer is drawn, 0.5 to 3 when used.</summary>
+    public double Size { get; init; } = 1;
+
+    /// <summary>How much the movement is smoothed, 0 (as recorded) to 1 when used.</summary>
+    public double Smoothing { get; init; } = 0.5;
+
+    public bool HideWhenIdle { get; init; }
+
+    /// <summary>Seconds a pointer rests before it fades, 0.5 to 10 when used.</summary>
+    public double IdleDelay { get; init; } = 2;
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+}
+
 public sealed record StudioExport
 {
     public string Path { get; init; } = string.Empty;
@@ -781,6 +809,11 @@ public sealed record StudioEvents
     public StudioCaptureInfo Capture { get; init; } = new();
     public StudioClickEvent[] Clicks { get; init; } = [];
     public StudioCursorSample[] Cursor { get; init; } = [];
+
+    /// <summary>The pointer images the samples name (section 4). Only a recording made without the pointer has them.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioCursorShape[]? CursorShapes { get; init; }
+
     public StudioCameraCornerEvent[] CameraCorners { get; init; } = [];
     public JsonElement[] Markers { get; init; } = [];
 
@@ -794,6 +827,15 @@ public sealed record StudioCaptureInfo
     public int Height { get; init; }
     public double Scale { get; init; } = 1;
     public StudioCaptureKind Kind { get; init; } = StudioCaptureKind.Display;
+
+    /// <summary>
+    /// False when the screen video was recorded without the pointer, so Studio draws it. Null,
+    /// which is not written, and true both mean the pointer is in the video. Anything in the file
+    /// but a JSON boolean reads as null.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(StudioLenientNullableBoolJsonConverter))]
+    public bool? CursorInVideo { get; init; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
@@ -815,6 +857,33 @@ public sealed record StudioCursorSample
     public double T { get; init; }
     public double X { get; init; }
     public double Y { get; init; }
+
+    /// <summary>The id of the pointer image in <see cref="StudioEvents.CursorShapes"/> from this sample on.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(StudioLenientStringJsonConverter))]
+    public string? Shape { get; init; }
+
+    /// <summary>True while the system hid the pointer. Null is not written.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(StudioLenientNullableBoolJsonConverter))]
+    public bool? Hidden { get; init; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+}
+
+/// <summary>One pointer image a recording saw (section 4). Sizes are in points of the captured screen.</summary>
+public sealed record StudioCursorShape
+{
+    public string Id { get; init; } = string.Empty;
+
+    /// <summary>A base64 PNG with straight alpha.</summary>
+    public string Image { get; init; } = string.Empty;
+
+    public double Width { get; init; }
+    public double Height { get; init; }
+    public double HotX { get; init; }
+    public double HotY { get; init; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];

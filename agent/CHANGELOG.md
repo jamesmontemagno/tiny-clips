@@ -5,6 +5,7 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 ## Unreleased
 
 ### Changed
+- `studio.project.edit` documents `overlays.cursor` (`enabled`, `size`, `smoothing`, `hideWhenIdle`, `idleDelay`) for Studio pointer polish on macOS and Windows. It applies only to new Studio recordings made without the pointer in their video; older projects keep their recorded pointer. Same `edit` scope, no new commands.
 - Clarified that **Replace Image** and its privacy review are UI-only on macOS and Windows. Agents cannot replace, approve, or export an open screenshot draft. `editor.annotate` still works from a saved image. No CLI, MCP, plugin, or automation contract changes. (#837)
 - Clarified that **Find name or phrase** is interactive only on macOS and Windows. Agents cannot submit a search phrase or read its matches. To cover known regions, use `editor.annotate` with source-image pixel bounds and `redactionStyle: "solid"`. No commands, parameters, or scopes changed. (#838)
 - New Studio recordings use v4 on macOS and Windows. `studio.project.get` and `studio.project.edit`, zoom suggestions and source captions still work on a single native take. Edits preserve the timeline and use the full project's revision. No new scopes or parameters.

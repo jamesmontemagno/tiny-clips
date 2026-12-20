@@ -415,6 +415,51 @@ public static class StudioRenderingMath
         return alpha > 1e-12 && stroke > 0 && double.IsFinite(radius) && double.IsFinite(centerX) && double.IsFinite(centerY);
     }
 
+    /// <summary>
+    /// The pointer Studio draws at <paramref name="sourceTimeSeconds"/> and the canvas rectangle
+    /// its image fills, following section 6.11 of the format. The state's opacity is that of an
+    /// idle pointer fading; the screen layer's opacity applies on top of it.
+    /// </summary>
+    public static bool TryComputePointerRect(
+        StudioProject project,
+        StudioEvents? events,
+        double sourceTimeSeconds,
+        StudioResolvedScreen? screen,
+        out StudioPointerState state,
+        out StudioCursorShape? shape,
+        out StudioFrameRect rect)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        rect = default;
+        shape = null;
+        if (!StudioPointer.TryGetState(project, events, sourceTimeSeconds, out state))
+        {
+            return false;
+        }
+
+        if (screen is not { } shown || !(shown.Opacity > 0))
+        {
+            return false;
+        }
+
+        shape = StudioPointer.FindShape(events!, state.Shape);
+        var source = shown.Source;
+        if (shape is null || !(source.Width > 0) || !(source.Height > 0) || project.Sources.Screen.Width <= 0)
+        {
+            return false;
+        }
+
+        var capture = events!.Capture;
+        var captureScale = capture.Scale > 0 ? capture.Scale : 1;
+        var captureRatio = capture.Width > 0 ? project.Sources.Screen.Width / (double)capture.Width : 1;
+        var k = captureScale * captureRatio * (shown.Rect.Width / (source.Width * project.Sources.Screen.Width));
+        var s = k * Math.Clamp(project.Overlays.Cursor.Size, StudioPointer.SmallestSize, StudioPointer.LargestSize);
+        var centerX = shown.Rect.X + (((state.X - source.X) / source.Width) * shown.Rect.Width);
+        var centerY = shown.Rect.Y + (((state.Y - source.Y) / source.Height) * shown.Rect.Height);
+        rect = new StudioFrameRect(centerX - (shape.HotX * s), centerY - (shape.HotY * s), shape.Width * s, shape.Height * s);
+        return double.IsFinite(rect.X) && double.IsFinite(rect.Y) && double.IsFinite(rect.Width) && double.IsFinite(rect.Height);
+    }
+
     private static int GreatestCommonDivisor(int a, int b)
     {
         while (b != 0)

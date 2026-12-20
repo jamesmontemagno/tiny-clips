@@ -356,6 +356,8 @@
 		B600000000000000000000F7 /* StudioExportPresetsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A500000000000000000000F7 /* StudioExportPresetsTests.swift */; };
 		B600000000000000000000F8 /* CloudSyncFolderDetectorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A500000000000000000000F8 /* CloudSyncFolderDetectorTests.swift */; };
 		B600000000000000000000F5 /* ScreenshotFixtureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A500000000000000000000F5 /* ScreenshotFixtureTests.swift */; };
+		C0A1B2C3D4E5F60718293A4C /* StudioPointer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1B2C3D4E5F60718293A4B /* StudioPointer.swift */; };
+		C0A1B2C3D4E5F60718293A4D /* StudioPointer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1B2C3D4E5F60718293A4B /* StudioPointer.swift */; };
 		774667601CEB4B855CC1C93F /* StudioRenderGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9B9E83F5026820434A754FA /* StudioRenderGeometry.swift */; };
 		D0D2B1E6D380CFA891E26F03 /* StudioRenderGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9B9E83F5026820434A754FA /* StudioRenderGeometry.swift */; };
 		919755A630E5FA97FA82A34C /* StudioCaptureEvents.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1C92E15965D592980D7254C /* StudioCaptureEvents.swift */; };
@@ -630,6 +632,7 @@
 		A500000000000000000000F7 /* StudioExportPresetsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioExportPresetsTests.swift; sourceTree = "<group>"; };
 		A500000000000000000000F8 /* CloudSyncFolderDetectorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncFolderDetectorTests.swift; sourceTree = "<group>"; };
 		A500000000000000000000F5 /* ScreenshotFixtureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotFixtureTests.swift; sourceTree = "<group>"; };
+		C0A1B2C3D4E5F60718293A4B /* StudioPointer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPointer.swift; sourceTree = "<group>"; };
 		F9B9E83F5026820434A754FA /* StudioRenderGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioRenderGeometry.swift; sourceTree = "<group>"; };
 		D1C92E15965D592980D7254C /* StudioCaptureEvents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioCaptureEvents.swift; sourceTree = "<group>"; };
 		4FE5AD266D2D88BE76DBA9C7 /* StudioRenderState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioRenderState.swift; sourceTree = "<group>"; };
@@ -898,6 +901,7 @@
 				F4C000000000000000000001 /* StudioFinishedCaptions.swift */,
 				A400000000000000000000F3 /* StudioCaptionQuality.swift */,
 				F9B9E83F5026820434A754FA /* StudioRenderGeometry.swift */,
+				C0A1B2C3D4E5F60718293A4B /* StudioPointer.swift */,
 				D1C92E15965D592980D7254C /* StudioCaptureEvents.swift */,
 				536FC4823D4E273D9E5841E6 /* Rendering */,
 				A9480C5581B78FF4DF1C4F5A /* StudioEditorModel.swift */,
@@ -1288,6 +1292,7 @@
 				B400000000000000000000F3 /* StudioCaptionQuality.swift in Sources */,
 				B400000000000000000000F4 /* StudioCaptionViews.swift in Sources */,
 				774667601CEB4B855CC1C93F /* StudioRenderGeometry.swift in Sources */,
+				C0A1B2C3D4E5F60718293A4C /* StudioPointer.swift in Sources */,
 				919755A630E5FA97FA82A34C /* StudioCaptureEvents.swift in Sources */,
 				B8EDC14A56F0ECC682744CCA /* StudioRenderState.swift in Sources */,
 				40548B5C1CEC09E72682102E /* StudioCompositionBuilder.swift in Sources */,
@@ -1467,6 +1472,7 @@
 				B500000000000000000000F3 /* StudioCaptionQuality.swift in Sources */,
 				B500000000000000000000F4 /* StudioCaptionViews.swift in Sources */,
 				D0D2B1E6D380CFA891E26F03 /* StudioRenderGeometry.swift in Sources */,
+				C0A1B2C3D4E5F60718293A4D /* StudioPointer.swift in Sources */,
 				BF95D6F237E260C603BB3B05 /* StudioCaptureEvents.swift in Sources */,
 				322CB3FB9F91146FB467C8DF /* StudioRenderState.swift in Sources */,
 				D73E4D374157B85A9EF1C9E1 /* StudioCompositionBuilder.swift in Sources */,

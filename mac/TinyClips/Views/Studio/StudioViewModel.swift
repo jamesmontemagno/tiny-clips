@@ -2730,6 +2730,32 @@ final class StudioViewModel: ObservableObject {
         edit { $0.setClickRingsEnabled(value) }
     }
 
+    /// Whether the selected clip was recorded without the pointer, so Studio draws it and the
+    /// pointer settings apply.
+    var drawsPointer: Bool {
+        events.capture.drawsPointer
+    }
+
+    func setCursorOverlayEnabled(_ value: Bool) {
+        edit { $0.setCursorOverlayEnabled(value) }
+    }
+
+    func setCursorOverlaySize(_ value: Double) {
+        edit { $0.setCursorOverlaySize(value) }
+    }
+
+    func setCursorOverlaySmoothing(_ value: Double) {
+        edit { $0.setCursorOverlaySmoothing(value) }
+    }
+
+    func setCursorOverlayHideWhenIdle(_ value: Bool) {
+        edit { $0.setCursorOverlayHideWhenIdle(value) }
+    }
+
+    func setCursorOverlayIdleDelay(_ value: Double) {
+        edit { $0.setCursorOverlayIdleDelay(value) }
+    }
+
     func setBrandingEnabled(_ value: Bool) {
         edit { $0.setBrandingEnabled(value) }
     }

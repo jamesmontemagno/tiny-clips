@@ -66,6 +66,11 @@ public sealed class VideoRecordingService : IVideoRecordingService
     private double _studioCaptureScale = 1;
     private WebcamCornerPosition _studioInitialCorner;
     private StudioWindowPointer? _studioWindowPointer;
+    private StudioPointerSampler? _studioPointerSampler;
+
+    // The pointer images of a Studio recording whose video was made without the pointer; null
+    // when the video has the pointer in it.
+    private StudioCursorShape[]? _studioCursorShapes;
     private CaptureTarget? _activeTarget;
     private PixelRect? _activeRegion;
 
@@ -393,7 +398,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
     {
         var perf = _perf ?? throw new InvalidOperationException("Performance monitor has not been initialized.");
         perf.Pipeline = "cpu";
-        _capture = new ContinuousCaptureSession(captureTarget, region, fps, includeCursor: true, perf, processBorrowedFrame: OnFrameReady);
+        _capture = new ContinuousCaptureSession(captureTarget, region, fps, includeCursor: !_activeOptions.RecordForStudio, perf, processBorrowedFrame: OnFrameReady);
         _capture.Start();
         perf.Width = _capture.OutputWidth;
         perf.Height = _capture.OutputHeight;
@@ -619,6 +624,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
         _perf?.Start();
         _capture?.BeginEmitting(_recordingTimeline);
         _gpuCapture?.BeginEmitting(_recordingTimeline);
+        StartStudioPointerSampler(_recordingTimeline);
 
         var writes = _encoderWrites;
         if (prepared.Transcode is { } transcode)
@@ -664,7 +670,6 @@ public sealed class VideoRecordingService : IVideoRecordingService
         var compose = RecordingPerformanceMonitor.Begin();
         if (_activeOptions.RecordForStudio)
         {
-            CollectStudioCursorSample(pts);
             _perf?.End(RecordingStage.Composite, compose);
             WriteCpuFrame(frame, pts);
             return;
@@ -837,7 +842,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
         GpuOverlayCompositor? overlay = null;
         try
         {
-            session = new GpuCaptureSession(captureTarget, region, fps, includeCursor: true, perf);
+            session = new GpuCaptureSession(captureTarget, region, fps, includeCursor: !_activeOptions.RecordForStudio, perf);
             session.Initialize();
             overlay = new GpuOverlayCompositor(session.D3DDevice);
 
@@ -991,11 +996,6 @@ public sealed class VideoRecordingService : IVideoRecordingService
             _perf?.FrameNotSubmitted();
             frame.Release();
             return;
-        }
-
-        if (_activeOptions.RecordForStudio)
-        {
-            CollectStudioCursorSample(frame.Pts);
         }
 
         if (_sinkWriter is { } sink)
@@ -2195,6 +2195,8 @@ public sealed class VideoRecordingService : IVideoRecordingService
                 _studioClickSamples = clickMonitor.GetClicks();
             }
 
+            StopStudioPointerSampler();
+
             _clickMonitor?.Dispose();
             _clickMonitor = null;
             if (WebcamEnabled)
@@ -2634,9 +2636,11 @@ public sealed class VideoRecordingService : IVideoRecordingService
                 Height = screen.Height,
                 Scale = _studioCaptureScale,
                 Kind = _activeTarget is null ? StudioCaptureKind.Display : StudioRecordingBuilder.ToCaptureKind(_activeTarget, _activeRegion),
+                CursorInVideo = _studioCursorShapes is null ? null : false,
             },
             Clicks = StudioRecordingBuilder.BuildClickEvents(_studioClickSamples, timeline, _studioCaptureOriginX, _studioCaptureOriginY, screen.Width, screen.Height),
             Cursor = StudioRecordingBuilder.BuildCursorSamples(cursorSamples, _studioCaptureOriginX, _studioCaptureOriginY, screen.Width, screen.Height),
+            CursorShapes = _studioCursorShapes,
             CameraCorners = cameraCorners,
         };
     }
@@ -2670,6 +2674,8 @@ public sealed class VideoRecordingService : IVideoRecordingService
         }
 
         _studioPaths = null;
+        StopStudioPointerSampler();
+        _studioCursorShapes = null;
         lock (_studioCursorGate)
         {
             _studioCursorSamples.Clear();
@@ -2714,62 +2720,69 @@ public sealed class VideoRecordingService : IVideoRecordingService
         }
     }
 
-    private void CollectStudioCursorSample(TimeSpan pts)
+    /// <summary>
+    /// Starts sampling the pointer of a Studio recording on its own clock. When the capture
+    /// session left the pointer out of the video, the sampler also records the pointer's images,
+    /// so Studio can draw it (section 6.11 of the project format).
+    /// </summary>
+    private void StartStudioPointerSampler(RecordingTimeline timeline)
     {
-        if (!_activeOptions.RecordForStudio || IsPaused || pts < TimeSpan.Zero)
+        StopStudioPointerSampler();
+        _studioCursorShapes = null;
+        if (!_activeOptions.RecordForStudio)
         {
             return;
         }
 
-        if (!GetCursorPos(out var point))
+        var cursorExcluded = _gpuCapture?.CursorExcluded ?? _capture?.CursorExcluded ?? false;
+        CaptureFlowTrace.Mark($"studio pointer: {(cursorExcluded ? "left out of the video, drawn by Studio" : "in the video")}");
+        var windowPointer = _studioWindowPointer;
+        var sampler = new StudioPointerSampler(
+            timeline,
+            () => IsPaused,
+            (time, x, y) => windowPointer is not null ? windowPointer.CaptureCursor(time, x, y) : new StudioPointSample(time, x, y),
+            AddStudioCursorSample,
+            recordShapes: cursorExcluded,
+            _studioCaptureScale);
+        _studioPointerSampler = sampler;
+        if (cursorExcluded)
+        {
+            _studioCursorShapes = [];
+        }
+
+        sampler.Start();
+    }
+
+    /// <summary>Stops the pointer sampler and keeps the pointer images it saw.</summary>
+    private void StopStudioPointerSampler()
+    {
+        if (Interlocked.Exchange(ref _studioPointerSampler, null) is not { } sampler)
         {
             return;
         }
 
-        StudioPointSample sample;
-        if (_studioWindowPointer is { } windowPointer)
+        sampler.Dispose();
+        if (_studioCursorShapes is not null)
         {
-            if (windowPointer.CaptureCursor(pts, point.X, point.Y) is not { } windowSample)
+            _studioCursorShapes = sampler.Shapes;
+            if (_studioCursorShapes.Length == 0)
             {
-                return;
+                // The video still has no pointer, so the file says so; Studio just has none to draw.
+                CaptureFlowTrace.Mark("studio pointer: the video has no pointer and no pointer image was recorded");
             }
-
-            sample = windowSample;
         }
-        else
-        {
-            sample = new StudioPointSample(pts, point.X, point.Y);
-        }
+    }
 
+    private void AddStudioCursorSample(StudioPointSample sample)
+    {
         lock (_studioCursorGate)
         {
-            // A resting pointer adds nothing: samples are steps, so the last one still applies.
-            if (_studioCursorSamples.Count > 0 &&
-                _studioCursorSamples[^1] is var last &&
-                last.X == sample.X &&
-                last.Y == sample.Y &&
-                last.CapturePoint == sample.CapturePoint)
-            {
-                return;
-            }
-
             _studioCursorSamples.Add(sample);
         }
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct POINT
-    {
-        public int X;
-        public int Y;
-    }
-
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(nint hwnd);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetCursorPos(out POINT point);
 
     private readonly record struct TimestampedFrame(IBuffer Pixels, TimeSpan Pts);
 }

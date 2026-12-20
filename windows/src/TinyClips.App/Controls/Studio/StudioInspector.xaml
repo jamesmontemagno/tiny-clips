@@ -682,6 +682,87 @@
                         </StackPanel>
 
                         <!--
+                            The pointer Studio draws, for a recording made without it in the video.
+                            Every control is a list or a check box, so a change is one undo step. A
+                            value no item has shows as a Custom item rather than being rounded.
+                        -->
+                        <StackPanel
+                            AutomationProperties.AutomationId="StudioPointerGroup"
+                            Spacing="8"
+                            Visibility="{x:Bind ViewModel.IsPointerGroupVisible, Mode=OneWay}">
+                            <TextBlock Style="{StaticResource StudioSectionHeadingStyle}" Text="Pointer" />
+                            <CheckBox
+                                AutomationProperties.AutomationId="StudioPointerShowCheckBox"
+                                AutomationProperties.Name="Show pointer"
+                                Content="Show pointer"
+                                IsChecked="{x:Bind ViewModel.IsPointerEnabled, Mode=TwoWay}"
+                                ToolTipService.ToolTip="Draws the mouse pointer over the recording" />
+                            <ComboBox
+                                HorizontalAlignment="Stretch"
+                                AutomationProperties.AutomationId="StudioPointerSizeComboBox"
+                                AutomationProperties.Name="Pointer size"
+                                Header="Size"
+                                IsEnabled="{x:Bind ViewModel.IsPointerEnabled, Mode=OneWay}"
+                                SelectedIndex="{x:Bind ViewModel.PointerSizeIndex, Mode=TwoWay}">
+                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSize75" Content="75%" />
+                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSize100" Content="100%" />
+                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSize125" Content="125%" />
+                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSize150" Content="150%" />
+                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSize200" Content="200%" />
+                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSize300" Content="300%" />
+                                <ComboBoxItem
+                                    AutomationProperties.AutomationId="StudioPointerSizeCustom"
+                                    Content="{x:Bind ViewModel.PointerSizeCustomText, Mode=OneWay}"
+                                    IsEnabled="False"
+                                    Visibility="{x:Bind ViewModel.IsPointerSizeCustom, Mode=OneWay}" />
+                            </ComboBox>
+                            <ComboBox
+                                HorizontalAlignment="Stretch"
+                                AutomationProperties.AutomationId="StudioPointerSmoothingComboBox"
+                                AutomationProperties.Name="Pointer smoothing"
+                                Header="Smoothing"
+                                IsEnabled="{x:Bind ViewModel.IsPointerEnabled, Mode=OneWay}"
+                                SelectedIndex="{x:Bind ViewModel.PointerSmoothingIndex, Mode=TwoWay}"
+                                ToolTipService.ToolTip="Evens out the pointer's movement; clicks still land where they happened">
+                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSmoothingOff" Content="Off" />
+                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSmoothingLow" Content="Low" />
+                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSmoothingMedium" Content="Medium" />
+                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSmoothingHigh" Content="High" />
+                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSmoothingMax" Content="Max" />
+                                <ComboBoxItem
+                                    AutomationProperties.AutomationId="StudioPointerSmoothingCustom"
+                                    Content="{x:Bind ViewModel.PointerSmoothingCustomText, Mode=OneWay}"
+                                    IsEnabled="False"
+                                    Visibility="{x:Bind ViewModel.IsPointerSmoothingCustom, Mode=OneWay}" />
+                            </ComboBox>
+                            <CheckBox
+                                AutomationProperties.AutomationId="StudioPointerHideWhenIdleCheckBox"
+                                AutomationProperties.Name="Hide pointer when idle"
+                                Content="Hide when idle"
+                                IsChecked="{x:Bind ViewModel.IsPointerHideWhenIdle, Mode=TwoWay}"
+                                IsEnabled="{x:Bind ViewModel.IsPointerEnabled, Mode=OneWay}"
+                                ToolTipService.ToolTip="Fades the pointer out while it rests" />
+                            <ComboBox
+                                HorizontalAlignment="Stretch"
+                                AutomationProperties.AutomationId="StudioPointerIdleDelayComboBox"
+                                AutomationProperties.Name="Pointer idle delay"
+                                Header="Idle delay"
+                                IsEnabled="{x:Bind ViewModel.IsPointerIdleDelayEnabled, Mode=OneWay}"
+                                SelectedIndex="{x:Bind ViewModel.PointerIdleDelayIndex, Mode=TwoWay}"
+                                ToolTipService.ToolTip="How long the pointer rests before it fades">
+                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerIdleDelay1" Content="1 s" />
+                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerIdleDelay2" Content="2 s" />
+                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerIdleDelay3" Content="3 s" />
+                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerIdleDelay5" Content="5 s" />
+                                <ComboBoxItem
+                                    AutomationProperties.AutomationId="StudioPointerIdleDelayCustom"
+                                    Content="{x:Bind ViewModel.PointerIdleDelayCustomText, Mode=OneWay}"
+                                    IsEnabled="False"
+                                    Visibility="{x:Bind ViewModel.IsPointerIdleDelayCustom, Mode=OneWay}" />
+                            </ComboBox>
+                        </StackPanel>
+
+                        <!--
                             How much of the picture is cut off each edge. The code behind opens
                             and closes the group as the editor says, and tells the editor when
                             its header is pressed. A slider is called by the picture and its

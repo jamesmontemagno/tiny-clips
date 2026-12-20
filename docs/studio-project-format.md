@@ -174,6 +174,11 @@ A crop is **valid** when `x >= 0`, `y >= 0`, `width >= 0.05`, `height >= 0.05`, 
 | `overlays.clicks.strokeWidth` | number | 3 | Points |
 | `overlays.clicks.opacity` | number | 0.85 | |
 | `overlays.clicks.duration` | number | 0.45 | Seconds |
+| `overlays.cursor.enabled` | bool | true | Draw the pointer. Only a recording whose video was made without the pointer (section 4, `capture.cursorInVideo`) has one for Studio to draw; for any other recording the `cursor` settings do nothing |
+| `overlays.cursor.size` | number | 1 | How much larger than recorded the pointer is drawn. Clamped to 0.5 to 3 when used |
+| `overlays.cursor.smoothing` | number | 0.5 | How much the pointer's movement is smoothed, from 0 (as recorded) to 1. Clamped to that range when used. Section 6.11 |
+| `overlays.cursor.hideWhenIdle` | bool | false | Fade the pointer out while it rests |
+| `overlays.cursor.idleDelay` | number | 2 | Seconds a pointer rests before it fades. Clamped to 0.5 to 10 when used |
 | `overlays.branding` | bool | false | |
 | `overlays.annotations` | Annotation[] | `[]` | Timed lenses and markup over the picture. Lenses are below other annotations. See below and section 6.10 |
 | `overlays.captions.enabled` | bool | false | Draw the captions into the video (section 15.4) |
@@ -244,19 +249,23 @@ Paste preserves normalized geometry and screen/frame attachment exactly, generat
 ```json
 {
   "schemaVersion": 1,
-  "capture": { "width": 3440, "height": 1440, "scale": 1.0, "kind": "display" },
+  "capture": { "width": 3440, "height": 1440, "scale": 1.0, "kind": "display", "cursorInVideo": false },
   "clicks": [ { "t": 1.234, "x": 0.41, "y": 0.77, "button": "left" } ],
-  "cursor": [ { "t": 0.0, "x": 0.5, "y": 0.5 } ],
+  "cursor": [ { "t": 0.0, "x": 0.5, "y": 0.5, "shape": "1" } ],
+  "cursorShapes": [ { "id": "1", "image": "iVBORw0KGgo...", "width": 17, "height": 23, "hotX": 4, "hotY": 4 } ],
   "cameraCorners": [ { "t": 0.0, "corner": "bottomRight" } ],
   "markers": []
 }
 ```
 
 - `capture.width` and `capture.height` are the captured rectangle in pixels. `scale` is pixels per point. `kind` is `display`, `region`, or `window`.
+- `capture.cursorInVideo` is false when the screen video was recorded without the pointer, so that Studio draws it (section 6.11). Missing, `null`, or anything but `false` means the pointer is in the video, as in every recording made before this field existed: those keep looking exactly as they were recorded, and Studio draws no pointer over them. A Studio recording writes `false` exactly when the platform really left the pointer out of the video (on Windows that needs `GraphicsCaptureSession.IsCursorCaptureEnabled`). If it then recorded no pointer shape, no pointer is drawn. An ordinary video recording always keeps the pointer in its video. An app that does not know this field shows such a recording without a pointer.
 - Points are normalized to the captured rectangle at record time. Clicks outside it are not recorded. Cursor samples may fall outside 0 to 1 when the pointer leaves the rectangle.
 - Clicks and cursor samples from before the first screen frame, or from while the recording was paused, are not recorded, because no moment in the video corresponds to them.
 - `clicks[].button` is `left`, `right`, `middle`, or `other`.
 - `cursor` holds at most 60 samples per second, sorted by `t`, with consecutive duplicates removed. Samples are steps (section 6.7).
+- `cursor[].shape` is the `id` of the pointer image in `cursorShapes` from that sample on. `cursor[].hidden` is true while the system hid the pointer, or, in a Windows window capture, while the pointer is off the window and cannot be placed on it. macOS reports neither and writes no `hidden`; its pointer off a captured window keeps moving outside 0 to 1, where the screen card clips it. A sample is a duplicate of the one before only when its `x`, `y`, `shape` and `hidden` are all the same. Both are optional and only recordings with `cursorInVideo` false write them.
+- `cursorShapes` lists each pointer image the recording saw once. `id` is a short string unique in the file. `image` is a base64 PNG with straight alpha, at whatever pixel size the system drew the pointer. `width` and `height` are the image's size in points of the captured screen, and `hotX` and `hotY` the hotspot in points from the image's top left: the point the pointer is at. Pixels that the system draws by inverting the screen (some Windows text pointers) are stored as opaque black.
 - `cameraCorners` uses the bubble anchor names.
 - `markers` holds changes of layout made while recording, as `{ "t": 12.3, "layout": "sideBySide" }` with the layout names of a scene. An entry of any other shape is ignored. Section 9.1 says what they become. No recorder writes them yet.
 - Section 2 applies here too: unknown properties survive, missing or `null` properties take their default (`scale` 1, `kind` `display`, empty lists), and a `schemaVersion` above 1 is refused.
@@ -421,7 +430,7 @@ A squircle is drawn as the superellipse `|x/a|^5 + |y/b|^5 = 1` inscribed in the
 
 Camera timing: `tc = t - camera.startOffset`. The camera is `visible` when `0 <= tc <= camera.duration`, and `sourceTime = clamp(tc, 0, camera.duration)`. Visibility never changes the geometry.
 
-Draw order: background, screen shadow, screen, click rings (clipped to the screen card), camera shadow, camera, camera border, branding.
+Draw order: background, screen shadow, screen, click rings (clipped to the screen card), the pointer (section 6.11, clipped to the screen card), camera shadow, camera, camera border, branding.
 
 ### 6.6 Resolved frame
 
@@ -473,7 +482,7 @@ These are not covered by fixtures, because they describe pixels rather than geom
   ```
 
   `k` is canvas pixels per point of the captured screen. `source` is the resolved screen source rect. When `capture.width` is missing or 0 the ratio `sources.screen.width / capture.width` is 1. A click whose center falls outside the visible source rect is not drawn.
-- **Opacity.** A layer whose `opacity` is below 1 is put together by itself first, with everything that belongs to it: its shadow, its picture, its border, and for the screen its click rings. The whole is then laid on the frame that much see-through. So a card that fades does not show its own shadow through itself, and its border and its click rings fade with it. A layer whose `opacity` is 0 is not drawn.
+- **Opacity.** A layer whose `opacity` is below 1 is put together by itself first, with everything that belongs to it: its shadow, its picture, its border, and for the screen its click rings and pointer. The whole is then laid on the frame that much see-through. So a card that fades does not show its own shadow through itself, and its border and its click rings fade with it. A layer whose `opacity` is 0 is not drawn.
 - **Person cutout.** With `camera.cutout` set to `blur` or `remove`, the renderer finds the people in each camera frame. How it does that is the platform's own and is not specified, so the edge of a person is not the same pixel for pixel on two platforms. macOS uses the Vision framework. Windows runs a segmentation model with the machine learning API that is part of Windows, and lays the 256 by 256 picture it gets back over the camera frame with a cubic filter.
   - `blur`: everything but the people is blurred with a Gaussian whose standard deviation is 2 percent of the longer side of the camera frame, in camera pixels, before the frame is cropped, mirrored, and scaled into the layer. The layer is otherwise drawn as always.
   - `remove`: everything but the people is transparent, so the layer shows what is under it there. The shape still clips the layer. The layer has no shadow and no border, because those belong to a frame that is no longer there.
@@ -769,6 +778,70 @@ With `shadow` true it has a drop shadow: black at 45 percent, moved down by `fon
 
 Fixtures cover everything here but the measuring of text, which each case gives as `textSize`, and the pixels of a redaction or an emoji.
 
+### 6.11 The pointer
+
+A recording whose `events.capture.cursorInVideo` is `false` has a screen video without the pointer, and Studio draws the pointer from the events instead. That lets the editor smooth its movement, draw it larger, and hide it while it rests. Every other recording, including every one made before this section existed, draws no pointer here, so it looks exactly as it did. Like the zoom focus, everything below is in source time and normalized screen-frame coordinates, and is a pure function of the project, the events and `t`, so a frame looks the same however it is reached: by playing, seeking, or exporting.
+
+```
+o = overlays.cursor with its defaults (section 3)
+nothing is drawn unless events.capture.cursorInVideo is false, o.enabled is not false,
+  and events.cursor has a sample
+
+samples = events.cursor, null entries dropped, stable-sorted by t. x and y are NOT clamped
+clicks  = events.clicks, null entries dropped, stable-sorted by t
+current = the latest sample with sample.t <= t, or the first sample when t is before all of them
+nothing is drawn when current.hidden is true, current.shape is missing,
+  or no entry of events.cursorShapes has that id
+h = 0.3 * clamp(o.smoothing, 0, 1)                  smoothing radius in seconds
+```
+
+**Smoothing.** The pointer is the step function of section 6.7 averaged under a triangle `h` seconds to each side of `t`. A jump therefore becomes a glide that starts `h` early, is halfway at the sample and lands `h` late, with no lag on average. With `h` 0 it is the step function itself.
+
+```
+F(u) = 0 for u <= -1,  (u + 1)^2 / 2 for -1 < u <= 0,  1 - (1 - u)^2 / 2 for 0 < u < 1,  1 for u >= 1
+sample i lasts from from_i to until_i, as for the zoom focus (section 6.8):
+  from_i  = samples[i].t,      or minus infinity for the first sample (F gives 0)
+  until_i = samples[i + 1].t,  or plus infinity for the last sample (F gives 1)
+S(t) = sum over i of samples[i].(x, y) * (F((until_i - t) / h) - F((from_i - t) / h))      when h > 0
+S(t) = current.(x, y)                                                                     when h = 0
+```
+
+**Clicks pin the pointer.** So that click rings stay under the pointer, the smoothed pointer is pulled onto each click while it happens:
+
+```
+P(t) = S(t)
+when h > 0, for each click c at index j:
+  r = min(h, (c.t - clicks[j - 1].t) / 2, (clicks[j + 1].t - c.t) / 2)    a missing neighbour does not limit r
+  if r > 0 and |t - c.t| < r:
+    P(t) = P(t) + ease(1 - |t - c.t| / r) * (c.(x, y) - S(c.t))           ease of section 6.8
+```
+
+At a click's own time the pointer is exactly on the click. The pulls of two clicks never overlap, so this holds for every click whose time differs from its neighbours'.
+
+**Hiding while idle.** With `o.hideWhenIdle` true:
+
+```
+idle = clamp(o.idleDelay, 0.5, 10)
+a pointer is active at each sample's t and each click's t
+visible = the union over those times a of [a - h, a + h + idle]
+d       = the distance from t to visible (0 inside it)
+opacity = 1 - clamp(d / 0.25, 0, 1)
+```
+
+So a resting pointer fades out over 0.25 s once it has been still for `idle`, and fades back in over the 0.25 s before its glide to the next position starts. Otherwise `opacity` is 1. Nothing is drawn while it is 0.
+
+**Drawing.** With `shape` the entry of `cursorShapes` named by `current.shape`, and `k` the canvas pixels per point of the click rings (section 6.7):
+
+```
+s      = k * clamp(o.size, 0.5, 3)
+center = screenRect origin + ((P(t) - source origin) / source size) * screenRect size
+rect   = Rect(center.x - shape.hotX * s, center.y - shape.hotY * s, shape.width * s, shape.height * s)
+```
+
+The image is drawn into `rect` with a high-quality filter at `opacity`, after the click rings, clipped to the screen card, and belongs to the screen layer for the opacity rule of section 6.7. A zoom enlarges it with the picture, as it would a pointer in the video. A frame without a screen layer draws no pointer. A zoom that follows the pointer (section 6.8) and zoom suggestions (section 8) keep using the recorded samples, not `P(t)`.
+
+The fixtures in `cursor/` give `x`, `y` (`P(t)`), `shape`, `opacity` and `rect` for each case, or `null` when nothing is drawn.
+
 ## 7. Time map
 
 The time map converts between source time and output time. It covers the trim, the cuts, and speed.
@@ -1037,6 +1110,22 @@ Canvas fixtures, in `canvas/`:
 ```
 
 Each case is the export size of section 5 for a natural canvas size and a long-side limit.
+
+Pointer fixtures, in `cursor/`, cover section 6.11:
+
+```json
+{
+  "description": "what this case covers",
+  "project": { },
+  "events": { },
+  "cases": [
+    { "time": 1, "canvas": { "width": 1920, "height": 1080 },
+      "expected": { "x": 0.4, "y": 0.3, "shape": "1", "opacity": 1, "rect": { "x": 764, "y": 320, "width": 17, "height": 23 } } }
+  ]
+}
+```
+
+`expected` is `null` when no pointer is drawn.
 
 Recording fixtures, in `recording/`:
 
