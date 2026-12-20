@@ -95,6 +95,28 @@
                         Grid.Column="2"
                         Orientation="Horizontal"
                         Spacing="6">
+                        <!-- Ordinary video takes that open in the trimmer only. Nothing is added to the recording. -->
+                        <Button
+                            x:Name="MarkMomentButton"
+                            AutomationProperties.AutomationId="MarkMomentButton"
+                            AutomationProperties.HelpText="Marks this moment so you can jump to it in the trimmer. Nothing is added to the recording."
+                            AutomationProperties.Name="Mark moment"
+                            AutomationProperties.AcceleratorKey="M"
+                            Click="OnMarkMomentClick"
+                            ToolTipService.ToolTip="Mark this moment to jump to it in the trimmer (M). Nothing is added to the recording."
+                            Visibility="Collapsed">
+                            <Button.KeyboardAccelerators>
+                                <KeyboardAccelerator Key="M" Modifiers="None" />
+                            </Button.KeyboardAccelerators>
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <FontIcon AutomationProperties.AccessibilityView="Raw" FontSize="14" Glyph="&#xE7C1;" />
+                                <TextBlock
+                                    x:Name="MarkMomentCount"
+                                    AutomationProperties.AccessibilityView="Raw"
+                                    Typography.NumeralAlignment="Tabular"
+                                    Visibility="Collapsed" />
+                            </StackPanel>
+                        </Button>
                         <Button
                             x:Name="PauseButton"
                             AutomationProperties.AutomationId="PauseRecordingButton"

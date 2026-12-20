@@ -50,6 +50,17 @@ struct MenuBarContentView: View {
             .accessibilityHint("Selects a screen region and copies recognized text to the clipboard.")
             .disabled(captureManager.isCaptureActionBlocked(for: nil))
 
+            Menu("Precision Tools") {
+                Button("Pick Color (HEX)…") { captureManager.runPrecisionTool(.color(.hex)) }
+                    .keyboardShortcut(settings.hotKeyBinding(for: .pickScreenColor).swiftUIShortcut)
+                Button("Pick Color (RGB)…") { captureManager.runPrecisionTool(.color(.rgb)) }
+                Button("Pick Color (HSL)…") { captureManager.runPrecisionTool(.color(.hsl)) }
+                Divider()
+                Button("Measure Area…") { captureManager.runPrecisionTool(.measure) }
+                Button("Read QR or Barcode…") { captureManager.runPrecisionTool(.barcode) }
+            }
+            .disabled(captureManager.isCaptureActionBlocked(for: nil))
+
             Button {
                 captureManager.startVideoRecording()
             } label: {

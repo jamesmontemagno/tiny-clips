@@ -228,6 +228,46 @@
                             ToolTipService.ToolTip="Next frame (Right Arrow)">
                             <FontIcon AutomationProperties.AccessibilityView="Raw" FontSize="14" Glyph="&#xE76C;" />
                         </Button>
+                        <!-- Only for a take with moments marked while recording. Jumping moves the playhead and nothing else. -->
+                        <StackPanel
+                            x:Name="MomentControls"
+                            Margin="6,0,0,0"
+                            AutomationProperties.Name="Marked moments"
+                            Orientation="Horizontal"
+                            Spacing="4"
+                            Visibility="Collapsed">
+                            <Border Width="1" Margin="0,6,4,6" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                            <Button
+                                x:Name="PreviousMomentButton"
+                                Width="36"
+                                Height="32"
+                                Padding="0"
+                                AutomationProperties.AcceleratorKey="Up"
+                                AutomationProperties.AutomationId="VideoPreviousMomentButton"
+                                AutomationProperties.Name="Previous moment"
+                                Click="OnPreviousMoment"
+                                ToolTipService.ToolTip="Move the playhead to the previous marked moment (Up Arrow)">
+                                <FontIcon AutomationProperties.AccessibilityView="Raw" FontSize="14" Glyph="&#xE892;" />
+                            </Button>
+                            <FontIcon
+                                x:Name="MomentFlag"
+                                AutomationProperties.AccessibilityView="Raw"
+                                FontSize="14"
+                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                Glyph="&#xE7C1;" />
+                            <Button
+                                x:Name="NextMomentButton"
+                                Width="36"
+                                Height="32"
+                                Padding="0"
+                                AutomationProperties.AcceleratorKey="Down"
+                                AutomationProperties.AutomationId="VideoNextMomentButton"
+                                AutomationProperties.Name="Next moment"
+                                Click="OnNextMoment"
+                                ToolTipService.ToolTip="Move the playhead to the next marked moment (Down Arrow)">
+                                <FontIcon AutomationProperties.AccessibilityView="Raw" FontSize="14" Glyph="&#xE893;" />
+                            </Button>
+                        </StackPanel>
                     </StackPanel>
                     <TextBlock
                         x:Name="PositionLabel"

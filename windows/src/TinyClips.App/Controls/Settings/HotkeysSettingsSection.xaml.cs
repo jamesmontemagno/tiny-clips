@@ -36,6 +36,7 @@ public sealed partial class HotkeysSettingsSection : UserControl
         "StudioRecording" => HotKeyAction.StudioRecording,
         "Gif" => HotKeyAction.RecordGif,
         "RecognizeText" => HotKeyAction.RecognizeText,
+        "PickScreenColor" => HotKeyAction.PickScreenColor,
         "ScreenshotRegion" => HotKeyAction.ScreenshotRegion,
         "ScreenshotWindow" => HotKeyAction.ScreenshotWindow,
         "ScreenshotScreen" => HotKeyAction.ScreenshotScreen,

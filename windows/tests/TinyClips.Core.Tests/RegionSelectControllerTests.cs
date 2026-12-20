@@ -665,7 +665,8 @@ namespace TinyClips.App
             Func<RegionSelectWindow, bool> tryClaimMonitor,
             Action<RegionSelectWindow> keyboardSelectionStarted,
             Action selectionReview,
-            bool confirmRegionSelection, bool showInstructions, int initialX, int initialY, bool requireFrozenBackdrop)
+            bool confirmRegionSelection, bool showInstructions, int initialX, int initialY, bool requireFrozenBackdrop,
+            PrecisionTool? precisionTool = null)
         {
             _monitor = monitor;
             _backdrop = backdrop;

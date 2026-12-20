@@ -29,6 +29,13 @@ enum BrandingOverlayProcessor {
         /// forward so it stays in sync with the audio. Defaults to `.zero`.
         var startOffset: CMTime = .zero
         var positionEvents: [WebcamPositionEvent] = []
+
+        /// How much of the screen recording's start the composite drops: the camera's warm-up,
+        /// when its file is there. Anything timed on the recording moves back by this much.
+        var leadingTrim: CMTime {
+            guard startOffset > .zero, FileManager.default.fileExists(atPath: videoURL.path) else { return .zero }
+            return startOffset
+        }
     }
 
     enum CompositionError: LocalizedError {
@@ -172,14 +179,7 @@ enum BrandingOverlayProcessor {
         // segment with screen-only video and silence. The webcam's positive start
         // offset measures that gap, so trim it from the screen and audio tracks to
         // begin the clip once everything is rolling.
-        let leadingTrim: CMTime = {
-            guard let webcamOverlay,
-                  FileManager.default.fileExists(atPath: webcamOverlay.videoURL.path),
-                  webcamOverlay.startOffset > .zero else {
-                return .zero
-            }
-            return CMTimeMinimum(webcamOverlay.startOffset, assetDuration)
-        }()
+        let leadingTrim = CMTimeMinimum(webcamOverlay?.leadingTrim ?? .zero, assetDuration)
         let trimmedDuration = CMTimeSubtract(assetDuration, leadingTrim)
 
         let composition = AVMutableComposition()

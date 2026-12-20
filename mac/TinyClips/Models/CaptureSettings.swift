@@ -850,6 +850,8 @@ class CaptureSettings: ObservableObject {
             return ("gifHotKeyCode", "gifHotKeyModifiers")
         case .copyTextFromRegion:
             return ("copyTextFromRegionHotKeyCode", "copyTextFromRegionHotKeyModifiers")
+        case .pickScreenColor:
+            return ("pickScreenColorHotKeyCode", "pickScreenColorHotKeyModifiers")
         case .screenshotRegion:
             return ("screenshotRegionHotKeyCode", "screenshotRegionHotKeyModifiers")
         case .screenshotWindow:
@@ -1110,6 +1112,7 @@ class CaptureSettings: ObservableObject {
         "gifHotKeyCode", "gifHotKeyModifiers",
         "stopRecordingHotKeyCode", "stopRecordingHotKeyModifiers",
         "copyTextFromRegionHotKeyCode", "copyTextFromRegionHotKeyModifiers",
+        "pickScreenColorHotKeyCode", "pickScreenColorHotKeyModifiers",
         "screenshotRegionHotKeyCode", "screenshotRegionHotKeyModifiers",
         "screenshotWindowHotKeyCode", "screenshotWindowHotKeyModifiers",
         "screenshotScreenHotKeyCode", "screenshotScreenHotKeyModifiers"
