@@ -22,6 +22,29 @@ public sealed partial class StudioWindow
         strip.AddRequested += OnClipAddRequested;
         strip.CanRecordSegment = CanRecordSegment;
         ViewModel.AddNarrationRequested += OnAddNarration;
+        ViewModel.AddImageOverlayRequested += OnAddImageOverlay;
+    }
+
+    private async void OnAddImageOverlay(object? sender, EventArgs e)
+    {
+        if (_isClosed || _isPromptOpen || !ViewModel.CanAddAnnotation) return;
+        _isPromptOpen = true;
+        try
+        {
+            if (await StudioWindowService.PickImageOverlayAsync(this) is { } path)
+            {
+                await ViewModel.AddImageOverlayAsync(path, _clipsLifetime.Token);
+            }
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or IOException or UnauthorizedAccessException)
+        {
+            ViewModel.ShowError($"Could not open the image: {ex.Message}");
+        }
+        finally
+        {
+            _isPromptOpen = false;
+            if (!_isClosed) RequestFocus(FocusRequest.Opened);
+        }
     }
 
     private async void OnAddNarration(TinyClips.Core.Services.AudioInputDevice? input)

@@ -55,6 +55,7 @@ Defaults apply when a property is missing. Clamps are applied when the value is 
 | `app` | object | | `{ "platform": "windows" or "macos", "version": "1.9.0" }`, the app that created the project |
 | `keepSources` | bool | false | Pins the project against automatic cleanup. Set by "Keep this project" in the editor, written at once, and not one of the editor's undoable edits |
 | `sources` | Sources | | |
+| `overlaySources` | `OverlaySource[]` | `[]` | Owned still-image files used by image annotations. Entries are `{ "id", "file", "width", "height" }`; IDs are unique in the project, dimensions are the upright decoded pixel dimensions, and `file` is a plain project-relative name. Adding this optional registry does not require a schema-version bump. |
 | `canvas` | Canvas | | |
 | `screen` | ScreenStyle | | |
 | `camera` | CameraStyle | | |
@@ -200,13 +201,13 @@ The recorder saves only display labels and their playable ranges as existing `ti
 | Property | Type | Default | Clamp | Notes |
 |---|---|---|---|---|
 | `id` | string | `""` | | Names the annotation for an editor between edits. It has no effect on the picture |
-| `kind` | string | `arrow` | | `arrow`, `callout`, `text`, `rectangle`, `ellipse`, `star`, `triangle`, `diamond`, `polygon`, `heart`, `checkmark`, `xmark`, `redact`, `emoji`, or `magnify`. **A kind the reader does not know is kept as it is and not drawn.** This is the one enumeration that does not read as its default: a later kind drawn and saved as an arrow would be lost |
+| `kind` | string | `arrow` | | `arrow`, `callout`, `text`, `rectangle`, `ellipse`, `star`, `triangle`, `diamond`, `polygon`, `heart`, `checkmark`, `xmark`, `redact`, `emoji`, `magnify`, or `image`. **A kind the reader does not know is kept as it is and not drawn.** This is the one enumeration that does not read as its default: a later kind drawn and saved as an arrow would be lost |
 | `attach` | enum | `screen` | | `screen`: `x` and `y` are normalized in the screen frame, like a click. `frame`: they are normalized in the canvas |
 | `start`, `end` | number | 0 | | Source time. Shown while `start <= t < end`, so without an `end` it is never shown |
 | `x`, `y` | number | 0.5 | 0 to 1 | What an arrow or a callout points at, the center of a text box or an emoji, or the center of a shape, redaction, or lens |
 | `offsetX`, `offsetY` | number | -0.12, 0.12 | -1 to 1 | In canvas short sides, from `x`, `y`. Where an arrow's tail is, or the center of a callout's box. Text, emoji, and the area kinds do not use them |
-| `width`, `height` | number | 0.2, 0.15 | 0 to 1 | The size of a shape or a redaction, normalized like `x` and `y`: in the screen frame for `screen`, in the canvas for `frame`. Other kinds do not use them |
-| `cornerRadius` | number | 0 | 0 to 0.5 | A rectangle's corner radius, in canvas short sides. Other kinds do not use it |
+| `width`, `height` | number | 0.2, 0.15 | 0 to 1 | The size of a shape, redaction, or image, normalized like `x` and `y`: in the screen frame for `screen`, in the canvas for `frame`. Other kinds do not use them. Image resize gestures preserve the source pixel aspect ratio |
+| `cornerRadius` | number | 0 | 0 to 0.5 | A rectangle's or image's corner radius, in canvas short sides. Other kinds do not use it |
 | `starPoints` | integer | 5 | 4 to 12, rounded | A star's number of points. Other kinds do not use it; it is omitted when not set |
 | `starInnerRatio` | number | 0.45 | 0.2 to 0.9 | A star's inner radius as a fraction of its outer radius; lower is pointier. Other kinds do not use it |
 | `polygonSides` | integer | 6 | 5 to 12, rounded | A polygon's number of sides. Other kinds do not use it |
@@ -215,7 +216,9 @@ The recorder saves only display labels and their playable ranges as existing `ti
 | `redactStyle` | enum | `blur` | | `blur`, `pixelate`, or `solid`. Only a redaction uses it |
 | `redactLevel` | enum | `medium` | | `light`, `medium`, or `heavy`: how strongly `blur` and `pixelate` hide. Only a redaction uses it |
 | `text` | string | `""` | | What a callout or a text box says, with `\n` for a new line, or an emoji's emoji. With nothing but white space it is not drawn. An arrow does not use it |
-| `shadow` | boolean | false | | A soft drop shadow under an emoji. Anything but `true` reads as false. Other kinds do not use it |
+| `shadow` | boolean | false | | A soft drop shadow under an emoji or image. Anything but `true` reads as false. Other kinds do not use it |
+| `mediaSourceId` | string or null | null | | `image` only: ID in the root `overlaySources` registry |
+| `mediaOpacity` | number | 1 | 0 to 1 | `image` only: opacity multiplied by attachment visibility |
 | `rotation` | number | 0 | normalized to (-180, 180] when drawn | Clockwise degrees about the resolved `x`, `y` anchor, after layout. Ignored for `magnify` |
 | `zoom` | number | 2 | 1 to 5 | `magnify` only: factor relative to the composed picture |
 | `diameter` | number | 0.3 | 0.05 to 1 | `magnify` only: fraction of the shorter **canvas** side for either attachment |
@@ -229,9 +232,9 @@ The recorder saves only display labels and their playable ranges as existing `ti
 
 ### Studio annotation clipboard interchange
 
-Studio's **Copy Annotation** / **Paste Annotation** controls (Command-C/V on macOS, Ctrl-C/V on Windows outside text fields) transfer one selected annotation between clips, projects, and open windows. This does not change the project schema or convert v1 projects to v2. The custom clipboard type on both platforms is `com.tinyclips.studio.annotation.v1`; plain text is not treated as annotation JSON.
+Studio's **Copy Annotation** / **Paste Annotation** controls (Command-C/V on macOS, Ctrl-C/V on Windows outside text fields) transfer one selected annotation between clips, projects, and open windows. Image annotations are not clipboard-transferable because their project-owned media is not embedded; Duplicate remains available within the project. This does not change the project schema or convert v1 projects to v2. The custom clipboard type on both platforms is `com.tinyclips.studio.annotation.v1`; plain text is not treated as annotation JSON.
 
-The UTF-8 JSON envelope is `{ "version": 1, "annotation": <Annotation>, "outputDurationSeconds": <number> }`, bounded to 1 MiB. It contains the complete Annotation fields above, preserving extension properties but no source paths/media. Version 1 accepts known annotation kinds and enum values, finite numeric values, `end > start`, and positive finite `outputDurationSeconds`. It preserves values outside the renderer's documented clamps, including a negative start, just as project files do. The three lens fields are optional so earlier clipboard payloads remain valid. Missing required fields, unsupported types, and malformed custom data fail explicitly without editing a project.
+The UTF-8 JSON envelope is `{ "version": 1, "annotation": <Annotation>, "outputDurationSeconds": <number> }`, bounded to 1 MiB. It contains the complete transferable Annotation fields above, preserving extension properties but no source paths/media. Version 1 accepts supported annotation kinds and enum values, finite numeric values, `end > start`, and positive finite `outputDurationSeconds`. It preserves values outside the renderer's documented clamps, including a negative start, just as project files do. The three lens fields are optional so earlier clipboard payloads remain valid. Missing required fields, unsupported types, and malformed custom data fail explicitly without editing a project.
 
 Copy computes the remaining playback duration through the selected clip's section 7 time map: `sourceToOutput(end) - sourceToOutput(start)`. Paste starts on the destination playhead's displayed kept frame and preserves that duration in destination output time, clamping to the clip's edited end before converting back to source seconds. A range ending exactly at a cut keeps the preceding kept edge. If the minimum editable annotation duration cannot fit, Paste reports no room instead of moving earlier. Joins retain their normal clip-local blending behavior.
 
@@ -781,6 +784,10 @@ textRect.y = max(0, min(anchor.y - th / 2, H - th))
 ```
 
 With `shadow` true it has a drop shadow: black at 45 percent, moved down by `font * 0.04`, blurred with a standard deviation of `font * 0.06`. The fixtures give `font`, `textRect`, and `shadow` for each emoji.
+
+**Image.** An `image` names one still image with `mediaSourceId`, which must match exactly one root `overlaySources[].id`. The registry's `file` is a project-owned plain filename; `width` and `height` record its upright pixel dimensions. Both apps copy chosen files into the working project before adding the annotation, and portable project saves include each registered image. macOS accepts PNG, JPEG, HEIC/HEIF, and WebP; Windows accepts PNG, JPEG, and WebP. Imports are limited to 32 megapixels and 128 MiB and reject animated or damaged images. The image is drawn inside its resolved area with its original alpha, `mediaOpacity`, `cornerRadius`, `rotation`, and optional soft shadow. It is a still image, not an animated or timed media source; there is no video-overlay audio.
+
+`width` and `height` use the same normalized frame/screen coordinates as other areas. On insertion and corner drags, the apps preserve the source's pixel aspect ratio; programmatic project edits may set either dimension independently. Missing or unreadable media is not drawn. A reader that does not know `image` preserves the annotation and registry as data and does not draw the annotation.
 
 Fixtures cover everything here but the measuring of text, which each case gives as `textSize`, and the pixels of a redaction or an emoji.
 

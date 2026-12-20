@@ -107,10 +107,16 @@ public sealed partial class StudioEditorModel
     /// frame, and an arrow and a callout to the screen, unless the frame has no screen then. It
     /// goes in the middle of what is in view.
     /// </summary>
-    public StudioAnnotationEditResult AddAnnotation(string kind, double sourceTime, StudioEvents? events, double? layoutSampleTime = null)
+    public StudioAnnotationEditResult AddAnnotation(
+        string kind,
+        double sourceTime,
+        StudioEvents? events,
+        double? layoutSampleTime = null,
+        StudioOverlaySource? mediaSource = null)
     {
         ArgumentNullException.ThrowIfNull(kind);
-        if (!CanAddAnnotation || !double.IsFinite(sourceTime))
+        if (!CanAddAnnotation || !double.IsFinite(sourceTime)
+            || (kind == StudioAnnotationKinds.Image) != (mediaSource is not null))
         {
             return new StudioAnnotationEditResult(false, null);
         }
@@ -134,6 +140,13 @@ public sealed partial class StudioEditorModel
             ? (screen.Source.Width, screen.Source.Height)
             : (1.0, 1.0);
         var width = NewAreaWidth * viewWidth;
+        var height = NewAreaHeight * viewHeight;
+        if (mediaSource is { Width: > 0, Height: > 0 })
+        {
+            width = 0.25;
+            height = width * canvas.Width / canvas.Height * mediaSource.Height / mediaSource.Width;
+            height = Math.Clamp(height, MinimumAreaSize, 1);
+        }
         if (kind is not (StudioAnnotationKinds.Rectangle or StudioAnnotationKinds.Ellipse) && StudioAnnotationKinds.IsShape(kind))
         {
             // A star, a heart and the rest are added square on the picture, so they are not stretched.
@@ -151,6 +164,7 @@ public sealed partial class StudioEditorModel
         {
             Id = Guid.NewGuid().ToString("D"),
             Kind = kind,
+            MediaSourceId = mediaSource?.Id,
             Attach = attach,
             Start = start,
             End = end,
@@ -159,7 +173,7 @@ public sealed partial class StudioEditorModel
             Text = kind == StudioAnnotationKinds.Emoji ? NewAnnotationEmoji
                 : kind is StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Magnify || isArea ? string.Empty : NewAnnotationText,
             Width = width,
-            Height = NewAreaHeight * viewHeight,
+            Height = height,
             Style = kind switch
             {
                 StudioAnnotationKinds.Callout or StudioAnnotationKinds.Redact => StudioAnnotationStyle.Dark,
@@ -167,7 +181,13 @@ public sealed partial class StudioEditorModel
                 _ => StudioAnnotationStyle.Red,
             },
         };
-        Mutate(project => WithAnnotations(project, [.. project.Overlays.Annotations, project.Canvas.MarkDefaults?.ApplyTo(annotation) ?? annotation]));
+        Mutate(project =>
+        {
+            var updated = WithAnnotations(project, [.. project.Overlays.Annotations, project.Canvas.MarkDefaults?.ApplyTo(annotation) ?? annotation]);
+            return mediaSource is null
+                ? updated
+                : updated with { OverlaySources = [.. (project.OverlaySources ?? []), mediaSource] };
+        });
         return new StudioAnnotationEditResult(true, Project.Overlays.Annotations.Length - 1);
     }
 
@@ -317,6 +337,11 @@ public sealed partial class StudioEditorModel
     public StudioAnnotationEditResult SetAnnotationFillOpacity(int index, double opacity) =>
         !double.IsFinite(opacity) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation.Kind == StudioAnnotationKinds.Text
             ? annotation with { FillOpacity = Math.Clamp(opacity, 0, 1) }
+            : annotation);
+
+    public StudioAnnotationEditResult SetAnnotationMediaOpacity(int index, double opacity) =>
+        !double.IsFinite(opacity) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation.Kind == StudioAnnotationKinds.Image
+            ? annotation with { MediaOpacity = Math.Clamp(opacity, 0, 1) }
             : annotation);
 
     /// <summary>How round the corners of a rectangle are, as a share of the canvas's short side.</summary>

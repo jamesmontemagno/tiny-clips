@@ -276,6 +276,21 @@ public sealed class StudioWindowService : IStudioProjectHost
         return (await picker.PickSingleFileAsync())?.Path;
     }
 
+    internal static async Task<string?> PickImageOverlayAsync(Window owner)
+    {
+        var picker = new FileOpenPicker
+        {
+            SuggestedStartLocation = PickerLocationId.PicturesLibrary,
+            ViewMode = PickerViewMode.Thumbnail,
+        };
+        foreach (var extension in new[] { ".png", ".jpg", ".jpeg", ".webp" })
+        {
+            picker.FileTypeFilter.Add(extension);
+        }
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(owner));
+        return (await picker.PickSingleFileAsync())?.Path;
+    }
+
     // The editor that is put away while its take is recorded. Its project is open all the while.
     private StudioWindow? _editorHiddenForRecording;
 

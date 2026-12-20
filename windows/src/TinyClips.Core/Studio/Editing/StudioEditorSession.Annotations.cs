@@ -85,6 +85,20 @@ public sealed partial class StudioEditorSession
         return result;
     }
 
+    public StudioAnnotationEditResult AddImageAnnotationAtPlayhead(StudioOverlaySource source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var time = Playhead;
+        var result = new StudioAnnotationEditResult(false, null);
+        EditAndSelect(model =>
+        {
+            var (start, sampleTime) = GetShownFrame(model, time);
+            result = model.AddAnnotation(StudioAnnotationKinds.Image, start, _events, sampleTime, source);
+            return result.Index is { } index ? EditSelection.Annotation(index) : null;
+        });
+        return result;
+    }
+
     /// <summary>
     /// The frame the preview shows with the playhead at <paramref name="time"/>, in the selected
     /// clip's source time: when it starts, never after the playhead, and the instant its picture
@@ -228,6 +242,9 @@ public sealed partial class StudioEditorSession
     public StudioAnnotationEditResult SetAnnotationFillOpacity(int index, double opacity) =>
         EditAnnotationSlider(index, model => model.SetAnnotationFillOpacity(index, opacity));
 
+    public StudioAnnotationEditResult SetAnnotationMediaOpacity(int index, double opacity) =>
+        EditAnnotationSlider(index, model => model.SetAnnotationMediaOpacity(index, opacity));
+
     public StudioAnnotationEditResult SetAnnotationCornerRadius(int index, double radius) =>
         EditAnnotationSlider(index, model => model.SetAnnotationCornerRadius(index, radius));
 
@@ -299,8 +316,13 @@ public sealed partial class StudioEditorSession
         }
 
         var frame = StudioLayoutResolver.Resolve(model.Project, _events, Playhead, canvasWidth, canvasHeight);
+        double? imagePixelAspectRatio = start.Kind == StudioAnnotationKinds.Image
+            ? model.Project.OverlaySources?.FirstOrDefault(source => source.Id == start.MediaSourceId) is { Width: > 0, Height: > 0 } source
+                ? source.Width / (double)source.Height
+                : null
+            : null;
         var moved = StudioAnnotationKinds.IsArea(start.Kind)
-            ? StudioAnnotationGeometry.GetAreaMoved(start, part, byX, byY, frame, canvasWidth, canvasHeight, keepsSidesEqual)
+            ? StudioAnnotationGeometry.GetAreaMoved(start, part, byX, byY, frame, canvasWidth, canvasHeight, keepsSidesEqual, imagePixelAspectRatio)
             : StudioAnnotationGeometry.GetMoved(start, part, byX, byY, frame, canvasWidth, canvasHeight, drawnBoxCenter);
         if (moved is not { } move)
         {

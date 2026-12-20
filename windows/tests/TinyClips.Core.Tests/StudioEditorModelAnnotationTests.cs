@@ -37,6 +37,25 @@ public sealed class StudioEditorModelAnnotationTests
     }
 
     [Fact]
+    public void Adding_Image_RegistersItsMediaAndKeepsItsAspectRatio()
+    {
+        var model = Model();
+        var source = new StudioOverlaySource { Id = "image-source", File = "annotation-image.png", Width = 400, Height = 200 };
+
+        Assert.False(model.AddAnnotation(StudioAnnotationKinds.Image, 1, null).Changed);
+        var result = model.AddAnnotation(StudioAnnotationKinds.Image, 1, null, mediaSource: source);
+
+        Assert.Equal(new StudioAnnotationEditResult(true, 0), result);
+        Assert.Equal([source], model.Project.OverlaySources ?? []);
+        var annotation = Assert.Single(List(model));
+        Assert.Equal(source.Id, annotation.MediaSourceId);
+        Assert.Equal(0.25, annotation.Width, 9);
+        Assert.Equal(1920.0 / 1080.0 * 200.0 / 400.0, annotation.Height / annotation.Width, 9);
+        Assert.True(model.SetAnnotationMediaOpacity(0, 0.4).Changed);
+        Assert.Equal(0.4, List(model)[0].MediaOpacity, 9);
+    }
+
+    [Fact]
     public void Adding_NearTheEnd_StaysInsideTheRecording()
     {
         var model = Model();

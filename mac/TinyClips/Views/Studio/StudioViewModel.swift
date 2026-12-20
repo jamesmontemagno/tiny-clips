@@ -3454,6 +3454,53 @@ final class StudioViewModel: ObservableObject {
         announce(result.changed ? StudioEditorModel.annotationAddedMessage(kind) : StudioEditorModel.noRoomForAnnotationMessage)
     }
 
+    func chooseAnnotationImage() {
+        guard isEditable, let directory = paths?.projectDirectory else { return }
+        pause()
+        let panel = NSOpenPanel()
+        panel.title = "Choose Image Overlay"
+        panel.prompt = "Add Image"
+        panel.allowedContentTypes = [.png, .jpeg, .heic, UTType("org.webmproject.webp")].compactMap { $0 }
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        busyMessage = "Adding image overlay…"
+        Task { [weak self] in
+            let result: Result<StudioOverlaySource, Error> = await Task.detached(priority: .userInitiated) {
+                let hasAccess = url.startAccessingSecurityScopedResource()
+                defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
+                return Result { try StudioAnnotationImageImporter.importImage(from: url, into: directory) }
+            }.value
+            guard let self else { return }
+            self.busyMessage = nil
+            do {
+                let source = try result.get()
+                guard self.isEditable, let frameDuration = self.player?.currentItem?.videoComposition?.frameDuration else { return }
+                let time = self.annotationStartAtPlayhead(frameDuration: frameDuration)
+                var added = StudioAnnotationEditResult(changed: false, index: nil)
+                let recordedEvents = self.events
+                self.editAndSelect { model in
+                    added = model.addAnnotation(
+                        kind: StudioAnnotationKind.image,
+                        at: time,
+                        events: recordedEvents,
+                        imageSource: source
+                    )
+                    return .annotation(added.index)
+                }
+                guard added.changed else {
+                    SaveService.shared.showError("Couldn't add the image overlay because there is no room at the playhead.")
+                    return
+                }
+                self.announce(StudioEditorModel.annotationAddedMessage(StudioAnnotationKind.image))
+            } catch {
+                SaveService.shared.showError("Couldn't add that image overlay. \(error.localizedDescription)")
+            }
+        }
+    }
+
     /// Where an annotation added or pasted at the playhead starts: where the frame in view does,
     /// never after the playhead. A timeline's player shows frames of the project, not of the
     /// selected clip's recording.
@@ -3584,6 +3631,29 @@ final class StudioViewModel: ObservableObject {
         editAnnotationGesture(at: index) { $0.setAnnotationSize(at: index, width: width, height: height) }
     }
 
+    var selectedImageNormalizedHeightPerWidth: Double? {
+        guard let annotation = selectedAnnotation,
+              annotation.kind == StudioAnnotationKind.image,
+              let sourceID = annotation.mediaSourceId,
+              let project = editor?.project,
+              let source = project.overlaySources?.first(where: { $0.id == sourceID }),
+              source.width > 0, source.height > 0 else { return nil }
+        let canvas = StudioCanvasMath.naturalCanvas(project: project)
+        guard canvas.width > 0, canvas.height > 0 else { return nil }
+        return Double(source.height) / Double(source.width) * Double(canvas.height) / Double(canvas.width)
+    }
+
+    func setSelectedImageWidth(_ width: Double) {
+        guard selectedAnnotation?.kind == StudioAnnotationKind.image,
+              let index = selectedAnnotationIndex,
+              let aspectRatio = selectedImageNormalizedHeightPerWidth,
+              width.isFinite else { return }
+        let clampedWidth = StudioCanvasMath.clamped(width, StudioEditorModel.minimumAreaSize, min(1, 1 / aspectRatio))
+        editAnnotationGesture(at: index) {
+            $0.setAnnotationSize(at: index, width: clampedWidth, height: clampedWidth * aspectRatio)
+        }
+    }
+
     func setSelectedAnnotationCornerRadius(_ radius: Double) {
         guard let index = selectedAnnotationIndex else { return }
         editAnnotationGesture(at: index) { $0.setAnnotationCornerRadius(at: index, to: radius) }
@@ -3605,6 +3675,11 @@ final class StudioViewModel: ObservableObject {
     func setSelectedAnnotationFillOpacity(_ opacity: Double) {
         guard let index = selectedAnnotationIndex else { return }
         editAnnotationGesture(at: index) { $0.setAnnotationFillOpacity(at: index, to: opacity) }
+    }
+
+    func setSelectedAnnotationMediaOpacity(_ opacity: Double) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotationGesture(at: index) { $0.setAnnotationMediaOpacity(at: index, to: opacity) }
     }
 
     func setSelectedAnnotationStarPoints(_ points: Double) {
@@ -3657,7 +3732,7 @@ final class StudioViewModel: ObservableObject {
 
     var canCopySelectedAnnotation: Bool {
         guard canUseAnnotationClipboard, let annotation = selectedAnnotation else { return false }
-        return StudioAnnotationKind.isKnown(annotation.kind)
+        return StudioAnnotationKind.isKnown(annotation.kind) && annotation.kind != StudioAnnotationKind.image
     }
 
     var canPasteAnnotation: Bool {
@@ -3802,8 +3877,14 @@ final class StudioViewModel: ObservableObject {
         let width = Double(canvasSize.width)
         let height = Double(canvasSize.height)
         let frame = StudioLayoutResolver.resolve(project: project, time: playhead, canvasWidth: width, canvasHeight: height, events: events)
+        let imagePixelAspectRatio = start.kind == StudioAnnotationKind.image
+            ? project.overlaySources?.first(where: { $0.id == start.mediaSourceId }).flatMap {
+                $0.width > 0 && $0.height > 0 ? Double($0.width) / Double($0.height) : nil
+            }
+            : nil
         guard let move = StudioAnnotationGeometry.moved(start, part: part, byX: byX, byY: byY, drawnBoxCenter: drawnBoxCenter,
-                                                        keepsSidesEqual: keepsSidesEqual, frame: frame, canvasWidth: width, canvasHeight: height) else {
+                                                        keepsSidesEqual: keepsSidesEqual, imagePixelAspectRatio: imagePixelAspectRatio,
+                                                        frame: frame, canvasWidth: width, canvasHeight: height) else {
             return nil
         }
         editAnnotationGesture(at: index) { $0.moveAnnotation(at: index, to: move) }

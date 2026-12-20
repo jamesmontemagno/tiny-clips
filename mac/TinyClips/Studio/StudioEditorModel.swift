@@ -421,6 +421,7 @@ struct StudioEditorModel: Equatable, Sendable {
             else { manifest = newValue; return }
             let before = project
             manifest.canvas = newValue.canvas
+            manifest.overlaySources = newValue.overlaySources
             if newValue.screen != before.screen { clip.screen = newValue.screen }
             if newValue.camera != before.camera { clip.camera = newValue.camera }
             if newValue.scenes != before.scenes { clip.scenes = newValue.scenes }

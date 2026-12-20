@@ -230,6 +230,7 @@ public static class StudioProjectDestination
             if (StudioProjectMedia.RecordingBackgroundImage(source) is { } background) names.Add(background);
         }
         foreach (var source in project.Timeline?.AudioSources ?? []) names.Add(source.File);
+        foreach (var source in project.OverlaySources ?? []) names.Add(source.File);
         return names;
     }
 

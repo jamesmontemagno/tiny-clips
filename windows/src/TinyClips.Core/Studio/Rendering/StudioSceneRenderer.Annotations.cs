@@ -61,7 +61,7 @@ public sealed partial class StudioSceneRenderer
         return hasLenses;
     }
 
-    private void DrawAnnotations(int width, int height, ID2D1Bitmap1 target)
+    private void DrawAnnotations(int width, int height, ID2D1Bitmap1 target, StudioProject project, string projectDirectory, StudioRenderQuality quality)
     {
         foreach (var resolved in _annotations)
         {
@@ -69,6 +69,51 @@ public sealed partial class StudioSceneRenderer
             if (resolved.Kind == StudioAnnotationKinds.Redact)
             {
                 DrawRedaction(resolved, target, width, height);
+                continue;
+            }
+
+            if (resolved.Kind == StudioAnnotationKinds.Image)
+            {
+                if (GetOverlayPicture(project, projectDirectory, resolved.MediaSourceId) is not { Brush: { } brush } picture)
+                {
+                    continue;
+                }
+
+                var rect = PixelAlign(resolved.Rect);
+                var shape = resolved.Radius > 0 ? StudioCameraShape.RoundedRectangle : StudioCameraShape.Rectangle;
+                var shadow = resolved.HasShadow
+                    ? EnsureShadow(
+                        _overlayShadow,
+                        rect.Width,
+                        rect.Height,
+                        resolved.Radius,
+                        shape,
+                        new StudioResolvedShadow(Math.Min(rect.Width, rect.Height) * 0.04, Math.Min(rect.Width, rect.Height) * 0.012, 0.5))
+                    : null;
+                var fades = BeginFade((float)resolved.Opacity, rect, shadow);
+                var imageTransform = _context.Transform;
+                _context.Transform = Matrix3x2.CreateRotation((float)(resolved.Rotation * Math.PI / 180), ToVector(resolved.Anchor)) * imageTransform;
+                try
+                {
+                    if (shadow is not null) DrawShadow(shadow, rect);
+                    DrawLayer(
+                        brush,
+                        picture.Width,
+                        picture.Height,
+                        rect,
+                        new StudioFrameRect(0, 0, 1, 1),
+                        resolved.Radius,
+                        shape,
+                        mirror: false,
+                        quality: quality,
+                        preserveTransform: true);
+                }
+                finally
+                {
+                    _context.Transform = imageTransform;
+                    EndFade(fades);
+                }
+
                 continue;
             }
 

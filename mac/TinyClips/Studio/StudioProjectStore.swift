@@ -1617,6 +1617,7 @@ final class StudioProjectStore {
             if case .string(let image) = media.extra[Self.recordingBackgroundImage] { required.insert(image) }
         }
         for source in project.timeline?.audioSources ?? [] { required.insert(source.file) }
+        for source in project.overlaySources ?? [] { required.insert(source.file) }
         return (required, optional.subtracting(required))
     }
 
@@ -2532,5 +2533,68 @@ enum StudioBackgroundImageImporter {
         guard bytes.count >= 12 else { return false }
         let size = bytes[4..<8].reversed().reduce(0) { $0 << 8 | Int($1) }
         return size + 8 <= bytes.count
+    }
+}
+
+enum StudioAnnotationImageImporter {
+    static let maximumPixels = 32_000_000
+
+    static func importImage(from url: URL, into projectDirectory: URL) throws -> StudioOverlaySource {
+        let manager = FileManager.default
+        let directoryValues = try projectDirectory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard directoryValues.isDirectory == true, directoryValues.isSymbolicLink != true else {
+            throw StudioProjectFolderError.notAProjectFile
+        }
+        let inputValues = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard inputValues.isRegularFile == true, inputValues.isSymbolicLink != true,
+              let fileSize = inputValues.fileSize, fileSize > 0 else {
+            throw StudioProjectFolderError.missingFile(url.lastPathComponent)
+        }
+        guard fileSize <= 128 * 1024 * 1024 else {
+            throw StudioProjectError.invalidProject("The image must be smaller than 128 MB.")
+        }
+        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        guard let imageSource = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              CGImageSourceGetCount(imageSource) == 1,
+              let type = CGImageSourceGetType(imageSource) as String?,
+              let properties = CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil) as? [CFString: Any],
+              let pixelWidth = properties[kCGImagePropertyPixelWidth] as? Int,
+              let pixelHeight = properties[kCGImagePropertyPixelHeight] as? Int,
+              pixelWidth > 0, pixelHeight > 0, pixelWidth <= maximumPixels / pixelHeight,
+              CGImageSourceCreateImageAtIndex(imageSource, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) != nil,
+              CGImageSourceGetStatus(imageSource) == .statusComplete,
+              CGImageSourceGetStatusAtIndex(imageSource, 0) == .statusComplete else {
+            throw StudioProjectError.invalidProject("Choose a supported PNG, JPEG, HEIC, or WebP image smaller than 32 megapixels.")
+        }
+        let fileExtension: String
+        switch type {
+        case "public.png": fileExtension = "png"
+        case "public.jpeg": fileExtension = "jpg"
+        case "public.heic", "public.heif": fileExtension = "heic"
+        case "org.webmproject.webp": fileExtension = "webp"
+        default: throw StudioProjectError.invalidProject("Choose a supported PNG, JPEG, HEIC, or WebP image.")
+        }
+        let orientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
+        let width = (5...8).contains(orientation) ? pixelHeight : pixelWidth
+        let height = (5...8).contains(orientation) ? pixelWidth : pixelHeight
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let name = "annotation-\(digest.prefix(16)).\(fileExtension)"
+        let destination = projectDirectory.appendingPathComponent(name)
+        if !manager.fileExists(atPath: destination.path) {
+            let staging = projectDirectory.appendingPathComponent(".\(name).\(UUID().uuidString).tmp")
+            defer { try? manager.removeItem(at: staging) }
+            try data.write(to: staging, options: .atomic)
+            do {
+                try manager.moveItem(at: staging, to: destination)
+            } catch where manager.fileExists(atPath: destination.path) {
+                // Another import of the same content completed first.
+            }
+        }
+        let installedValues = try destination.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        guard installedValues.isRegularFile == true, installedValues.isSymbolicLink != true,
+              try Data(contentsOf: destination, options: .mappedIfSafe) == data else {
+            throw StudioProjectError.invalidProject("The image could not be safely copied into the Studio project.")
+        }
+        return StudioOverlaySource(id: UUID().uuidString.lowercased(), file: name, width: width, height: height)
     }
 }

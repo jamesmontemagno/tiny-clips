@@ -14,6 +14,7 @@ public static class StudioAnnotationKinds
     public const string Redact = "redact";
     public const string Emoji = "emoji";
     public const string Magnify = "magnify";
+    public const string Image = "image";
     public const string Star = "star";
     public const string Triangle = "triangle";
     public const string Diamond = "diamond";
@@ -25,7 +26,7 @@ public static class StudioAnnotationKinds
     /// <summary>Every outlined shape, in the order the add menu lists them.</summary>
     public static readonly IReadOnlyList<string> Shapes = [Rectangle, Ellipse, Star, Triangle, Diamond, Polygon, Heart, Checkmark, XMark];
 
-    public static bool IsKnown(string? kind) => kind is Arrow or Callout or Text or Redact or Emoji or Magnify || IsShape(kind);
+    public static bool IsKnown(string? kind) => kind is Arrow or Callout or Text or Redact or Emoji or Magnify or Image || IsShape(kind);
 
     /// <summary>Whether a kind is an outlined shape stretched to its area: a rectangle, an ellipse, a star and the rest.</summary>
     public static bool IsShape(string? kind) => kind is Rectangle or Ellipse or Star or Triangle or Diamond or Polygon or Heart or Checkmark or XMark;
@@ -34,7 +35,7 @@ public static class StudioAnnotationKinds
     public static bool IsFillable(string? kind) => IsShape(kind) && kind is not (Checkmark or XMark);
 
     /// <summary>Whether a kind covers an area (a shape or a redaction) instead of pointing at a place.</summary>
-    public static bool IsArea(string? kind) => IsShape(kind) || kind is Redact;
+    public static bool IsArea(string? kind) => IsShape(kind) || kind is Redact or Image;
 
     public static TinyClips.Core.Editing.ShapeKind? ToShapeKind(string? kind) =>
         IsShape(kind) && TinyClips.Core.Editing.ShapeGeometry.TryParseSettingId(kind, out var shape) ? shape : null;
@@ -97,6 +98,7 @@ public readonly record struct StudioResolvedAnnotation(
     /// <summary>Whether an emoji has a drop shadow under it.</summary>
     public bool HasShadow { get; init; }
     public double Rotation { get; init; }
+    public string? MediaSourceId { get; init; }
 }
 
 /// <summary>What a pointer can take hold of on an annotation in the preview.</summary>
@@ -434,6 +436,13 @@ public static class StudioAnnotationGeometry
             index, annotation.Kind, opacity, fill, textColor, center, stroke, default, default, 0, false, default, 0, 0, radius, string.Empty)
         {
             Rect = rect,
+            MediaSourceId = annotation.Kind == StudioAnnotationKinds.Image ? annotation.MediaSourceId : null,
+            Opacity = opacity * (annotation.Kind == StudioAnnotationKinds.Image && double.IsFinite(annotation.MediaOpacity)
+                ? Math.Clamp(annotation.MediaOpacity, 0, 1) : 1),
+            Radius = annotation.Kind == StudioAnnotationKinds.Image
+                ? Math.Min(Math.Min(Math.Clamp(annotation.CornerRadius, 0, 0.5) * shortSide, rect.Width / 2), rect.Height / 2)
+                : radius,
+            HasShadow = annotation.Kind == StudioAnnotationKinds.Image && annotation.Shadow,
             ShapeFill = StudioAnnotationKinds.IsFillable(annotation.Kind) ? GetCustomColor(annotation.ShapeFill) ?? string.Empty : string.Empty,
             ShapeFillOpacity = Math.Clamp(annotation.ShapeFillOpacity, 0, 1),
             ShapeOptions = annotation.ShapeOptions,
@@ -523,7 +532,8 @@ public static class StudioAnnotationGeometry
         in StudioResolvedFrame frame,
         double canvasWidth,
         double canvasHeight,
-        bool keepsSidesEqual = false)
+        bool keepsSidesEqual = false,
+        double? imagePixelAspectRatio = null)
     {
         ArgumentNullException.ThrowIfNull(annotation);
         if (!double.IsFinite(byX) || !double.IsFinite(byY) || !(canvasWidth > 0) || !(canvasHeight > 0)
@@ -604,6 +614,31 @@ public static class StudioAnnotationGeometry
             right = centerX + (rect.Width / 2);
             top = centerY - (rect.Height / 2);
             bottom = centerY + (rect.Height / 2);
+        }
+
+        if (annotation.Kind == StudioAnnotationKinds.Image && isCorner
+            && imagePixelAspectRatio is { } aspect && double.IsFinite(aspect) && aspect > 0)
+        {
+            var isLeft = part is StudioAnnotationPart.TopLeft or StudioAnnotationPart.BottomLeft;
+            var isTop = part is StudioAnnotationPart.TopLeft or StudioAnnotationPart.TopRight;
+            var stayX = isLeft ? right : left;
+            var stayY = isTop ? bottom : top;
+            var imageWidth = right - left;
+            var imageHeight = bottom - top;
+            if (Math.Abs(imageWidth - rect.Width) >= Math.Abs(imageHeight - rect.Height) * aspect)
+            {
+                imageHeight = imageWidth / aspect;
+            }
+            else
+            {
+                imageWidth = imageHeight * aspect;
+            }
+            imageWidth = Math.Max(smallest, imageWidth);
+            imageHeight = Math.Max(smallest, imageHeight);
+            if (isLeft) left = stayX - imageWidth;
+            else right = stayX + imageWidth;
+            if (isTop) top = stayY - imageHeight;
+            else bottom = stayY + imageHeight;
         }
 
         if (part is StudioAnnotationPart.TopLeft or StudioAnnotationPart.TopRight or StudioAnnotationPart.BottomLeft or StudioAnnotationPart.BottomRight)

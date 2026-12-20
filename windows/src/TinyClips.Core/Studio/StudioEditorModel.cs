@@ -537,6 +537,7 @@ public sealed partial class StudioEditorModel
         return Manifest with
         {
             Canvas = local.Canvas,
+            OverlaySources = local.OverlaySources != current.OverlaySources ? local.OverlaySources : Manifest.OverlaySources,
             Timeline = updated == clip
                 ? timeline
                 : timeline with { Clips = timeline.Clips.Select(item => item.Id == clip.Id ? updated : item).ToArray() },

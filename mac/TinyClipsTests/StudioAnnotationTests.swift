@@ -1,7 +1,9 @@
 import XCTest
 import Combine
+import AppKit
 import CoreImage
 import CoreMedia
+import ImageIO
 @testable import TinyClips
 
 /// Section 6.10 of the project format, against the fixtures Windows is held to as well.
@@ -13,11 +15,20 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertEqual(transfer.outputDurationSeconds, 3)
         XCTAssertEqual(transfer.annotation.extra["futureField"], .object(["keep": .bool(true)]))
         for kind in StudioAnnotationKind.known {
+            guard kind != StudioAnnotationKind.image else { continue }
             var annotation = transfer.annotation
             annotation.kind = kind
             let input = StudioAnnotationTransfer(annotation: annotation, outputDurationSeconds: 3)
             XCTAssertEqual(try StudioAnnotationTransfer.decode(input.encoded()), input)
         }
+    }
+
+    func testImageAnnotationsCannotBeTransferredWithoutTheirProjectMedia() throws {
+        var annotation = StudioAnnotation(end: 5)
+        annotation.kind = StudioAnnotationKind.image
+        annotation.mediaSourceId = "source"
+        let transfer = StudioAnnotationTransfer(annotation: annotation, outputDurationSeconds: 3)
+        XCTAssertThrowsError(try transfer.encoded())
     }
 
     func testClipboardRejectsIncompleteUnknownAndOversizedPayloads() throws {
@@ -329,6 +340,22 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(move.width) * 2000, try XCTUnwrap(move.height) * 1000, accuracy: 1e-6)
     }
 
+    func testImageCornerDragKeepsItsPixelAspectRatio() throws {
+        let start = StudioAnnotation(kind: StudioAnnotationKind.image, attach: .frame, end: 5, x: 0.5, y: 0.5, width: 0.2, height: 0.2)
+        let move = try XCTUnwrap(StudioAnnotationGeometry.moved(
+            start,
+            part: .bottomRight,
+            byX: 100,
+            byY: 0,
+            imagePixelAspectRatio: 2,
+            frame: wholeCanvas(),
+            canvasWidth: 1000,
+            canvasHeight: 500
+        ))
+
+        XCTAssertEqual(try XCTUnwrap(move.width) * 1000 / (try XCTUnwrap(move.height) * 500), 2, accuracy: 1e-6)
+    }
+
     func testRotatedAreaCanEnterTheCropWithItsCenterOutsideIt() throws {
         let frame = StudioResolvedFrame(sceneIndex: 0, layout: .screen,
             screen: StudioResolvedScreen(rect: StudioRect(x: 0, y: 0, width: 1000, height: 500),
@@ -599,6 +626,23 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertEqual(list[2].start, 60 - StudioEditorModel.minimumAnnotationDuration, accuracy: 1e-9)
         XCTAssertEqual(list[2].end, 60)
         XCTAssertEqual(Set(list.map(\.id)).count, 3)
+    }
+
+    func testAddingImageAnnotationRegistersItsMediaAndKeepsItsAspectRatio() {
+        var editor = model()
+        let source = StudioOverlaySource(id: "image-source", file: "annotation-image.png", width: 400, height: 200)
+
+        XCTAssertFalse(editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil).changed)
+        let result = editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, imageSource: source)
+
+        XCTAssertEqual(result, StudioAnnotationEditResult(changed: true, index: 0))
+        XCTAssertEqual(editor.project.overlaySources, [source])
+        let annotation = editor.project.overlays.annotations[0]
+        XCTAssertEqual(annotation.mediaSourceId, source.id)
+        XCTAssertEqual(annotation.width, 0.25, accuracy: 1e-9)
+        XCTAssertEqual(annotation.height / annotation.width, 1920.0 / 1080.0 * 200.0 / 400.0, accuracy: 1e-9)
+        XCTAssertTrue(editor.setAnnotationMediaOpacity(at: 0, to: 0.4).changed)
+        XCTAssertEqual(editor.project.overlays.annotations[0].mediaOpacity, 0.4, accuracy: 1e-9)
     }
 
     func testAddingGoesInTheMiddleOfWhatIsInView() {
@@ -1402,6 +1446,53 @@ final class StudioAnnotationDrawingTests: XCTestCase {
 
         assertColor(blueOnTop, 600, 100, blue, "the last of red, blue")
         assertColor(redOnTop, 600, 100, red, "the last of blue, red")
+    }
+
+    func testImageOverlayKeepsItsUprightPixelOrderAndOpacity() throws {
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.setFillColor(NSColor.red.cgColor)
+        context.fill(CGRect(x: 0, y: 1, width: 1, height: 1))
+        context.setFillColor(NSColor.green.cgColor)
+        context.fill(CGRect(x: 1, y: 1, width: 1, height: 1))
+        context.setFillColor(NSColor.blue.cgColor)
+        context.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+        context.setFillColor(NSColor.yellow.cgColor)
+        context.fill(CGRect(x: 1, y: 0, width: 1, height: 1))
+        let png = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(png, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try (png as Data).write(to: directory.appendingPathComponent("overlay.png"))
+
+        let source = StudioOverlaySource(id: "overlay", file: "overlay.png", width: 2, height: 2)
+        var project = StudioProject(
+            id: "00000000-0000-0000-0000-000000000001",
+            sources: StudioSources(screen: StudioScreenSource(width: 1920, height: 1080, duration: 60)),
+            scenes: [StudioScene(layout: .screen)]
+        )
+        project.canvas.padding = 0
+        project.overlaySources = [source]
+        var annotation = StudioResolvedAnnotation(
+            index: 0, kind: StudioAnnotationKind.image, opacity: 0.5, fill: "#FFFFFF", textColor: "#FFFFFF",
+            anchor: StudioAnnotationPoint(x: 640, y: 360)
+        )
+        annotation.rect = StudioRect(x: 320, y: 180, width: 640, height: 360)
+        annotation.mediaSourceId = source.id
+        let drawn = compositor.drawAnnotations(
+            [annotation], project: project, projectDirectory: directory, over: background, renderSize: size
+        )
+
+        assertColor(drawn, 480, 270, [128, 0, 0], "top-left source pixels")
+        assertColor(drawn, 800, 270, [0, 128, 0], "top-right source pixels")
+        assertColor(drawn, 480, 450, [0, 0, 128], "bottom-left source pixels")
+        assertColor(drawn, 800, 450, [128, 128, 0], "bottom-right source pixels")
     }
 
     func testACalloutIsABoxWithItsTextAndAPointerToWhatItPointsAt() {

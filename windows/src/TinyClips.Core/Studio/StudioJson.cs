@@ -53,6 +53,7 @@ public static class StudioProjectJson
                 LastOpenedAt = defaults.HasLastOpenedAt ? project.LastOpenedAt : DateTimeOffset.UnixEpoch,
             };
             project = ApplyDefaults(project, json);
+            ValidateOverlaySources(project);
             StudioTimelineSound.Validate(project);
             StudioFinishedCaptionTrack.Validate(project);
             if (project.SchemaVersion >= 2 && project.Timeline is { Clips.Length: > 0 } timeline)
@@ -94,6 +95,28 @@ public static class StudioProjectJson
             _ = ReadProject(json);
         }
         return json;
+    }
+
+    private static void ValidateOverlaySources(StudioProject project)
+    {
+        var sources = project.OverlaySources ?? [];
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var source in sources)
+        {
+            if (string.IsNullOrWhiteSpace(source.Id) || !ids.Add(source.Id)
+                || !IsPlainFileName(source.File) || source.Width < 1 || source.Height < 1)
+            {
+                throw new StudioProjectInvalidException("Image overlay sources require unique IDs, plain file names, and positive dimensions.");
+            }
+        }
+
+        var annotations = project.Overlays.Annotations
+            .Concat((project.Timeline?.Clips ?? []).SelectMany(clip => clip.Overlays?.Annotations ?? []));
+        if (annotations.Any(annotation => annotation.Kind == StudioAnnotationKinds.Image
+            && (annotation.MediaSourceId is null || !ids.Contains(annotation.MediaSourceId))))
+        {
+            throw new StudioProjectInvalidException("Image annotations must reference a registered overlay source.");
+        }
     }
 
     public static StudioEvents ReadEvents(string json)

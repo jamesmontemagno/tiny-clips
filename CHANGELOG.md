@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 Try the new editors with the [Tiny Clips 3 Mac walkthrough](docs/tinyclips3-macos-testing.md).
 
 ### Added
+- **Image annotations in Studio** let you add a portable image to the Annotations lane, place and resize it on the canvas or screen, and adjust rotation, opacity, corners, shadow and timing.
 - **Floating screenshot preview** stacks up to three recent screenshots without taking focus. Drag a thumbnail into another app, copy, annotate, reveal a saved file, or export an unsaved screenshot with **Save As**. Pin a preview to keep it on screen, or choose one under **Focus Screenshot Preview** in the menu bar for keyboard access. Change the timeout or turn previews off in Screenshot settings.
 - **Pin to Screen** keeps screenshots from the editor, Recent Captures, or Clips Library floating above other windows. Right-click or press Space for zoom, size, opacity, copy, and editor actions. Use **Pinned Screenshots** in the menu bar to recover a click-through pin. Pins are excluded from Tiny Clips captures and clear when you quit.
 - **Redact → Find sensitive text** now suggests likely payment cards and common API keys or tokens on-device, alongside email addresses, phone numbers and IP addresses. Approve suggestions individually or all remaining; nothing is redacted until you apply.

@@ -142,6 +142,34 @@ final class StudioProjectFolderTests: XCTestCase {
         XCTAssertEqual(try names(in: directory).filter { $0.hasPrefix("background-") || $0.hasSuffix(".tmp") }, [name])
     }
 
+    func testAnnotationImageImportKeepsPixelsAndReusesContentAddressedFile() throws {
+        let id = try makeProject(camera: false)
+        let directory = try store.paths(forID: id).projectDirectory
+        let source = outsideURL.appendingPathComponent("Overlay.png")
+        let data = try pngData(width: 8, height: 5)
+        try data.write(to: source)
+
+        let imported = try StudioAnnotationImageImporter.importImage(from: source, into: directory)
+        let importedAgain = try StudioAnnotationImageImporter.importImage(from: source, into: directory)
+
+        XCTAssertEqual(imported.width, 8)
+        XCTAssertEqual(imported.height, 5)
+        XCTAssertEqual(imported.file, importedAgain.file)
+        XCTAssertNotEqual(imported.id, importedAgain.id)
+        XCTAssertTrue(imported.file.hasPrefix("annotation-"))
+        XCTAssertEqual(try Data(contentsOf: directory.appendingPathComponent(imported.file)), data)
+    }
+
+    func testAnnotationImageImportRejectsDamagedInputWithoutCreatingAnAsset() throws {
+        let id = try makeProject(camera: false)
+        let directory = try store.paths(forID: id).projectDirectory
+        let damaged = outsideURL.appendingPathComponent("damaged.png")
+        try Data([1, 2, 3]).write(to: damaged)
+
+        XCTAssertThrowsError(try StudioAnnotationImageImporter.importImage(from: damaged, into: directory))
+        XCTAssertFalse(try names(in: directory).contains { $0.hasPrefix("annotation-") })
+    }
+
     func testABackgroundImageStudioCannotDrawIsRefusedAndNothingIsCopied() throws {
         let id = try makeProject(camera: false)
         let directory = try store.paths(forID: id).projectDirectory

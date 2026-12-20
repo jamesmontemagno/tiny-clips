@@ -185,6 +185,8 @@ public sealed record StudioProject
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StudioMediaSource[]? MediaSources { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioOverlaySource[]? OverlaySources { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StudioTimeline? Timeline { get; init; }
     /// <summary>The segments planned for this timeline project. Null for an unplanned project.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -225,6 +227,17 @@ public sealed record StudioMediaSource
     public string Id { get; init; } = string.Empty;
     public StudioMediaSourceKind Kind { get; init; }
     public StudioSources Sources { get; init; } = new();
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+}
+
+public sealed record StudioOverlaySource
+{
+    public string Id { get; init; } = string.Empty;
+    public string File { get; init; } = string.Empty;
+    public int Width { get; init; }
+    public int Height { get; init; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
@@ -630,6 +643,10 @@ public sealed record StudioAnnotation
     /// kind from a later version stays what it is through a save, and is not drawn as another.
     /// </summary>
     public string Kind { get; init; } = StudioAnnotationKinds.Arrow;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MediaSourceId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double MediaOpacity { get; init; } = 1;
 
     public StudioAnnotationAttach Attach { get; init; } = StudioAnnotationAttach.Screen;
     public double Start { get; init; }

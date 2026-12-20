@@ -668,7 +668,7 @@
                                 Title="Shadow"
                                 GestureCompleted="{x:Bind ViewModel.EndGesture}"
                                 GestureStarted="{x:Bind ViewModel.BeginGesture}"
-                                Maximum="1"
+                                Maximum="{x:Bind ViewModel.AnnotationWidthMaximum, Mode=OneWay}"
                                 Minimum="0"
                                 SliderAutomationId="StudioScreenShadowSlider"
                                 Step="0.05"
@@ -2236,6 +2236,24 @@
                                     Value="{x:Bind ViewModel.AnnotationCornerRadius, Mode=TwoWay}"
                                     Visibility="{x:Bind ViewModel.HasAnnotationCornerRadius, Mode=OneWay}" />
                                 <local:StudioSliderRow
+                                    Title="Opacity"
+                                    GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                    GestureStarted="{x:Bind ViewModel.BeginGesture}"
+                                    Maximum="1"
+                                    Minimum="0"
+                                    SliderAutomationId="StudioAnnotationMediaOpacitySlider"
+                                    Step="0.05"
+                                    ValueText="{x:Bind ViewModel.AnnotationMediaOpacityText, Mode=OneWay}"
+                                    Value="{x:Bind ViewModel.AnnotationMediaOpacity, Mode=TwoWay}"
+                                    Visibility="{x:Bind ViewModel.HasAnnotationImage, Mode=OneWay}" />
+                                <ToggleSwitch
+                                    AutomationProperties.AutomationId="StudioAnnotationImageShadowToggle"
+                                    AutomationProperties.Name="Shadow"
+                                    Header="Shadow"
+                                    IsOn="{x:Bind ViewModel.AnnotationShadow, Mode=TwoWay}"
+                                    ToolTipService.ToolTip="Add a soft shadow under the image"
+                                    Visibility="{x:Bind ViewModel.HasAnnotationImage, Mode=OneWay}" />
+                                <local:StudioSliderRow
                                     Title="Points"
                                     GestureCompleted="{x:Bind ViewModel.EndGesture}"
                                     GestureStarted="{x:Bind ViewModel.BeginGesture}"
@@ -2290,7 +2308,12 @@
                                         SliderAutomationId="StudioAnnotationHeightSlider"
                                         Step="0.01"
                                         ValueText="{x:Bind ViewModel.AnnotationHeightText, Mode=OneWay}"
-                                        Value="{x:Bind ViewModel.AnnotationHeight, Mode=TwoWay}" />
+                                        Value="{x:Bind ViewModel.AnnotationHeight, Mode=TwoWay}"
+                                        Visibility="{x:Bind ViewModel.HasNonImageAnnotationArea, Mode=OneWay}" />
+                                    <TextBlock
+                                        Style="{StaticResource StudioNoteStyle}"
+                                        Text="Height stays proportional to the image."
+                                        Visibility="{x:Bind ViewModel.HasAnnotationImage, Mode=OneWay}" />
                                 </StackPanel>
                             </StackPanel>
 
@@ -3229,6 +3252,19 @@
                                             IsEnabled="{x:Bind ViewModel.CanEditSelectedCaption, Mode=OneWay}"
                                             ToolTipService.ToolTip="End a tenth of a second later">
                                             <FontIcon FontSize="12" Glyph="&#xE710;" />
+                                        </Button>
+                                        <Button
+                                            Grid.Column="3"
+                                            AutomationProperties.AutomationId="StudioAddImageOverlayButton"
+                                            AutomationProperties.Name="Add image overlay"
+                                            Click="{x:Bind ViewModel.RequestAddImageOverlay}"
+                                            IsEnabled="{x:Bind ViewModel.CanAddAnnotation, Mode=OneWay}"
+                                            Style="{StaticResource StudioAnnotationToolTileStyle}"
+                                            ToolTipService.ToolTip="Add an image overlay at the playhead">
+                                            <StackPanel Spacing="4">
+                                                <FontIcon FontSize="16" Glyph="&#xE91B;" />
+                                                <TextBlock FontSize="12" Text="Image" />
+                                            </StackPanel>
                                         </Button>
                                         <Button
                                             Grid.Row="1"

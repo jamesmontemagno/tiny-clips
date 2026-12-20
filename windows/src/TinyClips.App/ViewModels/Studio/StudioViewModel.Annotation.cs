@@ -83,6 +83,11 @@ public sealed partial class StudioViewModel
         nameof(AnnotationPolygonSides),
         nameof(AnnotationPolygonSidesText),
         nameof(HasAnnotationArea),
+        nameof(HasAnnotationImage),
+        nameof(HasNonImageAnnotationArea),
+        nameof(AnnotationWidthMaximum),
+        nameof(AnnotationMediaOpacity),
+        nameof(AnnotationMediaOpacityText),
         nameof(HasAnnotationCornerRadius),
         nameof(HasAnnotationRedaction),
         nameof(HasAnnotationRedactLevel),
@@ -107,6 +112,43 @@ public sealed partial class StudioViewModel
 
     private bool _couldSelectPreviousAnnotation;
     private bool _couldSelectNextAnnotation;
+
+    public event EventHandler? AddImageOverlayRequested;
+
+    public void RequestAddImageOverlay()
+    {
+        if (IsEditable && CanAddAnnotation)
+        {
+            AddImageOverlayRequested?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public async Task AddImageOverlayAsync(string sourcePath, CancellationToken cancellationToken = default)
+    {
+        if (!IsEditable || !CanAddAnnotation) return;
+        try
+        {
+            var directory = _store.GetPaths(ProjectId).ProjectDirectory;
+            var source = await Task.Run(
+                () => StudioAnnotationImageImporter.Import(sourcePath, directory),
+                cancellationToken);
+            if (!IsEditable) return;
+            var result = _session.AddImageAnnotationAtPlayhead(source);
+            Announce(
+                result.Changed ? StudioEditorText.GetAnnotationAddedMessage(StudioAnnotationKinds.Image) : StudioEditorText.NoRoomForAnnotationMessage,
+                AnnotationActivityId,
+                StudioAnnouncementKind.Completed);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
+            or ArgumentException or System.Security.SecurityException or StudioProjectInvalidException)
+        {
+            ShowError($"Couldn't add the image overlay: {ex.Message}");
+        }
+    }
 
     /// <summary>The selected clip's annotations, in project order.</summary>
     public IReadOnlyList<StudioAnnotation> Annotations => Project?.Overlays.Annotations ?? NoAnnotations;
@@ -188,7 +230,29 @@ public sealed partial class StudioViewModel
     /// <summary>A rectangle, an ellipse or a redaction: it covers an area, which has a width and a height.</summary>
     public bool HasAnnotationArea => StudioAnnotationKinds.IsArea(SelectedAnnotation?.Kind);
 
-    public bool HasAnnotationCornerRadius => SelectedAnnotation?.Kind == StudioAnnotationKinds.Rectangle;
+    public bool HasAnnotationImage => SelectedAnnotation?.Kind == StudioAnnotationKinds.Image;
+
+    public bool HasNonImageAnnotationArea => HasAnnotationArea && !HasAnnotationImage;
+
+    public bool HasAnnotationCornerRadius => SelectedAnnotation?.Kind is StudioAnnotationKinds.Rectangle or StudioAnnotationKinds.Image;
+
+    public double AnnotationWidthMaximum => ImageNormalizedHeightPerWidth is { } ratio
+        ? Math.Max(StudioEditorModel.MinimumAreaSize, Math.Min(1, 1 / ratio))
+        : 1;
+
+    public double AnnotationMediaOpacity
+    {
+        get => Math.Clamp(SelectedAnnotation?.MediaOpacity ?? 1, 0, 1);
+        set
+        {
+            if (HasAnnotationImage && SelectedAnnotationIndex is { } index && IsRequest(value, AnnotationMediaOpacity))
+            {
+                _session.SetAnnotationMediaOpacity(index, value);
+            }
+        }
+    }
+
+    public string AnnotationMediaOpacityText => PercentText(AnnotationMediaOpacity);
 
     public bool HasAnnotationRedaction => SelectedAnnotation?.Kind == StudioAnnotationKinds.Redact;
 
@@ -309,7 +373,7 @@ public sealed partial class StudioViewModel
         }
     }
 
-    /// <summary>Whether the selected emoji has a soft shadow under it.</summary>
+    /// <summary>Whether the selected emoji or image overlay has a soft shadow under it.</summary>
     public bool AnnotationShadow
     {
         get => SelectedAnnotation?.Shadow ?? false;
@@ -567,7 +631,11 @@ public sealed partial class StudioViewModel
         {
             if (SelectedAnnotationIndex is { } index && IsRequest(value, AnnotationWidth))
             {
-                _session.SetAnnotationSize(index, value, AnnotationHeight);
+                var width = Math.Clamp(value, StudioEditorModel.MinimumAreaSize, AnnotationWidthMaximum);
+                var height = ImageNormalizedHeightPerWidth is { } ratio
+                    ? Math.Clamp(width * ratio, StudioEditorModel.MinimumAreaSize, 1)
+                    : AnnotationHeight;
+                _session.SetAnnotationSize(index, width, height);
             }
         }
     }
@@ -581,12 +649,34 @@ public sealed partial class StudioViewModel
         {
             if (SelectedAnnotationIndex is { } index && IsRequest(value, AnnotationHeight))
             {
-                _session.SetAnnotationSize(index, AnnotationWidth, value);
+                if (ImageNormalizedHeightPerWidth is { } ratio)
+                {
+                    var height = Math.Clamp(value, StudioEditorModel.MinimumAreaSize, 1);
+                    var width = Math.Clamp(height / ratio, StudioEditorModel.MinimumAreaSize, AnnotationWidthMaximum);
+                    _session.SetAnnotationSize(index, width, Math.Clamp(width * ratio, StudioEditorModel.MinimumAreaSize, 1));
+                }
+                else
+                {
+                    _session.SetAnnotationSize(index, AnnotationWidth, value);
+                }
             }
         }
     }
 
     public string AnnotationHeightText => PercentText(AnnotationHeight);
+
+    private double? ImageNormalizedHeightPerWidth
+    {
+        get
+        {
+            if (!HasAnnotationImage || SelectedAnnotation?.MediaSourceId is not { } sourceId || Project is not { } project)
+                return null;
+            var source = project.OverlaySources?.FirstOrDefault(candidate => candidate.Id == sourceId);
+            if (source is not { Width: > 0, Height: > 0 }) return null;
+            var canvas = StudioCanvasMath.NaturalSize(project);
+            return source.Height / (double)source.Width * canvas.Height / canvas.Width;
+        }
+    }
 
     /// <summary>Blur, Pixelate or Solid, or -1 with none selected.</summary>
     public int AnnotationRedactStyleIndex

@@ -122,6 +122,7 @@ struct StudioProject: Codable, Equatable, Sendable {
     var keepSources: Bool
     var sources: StudioSources
     var mediaSources: [StudioMediaSource]?
+    var overlaySources: [StudioOverlaySource]?
     var timeline: StudioTimeline?
     /// The segments of a planned project (section 17). Nil for an unplanned one.
     var plan: StudioPlan?
@@ -147,6 +148,7 @@ struct StudioProject: Codable, Equatable, Sendable {
         app: StudioAppInfo = StudioAppInfo(),
         keepSources: Bool = false,
         sources: StudioSources,
+        overlaySources: [StudioOverlaySource]? = nil,
         canvas: StudioCanvas = StudioCanvas(),
         screen: StudioScreenStyle = StudioScreenStyle(),
         camera: StudioCameraStyle = StudioCameraStyle(),
@@ -169,6 +171,7 @@ struct StudioProject: Codable, Equatable, Sendable {
         self.keepSources = keepSources
         self.sources = sources
         self.mediaSources = nil
+        self.overlaySources = overlaySources
         self.timeline = nil
         self.plan = nil
         self.canvas = canvas
@@ -230,6 +233,11 @@ struct StudioProject: Codable, Equatable, Sendable {
         } else {
             mediaSources = plan == nil ? nil : []
         }
+        if container.contains(StudioJSONKey("overlaySources")) {
+            overlaySources = try container.decodeCompactArray("overlaySources", default: [])
+        } else {
+            overlaySources = nil
+        }
         if plan != nil, timeline == nil {
             timeline = StudioTimeline()
         }
@@ -269,6 +277,8 @@ struct StudioProject: Codable, Equatable, Sendable {
         try container.encode(value.keepSources, forKey: StudioJSONKey("keepSources"))
         try container.encode(value.sources, forKey: StudioJSONKey("sources"))
         try container.encodeIfPresent(value.mediaSources, forKey: StudioJSONKey("mediaSources"))
+        try container.encodeIfPresent(value.overlaySources?.isEmpty == true ? nil : value.overlaySources,
+                                       forKey: StudioJSONKey("overlaySources"))
         try container.encodeIfPresent(value.timeline, forKey: StudioJSONKey("timeline"))
         try container.encodeIfPresent(value.plan, forKey: StudioJSONKey("plan"))
         try container.encode(value.canvas, forKey: StudioJSONKey("canvas"))
@@ -283,13 +293,33 @@ struct StudioProject: Codable, Equatable, Sendable {
         try container.encode(value.exports, forKey: StudioJSONKey("exports"))
     }
 
+    private func validateOverlaySources() throws {
+        let sources = overlaySources ?? []
+        let ids = sources.map(\.id)
+        guard Set(ids).count == ids.count,
+              sources.allSatisfy({
+                  !$0.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                      && StudioJSON.isPlainFileName($0.file)
+                      && $0.width > 0 && $0.height > 0
+              }) else {
+            throw StudioProjectError.invalidProject("Image overlay sources require unique IDs, plain file names, and positive dimensions.")
+        }
+        let sourceIDs = Set(ids)
+        let annotations = overlays.annotations + (timeline?.clips ?? []).flatMap { $0.overlays?.annotations ?? [] }
+        guard annotations.allSatisfy({ $0.kind != StudioAnnotationKind.image || $0.mediaSourceId.map(sourceIDs.contains) == true }) else {
+            throw StudioProjectError.invalidProject("Image annotations must reference a registered overlay source.")
+        }
+    }
+
     private func validateTimeline() throws {
+        try validateOverlaySources()
         try StudioTimelineSound.validate(self)
         try StudioFinishedCaptionTrack.validate(self)
         guard schemaVersion >= 2 else {
             if plan != nil {
                 throw StudioProjectError.invalidProject("A plan requires schema version 2.")
             }
+
             return
         }
         guard let plan else {
@@ -342,7 +372,7 @@ struct StudioProject: Codable, Equatable, Sendable {
 
     private static let knownKeys: Set<String> = [
         "schemaVersion", "id", "name", "createdAt", "modifiedAt", "lastOpenedAt", "app",
-        "keepSources", "sources", "mediaSources", "timeline", "plan", "canvas", "screen", "camera", "scenes", "zooms",
+        "keepSources", "sources", "mediaSources", "overlaySources", "timeline", "plan", "canvas", "screen", "camera", "scenes", "zooms",
         "edits", "audio", "overlays", "captions", "exports"
     ]
 }
@@ -400,6 +430,40 @@ struct StudioMediaSource: Codable, Equatable, Sendable {
         try container.encode(id, forKey: StudioJSONKey("id"))
         try container.encode(kind, forKey: StudioJSONKey("kind"))
         try container.encode(sources, forKey: StudioJSONKey("sources"))
+    }
+}
+
+struct StudioOverlaySource: Codable, Equatable, Sendable {
+    var id: String
+    var file: String
+    var width: Int
+    var height: Int
+    var extra: [String: StudioJSONValue]
+
+    init(id: String, file: String, width: Int, height: Int, extra: [String: StudioJSONValue] = [:]) {
+        self.id = id
+        self.file = file
+        self.width = width
+        self.height = height
+        self.extra = extra
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: StudioJSONKey.self)
+        id = try container.decodeString("id", default: "")
+        file = try container.decodeString("file", default: "")
+        width = try container.decodeInt("width", default: 0)
+        height = try container.decodeInt("height", default: 0)
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["id", "file", "width", "height"])
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: StudioJSONKey.self)
+        try StudioJSON.encodeExtra(extra, to: &container)
+        try container.encode(id, forKey: StudioJSONKey("id"))
+        try container.encode(file, forKey: StudioJSONKey("file"))
+        try container.encode(width, forKey: StudioJSONKey("width"))
+        try container.encode(height, forKey: StudioJSONKey("height"))
     }
 }
 

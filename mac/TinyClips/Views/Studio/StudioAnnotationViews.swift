@@ -269,6 +269,7 @@ struct StudioAnnotationLane: View {
         case StudioAnnotationKind.redact: return StudioSymbol.addRedaction
         case StudioAnnotationKind.emoji: return StudioSymbol.addEmoji
         case StudioAnnotationKind.magnify: return StudioSymbol.addMagnify
+        case StudioAnnotationKind.image: return "photo"
         default: return StudioAnnotationKind.shapeKind(kind)?.symbolName ?? StudioInspectorPanel.annotate.symbolName
         }
     }
@@ -444,6 +445,9 @@ struct StudioAnnotationInspectorSection: View {
             StudioAnnotationToolTile(title: "Magnify", name: "Add magnifying lens", help: "Magnify a detail at the playhead", symbol: StudioSymbol.addMagnify) {
                 viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.magnify)
             }
+            StudioAnnotationToolTile(title: "Image", name: "Add image overlay", help: "Add an image overlay at the playhead", symbol: "photo") {
+                viewModel.chooseAnnotationImage()
+            }
         }
         .disabled(!viewModel.canAddAnnotation)
     }
@@ -572,6 +576,9 @@ struct StudioAnnotationInspectorSection: View {
                 areaSize(annotation)
             } else if StudioAnnotationKind.isShape(annotation.kind) {
                 shapeAppearance(annotation)
+                areaSize(annotation)
+            } else if annotation.kind == StudioAnnotationKind.image {
+                imageAppearance(annotation)
                 areaSize(annotation)
             } else if annotation.kind == StudioAnnotationKind.emoji {
                 emojiAppearance(annotation)
@@ -841,12 +848,38 @@ struct StudioAnnotationInspectorSection: View {
     /// The width and height of an area, for changing it without dragging.
     private func areaSize(_ annotation: StudioAnnotation) -> some View {
         StudioInspectorSection(title: "Size") {
-            slider("Width", annotation.width, StudioEditorModel.minimumAreaSize...1, accessibilityTitle: "Area width") {
-                viewModel.setSelectedAnnotationSize(width: $0, height: annotation.height)
+            if annotation.kind == StudioAnnotationKind.image, let aspectRatio = viewModel.selectedImageNormalizedHeightPerWidth {
+                let maximumWidth = max(StudioEditorModel.minimumAreaSize, min(1, 1 / aspectRatio))
+                slider("Width", annotation.width, StudioEditorModel.minimumAreaSize...maximumWidth, accessibilityTitle: "Image overlay width") {
+                    viewModel.setSelectedImageWidth($0)
+                }
+                Text("Height stays proportional to the image.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                slider("Width", annotation.width, StudioEditorModel.minimumAreaSize...1, accessibilityTitle: "Area width") {
+                    viewModel.setSelectedAnnotationSize(width: $0, height: annotation.height)
+                }
+                slider("Height", annotation.height, StudioEditorModel.minimumAreaSize...1, accessibilityTitle: "Area height") {
+                    viewModel.setSelectedAnnotationSize(width: annotation.width, height: $0)
+                }
             }
-            slider("Height", annotation.height, StudioEditorModel.minimumAreaSize...1, accessibilityTitle: "Area height") {
-                viewModel.setSelectedAnnotationSize(width: annotation.width, height: $0)
+        }
+    }
+
+    private func imageAppearance(_ annotation: StudioAnnotation) -> some View {
+        StudioInspectorSection(title: "Image") {
+            slider("Opacity", annotation.mediaOpacity, 0...1, accessibilityTitle: "Image overlay opacity") {
+                viewModel.setSelectedAnnotationMediaOpacity($0)
             }
+            slider("Corner radius", annotation.cornerRadius, 0...StudioAnnotationGeometry.maximumCornerRadius, accessibilityTitle: "Image overlay corner radius") {
+                viewModel.setSelectedAnnotationCornerRadius($0)
+            }
+            Toggle("Drop shadow", isOn: Binding(
+                get: { annotation.shadow },
+                set: { viewModel.setSelectedAnnotationShadow($0) }
+            ))
+            .toggleStyle(.switch)
         }
     }
 

@@ -36,6 +36,16 @@ public sealed class StudioAnnotationClipboardTests
     }
 
     [Fact]
+    public void ImageAnnotationsCannotBeTransferredWithoutTheirProjectMedia()
+    {
+        var node = JsonNode.Parse(FixtureBytes())!;
+        node["annotation"]!["kind"] = "image";
+        node["annotation"]!["mediaSourceId"] = "source";
+        Assert.Throws<InvalidDataException>(() =>
+            StudioAnnotationClipboard.Decode(Encoding.UTF8.GetBytes(node.ToJsonString())));
+    }
+
+    [Fact]
     public void EveryExistingFieldIsRequired_NotADefaultAnnotation()
     {
         var original = JsonNode.Parse(FixtureBytes())!.AsObject();
