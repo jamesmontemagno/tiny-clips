@@ -47,18 +47,29 @@ public static class ScreenshotExportFile
         }
     }
 
-    public static async Task WriteAsync(
-        string path, Func<string, CancellationToken, Task> encode, CancellationToken cancellationToken)
+    public static Task WriteAsync(
+        string path, Func<string, CancellationToken, Task> encode, CancellationToken cancellationToken) =>
+        TryReplaceAsync(path, encode, static () => true, cancellationToken);
+
+    /// <summary>
+    /// Stages the file, then replaces <paramref name="path"/> only if <paramref name="canReplace"/> still
+    /// holds. Returns false, leaving the existing file untouched, when it does not.
+    /// </summary>
+    public static async Task<bool> TryReplaceAsync(string path, Func<string, CancellationToken, Task> encode,
+        Func<bool> canReplace, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentNullException.ThrowIfNull(encode);
+        ArgumentNullException.ThrowIfNull(canReplace);
         cancellationToken.ThrowIfCancellationRequested();
         var temporaryPath = TemporaryPath(path);
         try
         {
             await encode(temporaryPath, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
+            if (!canReplace()) return false;
             File.Move(temporaryPath, path, overwrite: true);
+            return true;
         }
         finally
         {

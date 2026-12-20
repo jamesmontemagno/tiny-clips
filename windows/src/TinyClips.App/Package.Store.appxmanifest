@@ -4,8 +4,10 @@
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap uap5 rescap">
+  IgnorableNamespaces="uap uap5 desktop com rescap">
 
   <Identity
     Name="23875RefractoredLLC.TinyClips"
@@ -41,6 +43,16 @@
         <uap:SplashScreen Image="Assets\SplashScreen.png" />
       </uap:VisualElements>
       <Extensions>
+        <desktop:Extension Category="windows.toastNotificationActivation">
+          <desktop:ToastNotificationActivation ToastActivatorCLSID="78ECFB6A-07E8-478E-821C-5429F3B243F9" />
+        </desktop:Extension>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:ExeServer Executable="TinyClips.App.exe" DisplayName="Tiny Clips" Arguments="----AppNotificationActivated:">
+              <com:Class Id="78ECFB6A-07E8-478E-821C-5429F3B243F9" />
+            </com:ExeServer>
+          </com:ComServer>
+        </com:Extension>
         <uap5:Extension
           Category="windows.startupTask"
           Executable="TinyClips.App.exe"

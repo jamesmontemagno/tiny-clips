@@ -56,6 +56,21 @@ public sealed class ScreenshotExportFileTests : IDisposable
     }
 
     [Fact]
+    public async Task TryReplace_PreservesADestinationThatChangedWhileStaging()
+    {
+        var path = CreateDestination();
+        var replaced = await ScreenshotExportFile.TryReplaceAsync(path, async (temporary, token) =>
+        {
+            await File.WriteAllTextAsync(temporary, "staged copy", token);
+            await File.WriteAllTextAsync(path, "another writer", token);
+        }, () => File.ReadAllText(path) == "original synthetic export", TestContext.Current.CancellationToken);
+
+        Assert.False(replaced);
+        Assert.Equal("another writer", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
+        Assert.Single(Directory.GetFiles(_directory));
+    }
+
+    [Fact]
     public async Task CanceledEncode_PreservesDestinationAndRemovesPartialFile()
     {
         var path = CreateDestination();

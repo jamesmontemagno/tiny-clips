@@ -183,6 +183,11 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
 - **Launch at login** — optionally start TinyClips when you sign in to Windows, from the welcome
   wizard or Settings.
 - **Pre-capture countdown** and **save toast notifications** (both opt-in via Settings).
+  On **Saved to Tiny Clips**, **Copy** puts the full screenshot or the entire MP4 or GIF file on
+  the clipboard, even with automatic copying and the editor or trimmer off. **Save as…** saves
+  a separate copy, and **Share…** opens Windows Share. These buttons are UI-only and apply
+  to the 32 most recent saved-clip notifications for up to a day in the current app session.
+  Actions expire when Tiny Clips restarts.
 - **Include Tiny Clips in captures** (Settings → Capture Behavior) lets app windows
   and capture controls appear in screenshots and recordings for demos, and makes eligible
   app windows available in window selection. Off by default. The saved setting applies at startup,

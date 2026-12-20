@@ -41,7 +41,8 @@ public partial class App : Application
 {
     private static readonly FontFamily FluentIconFont = new("Segoe Fluent Icons");
     private static readonly object NotificationRegistrationGate = new();
-    private const string NotificationActionArgument = "action";
+    private static readonly SavedClipNotifications SavedClips = new(TimeProvider.System, ShowMessageNotification);
+    private const string NotificationActionArgument = SavedClipNotifications.ActionArgument;
     private const string NotificationProjectArgument = "projectId";
     private const string OpenStudioProjectAction = "openStudioProject";
 
@@ -180,6 +181,7 @@ public partial class App : Application
     private bool _isExiting;
     private bool _isInStartupPhase = true;
     private static bool _notificationsRegistered;
+    private SavedClipDialogs? _savedClipDialogs;
 
     public static IServiceProvider Services { get; private set; } = null!;
 
@@ -232,7 +234,10 @@ public partial class App : Application
         RunStartupStep(nameof(CreateTrayIcon), CreateTrayIcon);
         RunStartupStep(nameof(RegisterGlobalHotKeys), () => RegisterGlobalHotKeys());
         RunStartupStep(nameof(ShowOnboardingIfNeeded), ShowOnboardingIfNeeded);
-        RunStartupStep(nameof(HandleFileActivation), HandleFileActivation);
+        // Register before reading launch arguments, even on ordinary launches. Otherwise a
+        // previous session's toast can launch a second process before we show our first toast.
+        RunStartupStep(nameof(EnsureNotificationsRegistered), EnsureNotificationsRegistered);
+        RunStartupStep(nameof(HandleLaunchActivation), HandleLaunchActivation);
         // From here on, later launches are forwarded to this process instead of starting another.
         RunStartupStep(nameof(SingleInstance), () => SingleInstance.SetActivationHandler(OnRedirectedActivation));
         // Create the shared D3D capture device off the UI thread so the first capture is instant.
@@ -534,15 +539,21 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// If the app was launched via "Open with → Tiny Clips" on an image file, open that image
-    /// in the screenshot editor. Mirrors the macOS open-in-editor file-activation behaviour.
-    /// A <c>.tinyclips</c> project or a supported video opens in Studio instead.
+    /// Handle a notification click or a file opened with Tiny Clips at launch.
     /// </summary>
-    private void HandleFileActivation()
+    private void HandleLaunchActivation()
     {
         try
         {
-            var activation = SingleInstance.Read(Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs());
+            var args = Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs();
+            if (args?.Kind == Microsoft.Windows.AppLifecycle.ExtendedActivationKind.AppNotification
+                && args.Data is AppNotificationActivatedEventArgs notification)
+            {
+                OnNotificationInvoked(AppNotificationManager.Default, notification);
+                return;
+            }
+
+            var activation = SingleInstance.Read(args);
             if (activation.Kind == Microsoft.Windows.AppLifecycle.ExtendedActivationKind.File)
             {
                 TryOpenActivatedFile(activation.FilePaths);
@@ -550,7 +561,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"File activation handling failed: {ex}");
+            Debug.WriteLine($"Launch activation handling failed: {ex}");
         }
     }
 
@@ -4613,8 +4624,7 @@ public partial class App : Application
         }
     }
 
-    // Register app notifications only when a toast is actually needed. That keeps packaged
-    // process launch lighter and avoids eagerly activating extra Windows App Runtime plumbing.
+    // A later toast can retry if registration failed during startup.
     private static void EnsureNotificationsRegistered()
     {
         if (_notificationsRegistered)
@@ -4644,17 +4654,47 @@ public partial class App : Application
         }
     }
 
-    // Comes on a worker thread. Only a toast about a Studio project does something when clicked:
-    // it brings that project's editor to the front, or opens it again.
+    // Comes on a worker thread. Read the arguments here and run UI actions on the dispatcher.
     private static void OnNotificationInvoked(AppNotificationManager sender, AppNotificationActivatedEventArgs args)
     {
-        if (args.Arguments.TryGetValue(NotificationActionArgument, out var action)
-            && action == OpenStudioProjectAction
+        if (Current is not App app || !args.Arguments.TryGetValue(NotificationActionArgument, out var action))
+            return;
+
+        if (action == OpenStudioProjectAction
             && args.Arguments.TryGetValue(NotificationProjectArgument, out var projectId)
-            && !string.IsNullOrEmpty(projectId)
-            && Current is App app)
+            && !string.IsNullOrEmpty(projectId))
         {
             app._dispatcher?.TryEnqueue(() => app.OpenStudioWindow(projectId));
+        }
+        else if (args.Arguments.TryGetValue(SavedClipNotifications.IdArgument, out var id))
+        {
+            app._dispatcher?.TryEnqueue(() => _ = app.InvokeSavedClipActionAsync(action, id));
+        }
+    }
+
+    private async Task InvokeSavedClipActionAsync(string action, string id)
+    {
+        if (_isExiting) return;
+        try
+        {
+            _savedClipDialogs ??= new SavedClipDialogs(Services.GetRequiredService<ICaptureSettings>(), SavedClips);
+            await SavedClips.InvokeAsync(action, id, ClipboardService.CopySavedClipAsync,
+                _savedClipDialogs.SaveAsAsync, _savedClipDialogs.Share);
+        }
+        catch (OperationCanceledException) { }
+        catch (FileNotFoundException)
+        {
+            ShowMessageNotification("The saved clip is no longer available.");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Saved clip action failed: {ex}");
+            ShowMessageNotification(action switch
+            {
+                SavedClipNotifications.Copy => "Couldn't copy the saved clip to the clipboard.",
+                SavedClipNotifications.SaveAs => "Couldn't save a copy. Choose a different file or folder.",
+                _ => "Couldn't share the saved clip.",
+            });
         }
     }
 
@@ -4731,16 +4771,12 @@ public partial class App : Application
             var settings = Services.GetRequiredService<ICaptureSettings>();
             if (!settings.ShowSaveNotifications)
             {
+                SavedClips.Retire(path);
                 return;
             }
 
             EnsureNotificationsRegistered();
-            var notification = new AppNotificationBuilder()
-                .AddText("Saved to Tiny Clips")
-                .AddText(Path.GetFileName(path))
-                .BuildNotification();
-
-            AppNotificationManager.Default.Show(notification);
+            AppNotificationManager.Default.Show(SavedClips.Build(path));
         }
         catch (Exception ex)
         {
@@ -5482,6 +5518,12 @@ public partial class App : Application
             return;
         }
 
+        if (!SavedClips.TryBeginExit())
+        {
+            ShowMessageNotification("A copy is still being saved. Try quitting again when it finishes.");
+            return;
+        }
+
         _isExiting = true;
         if (_trayRefreshTimer is { } refreshTimer)
         {
@@ -5567,6 +5609,7 @@ public partial class App : Application
         SingleInstance.Release();
         _automationNotificationAnnouncer?.Close();
         _automationNotificationAnnouncer = null;
+        _savedClipDialogs?.Close();
         _settingsWindow?.Close();
         _guideWindow?.Close();
         _clipsManagerWindow?.Close();
