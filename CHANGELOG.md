@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 ### Added
+- Choose **Copy**, **Save As…**, or **Share…** from a saved capture’s notification. Copy puts the full screenshot or the entire recording file on the clipboard, even when automatic copying is off. Clicking the notification still reveals the capture in Finder. (#858)
 - Turn on **Freeze before selecting** in Screenshot settings or the countdown menu to freeze the displays when the centered countdown ends, then select a region, screen, or window area. Off by default. If the selected display moves or changes size, the capture cancels rather than saving the wrong area.
 
 ### Changed

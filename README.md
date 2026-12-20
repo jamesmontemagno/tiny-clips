@@ -244,6 +244,7 @@ On macOS, opening the same unchanged video from Finder, the trimmer or Clips Lib
 | Save Directory | Where captures are saved (default: Pictures/TinyClips) |
 | Screenshot outputs | Save to disk, copy to clipboard, and open the editor independently; at least one must remain on. Saving defaults to on. |
 | Copy to Clipboard | Auto-copy captures to clipboard |
+| Show notification after save | Choose **Copy** for a full screenshot or recording file, **Save As** for a separate copy, or **Share** for the system share picker. On macOS, expand the notification’s options to see these actions. |
 | Reveal in Finder / Explorer | Reveal the saved file after capture |
 | GIF Frame Rate | 5–30 fps (default: 10) |
 | GIF Max Width | 320–1920 px (default: 640) |

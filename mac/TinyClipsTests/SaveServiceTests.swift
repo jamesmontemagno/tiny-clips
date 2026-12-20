@@ -1,6 +1,7 @@
 import XCTest
 import AppKit
 import ImageIO
+import UserNotifications
 @testable import TinyClips
 
 final class SaveServiceTests: XCTestCase {
@@ -89,6 +90,60 @@ final class SaveServiceTests: XCTestCase {
         let unique = SaveService.uniqueURL(in: directoryURL, filename: "capture.png")
 
         XCTAssertEqual(unique.lastPathComponent, "capture 3.png")
+    }
+
+    func testSaveNotificationActionsTargetTheirOwnCapture() throws {
+        let screenshot = directoryURL.appendingPathComponent("shot #1.png")
+        let video = directoryURL.appendingPathComponent("clip & audio.mp4")
+        try Data().write(to: screenshot)
+        try Data().write(to: video)
+        let first = SavedCaptureNotification.content(type: .screenshot, url: screenshot)
+        let second = SavedCaptureNotification.content(type: .video, url: video)
+        let actions = SavedCaptureNotification.category.actions
+        XCTAssertEqual(actions.map(\.title), ["Copy", "Save As…", "Share…"])
+        let copy = try XCTUnwrap(actions.first)
+        XCTAssertTrue(copy.options.contains(.authenticationRequired))
+        XCTAssertFalse(copy.options.contains(.foreground))
+        XCTAssertEqual(SavedCaptureNotification.action(for: copy.identifier, content: first), .copy(screenshot, .screenshot))
+        XCTAssertEqual(SavedCaptureNotification.action(for: copy.identifier, content: second), .copy(video, .video))
+        let saveAs = try XCTUnwrap(actions.first { $0.title == "Save As…" })
+        let share = try XCTUnwrap(actions.first { $0.title == "Share…" })
+        XCTAssertEqual(SavedCaptureNotification.action(for: saveAs.identifier, content: first), .saveAs(screenshot))
+        XCTAssertEqual(SavedCaptureNotification.action(for: share.identifier, content: second), .share(video))
+        XCTAssertEqual(SavedCaptureNotification.action(for: UNNotificationDefaultActionIdentifier, content: first), .reveal(screenshot))
+        XCTAssertNil(SavedCaptureNotification.action(for: UNNotificationDismissActionIdentifier, content: second))
+        XCTAssertNil(SavedCaptureNotification.action(for: "unknown", content: first))
+    }
+
+    func testSaveNotificationDoesNotOfferFilesFromFoldersOrActOnDeletedCaptures() throws {
+        let folder = SavedCaptureNotification.content(type: .gif, url: directoryURL)
+        XCTAssertTrue(folder.categoryIdentifier.isEmpty)
+        let url = directoryURL.appendingPathComponent("recording.gif")
+        try Data().write(to: url)
+        let content = SavedCaptureNotification.content(type: .gif, url: url)
+        let copy = try XCTUnwrap(SavedCaptureNotification.category.actions.first)
+        XCTAssertEqual(SavedCaptureNotification.action(for: copy.identifier, content: content), .copy(url, .gif))
+        try FileManager.default.removeItem(at: url)
+        for action in SavedCaptureNotification.category.actions {
+            XCTAssertNil(SavedCaptureNotification.action(for: action.identifier, content: folder))
+            XCTAssertEqual(SavedCaptureNotification.action(for: action.identifier, content: content), .unavailable)
+        }
+    }
+
+    func testNotificationSaveAsKeepsOriginalAndPreservesDestinationOnFailure() throws {
+        let source = directoryURL.appendingPathComponent("clip.mp4")
+        let destination = directoryURL.appendingPathComponent("copy.mp4")
+        let bytes = Data([1, 2, 3, 4])
+        try bytes.write(to: source)
+        try SaveService.saveCopy(of: source, to: destination)
+        XCTAssertEqual(try Data(contentsOf: destination), bytes)
+        try Data().write(to: destination)
+        try SaveService.saveCopy(of: source, to: destination)
+        XCTAssertEqual(try Data(contentsOf: source), bytes)
+        XCTAssertEqual(try Data(contentsOf: destination), bytes)
+        try FileManager.default.removeItem(at: source)
+        XCTAssertThrowsError(try SaveService.saveCopy(of: source, to: destination))
+        XCTAssertEqual(try Data(contentsOf: destination), bytes)
     }
 
     func testWebPEncoderProducesDecodableScreenshot() throws {
