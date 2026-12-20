@@ -1060,7 +1060,19 @@ public partial class App : Application
         quickAccess.Children.Add(recent);
         _recentCapturesButton = recent;
         content.Children.Add(quickAccess);
-        content.Children.Add(CreatePrecisionToolsButton(Dismiss));
+
+        var tools = new Grid { ColumnSpacing = 6 };
+        tools.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        tools.Children.Add(CreatePrecisionToolsButton(Dismiss));
+        _pinnedScreenshotsButton = CreatePinnedScreenshotsButton(Dismiss);
+        Grid.SetColumn(_pinnedScreenshotsButton, 1);
+        tools.Children.Add(_pinnedScreenshotsButton);
+        _focusScreenshotPreviewButton = CreateScreenshotPreviewButton(Dismiss);
+        Grid.SetColumn(_focusScreenshotPreviewButton, 2);
+        tools.Children.Add(_focusScreenshotPreviewButton);
+        content.Children.Add(tools);
 
         var contentArea = new Border
         {
@@ -1081,8 +1093,6 @@ public partial class App : Application
             VerticalAlignment = VerticalAlignment.Center,
             Spacing = 8,
         };
-        _pinnedScreenshotsButton = CreatePinnedScreenshotsButton(Dismiss);
-        footerActions.Children.Add(_pinnedScreenshotsButton);
         footerActions.Children.Add(CreateFooterButton(
             GlyphMediaGallery,
             "Clips Library",
@@ -1575,8 +1585,8 @@ public partial class App : Application
         string glyph,
         string tooltip,
         string automationId,
-        ICommand command,
-        Action dismiss)
+        ICommand? command,
+        Action? dismiss)
     {
         var button = new Button
         {
@@ -1590,7 +1600,7 @@ public partial class App : Application
         ToolTipService.SetToolTip(button, tooltip);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(button, automationId);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, tooltip);
-        button.Click += (_, _) => dismiss();
+        if (dismiss is not null) button.Click += (_, _) => dismiss();
         return button;
     }
 
@@ -2417,6 +2427,7 @@ public partial class App : Application
         public bool IsRouting { get; set; }
         public bool IsRecoveryOpen { get; set; }
         public bool IsFinished { get; set; }
+        public bool PreviewPresented { get; set; }
     }
 
     private async Task TrackScreenshotPresentationAsync(Task presentation)
@@ -2432,7 +2443,13 @@ public partial class App : Application
         state.IsRouting = true;
         try
         {
-            var (result, editor) = await RouteScreenshotAsync(state, selection);
+            ScreenshotTemporaryFileLease? previewSource = null;
+            var settings = Services.GetRequiredService<ICaptureSettings>();
+            Action<ScreenshotTemporaryFileLease>? retainPreviewSource = settings.ShowScreenshotPreview && !state.PreviewPresented
+                ? source => previewSource = source.Retain()
+                : null;
+            var (result, editor) = await RouteScreenshotAsync(state, selection, retainPreviewSource);
+            using var source = previewSource;
             if (result.Editor == ScreenshotEditorOutcome.Loaded && editor is { HasImageLoadFailure: true })
                 result = result with { Editor = ScreenshotEditorOutcome.Failed };
             else if (result.Editor == ScreenshotEditorOutcome.Loaded && editor is { IsClosed: true })
@@ -2443,6 +2460,12 @@ public partial class App : Application
             state.AnalyticsRecorded |= result.AnalyticsRecorded;
             state.Progress.RecordResult(selection, result);
             var editorIsOpen = result.Editor == ScreenshotEditorOutcome.Loaded && editor is { IsClosed: false };
+            if (!state.PreviewPresented && result.HasOutput && result.Path is not null &&
+                (result.IsPermanent || source is not null))
+            {
+                state.PreviewPresented = true;
+                _ = PresentScreenshotPreviewAsync(result, editor, state.FitsEditor, source);
+            }
             if (state.Progress.RequiresRecovery(result, editorIsOpen, editor?.HasPermanentSave == true))
             {
                 LogScreenshotRoutingFailures(result);
@@ -2458,7 +2481,8 @@ public partial class App : Application
     }
 
     private async Task<(ScreenshotRoutingResult Result, ScreenshotEditorWindow? Editor)> RouteScreenshotAsync(
-        ScreenshotPresentationState state, ScreenshotOutputSelection selection)
+        ScreenshotPresentationState state, ScreenshotOutputSelection selection,
+        Action<ScreenshotTemporaryFileLease>? retainPreviewSource)
     {
         var completion = new TaskCompletionSource<ScreenshotRoutingResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var settings = Services.GetRequiredService<ICaptureSettings>();
@@ -2474,7 +2498,7 @@ public partial class App : Application
                     : ClipboardService.CopyTemporaryScreenshotAsync(path),
                 request => OpenRoutedScreenshotEditorAsync(request, state, completion.Task,
                     window => { editor = window; state.Editor = window; }),
-                recordCapture: !state.AnalyticsRecorded);
+                recordCapture: !state.AnalyticsRecorded, retainPreviewSource: retainPreviewSource);
         }
         catch (Exception ex)
         {
@@ -5784,6 +5808,11 @@ public partial class App : Application
             _settingsWindow = new SettingsWindow();
             _settingsWindow.ViewModel.TeleprompterDisplayChanged += () => _teleprompter?.ApplyDisplaySettings();
             _settingsWindow.ViewModel.ClipsLibrarySettingsChanged += () => _clipsManagerWindow?.ReloadSettings();
+            _settingsWindow.ViewModel.ScreenshotPreviewChanged += () =>
+            {
+                if (!Services.GetRequiredService<ICaptureSettings>().ShowScreenshotPreview)
+                    DismissScreenshotPreviews();
+            };
             _settingsWindow.ViewModel.ThemeChanged += ApplyTrayTheme;
             _settingsWindow.Closed += (sender, _) =>
             {
@@ -6160,6 +6189,7 @@ public partial class App : Application
         }
 
         _isExiting = true;
+        DismissScreenshotPreviews();
         var editorOperations = _videoTrimmers.Select(trimmer => trimmer.BeginExit()).ToArray();
         if (_trayRefreshTimer is { } refreshTimer)
         {

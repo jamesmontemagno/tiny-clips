@@ -11,7 +11,7 @@ public sealed class SettingsCaptureGroupingTests
     {
         var groups = Groups("ScreenshotSettingsSection.xaml", "Screenshot");
 
-        Assert.Equal(["Image & quality", "Before capture", "After capture", "Styles"], groups.Keys);
+        Assert.Equal(["Image & quality", "Before capture", "After capture", "Floating preview", "Styles"], groups.Keys);
         Assert.Equal(["ScreenshotFormatComboBox", "JpegQualitySlider", "ScreenshotScaleSlider"], groups["Image & quality"]);
         Assert.Equal(
             ["ShowScreenshotCapturePickerToggle", "ScreenshotCountdownDurationNumberBox", "ScreenshotCountdownToggle", "ScreenshotFreezeBeforeSelectingToggle"],
@@ -19,6 +19,7 @@ public sealed class SettingsCaptureGroupingTests
         Assert.Equal(
             ["ShowScreenshotCapturePickerAfterCaptureToggle", "SaveScreenshotToDiskToggle", "CopyScreenshotToggle", "ShowScreenshotEditorToggle", "ScreenshotEditorDefaultToolComboBox"],
             groups["After capture"]);
+        Assert.Equal(["ShowScreenshotPreviewToggle", "ScreenshotPreviewTimeoutNumberBox"], groups["Floating preview"]);
         Assert.Empty(groups["Styles"]);
         Assert.Contains("ManageScreenshotStylesButton", SettingsMarkup.AutomationIds("ScreenshotSettingsSection.xaml"));
     }

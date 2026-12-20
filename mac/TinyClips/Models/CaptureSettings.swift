@@ -89,10 +89,9 @@ struct CaptureRegion: Sendable {
         }
         let includeTinyClips = CaptureSettings.shared.includeTinyClipsInCapture
         let ownPID = ProcessInfo.processInfo.processIdentifier
-        let pinIDs = ScreenshotPins.shared.windowIDs
-        let excludedWindowIDs = pinIDs.union(windows.map(\.windowID))
-        // Streams keep their original filter, so include only existing non-pin Tiny Clips
-        // windows rather than letting newly created pins enter the stream.
+        let privateOverlayIDs = ScreenshotPins.shared.windowIDs.union(ScreenshotPreviewStack.shared.windowIDs)
+        let excludedWindowIDs = privateOverlayIDs.union(windows.map(\.windowID))
+        // Streams keep their original filter, so allow only existing non-overlay Tiny Clips windows.
         let excludeOwnWindows = !includeTinyClips || forStream
             || (!excludedWindowIDs.isEmpty && !bundleIdentifiers.isEmpty)
         let excludedApps: [SCRunningApplication] = content.applications.filter {
@@ -656,6 +655,8 @@ class CaptureSettings: ObservableObject {
     }
     @CapturePreference("screenshotFormat") var screenshotFormat: String = ImageFormat.jpeg.rawValue
     @CapturePreference("screenshotScale") var screenshotScale: Int = 100
+    @CapturePreference("showScreenshotPreview") var showScreenshotPreview: Bool = true
+    @CapturePreference("screenshotPreviewTimeout") var screenshotPreviewTimeout: Int = 10
     @CapturePreference("excludeClickLightFromScreenshots") var excludeClickLightFromScreenshots: Bool = false
     var screenshotExcludedApplicationBundleIdentifiers: Set<String> {
         excludeClickLightFromScreenshots ? ["com.aurorascharff.ClickLight"] : []
@@ -1109,6 +1110,7 @@ class CaptureSettings: ObservableObject {
         "showVideoCapturePicker", "showVideoCapturePickerAfterCapture",
         "showGifCapturePicker", "showGifCapturePickerAfterCapture",
         "screenshotFormat", "screenshotScale", "excludeClickLightFromScreenshots", "jpegQuality",
+        "showScreenshotPreview", "screenshotPreviewTimeout",
         "videoCountdownEnabled", "videoCountdownDuration",
         "videoRecordingTimeLimitMinutes",
         "gifCountdownEnabled", "gifCountdownDuration",

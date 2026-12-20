@@ -1,0 +1,272 @@
+import AppKit
+import ImageIO
+import SwiftUI
+
+@MainActor
+final class ScreenshotPreviewStack: ObservableObject {
+    static let shared = ScreenshotPreviewStack()
+    @Published private(set) var previewIDs: [UUID] = []
+    private var panels: [ScreenshotPreviewPanel] = []
+
+    var windowIDs: Set<CGWindowID> {
+        Set(panels.map { CGWindowID($0.windowNumber) })
+    }
+
+    func show(url: URL, lease: ScreenshotTemporaryFileLease?, canAnnotate: Bool,
+              timeout: Int, annotate: @escaping () -> Void, saveOrShow: @escaping () -> Bool) {
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else {
+            NSLog("Could not show screenshot preview: no display available.")
+            return
+        }
+        let capacity = max(1, min(3, Int((screen.visibleFrame.height - 16) / (ScreenshotPreviewPanel.height + 8))))
+        while panels.count >= capacity {
+            guard let oldest = panels.last(where: { !$0.isPinned && !$0.isInteracting }) else { return }
+            oldest.dismiss()
+        }
+        guard let panel = ScreenshotPreviewPanel(url: url, lease: lease, canAnnotate: canAnnotate,
+                                                 timeout: timeout, annotate: annotate, saveOrShow: saveOrShow) else {
+            return
+        }
+        panel.onDismiss = { [weak self] panel in
+            guard let self else { return }
+            panels.removeAll { $0 === panel }
+            previewIDs.removeAll { $0 == panel.previewID }
+            layout(on: panel.screen ?? screen)
+        }
+        panels.insert(panel, at: 0)
+        previewIDs.insert(panel.previewID, at: 0)
+        layout(on: screen)
+        panel.orderFrontRegardless()
+        panel.restartTimeout()
+    }
+
+    func dismissAll() {
+        for panel in panels { panel.dismiss() }
+    }
+
+    func focus(_ id: UUID) {
+        panels.first { $0.previewID == id }?.focusForKeyboard()
+    }
+
+    private func layout(on screen: NSScreen) {
+        let work = screen.visibleFrame
+        for (index, panel) in panels.enumerated() {
+            panel.setFrameOrigin(NSPoint(x: work.maxX - ScreenshotPreviewPanel.width - 16,
+                                         y: work.minY + 16 + CGFloat(index) * (ScreenshotPreviewPanel.height + 8)))
+        }
+    }
+}
+
+@MainActor
+private final class ScreenshotPreviewPanel: NSPanel {
+    static let width: CGFloat = 252
+    static let height: CGFloat = 174
+
+    let previewID = UUID()
+    private let timeout: TimeInterval
+    private let lease: ScreenshotTemporaryFileLease?
+    private var timer: Timer?
+    private var isHovered = false
+    private var isBusy = false
+    private var isDraggingFile = false
+    private var keyboardMode = false
+    private(set) var isPinned = false
+    var isInteracting: Bool { isBusy || isDraggingFile || keyboardMode || isHovered }
+    var onDismiss: ((ScreenshotPreviewPanel) -> Void)?
+
+    init?(url: URL, lease: ScreenshotTemporaryFileLease?, canAnnotate: Bool,
+          timeout: Int, annotate: @escaping () -> Void, saveOrShow: @escaping () -> Bool) {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 640,
+            kCGImageSourceShouldCache: false
+        ]
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            NSLog("Could not decode screenshot preview.")
+            return nil
+        }
+        self.timeout = TimeInterval(min(60, max(5, timeout)))
+        self.lease = lease
+        super.init(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: Self.height),
+                   styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        title = "Screenshot Preview"
+        setAccessibilityLabel(title)
+        isReleasedWhenClosed = false
+        level = .floating
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        hidesOnDeactivate = false
+        sharingType = .none
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        let image = NSImage(cgImage: thumbnail, size: .zero)
+        contentView = NSHostingView(rootView: ScreenshotPreviewCard(
+            image: image, url: url, canAnnotate: canAnnotate, isTemporary: lease != nil,
+            copy: { [weak self] in
+                guard SaveService.shared.copyScreenshotToClipboard(from: url) else {
+                    SaveService.shared.showError("Could not copy the screenshot.")
+                    return
+                }
+                self?.dismiss()
+            },
+            annotate: { [weak self] in
+                annotate()
+                self?.dismiss()
+            },
+            saveOrShow: { [weak self] in
+                self?.isBusy = true
+                let completed = saveOrShow()
+                self?.isBusy = false
+                if completed { self?.dismiss() } else { self?.restartTimeout() }
+            },
+            pin: { [weak self] pinned in
+                self?.isPinned = pinned
+                self?.restartTimeout()
+            },
+            close: { [weak self] in self?.dismiss() },
+            hover: { [weak self] hovering in
+                self?.isHovered = hovering
+                self?.restartTimeout()
+            },
+            drag: { [weak self] dragging in
+                self?.isDraggingFile = dragging
+                self?.restartTimeout()
+            }
+        ))
+    }
+
+    override var canBecomeKey: Bool { keyboardMode }
+    override var canBecomeMain: Bool { false }
+
+    func focusForKeyboard() {
+        keyboardMode = true
+        restartTimeout()
+        makeKeyAndOrderFront(nil)
+        NSApp.activate()
+        selectNextKeyView(nil)
+    }
+
+    override func resignKey() {
+        super.resignKey()
+        keyboardMode = false
+        restartTimeout()
+    }
+
+    func restartTimeout() {
+        timer?.invalidate()
+        timer = nil
+        guard onDismiss != nil, !isPinned, !isInteracting else { return }
+        timer = .scheduledTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.dismiss() }
+        }
+    }
+
+    func dismiss() {
+        guard let onDismiss else { return }
+        self.onDismiss = nil
+        timer?.invalidate()
+        timer = nil
+        orderOut(nil)
+        onDismiss(self)
+    }
+}
+
+private struct ScreenshotPreviewCard: View {
+    let image: NSImage
+    let url: URL
+    let canAnnotate: Bool
+    let isTemporary: Bool
+    let copy: () -> Void
+    let annotate: () -> Void
+    let saveOrShow: () -> Void
+    let pin: (Bool) -> Void
+    let close: () -> Void
+    let hover: (Bool) -> Void
+    let drag: (Bool) -> Void
+    @State private var pinned = false
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ScreenshotPreviewDragImage(image: image, url: url, drag: drag)
+                .frame(height: 112)
+                .accessibilityLabel("Screenshot thumbnail")
+                .help("Drag the screenshot into another app")
+            HStack {
+                action("Copy", icon: "document.on.document", perform: copy)
+                if canAnnotate { action("Annotate", icon: "pencil", perform: annotate) }
+                action(isTemporary ? "Save As…" : "Show in Finder",
+                       icon: isTemporary ? "square.and.arrow.down" : "folder", perform: saveOrShow)
+                Spacer(minLength: 4)
+                action(pinned ? "Unpin preview" : "Pin preview", icon: pinned ? "pin.fill" : "pin") {
+                    pinned.toggle()
+                    pin(pinned)
+                }
+                action("Close", icon: "xmark", perform: close)
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(10)
+        .frame(width: ScreenshotPreviewPanel.width, height: ScreenshotPreviewPanel.height)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .onHover(perform: hover)
+    }
+
+    private func action(_ title: LocalizedStringKey, icon: String, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) { Label(title, systemImage: icon).labelStyle(.iconOnly).frame(width: 22, height: 20) }
+            .help(Text(title))
+    }
+}
+
+private struct ScreenshotPreviewDragImage: NSViewRepresentable {
+    let image: NSImage
+    let url: URL
+    let drag: (Bool) -> Void
+
+    func makeNSView(context: Context) -> DragView {
+        let view = DragView()
+        view.imageScaling = .scaleProportionallyUpOrDown
+        view.setAccessibilityRole(.image)
+        view.setAccessibilityLabel("Screenshot thumbnail")
+        return view
+    }
+
+    func updateNSView(_ view: DragView, context: Context) {
+        view.image = image
+        view.url = url
+        view.drag = drag
+    }
+
+    final class DragView: NSImageView, NSDraggingSource {
+        var url: URL?
+        var drag: ((Bool) -> Void)?
+        private var dragWindow: NSWindow?
+
+        override func mouseDown(with event: NSEvent) {}
+
+        override func mouseDragged(with event: NSEvent) {
+            guard dragWindow == nil, let url, let image, let window else { return }
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                SaveService.shared.showError("The screenshot file is no longer available.")
+                return
+            }
+            let item = NSDraggingItem(pasteboardWriter: url as NSURL)
+            let scale = min(bounds.width / image.size.width, bounds.height / image.size.height)
+            let size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
+            item.setDraggingFrame(NSRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2,
+                                         width: size.width, height: size.height), contents: image)
+            dragWindow = window
+            drag?(true)
+            beginDraggingSession(with: [item], event: event, source: self)
+        }
+
+        func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext)
+            -> NSDragOperation { .copy }
+
+        func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+            drag?(false)
+            dragWindow = nil
+        }
+    }
+}

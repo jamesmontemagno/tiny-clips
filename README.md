@@ -17,6 +17,7 @@ video (MP4), and animated GIFs of a selected screen region — on **macOS** and 
 ## Features
 
 - **Screenshot** — Select a region, screen, or window and capture a PNG screenshot
+- **Floating screenshot preview** — Drag the thumbnail into another app, or copy, annotate, pin, or close it. Reveal a saved screenshot in Finder or use **Save As** to export an unsaved copy without adding it to Library or Recent. For keyboard access, choose a thumbnail under **Focus Screenshot Preview** in the menu bar. Set the timeout or turn the preview off under **Settings → Screenshot**.
 - **Video Recording** — Record to MP4 with hardware-accelerated H.264 encoding
 - **GIF Recording** — Record a screen region as an animated GIF
 - **GIF editor** — Trim by frame, change output speed, or crop the whole loop. **Preview Loop Join** plays the end into the start without changing the trim, and **Final Frame Hold** keeps the last image visible longer. Saving edits creates a new copy and keeps the original. Set a **File Size Limit** in KB or MB to fit a copy strictly below it. Compare **Edited** and **Fitted** at **1:1** without changing the file you save. **File size** shows the fitted result; hover for the exact byte count. Fitting is off by default and available in the native editors only. [Timing, fitting and save behavior](docs/macos-gif-timing.md)

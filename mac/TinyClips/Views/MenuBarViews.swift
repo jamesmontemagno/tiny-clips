@@ -29,6 +29,7 @@ struct MenuBarContentView: View {
     @ObservedObject private var studioDrafts = StudioRecentDrafts.shared
     @ObservedObject private var automation = AutomationController.shared
     @ObservedObject private var screenshotEditors = ScreenshotEditorRegistry.shared
+    @ObservedObject private var screenshotPreviews = ScreenshotPreviewStack.shared
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -105,6 +106,18 @@ struct MenuBarContentView: View {
         }
 
         folderActions
+
+        if settings.showScreenshotPreview, !screenshotPreviews.previewIDs.isEmpty {
+            Menu("Focus Screenshot Preview", systemImage: "photo") {
+                ForEach(Array(screenshotPreviews.previewIDs.enumerated()), id: \.element) { index, id in
+                    Button {
+                        DispatchQueue.main.async { screenshotPreviews.focus(id) }
+                    } label: {
+                        if index == 0 { Text("Newest Preview") } else { Text("Preview \(index + 1)") }
+                    }
+                }
+            }
+        }
 
         let recentEntries = RecentMenuEntry.merged(
             captures: Array(recentCaptures.items.prefix(RecentCaptureStore.menuDisplayLimit)),

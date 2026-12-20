@@ -77,19 +77,23 @@ enum ScreenshotOutputRouter {
         recoverCopy: () -> ScreenshotCopyRecoveryResult,
         openEditor: () -> Bool,
         releaseTemporary: () -> Void,
-        outputSucceeded: () -> Void = {}
+        outputSucceeded: () -> Void = {},
+        previewWithoutEditor: () -> Void = {}
     ) throws -> Bool {
         guard policy.destination != nil else { throw ScreenshotOutputPolicyError.noOutput }
+        var hasFileOutput = policy.saveToDisk
         if policy.saveToDisk {
             recordSaved()
             outputSucceeded()
         }
         if policy.copyToClipboard {
             if copy() {
+                hasFileOutput = true
                 outputSucceeded()
             } else {
                 switch recoverCopy() {
                 case .available:
+                    hasFileOutput = true
                     outputSucceeded()
                 case .retained:
                     if !policy.openEditor { return false }
@@ -101,6 +105,7 @@ enum ScreenshotOutputRouter {
         if policy.openEditor {
             return openEditor()
         }
+        if hasFileOutput { previewWithoutEditor() }
         releaseTemporary()
         return false
     }
@@ -224,6 +229,7 @@ final class ScreenshotRecoveryFrame {
     var image: CGImage?
     let scaleFactor: CGFloat
     let request: ScreenshotCaptureRequest
+    var previewPresented = false
     let outputSuccess = ScreenshotOutputSuccess {
         CaptureAnalyticsStore.shared.recordCapture(.screenshot)
     }
@@ -1883,7 +1889,10 @@ class CaptureManager: ObservableObject {
                 temporaryFile?.discard()
                 temporaryFile = nil
             },
-            outputSucceeded: { frame.outputSuccess.recordOnce() }
+            outputSucceeded: { frame.outputSuccess.recordOnce() },
+            previewWithoutEditor: {
+                self.showScreenshotPreview(sourceURL: sourceURL, isTemporary: temporaryFile != nil, frame: frame)
+            }
         )
     }
 
@@ -2089,10 +2098,12 @@ class CaptureManager: ObservableObject {
         }
     }
 
-    private func chooseScreenshotRecoveryDestination(format: ImageFormat) -> URL? {
+    private func chooseScreenshotRecoveryDestination(
+        format: ImageFormat, message: String = "Choose where to save the recovered screenshot."
+    ) -> URL? {
         let panel = NSSavePanel()
         panel.title = "Save screenshot"
-        panel.message = "Choose where to save the recovered screenshot."
+        panel.message = message
         panel.nameFieldLabel = "Name"
         panel.canCreateDirectories = true
         panel.allowedContentTypes = [format.utType]
@@ -2272,12 +2283,79 @@ class CaptureManager: ObservableObject {
                     }
                 }
             },
-            onPresentationSuccess: {
+            onPresentationSuccess: { [weak self] in
                 frame.outputSuccess.recordOnce()
                 frame.image = nil
+                self?.showScreenshotPreview(sourceURL: sourceURL, isTemporary: temporaryFile != nil, frame: frame)
             }
         )
         return true
+    }
+
+    private func showScreenshotPreview(sourceURL: URL, isTemporary: Bool, frame: ScreenshotRecoveryFrame) {
+        let settings = CaptureSettings.shared
+        guard settings.showScreenshotPreview, !frame.previewPresented, !isRecording, scrollingCaptureSession == nil else {
+            return
+        }
+        frame.previewPresented = true
+        let format = frame.request.encoding.format
+        let lease: ScreenshotTemporaryFileLease?
+        do {
+            if isTemporary {
+                // The editor can delete its source on save or close. The preview owns a separate snapshot.
+                let snapshot = try TinyClipsTemporaryFiles.makeScreenshotLease(fileExtension: format.rawValue)
+                try FileManager.default.copyItem(at: sourceURL, to: snapshot.url)
+                lease = snapshot
+            } else {
+                lease = nil
+            }
+        } catch {
+            NSLog("Could not prepare screenshot preview: %@", error.localizedDescription)
+            return
+        }
+        let url = lease?.url ?? sourceURL
+        ScreenshotPreviewStack.shared.show(url: url, lease: lease, canAnnotate: true,
+                                           timeout: settings.screenshotPreviewTimeout, annotate: { [weak self] in
+            guard let self else { return }
+            // Focus the auto-opened editor if it still exists; otherwise open the preview's source.
+            if ScreenshotEditorRegistry.shared.focusEditor(for: sourceURL) { return }
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                SaveService.shared.showError("The screenshot file is no longer available.")
+                return
+            }
+            self.showScreenshotEditor(
+                for: url,
+                initialSaveURL: lease == nil ? url : url.deletingLastPathComponent().appendingPathComponent(
+                    SaveService.shared.generatedFileName(for: .screenshot, fileExtension: format.rawValue)
+                ),
+                deleteSourceOnCancel: lease != nil,
+                reopenPickerAfterClose: false,
+                temporaryFile: lease
+            )
+        }, saveOrShow: { [weak self] in
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                SaveService.shared.showError("The screenshot file is no longer available.")
+                return false
+            }
+            if lease == nil {
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+                return true
+            }
+            guard let destination = self?.chooseScreenshotRecoveryDestination(
+                format: format, message: "Choose where to save a copy of the screenshot."
+            ) else { return false }
+            guard UTType(filenameExtension: destination.pathExtension.lowercased()) == format.utType else {
+                SaveService.shared.showError("Choose a file name with the \(format.rawValue) extension.")
+                return false
+            }
+            do {
+                try Data(contentsOf: url, options: .mappedIfSafe).write(to: destination, options: .atomic)
+                return true
+            } catch {
+                SaveService.shared.showError("Could not save the screenshot: \(error.localizedDescription)")
+                return false
+            }
+        })
     }
 
     private func recoverScreenshotEditor(

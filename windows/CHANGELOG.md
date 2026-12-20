@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- **Floating screenshot preview** stacks up to three recent screenshots without taking focus. Drag a thumbnail into another app, copy, annotate, show a saved file in File Explorer, or export an unsaved screenshot with **Save As**. Pin a preview to keep it on screen, or choose one under **Focus screenshot preview** in the tray for keyboard access. Change the timeout or turn previews off in Screenshot settings. Oversized scrolling captures keep their existing editor size limit.
 - **Pin to screen** keeps screenshots from the editor, Recent captures, or Clips Library floating above other windows. Right-click or press Space for zoom, size, opacity, copy, and editor actions. At 1:1, the pin refits when moved to a display with a different work area. Use **Pinned screenshots** in the tray to recover a click-through pin. Pins are excluded from Tiny Clips captures and clear when you quit.
 - **Redact → Find sensitive text** now suggests likely payment cards and common API keys or tokens on-device, alongside email addresses, phone numbers and IP addresses. Approve suggestions individually or all remaining; nothing is redacted until you apply.
 - **Precision tools** in the tray: pick a frozen screen pixel as HEX, RGB or HSL, measure a region in capture pixels and DIPs, or read QR codes and barcodes locally. Results aren't saved, and opening a decoded web link requires confirmation. Set an optional HEX shortcut in Settings.
