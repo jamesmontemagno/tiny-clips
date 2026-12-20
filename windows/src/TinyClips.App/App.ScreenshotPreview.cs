@@ -14,6 +14,31 @@ public partial class App
     private Button? _focusScreenshotPreviewButton;
     private AppWindowTarget _screenshotPreviewTarget;
 
+    private Button CreateScreenshotPreviewButton(Action dismissTray)
+    {
+        var button = CreateFooterButton(GlyphScreenshot, "Focus screenshot preview",
+            "TrayFocusScreenshotPreviewButton", command: null, dismiss: null);
+        var flyout = new MenuFlyout();
+        flyout.Opening += (_, _) =>
+        {
+            flyout.Items.Clear();
+            for (var index = 0; index < _screenshotPreviews.Count; index++)
+            {
+                var preview = _screenshotPreviews[index];
+                var item = new MenuFlyoutItem { Text = index == 0 ? "Newest preview" : $"Preview {index + 1}" };
+                item.Click += (_, _) =>
+                {
+                    dismissTray();
+                    if (_screenshotPreviews.Contains(preview)) preview.FocusPreview();
+                };
+                flyout.Items.Add(item);
+            }
+        };
+        button.Flyout = flyout;
+        button.Visibility = Visibility.Collapsed;
+        return button;
+    }
+
     private async Task PresentScreenshotPreviewAsync(ScreenshotRoutingResult result, ScreenshotEditorWindow? editor,
         bool canAnnotate, ScreenshotTemporaryFileLease? source)
     {

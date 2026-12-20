@@ -41,6 +41,12 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   boundaries, but the crop and magnifier always use the frozen image. With the countdown on,
   selection normally comes first, then the countdown and capture. These interactive options
   do not change Agent Control captures.
+- **Floating screenshot preview** — drag the thumbnail into another app, or copy, annotate, pin, or close it.
+  Show a saved screenshot in File Explorer or use **Save As** to export an unsaved copy without adding it
+  to Library or Recent. Choose a thumbnail under **Focus screenshot preview** in the tray for keyboard access.
+  Set the timeout or turn the preview off under **Settings → Screenshot**. Scrolling screenshots above the
+  Windows editor's 16,384-pixel dimension limit can still be shared from the preview after a successful
+  save or copy, but cannot be annotated there.
 - **Freeze before selecting** — an off-by-default Screenshot setting that runs the countdown first,
   then freezes the displays before Region, Screen, or Window area selection. Toggle it in the
   countdown flyout or Screenshot settings. Window only, Scrolling, video, and GIF captures are unchanged.

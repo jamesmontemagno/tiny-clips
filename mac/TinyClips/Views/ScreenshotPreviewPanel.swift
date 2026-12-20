@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 final class ScreenshotPreviewStack: ObservableObject {
     static let shared = ScreenshotPreviewStack()
-    @Published private(set) var hasPreviews = false
+    @Published private(set) var previewIDs: [UUID] = []
     private var panels: [ScreenshotPreviewPanel] = []
 
     var windowIDs: Set<CGWindowID> {
@@ -19,23 +19,22 @@ final class ScreenshotPreviewStack: ObservableObject {
             return
         }
         let capacity = max(1, min(3, Int((screen.visibleFrame.height - 16) / (ScreenshotPreviewPanel.height + 8))))
-        if panels.count >= capacity,
-           let oldest = panels.last(where: { !$0.isPinned && !$0.isInteracting }) {
+        while panels.count >= capacity {
+            guard let oldest = panels.last(where: { !$0.isPinned && !$0.isInteracting }) else { return }
             oldest.dismiss()
         }
-        guard panels.count < capacity,
-              let panel = ScreenshotPreviewPanel(url: url, lease: lease, canAnnotate: canAnnotate,
+        guard let panel = ScreenshotPreviewPanel(url: url, lease: lease, canAnnotate: canAnnotate,
                                                  timeout: timeout, annotate: annotate, saveOrShow: saveOrShow) else {
             return
         }
         panel.onDismiss = { [weak self] panel in
             guard let self else { return }
             panels.removeAll { $0 === panel }
-            hasPreviews = !panels.isEmpty
+            previewIDs.removeAll { $0 == panel.previewID }
             layout(on: panel.screen ?? screen)
         }
         panels.insert(panel, at: 0)
-        hasPreviews = true
+        previewIDs.insert(panel.previewID, at: 0)
         layout(on: screen)
         panel.orderFrontRegardless()
         panel.restartTimeout()
@@ -45,8 +44,8 @@ final class ScreenshotPreviewStack: ObservableObject {
         for panel in panels { panel.dismiss() }
     }
 
-    func focusLatest() {
-        panels.first?.focusForKeyboard()
+    func focus(_ id: UUID) {
+        panels.first { $0.previewID == id }?.focusForKeyboard()
     }
 
     private func layout(on screen: NSScreen) {
@@ -63,6 +62,7 @@ private final class ScreenshotPreviewPanel: NSPanel {
     static let width: CGFloat = 252
     static let height: CGFloat = 174
 
+    let previewID = UUID()
     private let timeout: TimeInterval
     private let lease: ScreenshotTemporaryFileLease?
     private var timer: Timer?

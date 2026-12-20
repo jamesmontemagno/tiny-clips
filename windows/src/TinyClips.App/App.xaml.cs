@@ -1089,13 +1089,7 @@ public partial class App : Application
             new AsyncRelayCommand(RecognizeTextAsync),
             Dismiss);
         footerActions.Children.Add(_trayTextButton);
-        _focusScreenshotPreviewButton = CreateFooterButton(
-            GlyphScreenshot,
-            "Focus screenshot preview",
-            "TrayFocusScreenshotPreviewButton",
-            new RelayCommand(() => _screenshotPreviews.FirstOrDefault()?.FocusPreview()),
-            Dismiss);
-        _focusScreenshotPreviewButton.Visibility = Visibility.Collapsed;
+        _focusScreenshotPreviewButton = CreateScreenshotPreviewButton(Dismiss);
         footerActions.Children.Add(_focusScreenshotPreviewButton);
 #if !TINYCLIPS_STORE_BUILD
 #if !TINYCLIPS_NIGHTLY_BUILD
@@ -1438,8 +1432,8 @@ public partial class App : Application
         string glyph,
         string tooltip,
         string automationId,
-        ICommand command,
-        Action dismiss)
+        ICommand? command,
+        Action? dismiss)
     {
         var button = new Button
         {
@@ -1453,7 +1447,7 @@ public partial class App : Application
         ToolTipService.SetToolTip(button, tooltip);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(button, automationId);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, tooltip);
-        button.Click += (_, _) => dismiss();
+        if (dismiss is not null) button.Click += (_, _) => dismiss();
         return button;
     }
 
@@ -2247,6 +2241,12 @@ public partial class App : Application
             state.AnalyticsRecorded |= result.AnalyticsRecorded;
             state.Progress.RecordResult(selection, result);
             var editorIsOpen = result.Editor == ScreenshotEditorOutcome.Loaded && editor is { IsClosed: false };
+            if (!state.PreviewPresented && result.HasOutput && result.Path is not null &&
+                (result.IsPermanent || source is not null))
+            {
+                state.PreviewPresented = true;
+                _ = PresentScreenshotPreviewAsync(result, editor, state.FitsEditor, source);
+            }
             if (state.Progress.RequiresRecovery(result, editorIsOpen, editor?.HasPermanentSave == true))
             {
                 LogScreenshotRoutingFailures(result);
@@ -2254,12 +2254,6 @@ public partial class App : Application
             }
 
             PresentScreenshotResult(result, editor);
-            if (!state.PreviewPresented && result.HasOutput && result.Path is not null &&
-                (result.IsPermanent || source is not null))
-            {
-                state.PreviewPresented = true;
-                _ = PresentScreenshotPreviewAsync(result, editor, state.FitsEditor, source);
-            }
             if (!editorIsOpen && !state.IsRecoveryOpen)
                 FinishScreenshotPresentation(state, result.EditorHandlesLifecycle);
             return true;

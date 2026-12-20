@@ -91,9 +91,17 @@ public sealed class ScreenshotCaptureRouterTests : IDisposable
     {
         var selection = new ScreenshotOutputSelection((mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0);
         var editorCalled = false;
+        ScreenshotTemporaryFileLease? preview = null;
         var result = await _router.RouteAsync(_frame, selection, fitsEditor: false, useMemoryEditor: true,
             alreadyBranded: true, _ => Task.CompletedTask,
-            _ => { editorCalled = true; return Task.FromResult(ScreenshotEditorOutcome.Loaded); });
+            _ => { editorCalled = true; return Task.FromResult(ScreenshotEditorOutcome.Loaded); },
+            retainPreviewSource: source => preview = source.Retain());
+
+        using (preview)
+        {
+            Assert.Equal(!selection.SaveToDisk && selection.CopyToClipboard, preview is not null);
+            Assert.Equal(result.HasOutput, File.Exists(result.Path));
+        }
 
         Assert.False(editorCalled);
         Assert.Equal(selection.OpenEditor, result.EditorUnavailable);

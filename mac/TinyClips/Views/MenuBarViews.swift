@@ -95,9 +95,15 @@ struct MenuBarContentView: View {
 
         folderActions
 
-        if settings.showScreenshotPreview, screenshotPreviews.hasPreviews {
-            Button("Focus Screenshot Preview", systemImage: "photo") {
-                DispatchQueue.main.async { screenshotPreviews.focusLatest() }
+        if settings.showScreenshotPreview, !screenshotPreviews.previewIDs.isEmpty {
+            Menu("Focus Screenshot Preview", systemImage: "photo") {
+                ForEach(Array(screenshotPreviews.previewIDs.enumerated()), id: \.element) { index, id in
+                    Button {
+                        DispatchQueue.main.async { screenshotPreviews.focus(id) }
+                    } label: {
+                        if index == 0 { Text("Newest Preview") } else { Text("Preview \(index + 1)") }
+                    }
+                }
             }
         }
 
