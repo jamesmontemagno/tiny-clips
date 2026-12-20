@@ -51,6 +51,7 @@ jobs:
               - 'Directory.Build.targets'
               - 'Directory.Packages.props'
               - 'shared/screenshot/fixtures/**'
+              - 'shared/screenshot/sensitive-text-*.json'
               - '.github/workflows/windows-build.yml'
               - '!**/*.md'
           base: ${{ github.ref }}
