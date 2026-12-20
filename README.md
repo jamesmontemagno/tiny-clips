@@ -210,6 +210,11 @@ dismissed matches stay excluded. Nothing changes until **Apply approved redactio
 adds solid black masks in one undoable step. OCR and pattern matching can miss text, so
 inspect the entire image before copying or saving. Suggestions are only available in the editor.
 
+Both apps use the same matching rules, but the operating systems can recognize different text
+or split it into different lines. macOS Vision can provide bounds for the matched text;
+Windows OCR provides whole-word bounds, so a Windows mask can also cover adjacent characters
+in the same word. Windows requires an installed OCR language.
+
 ## Replacing an image while editing
 
 On macOS or Windows, finish any text or crop edit, then choose **Replace Image**. Pick a
