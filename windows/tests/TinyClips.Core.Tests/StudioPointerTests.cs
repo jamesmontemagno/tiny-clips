@@ -1,4 +1,5 @@
 using System.Text.Json;
+using TinyClips.Core.Capture;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Rendering;
 
@@ -200,4 +201,85 @@ public sealed class StudioPointerTests
 
     private static void Compare(string name, string field, double expected, double actual) =>
         Assert.True(Math.Abs(expected - actual) <= Tolerance, $"{name}: {field} is {actual}, expected {expected}.");
+
+    private static StudioPointerSampler Sampler(List<StudioPointSample> kept, Func<int, int, bool>? inside = null, Action? onCapture = null) =>
+        new(
+            RecordingTimeline.FromOrigin(TimeSpan.Zero),
+            () => false,
+            (time, x, y) => inside is null || inside(x, y) ? new StudioPointSample(time, x, y) : null,
+            kept.Add,
+            recordShapes: true,
+            scale: 1,
+            cursor =>
+            {
+                onCapture?.Invoke();
+                return new StudioCursorShape { Image = "png", Width = 2, Height = 2 };
+            });
+
+    [Fact]
+    public void Sampler_KeepsTheFirstSampleAndThoseAfterIt()
+    {
+        var kept = new List<StudioPointSample>();
+        var sampler = Sampler(kept);
+
+        sampler.Observe(TimeSpan.Zero, 10, 10, showing: true, cursor: 1);
+        sampler.Observe(TimeSpan.FromMilliseconds(5), 20, 20, showing: true, cursor: 1);
+        sampler.Observe(TimeSpan.FromMilliseconds(40), 30, 30, showing: true, cursor: 1);
+
+        Assert.Equal([10, 30], kept.Select(sample => sample.X));
+        Assert.All(kept, sample => Assert.Equal("1", sample.Shape));
+    }
+
+    [Fact]
+    public void Sampler_StartingOffTheWindow_HidesThePointerUntilItEnters_AtThePlaceItEnters()
+    {
+        var kept = new List<StudioPointSample>();
+        var sampler = Sampler(kept, inside: (x, _) => x >= 0);
+
+        sampler.Observe(TimeSpan.FromMilliseconds(10), -50, 5, showing: true, cursor: 1);
+        sampler.Observe(TimeSpan.FromMilliseconds(500), -40, 5, showing: true, cursor: 1);
+        sampler.Observe(TimeSpan.FromSeconds(1), 12, 34, showing: true, cursor: 1);
+
+        Assert.Collection(
+            kept,
+            hidden =>
+            {
+                Assert.Equal(TimeSpan.FromMilliseconds(10), hidden.Time);
+                Assert.Equal((12, 34), (hidden.X, hidden.Y));
+                Assert.True(hidden.Hidden);
+            },
+            shown =>
+            {
+                Assert.Equal(TimeSpan.FromSeconds(1), shown.Time);
+                Assert.Null(shown.Hidden);
+            });
+    }
+
+    [Fact]
+    public void Sampler_StopsRecordingNewImagesAtTheCap_AndReusesTheLastOne()
+    {
+        var kept = new List<StudioPointSample>();
+        var captures = 0;
+        var sampler = Sampler(kept, onCapture: () => captures++);
+
+        for (var i = 0; i < StudioPointerSampler.MaximumShapes + 5; i++)
+        {
+            sampler.Observe(TimeSpan.FromSeconds(i), i, 0, showing: true, cursor: i + 1);
+        }
+
+        Assert.Equal(StudioPointerSampler.MaximumShapes, captures);
+        Assert.Equal(StudioPointerSampler.MaximumShapes, sampler.Shapes.Length);
+        Assert.Equal(sampler.Shapes[^1].Id, kept[^1].Shape);
+    }
+
+    [Fact]
+    public void TryDecodePng_RefusesAnImageLargerThanAPointerCanBe()
+    {
+        var wide = StudioCursorImage.EncodePng(new byte[(StudioCursorImage.MaximumSide + 1) * 4], StudioCursorImage.MaximumSide + 1, 1);
+        var largest = StudioCursorImage.EncodePng(new byte[StudioCursorImage.MaximumSide * 4], StudioCursorImage.MaximumSide, 1);
+
+        Assert.False(StudioCursorImage.TryDecodePng(wide, out _, out _, out _));
+        Assert.True(StudioCursorImage.TryDecodePng(largest, out _, out var width, out _));
+        Assert.Equal(StudioCursorImage.MaximumSide, width);
+    }
 }

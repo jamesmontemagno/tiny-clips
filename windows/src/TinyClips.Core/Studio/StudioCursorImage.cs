@@ -12,6 +12,9 @@ public static class StudioCursorImage
     // is under it, rather than as noise.
     private const int InvertTolerance = 16;
 
+    /// <summary>The largest pointer image side, in pixels, that is recorded or decoded (as on macOS).</summary>
+    public const int MaximumSide = 1024;
+
     /// <summary>
     /// The straight-alpha BGRA pixels of a pointer drawn over black and over white, both as BGRA
     /// rows from the top. A pixel the same on both is opaque; one that is the background on both is
@@ -93,7 +96,9 @@ public static class StudioCursorImage
         }
 
         using var codec = SKCodec.Create(new MemoryStream(bytes));
-        if (codec is null || codec.Info.Width <= 0 || codec.Info.Height <= 0)
+        // A project's PNG may ask for any size. Refuse more than a pointer can be before allocating.
+        if (codec is null || codec.Info.Width <= 0 || codec.Info.Height <= 0
+            || codec.Info.Width > MaximumSide || codec.Info.Height > MaximumSide)
         {
             return false;
         }

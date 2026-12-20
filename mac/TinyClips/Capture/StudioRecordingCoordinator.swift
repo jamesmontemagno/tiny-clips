@@ -171,11 +171,20 @@ final class StudioRecordingCoordinator {
             cameraCorners: cameraCorners
         )
 
-        // An events file listed in the timeline registry is required on reopen.
+        // An events file listed in the timeline registry is required on reopen. A recording made
+        // without the pointer keeps its only copy of the pointer there, so it needs one too.
         do {
-            try store.saveEvents(events, id: paths.id)
+            do {
+                try store.saveEvents(events, id: paths.id)
+            } catch where drawsPointer {
+                // The samples are still in memory; one retry covers a passing write failure.
+                try store.saveEvents(events, id: paths.id)
+            }
+        } catch where drawsPointer && !requiresCompleteLayers {
+            NSLog("TinyClips Studio could not save the pointer for project \(paths.id): \(error.localizedDescription)")
+            throw StudioEditorInputError("The pointer could not be saved, so this recording has no pointer: \(error.localizedDescription)")
         } catch where !requiresCompleteLayers {
-            // Standalone recordings can still open without pointer events.
+            // Standalone recordings with the pointer in their video can still open without events.
             NSLog("TinyClips Studio could not save events for project \(paths.id): \(error.localizedDescription)")
         }
         let project = try store.completeRecording(id: paths.id, request: request)

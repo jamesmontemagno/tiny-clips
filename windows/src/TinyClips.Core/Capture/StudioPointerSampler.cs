@@ -18,6 +18,9 @@ internal sealed partial class StudioPointerSampler : IDisposable
 
     private const int CursorShowing = 0x00000001;
 
+    // As on macOS: an app that keeps making new cursors must not grow events.json without bound.
+    internal const int MaximumShapes = 64;
+
     private readonly RecordingTimeline _timeline;
     private readonly Func<bool> _isPaused;
     private readonly Func<TimeSpan, int, int, StudioPointSample?> _map;
@@ -28,8 +31,12 @@ internal sealed partial class StudioPointerSampler : IDisposable
     private readonly Dictionary<nint, string?> _shapeIds = [];
     private readonly List<StudioCursorShape> _shapes = [];
     private readonly FramePacer _pacer;
+    private readonly Func<nint, StudioCursorShape?> _readShape;
     private StudioPointSample? _last;
-    private TimeSpan _lastTime = TimeSpan.MinValue;
+    private TimeSpan? _lastTime;
+
+    // When a window recording starts with the pointer off the window: the time of that first tick.
+    private TimeSpan? _hiddenSince;
 
     /// <param name="timeline">The recording's clock, paused when the recording is.</param>
     /// <param name="isPaused">True while the recording is paused.</param>
@@ -44,7 +51,24 @@ internal sealed partial class StudioPointerSampler : IDisposable
         Action<StudioPointSample> add,
         bool recordShapes,
         double scale)
+        : this(timeline, isPaused, map, add, recordShapes, scale, null)
     {
+    }
+
+    /// <param name="readShape">
+    /// Reads a cursor handle's image and hotspot in points, without an id, or null when it cannot.
+    /// Tests pass their own; by default the system draws it.
+    /// </param>
+    internal StudioPointerSampler(
+        RecordingTimeline timeline,
+        Func<bool> isPaused,
+        Func<TimeSpan, int, int, StudioPointSample?> map,
+        Action<StudioPointSample> add,
+        bool recordShapes,
+        double scale,
+        Func<nint, StudioCursorShape?>? readShape)
+    {
+        _readShape = readShape ?? ReadSystemShape;
         _timeline = timeline;
         _isPaused = isPaused;
         _map = map;
@@ -87,12 +111,29 @@ internal sealed partial class StudioPointerSampler : IDisposable
             return;
         }
 
+        Observe(time, info.ptScreenPos.X, info.ptScreenPos.Y, (info.flags & CursorShowing) != 0, info.hCursor);
+    }
+
+    /// <summary>Records what one tick saw of the pointer at a time on the recording's clock.</summary>
+    internal void Observe(TimeSpan time, int x, int y, bool showing, nint cursor)
+    {
         var offWindow = false;
-        if (_map(time, info.ptScreenPos.X, info.ptScreenPos.Y) is not { } sample)
+        if (_map(time, x, y) is not { } sample)
         {
             // Off a captured window the pointer cannot be placed. Hide it there, or Studio would
             // draw it frozen at the last place it was inside the window.
-            if (!_recordShapes || _last is not { } previous || previous.Hidden == true)
+            if (!_recordShapes)
+            {
+                return;
+            }
+
+            if (_last is not { } previous)
+            {
+                _hiddenSince ??= time;
+                return;
+            }
+
+            if (previous.Hidden == true)
             {
                 return;
             }
@@ -103,8 +144,8 @@ internal sealed partial class StudioPointerSampler : IDisposable
 
         if (_recordShapes && !offWindow)
         {
-            var hidden = (info.flags & CursorShowing) == 0 || info.hCursor == 0;
-            var shape = hidden ? _last?.Shape : ShapeId(info.hCursor);
+            var hidden = !showing || cursor == 0;
+            var shape = hidden ? _last?.Shape : ShapeId(cursor);
             sample = sample with { Shape = shape, Hidden = hidden ? true : null };
         }
 
@@ -116,11 +157,19 @@ internal sealed partial class StudioPointerSampler : IDisposable
         }
 
         // Kept at most 60 a second; a change too soon after the last is kept on a later tick.
-        if (time - _lastTime < SampleInterval)
+        if (_lastTime is { } lastTime && time - lastTime < SampleInterval)
         {
             return;
         }
 
+        // A window recording that started with the pointer off the window hides it until now,
+        // at the place it first appears, so zoom and smoothing see no made-up position.
+        if (_hiddenSince is { } since && _last is null && sample.Hidden != true && time - since >= SampleInterval)
+        {
+            _add(sample with { Time = since, Hidden = true });
+        }
+
+        _hiddenSince = null;
         _last = sample;
         _lastTime = time;
         _add(sample);
@@ -134,23 +183,29 @@ internal sealed partial class StudioPointerSampler : IDisposable
         }
 
         string? id = null;
+        lock (_shapesGate)
+        {
+            if (_shapes.Count >= MaximumShapes)
+            {
+                // Past the cap, a new cursor reuses the last image that was recorded.
+                id = _shapes[^1].Id;
+            }
+        }
+
+        if (id is not null)
+        {
+            _shapeIds[cursor] = id;
+            return id;
+        }
+
         try
         {
-            if (TryCaptureShape(cursor, out var pixels, out var width, out var height, out var hotX, out var hotY)
-                && StudioCursorImage.EncodePng(pixels, width, height) is { } image)
+            if (_readShape(cursor) is { } shape)
             {
                 lock (_shapesGate)
                 {
                     id = (_shapes.Count + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                    _shapes.Add(new StudioCursorShape
-                    {
-                        Id = id,
-                        Image = image,
-                        Width = width / _scale,
-                        Height = height / _scale,
-                        HotX = hotX / _scale,
-                        HotY = hotY / _scale,
-                    });
+                    _shapes.Add(shape with { Id = id });
                 }
             }
             else
@@ -167,6 +222,19 @@ internal sealed partial class StudioPointerSampler : IDisposable
         _shapeIds[cursor] = id;
         return id;
     }
+
+    private StudioCursorShape? ReadSystemShape(nint cursor) =>
+        TryCaptureShape(cursor, out var pixels, out var width, out var height, out var hotX, out var hotY)
+        && StudioCursorImage.EncodePng(pixels, width, height) is { } image
+            ? new StudioCursorShape
+            {
+                Image = image,
+                Width = width / _scale,
+                Height = height / _scale,
+                HotX = hotX / _scale,
+                HotY = hotY / _scale,
+            }
+            : null;
 
     /// <summary>
     /// Draws a cursor at its own size on black and on white and works out its straight-alpha
@@ -212,7 +280,7 @@ internal sealed partial class StudioPointerSampler : IDisposable
             }
         }
 
-        if (width <= 0 || height <= 0 || width > 1024 || height > 1024)
+        if (width <= 0 || height <= 0 || width > StudioCursorImage.MaximumSide || height > StudioCursorImage.MaximumSide)
         {
             return false;
         }
