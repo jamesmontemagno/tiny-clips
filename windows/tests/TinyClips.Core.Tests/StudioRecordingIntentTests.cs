@@ -5,9 +5,19 @@ using TinyClips.Core.Studio;
 
 namespace TinyClips.Core.Tests;
 
-public sealed class StudioRecordingIntentTests
+public sealed class StudioRecordingIntentTests : IDisposable
 {
     private const string Version = "1.9.0";
+
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "TinyClipsIntentTests", Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root))
+        {
+            Directory.Delete(_root, recursive: true);
+        }
+    }
 
     [Theory]
     [InlineData(VideoRecordingCommand.StudioRecording, true)]
@@ -93,20 +103,30 @@ public sealed class StudioRecordingIntentTests
     }
 
     [Fact]
-    public void StudioRecording_UsesTheSavedLookAndAppVersion()
+    public void StudioRecording_UsesTheDefaultStyleAndAppVersion()
     {
-        var settings = new CaptureSettings(new TestSettingsService())
-        {
-            StudioDefaultLook = new StudioLook(new StudioCanvas { Padding = 0.2 }, new StudioScreenStyle(), new StudioCameraStyle()),
-        };
-        var intent = new StudioRecordingIntent(settings);
+        var settings = new CaptureSettings(new TestSettingsService());
+        var catalog = NewCatalog(settings);
+        var saved = catalog.Create("Roomy", new StudioStyle { Canvas = new StudioStyleCanvas { Padding = 0.2 } });
+        catalog.SetDefault(saved.Id);
+        var intent = new StudioRecordingIntent(catalog);
 
         intent.Begin(VideoRecordingCommand.StudioRecording);
         var options = intent.CreateOptions(Version);
 
         Assert.True(options.RecordForStudio);
         Assert.Equal(Version, options.AppVersion);
-        Assert.Equal(0.2, Assert.IsType<StudioLook>(options.Look).Canvas.Padding);
+        Assert.Equal(0.2, Assert.IsType<StudioStyle>(options.Style).Canvas.Padding);
+    }
+
+    [Fact]
+    public void StudioRecording_WithoutADefaultStyleKeepsTheBuiltInLook()
+    {
+        var intent = Create();
+
+        intent.Begin(VideoRecordingCommand.StudioRecording);
+
+        Assert.Null(intent.CreateOptions(Version).Style);
     }
 
     [Fact]
@@ -137,7 +157,10 @@ public sealed class StudioRecordingIntentTests
         Assert.Same(VideoRecordingOptions.Default, intent.CreateOptions(Version));
     }
 
-    private static StudioRecordingIntent Create() => new(new CaptureSettings(new TestSettingsService()));
+    private StudioStyleCatalog NewCatalog(ICaptureSettings? settings = null) =>
+        new(Path.Combine(_root, "StudioStyles.json"), settings);
+
+    private StudioRecordingIntent Create() => new(NewCatalog());
 
     private sealed class TestSettingsService : ISettingsService
     {

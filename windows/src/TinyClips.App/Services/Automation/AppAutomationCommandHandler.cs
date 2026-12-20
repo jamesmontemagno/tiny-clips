@@ -72,6 +72,15 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
         "studio.plan.template.import",
         "studio.plan.template.export",
         "studio.plan.template.delete",
+        "studio.style.list",
+        "studio.style.get",
+        "studio.style.save",
+        "studio.style.apply",
+        "studio.style.delete",
+        "screenshot.style.list",
+        "screenshot.style.get",
+        "screenshot.style.save",
+        "screenshot.style.delete",
         "studio.zoom.suggest",
         "studio.export.options",
         "studio.export",
@@ -142,9 +151,11 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
                 or "studio.plan.take.select" or "studio.plan.take.delete" or "studio.plan.segment.import"
                 or "studio.plan.template.list" or "studio.plan.template.get" or "studio.plan.template.save"
                 or "studio.plan.template.import" or "studio.plan.template.export" or "studio.plan.template.delete"
+                or "studio.style.list" or "studio.style.get" or "studio.style.save" or "studio.style.delete"
+                or "screenshot.style.list" or "screenshot.style.get" or "screenshot.style.save" or "screenshot.style.delete"
                 => await OnUiAsync(() => _app.ExecuteTimelineCommandAsync(context, cancellationToken), cancellationToken),
             "studio.projects.list" or "studio.project.open" or "studio.project.get" or "studio.project.saveCopy" or "studio.project.edit"
-                or "studio.project.openFolder" or "studio.project.delete"
+                or "studio.project.openFolder" or "studio.project.delete" or "studio.style.apply"
                 or "studio.zoom.suggest" or "studio.export.options" or "studio.export"
                 or "studio.captions.check" or "studio.captions.import" or "studio.captions.fix" or "studio.captions.export"
                 or "studio.captions.models" or "studio.captions.generate"

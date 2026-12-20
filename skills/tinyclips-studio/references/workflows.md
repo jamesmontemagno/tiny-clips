@@ -62,4 +62,15 @@ Check `tinyclips_status.commands` (CLI: `tinyclips status`) for `studio.plan.get
 - A plan with nothing recorded yet (`planOnly: true`) can't be exported; record or import a segment first.
 - Save a plan for reuse with `studio.plan.template.save`, or pass a template file's text (not its path) to `studio.plan.template.import`. A name in use is a conflict unless `replace` is true. `studio.plan.template.export` writes a new `.tinyclips-plan.json` directly inside the video folder and needs `export`; `studio.plan.template.delete` needs `delete` and approval, and built-in templates can't be deleted.
 
+### Styles
+
+Check `tinyclips_status.commands` (CLI: `tinyclips status`) for `studio.style.list`. A Studio style is a saved look: background colors, framing, screen card, camera, click rings, caption look, and the colors **new** annotations get (`canvas.markDefaults`). It never holds media, crops, an image background, captions text or an on/off switch. A screenshot style is a separate, per-computer list for the screenshot editor.
+
+- List with `studio.style.list` (`styleId`, `isDefault`) and read one with `studio.style.get`. Both need `read`.
+- To match a Studio video to existing screenshots, call `screenshot.style.list`, then `studio.style.save` with `name` and `screenshotStyleId`. The result lists what was `exact`, `approximate` (padding, corners and shadow are scaled from pixels) and `skipped`; tell the user what was not brought over (stroke widths, fonts, outlines, badges, pens). Nothing stays linked.
+- To create a style from scratch, pass `style` with only the parts you want; the rest takes Studio defaults. To capture an existing project's look, pass its `projectId`. A name in use is a `conflict` unless `replace` is true.
+- Apply with `studio.style.apply`: `projectId`, `expectedModifiedAt`, `expectedRevision` from `studio.project.get`, `styleId`, and optionally `sections` (`background`, `frame`, `screen`, `camera`, `marks`, `clicks`, `captions`). Without `sections`, everything except `frame` applies, so a style does not reshape the picture unless you ask. Read the result's `applied` and `skipped`: an image background is kept (`image`), and on a multi-clip project only `background`, `frame` and `marks` apply (`multiClip`). Existing annotations are unchanged; `marks` only sets the colors of annotations added later. Refresh the tokens from the result.
+- To make a screenshot style from a palette, call `screenshot.style.save`; to inspect one, `screenshot.style.get` (a `customized` style returns only its closest palette, and replacing it needs `replace: true`).
+- `studio.style.delete` and `screenshot.style.delete` need `delete` and in-app approval. The default style new recordings start from is set only in the app.
+
 Source-local times are seconds on the source recording timeline. Zoom focus coordinates are normalized from the top left. The [project format](https://github.com/jamesmontemagno/tiny-clips/blob/main/docs/studio-project-format.md) is available online; no repository checkout is required.

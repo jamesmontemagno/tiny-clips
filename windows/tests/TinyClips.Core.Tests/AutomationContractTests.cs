@@ -210,6 +210,28 @@ public sealed class AutomationContractTests
             Assert.Equal(scope, command.Scope);
         }
 
+        var styleScopes = new Dictionary<string, string>
+        {
+            ["studio.style.list"] = "read",
+            ["studio.style.get"] = "read",
+            ["studio.style.save"] = "edit",
+            ["studio.style.apply"] = "edit",
+            ["studio.style.delete"] = "delete",
+            ["screenshot.style.list"] = "read",
+            ["screenshot.style.get"] = "read",
+            ["screenshot.style.save"] = "edit",
+            ["screenshot.style.delete"] = "delete",
+        };
+        foreach (var (name, scope) in styleScopes)
+        {
+            Assert.True(contract.TryGetCommand(name, out var command), name);
+            Assert.Equal(scope, command.Scope);
+        }
+
+        Assert.True(contract.TryGetCommand("studio.style.apply", out var apply));
+        Assert.True(apply.Parameters["expectedModifiedAt"].Required);
+        Assert.True(apply.Parameters["expectedRevision"].Required);
+
         Assert.True(contract.TryGetCommand("studio.plan.segment.record", out var record));
         Assert.Equal(["edit"], record.AdditionalScopes);
         Assert.Contains("windowArea", record.Parameters["mode"].AllowedValues!);

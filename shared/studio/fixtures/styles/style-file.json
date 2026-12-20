@@ -1,0 +1,547 @@
+{
+  "description": "Portable Studio style files (docs/studio-style-format.md). Each case reads `file` (a JSON object; `nameRepeat` and `descriptionRepeat` stand for a name or description of `count` copies of `text`). A valid file is read and written again with the portable writer; `written` maps a dotted path in the written JSON to its value, and `absent` lists paths that must not be there. An invalid file is rejected, and the message must contain `error` ignoring case.",
+  "cases": [
+    {
+      "name": "minimal",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Minimal"
+      },
+      "expected": {
+        "valid": true,
+        "written": {
+          "format": "tinyclips-studio-style",
+          "version": 1,
+          "name": "Minimal",
+          "canvas.aspect": "auto",
+          "canvas.padding": 0.06,
+          "canvas.background.style": "gradient",
+          "canvas.background.primary": "#2687E8",
+          "canvas.background.secondary": "#2EE0BF",
+          "canvas.background.gradientDirectionDegrees": 45,
+          "screen.cornerRadius": 0.02,
+          "screen.shadow": 0.5,
+          "camera.shape": "circle",
+          "camera.cornerRadius": 0.12,
+          "camera.mirror": true,
+          "camera.borderWidth": 0,
+          "camera.borderColor": "#FFFFFF",
+          "camera.shadow": 0.35,
+          "camera.cutout": "none",
+          "clicks.color": "#0A84FF",
+          "clicks.size": 40,
+          "clicks.strokeWidth": 3,
+          "clicks.opacity": 0.85,
+          "clicks.duration": 0.45,
+          "captions.size": "medium",
+          "captions.position": "bottom",
+          "captions.appearance": "classicOutline"
+        },
+        "absent": [
+          "description",
+          "canvas.markDefaults",
+          "canvas.size",
+          "canvas.background.image",
+          "canvas.background.preset",
+          "screen.crop",
+          "camera.crop",
+          "clicks.enabled",
+          "captions.enabled"
+        ]
+      }
+    },
+    {
+      "name": "full",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Product docs",
+        "description": "Navy gradient, orange marks.",
+        "canvas": {
+          "aspect": "landscape16x9",
+          "padding": 0.08,
+          "background": {
+            "style": "gradient",
+            "primary": "#0b1f3a",
+            "secondary": "#1D4ED8",
+            "gradientDirectionDegrees": 60
+          },
+          "markDefaults": {
+            "arrow": {
+              "fill": "#f97316"
+            },
+            "shape": {
+              "fill": "#F97316",
+              "shapeFill": "#FFD500",
+              "shapeFillOpacity": 0.38
+            },
+            "callout": {
+              "fill": "#0B1F3A",
+              "textColor": "#FFFFFF"
+            },
+            "text": {
+              "fill": "#0B1F3A",
+              "textColor": "#FFFFFF",
+              "fillOpacity": 0.9
+            }
+          }
+        },
+        "screen": {
+          "cornerRadius": 0.03,
+          "shadow": 0.4
+        },
+        "camera": {
+          "shape": "roundedRectangle",
+          "cornerRadius": 0.2,
+          "mirror": false,
+          "borderWidth": 0.004,
+          "borderColor": "#ffffff",
+          "shadow": 0.3,
+          "cutout": "blur"
+        },
+        "clicks": {
+          "color": "#F97316",
+          "size": 48,
+          "strokeWidth": 4,
+          "opacity": 0.9,
+          "duration": 0.5
+        },
+        "captions": {
+          "size": "large",
+          "position": "top",
+          "appearance": "contrastPanel"
+        }
+      },
+      "expected": {
+        "valid": true,
+        "written": {
+          "name": "Product docs",
+          "description": "Navy gradient, orange marks.",
+          "canvas.aspect": "landscape16x9",
+          "canvas.padding": 0.08,
+          "canvas.background.primary": "#0B1F3A",
+          "canvas.background.gradientDirectionDegrees": 60,
+          "canvas.markDefaults.arrow.fill": "#F97316",
+          "canvas.markDefaults.shape.shapeFill": "#FFD500",
+          "canvas.markDefaults.shape.shapeFillOpacity": 0.38,
+          "canvas.markDefaults.callout.textColor": "#FFFFFF",
+          "canvas.markDefaults.text.fillOpacity": 0.9,
+          "screen.cornerRadius": 0.03,
+          "camera.shape": "roundedRectangle",
+          "camera.mirror": false,
+          "camera.borderColor": "#FFFFFF",
+          "camera.cutout": "blur",
+          "clicks.size": 48,
+          "captions.size": "large",
+          "captions.position": "top",
+          "captions.appearance": "contrastPanel"
+        },
+        "absent": []
+      }
+    },
+    {
+      "name": "image-background-becomes-solid",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Image",
+        "canvas": {
+          "background": {
+            "style": "image",
+            "preset": "ocean",
+            "primary": "#112233",
+            "secondary": null,
+            "image": "background-0123456789abcdef.jpg"
+          }
+        }
+      },
+      "expected": {
+        "valid": true,
+        "written": {
+          "canvas.background.style": "solid",
+          "canvas.background.primary": "#112233"
+        },
+        "absent": [
+          "canvas.background.image",
+          "canvas.background.preset"
+        ]
+      }
+    },
+    {
+      "name": "image-background-with-secondary-becomes-gradient",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Image gradient",
+        "canvas": {
+          "background": {
+            "style": "image",
+            "primary": "#112233",
+            "secondary": "#445566",
+            "image": "x.jpg"
+          }
+        }
+      },
+      "expected": {
+        "valid": true,
+        "written": {
+          "canvas.background.style": "gradient",
+          "canvas.background.primary": "#112233",
+          "canvas.background.secondary": "#445566"
+        },
+        "absent": [
+          "canvas.background.image"
+        ]
+      }
+    },
+    {
+      "name": "invalid-mark-colors-and-opacity",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Marks",
+        "canvas": {
+          "markDefaults": {
+            "arrow": {
+              "fill": "red"
+            },
+            "text": {
+              "fill": "#abcdef",
+              "textColor": "#12345678",
+              "fillOpacity": 2
+            }
+          }
+        }
+      },
+      "expected": {
+        "valid": true,
+        "written": {
+          "canvas.markDefaults.text.fill": "#ABCDEF",
+          "canvas.markDefaults.text.fillOpacity": 1
+        },
+        "absent": [
+          "canvas.markDefaults.arrow",
+          "canvas.markDefaults.text.textColor"
+        ]
+      }
+    },
+    {
+      "name": "crops-size-and-unknown-properties-are-dropped",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Dropped",
+        "extra": 1,
+        "canvas": {
+          "size": {
+            "width": 1280,
+            "height": 720
+          },
+          "newThing": true
+        },
+        "screen": {
+          "crop": {
+            "x": 0.1,
+            "y": 0.1,
+            "width": 0.5,
+            "height": 0.5
+          }
+        },
+        "camera": {
+          "crop": {
+            "x": 0.1,
+            "y": 0.1,
+            "width": 0.5,
+            "height": 0.5
+          }
+        },
+        "clicks": {
+          "enabled": false
+        },
+        "captions": {
+          "enabled": true
+        }
+      },
+      "expected": {
+        "valid": true,
+        "written": {
+          "name": "Dropped"
+        },
+        "absent": [
+          "extra",
+          "canvas.size",
+          "canvas.newThing",
+          "screen.crop",
+          "camera.crop",
+          "clicks.enabled",
+          "captions.enabled"
+        ]
+      }
+    },
+    {
+      "name": "unknown-enumerations-read-as-defaults",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Enums",
+        "canvas": {
+          "aspect": "wide"
+        },
+        "camera": {
+          "shape": "star",
+          "cutout": "melt"
+        },
+        "captions": {
+          "size": "huge",
+          "position": "middle",
+          "appearance": "fancy"
+        }
+      },
+      "expected": {
+        "valid": true,
+        "written": {
+          "canvas.aspect": "auto",
+          "camera.shape": "circle",
+          "camera.cutout": "none",
+          "captions.size": "medium",
+          "captions.position": "bottom",
+          "captions.appearance": "classicOutline"
+        },
+        "absent": []
+      }
+    },
+    {
+      "name": "name-is-trimmed",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "  Trimmed  "
+      },
+      "expected": {
+        "valid": true,
+        "written": {
+          "name": "Trimmed"
+        },
+        "absent": []
+      }
+    },
+    {
+      "name": "wrong-format",
+      "file": {
+        "format": "tinyclips-plan-template",
+        "version": 1,
+        "name": "Not a style"
+      },
+      "expected": {
+        "valid": false,
+        "error": "format"
+      }
+    },
+    {
+      "name": "missing-format",
+      "file": {
+        "version": 1,
+        "name": "No format"
+      },
+      "expected": {
+        "valid": false,
+        "error": "format"
+      }
+    },
+    {
+      "name": "newer-version",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 2,
+        "name": "Newer"
+      },
+      "expected": {
+        "valid": false,
+        "error": "newer version"
+      }
+    },
+    {
+      "name": "blank-name",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "   "
+      },
+      "expected": {
+        "valid": false,
+        "error": "name"
+      }
+    },
+    {
+      "name": "name-too-long",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "nameRepeat": {
+          "text": "a",
+          "count": 101
+        }
+      },
+      "expected": {
+        "valid": false,
+        "error": "name"
+      }
+    },
+    {
+      "name": "name-at-the-limit",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "nameRepeat": {
+          "text": "a",
+          "count": 100
+        }
+      },
+      "expected": {
+        "valid": true,
+        "written": {},
+        "absent": []
+      }
+    },
+    {
+      "name": "name-with-a-line-break",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "one\ntwo"
+      },
+      "expected": {
+        "valid": false,
+        "error": "name"
+      }
+    },
+    {
+      "name": "description-too-long",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Long",
+        "descriptionRepeat": {
+          "text": "d",
+          "count": 501
+        }
+      },
+      "expected": {
+        "valid": false,
+        "error": "description"
+      }
+    },
+    {
+      "name": "wrong-type",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Typed",
+        "canvas": {
+          "padding": "wide"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "error": "padding"
+      }
+    },
+    {
+      "name": "values-above-their-range-are-clamped",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Ranges",
+        "canvas": {
+          "padding": 5,
+          "background": {
+            "style": "gradient",
+            "primary": "#112233",
+            "secondary": "#445566",
+            "gradientDirectionDegrees": 720
+          }
+        },
+        "screen": {
+          "cornerRadius": 1,
+          "shadow": 10
+        },
+        "camera": {
+          "cornerRadius": 2,
+          "borderWidth": 1,
+          "shadow": 4
+        },
+        "clicks": {
+          "size": 900,
+          "strokeWidth": 50,
+          "opacity": 3,
+          "duration": 9
+        }
+      },
+      "expected": {
+        "valid": true,
+        "written": {
+          "canvas.padding": 0.4,
+          "canvas.background.gradientDirectionDegrees": 360,
+          "screen.cornerRadius": 0.2,
+          "screen.shadow": 1,
+          "camera.cornerRadius": 0.5,
+          "camera.borderWidth": 0.02,
+          "camera.shadow": 1,
+          "clicks.size": 200,
+          "clicks.strokeWidth": 12,
+          "clicks.opacity": 1,
+          "clicks.duration": 2
+        }
+      }
+    },
+    {
+      "name": "values-below-their-range-are-clamped",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Ranges",
+        "canvas": {
+          "padding": -1,
+          "background": {
+            "style": "gradient",
+            "primary": "#112233",
+            "secondary": "#445566",
+            "gradientDirectionDegrees": -30
+          }
+        },
+        "screen": {
+          "cornerRadius": -1,
+          "shadow": -10
+        },
+        "camera": {
+          "cornerRadius": -2,
+          "borderWidth": -1,
+          "shadow": -4
+        },
+        "clicks": {
+          "size": 1,
+          "strokeWidth": 0,
+          "opacity": 0,
+          "duration": 0
+        }
+      },
+      "expected": {
+        "valid": true,
+        "written": {
+          "canvas.padding": 0,
+          "canvas.background.gradientDirectionDegrees": 0,
+          "screen.cornerRadius": 0,
+          "screen.shadow": 0,
+          "camera.cornerRadius": 0,
+          "camera.borderWidth": 0,
+          "camera.shadow": 0,
+          "clicks.size": 10,
+          "clicks.strokeWidth": 1,
+          "clicks.opacity": 0.1,
+          "clicks.duration": 0.1
+        }
+      }
+    }
+  ]
+}

@@ -134,21 +134,18 @@ internal sealed partial class WindowChecks
             wrong.Count == 0 && undoBefore == false && undoAfter == false,
             wrong.Count == 0 ? $"{string.Join("; ", steps)}; Undo was enabled before the first choice: {undoBefore}, and after the two Undo: {undoAfter}" : string.Join(" | ", wrong));
 
-        // The choice belongs to the camera's styling: it goes when the layout hides the camera, comes back with it, is saved with the project, and is part of a saved look.
-        Timeline.Mark("3: the camera's background, hidden, saved, and in a saved look");
+        // The choice belongs to the camera's styling: it goes when the layout hides the camera, comes back with it, is saved with the project, and is part of a Studio style taken from the project.
+        Timeline.Mark("3: the camera's background, hidden, saved, and in a style");
         Find(editor, "StudioLayoutScreen")?.Select();
         var hidden = Until(() => all.Where(id => editor.Root.Find(id) is not null).ToArray(), there => there.Length == 0, 2);
         Find(editor, "StudioLayoutBubble")?.Select();
         var back = Shows(StudioCameraCutout.Remove);
         var saved = Until(() => _services.Store.Load(editor.Id).Camera.Cutout, cutout => cutout == StudioCameraCutout.Remove, 3, 100);
-        var lookBefore = _services.Settings.StudioDefaultLook;
-        var pressed = Invoke(editor, "StudioSaveDefaultLookButton");
-        var look = Until(() => _services.Settings.StudioDefaultLook, now => now?.Camera.Cutout == StudioCameraCutout.Remove, 1.5);
-        _services.Settings.StudioDefaultLook = lookBefore;
+        var styled = StudioStyle.FromProject(_services.Store.Load(editor.Id)).Camera.Cutout;
         _report.Check(
-            "the Camera background choice is hidden with the camera's other styling in the layout that shows the screen only, and is back, as it was left, in a layout with the camera; the editor saves it with the project, and Save as default look takes it into the look",
-            hidden.Length == 0 && back is null && saved == StudioCameraCutout.Remove && pressed && look?.Camera.Cutout == StudioCameraCutout.Remove,
-            back ?? $"in the screen-only layout: {(hidden.Length == 0 ? "the choice is gone" : "still there: " + string.Join(", ", hidden))}; the project file holds {saved}; the saved look holds {look?.Camera.Cutout.ToString() ?? "no look"}");
+            "the Camera background choice is hidden with the camera's other styling in the layout that shows the screen only, and is back, as it was left, in a layout with the camera; the editor saves it with the project, and a Studio style taken from the project holds it",
+            hidden.Length == 0 && back is null && saved == StudioCameraCutout.Remove && styled == StudioCameraCutout.Remove,
+            back ?? $"in the screen-only layout: {(hidden.Length == 0 ? "the choice is gone" : "still there: " + string.Join(", ", hidden))}; the project file holds {saved}; the style taken from it holds {styled}");
         CloseQuietly(editor);
     }
 }

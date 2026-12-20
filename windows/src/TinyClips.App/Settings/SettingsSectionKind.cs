@@ -14,6 +14,7 @@ public enum SettingsSectionKind
     Screenshot,
     Video,
     Studio,
+    Styles,
     Gif,
     MouseClicks,
     Teleprompter,

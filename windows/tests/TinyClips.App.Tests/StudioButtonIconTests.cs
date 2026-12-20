@@ -61,7 +61,6 @@ public sealed class StudioButtonIconTests
         ("StudioInspector.xaml", "StudioCaptionSplitButton", nameof(StudioGlyphs.SplitScene), "Split", "Split caption"),
         ("StudioInspector.xaml", "StudioCaptionMergeButton", nameof(StudioGlyphs.MergeCaptions), "Merge", "Merge with next caption"),
         ("StudioInspector.xaml", "StudioCaptionDeleteButton", nameof(StudioGlyphs.Delete), "Delete", "Delete caption"),
-        ("StudioInspector.xaml", "StudioSaveDefaultLookButton", nameof(StudioGlyphs.SaveDefaultLook), "Save as default look", "Save as default look"),
 
         // The project as a whole (#429): at the end of the Project panel, and under the message
         // of a project that cannot be shown. The menu of the Project button has the same four

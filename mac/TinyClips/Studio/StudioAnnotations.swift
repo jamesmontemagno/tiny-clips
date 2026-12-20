@@ -144,6 +144,30 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
     static let defaultHeight = 0.15
     static let defaultShapeFillOpacity = 0.35
 
+    /// Gives a new annotation the colors `canvas.markDefaults` sets for its kind. Redactions, emoji
+    /// and lenses have none, and what is not set stays as the annotation was made.
+    mutating func applyMarkDefaults(_ defaults: StudioMarkDefaults) {
+        switch kind {
+        case StudioAnnotationKind.arrow:
+            if let color = defaults.arrow.fill { fill = color }
+        case StudioAnnotationKind.callout:
+            if let color = defaults.callout.fill { fill = color }
+            if let color = defaults.callout.textColor { textColor = color }
+        case StudioAnnotationKind.text:
+            if let color = defaults.text.fill { fill = color }
+            if let color = defaults.text.textColor { textColor = color }
+            if let opacity = defaults.text.fillOpacity { fillOpacity = opacity }
+        case StudioAnnotationKind.checkmark, StudioAnnotationKind.xmark:
+            if let color = defaults.shape.fill { fill = color }
+        case _ where StudioAnnotationKind.isShape(kind):
+            if let color = defaults.shape.fill { fill = color }
+            if let color = defaults.shape.shapeFill { shapeFill = color }
+            if let opacity = defaults.shape.shapeFillOpacity { shapeFillOpacity = opacity }
+        default:
+            break
+        }
+    }
+
     /// `fillOpacity` as it is drawn: clamped, and 1 for every kind but text.
     var resolvedFillOpacity: Double {
         guard kind == StudioAnnotationKind.text, let fillOpacity, fillOpacity.isFinite else { return 1 }
@@ -1379,6 +1403,7 @@ extension StudioEditorModel {
             annotation.width = StudioCanvasMath.clamped(StudioAnnotation.defaultWidth * viewWidth, Self.minimumAreaSize, 1)
             annotation.height = StudioCanvasMath.clamped(StudioAnnotation.defaultHeight * viewHeight, Self.minimumAreaSize, 1)
         }
+        annotation.applyMarkDefaults(project.canvas.markDefaults)
         mutate { $0.overlays.annotations.append(annotation) }
         return StudioAnnotationEditResult(changed: true, index: project.overlays.annotations.count - 1)
     }

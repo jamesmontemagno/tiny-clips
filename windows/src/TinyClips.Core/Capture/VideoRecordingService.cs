@@ -2493,7 +2493,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
                 _settings.ShouldShowMouseClickVisuals(CaptureType.Video),
                 _settings.ShowBrandingOverlay,
                 _activeOptions.AppVersion ?? typeof(VideoRecordingService).Assembly.GetName().Version?.ToString() ?? string.Empty,
-                _activeOptions.Look,
+                _activeOptions.Style,
                 cameraCorners);
 
             // A named timeline event file is required on reopen. Publish only layers we saved.

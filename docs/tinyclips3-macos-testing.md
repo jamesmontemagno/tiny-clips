@@ -12,7 +12,7 @@ open mac/TinyClips.xcodeproj
 In [Xcode](../CONTRIBUTING.md#project-setup), run **TinyClips** (Cmd-R). Allow screen recording and microphone access. From the menu bar camera, open **Settings**:
 
 - **Video** and **GIF:** enable **Open trimmer after recording** and **Save immediately**.
-- **Screenshot → Styles → New style:** set a gradient, a tapered orange arrow, a blue rectangle and a bold oval callout. Switch between shapes and callouts to check that each keeps its own settings. Save the style.
+- **Settings → Styles → Screenshot → New style:** set a gradient, a tapered orange arrow, a blue rectangle and a bold oval callout. Switch between shapes and callouts to check that each keeps its own settings. Save the style.
 
 ## One recording, three outputs
 
@@ -39,6 +39,8 @@ In [Xcode](../CONTRIBUTING.md#project-setup), run **TinyClips** (Cmd-R). Allow s
 3. **Captions.** Start **Studio Recording** (**Record now** if prompted). Record five seconds with the mic on and say "Click Cancel." Mute the original, rewind and use **Audio → Add Narration** to say "Click Save." On supported Macs (macOS 26+), choose **Captions → Generate Captions → Finished video**. Expect "Save," not "Cancel." Otherwise use **Import finished subtitles** with an SRT or WebVTT file.
 
    Correct a line and **Apply**. Fresh Studio recordings need no v4 upgrade; trimmer drafts do. Toggle **Show in video**: the movie changes, but **Export subtitles** works either way. Mute narration and expect a review warning.
+
+4. **Styles.** In **Settings → Styles → Screenshot**, make or pick a style with an orange arrow and a navy gradient. Under **Studio**, choose **New from screenshot style**. Expect the backdrop, frame shape and mark colors to match, and a summary listing what did not carry over. Make it the default and record a Studio clip: the background and new arrows should already match. In the Studio editor, open **Styles**, turn off **Screen** and **Camera**, preview, then **Apply**. Undo should restore everything in one step, and an arrow you drew earlier should keep its color. Save the project, rename or delete the style, and reopen it: the look stays.
 
 ## Timed GIF
 

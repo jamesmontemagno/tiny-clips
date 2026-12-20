@@ -229,6 +229,9 @@ public sealed class StudioWindowService : IStudioProjectHost
     /// </summary>
     public StudioPlanTemplateStore? PlanTemplates { get; set; }
 
+    /// <summary>Where saved Studio styles are kept. Set by the app; each editor opened after it is set offers them.</summary>
+    public StudioStyleCatalog? StyleCatalog { get; set; }
+
     bool IStudioProjectHost.CanRecordSegment => _editorHiddenForRecording is null && CanRecordStudioSegment();
 
     /// <summary>
@@ -534,6 +537,7 @@ public sealed class StudioWindowService : IStudioProjectHost
             viewModel.CaptionNotificationRequested += OnCaptionNotificationRequested;
             viewModel.StateChanged += OnEditorStateChanged;
             viewModel.Templates = PlanTemplates;
+            viewModel.StyleCatalog = StyleCatalog;
             viewModel.Microphones = Microphones;
             viewModel.RecordNarration = RecordNarration;
             global::TinyClips.Core.Capture.CaptureFlowTrace.Mark("studio window: view model created");

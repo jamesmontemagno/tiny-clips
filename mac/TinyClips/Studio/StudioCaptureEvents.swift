@@ -289,7 +289,7 @@ enum StudioCaptureEvents {
         clickOverlay: StudioClickOverlay,
         branding: Bool,
         appVersion: String,
-        look: StudioLook? = nil,
+        style: StudioStyle? = nil,
         cameraCorners: [StudioCameraCornerEvent] = [],
         layoutMarkers: [StudioLayoutMarker] = []
     ) -> StudioProjectCreationRequest {
@@ -312,7 +312,7 @@ enum StudioCaptureEvents {
             clickOverlay: clickOverlay,
             branding: branding,
             appVersion: appVersion,
-            look: look,
+            style: style,
             cameraCorners: cameraCorners,
             layoutMarkers: layoutMarkers
         )

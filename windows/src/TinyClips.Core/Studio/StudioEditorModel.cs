@@ -585,23 +585,13 @@ public sealed partial class StudioEditorModel
     public StudioLayout EffectiveLayout => HasCamera ? CurrentScene.Layout : StudioLayout.Screen;
 
     /// <summary>
-    /// The styling to save as a default. A look never carries a crop, nor a background image: the
-    /// image is a file in this project's folder, so a look made over one keeps its colors instead.
+    /// The look of this project as a style, for Save current as style: the selected clip's screen,
+    /// camera and click rings, and the captions that are drawn (a finished caption track's, when it is
+    /// the one in use). An image background becomes the colors under it, because the image is a file
+    /// of this project.
     /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "WFO2000", Justification = "A snapshot of the current editable project; caching would retain stale styles.")]
-    public StudioLook CurrentLook => new(
-        Project.Canvas with { Size = null, Background = WithoutImage(Project.Canvas.Background) },
-        Project.Screen with { Crop = null },
-        Project.Camera with { Crop = null });
-
-    private static StudioBackground WithoutImage(StudioBackground background) => background.Style == StudioBackgroundStyle.Image
-        ? background with
-        {
-            Style = background.Secondary is null ? StudioBackgroundStyle.Solid : StudioBackgroundStyle.Gradient,
-            Preset = null,
-            Image = null,
-        }
-        : background with { Image = null };
+    public StudioStyle CurrentStyle => StudioStyle.FromProject(Project, EditingCaptionOverlay);
 
     // Time
 
@@ -1532,18 +1522,49 @@ public sealed partial class StudioEditorModel
     public void SetBrandingEnabled(bool isEnabled) =>
         Mutate(project => project with { Overlays = project.Overlays with { Branding = isEnabled } });
 
-    // Looks
+    // Styles
 
-    /// <summary>Applies a saved look. Crops belong to one recording, so the project's own crops stay.</summary>
-    public void ApplyLook(StudioLook look)
+    /// <summary>
+    /// Copies <paramref name="style"/> into the project as one undo step; the project keeps no
+    /// reference to it. <paramref name="sections"/> defaults to <see cref="StudioStyleSections.Default"/>.
+    /// Crops, the canvas size, an image background, which layers are on, cues, annotations, scenes,
+    /// zooms, edits and audio stay as they are. Nothing is recorded to undo when the project would
+    /// not look different.
+    /// </summary>
+    /// <remarks>
+    /// The canvas sections are written to the project. The others go through the same path as the
+    /// inspector's controls, so a multi-clip project takes them on the selected clip, and the captions
+    /// section goes to the finished caption track while that is the one in use. A project that is only
+    /// a plan has nothing but a canvas.
+    /// </remarks>
+    public StudioStyleApplyResult ApplyStyle(StudioStyle style, IEnumerable<StudioStyleSection>? sections = null)
     {
-        ArgumentNullException.ThrowIfNull(look);
-        Mutate(project => project with
+        ArgumentNullException.ThrowIfNull(style);
+        style = StudioStyleDraft.Normalize(style);
+        _typingInAnnotation = null;
+        _choosingColorInAnnotation = null;
+        var application = StudioStyleApplier.Apply(Project, style, sections);
+        var local = application.Project;
+        var track = Manifest.Timeline?.FinishedCaptions is { Active: true } active ? active : null;
+        var onTrack = track is not null && application.Applied.Contains(StudioStyleSection.Captions);
+        if (onTrack)
         {
-            Canvas = (look.Canvas ?? new StudioCanvas()) with { Size = project.Canvas.Size },
-            Screen = (look.Screen ?? new StudioScreenStyle()) with { Crop = project.Screen.Crop },
-            Camera = (look.Camera ?? new StudioCameraStyle()) with { Crop = project.Camera.Crop },
-        });
+            local = local with { Overlays = local.Overlays with { Captions = Project.Overlays.Captions } };
+        }
+
+        var candidate = ComposeManifest(local);
+        if (onTrack)
+        {
+            candidate = candidate with
+            {
+                Timeline = candidate.Timeline! with
+                {
+                    FinishedCaptions = track! with { Overlay = StudioStyleApplier.WithCaptionLook(track.Overlay, style.Captions) },
+                },
+            };
+        }
+
+        return new StudioStyleApplyResult(application.Applied, application.Skipped, Commit(candidate));
     }
 
     // Bookkeeping
@@ -1859,17 +1880,21 @@ public sealed partial class StudioEditorModel
     {
         _typingInAnnotation = null;
         _choosingColorInAnnotation = null;
+        _ = Commit(ComposeManifest(change(Project)));
+    }
+
+    private bool Commit(StudioProject candidate)
+    {
         var before = EditableState;
-        var candidate = ComposeManifest(change(Project));
         if (before.ContentEquals(StudioEditableState.From(candidate)))
         {
-            return;
+            return false;
         }
 
         // An edit that would leave a clip with nothing to play has no place on a timeline.
         if (candidate.SchemaVersion >= 2 && !HasValidTimeline(candidate))
         {
-            return;
+            return false;
         }
 
         Manifest = candidate;
@@ -1877,6 +1902,8 @@ public sealed partial class StudioEditorModel
         {
             PushUndo(before);
         }
+
+        return true;
     }
 
     private static bool HasValidTimeline(StudioProject project)

@@ -2346,14 +2346,14 @@ class CaptureManager: ObservableObject {
         case .template(let id, let templateNotice):
             (templateID, notice) = (id, templateNotice)
         }
-        let look = CaptureSettings.shared.studioDefaultLook
+        let style = StudioStyleCatalog.shared.defaultStyle()?.style
         let version = Self.appVersionString()
         Task { @MainActor in
             let result: Result<(String, String?), Error> = await Task.detached(priority: .userInitiated) {
                 Result {
                     let read = try templateID.map { try StudioPlanTemplateStore.makeDefault().get($0) }
                     let project = try StudioProjectStore.shared.createPlannedProject(
-                        name: "", template: read?.template, look: look, appVersion: version)
+                        name: "", template: read?.template, style: style, appVersion: version)
                     return (project.id, notice ?? read?.warningMessage)
                 }
             }.value
@@ -3690,7 +3690,7 @@ class CaptureManager: ObservableObject {
                         clickOverlayStyle: videoOverlayStyle,
                         branding: showBrandingOverlay,
                         appVersion: Self.appVersionString(),
-                        look: CaptureSettings.shared.studioDefaultLook,
+                        style: StudioStyleCatalog.shared.defaultStyle()?.style,
                         requiresCompleteLayers: isStudioSegment
                     )
                 } catch where isStudioSegment {

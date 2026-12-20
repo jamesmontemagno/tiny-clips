@@ -12,6 +12,9 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 - `recording.startGif` takes are no longer silently truncated on macOS or Windows: each runs until `recording.stop` or until it reaches its GIF capacity (at most 900 frames and 1/16 of memory up to 1 GiB), when it stops by itself exactly as if stopped. A take too large for even one frame fails to start with an error. No parameters changed; agents still cannot choose the app's 5 s or 10 s lengths.
 
 ### Added
+- `studio.style.list`, `studio.style.get`, `studio.style.save`, `studio.style.apply` and `studio.style.delete` manage Studio styles and apply one to a project in a single undoable edit. `studio.style.save` can start from a project's current look or from a screenshot style. `studio.style.apply` applies the `background`, `frame`, `screen`, `camera`, `marks`, `clicks` and `captions` sections you choose and reports what it skipped. `delete` needs the `delete` scope and in-app approval.
+- `screenshot.style.list`, `screenshot.style.get`, `screenshot.style.save` and `screenshot.style.delete` manage saved screenshot styles from a palette of canvas and mark colors. `delete` needs the `delete` scope and in-app approval.
+- `studio.project.edit` accepts `canvas.markDefaults`, the colors new Studio annotations start with.
 - Stable Agent releases publish Tiny Clips to the official MCP Registry as `io.github.jamesmontemagno/tinyclips`. The listing installs the local macOS and Windows MCP server from NuGet; existing Agent Control and pairing requirements still apply.
 
 ## 0.6.0 - 2026-12-17

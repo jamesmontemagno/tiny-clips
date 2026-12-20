@@ -83,6 +83,11 @@ public static class StudioProjectJson
             project = StudioPlanReconciler.Reconcile(project);
         }
 
+        if (project.Canvas is { MarkDefaults: not null } canvas)
+        {
+            project = project with { Canvas = canvas with { MarkDefaults = StudioMarkDefaults.Normalize(canvas.MarkDefaults) } };
+        }
+
         var json = JsonSerializer.Serialize(project, StudioJsonContext.Default.StudioProject);
         if (project.SchemaVersion >= 2 || project.Timeline?.FinishedCaptions is not null)
         {
@@ -547,6 +552,7 @@ public static class StudioProjectJson
         {
             Aspect = HasNonNull(root, "canvas", "aspect") ? canvas.Aspect : defaultProject.Canvas.Aspect,
             Padding = HasNonNull(root, "canvas", "padding") ? canvas.Padding : defaultProject.Canvas.Padding,
+            MarkDefaults = StudioMarkDefaults.Normalize(canvas.MarkDefaults),
             Background = background with
             {
                 Style = HasNonNull(root, "canvas", "background", "style") ? background.Style : defaultProject.Canvas.Background.Style,
@@ -1163,7 +1169,6 @@ public static class StudioProjectJson
     ])]
 [JsonSerializable(typeof(StudioProject))]
 [JsonSerializable(typeof(StudioEvents))]
-[JsonSerializable(typeof(StudioLook))]
 internal sealed partial class StudioJsonContext : JsonSerializerContext;
 
 internal sealed class StudioNullAsDefaultInt32JsonConverter : JsonConverter<int>

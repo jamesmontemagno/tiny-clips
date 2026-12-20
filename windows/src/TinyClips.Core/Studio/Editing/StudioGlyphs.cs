@@ -85,9 +85,6 @@ public static class StudioGlyphs
     /// <summary>Show scene, on the Camera panel while the camera is hidden: the Scene panel's glyph.</summary>
     public static string ShowScene => StudioInspectorPanels.GetGlyph(StudioInspectorPanel.Scene);
 
-    /// <summary>Save as default look: a palette (Color).</summary>
-    public static string SaveDefaultLook => "\uE790";
-
     /// <summary>Save screen recording, on a project that cannot be shown: a disk (Save).</summary>
     public static string SaveRecording => "\uE74E";
 
@@ -100,6 +97,9 @@ public static class StudioGlyphs
     /// <summary>Save project: the disk that saves the screen recording.</summary>
     public static string SaveProject => SaveRecording;
 
+    /// <summary>Styles, on the Background panel: a palette (Color), apart from the panel's own glyph.</summary>
+    public static string Styles => "\uE790";
+
     /// <summary>Delete project: the bin of the other Delete buttons.</summary>
     public static string DeleteProject => Delete;
 
@@ -108,7 +108,7 @@ public static class StudioGlyphs
     [
         .. StudioInspectorPanels.All.Select(StudioInspectorPanels.GetGlyph),
         SplitScene, AddZoom, AddCut, AddSpeed, AddArrow, AddCallout, AddText, AddRectangle, AddEllipse, AddShape, AddRedaction, AddEmoji, AddMagnify, BringForward, SendBack, SuggestZooms, RemoveSuggestions, Delete, MergeCaptions,
-        TrimStart, TrimEnd, ResetCrop, ShowScene, SaveDefaultLook, SaveRecording, AddSilence, AddNarration,
-        OpenProject, OpenRecentProject, SaveProject, DeleteProject,
+        TrimStart, TrimEnd, ResetCrop, ShowScene, SaveRecording, AddSilence, AddNarration,
+        OpenProject, OpenRecentProject, SaveProject, DeleteProject, Styles,
     ];
 }

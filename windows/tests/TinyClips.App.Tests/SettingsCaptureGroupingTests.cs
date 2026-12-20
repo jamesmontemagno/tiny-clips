@@ -19,13 +19,14 @@ public sealed class SettingsCaptureGroupingTests
         Assert.Equal(
             ["ShowScreenshotCapturePickerAfterCaptureToggle", "SaveScreenshotToDiskToggle", "CopyScreenshotToggle", "ShowScreenshotEditorToggle", "ScreenshotEditorDefaultToolComboBox"],
             groups["After capture"]);
-        Assert.Equal(["ScreenshotStylePicker"], groups["Styles"]);
+        Assert.Empty(groups["Styles"]);
+        Assert.Contains("ManageScreenshotStylesButton", SettingsMarkup.AutomationIds("ScreenshotSettingsSection.xaml"));
     }
 
     [Fact]
     public void ScreenshotStyles_NameTheEditorControlsAndRequireASeparateDeleteConfirmation()
     {
-        var settings = SettingsMarkup.Elements("ScreenshotSettingsSection.xaml");
+        var settings = SettingsMarkup.Elements("ScreenshotStylesPanel.xaml");
         var delete = Assert.Single(settings, e => e.Attr(Id) == "DeleteScreenshotStyle");
         Assert.Null(delete.Attr("Click"));
         var confirm = Assert.Single(delete.Descendants(), e => e.Attr(Id) == "ConfirmDeleteScreenshotStyle");
@@ -174,7 +175,11 @@ public sealed class SettingsCaptureGroupingTests
             var controls = content.Descendants()
                 .Where(element => element.Name.LocalName is "ComboBox" or "Slider" or "NumberBox" or "ToggleSwitch")
                 .ToList();
-            Assert.NotEmpty(controls);
+            if (name != "Styles")
+            {
+                Assert.NotEmpty(controls);
+            }
+
             Assert.All(controls, control => Assert.False(string.IsNullOrWhiteSpace(control.Attr("AutomationProperties.Name"))));
             groups.Add(name, controls.Select(control => control.Attr(Id)!).ToArray());
         }

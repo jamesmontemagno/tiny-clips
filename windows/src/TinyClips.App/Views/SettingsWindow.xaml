@@ -97,6 +97,14 @@
                     Icon="TouchPointer"
                     Tag="MouseClicks" />
                 <NavigationViewItem
+                    AutomationProperties.AutomationId="StylesNavigationItem"
+                    Content="Styles"
+                    Tag="Styles">
+                    <NavigationViewItem.Icon>
+                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE790;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem
                     AutomationProperties.AutomationId="HotkeysNavigationItem"
                     Content="Hotkeys"
                     Icon="Keyboard"

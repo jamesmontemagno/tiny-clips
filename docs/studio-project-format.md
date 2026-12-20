@@ -98,6 +98,7 @@ A recording's frames are not always evenly spaced. The macOS recorder writes a f
 | `background.secondary` | color or null | `#2EE0BF` | | |
 | `background.gradientDirectionDegrees` | number | 45 | 0 to 360 | Direction from primary to secondary in frame pixel space; 0 is left to right and 90 is top to bottom |
 | `background.image` | string or null | null | | File name relative to the project folder |
+| `markDefaults` | object | absent | | Colors for **new** annotations: optional `arrow`, `shape`, `callout` and `text` objects of `#RRGGBB` colors and opacities. Absent means the built-in styles. See [studio-style-format.md](studio-style-format.md#canvasmarkdefaults) |
 
 Background drawing: `none` is black. `solid` fills with `primary`. `gradient` uses `gradientDirectionDegrees` from `primary` to `secondary`, matching the screenshot editors. `image` is aspect-filled and falls back to `primary` if the file is missing.
 
@@ -265,7 +266,7 @@ Paste preserves normalized geometry and screen/frame attachment exactly, generat
 
 The **natural canvas size** is the output size before any export scaling.
 
-New Studio projects, including empty plans and projects started from a video, have a `canvas.size` of 1920 × 1080. This belongs to the project, not the first take or a saved look. With `aspect: "auto"`, the natural size is exactly `canvas.size`; cropping or changing clips does not resize it. For an explicit aspect, keep the base frame's long edge and compute the other dimension from the requested ratio, rounding to an even pixel. Picking a canvas size in the editor sets the aspect to Auto. Source videos keep their recorded resolution, and the screen layer aspect-fits within the frame.
+New Studio projects, including empty plans and projects started from a video, have a `canvas.size` of 1920 × 1080. This belongs to the project, not the first take or a saved style. With `aspect: "auto"`, the natural size is exactly `canvas.size`; cropping or changing clips does not resize it. For an explicit aspect, keep the base frame's long edge and compute the other dimension from the requested ratio, rounding to an even pixel. Picking a canvas size in the editor sets the aspect to Auto. Source videos keep their recorded resolution, and the screen layer aspect-fits within the frame.
 
 Existing projects with no `canvas.size` keep this source-based calculation:
 
@@ -889,7 +890,7 @@ When importing a take or a linked recording, keep the actual manifest for revisi
 - One scene at 0: `bubble` at the corner the recording used, size 0.24, when there is a camera; otherwise `screen`.
 - `trimStart = max(0, camera.startOffset)` with a camera, otherwise 0. If the camera started at or after the end of a short screen recording, keep the screen untrimmed rather than creating an unplayable clip.
 - Click overlay values and branding come from the app's settings at the moment the project is created.
-- When the user saves a look as the default, it replaces the first two bullets. A look is the canvas (aspect, padding, background), the screen style, and the camera style. It never carries a crop, because a crop belongs to one recording.
+- When the user has made a Studio style the default (`studioDefaultStyleId`), it replaces the first two bullets and the click overlay values, and its caption look and `canvas.markDefaults` are applied too, all seven sections of [studio-style-format.md](studio-style-format.md). The click overlay's `enabled` still comes from the settings. A style never carries a crop, because a crop belongs to one recording. With no default, or one that no longer exists, the built-in values above apply.
 
 The classic look, matching a recording made without Studio, is background `none`, padding 0, screen `cornerRadius` 0, and screen `shadow` 0.
 
@@ -1124,7 +1125,7 @@ A `.tinyclips` file larger than 16 MB is refused unread; one a writer wrote is a
 
 **Selected recording** (the default) uses `captions.cues` in section 3. Their times are source time, so a trim, a cut, or a speed change never calls for a new transcription. What a video shows is worked out from the cues and the time map by section 15.2. A file and a drawn caption both come from there. **Finished video** uses the same resolver with a different clock and a separate track (§19).
 
-`captions` and `overlays.captions` are not part of a look, are undone and redone with the other edits, and go with a project saved as a folder. A reader from before captions keeps both as properties it does not recognize (section 2) and shows no captions.
+A Studio style carries only the caption look (`size`, `position`, `appearance` of `overlays.captions`), never cues. `captions` and `overlays.captions` are undone and redone with the other edits, and go with a project saved as a folder. A reader from before captions keeps both as properties it does not recognize (section 2) and shows no captions.
 
 ### 15.2 From cues to captions
 
@@ -1378,7 +1379,7 @@ A `TimelineClip` contains `{ "id", "sourceId", "name", "sourceStart", "sourceEnd
 
 Project time is the clip's project start plus its section-7 time map. At the incoming clip's start, including the start of a dissolve, project transport and insertion target the incoming clip; clip-local editing can still address either visible source. The project end maps to the final clip's final source time. Trimming, reordering, and changing speed recalculate join bounds. No middle clip ever needs both neighbors on screen at once.
 
-The project canvas and default look stay stable across all clips. A source of a different size or orientation is fitted into that canvas; it must not stretch the picture or change export dimensions at a clip boundary. Per-clip style/layer values override defaults only for that clip. Export and preview must use the same mapping and cut/speed rules.
+The project canvas and default style stay stable across all clips. A source of a different size or orientation is fitted into that canvas; it must not stretch the picture or change export dimensions at a clip boundary. Per-clip style/layer values override defaults only for that clip. Export and preview must use the same mapping and cut/speed rules.
 
 When converting a flat v1 destination, preserve the root `sources.screen` display dimensions and output frame rate used for its canvas. The registry entry describes the actual file (coded dimensions and rotation); both can point to the same owned copy. Both apps record `mediaSources[].recordingBackgroundImage` as a plain project-relative filename when they snapshot a recording with a custom background asset. Include that asset in portable saves without replacing the destination's project-wide background. Keep media referenced by the registry even if its last clip is removed: undo or a later insertion may still need it.
 

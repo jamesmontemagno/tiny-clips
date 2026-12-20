@@ -55,7 +55,7 @@ In rail order. A recording without a camera has neither Scene nor Camera.
 | Timeline | **Speed** | Previous/next, Add Speed Change; for the selected one: the rate, **Timing** (Start, End, its length), the note about sound, Delete Speed Change |
 | Timeline | **Annotate** | Tools to add one, Previous/next, the list of annotations (top first); for the selected one: Text, Style chips, colors, Size, **Advanced** (Attach to, **Position**, **Timing**), Bring Forward, Send Back, Delete Annotation. Added since this brief, by `plans/studio-annotations.md` |
 | Rest | **Audio** | Mute, and the volume sliders a recording has. On Windows: Mute and one **Volume**, of the whole video (8 October 2026) |
-| Rest | **Project** | **Export** (Tiny Clips badge); **Storage** (Keep this project, with its reason written under it); **New Recordings** (Save as Default Look, with what it saves written under it) |
+| Rest | **Project** | **Export** (Tiny Clips badge); **Storage** (Keep this project, with its reason written under it) |
 
 What moved, so nothing is lost:
 
@@ -121,7 +121,7 @@ Mac strings, in title case as the Mac writes buttons. Windows keeps its own sent
   the scene notes, `SpeedSilentNote`, and so on.
 - The project format, the fixtures, the lanes, the transport row and its button names, the
   Studio menu, every key.
-- **Keep this project**, **Save as Default Look**, **Suggest Zooms**, **Remove Suggestions**: the
+- **Keep this project**, **Suggest Zooms**, **Remove Suggestions**: the
   owner's own terms or good as they were.
 
 ## What to do on Windows
