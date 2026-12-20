@@ -138,16 +138,31 @@ final class SaveServiceTests: XCTestCase {
         let destination = directoryURL.appendingPathComponent("copy.mp4")
         let bytes = Data([1, 2, 3, 4])
         try bytes.write(to: source)
-        XCTAssertThrowsError(try SaveService.saveCopy(of: source, to: source))
-        try SaveService.saveCopy(of: source, to: destination)
+        XCTAssertThrowsError(try SaveService.saveCopy(of: source, to: source, replacing: nil))
+        try SaveService.saveCopy(of: source, to: destination, replacing: nil)
         XCTAssertEqual(try Data(contentsOf: destination), bytes)
         try Data().write(to: destination)
-        try SaveService.saveCopy(of: source, to: destination)
+        try SaveService.saveCopy(
+            of: source, to: destination, replacing: SavedCaptureNotification.FileVersion(of: destination)
+        )
         XCTAssertEqual(try Data(contentsOf: source), bytes)
         XCTAssertEqual(try Data(contentsOf: destination), bytes)
+
+        // Another writer changes the file after the user confirmed replacing it.
+        let confirmed = SavedCaptureNotification.FileVersion(of: destination)
+        let changed = Data([9, 9])
+        try changed.write(to: destination)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1)], ofItemAtPath: destination.path)
+        XCTAssertThrowsError(try SaveService.saveCopy(of: source, to: destination, replacing: confirmed))
+        XCTAssertEqual(try Data(contentsOf: destination), changed)
+        XCTAssertThrowsError(try SaveService.saveCopy(of: source, to: destination, replacing: nil))
+        XCTAssertEqual(try Data(contentsOf: destination), changed)
+
         try FileManager.default.removeItem(at: source)
-        XCTAssertThrowsError(try SaveService.saveCopy(of: source, to: destination))
-        XCTAssertEqual(try Data(contentsOf: destination), bytes)
+        XCTAssertThrowsError(try SaveService.saveCopy(
+            of: source, to: destination, replacing: SavedCaptureNotification.FileVersion(of: destination)
+        ))
+        XCTAssertEqual(try Data(contentsOf: destination), changed)
     }
 
     func testWebPEncoderProducesDecodableScreenshot() throws {

@@ -392,6 +392,23 @@ enum SavedCaptureNotification {
         return content
     }
 
+    struct FileVersion: Equatable, Sendable {
+        let fileNumber: Int
+        let size: Int
+        let modified: Date
+
+        init?(of url: URL) {
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  attributes[.type] as? FileAttributeType == .typeRegular,
+                  let fileNumber = attributes[.systemFileNumber] as? Int,
+                  let size = attributes[.size] as? Int,
+                  let modified = attributes[.modificationDate] as? Date else { return nil }
+            self.fileNumber = fileNumber
+            self.size = size
+            self.modified = modified
+        }
+    }
+
     static func modificationDate(of url: URL) -> Date? {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
               attributes[.type] as? FileAttributeType == .typeRegular else { return nil }
@@ -876,14 +893,21 @@ class SaveService: NSObject, UNUserNotificationCenterDelegate {
         if let type = UTType(filenameExtension: url.pathExtension) {
             panel.allowedContentTypes = [type]
         }
-        guard let destination = CloudFolderWarning.runPanel(panel, action: .save) else { return }
+        var destination: URL
+        var replacing: SavedCaptureNotification.FileVersion?
+        repeat {
+            guard panel.runModal() == .OK, let chosen = panel.url else { return }
+            destination = chosen
+            // The panel's overwrite confirmation covers the file as it is now, not a later version.
+            replacing = SavedCaptureNotification.FileVersion(of: chosen)
+        } while CloudFolderWarning.confirm(directory: destination.deletingLastPathComponent(), action: .save) != .proceed
         guard TinyClipsTemporaryFiles.canSaveScreenshotPermanently(at: destination) else {
             showError("Choose a location outside the temporary screenshot folder.")
             return
         }
         do {
-            try await Task.detached(priority: .userInitiated) {
-                try Self.saveCopy(of: url, to: destination)
+            try await Task.detached(priority: .userInitiated) { [destination, replacing] in
+                try Self.saveCopy(of: url, to: destination, replacing: replacing)
             }.value
             AccessibilityAnnouncementService.shared.announce("Saved \(destination.lastPathComponent).", priority: .medium)
         } catch {
@@ -891,10 +915,13 @@ class SaveService: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    static func saveCopy(of source: URL, to destination: URL) throws {
+    /// Copies `source` to `destination`. An existing destination is replaced only when it still
+    /// matches `replacing`, the version the user confirmed; otherwise it is left untouched.
+    static func saveCopy(
+        of source: URL, to destination: URL, replacing: SavedCaptureNotification.FileVersion?
+    ) throws {
         guard source.standardizedFileURL != destination.standardizedFileURL else { throw CaptureError.saveFailed }
         let files = FileManager.default
-        let replacing = SavedCaptureNotification.modificationDate(of: destination)
         let directory = try files.url(
             for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: destination, create: true
         )
@@ -902,7 +929,7 @@ class SaveService: NSObject, UNUserNotificationCenterDelegate {
         let staged = directory.appendingPathComponent(destination.lastPathComponent)
         try files.copyItem(at: source, to: staged)
         if let replacing {
-            guard SavedCaptureNotification.modificationDate(of: destination) == replacing else {
+            guard SavedCaptureNotification.FileVersion(of: destination) == replacing else {
                 throw CaptureError.saveFailed
             }
             _ = try files.replaceItemAt(destination, withItemAt: staged)

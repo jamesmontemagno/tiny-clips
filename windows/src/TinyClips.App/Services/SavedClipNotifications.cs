@@ -19,7 +19,17 @@ internal sealed class SavedClipNotifications(TimeProvider clock, Action<string> 
     private int _activeCopies;
     private bool _isExiting;
 
-    internal sealed record Clip(string Id, string Path, CaptureType Type, DateTimeOffset Expires);
+    internal sealed record Clip(string Id, string Path, CaptureType Type, DateTimeOffset Expires, FileVersion Version);
+
+    // A file moved or rewritten into a clip's path is a different version, so an old toast can't act on it.
+    internal sealed record FileVersion(DateTime Created, DateTime Modified, long Length)
+    {
+        public static FileVersion? Read(string path)
+        {
+            var file = new FileInfo(path);
+            return file.Exists ? new(file.CreationTimeUtc, file.LastWriteTimeUtc, file.Length) : null;
+        }
+    }
 
     public AppNotification Build(string path)
     {
@@ -56,14 +66,14 @@ internal sealed class SavedClipNotifications(TimeProvider clock, Action<string> 
         if (!Path.IsPathFullyQualified(path) || ClipLibraryService.CaptureTypeFor(path) is not { } type)
             return null;
         path = Path.GetFullPath(path);
-        if (IsTemporary(path)) return null;
+        if (IsTemporary(path) || FileVersion.Read(path) is not { } version) return null;
 
         lock (_pending)
         {
             var now = clock.GetUtcNow();
             _pending.RemoveAll(item => item.Expires <= now || item.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
             if (_pending.Count == Capacity) _pending.RemoveAt(0);
-            var clip = new Clip(Guid.NewGuid().ToString("N"), path, type, now.AddDays(1));
+            var clip = new Clip(Guid.NewGuid().ToString("N"), path, type, now.AddDays(1), version);
             _pending.Add(clip);
             return clip;
         }
@@ -88,7 +98,7 @@ internal sealed class SavedClipNotifications(TimeProvider clock, Action<string> 
             notify("This notification has expired. Find the saved clip in Recent captures or the Clips Library.");
             return;
         }
-        if (!await Task.Run(() => File.Exists(clip.Path)))
+        if (await Task.Run(() => FileVersion.Read(clip.Path)) != clip.Version)
             throw new FileNotFoundException("The saved clip is no longer available.");
         if (_isExiting) return;
 
@@ -120,8 +130,8 @@ internal sealed class SavedClipNotifications(TimeProvider clock, Action<string> 
                 || !Path.GetExtension(destination).Equals(Path.GetExtension(source), StringComparison.OrdinalIgnoreCase))
                 throw new IOException("Choose a separate permanent file of the same type.");
 
-            // Only an existing file could have received the picker's overwrite confirmation.
-            var overwrite = File.Exists(destination);
+            // The picker's overwrite confirmation covers only this version of an existing file.
+            var confirmed = FileVersion.Read(destination);
             switch (await confirmFolder(Path.GetDirectoryName(destination)!))
             {
                 case null: return;
@@ -132,13 +142,14 @@ internal sealed class SavedClipNotifications(TimeProvider clock, Action<string> 
             _activeCopies++;
             try
             {
-                if (overwrite)
+                if (confirmed is not null && await ScreenshotExportFile.TryReplaceAsync(destination, CopyAsync,
+                        () => FileVersion.Read(destination) == confirmed, cancellationToken))
                 {
-                    await ScreenshotExportFile.WriteAsync(destination, CopyAsync, cancellationToken);
                     Retire(destination);
                 }
                 else
                 {
+                    // Nothing to replace, or the file changed after it was confirmed: keep it.
                     var actual = await ScreenshotExportFile.WriteNewAsync(destination, CopyAsync, cancellationToken);
                     if (actual != destination) notify($"Copy saved as {Path.GetFileName(actual)}.");
                 }

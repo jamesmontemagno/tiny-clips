@@ -108,6 +108,38 @@ public sealed class SavedClipNotificationTests : IDisposable
     }
 
     [Fact]
+    public async Task FileMovedOrWrittenIntoTheSavedPathIsNotTheNotifiedClip()
+    {
+        var moved = _toasts.Register(CreateFile("moved.mp4"))!;
+        var other = CreateFile("a longer replacement.mp4");
+        File.Delete(moved.Path);
+        File.Move(other, moved.Path);
+        var rewritten = _toasts.Register(CreateFile("rewritten.png"))!;
+        File.WriteAllText(rewritten.Path, "different contents");
+
+        await Assert.ThrowsAsync<FileNotFoundException>(() => InvokeAsync(SavedClipNotifications.Copy, moved.Id));
+        await Assert.ThrowsAsync<FileNotFoundException>(() => InvokeAsync(SavedClipNotifications.Share, rewritten.Id));
+        Assert.Empty(_copies);
+        Assert.Empty(_shares);
+    }
+
+    [Fact]
+    public async Task ExistingDestinationChangedAfterThePickerIsPreservedAndTheCopyIsNumbered()
+    {
+        var source = CreateFile("original.gif");
+        var target = CreateFile("existing.gif");
+        await _toasts.SaveCopyAsync(source, () => Task.FromResult<string?>(target), _ =>
+        {
+            File.WriteAllText(target, "changed by another app");
+            return Task.FromResult<bool?>(true);
+        }, TestContext.Current.CancellationToken);
+
+        Assert.Equal("changed by another app", File.ReadAllText(target));
+        Assert.Equal("original.gif", File.ReadAllText(Path.Combine(_folder.FullName, "existing 2.gif")));
+        Assert.Contains("existing 2.gif", Assert.Single(_messages));
+    }
+
+    [Fact]
     public async Task DeletedClipNeverReachesTheClipboard()
     {
         var clip = _toasts.Register(CreateFile("removed.mp4"))!;
