@@ -115,7 +115,7 @@ final class SaveServiceTests: XCTestCase {
         XCTAssertNil(SavedCaptureNotification.action(for: "unknown", content: first))
     }
 
-    func testSaveNotificationDoesNotOfferFilesFromFoldersOrActOnDeletedCaptures() throws {
+    func testSaveNotificationRejectsFoldersAndDeletedOrReplacedCaptures() throws {
         let folder = SavedCaptureNotification.content(type: .gif, url: directoryURL)
         XCTAssertTrue(folder.categoryIdentifier.isEmpty)
         let url = directoryURL.appendingPathComponent("recording.gif")
@@ -128,6 +128,9 @@ final class SaveServiceTests: XCTestCase {
             XCTAssertNil(SavedCaptureNotification.action(for: action.identifier, content: folder))
             XCTAssertEqual(SavedCaptureNotification.action(for: action.identifier, content: content), .unavailable)
         }
+        try Data([42]).write(to: url)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1)], ofItemAtPath: url.path)
+        XCTAssertEqual(SavedCaptureNotification.action(for: copy.identifier, content: content), .unavailable)
     }
 
     func testNotificationSaveAsKeepsOriginalAndPreservesDestinationOnFailure() throws {
@@ -135,6 +138,7 @@ final class SaveServiceTests: XCTestCase {
         let destination = directoryURL.appendingPathComponent("copy.mp4")
         let bytes = Data([1, 2, 3, 4])
         try bytes.write(to: source)
+        XCTAssertThrowsError(try SaveService.saveCopy(of: source, to: source))
         try SaveService.saveCopy(of: source, to: destination)
         XCTAssertEqual(try Data(contentsOf: destination), bytes)
         try Data().write(to: destination)

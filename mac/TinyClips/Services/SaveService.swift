@@ -361,6 +361,7 @@ enum SavedCaptureNotification {
 
     private static let urlKey = "savedFileURL"
     private static let typeKey = "captureType"
+    private static let modifiedKey = "savedFileModified"
     private static let copyID = "copySavedCapture"
     private static let saveAsID = "saveCaptureAs"
     private static let shareID = "shareSavedCapture"
@@ -381,12 +382,20 @@ enum SavedCaptureNotification {
         content.title = "\(type.label) Saved"
         content.body = url.lastPathComponent
         content.sound = .default
-        content.userInfo = [urlKey: url.path, typeKey: type.rawValue]
+        content.userInfo = [urlKey: url.path]
         // Exporting all GIF frames reports a folder, which can only be revealed.
-        if (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+        if let modified = modificationDate(of: url) {
             content.categoryIdentifier = category.identifier
+            content.userInfo[typeKey] = type.rawValue
+            content.userInfo[modifiedKey] = modified.timeIntervalSinceReferenceDate
         }
         return content
+    }
+
+    static func modificationDate(of url: URL) -> Date? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              attributes[.type] as? FileAttributeType == .typeRegular else { return nil }
+        return attributes[.modificationDate] as? Date
     }
 
     static func action(for identifier: String, content: UNNotificationContent) -> Action? {
@@ -397,7 +406,9 @@ enum SavedCaptureNotification {
               category.actions.contains(where: { $0.identifier == identifier }),
               let rawType = content.userInfo[typeKey] as? String,
               let type = CaptureType(rawValue: rawType) else { return nil }
-        guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+        // A later capture can reuse the filename after the original is removed.
+        guard let modified = content.userInfo[modifiedKey] as? Double,
+              modificationDate(of: url)?.timeIntervalSinceReferenceDate == modified,
               FileManager.default.isReadableFile(atPath: path) else { return .unavailable }
         switch identifier {
         case copyID: return .copy(url, type)
@@ -881,15 +892,19 @@ class SaveService: NSObject, UNUserNotificationCenterDelegate {
     }
 
     static func saveCopy(of source: URL, to destination: URL) throws {
-        guard source.standardizedFileURL != destination.standardizedFileURL else { return }
+        guard source.standardizedFileURL != destination.standardizedFileURL else { throw CaptureError.saveFailed }
         let files = FileManager.default
+        let replacing = SavedCaptureNotification.modificationDate(of: destination)
         let directory = try files.url(
             for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: destination, create: true
         )
         defer { try? files.removeItem(at: directory) }
         let staged = directory.appendingPathComponent(destination.lastPathComponent)
         try files.copyItem(at: source, to: staged)
-        if files.fileExists(atPath: destination.path) {
+        if let replacing {
+            guard SavedCaptureNotification.modificationDate(of: destination) == replacing else {
+                throw CaptureError.saveFailed
+            }
             _ = try files.replaceItemAt(destination, withItemAt: staged)
         } else {
             try files.moveItem(at: staged, to: destination)
