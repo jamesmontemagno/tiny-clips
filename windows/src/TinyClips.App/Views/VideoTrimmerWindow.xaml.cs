@@ -320,6 +320,7 @@ public sealed partial class VideoTrimmerWindow : Window
         OutValue.IsEnabled = idle;
         TrimBar.IsEnabled = idle;
         PlayToggle.IsEnabled = PrevFrameButton.IsEnabled = NextFrameButton.IsEnabled = idle;
+        MomentControls.IsEnabled = idle;
         SpeedButton.IsEnabled = FrameMenuButton.IsEnabled = RetryButton.IsEnabled = idle;
         SelectionMenuButton.IsEnabled = idle;
         DeleteVideoButton.IsEnabled = idle;
@@ -589,9 +590,21 @@ public sealed partial class VideoTrimmerWindow : Window
     /// <summary>Moves only the playhead. In, Out, preview speed and sound stay as they are.</summary>
     private void JumpToMoment(bool forward)
     {
-        if (!_ready || _isSaving || _moments.Count == 0)
+        // The same busy rule as the transport buttons, for the keys too.
+        if (!_ready || !MomentControls.IsEnabled || _moments.Count == 0)
         {
             return;
+        }
+
+        // Playback updates the playhead a moment late; start from where the video really is,
+        // unless a seek the user asked for has not landed yet.
+        if (_pendingSeek is null && !_seeking && Player.MediaPlayer is not null)
+        {
+            PauseAtFrame();
+        }
+        else
+        {
+            StopPlayback();
         }
 
         var index = forward ? RecordingMoments.Next(_moments, _position) : RecordingMoments.Previous(_moments, _position);

@@ -248,6 +248,10 @@ namespace TinyClips.Tools.StudioWindowCheck.Host
 
         public TimeSpan? PlayableRecordingTime => null;
 
+        public void IgnoreClicksOnWindow(nint hwnd)
+        {
+        }
+
         public bool CanMuteSystemAudio => false;
 
         public bool CanMuteMicrophone => false;

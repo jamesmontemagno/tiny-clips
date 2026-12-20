@@ -27,7 +27,8 @@ public static class RecordingMoments
         foreach (var mark in marks.Where(m => double.IsFinite(m) && m >= 0).Order())
         {
             var moment = Math.Min(mark, latest);
-            if (moments.Count > 0 && moment - moments[^1] < Tolerance)
+            // The same comparison as Next and Previous, so every kept moment can be reached.
+            if (moments.Count > 0 && moment <= moments[^1] + Tolerance)
             {
                 continue;
             }

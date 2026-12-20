@@ -4405,11 +4405,17 @@ public partial class App : Application
     private void ConfigureRecordingMoments(CaptureType type)
     {
         _recordingMoments.Clear();
-        _canMarkRecordingMoments = type == CaptureType.Video &&
+        var offered = type == CaptureType.Video &&
             !_activeVideoRecordingOptions.RecordForStudio &&
             !_activeRecordingWasStartedByAutomation &&
             Services.GetRequiredService<ICaptureSettings>().ShowTrimmer;
-        _recordingIndicator?.SetMarkMomentVisible(_canMarkRecordingMoments);
+        // The panel is left out of the recording first; if that fails, no moment can be marked.
+        _canMarkRecordingMoments = _recordingIndicator?.SetMarkMomentVisible(offered) ?? false;
+        if (_canMarkRecordingMoments && _recordingIndicator is { } indicator)
+        {
+            // It is not in the picture, so pressing its buttons adds no click ring.
+            Services.GetRequiredService<IVideoRecordingService>().IgnoreClicksOnWindow(indicator.Handle);
+        }
     }
 
     /// <summary>

@@ -16,6 +16,18 @@ public sealed class RecordingMomentsTests
     }
 
     [Fact]
+    public void Playable_MergesAMomentClampedOntoTheSameBoundary_SoEveryMomentIsReachable()
+    {
+        // 3 s clamps to 1.01, one tolerance after 1 s: navigation could never tell them apart.
+        Assert.Equal([1], RecordingMoments.Playable([1, 3], duration: 1.51, frameDuration: 0.5));
+
+        var apart = RecordingMoments.Playable([1, 3], duration: 1.52, frameDuration: 0.5);
+        Assert.Equal([1, 1.02], apart);
+        Assert.Equal(1, RecordingMoments.Next(apart, apart[0]));
+        Assert.Equal(0, RecordingMoments.Previous(apart, apart[1]));
+    }
+
+    [Fact]
     public void Jumps_SkipTheMomentAtThePlayhead()
     {
         double[] moments = [2, 7, 9.5];

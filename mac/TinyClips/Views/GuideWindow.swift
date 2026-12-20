@@ -326,7 +326,7 @@ private struct GuideWindowView: View {
                 feature("After capture", "Choose save folders, clipboard behavior, and whether the editor or trimmer opens for each capture type. Launch at login, notifications, theme, and local analytics live in Settings.")
                 feature("Nothing captures?", "Check System Settings → Privacy & Security → Screen Recording, grant access, and restart Tiny Clips. Microphone and camera also need OS permission and the recording option enabled.")
                 feature("Missing files or windows?", "Look in Recent Captures, Clips Library, and your configured save folder. Check the editor/trimmer preference if you expected a window; check Settings → Studio if Studio is unavailable.")
-                feature("Include Tiny Clips in captures", "Enable the capture-behavior preference when making a demo of the app itself. The teleprompter and live webcam preview stay excluded; the separately recorded camera is unchanged.")
+                feature("Include Tiny Clips in captures", "Enable the capture-behavior preference when making a demo of the app itself. The teleprompter, live webcam preview and the controls of a video that can mark moments stay excluded; the separately recorded camera is unchanged.")
             }
             sectionCard(title: "Updates and help", icon: "questionmark.circle") {
                 #if APPSTORE

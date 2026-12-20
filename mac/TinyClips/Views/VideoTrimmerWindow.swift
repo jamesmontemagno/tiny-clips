@@ -1650,7 +1650,10 @@ private final class TrimmerViewModel: ObservableObject {
             }
             duration = loaded.seconds
             trimEnd = loaded.seconds
-            moments = RecordingMoments.playable(recordingMoments, duration: duration, frame: frameStepDuration)
+            if !recordingMoments.isEmpty {
+                let videoEnd = (try? await RecordingMoments.videoEnd(of: asset)) ?? duration
+                moments = RecordingMoments.playable(recordingMoments, videoEnd: videoEnd, frame: frameStepDuration)
+            }
         } catch {
             loadError = sourceIsSaved
                 ? "Could not read this video: \(error.localizedDescription) It has not been changed."

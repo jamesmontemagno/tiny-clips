@@ -228,7 +228,30 @@ class StopRecordingPanel: NSPanel {
         self.contentView = hostingView
     }
 
+    /// Whether the panel is left out of recordings, so a press on it is not a click in the picture.
+    var isOutsideCapture: Bool {
+        sharingType == .none || !CaptureSettings.shared.includeTinyClipsInCapture
+    }
+
     func show(at position: NSPoint? = nil) {
+        place(at: position)
+        alphaValue = 1
+        ignoresMouseEvents = false
+        makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
+    /// Puts the panel on screen invisibly, so ScreenCaptureKit can name its window and the
+    /// recording can leave it out before the first frame. `show` reveals it.
+    func prepareHidden(at position: NSPoint?) {
+        sharingType = .none
+        place(at: position)
+        alphaValue = 0
+        ignoresMouseEvents = true
+        orderFront(nil)
+    }
+
+    private func place(at position: NSPoint?) {
         if let position {
             setFrameOrigin(position)
         } else if let screen = NSScreen.main {
@@ -236,8 +259,6 @@ class StopRecordingPanel: NSPanel {
             let y = screen.frame.maxY - frame.height - 60
             setFrameOrigin(NSPoint(x: x, y: y))
         }
-        makeKeyAndOrderFront(nil)
-        NSApp.activate()
     }
 }
 

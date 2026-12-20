@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Dispatching;
@@ -40,6 +41,8 @@ public sealed partial class RecordingIndicatorWindow : Window
     private TaskCompletionSource<bool>? _cameraCountdown;
     private int _cameraCountdownRemaining;
     private readonly FloatingWindowDragger _dragger;
+    private readonly nint _hwnd;
+    private SubclassProc? _subclassProc;
 
     public RecordingIndicatorWindow(string stopHint, CameraTakeMonitor? cameraMonitor = null)
     {
@@ -58,8 +61,18 @@ public sealed partial class RecordingIndicatorWindow : Window
 
         ConfigurePresenter();
         _dragger = new FloatingWindowDragger(AppWindow);
+        _hwnd = WindowNative.GetWindowHandle(this);
+        _subclassProc = OnWindowMessage;
+        if (!SetWindowSubclass(_hwnd, _subclassProc, SubclassId, 0))
+        {
+            _subclassProc = null;
+        }
+
         Closed += OnClosed;
     }
+
+    /// <summary>The panel's window, for leaving presses on it out of click rings.</summary>
+    public nint Handle => _hwnd;
 
     public Action? StopRequested { get; set; }
     public Action? PauseRequested { get; set; }
@@ -223,14 +236,22 @@ public sealed partial class RecordingIndicatorWindow : Window
     }
 
     /// <summary>
-    /// Offers Mark moment for a take that opens in the trimmer. Widens the panel, keeping it
-    /// centered where it is, so the other controls keep their room.
+    /// Offers Mark moment for a take that opens in the trimmer. The panel is left out of the
+    /// recording first, even when Tiny Clips is included in captures, so its count is never
+    /// recorded; when that fails, Mark moment is not offered. Returns whether it is offered.
+    /// The panel widens about its center and stays inside the work area.
     /// </summary>
-    public void SetMarkMomentVisible(bool visible)
+    public bool SetMarkMomentVisible(bool visible)
     {
+        if (visible && !OverlayWindowHelpers.ExcludeFromCapture(_hwnd))
+        {
+            CaptureFlowTrace.Mark($"recording panel: Mark moment off, capture exclusion failed ({Marshal.GetLastWin32Error()})");
+            visible = false;
+        }
+
         if (_canMarkMoments == visible)
         {
-            return;
+            return visible;
         }
 
         _canMarkMoments = visible;
@@ -242,8 +263,12 @@ public sealed partial class RecordingIndicatorWindow : Window
             var delta = (int)Math.Round(MarkMomentWidthDip * root.RasterizationScale) * (visible ? 1 : -1);
             var position = AppWindow.Position;
             var size = AppWindow.Size;
-            AppWindow.MoveAndResize(new RectInt32(position.X - delta / 2, position.Y, size.Width + delta, size.Height));
+            var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+            AppWindow.MoveAndResize(AppWindowPlacement.ClampToWorkArea(
+                work, position.X - delta / 2, position.Y, size.Width + delta, size.Height));
         }
+
+        return visible;
     }
 
     /// <summary>The panel's only visible confirmation: a count beside the flag. It never takes focus.</summary>
@@ -503,9 +528,76 @@ public sealed partial class RecordingIndicatorWindow : Window
         AppWindow.MoveAndResize(AppWindowPlacement.ClampToWorkArea(work, x, y, width, height));
     }
 
+    // -- Non-activating Mark moment -------------------------------------------
+
+    private const uint WmMouseActivate = 0x0021;
+    private const nint MaNoActivate = 3;
+    private const nuint SubclassId = 1;
+
+    private delegate nint SubclassProc(nint hwnd, uint message, nint wParam, nint lParam, nuint id, nuint data);
+
+    /// <summary>
+    /// A click on Mark moment leaves the app being recorded in front: the press does not
+    /// activate the panel. Keyboard users who move to the panel still reach the button.
+    /// </summary>
+    private nint OnWindowMessage(nint hwnd, uint message, nint wParam, nint lParam, nuint id, nuint data)
+    {
+        if (message == WmMouseActivate && IsPointerOverMarkMoment())
+        {
+            return MaNoActivate;
+        }
+
+        return DefSubclassProc(hwnd, message, wParam, lParam);
+    }
+
+    private bool IsPointerOverMarkMoment()
+    {
+        if (!_canMarkMoments || !MarkMomentButton.IsEnabled || Content?.XamlRoot is not { } root ||
+            !GetCursorPos(out var cursor) || !ScreenToClient(_hwnd, ref cursor))
+        {
+            return false;
+        }
+
+        var scale = root.RasterizationScale;
+        var bounds = MarkMomentButton.TransformToVisual(null)
+            .TransformBounds(new Rect(0, 0, MarkMomentButton.ActualWidth, MarkMomentButton.ActualHeight));
+        return bounds.Contains(new Point(cursor.X / scale, cursor.Y / scale));
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("comctl32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowSubclass(nint hwnd, SubclassProc proc, nuint id, nuint data);
+
+    [DllImport("comctl32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool RemoveWindowSubclass(nint hwnd, SubclassProc proc, nuint id);
+
+    [DllImport("comctl32.dll")]
+    private static extern nint DefSubclassProc(nint hwnd, uint message, nint wParam, nint lParam);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out NativePoint point);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ScreenToClient(nint hwnd, ref NativePoint point);
+
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _closed = true;
+        if (_subclassProc is { } proc)
+        {
+            RemoveWindowSubclass(_hwnd, proc, SubclassId);
+            _subclassProc = null;
+        }
         StopClock();
         if (_cameraCountdownTimer is not null)
         {
