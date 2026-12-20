@@ -7,23 +7,27 @@ struct GifEdit: Sendable {
     let range: ClosedRange<Int>
     let speed: Double
     let crop: CGRect?
+    let finalHold: Int
     let samples: [GifSample]
 
-    init(source: GifEditorSource, range: ClosedRange<Int>, speed: Double, crop: CGRect?) {
+    init(source: GifEditorSource, range: ClosedRange<Int>, speed: Double, crop: CGRect?, finalHold: Int = 0) {
         self.source = source
         self.range = range
         self.speed = speed
         self.crop = crop
-        samples = GifSample.schedule(delays: source.delays, range: range, speed: speed)
+        self.finalHold = finalHold
+        samples = GifSample.schedule(delays: source.delays, range: range, speed: speed, finalHold: finalHold)
     }
 
-    var isOriginal: Bool { range == 0...(source.count - 1) && speed == 1 && crop == nil }
+    var isOriginal: Bool { range == 0...(source.count - 1) && speed == 1 && crop == nil && finalHold == 0 }
     var bounds: CGRect { crop ?? source.canvas }
     var size: CGSize {
         let width = min(bounds.width, source.maxWidth.rounded(.down))
         return CGSize(width: width, height: max(1, (bounds.height * width / bounds.width).rounded(.down)))
     }
     var duration: Int { samples.last.map { $0.start + $0.duration } ?? 0 }
+    var joinHeadEnd: Int { min(100, duration - finalHold) }
+    var joinTailStart: Int { duration - finalHold - joinHeadEnd }
 
     func image(at index: Int, reader: GifFrameReader, size: CGSize) throws -> CGImage {
         let image = try reader.read(index)

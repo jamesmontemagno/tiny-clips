@@ -29,16 +29,18 @@ public readonly record struct GifSample(int SourceIndex, long Start, long Durati
 
 public sealed record GifEdit(GifEditorSource Source, int First, int Last, double Speed, PixelRect? Crop)
 {
+    public int FinalHoldCentiseconds { get; init; }
     public PixelRect Bounds => Crop ?? new PixelRect(0, 0, Source.Width, Source.Height);
-    public bool IsOriginal => First == 0 && Last == Source.Count - 1 && Speed == 1 && Crop is null;
+    public bool IsOriginal => First == 0 && Last == Source.Count - 1 && Speed == 1 && Crop is null && FinalHoldCentiseconds == 0;
 
     public GifSample[] Schedule()
     {
         var rect = Bounds;
         if (First < 0 || Last < First || Last >= Source.Count || !double.IsFinite(Speed) || Speed <= 0 ||
+            FinalHoldCentiseconds < 0 ||
             rect.X < 0 || rect.Y < 0 || rect.Width <= 0 || rect.Height <= 0 ||
             rect.X > Source.Width - rect.Width || rect.Y > Source.Height - rect.Height)
-            throw new ArgumentException("Check the GIF selection, speed and crop.");
+            throw new ArgumentException("Check the GIF selection, speed, crop and final frame hold.");
 
         var result = new GifSample[Last - First + 1];
         decimal end = 0;
@@ -49,7 +51,8 @@ public sealed record GifEdit(GifEditorSource Source, int First, int Last, double
             var ticks = (next - Source.Starts[i]).Ticks;
             end += Math.Max(2m, ticks / (100_000m * (decimal)Speed));
             var boundary = (long)decimal.Round(end, 0, MidpointRounding.AwayFromZero);
-            result[i - First] = new GifSample(i, start, boundary - start);
+            var hold = i == Last ? FinalHoldCentiseconds : 0;
+            result[i - First] = new GifSample(i, start, boundary - start + hold);
             start = boundary;
         }
         return result;

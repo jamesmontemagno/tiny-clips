@@ -43,6 +43,8 @@ public sealed partial class GifTrimmerWindow : Window
     private bool _closeAfterCopy;
     private CapturedFrame? _frame;
     private long _time;
+    private enum JoinPreview { None, Tail, Head }
+    private JoinPreview _joinPreview;
     private bool _actualSize;
     private bool _cropping;
     private bool _restoreFit;
@@ -201,7 +203,7 @@ public sealed partial class GifTrimmerWindow : Window
         }
         else
         {
-            Show(Math.Clamp(_time, 0, session.Duration - 1));
+            Show(Math.Clamp(_time, 0, session.Duration - 1), join: _joinPreview);
         }
         RefreshActions();
     }
@@ -217,6 +219,7 @@ public sealed partial class GifTrimmerWindow : Window
         var measured = session?.Result is { Winner: null };
         EditedButton.IsEnabled = ActualSizeButton.IsEnabled = FitWindowButton.IsEnabled = editable;
         CropButton.IsEnabled = TrimBar.IsEnabled = PlayToggle.IsEnabled = SpeedCombo.IsEnabled = editable;
+        JoinPreviewButton.IsEnabled = FinalHoldCombo.IsEnabled = editable;
         OriginalButton.IsEnabled = editable && !IsVideoSelection;
         PrevFrameButton.IsEnabled = editable && GifEdit.AtTime(session!.Samples, _time) > 0;
         NextFrameButton.IsEnabled = editable && GifEdit.AtTime(session!.Samples, _time) + 1 < session.Samples.Count;
@@ -323,6 +326,7 @@ public sealed partial class GifTrimmerWindow : Window
         if (_session is not { } session || _committing || _cropping) return;
         var edit = session.Edit with { First = first, Last = last };
         if (edit == session.Edit) return;
+        if (_joinPreview != JoinPreview.None) StopPlayback();
         _time = 0;
         _ = session.UpdateAsync(edit, session.Limit);
         if (showEnd) Show(session.Edited[^1].Start);
@@ -358,15 +362,26 @@ public sealed partial class GifTrimmerWindow : Window
         if (_session is not { } session || _committing || SpeedCombo.SelectedItem is not ComboBoxItem { Tag: string tag }) return;
         var speed = double.Parse(tag, CultureInfo.InvariantCulture);
         var index = GifEdit.AtTime(session.Edited, _time);
+        if (_joinPreview != JoinPreview.None) StopPlayback();
         _ = session.UpdateAsync(session.Edit with { Speed = speed }, session.Limit);
         Show(session.Edited[index].Start);
+    }
+
+    private void OnFinalHoldChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_session is not { } session || _committing || FinalHoldCombo.SelectedItem is not ComboBoxItem { Tag: string tag }) return;
+        var hold = int.Parse(tag, CultureInfo.InvariantCulture);
+        var index = GifEdit.AtTime(session.Edited, _time);
+        StopPlayback();
+        _time = session.Edited[index].Start;
+        _ = session.UpdateAsync(session.Edit with { FinalHoldCentiseconds = hold }, session.Limit);
     }
 
     private void OnPreviewMode(object sender, RoutedEventArgs e)
     {
         if (_session is not { } session) return;
         session.SelectPreview(ReferenceEquals(sender, FittedButton));
-        Show(_time);
+        Show(_time, join: _joinPreview);
         RefreshActions();
     }
 
@@ -385,6 +400,13 @@ public sealed partial class GifTrimmerWindow : Window
         else StopPlayback();
     }
 
+    private void OnJoinPreviewToggled(object sender, RoutedEventArgs e)
+    {
+        if (_session is not { } session) return;
+        if (_joinPreview != JoinPreview.None) StopPlayback();
+        else Show(session.JoinTailStart, join: JoinPreview.Tail);
+    }
+
     private void StopPlayback(bool cancelSeek = false)
     {
         if (cancelSeek) _frameCopy?.Cancel();
@@ -395,17 +417,27 @@ public sealed partial class GifTrimmerWindow : Window
             _preview = null;
         }
         PlayToggle.IsChecked = false;
+        SetJoinPreview(JoinPreview.None);
         PlayIcon.Glyph = "\uE768";
         AutomationProperties.SetName(PlayToggle, "Play loop");
         ToolTipService.SetToolTip(PlayToggle, "Play loop");
     }
 
-    private void Show(long time, bool play = false)
+    private void SetJoinPreview(JoinPreview phase)
+    {
+        var active = phase != JoinPreview.None;
+        _joinPreview = phase;
+        JoinPreviewButton.IsChecked = active;
+        JoinPreviewButton.Content = active ? "Stop loop preview" : "Preview loop join";
+    }
+
+    private void Show(long time, bool play = false, JoinPreview join = JoinPreview.None)
     {
         if (_session is not { } session || _closed) return;
         StopPlayback(cancelSeek: true);
         _time = time;
-        if (play)
+        SetJoinPreview(join);
+        if (play || join != JoinPreview.None)
         {
             PlayToggle.IsChecked = true;
             PlayIcon.Glyph = "\uE769";
@@ -417,10 +449,10 @@ public sealed partial class GifTrimmerWindow : Window
         PreviewImage.Source = null;
         CropErrorPanel.Visibility = Visibility.Collapsed;
         _preview = new CancellationTokenSource();
-        _ = DisplayAsync(session, time, _preview);
+        _ = DisplayAsync(session, time, join, _preview);
     }
 
-    private async Task DisplayAsync(GifEditorSession session, long time, CancellationTokenSource request)
+    private async Task DisplayAsync(GifEditorSession session, long time, JoinPreview join, CancellationTokenSource request)
     {
         var token = request.Token;
         using (request)
@@ -464,8 +496,23 @@ public sealed partial class GifTrimmerWindow : Window
                         }
                     }
                     if (PlayToggle.IsChecked != true) return;
-                    hold = Task.Delay(TimeSpan.FromMilliseconds((sample.Start + sample.Duration - time) * 10), token);
-                    time = index + 1 == samples.Count ? 0 : samples[index + 1].Start;
+                    _joinPreview = join;
+                    var frameEnd = sample.Start + sample.Duration;
+                    var end = join == JoinPreview.Head ? Math.Min(frameEnd, session.JoinHeadEnd) : frameEnd;
+                    hold = Task.Delay(TimeSpan.FromMilliseconds((end - time) * 10), token);
+                    if (join == JoinPreview.Head && end == session.JoinHeadEnd)
+                    {
+                        await hold;
+                        token.ThrowIfCancellationRequested();
+                        StopPlayback();
+                        return;
+                    }
+                    if (index + 1 == samples.Count)
+                    {
+                        time = 0;
+                        if (join == JoinPreview.Tail) join = JoinPreview.Head;
+                    }
+                    else time = end;
                 } while (!token.IsCancellationRequested);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -844,7 +891,7 @@ public sealed partial class GifTrimmerWindow : Window
     private async void OnRootKeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (!EditorEscapeConfirmation.IsUnmodifiedEscape(e) || _committing || _confirming || _closed ||
-            SpeedCombo.IsDropDownOpen || FitFlyout.IsOpen || e.OriginalSource is TextBox) return;
+            SpeedCombo.IsDropDownOpen || FinalHoldCombo.IsDropDownOpen || FitFlyout.IsOpen || e.OriginalSource is TextBox) return;
         e.Handled = true;
         if (_cropping)
         {

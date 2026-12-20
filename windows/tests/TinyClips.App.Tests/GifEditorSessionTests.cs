@@ -98,6 +98,35 @@ public sealed class GifEditorSessionTests
     }
 
     [Fact]
+    public async Task EditingFinalHoldClearsTheOldFitAndKeepsTheAddedTimeOutOfThePreviewHead()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var video = new Video();
+        video.Resume.SetResult();
+        await using var session = new GifEditorSession(video.Open());
+        var faster = session.Edit with { Speed = 2 };
+        await session.UpdateAsync(faster, Limit);
+        var stale = Assert.IsType<GifExport>(session.Result?.Winner);
+        session.PreviewDisplayed(stale);
+        Assert.True(session.CanSave);
+
+        var measurement = session.UpdateAsync(faster with { FinalHoldCentiseconds = 100 }, Limit);
+        Assert.Null(session.Result);
+        Assert.False(session.CanSave);
+        Assert.Equal(140, session.Duration);
+        Assert.Equal(0, session.JoinTailStart);
+        Assert.Equal(40, session.JoinHeadEnd);
+        await measurement;
+        var fitted = Assert.IsType<GifExport>(session.Result?.Winner);
+        Assert.Equal([30L, 110L], fitted.Samples.Select(sample => sample.Duration));
+        session.PreviewDisplayed(stale);
+        Assert.False(session.CanSave);
+        Assert.Equal(255, (await session.ReadAsync(139, false, token)).BgraPixels[0]);
+        session.PreviewDisplayed(fitted);
+        Assert.True(session.CanSave);
+    }
+
+    [Fact]
     public async Task CanceledJobCannotPublishAndCloseWaitsForTheLastReader()
     {
         var video = new Video();

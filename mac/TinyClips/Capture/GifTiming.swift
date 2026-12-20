@@ -74,14 +74,16 @@ struct GifSample: Equatable, Sendable {
     let start: Int
     var duration: Int
 
-    static func schedule(delays: [Double], range: ClosedRange<Int>, speed: Double) -> [GifSample] {
+    static func schedule(delays: [Double], range: ClosedRange<Int>, speed: Double, finalHold: Int = 0) -> [GifSample] {
+        precondition(finalHold >= 0, "The final frame hold must not be negative.")
         var end = 0.0
         var start = 0
         return range.map { index in
             end += max(1, delays[index] * 100 / speed)
             let boundary = Int(end.rounded())
+            let hold = index == range.upperBound ? finalHold : 0
             defer { start = boundary }
-            return GifSample(sourceIndex: index, start: start, duration: boundary - start)
+            return GifSample(sourceIndex: index, start: start, duration: boundary - start + hold)
         }
     }
 

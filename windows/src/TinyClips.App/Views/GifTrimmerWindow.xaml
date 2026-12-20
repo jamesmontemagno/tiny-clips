@@ -299,6 +299,30 @@
                         </StackPanel>
                     </StackPanel>
                 </Grid>
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="0,3,0,0">
+                    <ToggleButton
+                        x:Name="JoinPreviewButton"
+                        AutomationProperties.AutomationId="GifJoinPreviewButton"
+                        Click="OnJoinPreviewToggled"
+                        Content="Preview loop join"
+                        ToolTipService.ToolTip="Play the end into the start once without changing In or Out." />
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="Final frame hold" VerticalAlignment="Center" />
+                        <ComboBox
+                            x:Name="FinalHoldCombo"
+                            AutomationProperties.AutomationId="GifFinalHoldCombo"
+                            AutomationProperties.Name="Final frame hold"
+                            MinWidth="72"
+                            SelectedIndex="0"
+                            SelectionChanged="OnFinalHoldChanged"
+                            ToolTipService.ToolTip="Add time to the last frame after applying output speed.">
+                            <ComboBoxItem Content="Off" Tag="0" />
+                            <ComboBoxItem Content="0.5 s" Tag="50" />
+                            <ComboBoxItem Content="1 s" Tag="100" />
+                            <ComboBoxItem Content="2 s" Tag="200" />
+                        </ComboBox>
+                    </StackPanel>
+                </Grid>
                 <local:TrimBar
                     x:Name="TrimBar"
                     AutomationLabel="Source playhead and trim range"
