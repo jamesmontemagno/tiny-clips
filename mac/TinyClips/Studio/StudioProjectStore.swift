@@ -1194,11 +1194,17 @@ final class StudioProjectStore {
                                expectedVideo: StudioVideoSourceIdentity? = nil, isRecordedTake: Bool = false)
         async throws -> StudioPreparedTimelineImport {
         let ((base, source, clip), finish) = try await stageTimelineEdit(destination, recordingID: recording?.id) { base, staging in
-            var (source, clip) = try await self.stageTimelineSource(videoURL: videoURL, recording: recording,
-                                                                    destination: base, staging: staging, expected: expectedVideo)
+            var (source, clip, images) = try await self.stageTimelineSource(videoURL: videoURL, recording: recording,
+                                                                            destination: base, staging: staging, expected: expectedVideo)
             // Only a take recorded for this project is linked back to its draft, never a Library or file import.
             if isRecordedTake, let recording { source.takeProjectID = recording.id }
             _ = try StudioTimelineMap(timeline: StudioTimeline(clips: [clip]), sources: [source])
+            var base = base
+            if !images.isEmpty {
+                // The registry is the project's, and an image makes the project version 4.
+                base.overlaySources = (base.overlaySources ?? []) + images
+                base.schemaVersion = max(StudioOverlaySource.minimumSchemaVersion, base.schemaVersion)
+            }
             return (base, source, clip)
         }
         return StudioPreparedTimelineImport(base: base, source: source, clip: clip, finish: finish)
@@ -1297,11 +1303,12 @@ final class StudioProjectStore {
 
     private func stageTimelineSource(videoURL: URL, recording: StudioProject?, destination: StudioProject, staging: URL,
                                      expected: StudioVideoSourceIdentity?)
-        async throws -> (StudioMediaSource, StudioTimelineClip) {
+        async throws -> (StudioMediaSource, StudioTimelineClip, [StudioOverlaySource]) {
         let sourceID = UUID().uuidString.lowercased()
         let clipID = UUID().uuidString.lowercased()
         var source: StudioMediaSource
         var clip: StudioTimelineClip
+        var images: [StudioOverlaySource] = []
         if let manifest = recording {
             guard let recording = StudioTimelineEditing.singleRecording(from: manifest) else {
                 throw StudioProjectError.invalidProject("Choose a single recording or import its exported video instead.")
@@ -1352,6 +1359,11 @@ final class StudioProjectStore {
             }
             converted.id = clipID
             converted.sourceId = sourceID
+            if let overlays = converted.overlays {
+                let staged = try stageOverlayImages(overlays, of: recording, from: paths.projectDirectory, in: staging)
+                converted.overlays = staged.overlays
+                images = staged.images
+            }
             clip = converted
         } else {
             let screen = try await stageScreen(videoURL, in: staging, metadata: nil, flat: true, expected: expected)
@@ -1364,7 +1376,31 @@ final class StudioProjectStore {
                                       overlays: StudioOverlays(branding: destination.overlays.branding), captions: StudioCaptions())
         }
 
-        return (source, clip)
+        return (source, clip, images)
+    }
+
+    /// Copies the still images a recording's image annotations name, under new IDs so the same
+    /// recording can be added twice, and points the annotations at the copies.
+    private func stageOverlayImages(_ overlays: StudioOverlays, of recording: StudioProject, from directory: URL,
+                                    in staging: URL) throws -> (overlays: StudioOverlays, images: [StudioOverlaySource]) {
+        var copies: [String: StudioOverlaySource] = [:]
+        var images: [StudioOverlaySource] = []
+        var updated = overlays
+        for index in updated.annotations.indices where updated.annotations[index].kind == StudioAnnotationKind.image {
+            let id = updated.annotations[index].mediaSourceId ?? ""
+            if copies[id] == nil {
+                guard let registered = recording.overlaySources?.first(where: { $0.id == id }) else {
+                    throw StudioProjectError.invalidProject("Image annotations must reference a registered overlay source.")
+                }
+                let file = try stageFile(directory.appendingPathComponent(registered.file), in: staging)
+                let copy = StudioOverlaySource(id: UUID().uuidString.lowercased(), file: file.lastPathComponent,
+                                               width: registered.width, height: registered.height)
+                copies[id] = copy
+                images.append(copy)
+            }
+            updated.annotations[index].mediaSourceId = copies[id]?.id
+        }
+        return (updated, images)
     }
 
     private static let recordingBackgroundImage = "recordingBackgroundImage"

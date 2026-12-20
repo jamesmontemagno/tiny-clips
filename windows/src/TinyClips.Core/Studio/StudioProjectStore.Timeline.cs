@@ -30,9 +30,21 @@ public sealed partial class StudioProjectStore
         return Task.Run(() => StageTimeline(snapshot, [], token, (path, name, projectStart)), token);
     }
 
+    /// <summary>
+    /// Makes a single recording a one-clip timeline that registers <paramref name="image"/>, a file
+    /// already copied into the project, so an image annotation can be added in the same step.
+    /// </summary>
+    internal Task<StudioPreparedTimelineEdit> StageImageOverlayAsync(StudioProject destination, StudioOverlaySource image,
+        CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        var snapshot = CloneProject(destination);
+        return Task.Run(() => StageTimeline(snapshot, [], token, image: image), token);
+    }
+
     private StudioPreparedTimelineEdit StageTimeline(
         StudioProject destination, StudioTimelineImport[] imports, CancellationToken token,
-        (string Path, string Name, double Start)? narration = null)
+        (string Path, string Name, double Start)? narration = null, StudioOverlaySource? image = null)
     {
         var leases = new List<IDisposable>();
         var directory = ProjectDirectory(destination.Id);
@@ -62,15 +74,26 @@ public sealed partial class StudioProjectStore
             var existing = basis.MediaSources!.Length;
             var sources = basis.MediaSources.ToList();
             var clips = basis.Timeline!.Clips.ToList();
+            var images = new List<StudioOverlaySource>();
+            if (image is not null) images.Add(image);
             foreach (var item in imports)
             {
                 token.ThrowIfCancellationRequested();
-                var (source, clip) = StageTimelineSource(item, basis, staging, token);
+                var (source, clip, clipImages) = StageTimelineSource(item, basis, staging, token);
                 _ = new StudioTimelineMap(new() { Clips = [clip] }, [source]);
                 sources.Add(source);
                 clips.Add(clip);
+                images.AddRange(clipImages);
             }
             var proposed = basis with { MediaSources = sources.ToArray(), Timeline = basis.Timeline with { Clips = clips.ToArray() } };
+            if (images.Count > 0)
+            {
+                proposed = proposed with
+                {
+                    SchemaVersion = Math.Max(StudioOverlaySource.MinimumSchemaVersion, proposed.SchemaVersion),
+                    OverlaySources = [.. (proposed.OverlaySources ?? []), .. images],
+                };
+            }
             // A plan that had nothing recorded takes its root sources, and with them its canvas size
             // and frame rate, from the first take that lands (section 17.3).
             if (StudioProjectMedia.HasNoRootRecording(basis) && sources.Count > existing)
@@ -149,7 +172,7 @@ public sealed partial class StudioProjectStore
         };
     }
 
-    private (StudioMediaSource, StudioTimelineClip) StageTimelineSource(
+    private (StudioMediaSource, StudioTimelineClip, IReadOnlyList<StudioOverlaySource>) StageTimelineSource(
         StudioTimelineImport item, StudioProject destination, string staging, CancellationToken token)
     {
         var sourceId = Guid.NewGuid().ToString("D");
@@ -170,7 +193,7 @@ public sealed partial class StudioProjectStore
                 SourceEnd = screen.Duration, Screen = destination.Screen with { Crop = null },
                 Camera = new(), Scenes = [new() { Layout = StudioLayout.Screen }],
                 Zooms = [], Audio = new(), Overlays = new() { Branding = destination.Overlays.Branding }, Captions = new(),
-            });
+            }, []);
         }
 
         var recording = StudioTimelineProjection.SingleRecording(manifest)
@@ -218,7 +241,43 @@ public sealed partial class StudioProjectStore
         if (item.IsRecordedTake)
             imported.ExtensionData[StudioTakeLinkage.TakeProjectIdKey] = JsonSerializer.SerializeToElement(recording.Id);
         var converted = StudioTimelineEditing.ToTimelineProject(recording with { Sources = sources }).Timeline!.Clips[0];
-        return (imported, converted with { Id = clipId, SourceId = sourceId });
+        var (overlays, images) = StageOverlayImages(converted.Overlays, recording, paths.ProjectDirectory, staging, token);
+        return (imported, converted with { Id = clipId, SourceId = sourceId, Overlays = overlays }, images);
+    }
+
+    /// <summary>
+    /// Copies the still images a recording's image annotations name, under new IDs so the same
+    /// recording can be added twice, and points the annotations at the copies.
+    /// </summary>
+    private static (StudioOverlays? Overlays, IReadOnlyList<StudioOverlaySource> Images) StageOverlayImages(
+        StudioOverlays? overlays, StudioProject recording, string directory, string staging, CancellationToken token)
+    {
+        if (overlays is null || !overlays.Annotations.Any(annotation => annotation.Kind == StudioAnnotationKinds.Image))
+            return (overlays, []);
+        var copies = new Dictionary<string, StudioOverlaySource>(StringComparer.Ordinal);
+        foreach (var id in overlays.Annotations
+            .Where(annotation => annotation.Kind == StudioAnnotationKinds.Image)
+            .Select(annotation => annotation.MediaSourceId ?? string.Empty)
+            .Distinct(StringComparer.Ordinal))
+        {
+            var registered = recording.OverlaySources?.FirstOrDefault(source => source.Id == id)
+                ?? throw new StudioProjectInvalidException("Image annotations must reference a registered overlay source.");
+            StudioProjectMedia.ValidateName(registered.File, "overlaySources[].file");
+            var copied = StageMediaFile(RequireTimelineFile(Path.Combine(directory, registered.File)), staging, token);
+            copies[id] = new StudioOverlaySource
+            {
+                Id = Guid.NewGuid().ToString("D"),
+                File = Path.GetFileName(copied),
+                Width = registered.Width,
+                Height = registered.Height,
+            };
+        }
+        var annotations = overlays.Annotations
+            .Select(annotation => annotation.Kind == StudioAnnotationKinds.Image
+                ? annotation with { MediaSourceId = copies[annotation.MediaSourceId ?? string.Empty].Id }
+                : annotation)
+            .ToArray();
+        return (overlays with { Annotations = annotations }, copies.Values.ToArray());
     }
 
     private StudioProject CommitTimeline(string id, StudioProject proposal, StudioProject prepared,

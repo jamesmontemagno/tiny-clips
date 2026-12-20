@@ -170,6 +170,45 @@ public sealed class StudioTimelineMediaStoreTests : StudioProjectFolderTestBase
     }
 
     [Fact]
+    public async Task RecordingImageAnnotationsAreCopiedUnderNewIdsAndGoWithThePortableFolder()
+    {
+        var store = FakeStore();
+        var destination = Store.Load(MakeProject(camera: false));
+        var single = Store.Load(MakeProject(camera: false));
+        var recordingPaths = Store.GetPaths(single);
+        var picture = Path.Combine(recordingPaths.ProjectDirectory, "badge.png");
+        using (var image = new Bitmap(4, 4))
+            image.Save(picture, ImageFormat.Png);
+        var badge = new StudioOverlaySource { Id = "badge", File = "badge.png", Width = 4, Height = 4 };
+        var editor = new StudioEditorModel(StudioTimelineEditing.ToTimelineProject(single) with { SchemaVersion = 4 });
+        Assert.True(editor.AddAnnotation(StudioAnnotationKinds.Image, 1, null, mediaSource: badge).Changed);
+        var recording = editor.Manifest;
+
+        // The same recording twice: each copy of its image gets an id and a file of its own.
+        using var prepared = await store.StageTimelineAsync(destination,
+            [new(recordingPaths.ScreenPath, recording), new(recordingPaths.ScreenPath, recording)], Token);
+        var proposed = prepared.ProposedProject;
+        Assert.Equal(StudioOverlaySource.MinimumSchemaVersion, proposed.SchemaVersion);
+        var registry = proposed.OverlaySources!;
+        Assert.Equal(2, registry.Length);
+        Assert.DoesNotContain(registry, entry => entry.Id == badge.Id || entry.File == badge.File);
+        Assert.Equal(registry.Select(entry => entry.Id),
+            prepared.ImportedClips.Select(clip => Assert.Single(clip.Overlays!.Annotations).MediaSourceId));
+        var saved = prepared.Commit(proposed, Token);
+        var directory = store.GetPaths(saved).ProjectDirectory;
+        foreach (var entry in registry)
+            Assert.Equal(File.ReadAllBytes(picture), File.ReadAllBytes(Path.Combine(directory, entry.File)));
+
+        var folder = Path.Combine(Outside, "Badged");
+        Save(saved.Id, folder);
+        Assert.Null(StudioProjectFolder.WhyASaveWouldNotReplace(folder));
+        var opened = Open(folder);
+        Assert.Equal(registry.Select(entry => entry.File), opened.OverlaySources!.Select(entry => entry.File));
+        foreach (var entry in opened.OverlaySources!)
+            Assert.True(File.Exists(Path.Combine(Store.GetPaths(opened).ProjectDirectory, entry.File)), entry.File);
+    }
+
+    [Fact]
     public async Task NarrationIsStagedAndPortableAndUndoKeepsItsMedia()
     {
         var project = Store.Load(MakeProject(camera: false));

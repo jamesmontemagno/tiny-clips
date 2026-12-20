@@ -305,8 +305,14 @@ struct StudioProject: Codable, Equatable, Sendable {
             throw StudioProjectError.invalidProject("Image overlay sources require unique IDs, plain file names, and positive dimensions.")
         }
         let sourceIDs = Set(ids)
-        let annotations = overlays.annotations + (timeline?.clips ?? []).flatMap { $0.overlays?.annotations ?? [] }
-        guard annotations.allSatisfy({ $0.kind != StudioAnnotationKind.image || $0.mediaSourceId.map(sourceIDs.contains) == true }) else {
+        // A stashed take keeps its clips' annotations while it is off the timeline (section 17).
+        let clips = (timeline?.clips ?? []) + (plan?.segments ?? []).flatMap(\.takes).flatMap { $0.clips ?? [] }
+        let images = (overlays.annotations + clips.flatMap { $0.overlays?.annotations ?? [] })
+            .filter { $0.kind == StudioAnnotationKind.image }
+        guard sources.isEmpty && images.isEmpty || schemaVersion >= StudioOverlaySource.minimumSchemaVersion else {
+            throw StudioProjectError.invalidProject("Image overlays require Studio project version 4.")
+        }
+        guard images.allSatisfy({ $0.mediaSourceId.map(sourceIDs.contains) == true }) else {
             throw StudioProjectError.invalidProject("Image annotations must reference a registered overlay source.")
         }
     }
@@ -434,6 +440,9 @@ struct StudioMediaSource: Codable, Equatable, Sendable {
 }
 
 struct StudioOverlaySource: Codable, Equatable, Sendable {
+    /// The first project version that may hold image overlays (section 6.10 of the project format).
+    static let minimumSchemaVersion = 4
+
     var id: String
     var file: String
     var width: Int

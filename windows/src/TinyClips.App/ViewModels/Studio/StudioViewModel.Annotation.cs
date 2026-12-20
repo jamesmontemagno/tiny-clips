@@ -133,7 +133,7 @@ public sealed partial class StudioViewModel
                 () => StudioAnnotationImageImporter.Import(sourcePath, directory),
                 cancellationToken);
             if (!IsEditable) return;
-            var result = _session.AddImageAnnotationAtPlayhead(source);
+            var result = await _session.AddImageAnnotationAtPlayheadAsync(source, cancellationToken);
             Announce(
                 result.Changed ? StudioEditorText.GetAnnotationAddedMessage(StudioAnnotationKinds.Image) : StudioEditorText.NoRoomForAnnotationMessage,
                 AnnotationActivityId,
@@ -144,7 +144,8 @@ public sealed partial class StudioViewModel
             throw;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
-            or ArgumentException or System.Security.SecurityException or StudioProjectInvalidException)
+            or ArgumentException or System.Security.SecurityException or StudioProjectInvalidException
+            or InvalidOperationException)
         {
             ShowError($"Couldn't add the image overlay: {ex.Message}");
         }
@@ -242,7 +243,7 @@ public sealed partial class StudioViewModel
 
     public double AnnotationMediaOpacity
     {
-        get => Math.Clamp(SelectedAnnotation?.MediaOpacity ?? 1, 0, 1);
+        get => SelectedAnnotation?.ResolvedMediaOpacity ?? 1;
         set
         {
             if (HasAnnotationImage && SelectedAnnotationIndex is { } index && IsRequest(value, AnnotationMediaOpacity))

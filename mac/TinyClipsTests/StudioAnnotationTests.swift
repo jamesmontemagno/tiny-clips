@@ -628,21 +628,86 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertEqual(Set(list.map(\.id)).count, 3)
     }
 
-    func testAddingImageAnnotationRegistersItsMediaAndKeepsItsAspectRatio() {
-        var editor = model()
+    func testAddingImageAnnotationRegistersItsMediaUpgradesToV4AndKeepsItsAspectRatio() throws {
         let source = StudioOverlaySource(id: "image-source", file: "annotation-image.png", width: 400, height: 200)
 
+        // A single recording is converted to a timeline by the view model first.
+        var single = model()
+        XCTAssertFalse(single.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, imageSource: source).changed)
+        XCTAssertNil(single.manifest.overlaySources)
+
+        var original = StudioTimelineEditing.timelineProject(from: model().project)
+        original.schemaVersion = 3
+        var editor = StudioEditorModel(project: original)
         XCTAssertFalse(editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil).changed)
         let result = editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, imageSource: source)
 
         XCTAssertEqual(result, StudioAnnotationEditResult(changed: true, index: 0))
-        XCTAssertEqual(editor.project.overlaySources, [source])
+        XCTAssertEqual(editor.manifest.overlaySources, [source])
+        XCTAssertEqual(editor.manifest.schemaVersion, StudioOverlaySource.minimumSchemaVersion)
         let annotation = editor.project.overlays.annotations[0]
         XCTAssertEqual(annotation.mediaSourceId, source.id)
         XCTAssertEqual(annotation.width, 0.25, accuracy: 1e-9)
         XCTAssertEqual(annotation.height / annotation.width, 1920.0 / 1080.0 * 200.0 / 400.0, accuracy: 1e-9)
+
+        // The same ID naming another file is not the same image.
+        var other = source
+        other.file = "other.png"
+        XCTAssertFalse(editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, imageSource: other).changed)
+
+        // The registry is saved with the annotation, and opacity 1 is the default left unwritten.
+        let saved = editor.editableState.applied(to: original)
+        XCTAssertEqual(saved.overlaySources, [source])
+        XCTAssertEqual(saved.schemaVersion, 4)
+        let json = try XCTUnwrap(String(data: StudioJSON.makeEncoder().encode(saved), encoding: .utf8))
+        XCTAssertFalse(json.contains("mediaOpacity"))
         XCTAssertTrue(editor.setAnnotationMediaOpacity(at: 0, to: 0.4).changed)
         XCTAssertEqual(editor.project.overlays.annotations[0].mediaOpacity, 0.4, accuracy: 1e-9)
+        let faded = try XCTUnwrap(String(data: StudioJSON.makeEncoder().encode(editor.editableState.applied(to: original)), encoding: .utf8))
+        XCTAssertTrue(faded.contains("\"mediaOpacity\""))
+
+        editor.undo()
+        editor.undo()
+        XCTAssertTrue(editor.project.overlays.annotations.isEmpty)
+        XCTAssertEqual(editor.manifest.schemaVersion, 3)
+        XCTAssertNil(editor.manifest.overlaySources)
+        XCTAssertEqual(editor.editableState, StudioEditableState(project: original))
+        editor.redo()
+        XCTAssertEqual(editor.manifest.schemaVersion, 4)
+        XCTAssertEqual(editor.manifest.overlaySources, [source])
+    }
+
+    func testImageAnnotationsAndTheirRegistryRequireVersion4EvenInAStashedTake() throws {
+        let source = StudioOverlaySource(id: "image-source", file: "annotation-image.png", width: 400, height: 200)
+        var original = StudioTimelineEditing.timelineProject(from: model().project)
+        original.schemaVersion = 3
+        var editor = StudioEditorModel(project: original)
+        _ = editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, imageSource: source)
+        let v4 = editor.manifest
+        let encoded = try StudioJSON.makeEncoder().encode(v4)
+        XCTAssertEqual(try StudioJSON.makeDecoder().decode(StudioProject.self, from: encoded).overlaySources, [source])
+
+        func refusal(_ project: StudioProject) -> String {
+            do {
+                _ = try StudioJSON.makeEncoder().encode(project)
+                return ""
+            } catch {
+                return "\(error)"
+            }
+        }
+        var older = v4
+        older.schemaVersion = 3
+        XCTAssertTrue(refusal(older).contains("version 4"), refusal(older))
+        var registryOnly = older
+        registryOnly.timeline?.clips[0].overlays?.annotations = []
+        XCTAssertTrue(refusal(registryOnly).contains("version 4"), refusal(registryOnly))
+        var stashed = registryOnly
+        stashed.overlaySources = nil
+        var stashedClip = try XCTUnwrap(v4.timeline?.clips.first)
+        stashedClip.id = "stashed-clip"
+        let take = StudioPlanTake(id: "take", origin: .imported, sourceIds: [stashedClip.sourceId], clips: [stashedClip])
+        stashed.plan = StudioPlan(segments: [StudioPlanSegment(id: "segment", title: "Intro", takes: [take])])
+        XCTAssertTrue(refusal(stashed).contains("version 4"), refusal(stashed))
     }
 
     func testAddingGoesInTheMiddleOfWhatIsInView() {
@@ -1493,6 +1558,49 @@ final class StudioAnnotationDrawingTests: XCTestCase {
         assertColor(drawn, 800, 270, [0, 128, 0], "top-right source pixels")
         assertColor(drawn, 480, 450, [0, 0, 128], "bottom-left source pixels")
         assertColor(drawn, 800, 450, [128, 128, 0], "bottom-right source pixels")
+    }
+
+    func testImageOverlayShadowNeverShowsACardThroughTransparentPixels() throws {
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.clear(CGRect(x: 0, y: 0, width: 2, height: 2))
+        let png = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(png, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try (png as Data).write(to: directory.appendingPathComponent("clear.png"))
+
+        let source = StudioOverlaySource(id: "clear", file: "clear.png", width: 2, height: 2)
+        var project = StudioProject(
+            id: "00000000-0000-0000-0000-000000000001",
+            sources: StudioSources(screen: StudioScreenSource(width: 1920, height: 1080, duration: 60)),
+            scenes: [StudioScene(layout: .screen)]
+        )
+        project.overlaySources = [source]
+        var annotation = StudioResolvedAnnotation(
+            index: 0, kind: StudioAnnotationKind.image, opacity: 1, fill: "#FFFFFF", textColor: "#FFFFFF",
+            anchor: StudioAnnotationPoint(x: 640, y: 360)
+        )
+        annotation.rect = StudioRect(x: 320, y: 180, width: 640, height: 360)
+        annotation.mediaSourceId = source.id
+        annotation.shadow = true
+        let gray = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5)).cropped(to: CGRect(origin: .zero, size: size))
+        let drawn = compositor.drawAnnotations(
+            [annotation], project: project, projectDirectory: directory, over: gray, renderSize: size
+        )
+
+        // Only the shadow darkens the frame under a transparent image; nothing lightens it.
+        let center = pixels(drawn, x: 640, y: 360)[0]
+        XCTAssertLessThan(center[0], 110, "the shadow is drawn under the image: \(center)")
+        XCTAssertEqual(center[0], center[2], accuracy: 3, "the shadow is neutral: \(center)")
+        let far = pixels(drawn, x: 60, y: 60)[0]
+        XCTAssertEqual(far[0], 128, accuracy: 3, "the frame elsewhere is unchanged: \(far)")
     }
 
     func testACalloutIsABoxWithItsTextAndAPointerToWhatItPointsAt() {

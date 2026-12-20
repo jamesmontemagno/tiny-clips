@@ -324,7 +324,8 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         try container.encodeIfPresent(diameter, forKey: StudioJSONKey("diameter"))
         try container.encodeIfPresent(glassOptics, forKey: StudioJSONKey("glassOptics"))
         try container.encodeIfPresent(mediaSourceId, forKey: StudioJSONKey("mediaSourceId"))
-        try container.encode(mediaOpacity, forKey: StudioJSONKey("mediaOpacity"))
+        // Fully opaque is the default and is not written, as Windows does not, so other kinds and older readers are unchanged.
+        if mediaOpacity != 1 { try container.encode(mediaOpacity, forKey: StudioJSONKey("mediaOpacity")) }
         try container.encodeIfPresent(starPoints, forKey: StudioJSONKey("starPoints"))
         try container.encodeIfPresent(starInnerRatio, forKey: StudioJSONKey("starInnerRatio"))
         try container.encodeIfPresent(polygonSides, forKey: StudioJSONKey("polygonSides"))
@@ -1405,7 +1406,7 @@ extension StudioEditorModel {
     mutating func addAnnotation(kind: String, at sourceTime: Double, events: StudioEvents?,
                                 imageSource: StudioOverlaySource? = nil) -> StudioAnnotationEditResult {
         guard canAddAnnotation, sourceTime.isFinite else { return StudioAnnotationEditResult(changed: false, index: nil) }
-        guard kind != StudioAnnotationKind.image || imageSource != nil else {
+        guard kind != StudioAnnotationKind.image || imageSource.map({ canRegisterImage($0) }) == true else {
             return StudioAnnotationEditResult(changed: false, index: nil)
         }
         let start = min(max(0, sourceTime), sourceDuration - Self.minimumAnnotationDuration)
@@ -1455,15 +1456,27 @@ extension StudioEditorModel {
             }
         }
         annotation.applyMarkDefaults(project.canvas.markDefaults)
-        mutate {
-            if let imageSource {
-                var sources = $0.overlaySources ?? []
-                sources.append(imageSource)
-                $0.overlaySources = sources
-            }
-            $0.overlays.annotations.append(annotation)
+        if let imageSource {
+            mutate({ $0.overlays.annotations.append(annotation) }, manifest: { manifest in
+                // The registry is the project's, and an image makes the project version 4.
+                if manifest.overlaySources?.contains(where: { $0.id == imageSource.id }) != true {
+                    manifest.overlaySources = (manifest.overlaySources ?? []) + [imageSource]
+                }
+                manifest.schemaVersion = max(StudioOverlaySource.minimumSchemaVersion, manifest.schemaVersion)
+            })
+        } else {
+            mutate { $0.overlays.annotations.append(annotation) }
         }
         return StudioAnnotationEditResult(changed: true, index: project.overlays.annotations.count - 1)
+    }
+
+    /// Whether an image can be added that names `source`: only to a timeline project, which
+    /// becomes version 4 (section 6.10). A single recording is converted by the view model first.
+    /// A source that is already registered must be the same image.
+    private func canRegisterImage(_ source: StudioOverlaySource) -> Bool {
+        guard manifest.schemaVersion >= 2 else { return false }
+        guard let registered = manifest.overlaySources?.first(where: { $0.id == source.id }) else { return true }
+        return registered.file == source.file && registered.width == source.width && registered.height == source.height
     }
 
     mutating func removeAnnotation(at index: Int) -> StudioAnnotationEditResult {

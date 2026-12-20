@@ -3479,8 +3479,12 @@ final class StudioViewModel: ObservableObject {
                 let source = try result.get()
                 guard self.isEditable, let frameDuration = self.player?.currentItem?.videoComposition?.frameDuration else { return }
                 let time = self.annotationStartAtPlayhead(frameDuration: frameDuration)
-                var added = StudioAnnotationEditResult(changed: false, index: nil)
                 let recordedEvents = self.events
+                guard (self.manifest?.schemaVersion ?? 1) >= 2 else {
+                    self.addImageOverlayToSingleRecording(source, at: time, events: recordedEvents)
+                    return
+                }
+                var added = StudioAnnotationEditResult(changed: false, index: nil)
                 self.editAndSelect { model in
                     added = model.addAnnotation(
                         kind: StudioAnnotationKind.image,
@@ -3498,6 +3502,30 @@ final class StudioViewModel: ObservableObject {
             } catch {
                 SaveService.shared.showError("Couldn't add that image overlay. \(error.localizedDescription)")
             }
+        }
+    }
+
+    /// An image needs a timeline project of version 4 (section 6.10 of the format), so a single
+    /// recording becomes a one-clip timeline first, as adding a clip would make it, in the same
+    /// undo step and without asking. The clip plays its recording from the start, so `time`, in
+    /// the recording's time, stays where it is.
+    private func addImageOverlayToSingleRecording(_ source: StudioOverlaySource, at time: Double, events: StudioEvents?) {
+        let shown = playhead
+        runAssembly(message: "Adding image overlay…", didCommit: { [self] in
+            seek(to: shown)
+            selectAnnotation(annotations.lastIndex { $0.mediaSourceId == source.id })
+            announce(StudioEditorModel.annotationAddedMessage(StudioAnnotationKind.image))
+        }) { [self] destination in
+            let prepared = try await store.prepareTimelineBase(destination: destination)
+            guard let clipID = prepared.base.timeline?.clips.first?.id else {
+                throw StudioEditorInputError("There is no video to add the image to.")
+            }
+            var converted = StudioEditorModel(project: prepared.base)
+            converted.selectClip(id: clipID)
+            guard converted.addAnnotation(kind: StudioAnnotationKind.image, at: time, events: events, imageSource: source).changed else {
+                throw StudioEditorInputError("Couldn't add the image overlay because there is no room at the playhead.")
+            }
+            return (converted.manifest, clipID, [prepared])
         }
     }
 

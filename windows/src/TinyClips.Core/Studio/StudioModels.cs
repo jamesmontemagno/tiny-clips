@@ -234,6 +234,9 @@ public sealed record StudioMediaSource
 
 public sealed record StudioOverlaySource
 {
+    /// <summary>The first project version that may hold image overlays (section 6.10 of the project format).</summary>
+    public const int MinimumSchemaVersion = 4;
+
     public string Id { get; init; } = string.Empty;
     public string File { get; init; } = string.Empty;
     public int Width { get; init; }
@@ -645,8 +648,18 @@ public sealed record StudioAnnotation
     public string Kind { get; init; } = StudioAnnotationKinds.Arrow;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? MediaSourceId { get; init; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public double MediaOpacity { get; init; } = 1;
+
+    /// <summary>
+    /// For an image: how opaque it is, 0 to 1. Null is fully opaque and is not written, so other
+    /// annotations and older readers are unchanged.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? MediaOpacity { get; init; }
+
+    /// <summary><see cref="MediaOpacity"/> as it is drawn: clamped, and 1 for every kind but image.</summary>
+    [JsonIgnore]
+    public double ResolvedMediaOpacity =>
+        Kind == StudioAnnotationKinds.Image && MediaOpacity is { } opacity && double.IsFinite(opacity) ? Math.Clamp(opacity, 0, 1) : 1;
 
     public StudioAnnotationAttach Attach { get; init; } = StudioAnnotationAttach.Screen;
     public double Start { get; init; }

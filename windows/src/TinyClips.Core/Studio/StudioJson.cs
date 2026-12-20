@@ -79,6 +79,8 @@ public static class StudioProjectJson
         ArgumentNullException.ThrowIfNull(project);
         if (project.SchemaVersion == 4 && project.Timeline is null)
             throw new StudioProjectInvalidException("Studio project version 4 requires a timeline.");
+        // A single recording is not read back below, so check its image overlays here.
+        ValidateOverlaySources(project);
         if (project.Plan is not null)
         {
             project = StudioPlanReconciler.Reconcile(project);
@@ -110,10 +112,19 @@ public static class StudioProjectJson
             }
         }
 
-        var annotations = project.Overlays.Annotations
-            .Concat((project.Timeline?.Clips ?? []).SelectMany(clip => clip.Overlays?.Annotations ?? []));
-        if (annotations.Any(annotation => annotation.Kind == StudioAnnotationKinds.Image
-            && (annotation.MediaSourceId is null || !ids.Contains(annotation.MediaSourceId))))
+        // A stashed take keeps its clips' annotations while it is off the timeline (section 17).
+        var clips = (project.Timeline?.Clips ?? [])
+            .Concat((project.Plan?.Segments ?? []).SelectMany(segment => segment.Takes).SelectMany(take => take.Clips ?? []));
+        var images = project.Overlays.Annotations
+            .Concat(clips.SelectMany(clip => clip.Overlays?.Annotations ?? []))
+            .Where(annotation => annotation.Kind == StudioAnnotationKinds.Image)
+            .ToArray();
+        if ((sources.Length > 0 || images.Length > 0) && project.SchemaVersion < StudioOverlaySource.MinimumSchemaVersion)
+        {
+            throw new StudioProjectInvalidException("Image overlays require Studio project version 4.");
+        }
+
+        if (images.Any(annotation => annotation.MediaSourceId is null || !ids.Contains(annotation.MediaSourceId)))
         {
             throw new StudioProjectInvalidException("Image annotations must reference a registered overlay source.");
         }

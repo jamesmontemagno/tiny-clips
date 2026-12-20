@@ -100,6 +100,51 @@ public sealed partial class StudioEditorSession
     }
 
     /// <summary>
+    /// Adds an image already copied into the project at the playhead and selects it. An image
+    /// needs a timeline project of version 4 (section 6.10 of the format), so a single recording
+    /// first becomes a one-clip timeline, in the same undo step, without asking.
+    /// </summary>
+    public async Task<StudioAnnotationEditResult> AddImageAnnotationAtPlayheadAsync(StudioOverlaySource source, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (Model is not { Manifest.SchemaVersion: < 2 } model)
+        {
+            return AddImageAnnotationAtPlayhead(source);
+        }
+
+        if (!model.CanAddAnnotation || _timelineStore is not StudioProjectStore store)
+        {
+            return new StudioAnnotationEditResult(false, null);
+        }
+
+        // A single recording's clip plays its recording from the start, so its source time stays.
+        var time = Playhead;
+        var (start, sampleTime) = GetShownFrame(model, time);
+        var change = BeginTimelineChange();
+        using var lease = change.Lease ?? throw new InvalidOperationException(change.Message);
+        using var prepared = await store.StageImageOverlayAsync(lease.BaseProject, source, token);
+        var proposed = prepared.ProposedProject;
+        var clipId = proposed.Timeline!.Clips[0].Id;
+        var converted = new StudioEditorModel(proposed);
+        converted.SelectClip(clipId);
+        var result = converted.AddAnnotation(StudioAnnotationKinds.Image, start, _events, sampleTime, source);
+        if (result.Index is not { } index)
+        {
+            return result;
+        }
+
+        var outcome = CommitTimelineChange(lease, converted.Manifest, proposal => prepared.Commit(proposal, token), clipId);
+        if (!outcome.Succeeded)
+        {
+            throw new InvalidOperationException(outcome.Message);
+        }
+
+        Scrub(time);
+        SelectAnnotation(index);
+        return result;
+    }
+
+    /// <summary>
     /// The frame the preview shows with the playhead at <paramref name="time"/>, in the selected
     /// clip's source time: when it starts, never after the playhead, and the instant its picture
     /// is drawn at. A scrub may stop between frame boundaries, and an annotation added there

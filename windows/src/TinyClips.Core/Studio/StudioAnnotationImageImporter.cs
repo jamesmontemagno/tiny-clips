@@ -35,7 +35,7 @@ public static class StudioAnnotationImageImporter
         }
         using (var codec = SKCodec.Create(source))
         {
-            if (codec is null || codec.FrameCount != 1 || codec.Info.Width <= 0 || codec.Info.Height <= 0
+            if (codec is null || codec.FrameCount > 1 || codec.Info.Width <= 0 || codec.Info.Height <= 0
                 || codec.Info.Width > MaximumPixels / codec.Info.Height)
             {
                 throw new InvalidDataException("The image is damaged or larger than 32 megapixels.");

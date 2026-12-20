@@ -36,6 +36,10 @@ public sealed partial class StudioWindow
                 await ViewModel.AddImageOverlayAsync(path, _clipsLifetime.Token);
             }
         }
+        catch (OperationCanceledException) when (_clipsLifetime.IsCancellationRequested)
+        {
+            // The window closed while the image was being added.
+        }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or IOException or UnauthorizedAccessException)
         {
             ViewModel.ShowError($"Could not open the image: {ex.Message}");

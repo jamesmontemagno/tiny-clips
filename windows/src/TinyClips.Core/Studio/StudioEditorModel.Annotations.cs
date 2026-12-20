@@ -116,7 +116,8 @@ public sealed partial class StudioEditorModel
     {
         ArgumentNullException.ThrowIfNull(kind);
         if (!CanAddAnnotation || !double.IsFinite(sourceTime)
-            || (kind == StudioAnnotationKinds.Image) != (mediaSource is not null))
+            || (kind == StudioAnnotationKinds.Image) != (mediaSource is not null)
+            || (mediaSource is not null && !CanRegisterImage(mediaSource)))
         {
             return new StudioAnnotationEditResult(false, null);
         }
@@ -181,14 +182,36 @@ public sealed partial class StudioEditorModel
                 _ => StudioAnnotationStyle.Red,
             },
         };
-        Mutate(project =>
-        {
-            var updated = WithAnnotations(project, [.. project.Overlays.Annotations, project.Canvas.MarkDefaults?.ApplyTo(annotation) ?? annotation]);
-            return mediaSource is null
-                ? updated
-                : updated with { OverlaySources = [.. (project.OverlaySources ?? []), mediaSource] };
-        });
+        Mutate(
+            project => WithAnnotations(project, [.. project.Overlays.Annotations, project.Canvas.MarkDefaults?.ApplyTo(annotation) ?? annotation]),
+            manifest => mediaSource is null ? manifest : WithImageOverlaySource(manifest, mediaSource));
         return new StudioAnnotationEditResult(true, Project.Overlays.Annotations.Length - 1);
+    }
+
+    // The registry is the project's, and an image makes the project version 4.
+    private static StudioProject WithImageOverlaySource(StudioProject manifest, StudioOverlaySource source) => manifest with
+    {
+        SchemaVersion = Math.Max(StudioOverlaySource.MinimumSchemaVersion, manifest.SchemaVersion),
+        OverlaySources = manifest.OverlaySources?.Any(registered => registered.Id == source.Id) == true
+            ? manifest.OverlaySources
+            : [.. (manifest.OverlaySources ?? []), source],
+    };
+
+    /// <summary>
+    /// Whether an image can be added that names <paramref name="source"/>: only to a timeline
+    /// project, which becomes version 4 (section 6.10). A single recording is converted by the
+    /// session first. A source that is already registered must be the same image.
+    /// </summary>
+    private bool CanRegisterImage(StudioOverlaySource source)
+    {
+        if (Manifest.SchemaVersion < 2)
+        {
+            return false;
+        }
+
+        var registered = Manifest.OverlaySources?.FirstOrDefault(item => item.Id == source.Id);
+        return registered is null
+            || (registered.File == source.File && registered.Width == source.Width && registered.Height == source.Height);
     }
 
     /// <summary>
@@ -339,9 +362,10 @@ public sealed partial class StudioEditorModel
             ? annotation with { FillOpacity = Math.Clamp(opacity, 0, 1) }
             : annotation);
 
+    /// <summary>How opaque an image is, 0 to 1. Fully opaque is stored as no value. Other kinds are left as they are.</summary>
     public StudioAnnotationEditResult SetAnnotationMediaOpacity(int index, double opacity) =>
         !double.IsFinite(opacity) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation.Kind == StudioAnnotationKinds.Image
-            ? annotation with { MediaOpacity = Math.Clamp(opacity, 0, 1) }
+            ? annotation with { MediaOpacity = Math.Clamp(opacity, 0, 1) is var clamped && clamped < 1 ? clamped : null }
             : annotation);
 
     /// <summary>How round the corners of a rectangle are, as a share of the canvas's short side.</summary>

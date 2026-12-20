@@ -44,6 +44,12 @@ public sealed partial class StudioSceneRenderer
 
     private readonly List<StudioResolvedAnnotation> _annotations = [];
 
+    // An image's shadow is drawn into its own bitmap before the frame, as the screen's and the
+    // camera's are: drawing it during the frame would begin a second draw on the same context.
+    // One slot per image with a shadow, in the order they are drawn, so a still frame reuses them.
+    private readonly List<CachedShadow> _imageShadows = [];
+    private readonly Dictionary<int, CachedShadow> _preparedImageShadows = [];
+
     private bool PrepareAnnotations(StudioProject project, in StudioResolvedFrame frame, double time, int width, int height)
     {
         _annotations.Clear();
@@ -58,8 +64,47 @@ public sealed partial class StudioSceneRenderer
             }
         }
         PrepareEmojiPictures();
+        PrepareImageShadows();
         return hasLenses;
     }
+
+    private void PrepareImageShadows()
+    {
+        _preparedImageShadows.Clear();
+        var slot = 0;
+        foreach (var resolved in _annotations)
+        {
+            if (resolved.Kind != StudioAnnotationKinds.Image || !resolved.HasShadow)
+            {
+                continue;
+            }
+
+            if (slot == _imageShadows.Count)
+            {
+                _imageShadows.Add(new CachedShadow());
+            }
+
+            var rect = PixelAlign(resolved.Rect);
+            if (EnsureShadow(_imageShadows[slot], rect.Width, rect.Height, resolved.Radius, ImageShape(resolved), ImageShadow(rect)) is { } shadow)
+            {
+                _preparedImageShadows[resolved.Index] = shadow;
+            }
+
+            slot++;
+        }
+
+        for (var extra = _imageShadows.Count - 1; extra >= slot; extra--)
+        {
+            _imageShadows[extra].Dispose();
+            _imageShadows.RemoveAt(extra);
+        }
+    }
+
+    private static StudioCameraShape ImageShape(in StudioResolvedAnnotation image) =>
+        image.Radius > 0 ? StudioCameraShape.RoundedRectangle : StudioCameraShape.Rectangle;
+
+    private static StudioResolvedShadow ImageShadow(StudioFrameRect rect) =>
+        new(Math.Min(rect.Width, rect.Height) * 0.04, Math.Min(rect.Width, rect.Height) * 0.012, 0.5);
 
     private void DrawAnnotations(int width, int height, ID2D1Bitmap1 target, StudioProject project, string projectDirectory, StudioRenderQuality quality)
     {
@@ -80,21 +125,14 @@ public sealed partial class StudioSceneRenderer
                 }
 
                 var rect = PixelAlign(resolved.Rect);
-                var shape = resolved.Radius > 0 ? StudioCameraShape.RoundedRectangle : StudioCameraShape.Rectangle;
-                var shadow = resolved.HasShadow
-                    ? EnsureShadow(
-                        _overlayShadow,
-                        rect.Width,
-                        rect.Height,
-                        resolved.Radius,
-                        shape,
-                        new StudioResolvedShadow(Math.Min(rect.Width, rect.Height) * 0.04, Math.Min(rect.Width, rect.Height) * 0.012, 0.5))
-                    : null;
-                var fades = BeginFade((float)resolved.Opacity, rect, shadow);
+                _preparedImageShadows.TryGetValue(resolved.Index, out var shadow);
                 var imageTransform = _context.Transform;
-                _context.Transform = Matrix3x2.CreateRotation((float)(resolved.Rotation * Math.PI / 180), ToVector(resolved.Anchor)) * imageTransform;
+                var fades = false;
                 try
                 {
+                    // Rotate first, so the fading layer's bounds turn with the image and do not clip it.
+                    _context.Transform = Matrix3x2.CreateRotation((float)(resolved.Rotation * Math.PI / 180), ToVector(resolved.Anchor)) * imageTransform;
+                    fades = BeginFade((float)resolved.Opacity, rect, shadow);
                     if (shadow is not null) DrawShadow(shadow, rect);
                     DrawLayer(
                         brush,
@@ -103,15 +141,15 @@ public sealed partial class StudioSceneRenderer
                         rect,
                         new StudioFrameRect(0, 0, 1, 1),
                         resolved.Radius,
-                        shape,
+                        ImageShape(resolved),
                         mirror: false,
                         quality: quality,
                         preserveTransform: true);
                 }
                 finally
                 {
-                    _context.Transform = imageTransform;
                     EndFade(fades);
+                    _context.Transform = imageTransform;
                 }
 
                 continue;

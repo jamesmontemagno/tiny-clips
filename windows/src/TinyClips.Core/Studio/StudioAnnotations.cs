@@ -437,8 +437,7 @@ public static class StudioAnnotationGeometry
         {
             Rect = rect,
             MediaSourceId = annotation.Kind == StudioAnnotationKinds.Image ? annotation.MediaSourceId : null,
-            Opacity = opacity * (annotation.Kind == StudioAnnotationKinds.Image && double.IsFinite(annotation.MediaOpacity)
-                ? Math.Clamp(annotation.MediaOpacity, 0, 1) : 1),
+            Opacity = opacity * annotation.ResolvedMediaOpacity,
             Radius = annotation.Kind == StudioAnnotationKinds.Image
                 ? Math.Min(Math.Min(Math.Clamp(annotation.CornerRadius, 0, 0.5) * shortSide, rect.Width / 2), rect.Height / 2)
                 : radius,

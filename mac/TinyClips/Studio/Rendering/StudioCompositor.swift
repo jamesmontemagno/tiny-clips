@@ -946,14 +946,18 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
                   let cgImage = Self.sharedContext.createCGImage(sourceImage, from: sourceImage.extent) else { return nil }
             let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
             if annotation.shadow {
+                // Only the shadow is wanted, not a card under a transparent image: the shape is
+                // filled one bitmap width off to the left and its shadow is cast back under the image.
+                let away = CGFloat(bitmap.width)
                 context.saveGState()
                 context.setShadow(
-                    offset: CGSize(width: 0, height: -max(2, shadowExtent * 0.35)),
+                    offset: CGSize(width: away, height: -max(2, shadowExtent * 0.35)),
                     blur: shadowExtent * 0.65,
                     color: CGColor(gray: 0, alpha: 0.48)
                 )
+                context.translateBy(x: -away, y: 0)
                 context.addPath(path)
-                context.setFillColor(CGColor(gray: 1, alpha: 1))
+                context.setFillColor(CGColor(gray: 0, alpha: 1))
                 context.fillPath()
                 context.restoreGState()
             }

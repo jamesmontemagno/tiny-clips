@@ -48,14 +48,14 @@ Defaults apply when a property is missing. Clamps are applied when the value is 
 
 | Property | Type | Default | Notes |
 |---|---|---|---|
-| `schemaVersion` | int | 1 | Version 1 is the single-source format. Version 2 adds `mediaSources` and `timeline`; version 3 adds narration and original-audio silences (§18); version 4 adds optional finished captions (§19) and is the starting format for new native Studio recordings. Readers refuse versions above the highest one they support. |
+| `schemaVersion` | int | 1 | Version 1 is the single-source format. Version 2 adds `mediaSources` and `timeline`; version 3 adds narration and original-audio silences (§18); version 4 adds optional finished captions (§19) and image annotations with `overlaySources` (§6.10), and is the starting format for new native Studio recordings. Readers refuse versions above the highest one they support. |
 | `id` | string | | Lowercase UUID |
 | `name` | string | `""` | Display name |
 | `createdAt`, `modifiedAt`, `lastOpenedAt` | timestamp | | |
 | `app` | object | | `{ "platform": "windows" or "macos", "version": "1.9.0" }`, the app that created the project |
 | `keepSources` | bool | false | Pins the project against automatic cleanup. Set by "Keep this project" in the editor, written at once, and not one of the editor's undoable edits |
 | `sources` | Sources | | |
-| `overlaySources` | `OverlaySource[]` | `[]` | Owned still-image files used by image annotations. Entries are `{ "id", "file", "width", "height" }`; IDs are unique in the project, dimensions are the upright decoded pixel dimensions, and `file` is a plain project-relative name. Adding this optional registry does not require a schema-version bump. |
+| `overlaySources` | `OverlaySource[]` | `[]` | Owned still-image files used by image annotations. Entries are `{ "id", "file", "width", "height" }`; IDs are unique in the project, dimensions are the upright decoded pixel dimensions, and `file` is a plain project-relative name. Several entries may name the same file. A non-empty registry, like any `image` annotation, requires `schemaVersion` 4 (§6.10). |
 | `canvas` | Canvas | | |
 | `screen` | ScreenStyle | | |
 | `camera` | CameraStyle | | |
@@ -218,7 +218,7 @@ The recorder saves only display labels and their playable ranges as existing `ti
 | `text` | string | `""` | | What a callout or a text box says, with `\n` for a new line, or an emoji's emoji. With nothing but white space it is not drawn. An arrow does not use it |
 | `shadow` | boolean | false | | A soft drop shadow under an emoji or image. Anything but `true` reads as false. Other kinds do not use it |
 | `mediaSourceId` | string or null | null | | `image` only: ID in the root `overlaySources` registry |
-| `mediaOpacity` | number | 1 | 0 to 1 | `image` only: opacity multiplied by attachment visibility |
+| `mediaOpacity` | number | 1 | 0 to 1 | `image` only: opacity multiplied by attachment visibility. Writers omit the default 1 |
 | `rotation` | number | 0 | normalized to (-180, 180] when drawn | Clockwise degrees about the resolved `x`, `y` anchor, after layout. Ignored for `magnify` |
 | `zoom` | number | 2 | 1 to 5 | `magnify` only: factor relative to the composed picture |
 | `diameter` | number | 0.3 | 0.05 to 1 | `magnify` only: fraction of the shorter **canvas** side for either attachment |
@@ -785,7 +785,9 @@ textRect.y = max(0, min(anchor.y - th / 2, H - th))
 
 With `shadow` true it has a drop shadow: black at 45 percent, moved down by `font * 0.04`, blurred with a standard deviation of `font * 0.06`. The fixtures give `font`, `textRect`, and `shadow` for each emoji.
 
-**Image.** An `image` names one still image with `mediaSourceId`, which must match exactly one root `overlaySources[].id`. The registry's `file` is a project-owned plain filename; `width` and `height` record its upright pixel dimensions. Both apps copy chosen files into the working project before adding the annotation, and portable project saves include each registered image. macOS accepts PNG, JPEG, HEIC/HEIF, and WebP; Windows accepts PNG, JPEG, and WebP. Imports are limited to 32 megapixels and 128 MiB and reject animated or damaged images. The image is drawn inside its resolved area with its original alpha, `mediaOpacity`, `cornerRadius`, `rotation`, and optional soft shadow. It is a still image, not an animated or timed media source; there is no video-overlay audio.
+**Image.** An `image` names one still image with `mediaSourceId`, which must match exactly one root `overlaySources[].id`. The registry's `file` is a project-owned plain filename; `width` and `height` record its upright pixel dimensions. Both apps copy chosen files into the working project before adding the annotation, and portable project saves include each registered image. macOS accepts PNG, JPEG, HEIC/HEIF, and WebP; Windows accepts PNG, JPEG, and WebP. Imports are limited to 32 megapixels and 128 MiB and reject animated or damaged images. The image is drawn inside its resolved area with its original alpha, `mediaOpacity`, `cornerRadius`, `rotation`, and optional soft shadow. The shadow is the area's rounded shape, also under transparent pixels, never a filled card. It is a still image, not an animated or timed media source; there is no video-overlay audio.
+
+Image annotations and a non-empty `overlaySources` registry require **v4**, wherever the annotation is: on the root, a timeline clip or a stashed take's clip. Readers through v3 would preserve the annotation as an unknown kind without drawing it, and their portable copies would leave its file behind, so those readers must refuse the project instead. Adding an image upgrades a v2 or v3 project to v4 in the same undoable edit, without asking. A v1 project first becomes a one-clip timeline, staged and copied as in section 16, and the conversion, the registry entry and the annotation are one undo step. Undo restores the previous version and registry. Importing a recording whose clip has image annotations copies their files into the destination under new registry IDs, points the annotations at the copies, and upgrades the destination to v4.
 
 `width` and `height` use the same normalized frame/screen coordinates as other areas. On insertion and corner drags, the apps preserve the source's pixel aspect ratio; programmatic project edits may set either dimension independently. Missing or unreadable media is not drawn. A reader that does not know `image` preserves the annotation and registry as data and does not draw the annotation.
 
@@ -967,7 +969,7 @@ A recording without clicks gets no suggestions.
 
 Both recorders finish a native Studio capture as a **v4 timeline without finished captions**. Register the owned screen, optional camera and successfully saved events once as `nativeRecording` (`source-{projectId}`). The sole clip (`clip-{projectId}`) spans `[0, screen.duration)` with the recording's initial trim, scenes and other editable layers. The root keeps the same source metadata and initial defaults. This is the single-source mapping in section 16, not a second copy of the media. Events still use their own v1 format.
 
-Opening or saving an older project does not change its version. New plans start in v2; opening a flat video or continuing from the trimmer still creates a v1 draft. Recording another take creates a separate v4 draft, but importing its layers follows the destination's normal timeline rules, not the draft's version.
+Opening or saving an older project does not change its version. Edits that need a newer version upgrade it as part of that undoable edit: narration and silences (§18), finished captions (§19) and image annotations (§6.10). New plans start in v2; opening a flat video or continuing from the trimmer still creates a v1 draft. Recording another take creates a separate v4 draft, but importing its layers follows the destination's normal timeline rules, not the draft's version, except that image annotations it brings upgrade the destination to v4.
 
 When importing a take or a linked recording, keep the actual manifest for revision checks. In addition to v1, a v4 project can supply a single recording's layers only if it has one owned native source and one clip spanning that entire source, no plan, no narration sources or clips, no original-audio silences and no finished track (even an inactive one). Resolve the clip's overrides and defaults, preserving its editable trim, cuts and speed. Never save that source-only view over the original project.
 
@@ -1175,6 +1177,7 @@ A project lives in the projects root (section 1), which no one is meant to look 
   events.json         when the project has one
   poster.jpg          when the project has one
   <background.image>  when the project has one
+  <overlaySources[].file>  each image annotation file in the registry
 ```
 
 - **The `.tinyclips` file is `project.json` under another name**: the same JSON, every rule of sections 2 and 3, unknown properties included. It is named after its folder. It is the one file of the folder that says what the others are, and it is what the system opens the app with.
@@ -1194,7 +1197,7 @@ The association is stored locally as `saved-project.json` inside the internal pr
 
 - The folder is a saved project, and its `.tinyclips` file reads as a project (section 2).
 - Every other entry in it is a file, not a folder and not a link, and is either something a save writes or something a system leaves in a folder by itself:
-  - what a save writes: the names that `.tinyclips` file gives (`sources.screen.file`, `sources.camera.file`, `sources.events` or `events.json` when it names none, `background.image`) and `poster.jpg`;
+  - what a save writes: the names that `.tinyclips` file gives (`sources.screen.file`, `sources.camera.file`, `sources.events` or `events.json` when it names none, `background.image`, every `overlaySources[].file`) and `poster.jpg`;
   - what a system leaves: `.DS_Store`, `Thumbs.db`, `desktop.ini`, and any name that starts with `._`.
 - Names are compared without regard to case.
 
@@ -1650,7 +1653,7 @@ The editor snaps new silence timings to tenths of a second. It can still reach t
 
 ## 19. Finished captions (v4)
 
-V4 requires a `timeline` and **allows one optional** `timeline.finishedCaptions` object, forbidden in v1–v3. The active video lane, media registry, plan and narration follow sections 16–18, including the empty-lane exception for plans. An absent or null track means the project uses source captions; writers omit the key. Do not invent a reviewed track, empty cues or a mix fingerprint for a new recording. A present track belongs to the entire edit, not a clip, chapter or take. An empty object is invalid: even after deleting its last cue, a reviewed track must retain `active` and `reviewedMix`.
+V4 requires a `timeline` and **allows one optional** `timeline.finishedCaptions` object, forbidden in v1–v3. V4 is also the version that may hold image annotations (§6.10). The active video lane, media registry, plan and narration follow sections 16–18, including the empty-lane exception for plans. An absent or null track means the project uses source captions; writers omit the key. Do not invent a reviewed track, empty cues or a mix fingerprint for a new recording. A present track belongs to the entire edit, not a clip, chapter or take. An empty object is invalid: even after deleting its last cue, a reviewed track must retain `active` and `reviewedMix`.
 
 | Property | Type | Meaning |
 |---|---|---|

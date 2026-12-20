@@ -121,7 +121,6 @@ public sealed partial class StudioSceneRenderer : IDisposable
     private readonly List<StudioClickRing> _rings = new();
     private readonly CachedShadow _screenShadow = new();
     private readonly CachedShadow _cameraShadow = new();
-    private readonly CachedShadow _overlayShadow = new();
     private readonly Dictionary<string, (long Stamp, Source? Picture)> _overlayPictures = new(StringComparer.OrdinalIgnoreCase);
     private readonly BrandingOverlayCompositor _branding = new();
 
@@ -449,7 +448,9 @@ public sealed partial class StudioSceneRenderer : IDisposable
         _squircles.Clear();
         _screenShadow.Dispose();
         _cameraShadow.Dispose();
-        _overlayShadow.Dispose();
+        foreach (var shadow in _imageShadows) shadow.Dispose();
+        _imageShadows.Clear();
+        _preparedImageShadows.Clear();
         foreach (var picture in _overlayPictures.Values) picture.Picture?.Dispose();
         _overlayPictures.Clear();
         DisposePeople();
