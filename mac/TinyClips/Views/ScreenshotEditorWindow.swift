@@ -1857,7 +1857,7 @@ extension ScreenshotEditorView {
         VStack(alignment: .leading, spacing: 8) {
             Button("Find sensitive text", action: findSensitivePatterns)
                 .disabled(!viewModel.canFindSensitiveText)
-                .accessibilityHint("Uses on-device OCR to suggest emails, phone numbers, and IP addresses. Does not change the image.")
+                .accessibilityHint("Uses on-device OCR to suggest email addresses, phone numbers, IP addresses, payment cards, and API keys or tokens. Does not change the image.")
             if viewModel.redactionPhrase == nil {
                 Button("Find name or phrase", action: showPhraseSearch)
                     .disabled(!viewModel.canFindSensitiveText)
@@ -1880,6 +1880,12 @@ extension ScreenshotEditorView {
                     .font(.caption)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("Sensitive text status: \(status)")
+            }
+            if !viewModel.sensitiveTextSuggestions.isEmpty {
+                Button("Approve all remaining", action: viewModel.approveAllSensitiveText)
+                    .disabled(viewModel.approvedSensitiveTextCount == viewModel.sensitiveTextSuggestions.count
+                              || !viewModel.canFindSensitiveText)
+                    .accessibilityHint("Approves every suggestion you have not dismissed. Nothing changes until you apply.")
             }
             ForEach(Array(viewModel.sensitiveTextSuggestions.enumerated()), id: \.element.id) { index, suggestion in
                 VStack(alignment: .leading, spacing: 4) {

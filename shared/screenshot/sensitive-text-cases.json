@@ -1,0 +1,69 @@
+[
+  {
+    "text": "🔒 Contact o'brien@example.com; phone +44 20 7946 0958; peer [2001:db8::1]; host 192.0.2.24.",
+    "expected": [
+      { "kind": "Email address", "text": "o'brien@example.com" },
+      { "kind": "Phone number", "text": "+44 20 7946 0958" },
+      { "kind": "IP address", "text": "2001:db8::1" },
+      { "kind": "IP address", "text": "192.0.2.24" }
+    ]
+  },
+  {
+    "text": "Card 4111 1111 1111 1111; other 5555-5555-5555-4444; backup 3782 822463 10005; plain 4111111111111111.",
+    "expected": [
+      { "kind": "Payment card", "text": "4111 1111 1111 1111" },
+      { "kind": "Payment card", "text": "5555-5555-5555-4444" },
+      { "kind": "Payment card", "text": "3782 822463 10005" },
+      { "kind": "Payment card", "text": "4111111111111111" }
+    ]
+  },
+  {
+    "text": "4111 1111 1111 1112; 3782 822463 10006; 0000000000000000; 41111111111111110000; ID4111111111111111",
+    "expected": []
+  },
+  {
+    "text": "🔑 Authorization: Bearer example_abcdefgh1234567890==; \"api_key\": \"demo+value/abc123xyz789\".",
+    "expected": [
+      { "kind": "API key or token", "text": "example_abcdefgh1234567890==" },
+      { "kind": "API key or token", "text": "demo+value/abc123xyz789" }
+    ]
+  },
+  {
+    "text": "Shapes: ghp_000000000000000000000000000000000000, xoxb-0000000000-0000000000, sk_test_0000000000000000, AKIA0000000000000000, eyJ0ZXN0IjoxfQ.eyJ0ZXN0IjoyfQ.c2lnbmF0dXJl.",
+    "expected": [
+      { "kind": "API key or token", "text": "ghp_000000000000000000000000000000000000" },
+      { "kind": "API key or token", "text": "xoxb-0000000000-0000000000" },
+      { "kind": "API key or token", "text": "sk_test_0000000000000000" },
+      { "kind": "API key or token", "text": "AKIA0000000000000000" },
+      { "kind": "API key or token", "text": "eyJ0ZXN0IjoxfQ.eyJ0ZXN0IjoyfQ.c2lnbmF0dXJl" }
+    ]
+  },
+  {
+    "text": "Card 4111 1111 1111 1111 12/27; card 4111 1111 1111 1111 123. card 4111111111111111 123; phone 0086 1380 0138 000.",
+    "expected": [
+      { "kind": "Payment card", "text": "4111 1111 1111 1111" },
+      { "kind": "Payment card", "text": "4111 1111 1111 1111" },
+      { "kind": "Payment card", "text": "4111111111111111" },
+      { "kind": "Phone number", "text": "0086 1380 0138 000" }
+    ]
+  },
+  {
+    "text": "OPENAI_API_KEY=abcdefghijkl1234567; X-API-Key: 0123456789abcdef0123; Bearer abcdefghijkl~mnopqrstuvwxyz; client_secret=\"abcdefghijklmnop~secret\"; notapikey=abcdefghijkl1234567.",
+    "expected": [
+      { "kind": "API key or token", "text": "abcdefghijkl1234567" },
+      { "kind": "API key or token", "text": "0123456789abcdef0123" },
+      { "kind": "API key or token", "text": "abcdefghijkl~mnopqrstuvwxyz" },
+      { "kind": "API key or token", "text": "abcdefghijklmnop~secret" }
+    ]
+  },
+  {
+    "text": "Date: 2026-10-30, next \"2026-10-30\"; (30-10-2026); call 555-0123.",
+    "expected": [
+      { "kind": "Phone number", "text": "555-0123" }
+    ]
+  },
+  {
+    "text": "api_key=short; ghp_0000; key=************; 2026-1-2; 999.0.2.12; 2001:::1; ::ffff:192.168.001.1",
+    "expected": []
+  }
+]
