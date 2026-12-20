@@ -133,11 +133,29 @@ public sealed partial class ScreenshotEditorWindow : Window
         using (_openTrace?.Measure(WindowOpenPhase.ControllerAndBindings))
         {
             settings = App.Services.GetRequiredService<ICaptureSettings>();
-            _controller = new EditorController(
-                DispatcherQueue, settings.ScreenshotEditorDefaultTool, settings.ScreenshotEditorShapeDefaults);
-            _controller.ShapeDefaultsChanged += (_, _) =>
+            ScreenshotLookTools? defaults = null;
+            try
             {
-                if (_controller.CanRememberPreferences) settings.ScreenshotEditorShapeDefaults = _controller.ShapeDefaults;
+                defaults = settings.ReadScreenshotEditorToolDefaults();
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+            {
+                ShowOutputWarning($"Could not load default annotation settings. {ex.Message}");
+            }
+            _controller = new EditorController(
+                DispatcherQueue, settings.ScreenshotEditorDefaultTool, settings.ScreenshotEditorShapeDefaults, defaults);
+            _controller.ShapeKindPreferenceChanged += (_, kind) =>
+                settings.ScreenshotEditorShapeDefaults = settings.ScreenshotEditorShapeDefaults with { Kind = kind };
+            _controller.DefaultToolsEdited += (_, edit) =>
+            {
+                try
+                {
+                    settings.RememberScreenshotEditorToolDefaults(edit.Before, edit.After);
+                }
+                catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+                {
+                    ShowOutputWarning($"Could not remember default annotation settings. {ex.Message}");
+                }
             };
             Toolbar.Attach(_controller);
             Inspector.Attach(_controller);

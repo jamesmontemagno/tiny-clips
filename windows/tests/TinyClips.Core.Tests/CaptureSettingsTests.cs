@@ -717,6 +717,56 @@ public sealed class CaptureSettingsTests
     }
 
     [Fact]
+    public void ScreenshotEditorToolDefaults_RememberChangedFieldsAcrossEditorsAndReset()
+    {
+        var store = new TestSettingsService();
+        var settings = new CaptureSettings(store);
+        var initial = settings.ReadScreenshotEditorToolDefaults();
+        var ink = Windows.UI.Color.FromArgb(255, 40, 90, 120);
+        var fill = Windows.UI.Color.FromArgb(128, 10, 20, 30);
+        settings.RememberScreenshotEditorToolDefaults(initial, initial with
+        {
+            Strokes = initial.Strokes with
+            {
+                Rectangle = initial.Strokes.Rectangle with { Width = 17 },
+                Arrow = initial.Strokes.Arrow with { Width = 9 },
+            },
+        });
+        settings.RememberScreenshotEditorToolDefaults(initial, initial with
+        {
+            Strokes = initial.Strokes with
+            {
+                Rectangle = initial.Strokes.Rectangle with { Ink = ink, HasFill = true, Fill = fill },
+            },
+            Labels = initial.Labels with { Thought = initial.Labels.Thought with { Bold = true } },
+        });
+
+        var reopened = new CaptureSettings(store);
+        var tools = reopened.ReadScreenshotEditorToolDefaults();
+        Assert.Equal(initial.Strokes.Rectangle with { Width = 17, Ink = ink, HasFill = true, Fill = fill }, tools.Strokes.Rectangle);
+        Assert.Equal(9, tools.Strokes.Arrow.Width);
+        Assert.Equal(initial.Strokes.Ellipse, tools.Strokes.Ellipse);
+        Assert.True(tools.Labels.Thought.Bold);
+        Assert.Equal(initial.Labels.Plain, tools.Labels.Plain);
+
+        reopened.ResetToDefaults();
+        Assert.Equal(ScreenshotLookTools.Default, new CaptureSettings(store).ReadScreenshotEditorToolDefaults());
+    }
+
+    [Fact]
+    public void ScreenshotEditorToolDefaults_DoNotOverwriteUnreadableSettings()
+    {
+        const string key = "screenshotEditorToolDefaults";
+        var store = new TestSettingsService();
+        store.SetLargeText(key, """{"strokes":{}}""");
+        var settings = new CaptureSettings(store);
+        var initial = ScreenshotLookTools.Default;
+        Assert.Throws<InvalidDataException>(() => settings.ReadScreenshotEditorToolDefaults());
+        Assert.Throws<InvalidDataException>(() => settings.RememberScreenshotEditorToolDefaults(initial, initial with { Radius = 9 }));
+        Assert.Equal("""{"strokes":{}}""", store.GetLargeText(key, string.Empty));
+    }
+
+    [Fact]
     public void ConfirmEditorEscape_DefaultsTrue_RoundTrips_AndResetRestoresDefault()
     {
         var settingsService = new TestSettingsService();

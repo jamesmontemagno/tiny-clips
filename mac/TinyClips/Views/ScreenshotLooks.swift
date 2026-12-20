@@ -344,6 +344,83 @@ struct ScreenshotToolStyles: Codable, Equatable {
     }
 }
 
+struct ScreenshotDefaultToolPreferences {
+    static let key = "screenshotEditor.defaultAnnotationTools"
+    let defaults: UserDefaults
+
+    enum Failure: LocalizedError {
+        case invalid
+
+        var errorDescription: String? { "The default annotation settings contain unsupported values." }
+    }
+
+    private func read(over fallback: ScreenshotToolStyles) throws -> ScreenshotToolStyles? {
+        guard let stored = defaults.object(forKey: Self.key) else { return nil }
+        guard let data = stored as? Data else { throw Failure.invalid }
+        let saved = try JSONDecoder().decode(ScreenshotToolStyles.self, from: data)
+        guard resolved(saved, over: fallback).isValid else { throw Failure.invalid }
+        return saved
+    }
+
+    private func resolved(_ saved: ScreenshotToolStyles, over fallback: ScreenshotToolStyles) -> ScreenshotToolStyles {
+        var result = saved
+        result.strokes = fallback.strokes.merging(saved.strokes) { _, saved in saved }
+        return result
+    }
+
+    func load(over fallback: ScreenshotToolStyles) throws -> ScreenshotToolStyles {
+        try read(over: fallback).map { resolved($0, over: fallback) } ?? fallback
+    }
+
+    func remember(from before: ScreenshotToolStyles, to after: ScreenshotToolStyles,
+                  fallback: ScreenshotToolStyles) throws {
+        guard before != after else { return }
+        let stored = try read(over: fallback)
+        var saved = stored ?? fallback
+        // Leave untouched stroke variants unset so their starting width can still follow image size.
+        if stored == nil { saved.strokes = [:] }
+        for (key, next) in after.strokes {
+            guard let previous = before.strokes[key], previous != next else { continue }
+            var stroke = saved.strokes[key] ?? next
+            func update<Value: Equatable>(_ field: WritableKeyPath<ScreenshotToolStyles.Stroke, Value>) {
+                if previous[keyPath: field] != next[keyPath: field] { stroke[keyPath: field] = next[keyPath: field] }
+            }
+            update(\.ink)
+            update(\.width)
+            update(\.fill)
+            update(\.outline)
+            update(\.outlineWidth)
+            update(\.alignment)
+            update(\.start)
+            update(\.end)
+            update(\.join)
+            saved.strokes[key] = stroke
+        }
+        for (key, label) in after.labels where before.labels[key] != label {
+            saved.labels[key] = label
+        }
+        func update<Value: Equatable>(_ field: WritableKeyPath<ScreenshotToolStyles, Value>) {
+            if before[keyPath: field] != after[keyPath: field] { saved[keyPath: field] = after[keyPath: field] }
+        }
+        update(\.shapes.starPoints)
+        update(\.shapes.starInnerRatio)
+        update(\.shapes.polygonSides)
+        update(\.shapes.cornerRadius)
+        update(\.arrow)
+        update(\.badge)
+        update(\.numeral)
+        update(\.numberSize)
+        update(\.pointer)
+        update(\.lens)
+        update(\.lensSize)
+        update(\.emoji)
+        update(\.redaction)
+        update(\.pixelate)
+        guard resolved(saved, over: fallback).isValid else { throw Failure.invalid }
+        if saved != stored { defaults.set(try JSONEncoder().encode(saved), forKey: Self.key) }
+    }
+}
+
 /// Settings and the editors share recipes, not their working styles.
 @MainActor
 final class ScreenshotLookCatalog: ObservableObject {

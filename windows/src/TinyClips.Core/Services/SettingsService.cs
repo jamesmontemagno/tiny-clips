@@ -137,15 +137,9 @@ public sealed class SettingsService : ISettingsService, ILargeTextSettingsServic
     public void SetLargeText(string key, string value)
     {
         var persistedValue = value ?? string.Empty;
-        var path = GetLargeTextPath(key);
-        var temporaryPath = $"{path}.{Guid.NewGuid():N}.tmp";
-
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(temporaryPath, persistedValue);
-            File.Move(temporaryPath, path, overwrite: true);
-            _fallbackValues.TryRemove(key, out _);
+            SetLargeTextForEditing(key, persistedValue);
         }
         catch (IOException ex)
         {
@@ -156,6 +150,19 @@ public sealed class SettingsService : ISettingsService, ILargeTextSettingsServic
         {
             Debug.WriteLine($"Failed to persist large text setting '{key}': {ex}");
             _fallbackValues[key] = persistedValue;
+        }
+    }
+
+    public void SetLargeTextForEditing(string key, string value)
+    {
+        var path = GetLargeTextPath(key);
+        var temporaryPath = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(temporaryPath, value);
+            File.Move(temporaryPath, path, overwrite: true);
+            _fallbackValues.TryRemove(key, out _);
         }
         finally
         {
