@@ -1,0 +1,30 @@
+using TinyClips.Core.Editing;
+
+namespace TinyClips.Core.Tests;
+
+public sealed class RecordingMomentsTests
+{
+    [Fact]
+    public void Playable_SortsDropsDuplicatesAndKeepsLateMarksOnTheLastFrame()
+    {
+        // A video whose last frames never reached the file ends at 10 s; marks at 12 and 30 both land on its last frame.
+        var moments = RecordingMoments.Playable([7, double.NaN, 2.004, -1, 2, 12, 30], duration: 10, frameDuration: 0.5);
+
+        Assert.Equal([2, 7, 9.5], moments);
+        Assert.Empty(RecordingMoments.Playable([1], duration: 0, frameDuration: 0.5));
+        Assert.Equal([0], RecordingMoments.Playable([0.01], duration: 0.02, frameDuration: 1.0 / 30));
+    }
+
+    [Fact]
+    public void Jumps_SkipTheMomentAtThePlayhead()
+    {
+        double[] moments = [2, 7, 9.5];
+
+        Assert.Equal(0, RecordingMoments.Next(moments, 0));
+        Assert.Equal(1, RecordingMoments.Next(moments, 2));
+        Assert.Null(RecordingMoments.Next(moments, 9.5));
+        Assert.Equal(0, RecordingMoments.Previous(moments, 7));
+        Assert.Null(RecordingMoments.Previous(moments, 2));
+        Assert.Equal("Moment 2 of 3, 00:07.000.", RecordingMoments.Announcement(1, 3, 7));
+    }
+}

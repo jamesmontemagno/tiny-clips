@@ -23,6 +23,7 @@ public sealed partial class RecordingIndicatorWindow : Window
     private const int HeightDip = 64;
     private const int TopOffsetDip = 24;
     private const int RegionOutsideOffsetDip = 12;
+    private const int MarkMomentWidthDip = 64;
 
     private bool _finishRequested;
     private string _stopHintText = "Stop from tray";
@@ -31,6 +32,7 @@ public sealed partial class RecordingIndicatorWindow : Window
     private bool _hasSegmentCue;
     private bool _controlsEnabled = true;
     private bool _waitingToRecord;
+    private bool _canMarkMoments;
     private readonly CameraTakeMonitor? _cameraMonitor;
     private DispatcherQueueTimer? _cameraCountdownTimer;
     private DispatcherQueueTimer? _clockTimer;
@@ -64,6 +66,7 @@ public sealed partial class RecordingIndicatorWindow : Window
     public Action? ResumeRequested { get; set; }
     public Action? RestartRequested { get; set; }
     public Action? DiscardRequested { get; set; }
+    public Action? MarkMomentRequested { get; set; }
     public Action<bool>? SystemAudioMuteChanged { get; set; }
     public Action<bool>? MicrophoneMuteChanged { get; set; }
 
@@ -219,6 +222,43 @@ public sealed partial class RecordingIndicatorWindow : Window
         AutomationProperties.SetName(CameraSegmentCueText, _hasSegmentCue ? $"Recording {cue}" : string.Empty);
     }
 
+    /// <summary>
+    /// Offers Mark moment for a take that opens in the trimmer. Widens the panel, keeping it
+    /// centered where it is, so the other controls keep their room.
+    /// </summary>
+    public void SetMarkMomentVisible(bool visible)
+    {
+        if (_canMarkMoments == visible)
+        {
+            return;
+        }
+
+        _canMarkMoments = visible;
+        MarkMomentButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        ShowMomentCount(0);
+        UpdateControlsEnabled();
+        if (AppWindow.IsVisible && Content?.XamlRoot is { } root)
+        {
+            var delta = (int)Math.Round(MarkMomentWidthDip * root.RasterizationScale) * (visible ? 1 : -1);
+            var position = AppWindow.Position;
+            var size = AppWindow.Size;
+            AppWindow.MoveAndResize(new RectInt32(position.X - delta / 2, position.Y, size.Width + delta, size.Height));
+        }
+    }
+
+    /// <summary>The panel's only visible confirmation: a count beside the flag. It never takes focus.</summary>
+    public void ShowMomentCount(int count)
+    {
+        MarkMomentCount.Text = count > 0 ? count.ToString(System.Globalization.CultureInfo.CurrentCulture) : string.Empty;
+        MarkMomentCount.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        AutomationProperties.SetItemStatus(MarkMomentButton, count switch
+        {
+            0 => string.Empty,
+            1 => "1 marked",
+            _ => $"{count} marked",
+        });
+    }
+
     /// <summary>Hides Restart for a recording that cannot start over in place. Set before it is shown.</summary>
     public void SetRestartVisible(bool visible)
     {
@@ -231,6 +271,10 @@ public sealed partial class RecordingIndicatorWindow : Window
         PauseButton.Visibility = paused ? Visibility.Collapsed : Visibility.Visible;
         ResumeButton.Visibility = paused ? Visibility.Visible : Visibility.Collapsed;
         HotKeyText.Text = _waitingToRecord ? "Get ready…" : paused ? "Paused" : _stopHintText;
+        UpdateControlsEnabled();
+        ToolTipService.SetToolTip(MarkMomentButton, paused
+            ? "Resume to mark a moment."
+            : "Mark this moment to jump to it in the trimmer. Nothing is added to the recording.");
     }
 
     public void UpdateStopHint(string stopHint)
@@ -272,6 +316,7 @@ public sealed partial class RecordingIndicatorWindow : Window
         ResumeRequested = null;
         RestartRequested = null;
         DiscardRequested = null;
+        MarkMomentRequested = null;
         SystemAudioMuteChanged = null;
         MicrophoneMuteChanged = null;
         Close();
@@ -285,6 +330,11 @@ public sealed partial class RecordingIndicatorWindow : Window
     private void OnResumeClick(object sender, RoutedEventArgs e)
     {
         ResumeRequested?.Invoke();
+    }
+
+    private void OnMarkMomentClick(object sender, RoutedEventArgs e)
+    {
+        MarkMomentRequested?.Invoke();
     }
 
     private void OnRestartClick(object sender, RoutedEventArgs e)
@@ -354,6 +404,7 @@ public sealed partial class RecordingIndicatorWindow : Window
         ResumeRequested = null;
         RestartRequested = null;
         DiscardRequested = null;
+        MarkMomentRequested = null;
         SystemAudioMuteChanged = null;
         MicrophoneMuteChanged = null;
         callback?.Invoke();
@@ -379,6 +430,8 @@ public sealed partial class RecordingIndicatorWindow : Window
         StopButton.IsEnabled = enabled;
         SystemAudioButton.IsEnabled = enabled;
         MicrophoneButton.IsEnabled = enabled;
+        // Paused time is not in the video, so there is nothing to mark.
+        MarkMomentButton.IsEnabled = enabled && !_paused;
     }
 
     private void UpdateAudioControlVisuals()
@@ -420,7 +473,8 @@ public sealed partial class RecordingIndicatorWindow : Window
         var target = AppWindowPlacement.PrepareForTargetMonitor(AppWindow, hwnd, monitor);
         var work = target.WorkArea;
         var cameraTake = CameraMonitorHost.Content is CameraTakeMonitor;
-        var width = AppWindowPlacement.DipToPixels(_hasSegmentCue || cameraTake ? SegmentWidthDip : WidthDip, target.Scale);
+        var width = AppWindowPlacement.DipToPixels(
+            (_hasSegmentCue || cameraTake ? SegmentWidthDip : WidthDip) + (_canMarkMoments ? MarkMomentWidthDip : 0), target.Scale);
         var height = AppWindowPlacement.DipToPixels(HeightDip + (cameraTake ? 210 + (_hasSegmentCue ? 28 : 0) : 0), target.Scale);
         var topOffset = AppWindowPlacement.DipToPixels(TopOffsetDip, target.Scale);
         var regionOutsideOffset = AppWindowPlacement.DipToPixels(RegionOutsideOffsetDip, target.Scale);
@@ -464,6 +518,7 @@ public sealed partial class RecordingIndicatorWindow : Window
         ResumeRequested = null;
         RestartRequested = null;
         DiscardRequested = null;
+        MarkMomentRequested = null;
         SystemAudioMuteChanged = null;
         MicrophoneMuteChanged = null;
     }

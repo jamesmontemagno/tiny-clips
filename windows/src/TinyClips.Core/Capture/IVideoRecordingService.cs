@@ -53,6 +53,13 @@ public interface IVideoRecordingService
 
     bool IsPaused { get; }
 
+    /// <summary>
+    /// Where the recording is now, on the clock of the saved video: time since the recording
+    /// started, without pauses. Null when not recording, while paused, or before the first frame
+    /// was produced, so a mark made then has nothing to point at.
+    /// </summary>
+    TimeSpan? PlayableRecordingTime { get; }
+
     bool CanMuteSystemAudio { get; }
 
     bool CanMuteMicrophone { get; }

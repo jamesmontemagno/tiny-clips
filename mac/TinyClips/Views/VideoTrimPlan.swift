@@ -87,6 +87,40 @@ enum VideoTrimRange {
     }
 }
 
+/// Moments marked while recording, in seconds of playable recording time. They only guide the
+/// trimmer's playhead: nothing about them is written to a saved movie, GIF or Studio draft.
+enum RecordingMoments {
+    /// Marks closer together than this count once.
+    static let tolerance = 0.01
+
+    /// Sorted, distinct moments that each land on a frame the trimmer can show. A still screen
+    /// sends no new frames, so the movie can end well before Stop; a later mark moves back onto
+    /// the last frame instead of past the end.
+    static func playable(_ marks: [Double], duration: Double, frame: Double) -> [Double] {
+        guard duration.isFinite, duration > 0 else { return [] }
+        let latest = max(0, duration - VideoTrimRange.frameDuration(frame))
+        var moments: [Double] = []
+        for mark in marks.filter({ $0.isFinite && $0 >= 0 }).sorted() {
+            let moment = min(mark, latest)
+            if let last = moments.last, moment - last < tolerance { continue }
+            moments.append(moment)
+        }
+        return moments
+    }
+
+    static func next(after position: Double, in moments: [Double]) -> Int? {
+        moments.firstIndex { $0 > position + tolerance }
+    }
+
+    static func previous(before position: Double, in moments: [Double]) -> Int? {
+        moments.lastIndex { $0 < position - tolerance }
+    }
+
+    static func announcement(index: Int, count: Int, at seconds: Double) -> String {
+        "Moment \(index + 1) of \(count), \(VideoTrimRange.formatTime(seconds))."
+    }
+}
+
 /// The primary action for the current source and edits.
 enum VideoTrimAction: Equatable {
     /// A saved recording without edits: nothing to write.

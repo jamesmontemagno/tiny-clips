@@ -123,6 +123,23 @@ public sealed class VideoRecordingService : IVideoRecordingService
 
     public bool IsPaused { get; private set; }
 
+    public TimeSpan? PlayableRecordingTime
+    {
+        get
+        {
+            if (!IsRecording || IsPaused || _recordingTimeline is not { IsPaused: false } timeline)
+            {
+                return null;
+            }
+
+            // Frames carry this timeline's time, so the saved video shows each one at that moment.
+            var firstFrameWritten = (_gpuCapture?.LastEmittedPts ?? TimeSpan.MinValue) != TimeSpan.MinValue ||
+                (_capture?.LastEmittedPts ?? TimeSpan.MinValue) != TimeSpan.MinValue;
+            var elapsed = timeline.Elapsed;
+            return firstFrameWritten && elapsed >= TimeSpan.Zero ? elapsed : null;
+        }
+    }
+
     public bool CanMuteSystemAudio => _audio?.CanMuteSystemAudio == true;
 
     public bool CanMuteMicrophone => _audio?.CanMuteMicrophone == true;

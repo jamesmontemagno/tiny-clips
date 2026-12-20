@@ -246,6 +246,8 @@ namespace TinyClips.Tools.StudioWindowCheck.Host
 
         public bool IsPaused => false;
 
+        public TimeSpan? PlayableRecordingTime => null;
+
         public bool CanMuteSystemAudio => false;
 
         public bool CanMuteMicrophone => false;

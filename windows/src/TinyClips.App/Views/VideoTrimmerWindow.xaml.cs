@@ -77,10 +77,15 @@ public sealed partial class VideoTrimmerWindow : Window
     private bool _seeking;
     private VideoTrimLimit _lastLimit;
     private CancellationTokenSource? _peaksCancellation;
+    private readonly IReadOnlyList<double> _recordingMoments;
+    // Moments marked while recording, each on a frame this video shows. Editing only.
+    private IReadOnlyList<double> _moments = [];
 
-    public VideoTrimmerWindow(string filePath)
+    /// <param name="recordingMoments">Moments marked while recording, for jumping the playhead.</param>
+    public VideoTrimmerWindow(string filePath, IReadOnlyList<double>? recordingMoments = null)
     {
         _filePath = filePath;
+        _recordingMoments = recordingMoments ?? [];
 
         InitializeComponent();
         WindowCaptureVisibility.Register(this);
@@ -205,6 +210,7 @@ public sealed partial class VideoTrimmerWindow : Window
             Player.SetMediaPlayer(CreatePlayer(file));
             _ready = _duration > 0;
             TrimBar.KeyboardStep = _duration > 0 ? Math.Min(1, _frameDuration / _duration) : 0.01;
+            ShowMoments();
             UpdateEditState();
             UpdatePosition(0);
             StartWaveform();
@@ -564,6 +570,41 @@ public sealed partial class VideoTrimmerWindow : Window
         });
     }
 
+    // -- Marked moments -------------------------------------------------------
+
+    private void ShowMoments()
+    {
+        _moments = RecordingMoments.Playable(_recordingMoments, _duration, _frameDuration);
+        TrimBar.SetMoments(_moments.Select(moment => moment / _duration).ToArray());
+        MomentControls.Visibility = _moments.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var count = _moments.Count == 1 ? "1 moment" : $"{_moments.Count} moments";
+        ToolTipService.SetToolTip(MomentFlag, $"{count} marked while recording");
+        AutomationProperties.SetName(MomentControls, $"{count} marked while recording");
+    }
+
+    private void OnPreviousMoment(object sender, RoutedEventArgs e) => JumpToMoment(forward: false);
+
+    private void OnNextMoment(object sender, RoutedEventArgs e) => JumpToMoment(forward: true);
+
+    /// <summary>Moves only the playhead. In, Out, preview speed and sound stay as they are.</summary>
+    private void JumpToMoment(bool forward)
+    {
+        if (!_ready || _isSaving || _moments.Count == 0)
+        {
+            return;
+        }
+
+        var index = forward ? RecordingMoments.Next(_moments, _position) : RecordingMoments.Previous(_moments, _position);
+        if (index is not { } found)
+        {
+            Announce(forward ? "No later moment." : "No earlier moment.");
+            return;
+        }
+
+        SeekFromUser(_moments[found]);
+        Announce(RecordingMoments.Announcement(found, _moments.Count, _moments[found]));
+    }
+
     private void OnPrevFrame(object sender, RoutedEventArgs e) => StepFrame(-1);
 
     private void OnNextFrame(object sender, RoutedEventArgs e) => StepFrame(1);
@@ -785,6 +826,12 @@ public sealed partial class VideoTrimmerWindow : Window
                 break;
             case VirtualKey.Right:
                 StepFrame(1);
+                break;
+            case VirtualKey.Up when _moments.Count > 0:
+                JumpToMoment(forward: false);
+                break;
+            case VirtualKey.Down when _moments.Count > 0:
+                JumpToMoment(forward: true);
                 break;
             default:
                 return;

@@ -312,6 +312,10 @@ private struct StopRecordingView: View {
                 .help(captureManager.microphoneWarningMessage ?? captureManager.activeMicrophoneName ?? "Microphone is being recorded.")
             }
 
+            if captureManager.canMarkRecordingMoments {
+                markMomentButton
+            }
+
             controlButton(
                 title: captureManager.isRecordingPaused ? "Resume" : "Pause",
                 systemName: captureManager.isRecordingPaused ? "play.fill" : "pause.fill",
@@ -372,6 +376,45 @@ private struct StopRecordingView: View {
 
     private var formattedTime: String {
         CameraTakeTime.format(elapsed)
+    }
+
+    /// Marks stay out of the recording; the count in the button is the only visible confirmation.
+    private var markMomentButton: some View {
+        let count = captureManager.recordingMoments.count
+        let paused = captureManager.isRecordingPaused
+        return Button(action: captureManager.markRecordingMoment) {
+            Image(systemName: count > 0 ? "flag.fill" : "flag")
+                .foregroundStyle(.white)
+                .font(.system(size: 12))
+                .frame(width: 28, height: 28)
+                .background(paused ? Color.gray : Color.purple)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                // An overlay, so the panel keeps its size as the count grows.
+                .overlay(alignment: .topTrailing) {
+                    if count > 0 {
+                        Text("\(count)")
+                            .font(.system(size: 9, weight: .bold))
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 3)
+                            .frame(minWidth: 14, minHeight: 14)
+                            .background(Color.red, in: Capsule())
+                            .offset(x: 5, y: -5)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .animation(.snappy, value: count)
+        }
+        .buttonStyle(.plain)
+        .disabled(paused)
+        .keyboardShortcut("m", modifiers: [])
+        .accessibilityLabel("Mark moment")
+        .accessibilityValue(count == 0 ? "None marked" : count == 1 ? "1 marked" : "\(count) marked")
+        .accessibilityHint("Marks this moment so you can jump to it in the trimmer. Nothing is added to the recording.")
+        .help(paused
+            ? "Resume to mark a moment."
+            : "Mark this moment to jump to it in the trimmer (M). Nothing is added to the recording.")
     }
 
     private func controlButton(title: String, systemName: String, tint: Color, action: @escaping () -> Void) -> some View {
