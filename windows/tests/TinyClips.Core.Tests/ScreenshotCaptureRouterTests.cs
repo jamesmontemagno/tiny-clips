@@ -128,6 +128,54 @@ public sealed class ScreenshotCaptureRouterTests : IDisposable
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(4)]
+    [InlineData(7)]
+    public async Task PreviewSourceSurvivesRoutingAndEditorWithoutBecomingASavedClip(int mask)
+    {
+        var selection = new ScreenshotOutputSelection((mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0);
+        ScreenshotTemporaryFileLease? preview = null;
+        var result = await _router.RouteAsync(_frame, selection, true, true, true,
+            _ => Task.CompletedTask, request =>
+            {
+                request.Lease?.Dispose();
+                return Task.FromResult(ScreenshotEditorOutcome.Loaded);
+            }, retainPreviewSource: lease => preview = lease.Retain());
+
+        Assert.True(result.HasOutput);
+        Assert.Equal(selection.SaveToDisk ? 1 : 0, _recent.GetRecentCaptures().Count);
+        using (preview)
+        {
+            Assert.Equal(!selection.SaveToDisk, preview is not null);
+            Assert.True(File.Exists(result.Path));
+        }
+        Assert.Equal(selection.SaveToDisk, File.Exists(result.Path));
+    }
+
+    [Fact]
+    public async Task PreviewSourceIsNotOfferedUntilAFailedOutputSucceedsOnRetry()
+    {
+        ScreenshotTemporaryFileLease? preview = null;
+        void Retain(ScreenshotTemporaryFileLease lease) => preview = lease.Retain();
+        var selection = new ScreenshotOutputSelection(false, true, false);
+        var failed = await _router.RouteAsync(_frame, selection, true, true, true,
+            _ => Task.FromException(new IOException("clipboard unavailable")), NeverOpenEditor, retainPreviewSource: Retain);
+        Assert.Null(preview);
+        Assert.False(File.Exists(failed.Path));
+
+        var retry = await _router.RouteAsync(_frame, selection, true, true, true,
+            _ => Task.CompletedTask, NeverOpenEditor, retainPreviewSource: Retain);
+        using (preview)
+        {
+            Assert.NotNull(preview);
+            Assert.True(File.Exists(retry.Path));
+        }
+        Assert.False(File.Exists(retry.Path));
+        Assert.Empty(_recent.GetRecentCaptures());
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ClosedTemporaryEditor_WithFailedCopyOrPendingWriteRequiresRecovery(bool failWrite)

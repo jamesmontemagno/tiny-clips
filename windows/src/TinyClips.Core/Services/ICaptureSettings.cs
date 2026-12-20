@@ -182,6 +182,8 @@ public interface ICaptureSettings
     bool ShowGifCapturePickerAfterCapture { get; set; }
     string ScreenshotFormat { get; set; }
     int ScreenshotScale { get; set; }
+    bool ShowScreenshotPreview { get; set; }
+    int ScreenshotPreviewTimeout { get; set; }
     double JpegQuality { get; set; }
     bool VideoCountdownEnabled { get; set; }
     int VideoCountdownDuration { get; set; }

@@ -120,6 +120,7 @@
 		B10000000000000000000002 /* CaptureSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000002 /* CaptureSettings.swift */; };
 		B10000000000000000000003 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000003 /* SettingsView.swift */; };
 		B10000000000000000000004 /* StopRecordingPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000004 /* StopRecordingPanel.swift */; };
+		D031F681CEF147D3AC16DD01 /* ScreenshotPreviewPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D031F681CEF147D3AC16DD03 /* ScreenshotPreviewPanel.swift */; };
 		B10000000000000000000005 /* RegionSelector.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000005 /* RegionSelector.swift */; };
 		B10000000000000000000006 /* ScreenshotCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000006 /* ScreenshotCapture.swift */; };
 		B10000000000000000000007 /* VideoRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000007 /* VideoRecorder.swift */; };
@@ -194,6 +195,7 @@
 		B20000000000000000000002 /* CaptureSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000002 /* CaptureSettings.swift */; };
 		B20000000000000000000003 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000003 /* SettingsView.swift */; };
 		B20000000000000000000004 /* StopRecordingPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000004 /* StopRecordingPanel.swift */; };
+		D031F681CEF147D3AC16DD02 /* ScreenshotPreviewPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D031F681CEF147D3AC16DD03 /* ScreenshotPreviewPanel.swift */; };
 		B20000000000000000000005 /* RegionSelector.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000005 /* RegionSelector.swift */; };
 		B20000000000000000000006 /* ScreenshotCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000006 /* ScreenshotCapture.swift */; };
 		B20000000000000000000007 /* VideoRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000007 /* VideoRecorder.swift */; };
@@ -492,6 +494,7 @@
 		A10000000000000000000002 /* CaptureSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureSettings.swift; sourceTree = "<group>"; };
 		A10000000000000000000003 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		A10000000000000000000004 /* StopRecordingPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StopRecordingPanel.swift; sourceTree = "<group>"; };
+		D031F681CEF147D3AC16DD03 /* ScreenshotPreviewPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotPreviewPanel.swift; sourceTree = "<group>"; };
 		A10000000000000000000005 /* RegionSelector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegionSelector.swift; sourceTree = "<group>"; };
 		A10000000000000000000006 /* ScreenshotCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotCapture.swift; sourceTree = "<group>"; };
 		A10000000000000000000007 /* VideoRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoRecorder.swift; sourceTree = "<group>"; };
@@ -759,6 +762,7 @@
 				C10000000000000000000008 /* Settings */,
 				A10000000000000000000003 /* SettingsView.swift */,
 				A10000000000000000000004 /* StopRecordingPanel.swift */,
+				D031F681CEF147D3AC16DD03 /* ScreenshotPreviewPanel.swift */,
 				A10000000000000000000010 /* VideoTrimmerWindow.swift */,
 				D62000000000000000000003 /* VideoTrimPlan.swift */,
 				A10000000000000000000011 /* ScreenshotEditorWindow.swift */,
@@ -1188,6 +1192,7 @@
 				B10000000000000000000002 /* CaptureSettings.swift in Sources */,
 				B10000000000000000000003 /* SettingsView.swift in Sources */,
 				B10000000000000000000004 /* StopRecordingPanel.swift in Sources */,
+				D031F681CEF147D3AC16DD01 /* ScreenshotPreviewPanel.swift in Sources */,
 				B10000000000000000000005 /* RegionSelector.swift in Sources */,
 				B10000000000000000000006 /* ScreenshotCapture.swift in Sources */,
 				B10000000000000000000007 /* VideoRecorder.swift in Sources */,
@@ -1367,6 +1372,7 @@
 				B20000000000000000000002 /* CaptureSettings.swift in Sources */,
 				B20000000000000000000003 /* SettingsView.swift in Sources */,
 				B20000000000000000000004 /* StopRecordingPanel.swift in Sources */,
+				D031F681CEF147D3AC16DD02 /* ScreenshotPreviewPanel.swift in Sources */,
 				B20000000000000000000005 /* RegionSelector.swift in Sources */,
 				B20000000000000000000006 /* ScreenshotCapture.swift in Sources */,
 				B20000000000000000000007 /* VideoRecorder.swift in Sources */,

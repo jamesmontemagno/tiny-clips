@@ -1089,6 +1089,14 @@ public partial class App : Application
             new AsyncRelayCommand(RecognizeTextAsync),
             Dismiss);
         footerActions.Children.Add(_trayTextButton);
+        _focusScreenshotPreviewButton = CreateFooterButton(
+            GlyphScreenshot,
+            "Focus screenshot preview",
+            "TrayFocusScreenshotPreviewButton",
+            new RelayCommand(() => _screenshotPreviews.FirstOrDefault()?.FocusPreview()),
+            Dismiss);
+        _focusScreenshotPreviewButton.Visibility = Visibility.Collapsed;
+        footerActions.Children.Add(_focusScreenshotPreviewButton);
 #if !TINYCLIPS_STORE_BUILD
 #if !TINYCLIPS_NIGHTLY_BUILD
         footerActions.Children.Add(CreateFooterButton(
@@ -2206,6 +2214,7 @@ public partial class App : Application
         public bool IsRouting { get; set; }
         public bool IsRecoveryOpen { get; set; }
         public bool IsFinished { get; set; }
+        public bool PreviewPresented { get; set; }
     }
 
     private async Task TrackScreenshotPresentationAsync(Task presentation)
@@ -2221,7 +2230,13 @@ public partial class App : Application
         state.IsRouting = true;
         try
         {
-            var (result, editor) = await RouteScreenshotAsync(state, selection);
+            ScreenshotTemporaryFileLease? previewSource = null;
+            var settings = Services.GetRequiredService<ICaptureSettings>();
+            Action<ScreenshotTemporaryFileLease>? retainPreviewSource = settings.ShowScreenshotPreview && !state.PreviewPresented
+                ? source => previewSource = source.Retain()
+                : null;
+            var (result, editor) = await RouteScreenshotAsync(state, selection, retainPreviewSource);
+            using var source = previewSource;
             if (result.Editor == ScreenshotEditorOutcome.Loaded && editor is { HasImageLoadFailure: true })
                 result = result with { Editor = ScreenshotEditorOutcome.Failed };
             else if (result.Editor == ScreenshotEditorOutcome.Loaded && editor is { IsClosed: true })
@@ -2239,6 +2254,12 @@ public partial class App : Application
             }
 
             PresentScreenshotResult(result, editor);
+            if (!state.PreviewPresented && result.HasOutput && result.Path is not null &&
+                (result.IsPermanent || source is not null))
+            {
+                state.PreviewPresented = true;
+                _ = PresentScreenshotPreviewAsync(result, editor, state.FitsEditor, source);
+            }
             if (!editorIsOpen && !state.IsRecoveryOpen)
                 FinishScreenshotPresentation(state, result.EditorHandlesLifecycle);
             return true;
@@ -2247,7 +2268,8 @@ public partial class App : Application
     }
 
     private async Task<(ScreenshotRoutingResult Result, ScreenshotEditorWindow? Editor)> RouteScreenshotAsync(
-        ScreenshotPresentationState state, ScreenshotOutputSelection selection)
+        ScreenshotPresentationState state, ScreenshotOutputSelection selection,
+        Action<ScreenshotTemporaryFileLease>? retainPreviewSource)
     {
         var completion = new TaskCompletionSource<ScreenshotRoutingResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var settings = Services.GetRequiredService<ICaptureSettings>();
@@ -2263,7 +2285,7 @@ public partial class App : Application
                     : ClipboardService.CopyTemporaryScreenshotAsync(path),
                 request => OpenRoutedScreenshotEditorAsync(request, state, completion.Task,
                     window => { editor = window; state.Editor = window; }),
-                recordCapture: !state.AnalyticsRecorded);
+                recordCapture: !state.AnalyticsRecorded, retainPreviewSource: retainPreviewSource);
         }
         catch (Exception ex)
         {
@@ -5511,6 +5533,11 @@ public partial class App : Application
             _settingsWindow = new SettingsWindow();
             _settingsWindow.ViewModel.TeleprompterDisplayChanged += () => _teleprompter?.ApplyDisplaySettings();
             _settingsWindow.ViewModel.ClipsLibrarySettingsChanged += () => _clipsManagerWindow?.ReloadSettings();
+            _settingsWindow.ViewModel.ScreenshotPreviewChanged += () =>
+            {
+                if (!Services.GetRequiredService<ICaptureSettings>().ShowScreenshotPreview)
+                    DismissScreenshotPreviews();
+            };
             _settingsWindow.ViewModel.ThemeChanged += ApplyTrayTheme;
             _settingsWindow.Closed += (sender, _) =>
             {
@@ -5887,6 +5914,7 @@ public partial class App : Application
         }
 
         _isExiting = true;
+        DismissScreenshotPreviews();
         var editorOperations = _videoTrimmers.Select(trimmer => trimmer.BeginExit()).ToArray();
         if (_trayRefreshTimer is { } refreshTimer)
         {

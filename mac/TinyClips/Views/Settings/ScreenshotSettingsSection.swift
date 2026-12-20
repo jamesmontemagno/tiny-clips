@@ -109,6 +109,24 @@ struct ScreenshotSettingsSection: View {
             )
         }
 
+        SettingsFormSection("Floating Preview", icon: "photo.on.rectangle",
+                            footer: "Drag the thumbnail to share it. Pin keeps it visible until you close or unpin it.") {
+            SettingsToggleRow(title: "Show floating preview", isOn: $settings.showScreenshotPreview)
+                .onChange(of: settings.showScreenshotPreview) { _, enabled in
+                    if !enabled { ScreenshotPreviewStack.shared.dismissAll() }
+                }
+            if settings.showScreenshotPreview {
+                SettingsSliderRow(
+                    title: "Dismiss after",
+                    value: $settings.screenshotPreviewTimeout.doubleValue,
+                    range: 5...60,
+                    step: 1,
+                    valueText: "\(settings.screenshotPreviewTimeout)s",
+                    help: "The timer pauses while you use the preview."
+                )
+            }
+        }
+
         SettingsFormSection("Styles", icon: "paintpalette") {
             SettingsActionRow(title: "Screenshot styles", description: "Create, edit, and delete the styles you choose in the screenshot editor.") {
                 Button("Manage styles…") { SettingsWindowManager.shared.selectedTab = .styles }

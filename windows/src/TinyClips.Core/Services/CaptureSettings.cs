@@ -697,6 +697,18 @@ public sealed class CaptureSettings : ICaptureSettings
         set => _settings.Set("screenshotScale", value);
     }
 
+    public bool ShowScreenshotPreview
+    {
+        get => _settings.Get("showScreenshotPreview", true);
+        set => _settings.Set("showScreenshotPreview", value);
+    }
+
+    public int ScreenshotPreviewTimeout
+    {
+        get => Math.Clamp(_settings.Get("screenshotPreviewTimeout", 10), 5, 60);
+        set => _settings.Set("screenshotPreviewTimeout", Math.Clamp(value, 5, 60));
+    }
+
     public double JpegQuality
     {
         get => _settings.Get("jpegQuality", 0.85);
@@ -1160,6 +1172,8 @@ public sealed class CaptureSettings : ICaptureSettings
         ShowGifCapturePickerAfterCapture = false;
         ScreenshotFormat = "jpg";
         ScreenshotScale = 100;
+        ShowScreenshotPreview = true;
+        ScreenshotPreviewTimeout = 10;
         JpegQuality = 0.85;
         VideoCountdownEnabled = true;
         VideoCountdownDuration = 3;

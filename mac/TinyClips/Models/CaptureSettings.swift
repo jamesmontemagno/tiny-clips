@@ -65,6 +65,7 @@ struct CaptureRegion: Sendable {
         return config
     }
 
+    @MainActor
     func makeFilter(
         excludingApplicationBundleIdentifiers bundleIdentifiers: Set<String> = [],
         alwaysExcluding windows: [SCWindow] = []
@@ -75,6 +76,7 @@ struct CaptureRegion: Sendable {
         )
     }
 
+    @MainActor
     func makeFilter(
         content: SCShareableContent,
         excludingApplicationBundleIdentifiers bundleIdentifiers: Set<String>,
@@ -84,14 +86,22 @@ struct CaptureRegion: Sendable {
             throw CaptureError.displayNotFound
         }
         let includeTinyClips = CaptureSettings.shared.includeTinyClipsInCapture
+        let previewIDs = ScreenshotPreviewStack.shared.windowIDs
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let previews = content.windows.filter { previewIDs.contains($0.windowID) }
+        let excludeOwnWindows = !includeTinyClips || bundleIdentifiers.contains(Bundle.main.bundleIdentifier ?? "")
         let excludedApps: [SCRunningApplication] = content.applications.filter {
-            (!includeTinyClips && $0.bundleIdentifier == Bundle.main.bundleIdentifier)
+            ((excludeOwnWindows || !previewIDs.isEmpty) && $0.processID == ownPID)
                 || bundleIdentifiers.contains($0.bundleIdentifier)
         }
         if excludedApps.isEmpty {
-            return SCContentFilter(display: display, excludingWindows: windows)
+            return SCContentFilter(display: display, excludingWindows: windows + previews)
         }
-        return SCContentFilter(display: display, excludingApplications: excludedApps, exceptingWindows: [])
+        let excludedIDs = previewIDs.union(windows.map(\.windowID))
+        let exceptions = !excludeOwnWindows && !previewIDs.isEmpty ? content.windows.filter {
+            $0.owningApplication?.processID == ownPID && !excludedIDs.contains($0.windowID)
+        } : []
+        return SCContentFilter(display: display, excludingApplications: excludedApps, exceptingWindows: exceptions)
     }
 }
 
@@ -639,6 +649,8 @@ class CaptureSettings: ObservableObject {
     }
     @CapturePreference("screenshotFormat") var screenshotFormat: String = ImageFormat.jpeg.rawValue
     @CapturePreference("screenshotScale") var screenshotScale: Int = 100
+    @CapturePreference("showScreenshotPreview") var showScreenshotPreview: Bool = true
+    @CapturePreference("screenshotPreviewTimeout") var screenshotPreviewTimeout: Int = 10
     @CapturePreference("excludeClickLightFromScreenshots") var excludeClickLightFromScreenshots: Bool = false
     var screenshotExcludedApplicationBundleIdentifiers: Set<String> {
         excludeClickLightFromScreenshots ? ["com.aurorascharff.ClickLight"] : []
@@ -1090,6 +1102,7 @@ class CaptureSettings: ObservableObject {
         "showVideoCapturePicker", "showVideoCapturePickerAfterCapture",
         "showGifCapturePicker", "showGifCapturePickerAfterCapture",
         "screenshotFormat", "screenshotScale", "excludeClickLightFromScreenshots", "jpegQuality",
+        "showScreenshotPreview", "screenshotPreviewTimeout",
         "videoCountdownEnabled", "videoCountdownDuration",
         "videoRecordingTimeLimitMinutes",
         "gifCountdownEnabled", "gifCountdownDuration",

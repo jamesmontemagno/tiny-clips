@@ -105,6 +105,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     /// <summary>Raised when the selected theme changes so the window can re-apply it live.</summary>
     public event Action? ThemeChanged;
+    public event Action? ScreenshotPreviewChanged;
 
     /// <summary>Raised when any Clips Library preference changes so an open Library window can re-read them.</summary>
     public event Action? ClipsLibrarySettingsChanged;
@@ -564,6 +565,12 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     private double _screenshotScale;
+
+    [ObservableProperty]
+    private bool _showScreenshotPreview;
+
+    [ObservableProperty]
+    private double _screenshotPreviewTimeout;
 
     [ObservableProperty]
     private double _jpegQuality;
@@ -1499,6 +1506,8 @@ public sealed partial class SettingsViewModel : ObservableObject
                     _ => 1,
                 };
                 ScreenshotScale = _settings.ScreenshotScale;
+                ShowScreenshotPreview = _settings.ShowScreenshotPreview;
+                ScreenshotPreviewTimeout = _settings.ScreenshotPreviewTimeout;
                 JpegQuality = _settings.JpegQuality;
                 ScreenshotCountdownEnabled = _settings.ScreenshotCountdownEnabled;
                 ScreenshotCountdownDuration = _settings.ScreenshotCountdownDuration;
@@ -1958,6 +1967,22 @@ public sealed partial class SettingsViewModel : ObservableObject
         });
 
     partial void OnScreenshotScaleChanged(double value) => Persist(SettingsSectionKind.Screenshot, () => _settings.ScreenshotScale = (int)Math.Round(value));
+
+    partial void OnShowScreenshotPreviewChanged(bool value) => Persist(SettingsSectionKind.Screenshot, () =>
+    {
+        _settings.ShowScreenshotPreview = value;
+        ScreenshotPreviewChanged?.Invoke();
+    });
+
+    partial void OnScreenshotPreviewTimeoutChanged(double value)
+    {
+        if (double.IsNaN(value))
+        {
+            ScreenshotPreviewTimeout = _settings.ScreenshotPreviewTimeout;
+            return;
+        }
+        Persist(SettingsSectionKind.Screenshot, () => _settings.ScreenshotPreviewTimeout = (int)Math.Round(value));
+    }
 
     partial void OnJpegQualityChanged(double value) => Persist(SettingsSectionKind.Screenshot, () => _settings.JpegQuality = value);
 

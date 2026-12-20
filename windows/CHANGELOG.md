@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- **Floating screenshot preview** stacks up to three recent screenshots without taking focus. Drag a thumbnail into another app, copy, annotate, show a saved file in File Explorer, or export an unsaved screenshot with **Save As**. Pin a preview to keep it on screen, or use **Focus screenshot preview** in the tray for keyboard access. Change the timeout or turn previews off in Screenshot settings.
 - In the GIF editor, **Preview loop join** plays the end into the start without changing the trim. **Final frame hold** adds time to the last frame in the preview and saved copy. File size limit remeasures the edit without dropping the hold.
 - **Studio → Highlights** saves named In and Out points inside a planned step without trimming the main video. Reopen to replay, adjust, or export a highlight as its own MP4. If a retake or edit removes its bounds, **Needs review** asks for new marks without blocking ordinary export or chapters. (#843)
 - **Demo Kit** saves a local selection of finished MP4, reviewed SRT/WebVTT, step or highlight GIF, previewed PNG, and public chapter text without sharing the project. Review the loop and still before saving; use the GIF size limit and retry only failed files. Existing files are kept. A preset remembers output choices, not project selections or folders. Interactive only; ordinary MP4 export is unchanged. (#844)
