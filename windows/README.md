@@ -101,6 +101,12 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   with short, non-blocking waits (50, 100, 200, and 400 ms). If the clipboard stays busy,
   Tiny Clips still reports the failure; use **Copy** again or save the screenshot.
   Delayed retries stop if a newer copy replaces the content.
+- **Pin to screen** — keep screenshots from the editor, Recent captures, or Clips Library above
+  other windows. Drag to move, Shift-drag to resize with the aspect ratio locked, or right-click
+  (Space from the keyboard) for size, 1:1 pixels, opacity, click-through, and other actions.
+  Press **Esc** to close a focused pin. Choose **Pinned screenshots** in the tray to restore
+  interaction with a click-through pin. Pins don't appear in Tiny Clips captures, aren't kept
+  after quitting, and aren't exposed through Agent Control.
 - **Editor & trimmers** — an optional post-capture **screenshot editor** (crop, copy, save / save-a-copy),
   a **video trimmer**, and a **GIF trimmer**, each openable automatically after capture. `Esc`
   closes each of them, asking first unless **Confirm before closing editors with Esc** is turned

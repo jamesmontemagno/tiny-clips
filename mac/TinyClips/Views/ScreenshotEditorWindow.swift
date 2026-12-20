@@ -1615,6 +1615,18 @@ extension ScreenshotEditorView {
                 .help("Copy the edited image to the clipboard (⌘C).")
 
                 Button {
+                    guard let pixels = viewModel.renderFinalImage()?.cgImage else {
+                        SaveService.shared.showError("Could not render the edited screenshot to pin it.")
+                        return
+                    }
+                    ScreenshotPins.shared.pin(image: pixels)
+                } label: {
+                    Label("Pin to Screen", systemImage: "pin")
+                }
+                .disabled(!viewModel.canPublishImage)
+                .help("Keep the edited screenshot floating above other windows.")
+
+                Button {
                     saveCurrentImage()
                 } label: {
                     Label("Save", systemImage: "internaldrive")

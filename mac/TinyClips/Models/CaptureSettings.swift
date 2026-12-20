@@ -67,31 +67,48 @@ struct CaptureRegion: Sendable {
 
     func makeFilter(
         excludingApplicationBundleIdentifiers bundleIdentifiers: Set<String> = [],
-        alwaysExcluding windows: [SCWindow] = []
+        alwaysExcluding windows: [SCWindow] = [],
+        forStream: Bool = false
     ) async throws -> SCContentFilter {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-        return try makeFilter(
-            content: content, excludingApplicationBundleIdentifiers: bundleIdentifiers, alwaysExcluding: windows
+        return try await makeFilter(
+            content: content, excludingApplicationBundleIdentifiers: bundleIdentifiers,
+            alwaysExcluding: windows, forStream: forStream
         )
     }
 
+    @MainActor
     func makeFilter(
         content: SCShareableContent,
         excludingApplicationBundleIdentifiers bundleIdentifiers: Set<String>,
-        alwaysExcluding windows: [SCWindow] = []
+        alwaysExcluding windows: [SCWindow] = [],
+        forStream: Bool = false
     ) throws -> SCContentFilter {
         guard let display = content.displays.first(where: { $0.displayID == self.displayID }) else {
             throw CaptureError.displayNotFound
         }
         let includeTinyClips = CaptureSettings.shared.includeTinyClipsInCapture
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let pinIDs = ScreenshotPins.shared.windowIDs
+        let excludedWindowIDs = pinIDs.union(windows.map(\.windowID))
+        // Streams keep their original filter, so include only existing non-pin Tiny Clips
+        // windows rather than letting newly created pins enter the stream.
+        let excludeOwnWindows = !includeTinyClips || forStream
+            || (!excludedWindowIDs.isEmpty && !bundleIdentifiers.isEmpty)
         let excludedApps: [SCRunningApplication] = content.applications.filter {
-            (!includeTinyClips && $0.bundleIdentifier == Bundle.main.bundleIdentifier)
+            (excludeOwnWindows && $0.processID == ownPID)
                 || bundleIdentifiers.contains($0.bundleIdentifier)
         }
         if excludedApps.isEmpty {
-            return SCContentFilter(display: display, excludingWindows: windows)
+            return SCContentFilter(display: display, excludingWindows: content.windows.filter {
+                excludedWindowIDs.contains($0.windowID)
+            })
         }
-        return SCContentFilter(display: display, excludingApplications: excludedApps, exceptingWindows: [])
+        let exceptions = content.windows.filter { window in
+            guard includeTinyClips, let app = window.owningApplication, app.processID == ownPID else { return false }
+            return !bundleIdentifiers.contains(app.bundleIdentifier) && !excludedWindowIDs.contains(window.windowID)
+        }
+        return SCContentFilter(display: display, excludingApplications: excludedApps, exceptingWindows: exceptions)
     }
 }
 
@@ -111,7 +128,7 @@ struct CaptureTarget {
     }
 
     func prepare(alwaysExcluding windows: [SCWindow] = []) async throws -> PreparedCaptureTarget {
-        let filter = try await region.makeFilter(alwaysExcluding: windows)
+        let filter = try await region.makeFilter(alwaysExcluding: windows, forStream: true)
         let region = self.region.resolvingPixelScale(from: filter)
         return PreparedCaptureTarget(
             filter: filter,

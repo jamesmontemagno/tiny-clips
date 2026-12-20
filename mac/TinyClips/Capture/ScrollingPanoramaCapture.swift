@@ -477,7 +477,8 @@ final class ScrollingPanoramaCapture: NSObject, @unchecked Sendable {
 
     func start(region: CaptureRegion) async throws {
         let filter = try await region.makeFilter(
-            excludingApplicationBundleIdentifiers: CaptureSettings.shared.screenshotExcludedApplicationBundleIdentifiers
+            excludingApplicationBundleIdentifiers: CaptureSettings.shared.screenshotExcludedApplicationBundleIdentifiers,
+            forStream: true
         )
         let configuration = region.makeStreamConfig()
         configuration.showsCursor = false

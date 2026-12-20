@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 Try the new editors with the [Tiny Clips 3 Mac walkthrough](docs/tinyclips3-macos-testing.md).
 
 ### Added
+- **Pin to Screen** keeps screenshots from the editor, Recent Captures, or Clips Library floating above other windows. Right-click or press Space for zoom, size, opacity, copy, and editor actions. Use **Pinned Screenshots** in the menu bar to recover a click-through pin. Pins are excluded from Tiny Clips captures and clear when you quit.
 - **Redact → Find sensitive text** now suggests likely payment cards and common API keys or tokens on-device, alongside email addresses, phone numbers and IP addresses. Approve suggestions individually or all remaining; nothing is redacted until you apply.
 - **Precision Tools** in the menu bar: pick a frozen screen pixel as HEX, RGB or HSL, measure a region in capture pixels and points, or read QR codes and barcodes locally and revisit multiple results. Results aren't saved, and opening a decoded web link requires confirmation. Set an optional HEX shortcut in Settings.
 - In the GIF editor, **Preview Loop Join** plays the end into the start without changing the trim. **Final Frame Hold** adds time to the last frame in the preview and saved copy. File Size Limit remeasures the edit without dropping the hold.

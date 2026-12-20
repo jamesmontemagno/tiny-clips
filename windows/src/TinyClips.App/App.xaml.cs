@@ -1081,6 +1081,8 @@ public partial class App : Application
             VerticalAlignment = VerticalAlignment.Center,
             Spacing = 8,
         };
+        _pinnedScreenshotsButton = CreatePinnedScreenshotsButton(Dismiss);
+        footerActions.Children.Add(_pinnedScreenshotsButton);
         footerActions.Children.Add(CreateFooterButton(
             GlyphMediaGallery,
             "Clips Library",
@@ -1217,6 +1219,105 @@ public partial class App : Application
     }
 
     private DropDownButton? _recentCapturesButton;
+    private readonly List<ScreenshotPinWindow> _screenshotPins = new();
+    private DropDownButton? _pinnedScreenshotsButton;
+
+    private DropDownButton CreatePinnedScreenshotsButton(Action dismissTray)
+    {
+        var button = new DropDownButton
+        {
+            Content = new FontIcon { Glyph = "\uE718", FontSize = 16 },
+            Visibility = Visibility.Collapsed
+        };
+        ToolTipService.SetToolTip(button, "Pinned screenshots");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, "Pinned screenshots");
+        var flyout = new MenuFlyout();
+        flyout.Opening += (_, _) =>
+        {
+            flyout.Items.Clear();
+            foreach (var pin in _screenshotPins)
+            {
+                var item = new MenuFlyoutSubItem { Text = pin.Title };
+                var focus = new MenuFlyoutItem { Text = "Focus and enable interaction" };
+                focus.Click += (_, _) =>
+                {
+                    dismissTray();
+                    pin.RestoreInteraction();
+                };
+                var close = new MenuFlyoutItem { Text = "Close pin" };
+                close.Click += (_, _) => pin.Close();
+                item.Items.Add(focus);
+                item.Items.Add(close);
+                flyout.Items.Add(item);
+            }
+        };
+        button.Flyout = flyout;
+        return button;
+    }
+
+    internal async Task PinScreenshotAsync(string path)
+    {
+        try
+        {
+            ShowScreenshotPin(await ScreenshotPinWindow.CreateFromFileAsync(path));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException
+                                   or System.ComponentModel.Win32Exception or ArgumentException)
+        {
+            CrashDiagnostics.Log("Pin screenshot from file", ex, handled: true);
+            ShowMessageNotification("Couldn't pin the screenshot. It may have moved, or Windows couldn't exclude the pin from capture.");
+        }
+    }
+
+    internal async Task<bool> PinScreenshotAsync(Windows.Graphics.Imaging.SoftwareBitmap bitmap, string title,
+        Func<bool>? canPublish = null, CancellationToken cancellationToken = default)
+        => ShowScreenshotPin(await ScreenshotPinWindow.CreateAsync(bitmap, title, cancellationToken),
+            () => !cancellationToken.IsCancellationRequested && canPublish?.Invoke() != false);
+
+    private bool ShowScreenshotPin(ScreenshotPinWindow pin, Func<bool>? canPublish = null)
+    {
+        if (_isExiting || canPublish?.Invoke() == false)
+        {
+            pin.Close();
+            return false;
+        }
+        _screenshotPins.Add(pin);
+        pin.Closed += OnPinClosed;
+        if (_pinnedScreenshotsButton is { } button)
+            button.Visibility = Visibility.Visible;
+        pin.RestoreInteraction();
+        return true;
+
+        void OnPinClosed(object sender, WindowEventArgs args)
+        {
+            pin.Closed -= OnPinClosed;
+            _screenshotPins.Remove(pin);
+            if (_pinnedScreenshotsButton is { } trayButton && _screenshotPins.Count == 0)
+                trayButton.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    internal async Task OpenPinnedScreenshotAsync(byte[] png)
+    {
+        try
+        {
+            using var source = Services.GetRequiredService<ScreenshotTemporaryFileStore>().Reserve("png");
+            await using (var file = new FileStream(source.Path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+                await file.WriteAsync(png);
+            var editorLease = source.Retain();
+            if (OpenScreenshotEditorCore(() => new ScreenshotEditorWindow(editorLease.Path, editorLease),
+                    fallbackPath: null, reopenPickerAfterClose: false, onClosed: _ => { }) is null)
+            {
+                editorLease.Dispose();
+                ShowMessageNotification("Couldn't open the pinned screenshot in the editor.");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException)
+        {
+            CrashDiagnostics.Log("Open pinned screenshot", ex, handled: true);
+            ShowMessageNotification("Couldn't open the pinned screenshot in the editor.");
+        }
+    }
 
     private DropDownButton CreateRecentCapturesButton()
     {
@@ -1281,6 +1382,13 @@ public partial class App : Application
                 {
                     OpenStudioWindow(entry.StudioDraft!.Id);
                 }
+                return;
+            }
+
+            if (action == RecentCaptureCardAction.Pin && entry.Capture is { Type: CaptureType.Screenshot } screenshot)
+            {
+                _trayPopup?.Hide();
+                await PinScreenshotAsync(screenshot.Path);
                 return;
             }
 
@@ -6142,6 +6250,8 @@ public partial class App : Application
         _clipsManagerWindow?.Close();
         _onboardingWindow?.Close();
         _whatsNewWindow?.Close();
+        foreach (var pin in _screenshotPins.ToArray())
+            pin.Close();
         foreach (var editor in _editorWindows.ToArray())
         {
             editor.Close();

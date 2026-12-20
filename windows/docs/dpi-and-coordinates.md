@@ -30,6 +30,13 @@ The app runs **Per-Monitor-V2** DPI aware (the WinUI 3 default). Consequences:
 - Graphics.Capture always delivers **physical** frames at the monitor's true resolution,
   independent of scale factor — so screenshots are pixel-perfect regardless of display scaling.
 
+## Pinned screenshots
+
+Pinned screenshots use **1:1** to map each image pixel to one pixel on the current display. The
+image's WinUI size is its pixel size divided by the current rasterization scale. Moving the pin
+between displays refits the viewport to the new work area, even when the scales match. Images
+larger than the work area scroll without resampling.
+
 ## Region capture
 
 Graphics.Capture targets a whole monitor (or window); a *region* is the monitor frame cropped

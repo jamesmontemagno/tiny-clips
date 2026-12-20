@@ -954,6 +954,14 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
     }
 
     [RelayCommand]
+    private async Task PinToScreenAsync(ClipItemViewModel? item)
+    {
+        if ((item ?? SelectedClip) is { IsScreenshot: true } target
+            && Microsoft.UI.Xaml.Application.Current is App app)
+            await app.PinScreenshotAsync(target.Path);
+    }
+
+    [RelayCommand]
     private void OpenInStudio(ClipItemViewModel? item)
     {
         var target = item ?? SelectedClip;
