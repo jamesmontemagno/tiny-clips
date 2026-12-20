@@ -15,7 +15,7 @@ public sealed partial class StudioViewModel
 
     internal Guid? DefaultStyleId => StyleCatalog?.DefaultStyle?.Id;
 
-    internal bool IsMultiClipProject => Project?.Timeline is { Clips.Length: > 1 };
+    internal bool IsMultiClipProject => StudioStyleChanges.IsMultiClip(_session.Model?.Manifest);
 
     /// <summary>What applying <paramref name="chosen"/> would change. The project is not touched.</summary>
     internal IReadOnlyList<StudioStyleChange> PreviewStyle(StudioSavedStyle chosen) =>

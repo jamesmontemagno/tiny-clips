@@ -62,6 +62,12 @@ public static class StudioStyleChanges
         return [.. rows.Where(row => row.IsOnByDefault && row.Skipped is null).Select(row => row.Section)];
     }
 
+    /// <summary>
+    /// Whether the project has several clips. Ask the <paramref name="manifest"/>, not the editor's
+    /// <c>Project</c>: that is the selected clip's single-source projection and never has a timeline.
+    /// </summary>
+    public static bool IsMultiClip(StudioProject? manifest) => manifest?.Timeline is { Clips.Length: > 1 };
+
     /// <summary>The note under the list for a project of several clips, or null for one clip.</summary>
     public static string? ClipNote(bool isMultiClip) => isMultiClip
         ? "Screen card, Camera, Click rings and Captions apply to the selected clip. Background, Frame and New marks apply to the whole project."

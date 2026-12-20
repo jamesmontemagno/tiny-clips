@@ -42,7 +42,7 @@ struct StudioStyleFlyout: View {
 
     private var saved: StudioSavedStyle? { selectedID.flatMap { catalog.style(id: $0) } }
     private var hasImageBackground: Bool { viewModel.editor?.project.canvas.background.style == .image }
-    private var isMultiClip: Bool { viewModel.editor?.project.timeline != nil }
+    private var isMultiClip: Bool { viewModel.editor.map { StudioStyleChanges.isMultiClip($0.manifest) } ?? false }
 
     private var rows: [StudioStyleChanges.Row] {
         guard let saved, let current = viewModel.editor?.currentStyle else { return [] }

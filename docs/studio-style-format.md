@@ -135,7 +135,16 @@ file to move a style.
   writing.
 - The default for new recordings is a setting, `studioDefaultStyleId`, holding one of these ids. With no
   default, or a style that no longer exists, new recordings start from the built-in look. Deleting the
-  default style clears the setting. This replaces the former single "default look".
+  default style clears the setting.
+
+  Releases before Studio styles kept one "default look" in the `studioDefaultLook` setting: the
+  `canvas`, `screen` and `camera` objects as they appear in project.json. The first launch that finds
+  one reads it as a style file of those parts and saves it as a style named "Default look" (or the next
+  free name, such as "Default look 2"). The style carries the Mouse Clicks settings' video click ring
+  look, because the old look had none and new projects took theirs from those settings. It becomes the
+  default unless a default is already set, which is never changed. The old setting is then cleared. Text
+  that is not a look is dropped. If the saved styles cannot be written, the old look is kept and tried
+  again at the next launch.
 
 ## Applying a style
 

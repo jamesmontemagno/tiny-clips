@@ -9,6 +9,7 @@ public sealed class CaptureSettings : ICaptureSettings
     public const double DefaultTeleprompterScrollSpeed = 20.0;
 
     private const string StudioDefaultStyleIdKey = "studioDefaultStyleId";
+    private const string LegacyStudioDefaultLookKey = "studioDefaultLook";
     private const string ScreenshotEditorDefaultToolKey = "screenshotEditorDefaultTool";
     private const string ScreenshotEditorDefaultToolMigrationKey = "screenshotEditorDefaultToolBackgroundMigration";
 
@@ -390,6 +391,12 @@ public sealed class CaptureSettings : ICaptureSettings
     {
         get => _settings.Get(StudioDefaultStyleIdKey, string.Empty).Trim() is { Length: > 0 } id ? id : null;
         set => _settings.Set(StudioDefaultStyleIdKey, value?.Trim() ?? string.Empty);
+    }
+
+    public string? LegacyStudioDefaultLook
+    {
+        get => _settings.Get(LegacyStudioDefaultLookKey, string.Empty) is { Length: > 0 } text ? text : null;
+        set => _settings.Set(LegacyStudioDefaultLookKey, value ?? string.Empty);
     }
 
     public string StudioProjectFolder
@@ -1076,6 +1083,7 @@ public sealed class CaptureSettings : ICaptureSettings
         StudioCaptionModelId = TinyClips.Core.Studio.Transcription.StudioCaptionModels.Default.Id;
         StudioStorageCapGigabytes = DefaultStudioStorageCapGigabytes;
         StudioDefaultStyleId = null;
+        LegacyStudioDefaultLook = null;
         StudioProjectFolder = string.Empty;
         StudioRevealAfterFirstSave = false;
         StudioAskHowToStart = true;

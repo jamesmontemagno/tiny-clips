@@ -3,6 +3,12 @@ import Foundation
 /// What Apply would do with a style, worked out from the numbers alone so the flyout can show it
 /// without touching the project.
 enum StudioStyleChanges {
+    /// Whether the project has several clips. Ask the manifest, not `editor.project`: that is the
+    /// selected clip's projection and never has a timeline.
+    static func isMultiClip(_ manifest: StudioProject) -> Bool {
+        (manifest.timeline?.clips.count ?? 0) > 1
+    }
+
     enum State: Equatable {
         case willChange
         case alreadyMatches

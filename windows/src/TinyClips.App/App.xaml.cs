@@ -218,9 +218,16 @@ public partial class App : Application
             .AddSingleton<StudioRecentDrafts>()
             .AddSingleton(_ => new ScreenshotLookCatalog(
                 Path.Combine(ClipsLibraryPaths.LocalDataDirectory(), "TinyClips", "ScreenshotLooks.json")))
-            .AddSingleton(provider => new StudioStyleCatalog(
-                Path.Combine(ClipsLibraryPaths.LocalDataDirectory(), "TinyClips", "StudioStyles.json"),
-                provider.GetRequiredService<ICaptureSettings>()))
+            .AddSingleton(provider =>
+            {
+                var settings = provider.GetRequiredService<ICaptureSettings>();
+                var catalog = new StudioStyleCatalog(
+                    Path.Combine(ClipsLibraryPaths.LocalDataDirectory(), "TinyClips", "StudioStyles.json"),
+                    settings);
+                // Moves the default look that earlier releases kept in settings into the saved styles, once.
+                StudioLegacyLook.Migrate(catalog, settings);
+                return catalog;
+            })
             .AddSingleton(provider => new ScreenshotTemporaryCleanupService(
                 provider.GetRequiredService<ScreenshotTemporaryFileStore>()))
             .AddSingleton<AgentControlService>(CreateAgentControlService)

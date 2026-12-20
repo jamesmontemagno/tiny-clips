@@ -34,9 +34,19 @@ enum StudioStyleCatalogError: String, LocalizedError, Equatable {
 final class StudioStyleCatalog: ObservableObject {
     static let fileVersion = 1
 
-    static let shared = StudioStyleCatalog(url: URL.applicationSupportDirectory
-        .appendingPathComponent(AppChannel.current.folderName, isDirectory: true)
-        .appendingPathComponent("StudioStyles.json"))
+    static let shared: StudioStyleCatalog = {
+        let catalog = StudioStyleCatalog(url: URL.applicationSupportDirectory
+            .appendingPathComponent(AppChannel.current.folderName, isDirectory: true)
+            .appendingPathComponent("StudioStyles.json"))
+        let settings = CaptureSettings.shared
+        StudioLegacyLook.migrate(
+            into: catalog,
+            text: settings.legacyStudioDefaultLook,
+            clicks: settings.mouseClickOverlayStyle(for: .video),
+            clearLegacy: { settings.legacyStudioDefaultLook = "" }
+        )
+        return catalog
+    }()
 
     @Published private(set) var styles: [StudioSavedStyle] = []
     private let url: URL
@@ -281,5 +291,78 @@ final class StudioStyleCatalog: ObservableObject {
         let room = StudioStyleFile.maxNameLength - suffix.count
         let base = name.count > room ? String(name.prefix(room)).trimmingTrailingWhitespace() : name
         return base + suffix
+    }
+}
+
+/// What `StudioLegacyLook.migrate` did.
+enum StudioLegacyLookOutcome: Equatable {
+    /// There was no old default look.
+    case none
+    /// The old look is now a saved style.
+    case migrated
+    /// The old text was not a look, so it was dropped.
+    case discarded
+    /// The saved styles could not be written. The old look is kept for the next launch.
+    case deferred
+}
+
+/// Brings the single default look that releases before Studio styles kept in settings into the saved
+/// styles, once. It held the `canvas`, `screen` and `camera` objects with the shape they have in
+/// project.json, so it is read as a style file of those parts.
+enum StudioLegacyLook {
+    static let styleName = "Default look"
+
+    /// The style an old look describes, or nil when the text is not a look. The old look had no click
+    /// rings: new projects took theirs from Mouse Clicks settings, so the style keeps those.
+    static func style(from text: String, clicks: MouseClickOverlayStyle) -> StudioStyle? {
+        guard let data = text.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        var file: [String: Any] = [
+            "format": StudioStyleFile.formatName,
+            "version": StudioStyleFile.currentVersion,
+            "name": styleName,
+        ]
+        for part in ["canvas", "screen", "camera"] {
+            if let value = root[part] { file[part] = value }
+        }
+        guard let body = try? JSONSerialization.data(withJSONObject: file),
+              var style = try? StudioStyleFile.read(data: body).style else { return nil }
+        style.clicks = StudioStyle.Clicks(
+            color: clicks.colorHex,
+            size: Double(clicks.size),
+            strokeWidth: Double(clicks.strokeWidth),
+            opacity: Double(clicks.opacity),
+            duration: clicks.duration
+        )
+        return style.normalized()
+    }
+
+    /// Saves a valid old default look as a style named "Default look" (or the next free name) and clears
+    /// it from settings. The style becomes the default for new recordings unless one is already set.
+    /// Safe to call at every launch: with nothing left to migrate it does nothing.
+    @MainActor
+    @discardableResult
+    static func migrate(
+        into catalog: StudioStyleCatalog,
+        text: String,
+        clicks: MouseClickOverlayStyle,
+        clearLegacy: () -> Void
+    ) -> StudioLegacyLookOutcome {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .none }
+        guard let style = style(from: text, clicks: clicks) else {
+            clearLegacy()
+            return .discarded
+        }
+        do {
+            let saved = try catalog.create(name: StudioStyleNaming.suggestion(from: styleName, in: catalog), style: style)
+            if catalog.defaultStyle() == nil {
+                // The style is saved; if this fails the person can make it the default in Settings.
+                try? catalog.setDefault(saved.id)
+            }
+        } catch {
+            return .deferred
+        }
+        clearLegacy()
+        return .migrated
     }
 }

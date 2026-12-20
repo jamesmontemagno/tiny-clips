@@ -103,6 +103,13 @@ public interface ICaptureSettings
     string? StudioDefaultStyleId { get; set; }
 
     /// <summary>
+    /// The text of the single default look that releases before Studio styles kept in settings, or
+    /// null. <see cref="StudioLegacyLook"/> moves a valid one into the saved styles once and clears it.
+    /// Nothing else reads or writes it.
+    /// </summary>
+    string? LegacyStudioDefaultLook { get; set; }
+
+    /// <summary>
     /// The folder Save project and Save project as start in, chosen in Settings. Empty for the
     /// default, a <c>Studio</c> folder inside the videos folder. See
     /// <see cref="StudioProjectSaveLocation"/>.

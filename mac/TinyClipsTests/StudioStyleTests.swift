@@ -374,7 +374,11 @@ final class StudioStyleTests: XCTestCase {
         second.id = "second"
         second.audio = nil
         upgraded.timeline?.clips.append(second)
+        XCTAssertFalse(StudioStyleChanges.isMultiClip(editor.manifest))
         editor.applyAutomationProject(upgraded)
+        // The editor's project is the selected clip's projection and has no timeline; the manifest does.
+        XCTAssertNil(editor.project.timeline)
+        XCTAssertTrue(StudioStyleChanges.isMultiClip(editor.manifest))
         let firstScreen = editor.project.screen
         let firstClicks = editor.project.overlays.clicks
         editor.selectClip(id: "second")
@@ -872,8 +876,110 @@ final class StudioStyleTests: XCTestCase {
         XCTAssertEqual(catalog.styles.count, 1)
     }
 
-    func testTheDefaultStyleSettingReplacesTheOldDefaultLook() {
+    func testTheDefaultStyleSettingKeepsTheOldDefaultLookUntilItIsMigrated() {
         XCTAssertTrue(CaptureSettings.resettableDefaultsKeys.contains("studioDefaultStyleId"))
-        XCTAssertFalse(CaptureSettings.resettableDefaultsKeys.contains("studioDefaultLook"))
+        XCTAssertTrue(CaptureSettings.resettableDefaultsKeys.contains("studioDefaultLook"))
+    }
+
+    // MARK: - The old default look
+
+    private static let legacyLookText = ##"{"canvas":{"aspect":"landscape16x9","padding":0.1,"size":{"width":1920,"height":1080},"background":{"style":"solid","primary":"#112233"}},"screen":{"cornerRadius":0.05,"shadow":0.2,"crop":{"x":0,"y":0,"width":0.5,"height":0.5}},"camera":{"shape":"roundedRectangle","mirror":false}}"##
+
+    private static let clickRings = MouseClickOverlayStyle(
+        colorHex: "#FF0000", size: 64, strokeWidth: 4, opacity: 0.5, duration: 0.8
+    )
+
+    /// Migrates `text` the way the app does, returning what it did and whether the legacy text was cleared.
+    @MainActor
+    private func migrate(_ text: String, into catalog: StudioStyleCatalog) -> (outcome: StudioLegacyLookOutcome, cleared: Bool) {
+        var cleared = false
+        let outcome = StudioLegacyLook.migrate(
+            into: catalog, text: text, clicks: Self.clickRings, clearLegacy: { cleared = true }
+        )
+        return (outcome, cleared)
+    }
+
+    @MainActor
+    func testAnOldDefaultLookBecomesTheDefaultStyleWithTheClickRingsOfTheMouseClicksSettings() throws {
+        let (catalog, _, store) = makeCatalog()
+
+        let result = migrate(Self.legacyLookText, into: catalog)
+
+        XCTAssertEqual(result.outcome, .migrated)
+        XCTAssertTrue(result.cleared)
+        let saved = try XCTUnwrap(catalog.styles.first)
+        XCTAssertEqual(catalog.styles.count, 1)
+        XCTAssertEqual(saved.name, StudioLegacyLook.styleName)
+        XCTAssertEqual(store.id, saved.idText)
+        XCTAssertEqual(catalog.defaultStyle(), saved)
+        XCTAssertEqual(saved.style.canvas.aspect, .landscape16x9)
+        XCTAssertEqual(saved.style.canvas.padding, 0.1)
+        XCTAssertEqual(saved.style.canvas.background.style, .solid)
+        XCTAssertEqual(saved.style.canvas.background.primary, "#112233")
+        XCTAssertEqual(saved.style.screen.cornerRadius, 0.05)
+        XCTAssertEqual(saved.style.screen.shadow, 0.2)
+        XCTAssertEqual(saved.style.camera.shape, .roundedRectangle)
+        XCTAssertFalse(saved.style.camera.mirror)
+        XCTAssertEqual(saved.style.clicks.color, "#FF0000")
+        XCTAssertEqual(saved.style.clicks.size, 64)
+        XCTAssertEqual(saved.style.clicks.duration, 0.8)
+    }
+
+    @MainActor
+    func testAnOldDefaultLookKeepsAnAlreadyConfiguredDefaultAndTakesAFreeName() throws {
+        let (catalog, _, store) = makeCatalog()
+        let chosen = try catalog.create(name: StudioLegacyLook.styleName, style: .builtIn)
+        try catalog.setDefault(chosen.id)
+
+        XCTAssertEqual(migrate(Self.legacyLookText, into: catalog).outcome, .migrated)
+
+        XCTAssertEqual(catalog.styles.map(\.name), [StudioLegacyLook.styleName, StudioLegacyLook.styleName + " 2"])
+        XCTAssertEqual(store.id, chosen.idText)
+    }
+
+    @MainActor
+    func testAnOldDefaultLookIsMovedOnce() {
+        let (catalog, _, _) = makeCatalog()
+
+        XCTAssertEqual(migrate(Self.legacyLookText, into: catalog).outcome, .migrated)
+        XCTAssertEqual(migrate("", into: catalog).outcome, .none, "the cleared setting is empty")
+        XCTAssertEqual(catalog.styles.count, 1)
+    }
+
+    @MainActor
+    func testTextThatIsNotALookIsDropped() {
+        for text in ["not json", "[1,2]", #"{"canvas":{"padding":"wide"}}"#] {
+            let (catalog, _, _) = makeCatalog()
+            let result = migrate(text, into: catalog)
+            XCTAssertEqual(result.outcome, .discarded, text)
+            XCTAssertTrue(result.cleared, text)
+            XCTAssertTrue(catalog.styles.isEmpty, text)
+        }
+    }
+
+    @MainActor
+    func testAnOldDefaultLookIsKeptForTheNextLaunchWhileTheSavedStylesCannotBeWritten() throws {
+        let (catalog, url, _) = makeCatalog()
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "not json".write(to: url, atomically: true, encoding: .utf8)
+
+        let result = migrate(Self.legacyLookText, into: catalog)
+
+        XCTAssertEqual(result.outcome, .deferred)
+        XCTAssertFalse(result.cleared)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "not json")
+    }
+
+    @MainActor
+    func testNoOldDefaultLookChangesNothing() {
+        let (catalog, url, store) = makeCatalog()
+
+        let result = migrate("  \n", into: catalog)
+
+        XCTAssertEqual(result.outcome, .none)
+        XCTAssertFalse(result.cleared)
+        XCTAssertTrue(catalog.styles.isEmpty)
+        XCTAssertEqual(store.id, "")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 }

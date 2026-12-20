@@ -392,6 +392,95 @@ public sealed class StudioStyleCatalogTests : IDisposable
         Assert.Equal((0.4, 200d), (reread.Style.Canvas.Padding, reread.Style.Clicks.Size));
     }
 
+    private const string LegacyLookText =
+        """{"canvas":{"aspect":"landscape16x9","padding":0.1,"size":{"width":1920,"height":1080},"background":{"style":"solid","primary":"#112233"}},"screen":{"cornerRadius":0.05,"shadow":0.2,"crop":{"x":0,"y":0,"width":0.5,"height":0.5}},"camera":{"shape":"roundedRectangle","mirror":false}}""";
+
+    [Fact]
+    public void AnOldDefaultLook_BecomesTheDefaultStyle_WithTheClickRingsOfTheMouseClicksSettings()
+    {
+        _settings.LegacyStudioDefaultLook = LegacyLookText;
+        _settings.VideoMouseClickColorHex = "#FF0000";
+        _settings.VideoMouseClickSize = 64;
+        var catalog = NewCatalog();
+
+        Assert.Equal(StudioLegacyLookOutcome.Migrated, StudioLegacyLook.Migrate(catalog, _settings));
+
+        var saved = Assert.Single(catalog.Styles);
+        Assert.Equal(StudioLegacyLook.StyleName, saved.Name);
+        Assert.Same(saved, catalog.DefaultStyle);
+        Assert.Equal((StudioCanvasAspect.Landscape16X9, 0.1, StudioBackgroundStyle.Solid, "#112233"),
+            (saved.Style.Canvas.Aspect, saved.Style.Canvas.Padding, saved.Style.Canvas.Background.Style, saved.Style.Canvas.Background.Primary));
+        Assert.Equal((0.05, 0.2, StudioCameraShape.RoundedRectangle, false),
+            (saved.Style.Screen.CornerRadius, saved.Style.Screen.Shadow, saved.Style.Camera.Shape, saved.Style.Camera.Mirror));
+        Assert.Equal(("#FF0000", 64d), (saved.Style.Clicks.Color, saved.Style.Clicks.Size));
+        Assert.Null(_settings.LegacyStudioDefaultLook);
+    }
+
+    [Fact]
+    public void AnOldDefaultLook_KeepsAnAlreadyConfiguredDefault_AndTakesAFreeName()
+    {
+        var catalog = NewCatalog();
+        var chosen = catalog.Create(StudioLegacyLook.StyleName, Styled());
+        catalog.SetDefault(chosen.Id);
+        _settings.LegacyStudioDefaultLook = LegacyLookText;
+
+        Assert.Equal(StudioLegacyLookOutcome.Migrated, StudioLegacyLook.Migrate(catalog, _settings));
+
+        Assert.Equal([StudioLegacyLook.StyleName, StudioLegacyLook.StyleName + " 2"], catalog.Styles.Select(style => style.Name));
+        Assert.Equal(chosen.IdText, _settings.StudioDefaultStyleId);
+    }
+
+    [Fact]
+    public void AnOldDefaultLook_IsMovedOnce()
+    {
+        _settings.LegacyStudioDefaultLook = LegacyLookText;
+        var catalog = NewCatalog();
+
+        Assert.Equal(StudioLegacyLookOutcome.Migrated, StudioLegacyLook.Migrate(catalog, _settings));
+        Assert.Equal(StudioLegacyLookOutcome.None, StudioLegacyLook.Migrate(catalog, _settings));
+
+        Assert.Single(catalog.Styles);
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("[1,2]")]
+    [InlineData("""{"canvas":{"padding":"wide"}}""")]
+    public void TextThatIsNotALook_IsDropped(string text)
+    {
+        _settings.LegacyStudioDefaultLook = text;
+        var catalog = NewCatalog();
+
+        Assert.Equal(StudioLegacyLookOutcome.Discarded, StudioLegacyLook.Migrate(catalog, _settings));
+
+        Assert.Empty(catalog.Styles);
+        Assert.Null(_settings.LegacyStudioDefaultLook);
+    }
+
+    [Fact]
+    public void AnOldDefaultLook_IsKeptForTheNextStart_WhileTheSavedStylesCannotBeWritten()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        File.WriteAllText(FilePath, "not json");
+        _settings.LegacyStudioDefaultLook = LegacyLookText;
+
+        Assert.Equal(StudioLegacyLookOutcome.Deferred, StudioLegacyLook.Migrate(NewCatalog(), _settings));
+
+        Assert.Equal(LegacyLookText, _settings.LegacyStudioDefaultLook);
+        Assert.Equal("not json", File.ReadAllText(FilePath));
+    }
+
+    [Fact]
+    public void NoOldDefaultLook_ChangesNothing()
+    {
+        var catalog = NewCatalog();
+
+        Assert.Equal(StudioLegacyLookOutcome.None, StudioLegacyLook.Migrate(catalog, _settings));
+
+        Assert.Empty(catalog.Styles);
+        Assert.False(File.Exists(FilePath));
+    }
+
     private static StudioStyle Styled(double padding = 0.2) => new()
     {
         Canvas = new StudioStyleCanvas

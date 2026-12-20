@@ -29,6 +29,10 @@ public sealed class StudioStyleApplySessionTests : StudioEditorSessionTestBase
         var second = session.SelectedClipId!;
         var first = session.Manifest!.Timeline!.Clips[0];
 
+        // The editor's Project is the selected clip's projection and has no timeline; the manifest does.
+        Assert.Null(session.Project!.Timeline);
+        Assert.True(StudioStyleChanges.IsMultiClip(session.Manifest));
+
         var result = session.ApplyStyle(Loud);
 
         Assert.NotNull(result);
