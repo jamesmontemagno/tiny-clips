@@ -957,7 +957,7 @@ private struct StudioSegmentExportPopover: View {
         viewModel.exportSegment(
             segmentID,
             narrationIDs: narrationIDs,
-            choice: options.choice,
+            options: options,
             reviewedMix: omittingCaptions ? nil : reviewedMix,
             omittingCaptions: omittingCaptions
         )

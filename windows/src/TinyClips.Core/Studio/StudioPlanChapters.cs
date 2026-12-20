@@ -98,7 +98,7 @@ public sealed partial class StudioPlanChapters
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex FileLikeTitle();
 
-    internal static string FormatTime(double seconds)
+    public static string FormatTime(double seconds)
     {
         var ms = (long)Math.Round(seconds * 1000, MidpointRounding.AwayFromZero);
         var hours = ms / 3_600_000;

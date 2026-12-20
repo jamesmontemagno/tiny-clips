@@ -4354,7 +4354,7 @@ final class StudioViewModel: ObservableObject {
     func exportSegment(
         _ id: String,
         narrationIDs: Set<String>,
-        choice: StudioExportChoice,
+        options: StudioExportOptionsModel,
         reviewedMix: String?,
         omittingCaptions: Bool
     ) {
@@ -4370,6 +4370,22 @@ final class StudioViewModel: ObservableObject {
         }
         segmentExportID = nil
         pause()
+        // A modal panel opened from the popover's button would run with the popover still on screen.
+        DispatchQueue.main.async { [weak self] in
+            self?.runSegmentExport(id, narrationIDs: narrationIDs, options: options, step: step, movie: movie, paths: paths)
+        }
+    }
+
+    private func runSegmentExport(
+        _ id: String,
+        narrationIDs: Set<String>,
+        options: StudioExportOptionsModel,
+        step: StudioSegmentStep,
+        movie: StudioProject,
+        paths: StudioProjectPaths
+    ) {
+        guard !isTornDown, !isChoosingDestination else { return }
+        let choice = options.choice
         let title = StudioPlanChapters.publicTitle(step.title) ?? clipName
         guard let destination = chooseExportDestination(paths: paths, suggestedName: title) else { return }
         // The edit can change while the save panel is up. Export what the user reviewed or nothing.
@@ -4378,7 +4394,7 @@ final class StudioViewModel: ObservableObject {
             SaveService.shared.showError("The step changed. Open Export Step again to review it.")
             return
         }
-        CaptureSettings.shared.studioExportChoice = choice
+        CaptureSettings.shared.studioExportChoice = options.choiceToRemember
 
         isExporting = true
         exportProgress = 0

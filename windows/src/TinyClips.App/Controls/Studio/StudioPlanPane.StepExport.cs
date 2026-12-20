@@ -74,6 +74,7 @@ public sealed partial class StudioPlanPane
         });
 
         var narrationBoxes = new List<CheckBox>();
+        var narrationRows = new List<(CheckBox Include, Button Listen, StudioAudioClip Clip)>();
         if (step.OverlappingNarration.Count > 0)
         {
             var narrationPanel = new StackPanel { Spacing = 4 };
@@ -100,13 +101,7 @@ public sealed partial class StudioPlanPane
                 row.Children.Add(listen);
                 narrationPanel.Children.Add(row);
                 narrationBoxes.Add(include);
-                include.Checked += (_, _) => NarrationChanged();
-                include.Unchecked += (_, _) => NarrationChanged();
-                listen.Click += (_, _) =>
-                {
-                    previewNarrationId = narration.Contains(clip.Id) ? null : clip.Id;
-                    _ = ReopenPreviewAsync(Math.Max(0, clip.ProjectStart - step.Origin));
-                };
+                narrationRows.Add((include, listen, clip));
             }
             content.Children.Add(narrationPanel);
         }
@@ -281,6 +276,16 @@ public sealed partial class StudioPlanPane
             _ = ReopenPreviewAsync();
         }
 
+        foreach (var (include, listen, clip) in narrationRows)
+        {
+            include.Checked += (_, _) => NarrationChanged();
+            include.Unchecked += (_, _) => NarrationChanged();
+            listen.Click += (_, _) =>
+            {
+                previewNarrationId = narration.Contains(clip.Id) ? null : clip.Id;
+                _ = ReopenPreviewAsync(Math.Max(0, clip.ProjectStart - step.Origin));
+            };
+        }
         play.Click += (_, _) =>
         {
             if (preview is not { } shown) return;
