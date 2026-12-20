@@ -32,6 +32,8 @@ Try the new editors with the [Tiny Clips 3 Mac walkthrough](docs/tinyclips3-maco
 - **File Size Limit** in the GIF editor fits a copy under 1, 2, 5, or 10 MB or a custom KB/MB limit. Crop the whole loop, choose **Sharp text** or **Smooth motion**, and compare **Edited** and **Fitted** at **1:1**. **Save Fitted Copy** writes the exact fitted GIF without replacing the original. With fitting off, **Save a Copy** keeps the original and every earlier edit, whether you open a GIF from Recent, Clips Library, or immediately after saving a recording. **Save GIF** creates the first file for an unsaved take or video selection.
 
 ### Changed
+- Set the macOS app version to **3.0.0** for direct and Mac App Store builds.
+- In the menu bar, **Clips Library** now sits above the capture folder command, and **Precision Tools** takes its former spot.
 - The video trimmer was redesigned. A compact waveform shows the recorded sound. **I** and **O** set In and Out at the playhead, and **Space** plays the selection. The footer states the result before you save, including the MP4 length, **Output speed** (now exact presets from 0.5x to 2x), whether audio is included, and what happens to the original. One primary button matches the result:
   - **Done** for an unchanged saved recording.
   - **Save a Copy** for an edited one, which keeps the original.

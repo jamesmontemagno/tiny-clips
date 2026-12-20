@@ -16,6 +16,9 @@ In [Xcode](../CONTRIBUTING.md#project-setup), run **TinyClips** (Cmd-R). Allow s
 
 ## Precision tools
 
+In the menu bar, **Clips Library** is directly above **Open Capture Folder** (or **Open Save
+Folder** when all captures share a folder). **Precision Tools** is in the lower section.
+
 1. Open **Precision Tools → Pick Color (HEX)**. Try a sharp color boundary on both a Retina and
    a non-Retina display. The outlined magnifier cell is the pixel copied. Use the arrow keys
    and Return to copy without the mouse, or click without moving the pointer after using the

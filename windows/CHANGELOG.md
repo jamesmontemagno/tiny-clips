@@ -33,6 +33,7 @@ own `CHANGELOG.md` at the repository root.
 - **Settings → About** now has **Update now** when an update is found. Nightly installs and direct App Installer installs download it there, and Windows closes and reopens Tiny Clips. This is UI-only.
 
 ### Changed
+- Set the Windows app version to **3.0.0** (MSIX package version **3.0.0.0**) for direct and Microsoft Store builds.
 - The video and GIF editors now have matching playback controls, more room for the preview, and a footer showing what Save will write. Unlike video **Preview speed**, GIF **Output speed** changes the saved file. **Continue in Studio** saves an editable draft, not another MP4.
 - GIF preview shows the first selected frame immediately, keeps long pauses, and reconstructs partial frames before trimming. A failed save keeps the selected frame visible for retry. The title-bar close button now works like **Keep original**, and opening a GIF leaves any open video trimmer alone.
 - The video trimmer was redesigned:
