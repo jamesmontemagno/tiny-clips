@@ -142,6 +142,31 @@ enum StudioTakeOrigin: String, StudioStringEnum {
     static let defaultValue: StudioTakeOrigin = .imported
 }
 
+struct StudioPlanHighlight: Codable, Equatable, Sendable, Identifiable {
+    struct Anchor: Codable, Equatable, Sendable {
+        var clipId: String
+        var sourceTime: Double
+    }
+
+    var id: String
+    var name: String
+    var takeId: String
+    var start: Anchor
+    var end: Anchor
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, takeId
+        case start = "in"
+        case end = "out"
+    }
+
+    var isValid: Bool {
+        [id, name, takeId, start.clipId, end.clipId].allSatisfy {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        } && [start.sourceTime, end.sourceTime].allSatisfy { $0.isFinite && $0 >= 0 }
+    }
+}
+
 struct StudioPlanSegment: Codable, Equatable, Sendable, Identifiable {
     var id: String
     var title: String
@@ -153,6 +178,7 @@ struct StudioPlanSegment: Codable, Equatable, Sendable, Identifiable {
     var layout: StudioLayout?
     var takes: [StudioPlanTake]
     var activeTakeId: String?
+    var highlights: [StudioPlanHighlight]
     var extra: [String: StudioJSONValue]
 
     init(
@@ -166,6 +192,7 @@ struct StudioPlanSegment: Codable, Equatable, Sendable, Identifiable {
         layout: StudioLayout? = nil,
         takes: [StudioPlanTake] = [],
         activeTakeId: String? = nil,
+        highlights: [StudioPlanHighlight] = [],
         extra: [String: StudioJSONValue] = [:]
     ) {
         self.id = id
@@ -178,6 +205,7 @@ struct StudioPlanSegment: Codable, Equatable, Sendable, Identifiable {
         self.layout = layout
         self.takes = takes
         self.activeTakeId = activeTakeId
+        self.highlights = highlights
         self.extra = extra
     }
 
@@ -201,8 +229,11 @@ struct StudioPlanSegment: Codable, Equatable, Sendable, Identifiable {
         takes = try container.decodeCompactArray("takes", default: [])
         let active = try container.decodeIfPresent(String.self, forKey: StudioJSONKey("activeTakeId"))
         activeTakeId = active?.isEmpty == false ? active : nil
+        try container.requireArrayOfObjects("highlights", path: "plan.segments[].highlights")
+        highlights = try container.decodeIfPresent([StudioPlanHighlight?].self, forKey: StudioJSONKey("highlights"))?
+            .compactMap { $0 } ?? []
         extra = try StudioJSON.decodeExtra(from: container, excluding: [
-            "id", "title", "notes", "script", "status", "capture", "recording", "layout", "takes", "activeTakeId"
+            "id", "title", "notes", "script", "status", "capture", "recording", "layout", "takes", "activeTakeId", "highlights"
         ])
     }
 
@@ -219,6 +250,9 @@ struct StudioPlanSegment: Codable, Equatable, Sendable, Identifiable {
         try container.encodeIfPresent(layout, forKey: StudioJSONKey("layout"))
         try container.encode(takes, forKey: StudioJSONKey("takes"))
         try container.encodeIfPresent(activeTakeId, forKey: StudioJSONKey("activeTakeId"))
+        if !highlights.isEmpty {
+            try container.encode(highlights, forKey: StudioJSONKey("highlights"))
+        }
     }
 }
 

@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using TinyClips.App.ViewModels.Studio;
 using TinyClips.Core.Studio;
+using TinyClips.Core.Studio.Editing;
 using TinyClips.Core.Studio.Preview;
 
 namespace TinyClips.App.Controls.Studio;
@@ -17,17 +18,45 @@ namespace TinyClips.App.Controls.Studio;
 /// </summary>
 public sealed partial class StudioPlanPane
 {
+    internal sealed record ReviewedLoop(string Name, StudioProject Project, StudioHighlightRange Range);
+
     private const string PlayGlyph = "\uE768";
     private const string PauseGlyph = "\uE769";
     private const double StepPreviewWidth = 400;
     private const double StepPreviewMaxHeight = 260;
 
-    private void ShowStepExport(string segmentId)
+    internal void ReviewKitLoop(string segmentId, StudioStepHighlight? highlight, FrameworkElement anchor, Action<ReviewedLoop?> finished) =>
+        ShowStepExport(segmentId, highlight, anchor: anchor, finished: finished);
+
+    private void ShowStepExport(string segmentId, StudioStepHighlight? highlight = null, bool editHighlight = false,
+        FrameworkElement? anchor = null, Action<ReviewedLoop?>? finished = null)
     {
-        if (_prompt is not null || !ViewModel.CanExportSegment(segmentId)) return;
+        if (_prompt is not null || !ViewModel.CanExportSegment(segmentId))
+        {
+            finished?.Invoke(null);
+            return;
+        }
         ViewModel.BeginSegmentExport();
         var narration = new HashSet<string>(StringComparer.Ordinal);
-        if (ViewModel.SegmentStep(segmentId, narration) is not { } step) return;
+        if (ViewModel.SegmentStep(segmentId, narration) is not { } step)
+        {
+            finished?.Invoke(null);
+            return;
+        }
+        var initialStep = step;
+        var isLoop = finished is not null;
+        var isHighlightMovie = highlight is not null && !editHighlight && !isLoop;
+        var useSelection = isLoop || isHighlightMovie;
+        var selection = highlight is null ? new StudioHighlightRange(0, step.Duration) : ViewModel.HighlightRange(segmentId, highlight);
+        if (useSelection && selection is null)
+        {
+            finished?.Invoke(null);
+            return;
+        }
+        ReviewedLoop? reviewedLoop = null;
+        double? markIn = highlight is null && editHighlight ? null : selection?.Start;
+        double? markOut = highlight is null && editHighlight ? null : selection?.End;
+        StudioHighlightRange? playingRange = null;
         var options = ViewModel.SegmentExportOptions(step);
         string? previewNarrationId = null;
         string? reviewedMix = null;
@@ -69,11 +98,50 @@ public sealed partial class StudioPlanPane
             TextWrapping = TextWrapping.Wrap,
         };
         var content = new StackPanel { Width = StepPreviewWidth, Spacing = 12 };
-        content.Children.Add(new TextBlock { Text = "Export step", Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"] });
+        content.Children.Add(new TextBlock
+        {
+            Text = isLoop ? "Review GIF loop" : editHighlight ? "Highlight" : isHighlightMovie ? "Export highlight" : "Export step",
+            Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"],
+        });
         content.Children.Add(heading);
         content.Children.Add(surfaceHost);
         content.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { play, positionText } });
         content.Children.Add(previewStatus);
+        var updatingPosition = false;
+        var seek = new Slider { Header = "Step position", Minimum = 0, Maximum = step.Duration, StepFrequency = 0.001, SmallChange = 0.1, LargeChange = 1 };
+        content.Children.Add(seek);
+        var nameBox = new TextBox { Header = "Highlight name", MaxLength = 160, Text = highlight?.Name ?? "" };
+        var markInButton = new Button { Content = "Mark In" };
+        var markOutButton = new Button { Content = "Mark Out" };
+        var playRange = new Button { Content = "Play highlight", IsEnabled = false };
+        var selectionText = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetLiveSetting(selectionText, AutomationLiveSetting.Polite);
+        if (editHighlight)
+        {
+            if (highlight is not null && selection is null)
+                content.Children.Add(new InfoBar
+                {
+                    Severity = InfoBarSeverity.Warning, IsOpen = true, IsClosable = false, Title = "Needs review",
+                    Message = "The saved bounds no longer fit this take. Mark In and Out on the current take.",
+                });
+            content.Children.Add(nameBox);
+            content.Children.Add(new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 8, Children = { markInButton, markOutButton, playRange },
+            });
+            content.Children.Add(selectionText);
+        }
+        else if (useSelection)
+        {
+            seek.Minimum = selection!.Value.Start;
+            seek.Maximum = selection.Value.End;
+            content.Children.Add(new TextBlock
+            {
+                Text = $"{highlight?.Name ?? "Whole step"} · {StudioPlanChapters.FormatTime(selection.Value.Duration)}"
+                    + (isLoop ? " · no audio in GIF" : ""),
+                TextWrapping = TextWrapping.Wrap,
+            });
+        }
         content.Children.Add(new TextBlock
         {
             Text = "Only this step's clips, with their own transitions. Transitions into and out of other steps are left out.",
@@ -146,13 +214,16 @@ public sealed partial class StudioPlanPane
         foreach (var option in options.Qualities) quality.Items.Add(option.Label);
         quality.SelectedIndex = Math.Max(0, options.Qualities.ToList().FindIndex(option => option.Quality == options.Choice.Quality));
         var estimate = new TextBlock { TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] };
-        content.Children.Add(resolution);
-        content.Children.Add(quality);
-        content.Children.Add(estimate);
+        if (!isLoop && !editHighlight)
+        {
+            content.Children.Add(resolution);
+            content.Children.Add(quality);
+            if (!isHighlightMovie) content.Children.Add(estimate);
+        }
 
         var export = new Button { Content = "Export…", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         AutomationProperties.SetAutomationId(export, "StudioStepExportButton");
-        var cancel = new Button { Content = "Cancel" };
+        var cancel = new Button { Content = isLoop ? "Back" : "Cancel" };
         content.Children.Add(new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -183,10 +254,24 @@ public sealed partial class StudioPlanPane
         void UpdateCaptions()
         {
             var needsReview = StudioViewModel.StepNeedsCaptionReview(step);
-            captionWarning.Visibility = needsReview ? Visibility.Visible : Visibility.Collapsed;
+            captionWarning.Visibility = needsReview && !editHighlight ? Visibility.Visible : Visibility.Collapsed;
             var withoutCaptions = needsReview && reviewedMix is null;
-            export.Content = withoutCaptions ? "Export without captions…" : "Export…";
-            AutomationProperties.SetHelpText(export, withoutCaptions ? "Leaves captions out of this step's movie only" : "");
+            export.Content = editHighlight ? "Save highlight"
+                : isLoop ? withoutCaptions ? "Use without captions" : "Use reviewed loop"
+                : withoutCaptions ? "Export without captions…" : "Export…";
+            AutomationProperties.SetHelpText(export, withoutCaptions && !editHighlight ? "Leaves captions out of this output only" : "");
+        }
+
+        StudioHighlightRange? MarkedRange() => markIn is { } start && markOut is { } end && end > start ? new(start, end) : null;
+
+        void UpdateMarks()
+        {
+            if (!editHighlight) return;
+            string Time(double? value) => value is { } time ? StudioPlanChapters.FormatTime(time) : "Not marked";
+            SetStatus(selectionText, $"In: {Time(markIn)} · Out: {Time(markOut)}");
+            export.IsEnabled = MarkedRange() is not null && !string.IsNullOrWhiteSpace(nameBox.Text);
+            playRange.IsEnabled = MarkedRange() is not null && play.IsEnabled;
+            markInButton.IsEnabled = markOutButton.IsEnabled = play.IsEnabled;
         }
 
         void UpdatePosition()
@@ -195,12 +280,24 @@ public sealed partial class StudioPlanPane
             playIcon.Glyph = shown.IsPlaying ? PauseGlyph : PlayGlyph;
             AutomationProperties.SetName(play, shown.IsPlaying ? "Pause step" : "Play step");
             positionText.Text = $"{StudioPlanChapters.FormatTime(Math.Min(shown.Position, step.Duration))} / {StudioPlanChapters.FormatTime(step.Duration)}";
+            if (shown.IsPlaying)
+            {
+                updatingPosition = true;
+                seek.Value = Math.Clamp(shown.Position, seek.Minimum, seek.Maximum);
+                updatingPosition = false;
+            }
         }
 
         void OnPreviewChanged(object? sender, EventArgs e) =>
             DispatcherQueue.TryEnqueue(() =>
             {
                 if (!open || !ReferenceEquals(sender, preview) || preview is not { } shown) return;
+                if (shown.IsPlaying && playingRange is { } range && shown.Position >= range.End)
+                {
+                    shown.Pause();
+                    shown.Seek(Math.Max(range.Start, Math.BitDecrement(range.End)));
+                    endedOnItsOwn = true;
+                }
                 // The preview reports the start of its last frame, so a stop it made by itself is the end.
                 if (playRequested && !shown.IsPlaying)
                 {
@@ -235,8 +332,11 @@ public sealed partial class StudioPlanPane
             previewCancel = new CancellationTokenSource();
             var token = previewCancel.Token;
             play.IsEnabled = false;
+            if (useSelection) export.IsEnabled = false;
             playRequested = false;
             endedOnItsOwn = false;
+            playingRange = null;
+            UpdateMarks();
             await ClosePreviewAsync();
             var shown = new HashSet<string>(narration, StringComparer.Ordinal);
             if (previewNarrationId is { } extra) shown.Add(extra);
@@ -257,11 +357,24 @@ public sealed partial class StudioPlanPane
                 if (opened is IStudioSurfacePreview drawn) surface.Attach(drawn);
                 SetStatus(previewStatus, "");
                 play.IsEnabled = true;
+                if (useSelection) export.IsEnabled = !isLoop || selection!.Value.Duration <= 30;
+                UpdateMarks();
                 if (startAt is { } time)
                 {
+                    if (useSelection)
+                    {
+                        playingRange = selection;
+                        time = Math.Clamp(time, selection!.Value.Start, Math.BitDecrement(selection.Value.End));
+                    }
                     opened.Seek(time);
                     playRequested = true;
                     opened.Play();
+                }
+                else
+                {
+                    opened.Seek(seek.Value);
+                    if (isLoop && selection!.Value.Duration > 30)
+                        SetStatus(previewStatus, "GIF loops can be up to 30 seconds. Save a shorter highlight first.");
                 }
                 UpdatePosition();
             }
@@ -317,14 +430,40 @@ public sealed partial class StudioPlanPane
             {
                 playRequested = false;
                 shown.Pause();
+                playingRange = null;
             }
             else
             {
-                if (endedOnItsOwn) shown.Seek(0);
+                playingRange = useSelection ? selection : null;
+                if (endedOnItsOwn || (playingRange is { } range && seek.Value >= range.End))
+                    shown.Seek(playingRange?.Start ?? 0);
                 endedOnItsOwn = false;
                 playRequested = true;
                 shown.Play();
             }
+            UpdatePosition();
+        };
+        seek.ValueChanged += (_, _) =>
+        {
+            if (updatingPosition || preview is not { } shown) return;
+            shown.Pause();
+            playRequested = false;
+            endedOnItsOwn = false;
+            playingRange = null;
+            shown.Seek(useSelection ? Math.Min(seek.Value, Math.BitDecrement(seek.Maximum)) : seek.Value);
+            positionText.Text = $"{StudioPlanChapters.FormatTime(seek.Value)} / {StudioPlanChapters.FormatTime(step.Duration)}";
+        };
+        nameBox.TextChanged += (_, _) => UpdateMarks();
+        markInButton.Click += (_, _) => { markIn = seek.Value; UpdateMarks(); };
+        markOutButton.Click += (_, _) => { markOut = seek.Value; UpdateMarks(); };
+        playRange.Click += (_, _) =>
+        {
+            if (preview is not { } shown || MarkedRange() is not { } range) return;
+            playingRange = range;
+            shown.Seek(range.Start);
+            endedOnItsOwn = false;
+            playRequested = true;
+            shown.Play();
             UpdatePosition();
         };
         reviewBox.Checked += (_, _) =>
@@ -361,25 +500,50 @@ public sealed partial class StudioPlanPane
         cancel.Click += (_, _) => flyout.Hide();
         export.Click += (_, _) =>
         {
+            if (editHighlight)
+            {
+                if (MarkedRange() is { } range && ViewModel.SetHighlight(initialStep, highlight?.Id, nameBox.Text, range))
+                    flyout.Hide();
+                return;
+            }
             var chosen = narration.ToArray();
             var mix = reviewedMix;
             var omit = StudioViewModel.StepNeedsCaptionReview(step) && mix is null;
             var reviewed = step;
+            if (isLoop)
+            {
+                if (!ViewModel.IsCurrentStep(reviewed, chosen) ||
+                    (highlight is not null && !ViewModel.IsCurrentHighlight(segmentId, highlight, selection)))
+                {
+                    SetStatus(previewStatus, "Needs review: the step changed. Go back and select the current take.");
+                    export.IsEnabled = false;
+                    return;
+                }
+                var movie = StudioEditorSession.SegmentMovie(reviewed.Project, mix, omit);
+                reviewedLoop = new(highlight?.Name ?? reviewed.Title, movie, selection!.Value);
+                flyout.Hide();
+                return;
+            }
             preview?.Pause();
             flyout.Hide();
-            Later(async () => await ViewModel.ExportSegmentAsync(reviewed, chosen, options, mix, omit));
+            Later(async () => await ViewModel.ExportSegmentAsync(reviewed, chosen, options, mix, omit,
+                isHighlightMovie ? highlight : null, selection));
         };
 
         UpdateEstimate();
         UpdateCaptions();
-        if (!ShowPrompt(flyout, SegmentMoreButton, cancel, () =>
+        UpdateMarks();
+        if (!ShowPrompt(flyout, anchor ?? SegmentMoreButton, cancel, () =>
             {
                 open = false;
                 previewCancel.Cancel();
+                previewCancel.Dispose();
                 _ = ClosePreviewAsync();
+                if (finished is not null) Later(() => finished(reviewedLoop));
             }))
         {
             previewCancel.Dispose();
+            finished?.Invoke(null);
             return;
         }
 

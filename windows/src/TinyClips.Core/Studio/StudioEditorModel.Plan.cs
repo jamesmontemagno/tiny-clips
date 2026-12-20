@@ -48,6 +48,9 @@ public sealed partial class StudioEditorModel
     public bool UpdateSegment(string segmentId, StudioSegmentDetails details) =>
         EditPlan(StudioPlanEditing.UpdateSegment(Manifest, segmentId, details), SelectedClipId);
 
+    public bool SetHighlight(string segmentId, string? id, string? name, StudioHighlightRange range) =>
+        EditPlan(StudioPlanEditing.SetHighlight(Manifest, segmentId, id, name, range), SelectedClipId);
+
     /// <summary>Moves a segment, and its clips with it, to <paramref name="index"/> in the plan.</summary>
     public bool MoveSegment(string segmentId, int index)
     {

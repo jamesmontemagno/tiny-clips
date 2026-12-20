@@ -162,6 +162,9 @@ public sealed partial class StudioEditorSession
         return EditPlan(model => model.UpdateSegment(segmentId, details), false);
     }
 
+    public bool SetHighlight(string segmentId, string? id, string? name, StudioHighlightRange range) =>
+        EditPlan(model => model.SetHighlight(segmentId, id, name, range), false);
+
     /// <summary>Moves a segment, and its clips with it, to a position in the plan.</summary>
     public bool MoveSegment(string segmentId, int index) =>
         EditPlan(model => model.MoveSegment(segmentId, index), false);

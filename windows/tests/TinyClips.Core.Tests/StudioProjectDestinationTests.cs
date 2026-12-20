@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using TinyClips.Core.Studio;
+using TinyClips.Core.Studio.Editing;
 
 namespace TinyClips.Core.Tests;
 
@@ -435,6 +436,23 @@ public sealed class StudioProjectDestinationTests : StudioProjectFolderTestBase
         {
             Directory.Delete(alias);
         }
+    }
+
+    [Fact]
+    public async Task DemoKitRejectsJunctionsIntoEitherProjectFolder()
+    {
+        var project = Store.Load(MakeProject(camera: false));
+        var paths = Store.GetPaths(project);
+        var (savedFolder, savedFile) = SaveNewProject("Linked project");
+        var snapshot = new StudioKitSnapshot(project, paths, new(), new FakeExporter([]), 1);
+        foreach (var destination in new[] { paths.ProjectDirectory, savedFolder })
+        {
+            var alias = Path.Combine(Outside, "Demo Kit alias");
+            await MakeJunctionAsync(alias, destination);
+            try { Assert.Throws<IOException>(() => snapshot.ResolveDestination(alias, savedFile)); }
+            finally { Directory.Delete(alias); }
+        }
+        Assert.Equal(StudioExportTarget.ResolvePath(Outside), snapshot.ResolveDestination(Outside, savedFile));
     }
 
     private static async Task MakeJunctionAsync(string alias, string target)

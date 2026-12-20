@@ -426,6 +426,12 @@ public sealed partial class StudioPlanPane : UserControl
         SegmentSection.Visibility = Visibility.Visible;
         SegmentHeading.Text = $"Segment {item.NumberText} of {item.Count}";
         SegmentDetailText.Text = item.Detail;
+        var highlights = segment.Highlights ?? [];
+        var needsReview = highlights.Count(highlight => ViewModel.HighlightRange(segment.Id, highlight) is null);
+        HighlightsButton.Content = needsReview > 0 ? $"Highlights · {needsReview} need review"
+            : highlights.Length > 0 ? $"Highlights ({highlights.Length})" : "Highlights";
+        HighlightsButton.Visibility = highlights.Length > 0 || segment.Status == StudioSegmentStatus.Recorded
+            ? Visibility.Visible : Visibility.Collapsed;
 
         var again = item.HasTakes || item.Status == StudioSegmentStatus.Recorded;
         RecordSegmentText.Text = again ? "Record again" : "Record";
@@ -517,6 +523,7 @@ public sealed partial class StudioPlanPane : UserControl
         TemplatesButton.IsEnabled = ViewModel.IsPlanned;
         NextSegmentButton.IsEnabled = canEdit && ViewModel.Plan is { OpenSegmentCount: > 0 };
         SegmentMoreButton.IsEnabled = canEdit;
+        HighlightsButton.IsEnabled = canEdit;
         RecordSegmentButton.IsEnabled = canAddTake && CanRecord?.Invoke() == true;
         ImportSegmentButton.IsEnabled = canAddTake;
         TitleBox.IsReadOnly = !canEdit;
@@ -526,6 +533,37 @@ public sealed partial class StudioPlanPane : UserControl
         LayoutChoice.IsEnabled = canEdit;
         SegmentList.CanDragItems = canEdit;
         SegmentList.CanReorderItems = canEdit;
+    }
+
+    private void OnHighlightsMenuOpening(object sender, object e)
+    {
+        HighlightsMenu.Items.Clear();
+        if (ViewModel.SelectedSegment is not { } segment) return;
+        var canReview = ViewModel.CanExportSegment(segment.Id);
+        HighlightsMenu.Items.Add(MenuItem("New highlight…", TakeGlyph, "StudioPlanAddHighlight", canReview, () =>
+        {
+            Later(() => ShowStepExport(segment.Id, editHighlight: true, anchor: HighlightsButton));
+            return true;
+        }));
+        foreach (var highlight in segment.Highlights ?? [])
+        {
+            var stale = ViewModel.HighlightRange(segment.Id, highlight) is null;
+            var actions = new MenuFlyoutSubItem { Text = stale ? $"{highlight.Name} — Needs review" : highlight.Name };
+            actions.Items.Add(MenuItem(stale ? "Mark new bounds…" : "Play or edit…", TakeGlyph,
+                "StudioPlanEditHighlight", canReview, () =>
+                {
+                    Later(() => ShowStepExport(segment.Id, highlight, editHighlight: true, anchor: HighlightsButton));
+                    return true;
+                }));
+            actions.Items.Add(MenuItem("Export highlight…", ExportGlyph, "StudioPlanExportHighlight", canReview && !stale, () =>
+            {
+                Later(() => ShowStepExport(segment.Id, highlight, anchor: HighlightsButton));
+                return true;
+            }));
+            actions.Items.Add(MenuItem("Remove highlight", "\uE74D", "StudioPlanRemoveHighlight", ViewModel.CanEditPlan,
+                () => ViewModel.RemoveHighlight(segment.Id, highlight.Id)));
+            HighlightsMenu.Items.Add(actions);
+        }
     }
 
     // Typed text

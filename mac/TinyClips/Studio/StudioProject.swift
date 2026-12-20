@@ -323,6 +323,10 @@ struct StudioProject: Codable, Equatable, Sendable {
             guard planIDs.insert(segment.id).inserted else {
                 throw StudioProjectError.invalidProject("Plan segment and take IDs must be unique across the project.")
             }
+            guard segment.highlights.allSatisfy(\.isValid),
+                  Set(segment.highlights.map(\.id)).count == segment.highlights.count else {
+                throw StudioProjectError.invalidProject("Highlights require distinct IDs and valid source boundaries.")
+            }
             for take in segment.takes {
                 guard planIDs.insert(take.id).inserted else {
                     throw StudioProjectError.invalidProject("Plan segment and take IDs must be unique across the project.")

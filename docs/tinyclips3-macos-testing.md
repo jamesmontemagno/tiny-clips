@@ -42,6 +42,10 @@ In [Xcode](../CONTRIBUTING.md#project-setup), run **TinyClips** (Cmd-R). Allow s
 
 4. **Styles.** In **Settings → Styles → Screenshot**, make or pick a style with an orange arrow and a navy gradient. Under **Studio**, choose **New from screenshot style**. Expect the backdrop, frame shape and mark colors to match, and a summary listing what did not carry over. Make it the default and record a Studio clip: the background and new arrows should already match. In the Studio editor, open **Styles**, turn off **Screen** and **Camera**, preview, then **Apply**. Undo should restore everything in one step, and an arrow you drew earlier should keep its color. Save the project, rename or delete the style, and reopen it: the look stays.
 
+5. **Highlights and Demo Kit.** Use the Feature announcement plan. In the **Quick demo** step's standalone preview, mark In and Out around a short action and save a Highlight. Close and reopen the project, then shorten an earlier step: the Highlight should still replay the same action. Switch to a same-length take for **Quick demo**: expect **Needs review**, and check that ordinary export and chapter review still work. Switch back or mark new bounds.
+
+   Open **Demo Kit** and choose only GIF, PNG and chapters. Preview the Highlight, choose a frame with an annotation and a redaction, edit the public chapter titles, and save to a test folder. Verify only the chosen files are written, and check the GIF limit and the PNG's edits. Add MP4 and choose a GIF limit that cannot fit: verify the movie succeeds, then retry just the GIF with a larger limit. Open the workflow again and check that the preset retains choices but not the previous media selections, reviews or folder.
+
 ## Timed GIF
 
 **Record GIF → Region** with a small area. Choose **5 s**, pause briefly and resume. It should stop once after five active seconds. With **File Size Limit** off, trim a frame and **Save a Copy**. Reopen the original to confirm it still has the full loop.

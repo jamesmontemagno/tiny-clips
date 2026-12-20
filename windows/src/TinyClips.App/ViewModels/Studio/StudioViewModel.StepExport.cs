@@ -18,6 +18,34 @@ public sealed partial class StudioViewModel
         IsReady && _session.CanExport && !_isChoosingStepExport && _session.Model?.Manifest is { } manifest
         && StudioSegmentExport.CanExport(manifest, segmentId);
 
+    public StudioHighlightRange? HighlightRange(string segmentId, StudioStepHighlight highlight) =>
+        _session.Model?.Manifest is { } manifest ? StudioStepHighlights.Resolve(manifest, segmentId, highlight) : null;
+
+    public bool RemoveHighlight(string segmentId, string id) => _session.SetHighlight(segmentId, id, null, default);
+
+    public bool IsCurrentHighlight(string segmentId, StudioStepHighlight highlight, StudioHighlightRange? reviewedRange) =>
+        reviewedRange is not null && _session.GetSegment(segmentId)?.Highlights?.FirstOrDefault(item => item.Id == highlight.Id) == highlight
+        && HighlightRange(segmentId, highlight) == reviewedRange;
+
+    public bool SetHighlight(StudioSegmentStep reviewed, string? id, string? name, StudioHighlightRange range)
+    {
+        if (name is not null && !IsCurrentStep(reviewed, []))
+        {
+            ShowError("The step changed. Reopen Highlights to mark the current take.");
+            return false;
+        }
+        return _session.SetHighlight(reviewed.SegmentId, id, name, range);
+    }
+
+    public bool IsCurrentStep(StudioSegmentStep reviewed, IEnumerable<string> narrationIds) =>
+        CanExportSegment(reviewed.SegmentId)
+        && SegmentStep(reviewed.SegmentId, narrationIds) is { } current
+        && StudioProjectJson.WriteProject(current.Project) == StudioProjectJson.WriteProject(reviewed.Project);
+
+    public StudioKitSnapshot? CaptureDemoKit() => _session.CaptureDemoKit();
+    public bool IsCurrentDemoKit(StudioKitSnapshot snapshot) => _session.IsCurrentDemoKit(snapshot);
+    public double DemoKitPlayhead => _session.ProjectPlayhead;
+
     /// <summary>The step as the current edit has it, with the chosen narration. Null when it can no longer be exported.</summary>
     public StudioSegmentStep? SegmentStep(string segmentId, IEnumerable<string> narrationIds)
     {
@@ -73,7 +101,9 @@ public sealed partial class StudioViewModel
         IReadOnlyCollection<string> narrationIds,
         StudioExportOptionsModel options,
         string? reviewedMix,
-        bool omitCaptions)
+        bool omitCaptions,
+        StudioStepHighlight? highlight = null,
+        StudioHighlightRange? range = null)
     {
         CommitCaptionText();
         var segmentId = reviewed.SegmentId;
@@ -111,7 +141,7 @@ public sealed partial class StudioViewModel
                 throw new InvalidOperationException("The Studio export file picker is not available.");
             }
 
-            var name = StudioPlanChapters.PublicTitle(step.Title) ?? ClipName;
+            var name = StudioPlanChapters.PublicTitle(highlight?.Name ?? step.Title) ?? ClipName;
             var path = await ChooseExportFile(folder, StudioProjectFolder.FolderName(name) + ".mp4");
             if (path is null) return StudioExportOutcome.Cancelled;
             target = StudioExportTarget.Capture(path);
@@ -145,10 +175,10 @@ public sealed partial class StudioViewModel
         _settings.StudioExportQuality = remembered.Quality;
         var wasExporting = _session.IsExporting;
         var export = _session.ExportSegmentAsync(segmentId, narrationIds, reviewedMix, omitCaptions,
-            () => target.Path, _settings.VideoCodec, target, options.Choice);
+            () => target.Path, _settings.VideoCodec, target, options.Choice, highlight);
         if (!wasExporting && _session.IsExporting)
         {
-            Announce("Exporting step.", "StudioExportStarted", StudioAnnouncementKind.Information);
+            Announce(highlight is null ? "Exporting step." : "Exporting highlight.", "StudioExportStarted", StudioAnnouncementKind.Information);
         }
 
         var outcome = await export;
@@ -160,8 +190,6 @@ public sealed partial class StudioViewModel
         return outcome;
 
         bool IsUnchanged(StudioSegmentStep shown) =>
-            CanExportSegment(segmentId)
-            && SegmentStep(segmentId, narrationIds) is { } current
-            && StudioProjectJson.WriteProject(current.Project) == StudioProjectJson.WriteProject(shown.Project);
+            IsCurrentStep(shown, narrationIds) && (highlight is null || IsCurrentHighlight(segmentId, highlight, range));
     }
 }

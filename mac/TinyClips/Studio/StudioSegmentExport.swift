@@ -4,6 +4,7 @@ import Foundation
 /// project is temporary: never save it, and never record its export as an export of the full project.
 struct StudioSegmentStep: Equatable, Sendable {
     let segmentID: String
+    let takeID: String
     let title: String
     let origin: Double
     let duration: Double
@@ -51,7 +52,7 @@ enum StudioSegmentExport {
         step.mediaSources = media
         step.timeline = stepTimeline
         let overlapping = timeline.audioClips.filter { $0.projectStart < end && $0.projectEnd > origin }
-        return StudioSegmentStep(segmentID: segment.id, title: segment.title, origin: origin, duration: duration,
+        return StudioSegmentStep(segmentID: segment.id, takeID: take.id, title: segment.title, origin: origin, duration: duration,
                                  overlappingNarration: overlapping, project: step)
     }
 
@@ -76,8 +77,70 @@ enum StudioSegmentExport {
         var result = step.project
         result.timeline?.audioClips = voices
         result.timeline?.audioSources = (project.timeline?.audioSources ?? []).filter { voiceSources.contains($0.id) }
-        return StudioSegmentStep(segmentID: step.segmentID, title: step.title, origin: step.origin, duration: step.duration,
+        return StudioSegmentStep(segmentID: step.segmentID, takeID: step.takeID, title: step.title, origin: step.origin, duration: step.duration,
                                  overlappingNarration: step.overlappingNarration, project: result)
+    }
+
+    static func makeHighlight(
+        _ step: StudioSegmentStep, id: String, name: String, range: Range<Double>
+    ) throws -> StudioPlanHighlight {
+        guard range.lowerBound.isFinite, range.upperBound.isFinite,
+              range.lowerBound >= 0, range.upperBound <= step.duration, !range.isEmpty,
+              let map = try StudioTimelineMap(project: step.project),
+              let start = anchor(at: range.lowerBound, in: map, isStart: true),
+              let end = anchor(at: range.upperBound, in: map, isStart: false) else {
+            throw StudioProjectError.invalidProject("Mark an In and Out inside the step, with Out after In.")
+        }
+        let highlight = StudioPlanHighlight(id: id, name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                                            takeId: step.takeID, start: start, end: end)
+        guard highlight.isValid else {
+            throw StudioProjectError.invalidProject("Give this highlight a name.")
+        }
+        return highlight
+    }
+
+    static func highlightRange(_ step: StudioSegmentStep, highlight: StudioPlanHighlight) -> Range<Double>? {
+        guard highlight.takeId == step.takeID, highlight.isValid,
+              let map = try? StudioTimelineMap(project: step.project),
+              let start = resolve(highlight.start, in: map, isStart: true),
+              let end = resolve(highlight.end, in: map, isStart: false),
+              start < end, end <= step.duration else { return nil }
+        return start..<end
+    }
+
+    private static func anchor(at time: Double, in map: StudioTimelineMap, isStart: Bool) -> StudioPlanHighlight.Anchor? {
+        // Use the incoming picture in a dissolve. At its exact start, an Out still
+        // belongs to what played before the join.
+        guard let clip = map.clips.last(where: {
+            isStart ? $0.projectStart <= time && time < $0.projectEnd
+                    : $0.projectStart < time && time <= $0.projectEnd
+        }) else { return nil }
+        let local = time == clip.projectEnd ? clip.timeMap.outputDuration : time - clip.projectStart
+        if isStart {
+            return .init(clipId: clip.id, sourceTime: clip.timeMap.outputToSource(local))
+        }
+        // The inverse map normally chooses the first frame after a cut. An Out at
+        // that boundary refers to the end of the kept piece before the cut instead.
+        var elapsed = 0.0
+        for piece in clip.timeMap.pieces {
+            let end = elapsed + piece.outputDuration
+            if local <= end {
+                return .init(clipId: clip.id, sourceTime: min(piece.end, piece.start + (local - elapsed) * piece.rate))
+            }
+            elapsed = end
+        }
+        return nil
+    }
+
+    private static func resolve(
+        _ anchor: StudioPlanHighlight.Anchor, in map: StudioTimelineMap, isStart: Bool
+    ) -> Double? {
+        guard let clip = map.clips.first(where: { $0.id == anchor.clipId }),
+              clip.timeMap.segments.contains(where: { segment in
+                  isStart ? segment.start <= anchor.sourceTime && anchor.sourceTime < segment.end
+                          : segment.start < anchor.sourceTime && anchor.sourceTime <= segment.end
+              }) else { return nil }
+        return clip.projectStart + clip.timeMap.sourceToOutput(anchor.sourceTime)
     }
 
     /// Use the sliced finished captions for this export only, after the user listened to this

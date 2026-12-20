@@ -384,6 +384,23 @@ final class StudioTimelineRenderingTests: XCTestCase {
                                        windows: [0.37..<0.47])
         let gainRatio = (rendered[0].rms / native[0].rms) / (rendered[2].rms / flat[0].rms)
         XCTAssertEqual(gainRatio, 3, accuracy: 0.4, "Clip-specific microphone/mixed gains")
+
+        let highlightURL = directory.appendingPathComponent("\(UUID().uuidString).mp4")
+        defer { try? FileManager.default.removeItem(at: highlightURL) }
+        try await StudioExporter.export(project: project, events: StudioEvents(), paths: paths,
+                                        outputURL: highlightURL, renderSize: size, codec: .h264,
+                                        quality: .standard, outputRange: 0.5..<0.75)
+        let highlight = AVURLAsset(url: highlightURL)
+        let duration = try await highlight.load(.duration)
+        XCTAssertEqual(duration.seconds, 0.25, accuracy: 1.0 / 30)
+        let still = AVAssetImageGenerator(asset: highlight)
+        still.requestedTimeToleranceBefore = .zero
+        still.requestedTimeToleranceAfter = .zero
+        let first = CIImage(cgImage: try await still.image(at: .zero).image)
+        XCTAssertEqual(color(first, x: 48), "blue", "Rebase the excerpt without including the outgoing clip")
+        XCTAssertTrue(hasCaption(first), "Keep captions drawn on the composition clock")
+        let highlightSound = try await readSound(highlight, windows: [0.12..<0.22])
+        XCTAssertEqual(Double(highlightSound[0].crossings), 88, accuracy: 2, "Keep the edited audio, rebased")
     }
 
     private func readSound(_ movie: AVAsset, windows: [Range<Double>]) async throws -> [(rms: Double, crossings: Int)] {

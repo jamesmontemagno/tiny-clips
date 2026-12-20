@@ -21,8 +21,8 @@ public sealed class GifExport
         Samples = Array.AsReadOnly(samples);
     }
 
-    public Task<string> SaveNewAsync(string path, CancellationToken token) =>
-        ScreenshotExportFile.WriteNewAsync(path, (stage, cancel) => File.WriteAllBytesAsync(stage, _file.Bytes, cancel), token);
+    public Task<string> SaveNewAsync(string path, CancellationToken token, Action? validateCommit = null) =>
+        ScreenshotExportFile.WriteNewAsync(path, (stage, cancel) => File.WriteAllBytesAsync(stage, _file.Bytes, cancel), token, validateCommit);
 }
 
 public sealed record GifFitResult(GifExport? Winner, long SmallestBytes);

@@ -52,6 +52,8 @@ public enum StudioTakeOrigin
 
 public sealed record StudioPlanSegment
 {
+    private readonly StudioStepHighlight[]? _highlights;
+
     public string Id { get; init; } = string.Empty;
     public string Title { get; init; } = string.Empty;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -69,6 +71,12 @@ public sealed record StudioPlanSegment
     public StudioPlanTake[] Takes { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ActiveTakeId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioStepHighlight[]? Highlights
+    {
+        get => _highlights;
+        init => _highlights = value is { Length: > 0 } ? value : null;
+    }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];

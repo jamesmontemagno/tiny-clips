@@ -388,6 +388,10 @@
 		1812D91E77C2447A9F28A8E6 /* StudioWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D4FA68D6AF6A1F04BF5DCE7 /* StudioWindow.swift */; };
 		41BEDED91D8C5A21C2E09BA4 /* StudioViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A443B55CDD8679016D298256 /* StudioViewModel.swift */; };
 		FA537778CB43E2CA149BC770 /* StudioViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A443B55CDD8679016D298256 /* StudioViewModel.swift */; };
+		D84400000000000000000003 /* StudioDemoKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = D84400000000000000000001 /* StudioDemoKit.swift */; };
+		D84400000000000000000004 /* StudioDemoKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = D84400000000000000000001 /* StudioDemoKit.swift */; };
+		D84400000000000000000005 /* StudioDemoKitViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D84400000000000000000002 /* StudioDemoKitViews.swift */; };
+		D84400000000000000000006 /* StudioDemoKitViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D84400000000000000000002 /* StudioDemoKitViews.swift */; };
 		AD6EB0440F1B76B9EDB36906 /* StudioViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AB2E4AB53A0A1412FBC5054 /* StudioViews.swift */; };
 		E5A1E7C1806510E0455B5B8A /* StudioViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AB2E4AB53A0A1412FBC5054 /* StudioViews.swift */; };
 		310BEF95C98A3DB925F6340B /* StudioEditorModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F676443B16E6FDA9590DD77 /* StudioEditorModelTests.swift */; };
@@ -643,6 +647,8 @@
 		A9480C5581B78FF4DF1C4F5A /* StudioEditorModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioEditorModel.swift; sourceTree = "<group>"; };
 		2D4FA68D6AF6A1F04BF5DCE7 /* StudioWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioWindow.swift; sourceTree = "<group>"; };
 		A443B55CDD8679016D298256 /* StudioViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioViewModel.swift; sourceTree = "<group>"; };
+		D84400000000000000000001 /* StudioDemoKit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioDemoKit.swift; sourceTree = "<group>"; };
+		D84400000000000000000002 /* StudioDemoKitViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioDemoKitViews.swift; sourceTree = "<group>"; };
 		3AB2E4AB53A0A1412FBC5054 /* StudioViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioViews.swift; sourceTree = "<group>"; };
 		9F676443B16E6FDA9590DD77 /* StudioEditorModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioEditorModelTests.swift; sourceTree = "<group>"; };
 		E308698787C7FE1F661D3513 /* StudioMaintenance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioMaintenance.swift; sourceTree = "<group>"; };
@@ -899,6 +905,7 @@
 				6F1D43C6895A623165EE4D54 /* StudioSound.swift */,
 				175261A63DF1605546F37FEC /* StudioPlan.swift */,
 				839EEEA29038A80B5882C395 /* StudioSegmentExport.swift */,
+				D84400000000000000000001 /* StudioDemoKit.swift */,
 				76DEC5FFA2F217D515B580A8 /* StudioPlanReconciler.swift */,
 				4B7747D2F5F884D98B45BDD5 /* StudioPlanTemplate.swift */,
 				B49A3D3E822FC2AA66BEB73F /* StudioPlanTemplateStore.swift */,
@@ -1004,6 +1011,7 @@
 			children = (
 				2D4FA68D6AF6A1F04BF5DCE7 /* StudioWindow.swift */,
 				A443B55CDD8679016D298256 /* StudioViewModel.swift */,
+				D84400000000000000000002 /* StudioDemoKitViews.swift */,
 				3AB2E4AB53A0A1412FBC5054 /* StudioViews.swift */,
 				FCBC2EB4FCC1CA1F83321628 /* StudioZoomViews.swift */,
 				9DAE410B2D22DD4219DE97A4 /* StudioSceneViews.swift */,
@@ -1293,6 +1301,8 @@
 				78CB893FB694DBB2AB0D69BF /* StudioEditorModel.swift in Sources */,
 				7D6C5244078A7C08A36FD1B7 /* StudioWindow.swift in Sources */,
 				41BEDED91D8C5A21C2E09BA4 /* StudioViewModel.swift in Sources */,
+				D84400000000000000000003 /* StudioDemoKit.swift in Sources */,
+				D84400000000000000000005 /* StudioDemoKitViews.swift in Sources */,
 				AD6EB0440F1B76B9EDB36906 /* StudioViews.swift in Sources */,
 				1DB109EA9A3826EF20303E71 /* StudioMaintenance.swift in Sources */,
 				A7372DA762EFCB9B64677416 /* StudioSettingsSection.swift in Sources */,
@@ -1470,6 +1480,8 @@
 				59D9F7FA5F0544AC13C31D86 /* StudioEditorModel.swift in Sources */,
 				1812D91E77C2447A9F28A8E6 /* StudioWindow.swift in Sources */,
 				FA537778CB43E2CA149BC770 /* StudioViewModel.swift in Sources */,
+				D84400000000000000000004 /* StudioDemoKit.swift in Sources */,
+				D84400000000000000000006 /* StudioDemoKitViews.swift in Sources */,
 				E5A1E7C1806510E0455B5B8A /* StudioViews.swift in Sources */,
 				BC954663A417203E5E361E44 /* StudioMaintenance.swift in Sources */,
 				8AF8CF51250E1E2D92E92738 /* StudioSettingsSection.swift in Sources */,

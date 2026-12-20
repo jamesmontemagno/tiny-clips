@@ -56,6 +56,7 @@ public interface ICaptureSettings
 
     /// <summary>The quality Studio's Export popup offers first: the last one chosen there.</summary>
     StudioExportQuality StudioExportQuality { get; set; }
+    StudioDemoKitPreset DemoKitPreset { get => StudioDemoKitPreset.Default; set { } }
 
     /// <summary>
     /// Marker for the last "What's new" the user dismissed: <c>rev{N};{version}</c>, where N is the

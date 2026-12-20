@@ -2078,7 +2078,8 @@ public sealed partial class StudioEditorSession
     /// <param name="omitCaptions">An explicit choice to leave the finished captions out of this movie.</param>
     public Task<StudioExportOutcome> ExportSegmentAsync(
         string segmentId, IEnumerable<string> narrationIds, string? reviewedMix, bool omitCaptions,
-        Func<string> createOutputPath, VideoCodec codec, StudioExportTarget? selectedTarget, StudioExportChoice? choice)
+        Func<string> createOutputPath, VideoCodec codec, StudioExportTarget? selectedTarget, StudioExportChoice? choice,
+        StudioStepHighlight? highlight = null)
     {
         ArgumentNullException.ThrowIfNull(createOutputPath);
         if (!CanExport || Model is not { } model || _paths is not { } paths)
@@ -2088,8 +2089,16 @@ public sealed partial class StudioEditorSession
 
         Pause();
         StudioProject movie;
+        StudioHighlightRange? excerpt = null;
         try
         {
+            if (highlight is not null)
+            {
+                var current = GetSegment(segmentId)?.Highlights?.FirstOrDefault(item => item.Id == highlight.Id);
+                if (current != highlight || StudioStepHighlights.Resolve(model.Manifest, segmentId, highlight) is not { } range)
+                    throw new StudioProjectInvalidException("This highlight needs review. Mark new bounds on the current take.");
+                excerpt = range;
+            }
             movie = SegmentMovie(StudioSegmentExport.Build(model.Manifest, segmentId, narrationIds).Project, reviewedMix, omitCaptions);
         }
         catch (StudioProjectInvalidException ex)
@@ -2098,7 +2107,7 @@ public sealed partial class StudioEditorSession
             return Task.FromResult(StudioExportOutcome.NotStarted);
         }
 
-        var task = ExportCoreAsync(model, paths, movie, null, createOutputPath, codec, selectedTarget, choice ?? StudioExportChoice.Default);
+        var task = ExportCoreAsync(model, paths, movie, null, createOutputPath, codec, selectedTarget, choice ?? StudioExportChoice.Default, excerpt);
         _exportTask = task;
         return task;
     }
@@ -2136,7 +2145,8 @@ public sealed partial class StudioEditorSession
         Func<string> createOutputPath,
         VideoCodec codec,
         StudioExportTarget? selectedTarget,
-        StudioExportChoice choice)
+        StudioExportChoice choice,
+        StudioHighlightRange? excerpt = null)
     {
         var generation = ++_exportGeneration;
         var cancellation = new CancellationTokenSource();
@@ -2161,9 +2171,13 @@ public sealed partial class StudioEditorSession
             // and would lose its file to this video if the video simply took the name at the end.
             stagedPath = StudioRenderingMath.StagedOutputPath(outputPath);
             var progress = new ExportProgressRelay(this, generation);
-            await _exporter
-                .ExportAsync(project, events, paths, stagedPath, codec, choice, progress, cancellation.Token)
-                .ConfigureAwait(false);
+            if (excerpt is { } range)
+                await new StudioExporter().ExportAsync(project, events, paths, stagedPath,
+                    new StudioExportOptions(Codec: codec, Resolution: choice.Resolution, Quality: choice.Quality, Excerpt: range),
+                    progress, cancellation.Token).ConfigureAwait(false);
+            else
+                await _exporter.ExportAsync(project, events, paths, stagedPath, codec, choice, progress, cancellation.Token)
+                    .ConfigureAwait(false);
             isWritten = true;
         }
         catch (OperationCanceledException)
