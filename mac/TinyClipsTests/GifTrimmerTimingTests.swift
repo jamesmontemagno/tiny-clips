@@ -295,6 +295,88 @@ final class GifTrimmerTimingTests: XCTestCase {
         XCTAssertFalse(model.isPlaying)
         XCTAssertEqual(model.currentFrameIndex, 0)
         XCTAssertEqual(clock.actions.count, 2)
+
+        model.finalHold = 100
+        model.toggleJoinPreview()
+        XCTAssertEqual(clock.delays.last, 1.5)
+        clock.actions[2]()
+        XCTAssertTrue(model.isPreviewingJoin)
+        XCTAssertEqual(clock.delays.last, 0.5)
+        clock.actions[3]()
+        XCTAssertFalse(model.isPlaying)
+        XCTAssertFalse(model.isPreviewingJoin)
+        XCTAssertEqual(model.edit.range, 0...0)
+    }
+
+    @MainActor
+    func testLoopJoinPlaysTheHeldTailIntoTheVariableDelayHeadWithoutChangingTrim() async throws {
+        let clock = Clock()
+        let model = GifTrimmerViewModel(gifData: try makeData(delays: [0.1, 0.5, 0.2, 2.8, 0.1]),
+                                        schedulePlayback: clock.schedule)
+        defer { model.close() }
+        model.trimStartFrame = 1
+        model.trimEndFrame = 3
+        model.speed = 2
+        XCTAssertEqual(model.trimmedDurationSeconds, 1.75)
+        model.finalHold = 100
+        XCTAssertEqual(model.trimmedDurationSeconds, 2.75)
+
+        model.toggleJoinPreview()
+        XCTAssertTrue(model.isPreviewingJoin)
+        XCTAssertEqual(model.instant, 75)
+        XCTAssertEqual(model.currentFrameIndex, 3)
+        XCTAssertEqual(clock.delays, [2])
+        clock.actions[0]()
+        XCTAssertEqual(model.currentFrameIndex, 1)
+        clock.actions[1]()
+        XCTAssertEqual(model.currentFrameIndex, 2)
+        clock.actions[2]()
+        XCTAssertEqual(model.currentFrameIndex, 3)
+        XCTAssertEqual(clock.delays, [2, 0.25, 0.1, 0.65])
+        clock.actions[3]()
+        XCTAssertFalse(model.isPreviewingJoin)
+        XCTAssertFalse(model.isPlaying)
+        XCTAssertEqual(clock.actions.count, 4)
+        XCTAssertEqual(model.edit.range, 1...3)
+
+        model.toggleJoinPreview()
+        model.seekTo(frame: 2)
+        clock.actions[4]()
+        XCTAssertFalse(model.isPlaying)
+        XCTAssertEqual(model.currentFrameIndex, 2)
+        XCTAssertEqual(model.edit.range, 1...3)
+        let url = try await model.save(to: makeFolder().appendingPathComponent("join.gif"))
+        assertDelays(try readDelays(url), [0.25, 0.1, 2.4])
+    }
+
+    @MainActor
+    func testSingleFrameHoldInvalidatesFitAndSurvivesSavingAndReopening() async throws {
+        let folder = try makeFolder()
+        let original = folder.appendingPathComponent("one.gif")
+        try GifWriter.writeGIF(makeData(delays: [0.2]), to: original)
+        let originalBytes = try Data(contentsOf: original)
+        let model = GifTrimmerViewModel(source: try GifEditorSource(contentsOf: original), sourceURL: original)
+        defer { model.close() }
+        model.preset = 1
+        await model.measurementTask?.value
+        await model.previewTask?.value
+        XCTAssertTrue(model.canSave)
+        XCTAssertEqual(model.winner?.samples.map(\.duration), [20])
+
+        model.finalHold = 100
+        XCTAssertNil(model.winner)
+        XCTAssertFalse(model.canSave)
+        XCTAssertFalse(model.edit.isOriginal)
+        XCTAssertEqual(model.trimmedDurationSeconds, 1.2)
+        await model.measurementTask?.value
+        await model.previewTask?.value
+        XCTAssertTrue(model.canSave)
+        let winner = try XCTUnwrap(model.winner)
+        XCTAssertEqual(winner.samples.map(\.duration), [120])
+        let copy = try await model.save(to: original)
+        assertDelays(try readDelays(copy), [1.2])
+        XCTAssertEqual(try Data(contentsOf: copy), winner.file.data)
+        XCTAssertEqual(try Data(contentsOf: original), originalBytes)
     }
 
     func testDisposalBeforeSelectionAndTransparentCropRoundTrip() throws {
@@ -336,7 +418,7 @@ final class GifTrimmerTimingTests: XCTestCase {
 
     func testExactThresholdAndStagedPublicationOfAPreviewedCapture() throws {
         let source = GifEditorSource(capture: try makeData(delays: [0.1], maxWidth: 32))
-        let edit = GifEdit(source: source, range: 0...0, speed: 2, crop: CGRect(x: 3, y: 0, width: 1, height: 1))
+        let edit = GifEdit(source: source, range: 0...0, speed: 2, crop: CGRect(x: 3, y: 0, width: 1, height: 1), finalHold: 100)
         let bytes = try GifFitter.trim(edit).byteCount
         for cap in [bytes - 1, bytes] {
             let result = try GifFitter.measure(edit, limit: .init(bytes: cap, priority: .smoothMotion))
@@ -346,7 +428,7 @@ final class GifTrimmerTimingTests: XCTestCase {
         let result = try GifFitter.measure(edit, limit: .init(bytes: bytes + 1, priority: .sharpText))
         guard case .winner(let winner) = result else { return XCTFail("Expected a fitting single frame") }
         XCTAssertTrue(winner.file.loops)
-        XCTAssertEqual(winner.samples.map(\.duration), [5])
+        XCTAssertEqual(winner.samples.map(\.duration), [105])
         try withFolder { folder in
             let target = folder.appendingPathComponent("fit.gif")
             let original = Data("keep me".utf8)

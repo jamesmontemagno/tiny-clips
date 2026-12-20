@@ -14,6 +14,14 @@ speed invalidates queued old ticks.
 Closing the trimmer stops playback. Actual presentation can still be delayed by
 the main run loop; this is not a real-time playback guarantee.
 
+Use **Preview Loop Join** to play up to the last second into the first second
+once, without moving In or Out. It uses the timing and frames of the current
+**Edited** or **Fitted** preview. Use **Final Frame Hold** to add 0.5, 1 or 2 seconds
+after applying output speed. It is off by default. The added time is included in
+the duration and saved GIF, even if only one frame is selected. The join preview
+plays the full added hold before wrapping; it doesn't replay it at the end of
+the preview. Stop the preview or seek to return to normal playback controls.
+
 File-backed editors read the GIF control blocks directly, retaining the difference
 between a missing delay and a zero delay. Missing delays use 100 ms except for
 macOS Clips Manager (80 ms). The macOS ImageIO overlay import prefers unclamped
@@ -58,11 +66,13 @@ The trim range counts selected source frames. Beside **Save fitted copy**,
 check the fitted dimensions, frame count, duration and **File size** in bytes,
 KB or MB. Hover over the size for the exact byte count, also available to
 screen readers. Save writes only that measured GIF, strictly below the limit,
-to a unique new file. A material edit invalidates the result immediately. If
-none fit, the smallest attempt and how far it missed are shown; use **Adjust**
-to crop, shorten the range, raise the limit or turn it off.
+to a unique new file. A material edit, including changing the final frame hold,
+invalidates the result immediately and measures again. The fitter never removes
+the hold to make a GIF fit. If none fit, the smallest attempt and how far it missed
+are shown; use **Adjust** to crop, shorten the range, raise the limit or turn it off.
 No candidate is sent to Recent, Library, clipboard or notifications. There is
-no change to Agent Control or recording limits.
+no change to Agent Control or recording limits; reviewing the join and setting
+a hold are native editor controls.
 
 ### Selection input for video actions
 
@@ -129,8 +139,9 @@ ordering, strict byte boundaries, stale results and staged publication. A native
 checks click overlays after a long frame (explicitly skipped without a display).
 Its injected scheduler
 also checks the production trimmer's delay choices, loop boundaries, speed/seek
-changes and suppression of stale callbacks. These deterministic callback tests
-do not establish actual display cadence.
+changes and suppression of stale callbacks. Hold tests check preview timing,
+fitted result invalidation, and reopened variable-delay and single-frame files.
+These deterministic callback tests do not establish actual display cadence.
 
 Both test files are registered in the existing Xcode XCTest target; the timing
 source is included in both the direct and Mac App Store app targets. On macOS:

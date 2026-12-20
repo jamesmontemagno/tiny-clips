@@ -353,6 +353,22 @@ private struct GifTrimmerView: View {
                 Spacer(minLength: 0)
                 previewControls
             }
+            HStack(spacing: 8) {
+                Button(model.isPreviewingJoin ? "Stop Loop Preview" : "Preview Loop Join", systemImage: "repeat") {
+                    model.toggleJoinPreview()
+                }
+                .help("Play the end into the start once without changing In or Out.")
+                Spacer(minLength: 0)
+                Text("Final Frame Hold").foregroundStyle(.secondary)
+                Picker("Final Frame Hold", selection: $model.finalHold) {
+                    Text("Off").tag(0)
+                    Text("0.5 s").tag(50)
+                    Text("1 s").tag(100)
+                    Text("2 s").tag(200)
+                }
+                .labelsHidden().pickerStyle(.menu)
+                .help("Add time to the last frame after applying output speed.")
+            }
             GifTrimSlider(
                 trimStart: $model.trimStartFrame, trimEnd: $model.trimEndFrame,
                 currentFrame: model.currentFrameIndex, totalFrames: model.totalFrames,

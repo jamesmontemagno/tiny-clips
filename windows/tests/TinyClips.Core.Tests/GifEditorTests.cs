@@ -56,6 +56,41 @@ public sealed class GifEditorTests
     }
 
     [Fact]
+    public async Task FinalHoldAddsOutputTimeOnlyToTheLastSelectedFrame()
+    {
+        await using var source = Selection([0, .1, .6], .8);
+        var edit = new GifEdit(source, 1, 2, 2, null) { FinalHoldCentiseconds = 100 };
+        Assert.Equal([new GifSample(1, 0, 25), new GifSample(2, 25, 110)], edit.Schedule());
+        Assert.Equal([new GifSample(1, 0, 125)], (edit with { Last = 1 }).Schedule());
+        Assert.Equal([new GifSample(1, 0, 25)], (edit with { Last = 1, FinalHoldCentiseconds = 0 }).Schedule());
+        Assert.Throws<ArgumentException>(() => (edit with { FinalHoldCentiseconds = -1 }).Schedule());
+    }
+
+    [Fact]
+    public async Task SavedVariableAndSingleFrameGifsKeepTheHoldAtTheSizeLimit()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var folder = new TestFolder();
+        await using var source = Selection([0, .1, .6], .8);
+        var edit = new GifEdit(source, 0, 2, 2, null) { FinalHoldCentiseconds = 100 };
+        var trimmed = await GifFitter.TrimAsync(edit, token);
+        var path = await trimmed.SaveNewAsync(Path.Combine(folder.Path, "variable.gif"), token);
+        var reopened = GifFile.Parse(await File.ReadAllBytesAsync(path, token), token);
+        Assert.Equal([5, 25, 110], reopened.Frames.Select(frame => frame.Delay));
+
+        var single = edit with { First = 1, Last = 1, Crop = new PixelRect(0, 0, 1, 1) };
+        var bytes = (await GifFitter.TrimAsync(single, token)).ByteCount;
+        var atLimit = await GifFitter.MeasureAsync(single, new(bytes, GifFitPriority.SharpText), token);
+        Assert.Null(atLimit.Winner);
+        Assert.Equal(bytes, atLimit.SmallestBytes);
+        var fits = await GifFitter.MeasureAsync(single, new(bytes + 1, GifFitPriority.SharpText), token);
+        var winner = Assert.IsType<GifExport>(fits.Winner);
+        path = await winner.SaveNewAsync(Path.Combine(folder.Path, "single.gif"), token);
+        reopened = GifFile.Parse(await File.ReadAllBytesAsync(path, token), token);
+        Assert.Equal(125, Assert.Single(reopened.Frames).Delay);
+    }
+
+    [Fact]
     public async Task GridPrioritiesPreserveEndpointsPausesAndDuration()
     {
         await using var source = Selection([0, .03, .06, .09, .59, .62, .65], .69);

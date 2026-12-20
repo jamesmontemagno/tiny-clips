@@ -69,7 +69,9 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   Arrows move the crop, `Shift` + arrows resize, `Enter` applies, and `Esc` cancels. **Copy frame**
   (`Ctrl+C`) copies the displayed **Edited** or **Fitted** image without saving a file. **Export frame**
   saves it as a PNG. Both use the applied crop at image resolution, ignoring zoom and pan.
-  **Output speed** changes playback and the saved GIF.
+  **Output speed** changes playback and the saved GIF. **Preview loop join** plays the end into
+  the start once without moving In or Out. **Final frame hold** adds time after output speed,
+  including for a single frame, and remeasures any active file size limit.
   **Save a copy** writes a new GIF even with every frame selected. Open **Original** (the file
   icon when space is tight) to **Keep original** and close without saving edits, or **Delete
   original…** after confirmation. For a video selection, **Save GIF** returns to the video with

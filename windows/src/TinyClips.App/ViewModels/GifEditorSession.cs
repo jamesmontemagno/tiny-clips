@@ -24,6 +24,8 @@ internal sealed class GifEditorSession(GifEditorSource source) : IAsyncDisposabl
     public IReadOnlyList<GifSample> Edited { get; private set; } = [];
     public IReadOnlyList<GifSample> Samples => ShowingFit && Result?.Winner is { } fit ? fit.Samples : Edited;
     public long Duration => Edited[^1].Start + Edited[^1].Duration;
+    public long JoinHeadEnd => Math.Min(100, Duration - Edit.FinalHoldCentiseconds);
+    public long JoinTailStart => Duration - Edit.FinalHoldCentiseconds - JoinHeadEnd;
     public string SelectionSummary => source.Count == 1
         ? "1 source frame selected" : $"{Edited.Count} of {source.Count} source frames selected";
 

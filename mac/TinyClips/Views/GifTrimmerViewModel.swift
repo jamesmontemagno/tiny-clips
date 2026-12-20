@@ -15,6 +15,7 @@ final class GifTrimmerViewModel: ObservableObject {
     private let schedulePlayback: PlaybackScheduler
     private var cancelPlayback: (() -> Void)?
     private var playbackGeneration = 0
+    private var playingJoinHead = false
     private(set) var previewTask: Task<Void, Never>?
     private var measurementGeneration = 0
     private(set) var measurementTask: Task<Void, Never>?
@@ -28,6 +29,7 @@ final class GifTrimmerViewModel: ObservableObject {
     @Published private(set) var instant = 0
     @Published private(set) var currentFrameCGImage: CGImage?
     @Published private(set) var isPlaying = false
+    @Published private(set) var isPreviewingJoin = false
     @Published private(set) var isCropping = false
     @Published private(set) var showingFitted = false
     @Published private(set) var isMeasuring = false
@@ -46,6 +48,9 @@ final class GifTrimmerViewModel: ObservableObject {
     }
     @Published var speed = 1.0 {
         didSet { if oldValue != speed { changed(seek: currentFrameIndex) } }
+    }
+    @Published var finalHold = 0 {
+        didSet { if oldValue != finalHold { changed(seek: currentFrameIndex) } }
     }
     @Published var preset = 0 {
         didSet { if oldValue != preset { measure() } }
@@ -156,8 +161,10 @@ final class GifTrimmerViewModel: ObservableObject {
     }
 
     private func changed(seek index: Int, crop: CGRect? = nil, applyingCrop: Bool = false) {
+        if isPreviewingJoin { stopPlayback() }
         let range = trimStartFrame...trimEndFrame
-        edit = GifEdit(source: source, range: range, speed: speed, crop: applyingCrop ? crop : edit.crop)
+        edit = GifEdit(source: source, range: range, speed: speed, crop: applyingCrop ? crop : edit.crop,
+                       finalHold: finalHold)
         instant = edit.samples[min(max(index - trimStartFrame, 0), edit.samples.count - 1)].start
         measure()
     }
@@ -189,6 +196,7 @@ final class GifTrimmerViewModel: ObservableObject {
     }
 
     func seekTo(frame: Int) {
+        if isPreviewingJoin { stopPlayback() }
         instant = edit.samples[min(max(frame - trimStartFrame, 0), edit.samples.count - 1)].start
         display()
     }
@@ -211,10 +219,23 @@ final class GifTrimmerViewModel: ObservableObject {
 
     func stopPlayback() {
         isPlaying = false
+        if isPreviewingJoin { isPreviewingJoin = false }
+        playingJoinHead = false
         cancelPlayback?()
         cancelPlayback = nil
         playbackGeneration += 1
         if previewTask != nil, !closed { display() }
+    }
+
+    func toggleJoinPreview() {
+        if isPreviewingJoin {
+            stopPlayback()
+            return
+        }
+        instant = edit.joinTailStart
+        isPreviewingJoin = true
+        isPlaying = true
+        display()
     }
 
     func display() {
@@ -267,10 +288,21 @@ final class GifTrimmerViewModel: ObservableObject {
         guard isPlaying else { return }
         let index = previewIndex
         let sample = activeSamples[index]
-        let delay = Double(sample.start + sample.duration - instant) / 100
+        let frameEnd = sample.start + sample.duration
+        let end = playingJoinHead ? min(frameEnd, edit.joinHeadEnd) : frameEnd
+        let delay = Double(end - instant) / 100
         cancelPlayback = schedulePlayback(delay) { [weak self] in
             guard let self, self.isPlaying, self.playbackGeneration == generation else { return }
-            self.instant = index + 1 < self.activeSamples.count ? self.activeSamples[index + 1].start : 0
+            if self.playingJoinHead && end == self.edit.joinHeadEnd {
+                self.stopPlayback()
+                return
+            }
+            if index + 1 == self.activeSamples.count {
+                self.instant = 0
+                self.playingJoinHead = self.isPreviewingJoin
+            } else {
+                self.instant = end
+            }
             self.display()
         }
     }
