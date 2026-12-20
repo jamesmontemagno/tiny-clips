@@ -36,6 +36,22 @@ final class StudioCaptureEventsTests: XCTestCase {
         XCTAssertEqual(project.timeline?.clips.first?.overlays?.annotations, marks)
         XCTAssertTrue(project.overlays.annotations.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: paths.eventsURL.path))
+
+        var editor = StudioEditorModel(project: project)
+        func renderedLabels(at time: Double, in project: StudioProject) -> [String] {
+            let frame = StudioLayoutResolver.resolve(
+                project: project, time: time, canvasWidth: 1920, canvasHeight: 1080, events: nil
+            )
+            return StudioAnnotationGeometry.resolveAll(
+                project: project, frame: frame, time: time, canvasWidth: 1920, canvasHeight: 1080
+            ).map(\.text)
+        }
+        XCTAssertEqual(renderedLabels(at: 0.5, in: editor.project), ["Command+C"])
+        XCTAssertEqual(renderedLabels(at: 1, in: editor.project), ["Command+V"])
+        XCTAssertTrue(renderedLabels(at: 2.5, in: editor.project).isEmpty)
+        XCTAssertTrue(editor.removeAnnotation(at: 0).changed)
+        XCTAssertTrue(renderedLabels(at: 0.5, in: editor.project).isEmpty)
+        XCTAssertEqual(renderedLabels(at: 1, in: editor.project), ["Command+V"])
     }
 
     @MainActor

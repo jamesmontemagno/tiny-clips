@@ -692,6 +692,11 @@ private struct StartRecordingView: View {
     /// denied permission, now that the app is active again and the permission may
     /// have been granted in System Settings.
     private func reapplyPendingPermissionsOnReturn() {
+        if shortcutPermissionMissing, CGPreflightListenEventAccess() {
+            shortcutPermissionMissing = false
+            recordShortcuts = true
+        }
+
         if pendingWebcamEnable,
            AVCaptureDevice.authorizationStatus(for: .video) == .authorized {
             pendingWebcamEnable = false
