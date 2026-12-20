@@ -1,3 +1,4 @@
+using System.Text.Json;
 using TinyClips.Core.Editing;
 using Windows.Foundation;
 
@@ -5,6 +6,53 @@ namespace TinyClips.Core.Tests;
 
 public sealed class SensitiveTextDetectorTests
 {
+    private sealed record ExpectedMatch(string Kind, string Text);
+    private sealed record Fixture(string Text, ExpectedMatch[] Expected);
+
+    [Fact]
+    public void SharedPatternCasesReturnExactMatchedValuesInReadingOrder()
+    {
+        using var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "ScreenshotFixtures", "sensitive-text-cases.json"));
+        var fixtures = JsonSerializer.Deserialize<Fixture[]>(file, JsonSerializerOptions.Web)
+            ?? throw new InvalidDataException("Missing sensitive text fixtures.");
+        foreach (var fixture in fixtures)
+        {
+            var actual = Detect(fixture.Text).Select(s => new ExpectedMatch(s.Kind, s.Text)).ToArray();
+            Assert.True(fixture.Expected.SequenceEqual(actual),
+                $"For {fixture.Text}: expected {string.Join(", ", fixture.Expected.AsEnumerable())}; got {string.Join(", ", actual.AsEnumerable())}");
+        }
+    }
+
+    [Fact]
+    public void SplitTokenPunctuationCoversTheWholeValue()
+    {
+        IReadOnlyList<SensitiveTextWord>[] lines =
+        [
+            [new("Bearer", new Rect(5, 10, 20, 10)), new("abcdefghijkl", new Rect(30, 10, 28, 10)),
+             new("-", new Rect(59, 10, 3, 10)), new("mnopqr", new Rect(63, 10, 18, 10)),
+             new("~", new Rect(82, 10, 3, 10)), new("stuvwx", new Rect(86, 10, 18, 10))],
+        ];
+        var match = Assert.Single(SensitiveTextDetector.Detect(lines, 120, 100, 120, 100,
+            TestContext.Current.CancellationToken));
+        Assert.Equal("API key or token", match.Kind);
+        Assert.Equal("abcdefghijkl-mnopqr~stuvwx", match.Text);
+        Assert.Equal(new Rect(28, 8, 78, 14), match.Bounds);
+    }
+
+    [Fact]
+    public void SpaceSeparatedCardCoversEveryOcrWord()
+    {
+        IReadOnlyList<SensitiveTextWord>[] lines =
+        [
+            [new("4111", new Rect(10, 10, 16, 10)), new("1111", new Rect(30, 10, 16, 10)),
+             new("1111", new Rect(50, 10, 16, 10)), new("1111", new Rect(70, 10, 16, 10))],
+        ];
+        var match = Assert.Single(SensitiveTextDetector.Detect(lines, 100, 100, 100, 100,
+            TestContext.Current.CancellationToken));
+        Assert.Equal("Payment card", match.Kind);
+        Assert.Equal(new Rect(8, 8, 80, 14), match.Bounds);
+    }
+
     [Fact]
     public void PhraseFindsOnlyWholeOccurrencesAndMapsOriginalWordSpans()
     {

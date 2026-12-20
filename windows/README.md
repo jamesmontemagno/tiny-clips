@@ -119,6 +119,12 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   step without changing their layout. It skips pointers, emoji, lenses and every redaction.
   Blur and pixelation can leave text readable; use Solid for sensitive information.
 
+  **Redact → Find sensitive text** suggests regions for emails, formatted phone numbers, IP
+  addresses, likely payment card numbers, and common API keys or tokens using local OCR.
+  Approve one at a time or choose **Approve all remaining** after dismissing unwanted
+  matches. **Apply approved redactions** covers those regions in solid black in one undoable
+  step. Review the entire image before sharing; matching can miss text.
+
   **Replace image** keeps the marks, crop and canvas style in the open edit. **Choose file…**
   reads a still PNG, JPEG or WebP (up to 128 MB and 32 megapixels, subject to the graphics
   device’s size limit). **Capture replacement…** hides this editor and offers Region, Screen,

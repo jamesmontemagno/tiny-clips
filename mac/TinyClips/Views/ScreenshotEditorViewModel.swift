@@ -505,6 +505,15 @@ class ScreenshotEditorViewModel: ObservableObject {
         selectedSensitiveTextID = id
     }
 
+    func approveAllSensitiveText() {
+        guard sensitiveTextRequestID != nil, canFindSensitiveText else { return }
+        sensitiveTextSuggestions = sensitiveTextSuggestions.map { suggestion in
+            var approved = suggestion
+            approved.isApproved = true
+            return approved
+        }
+    }
+
     func dismissSensitiveText(_ id: UUID) {
         sensitiveTextSuggestions.removeAll { $0.id == id }
         if selectedSensitiveTextID == id { selectedSensitiveTextID = sensitiveTextSuggestions.first?.id }

@@ -276,6 +276,10 @@
                                                 AutomationProperties.AutomationId="EditorSensitiveTextDismiss"
                                                 AutomationProperties.Name="Dismiss this suggestion" />
                                     </StackPanel>
+                                    <Button x:Name="SensitiveTextApproveAll" Content="Approve all remaining"
+                                            Click="OnSensitiveTextApproveAll" IsEnabled="False"
+                                            AutomationProperties.AutomationId="EditorSensitiveTextApproveAll"
+                                            AutomationProperties.HelpText="Approves every suggestion you have not dismissed. Nothing changes until you apply." />
                                 </StackPanel>
                                 <Button x:Name="SensitiveTextApply" Content="Apply approved redactions" IsEnabled="False"
                                         Style="{ThemeResource AccentButtonStyle}" Click="OnSensitiveTextApply"

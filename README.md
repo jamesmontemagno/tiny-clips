@@ -200,6 +200,21 @@ and capture. Turn on **Freeze before selecting** in the countdown dropdown or Sc
 settings to count down first, freeze, then select a region, screen, or window area. This option
 is off by default and does not apply to Window only, Scrolling, video, or GIF captures.
 
+## Finding sensitive text in screenshots
+
+On macOS and Windows, choose **Redact → Find sensitive text** to scan the applied crop on
+your device. It suggests email addresses, formatted phone numbers, IPv4/IPv6 addresses,
+likely payment card numbers, and common API keys or tokens. Use **Find name or phrase**
+for specific text. Approve matches individually or choose **Approve all remaining**;
+dismissed matches stay excluded. Nothing changes until **Apply approved redactions**
+adds solid black masks in one undoable step. OCR and pattern matching can miss text, so
+inspect the entire image before copying or saving. Suggestions are only available in the editor.
+
+Both apps use the same matching rules, but the operating systems can recognize different text
+or split it into different lines. macOS Vision can provide bounds for the matched text;
+Windows OCR provides whole-word bounds, so a Windows mask can also cover adjacent characters
+in the same word. Windows requires an installed OCR language.
+
 ## Replacing an image while editing
 
 On macOS or Windows, finish any text or crop edit, then choose **Replace Image**. Pick a
