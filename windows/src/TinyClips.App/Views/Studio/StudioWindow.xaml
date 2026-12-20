@@ -391,6 +391,15 @@
                             ToolTipService.ToolTip="The shape of the exported video" />
 
                         <Button
+                            x:Name="DemoKitButton"
+                            VerticalAlignment="Stretch"
+                            AutomationProperties.AutomationId="StudioDemoKitButton"
+                            Click="OnDemoKitClick"
+                            Content="Demo Kit…"
+                            IsEnabled="{x:Bind ViewModel.CanExport, Mode=OneWay}"
+                            ToolTipService.ToolTip="Choose local release files (video, subtitles, GIF, PNG or chapters)" />
+
+                        <Button
                             x:Name="ExportButton"
                             VerticalAlignment="Stretch"
                             AutomationProperties.AcceleratorKey="Ctrl+E"

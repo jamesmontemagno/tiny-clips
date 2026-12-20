@@ -231,6 +231,15 @@
                         </Button>
                     </Grid>
 
+                    <Button
+                        x:Name="HighlightsButton"
+                        AutomationProperties.AutomationId="StudioPlanHighlightsButton"
+                        Content="Highlights">
+                        <Button.Flyout>
+                            <MenuFlyout x:Name="HighlightsMenu" Opening="OnHighlightsMenuOpening" />
+                        </Button.Flyout>
+                    </Button>
+
                     <Grid ColumnSpacing="8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />

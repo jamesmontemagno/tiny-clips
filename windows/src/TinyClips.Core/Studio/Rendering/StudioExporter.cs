@@ -38,6 +38,7 @@ public enum StudioRenderDevicePreference
 /// </param>
 /// <param name="Resolution">The size to export at, in place of <paramref name="LongSideLimit"/>. Null means the limit decides.</param>
 /// <param name="Quality">How many bits the video spends on each frame.</param>
+/// <param name="Excerpt">An optional half-open output range of a standalone timeline project.</param>
 public sealed record StudioExportOptions(
     double LongSideLimit = StudioExportLimits.LongSide,
     VideoCodec Codec = VideoCodec.H264,
@@ -45,7 +46,8 @@ public sealed record StudioExportOptions(
     StudioRenderDevicePreference DevicePreference = StudioRenderDevicePreference.HardwareWithWarpFallback,
     StudioRenderQuality? RenderQuality = null,
     StudioExportResolution? Resolution = null,
-    StudioExportQuality Quality = StudioExportQuality.Standard);
+    StudioExportQuality Quality = StudioExportQuality.Standard,
+    StudioHighlightRange? Excerpt = null);
 
 /// <summary>What a completed export wrote.</summary>
 /// <param name="EncoderDescription">The codec and the encoder Media Foundation used, as read back from the writer.</param>
@@ -144,6 +146,15 @@ public sealed class StudioExporter
 
         var job = new StudioPosterJob(project, events, paths, posterPath, maxLongSide, outputTimeSeconds, cancellationToken) { PersonFinderFactory = PersonFinderFactory };
         return StudioWorker.Run("Tiny Clips Studio poster", job.Run, cancellationToken);
+    }
+
+    public Task<byte[]> RenderPngAsync(StudioProject project, StudioEvents events, StudioProjectPaths paths,
+        double outputTimeSeconds, CancellationToken cancellationToken)
+    {
+        RequireSomethingRecorded(project);
+        var job = new StudioPosterJob(project, events, paths, "", StudioExportLimits.LongSide,
+            outputTimeSeconds, cancellationToken) { PersonFinderFactory = PersonFinderFactory };
+        return StudioWorker.Run("Tiny Clips Studio still", job.RenderPng, cancellationToken);
     }
 
 }
@@ -328,7 +339,7 @@ internal sealed class StudioExportJob
         var width = _width = (int)size.Width;
         var height = _height = (int)size.Height;
         var rate = StudioRenderingMath.FrameRate(_project.Sources.Screen.FrameRate);
-        var plan = StudioRenderingMath.BuildFramePlan(_project, rate.FramesPerSecond);
+        var plan = StudioRenderingMath.BuildFramePlan(_project, rate.FramesPerSecond, _options.Excerpt);
 
         var temporaryPath = StudioRenderingMath.TemporaryOutputPath(outputPath);
         try
@@ -484,9 +495,12 @@ internal sealed class StudioExportJob
             StudioAudioPump? pump = null;
             if (timelineAudio is { HasAudio: true } && audioFormat is not null)
             {
-                var samples = StudioRenderingMath.AudioSampleCount(timelineAudio.TotalSamples, plan.Count, rate, audioFormat.SampleRate);
+                var (start, end) = _options.Excerpt is { } excerpt
+                    ? StudioRenderingMath.ExcerptAudio(excerpt, audioFormat.SampleRate, timelineAudio.TotalSamples)
+                    : (0L, timelineAudio.TotalSamples);
+                var samples = StudioRenderingMath.AudioSampleCount(end - start, plan.Count, rate, audioFormat.SampleRate);
                 var sink = encoder;
-                pump = new StudioAudioPump(timelineAudio, [new StudioAudioSampleRange(0, samples, 0)], audioFormat.BlockAlign,
+                pump = new StudioAudioPump(timelineAudio, [new StudioAudioSampleRange(start, start + samples, 0)], audioFormat.BlockAlign,
                     (pcm, start) => WriteAudio(sink, pcm, start, audioFormat), samples);
             }
             else if (audio is not null && audioFormat is not null)
@@ -787,29 +801,10 @@ internal sealed class StudioPosterJob
     {
         _cancellationToken.ThrowIfCancellationRequested();
         var posterPath = Path.GetFullPath(_posterPath);
-        var screenPath = StudioSourceFiles.Screen(_project, _paths);
-        var cameraPath = StudioSourceFiles.Camera(_project, _paths);
-        if (_project.SchemaVersion >= 2)
-            StudioSourceFiles.RequireTimeline(_project, _paths);
-        else
-            StudioSourceFiles.Require(screenPath, "screen recording");
-
-        var size = StudioCanvasMath.ExportSize(StudioCanvasMath.NaturalSize(_project), _maxLongSide);
-        var width = (int)size.Width;
-        var height = (int)size.Height;
-
-        // The same frame the export shows at that moment: the plan's frame, sampled at its middle.
-        var rate = StudioRenderingMath.FrameRate(_project.Sources.Screen.FrameRate);
-        var plan = StudioRenderingMath.BuildFramePlan(_project, rate.FramesPerSecond);
-        var index = (int)Math.Clamp(Math.Floor((Math.Max(0, _outputTimeSeconds) * rate.FramesPerSecond) + 1e-9), 0, plan.Count - 1);
-        var sourceTime = plan[index].SourceTimeSeconds;
-
         var temporaryPath = StudioRenderingMath.TemporaryOutputPath(posterPath);
         try
         {
-            var pixels = _project.SchemaVersion >= 2
-                ? RenderTimeline(plan[index].OutputTimeSeconds, width, height)
-                : Render(screenPath, cameraPath, sourceTime, width, height);
+            var (pixels, width, height) = RenderFrame();
             _cancellationToken.ThrowIfCancellationRequested();
 
             // Encoding happens after the device and its lock are gone.
@@ -829,6 +824,40 @@ internal sealed class StudioPosterJob
 
             throw new StudioExportException($"The preview image could not be made ({StudioMediaFoundation.Describe(ex)}).", ex);
         }
+    }
+
+    public unsafe byte[] RenderPng()
+    {
+        _cancellationToken.ThrowIfCancellationRequested();
+        var (bgra, width, height) = RenderFrame();
+        _cancellationToken.ThrowIfCancellationRequested();
+        using var output = new MemoryStream();
+        fixed (byte* pixels = bgra)
+        {
+            using var bitmap = new Bitmap(width, height, width * 4, PixelFormat.Format32bppRgb, (nint)pixels);
+            bitmap.Save(output, System.Drawing.Imaging.ImageFormat.Png);
+        }
+        return output.ToArray();
+    }
+
+    private (byte[] Pixels, int Width, int Height) RenderFrame()
+    {
+        var screenPath = StudioSourceFiles.Screen(_project, _paths);
+        if (_project.SchemaVersion >= 2)
+            StudioSourceFiles.RequireTimeline(_project, _paths);
+        else
+            StudioSourceFiles.Require(screenPath, "screen recording");
+        var size = StudioCanvasMath.ExportSize(StudioCanvasMath.NaturalSize(_project), _maxLongSide);
+        var width = (int)size.Width;
+        var height = (int)size.Height;
+        // Match the exported movie's sample for the selected output time.
+        var rate = StudioRenderingMath.FrameRate(_project.Sources.Screen.FrameRate);
+        var plan = StudioRenderingMath.BuildFramePlan(_project, rate.FramesPerSecond);
+        var index = (int)Math.Clamp(Math.Floor((Math.Max(0, _outputTimeSeconds) * rate.FramesPerSecond) + 1e-9), 0, plan.Count - 1);
+        var pixels = _project.SchemaVersion >= 2
+            ? RenderTimeline(plan[index].OutputTimeSeconds, width, height)
+            : Render(screenPath, StudioSourceFiles.Camera(_project, _paths), plan[index].SourceTimeSeconds, width, height);
+        return (pixels, width, height);
     }
 
     private byte[] RenderTimeline(double time, int width, int height)

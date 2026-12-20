@@ -65,7 +65,8 @@ enum StudioExporter {
         codec: VideoCodec,
         quality: StudioExportQuality,
         onProgress: (@Sendable (Double) -> Void)? = nil,
-        destination: StudioExportDestination? = nil
+        destination: StudioExportDestination? = nil,
+        outputRange: Range<Double>? = nil
     ) async throws -> Output {
         guard !project.isPlanOnly else { throw Error.planOnly }
         guard !StudioFinishedCaptionTrack.wouldDrawStale(project) else { throw Error.staleFinishedCaptions }
@@ -92,6 +93,17 @@ enum StudioExporter {
         guard build.duration > .zero else {
             throw Error.nothingToExport
         }
+        let timeRange: CMTimeRange
+        if let outputRange {
+            guard outputRange.lowerBound.isFinite, outputRange.upperBound.isFinite,
+                  outputRange.lowerBound >= 0 else { throw Error.nothingToExport }
+            let start = CMTime(seconds: outputRange.lowerBound, preferredTimescale: 600_000)
+            let end = min(build.duration, CMTime(seconds: outputRange.upperBound, preferredTimescale: 600_000))
+            guard end > start else { throw Error.nothingToExport }
+            timeRange = CMTimeRange(start: start, end: end)
+        } else {
+            timeRange = CMTimeRange(start: .zero, duration: build.duration)
+        }
 
         // The name was free when it was made for this video, a moment ago. A file that has it
         // now is something else that was saved since, and not this export's to remove.
@@ -113,6 +125,7 @@ enum StudioExporter {
         // way, as `exportAudioMix` describes.
         let job = try StudioExportWriteJob(
             build: build,
+            timeRange: timeRange,
             audioMix: build.exportAudioMix(for: project),
             outputURL: renderURL,
             renderSize: renderSize,
@@ -165,34 +178,8 @@ enum StudioExporter {
         renderSize: CGSize,
         time: Double = 0
     ) async throws {
-        guard !project.isPlanOnly else { throw Error.planOnly }
-        let build = try await StudioCompositionBuilder.build(
-            project: project,
-            events: events,
-            paths: paths,
-            renderSize: renderSize
-        )
-        let generator = AVAssetImageGenerator(asset: build.composition)
-        generator.videoComposition = build.videoComposition
-        generator.requestedTimeToleranceBefore = .zero
-        generator.requestedTimeToleranceAfter = .zero
-
-        guard build.duration > .zero else {
-            throw Error.nothingToExport
-        }
-        // Stay a little inside the end, where there is still a frame to draw.
-        let requestedTime: CMTime
-        if project.schemaVersion >= 2 {
-            let step = build.videoComposition.frameDuration
-            let frameCount = build.duration.convertScale(step.timescale, method: .roundTowardPositiveInfinity).value
-            let last = CMTime(value: max(0, frameCount - 1), timescale: step.timescale)
-            let t = CMTime(seconds: max(0, time), preferredTimescale: 48_000)
-            requestedTime = min(last, t.convertScale(step.timescale, method: .roundTowardNegativeInfinity))
-        } else {
-            let lastFrameTime = max(0, build.duration.seconds - 0.05)
-            requestedTime = CMTime(seconds: max(0, min(time, lastFrameTime)), preferredTimescale: 600)
-        }
-        let image = try await cgImage(from: generator, at: requestedTime)
+        let renderer = try await frameRenderer(project: project, events: events, paths: paths, renderSize: renderSize)
+        let image = try await renderer.image(at: time)
         try? FileManager.default.removeItem(at: posterURL)
         guard let destination = CGImageDestinationCreateWithURL(
             posterURL as CFURL,
@@ -207,6 +194,51 @@ enum StudioExporter {
         ] as CFDictionary)
         guard CGImageDestinationFinalize(destination) else {
             throw Error.posterWriteFailed
+        }
+    }
+
+    static func frameRenderer(
+        project: StudioProject,
+        events: StudioEvents,
+        paths: StudioProjectPaths,
+        renderSize: CGSize
+    ) async throws -> FrameRenderer {
+        guard !project.isPlanOnly else { throw Error.planOnly }
+        let build = try await StudioCompositionBuilder.build(
+            project: project,
+            events: events,
+            paths: paths,
+            renderSize: renderSize
+        )
+        guard build.duration > .zero else {
+            throw Error.nothingToExport
+        }
+        let generator = AVAssetImageGenerator(asset: build.composition)
+        generator.videoComposition = build.videoComposition
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        return FrameRenderer(generator: generator, duration: build.duration,
+                             frameDuration: project.schemaVersion >= 2 ? build.videoComposition.frameDuration : nil)
+    }
+
+    struct FrameRenderer {
+        fileprivate let generator: AVAssetImageGenerator
+        fileprivate let duration: CMTime
+        fileprivate let frameDuration: CMTime?
+
+        func image(at time: Double) async throws -> CGImage {
+            // Stay a little inside the end, where there is still a frame to draw.
+            let requestedTime: CMTime
+            if let step = frameDuration {
+                let frameCount = duration.convertScale(step.timescale, method: .roundTowardPositiveInfinity).value
+                let last = CMTime(value: max(0, frameCount - 1), timescale: step.timescale)
+                let t = CMTime(seconds: max(0, time), preferredTimescale: 48_000)
+                requestedTime = min(last, t.convertScale(step.timescale, method: .roundTowardNegativeInfinity))
+            } else {
+                let lastFrameTime = max(0, duration.seconds - 0.05)
+                requestedTime = CMTime(seconds: max(0, min(time, lastFrameTime)), preferredTimescale: 600)
+            }
+            return try await StudioExporter.cgImage(from: generator, at: requestedTime)
         }
     }
 

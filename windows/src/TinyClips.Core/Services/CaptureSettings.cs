@@ -253,6 +253,23 @@ public sealed class CaptureSettings : ICaptureSettings
         set => _settings.Set("studioExportQuality", StudioExportPresets.Id(value));
     }
 
+    public StudioDemoKitPreset DemoKitPreset
+    {
+        get => new StudioDemoKitPreset(
+            (StudioDemoKitOutputs)_settings.Get("demoKitOutputs", (int)StudioDemoKitPreset.Default.Outputs),
+            _settings.Get("demoKitLimitMb", StudioDemoKitPreset.Default.LimitMb),
+            (TinyClips.Core.Editing.GifFitPriority)_settings.Get("demoKitFit", (int)StudioDemoKitPreset.Default.FitPriority),
+            (StudioCaptionFormat)_settings.Get("demoKitCaptionFormat", (int)StudioDemoKitPreset.Default.CaptionFormat)).Normalize();
+        set
+        {
+            var preset = value.Normalize();
+            _settings.Set("demoKitOutputs", (int)preset.Outputs);
+            _settings.Set("demoKitLimitMb", preset.LimitMb);
+            _settings.Set("demoKitFit", (int)preset.FitPriority);
+            _settings.Set("demoKitCaptionFormat", (int)preset.CaptionFormat);
+        }
+    }
+
     /// <summary>Version string (e.g. "1.8.0.0") of the last "What's new" the user has seen; empty if never.</summary>
     public string LastSeenWhatsNewVersion
     {
@@ -1086,6 +1103,7 @@ public sealed class CaptureSettings : ICaptureSettings
         VideoCodec = VideoCodec.H264;
         StudioExportResolution = StudioExportChoice.Default.Resolution;
         StudioExportQuality = StudioExportChoice.Default.Quality;
+        DemoKitPreset = StudioDemoKitPreset.Default;
         KeepDisplayAwakeWhileRecording = true;
         ShowMouseClickVisualsInVideo = false;
         ShowMouseClickVisualsInGif = false;

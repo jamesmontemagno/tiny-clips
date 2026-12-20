@@ -16,7 +16,7 @@ final class StudioExportWriteJob: @unchecked Sendable {
     private let reader: AVAssetReader
     private let writer: AVAssetWriter
     private let streams: [Stream]
-    private let duration: CMTime
+    private let timeRange: CMTimeRange
     private let onProgress: (@Sendable (Double) -> Void)?
     /// The codec the video is written in: the one asked for, or H.264 where this Mac has no HEVC encoder.
     let codec: VideoCodec
@@ -31,6 +31,7 @@ final class StudioExportWriteJob: @unchecked Sendable {
 
     init(
         build: StudioCompositionBuildResult,
+        timeRange: CMTimeRange,
         audioMix: AVAudioMix?,
         outputURL: URL,
         renderSize: CGSize,
@@ -39,11 +40,11 @@ final class StudioExportWriteJob: @unchecked Sendable {
         quality: StudioExportQuality,
         onProgress: (@Sendable (Double) -> Void)?
     ) throws {
-        duration = build.duration
+        self.timeRange = timeRange
         self.onProgress = onProgress
 
         reader = try AVAssetReader(asset: build.composition)
-        reader.timeRange = CMTimeRange(start: .zero, duration: build.duration)
+        reader.timeRange = timeRange
         writer = try AVAssetWriter(url: outputURL, fileType: .mp4)
         writer.shouldOptimizeForNetworkUse = true
 
@@ -114,7 +115,7 @@ final class StudioExportWriteJob: @unchecked Sendable {
             reader.cancelReading()
             throw writer.error ?? StudioExporter.Error.writerSetupFailed
         }
-        writer.startSession(atSourceTime: .zero)
+        writer.startSession(atSourceTime: timeRange.start)
 
         do {
             try await copySamples()
@@ -124,7 +125,7 @@ final class StudioExportWriteJob: @unchecked Sendable {
             throw error
         }
 
-        writer.endSession(atSourceTime: duration)
+        writer.endSession(atSourceTime: timeRange.end)
         await writer.finishWriting()
         guard writer.status == .completed else {
             throw writer.error ?? StudioExporter.Error.incompleteOutput
@@ -149,7 +150,8 @@ final class StudioExportWriteJob: @unchecked Sendable {
     private func copyAllSamples() throws {
         var finished = Array(repeating: false, count: streams.count)
         var reported = -1.0
-        let seconds = max(duration.seconds, .leastNonzeroMagnitude)
+        var wroteVideo = false
+        let seconds = max(timeRange.duration.seconds, .leastNonzeroMagnitude)
         reading: while finished.contains(false) {
             guard !isCancelled else { throw CancellationError() }
             guard writer.status == .writing else {
@@ -164,12 +166,21 @@ final class StudioExportWriteJob: @unchecked Sendable {
                     finished[index] = true
                     continue
                 }
+                let timestamp = CMSampleBufferGetPresentationTimeStamp(sample)
+                if stream.isVideo, !timeRange.containsTime(timestamp) {
+                    // Do not leave a frame outside the selected range in the MP4
+                    // even if a player would normally hide it via the edit list.
+                    didAppend = true
+                    continue
+                }
                 guard stream.input.append(sample) else {
                     throw writer.error ?? StudioExporter.Error.incompleteOutput
                 }
                 didAppend = true
                 if stream.isVideo {
-                    let progress = min(max(CMSampleBufferGetPresentationTimeStamp(sample).seconds / seconds, 0), 0.99)
+                    wroteVideo = true
+                    let elapsed = timestamp - timeRange.start
+                    let progress = min(max(elapsed.seconds / seconds, 0), 0.99)
                     if progress - reported >= 0.005 {
                         reported = progress
                         onProgress?(progress)
@@ -185,6 +196,7 @@ final class StudioExportWriteJob: @unchecked Sendable {
         guard reader.status == .completed else {
             throw reader.error ?? StudioExporter.Error.incompleteOutput
         }
+        guard wroteVideo else { throw StudioExporter.Error.nothingToExport }
         for (index, stream) in streams.enumerated() where !finished[index] {
             stream.input.markAsFinished()
         }

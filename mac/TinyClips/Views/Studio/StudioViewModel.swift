@@ -4326,6 +4326,59 @@ final class StudioViewModel: ObservableObject {
         segmentExportID = nil
     }
 
+    func highlights(for segmentID: String) -> [StudioPlanHighlight] {
+        planSegments.first { $0.id == segmentID }?.highlights ?? []
+    }
+
+    func saveHighlight(
+        for step: StudioSegmentStep, narrationIDs: Set<String>, id: String, name: String, range: Range<Double>
+    ) -> Bool {
+        commitSegmentText()
+        commitCaptionText()
+        guard canEditPlan, let manifest, let segmentIndex = manifest.plan?.segments.firstIndex(where: {
+            $0.id == step.segmentID
+        }), segmentStep(step.segmentID, narrationIDs: narrationIDs) == step else {
+            SaveService.shared.showError("The step changed. Preview it again before saving the highlight.")
+            return false
+        }
+        do {
+            let highlight = try StudioSegmentExport.makeHighlight(step, id: id, name: name, range: range)
+            var updated = manifest
+            if let index = updated.plan?.segments[segmentIndex].highlights.firstIndex(where: { $0.id == id }) {
+                guard updated.plan?.segments[segmentIndex].highlights[index] != highlight else { return true }
+                updated.plan?.segments[segmentIndex].highlights[index] = highlight
+            } else {
+                updated.plan?.segments[segmentIndex].highlights.append(highlight)
+            }
+            try commitAssembly(updated, selecting: editor?.selectedClip?.id)
+            announce("Saved highlight “\(highlight.name)”.")
+            return true
+        } catch {
+            SaveService.shared.showError(error.localizedDescription)
+            return false
+        }
+    }
+
+    func removeHighlight(_ id: String, from segmentID: String) -> Bool {
+        commitSegmentText()
+        commitCaptionText()
+        guard canEditPlan, var updated = manifest, let segmentIndex = updated.plan?.segments.firstIndex(where: {
+            $0.id == segmentID && $0.highlights.contains { $0.id == id }
+        }) else {
+            SaveService.shared.showError("This highlight is no longer available.")
+            return false
+        }
+        updated.plan?.segments[segmentIndex].highlights.removeAll { $0.id == id }
+        do {
+            try commitAssembly(updated, selecting: editor?.selectedClip?.id)
+            announce("Removed highlight.")
+            return true
+        } catch {
+            SaveService.shared.showError(error.localizedDescription)
+            return false
+        }
+    }
+
     /// The step as the current edit has it, with the chosen narration.
     func segmentStep(_ id: String, narrationIDs: Set<String>) -> StudioSegmentStep? {
         guard let manifest else { return nil }
@@ -4363,11 +4416,17 @@ final class StudioViewModel: ObservableObject {
         narrationIDs: Set<String>,
         options: StudioExportOptionsModel,
         reviewedMix: String?,
-        omittingCaptions: Bool
+        omittingCaptions: Bool,
+        highlight: StudioPlanHighlight? = nil
     ) {
         commitCaptionText()
         guard !isTornDown, canExportSegment(id), !isChoosingDestination, let paths,
               let step = segmentStep(id, narrationIDs: narrationIDs) else { return }
+        if let highlight,
+           !highlights(for: id).contains(highlight) || StudioSegmentExport.highlightRange(step, highlight: highlight) == nil {
+            SaveService.shared.showError("This highlight needs review. Mark new bounds and save it before exporting.")
+            return
+        }
         let movie: StudioProject
         do {
             movie = try Self.segmentMovie(step.project, reviewedMix: reviewedMix, omittingCaptions: omittingCaptions)
@@ -4379,7 +4438,8 @@ final class StudioViewModel: ObservableObject {
         pause()
         // A modal panel opened from the popover's button would run with the popover still on screen.
         DispatchQueue.main.async { [weak self] in
-            self?.runSegmentExport(id, narrationIDs: narrationIDs, options: options, step: step, movie: movie, paths: paths)
+            self?.runSegmentExport(id, narrationIDs: narrationIDs, options: options, step: step, movie: movie,
+                                   paths: paths, highlight: highlight)
         }
     }
 
@@ -4389,11 +4449,12 @@ final class StudioViewModel: ObservableObject {
         options: StudioExportOptionsModel,
         step: StudioSegmentStep,
         movie: StudioProject,
-        paths: StudioProjectPaths
+        paths: StudioProjectPaths,
+        highlight: StudioPlanHighlight?
     ) {
         guard !isTornDown, !isChoosingDestination else { return }
         let choice = options.choice
-        let title = StudioPlanChapters.publicTitle(step.title) ?? clipName
+        let title = StudioPlanChapters.publicTitle(highlight?.name ?? step.title) ?? clipName
         guard let destination = chooseExportDestination(paths: paths, suggestedName: title) else { return }
         // A step must not replace an existing movie, such as the project's own export.
         guard !FileManager.default.fileExists(atPath: destination.url.path) else {
@@ -4402,9 +4463,20 @@ final class StudioViewModel: ObservableObject {
         }
         // The edit can change while the save panel is up. Export what the user reviewed or nothing.
         guard !isTornDown, canExportSegment(id), self.paths == paths,
-              segmentStep(id, narrationIDs: narrationIDs)?.project == step.project else {
+              segmentStep(id, narrationIDs: narrationIDs) == step,
+              highlight.map({ highlights(for: id).contains($0) }) ?? true else {
             SaveService.shared.showError("The step changed. Open Export Step again to review it.")
             return
+        }
+        let range: Range<Double>?
+        if let highlight {
+            guard let resolved = StudioSegmentExport.highlightRange(step, highlight: highlight) else {
+                SaveService.shared.showError("This highlight needs review. Mark new bounds and save it before exporting.")
+                return
+            }
+            range = resolved
+        } else {
+            range = nil
         }
         CaptureSettings.shared.studioExportChoice = options.choiceToRemember
 
@@ -4433,13 +4505,14 @@ final class StudioViewModel: ObservableObject {
                     codec: codec,
                     quality: quality,
                     onProgress: reportProgress,
-                    destination: target
+                    destination: target,
+                    outputRange: range
                 ).url
                 guard let self else { return }
                 self.isExporting = false
                 self.exportProgress = 1
                 SaveService.shared.handleSavedFile(url: url, type: .video)
-                self.announce("Exported \(step.title.isEmpty ? "the step" : step.title).")
+                self.announce("Exported \(highlight?.name ?? (step.title.isEmpty ? "the step" : step.title)).")
             } catch is CancellationError {
                 self?.exportDidNotFinish(message: nil)
             } catch {
@@ -5444,5 +5517,32 @@ final class StudioViewModel: ObservableObject {
             Int((min(max(resolved.greenComponent, 0), 1) * 255).rounded()),
             Int((min(max(resolved.blueComponent, 0), 1) * 255).rounded())
         )
+    }
+}
+
+// MARK: - Demo Kit
+
+extension StudioViewModel {
+    var demoKitSnapshot: StudioDemoKitSnapshot? {
+        guard !isTornDown, canExport, !isInGesture,
+              let manifest, manifest.plan != nil, let paths else { return nil }
+        return StudioDemoKitSnapshot(project: manifest, events: events, paths: paths)
+    }
+
+    func prepareDemoKit() -> StudioDemoKitSnapshot? {
+        commitSegmentText()
+        commitCaptionText()
+        guard let snapshot = demoKitSnapshot else { return nil }
+        pause()
+        return snapshot
+    }
+
+    func demoKitOutputFolder(_ folder: URL) throws -> URL {
+        guard let paths else { throw StudioEditorInputError("The Studio project is no longer open.") }
+        var projectFolders = [paths.projectDirectory]
+        if let linked = (try? savedProjectFile()) ?? (try? store.savedDestination(id: projectID))?.file {
+            projectFolders.append(linked.deletingLastPathComponent())
+        }
+        return try StudioDemoKitFiles.outputFolder(folder, outside: projectFolders)
     }
 }

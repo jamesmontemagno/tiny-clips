@@ -103,6 +103,71 @@ final class StudioSegmentExportTests: XCTestCase {
         XCTAssertThrowsError(try StudioSegmentExport.build(excluded, segmentID: "step", narrationIDs: []))
     }
 
+    func testSavedHighlightSurvivesEarlierTrimButNotSameLengthRetake() throws {
+        var (project, _) = try load()
+        let step = try XCTUnwrap(StudioSegmentExport.find(project, segmentID: "step"))
+        let highlight = try StudioSegmentExport.makeHighlight(step, id: "picker", name: " Open the picker ", range: 0.5..<2.5)
+        project.plan?.segments[1].highlights = [highlight]
+        project = try StudioJSON.makeDecoder().decode(StudioProject.self, from: Data(StudioPlanFixtures.write(project).utf8))
+        XCTAssertEqual(project.plan?.segments[1].highlights, [highlight])
+        XCTAssertEqual(highlight.name, "Open the picker")
+        XCTAssertEqual(highlight.start, .init(clipId: "c2", sourceTime: 0.5))
+        XCTAssertEqual(highlight.end, .init(clipId: "c3", sourceTime: 5))
+
+        project.timeline?.clips[0].sourceEnd = 2
+        let shortened = try XCTUnwrap(StudioSegmentExport.find(project, segmentID: "step"))
+        XCTAssertNotEqual(shortened.origin, step.origin)
+        XCTAssertEqual(StudioSegmentExport.highlightRange(shortened, highlight: highlight), 0.5..<2.5)
+
+        project.plan?.segments[1].takes[0].clips?[0].sourceEnd = step.duration
+        let switched = try StudioPlanEditing.selectTake(project, segmentID: "step", takeID: "take-step-1")
+        let newStep = try XCTUnwrap(StudioSegmentExport.find(switched, segmentID: "step"))
+        XCTAssertEqual(newStep.duration, step.duration)
+        XCTAssertNil(StudioSegmentExport.highlightRange(newStep, highlight: highlight))
+        XCTAssertEqual(switched.plan?.segments[1].highlights, [highlight])
+        let restored = try StudioPlanEditing.selectTake(switched, segmentID: "step", takeID: step.takeID)
+        let restoredStep = try XCTUnwrap(StudioSegmentExport.find(restored, segmentID: "step"))
+        XCTAssertEqual(StudioSegmentExport.highlightRange(restoredStep, highlight: highlight), 0.5..<2.5)
+    }
+
+    func testHighlightBoundariesChooseTheCorrectSidesOfCuts() throws {
+        var (project, _) = try load()
+        project.timeline?.clips[1].edits.cuts = [.init(start: 0.5, end: 1)]
+        project.timeline?.clips[2].transitionIn = .cut
+        let step = try XCTUnwrap(StudioSegmentExport.find(project, segmentID: "step"))
+        let beforeCut = try StudioSegmentExport.makeHighlight(step, id: "before", name: "Before", range: 0..<0.5)
+        let betweenCuts = try StudioSegmentExport.makeHighlight(step, id: "between", name: "Between", range: 0.5..<1.5)
+        let afterCut = try StudioSegmentExport.makeHighlight(step, id: "after", name: "After", range: 1.5..<step.duration)
+        XCTAssertEqual(beforeCut.end, .init(clipId: "c2", sourceTime: 0.5))
+        XCTAssertEqual(betweenCuts.start, .init(clipId: "c2", sourceTime: 1))
+        XCTAssertEqual(betweenCuts.end, .init(clipId: "c2", sourceTime: 2))
+        XCTAssertEqual(afterCut.start, .init(clipId: "c3", sourceTime: 4))
+        XCTAssertEqual(StudioSegmentExport.highlightRange(step, highlight: betweenCuts), 0.5..<1.5)
+
+        project.timeline?.clips[1].edits.cuts = [.init(start: 0.25, end: 1)]
+        let trimmed = try XCTUnwrap(StudioSegmentExport.find(project, segmentID: "step"))
+        XCTAssertNil(StudioSegmentExport.highlightRange(trimmed, highlight: beforeCut))
+        XCTAssertEqual(StudioSegmentExport.highlightRange(trimmed, highlight: betweenCuts), 0.25..<1.25)
+    }
+
+    func testDemoKitRetryDoesNotReplaceSavedOutputsOrARacedDestination() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let movie = try StudioDemoKitFiles.destination(in: folder, filename: "Demo.mp4")
+        try StudioDemoKitFiles.write(Data("saved next to the GIF".utf8), to: movie)
+        let loop = try StudioDemoKitFiles.destination(in: folder, filename: "Loop.gif")
+        try Data("existing GIF".utf8).write(to: loop.url, options: .withoutOverwriting)
+        let fitted = Data("new GIF".utf8)
+        XCTAssertThrowsError(try StudioDemoKitFiles.write(fitted, to: loop))
+        let retry = try StudioDemoKitFiles.destination(in: folder, filename: "Loop.gif")
+        try StudioDemoKitFiles.write(fitted, to: retry)
+        XCTAssertNotEqual(retry.url, loop.url)
+        XCTAssertEqual(try Data(contentsOf: retry.url), fitted)
+        XCTAssertEqual(try Data(contentsOf: loop.url), Data("existing GIF".utf8))
+        XCTAssertEqual(try Data(contentsOf: movie.url), Data("saved next to the GIF".utf8))
+    }
+
     func testFinishedCaptionsNeedAReviewOfTheStepMix() throws {
         let (project, _) = try load()
         let step = try StudioSegmentExport.build(project, segmentID: "step", narrationIDs: ["n2"]).project

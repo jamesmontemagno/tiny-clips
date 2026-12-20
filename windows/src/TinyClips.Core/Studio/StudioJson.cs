@@ -398,6 +398,15 @@ public static class StudioProjectJson
                 throw new StudioProjectInvalidException("Plan segment and take IDs must be unique across the project.");
             }
 
+            var highlightIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var highlight in OptionalArray(segment, "highlights", "plan.segments[].highlights"))
+            {
+                RequireString(highlight, "id", "plan.segments[].highlights[].id");
+                RequireString(highlight, "name", "plan.segments[].highlights[].name");
+                if (!highlightIds.Add(highlight.GetProperty("id").GetString()!))
+                    throw new StudioProjectInvalidException("Highlight IDs must be unique within their step.");
+            }
+
             foreach (var take in OptionalArray(segment, "takes", "plan.segments[].takes"))
             {
                 RequireString(take, "id", "plan.segments[].takes[].id");
@@ -727,6 +736,7 @@ public static class StudioProjectJson
                 return segment with
                 {
                     Title = segment.Title ?? string.Empty,
+                    Highlights = NonNullItems(segment.Highlights).ToArray(),
                     Capture = segment.Capture is { Region: { IsValid: false } } capture ? capture with { Region = null } : segment.Capture,
                     Takes = NonNullItems(segment.Takes).Select((take, takeIndex) => take with
                     {

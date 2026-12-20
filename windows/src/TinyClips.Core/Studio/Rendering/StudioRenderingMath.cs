@@ -71,7 +71,8 @@ public static class StudioRenderingMath
     /// instant a paused preview shows for that frame. A last partial frame is dropped, so no frame
     /// ever shows a moment outside the kept range.
     /// </summary>
-    public static IReadOnlyList<StudioExportFrame> BuildFramePlan(StudioProject project, double frameRate)
+    public static IReadOnlyList<StudioExportFrame> BuildFramePlan(StudioProject project, double frameRate,
+        StudioHighlightRange? excerpt = null)
     {
         ArgumentNullException.ThrowIfNull(project);
         if (!double.IsFinite(frameRate) || frameRate <= 0)
@@ -81,17 +82,25 @@ public static class StudioRenderingMath
 
         var map = StudioTimeMap.FromProject(project);
         var timeline = project.SchemaVersion >= 2 ? StudioTimelineProjection.Map(project) : null;
-        var frameCount = CheckedFrameCount(timeline?.Duration ?? map.OutputDuration, frameRate);
+        var duration = timeline?.Duration ?? map.OutputDuration;
+        if (excerpt is { } range && (timeline is null || !(range.Start >= 0 && range.End <= duration && range.End > range.Start)))
+            throw new StudioProjectInvalidException("The highlight is outside the edited step. Review its bounds.");
+        var frameCount = CheckedFrameCount(excerpt?.Duration ?? duration, frameRate);
         var frames = new StudioExportFrame[frameCount];
         for (var index = 0; index < frameCount; index++)
         {
-            var outputTime = (index + 0.5) / frameRate;
+            var outputTime = (excerpt?.Start ?? 0) + (index + 0.5) / frameRate;
             frames[index] = new StudioExportFrame(index, outputTime,
                 timeline?.SourcePositionAt(outputTime)?.SourceTime ?? map.OutputToSource(outputTime));
         }
 
         return frames;
     }
+
+    // Keep only PCM samples in [In, Out); the audio pump writes the result from sample zero.
+    internal static (long Start, long End) ExcerptAudio(StudioHighlightRange range, int rate, long totalSamples) =>
+        (Math.Min(totalSamples, (long)Math.Ceiling(range.Start * rate - 1e-9)),
+         Math.Min(totalSamples, (long)Math.Ceiling(range.End * rate - 1e-9)));
 
     public static int CheckedFrameCount(double outputDurationSeconds, double frameRate)
     {

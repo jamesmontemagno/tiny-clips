@@ -1498,6 +1498,40 @@ On Windows and macOS, a segment's **Export step…** action (and `studio.export`
 
 The shared fixture [segment-export.json](../shared/studio/fixtures/plan/segment-export.json) gives each step's expected clips, joins, `O`, `D`, narration, sliced cues and `mix1`.
 
+### 17.8 Saving highlights
+
+A recorded segment can have named Highlights. In the standalone step preview, mark In and Out, then replay or adjust the range and save it. The optional `plan.segments[].highlights` array is omitted when empty. An entry has this shape:
+
+```json
+{
+  "id": "highlight-picker",
+  "name": "Open the new picker",
+  "takeId": "take-demo-2",
+  "in": { "clipId": "clip-demo-a", "sourceTime": 1.5 },
+  "out": { "clipId": "clip-demo-a", "sourceTime": 6.5 }
+}
+```
+
+IDs must be distinct within a segment. IDs and names must be nonblank; source times are finite nonnegative seconds. A highlight stores neither absolute movie time nor raw media. Resolve its endpoints on the current standalone step's timeline, on the named clips and only when its take is active. In is inclusive; Out is exclusive. At a cut the In anchor belongs to the kept piece after the cut, and the Out anchor belongs to the piece before it.
+
+A different active take (even at the same length), a missing or cut-away anchor, or an empty or reversed resolved range needs review. Keep the saved highlight and ask for new bounds before using it. Switching back or undoing can restore a valid range. An edit to an earlier step does not shift the highlighted action. Creating, changing or removing a highlight does not edit the picture, audio, chapter list or full export. Highlights do not travel in plan templates.
+
+The excerpt uses the same composed picture and edited mix as the standalone preview. Standalone export applies the same narration and finished-caption review rules as Export Step. Cropping is performed in the step's edited output time, not on source media.
+
+### 17.9 Exporting a Demo Kit
+
+**Demo Kit** is an opt-in local export for a release announcement. The ordinary Studio export still defaults to a single MP4. A kit can contain any combination of:
+
+- The finished MP4.
+- A reviewed subtitle file from the full edit.
+- A silent GIF from the standalone step or a saved Highlight, fitted to the chosen byte limit.
+- A PNG of the selected frame from the full composition, including effects, annotations and redactions.
+- The reviewed public chapter text from section 17.6.
+
+The kit writes only the selected output files. It does not copy the project, sources, unused takes, scripts, notes, or capture paths, and it does not need an account or publish anything. Review what is visible in the composition and what appears in subtitle and chapter previews before exporting.
+
+Local presets remember output preferences, not project content, selections, paths or review approvals. A changed take or invalid Highlight requires reviewing the affected selection again. Review is independent of the other outputs: a failed GIF does not require exporting an already-saved MP4 again. Each output reports its own result, and retries never replace previously saved files. Kit setup and review are interactive; the Agent API's existing full-movie and standalone-step export options are unchanged.
+
 ## 18. Narration and original-audio silences (v3)
 
 V3 uses the v2 video timeline and optional plan. Adding narration or a silence upgrades an older project to at least v3 as part of that undoable edit, not on open, save or a volume change. It never lowers v4 to v3. Older readers refuse it: ignoring a silence would play sound the editor meant to omit. Event and plan-template versions do not change.

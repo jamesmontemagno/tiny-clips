@@ -9,6 +9,20 @@ public sealed class CaptureSettingsStudioTests
     private const long BytesPerGigabyte = 1024L * 1024 * 1024;
 
     [Fact]
+    public void DemoKitChoicesPersistAndResetIndependentlyOfVideoExportDefaults()
+    {
+        var settings = Create(out var service);
+        var chosen = StudioDemoKitPreset.Default with { Outputs = StudioDemoKitOutputs.Still | StudioDemoKitOutputs.Loop, LimitMb = 2 };
+        var video = settings.StudioExportQuality;
+        settings.DemoKitPreset = chosen;
+        var reopened = new CaptureSettings(service);
+        Assert.Equal(chosen, reopened.DemoKitPreset);
+        Assert.Equal(video, reopened.StudioExportQuality);
+        reopened.ResetToDefaults();
+        Assert.Equal(StudioDemoKitPreset.Default, new CaptureSettings(service).DemoKitPreset);
+    }
+
+    [Fact]
     public void Defaults_KeepOrdinaryVideoAndStudioStorageSettings()
     {
         var settings = Create(out _);

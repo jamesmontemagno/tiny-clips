@@ -173,6 +173,29 @@ public static class StudioPlanEditing
         return updated == previous ? project : StudioPlanReconciler.Reconcile(WithSegment(project, index, updated));
     }
 
+    public static StudioProject SetHighlight(StudioProject project, string segmentId, string? id, string? name, StudioHighlightRange range)
+    {
+        var plan = RequirePlan(project);
+        var index = IndexOf(plan, segmentId);
+        var segment = plan.Segments[index];
+        var highlights = (segment.Highlights ?? []).ToList();
+        var existing = highlights.FindIndex(item => item.Id == id);
+        if (id is not null && existing < 0) return project;
+        if (name is null)
+        {
+            if (existing < 0) return project;
+            highlights.RemoveAt(existing);
+        }
+        else
+        {
+            var updated = StudioStepHighlights.Mark(project, segmentId, id, name, range);
+            if (existing < 0) highlights.Add(updated);
+            else if (highlights[existing] == updated) return project;
+            else highlights[existing] = updated;
+        }
+        return WithSegment(project, index, segment with { Highlights = highlights.ToArray() });
+    }
+
     /// <summary>Moves a segment in the plan and its clips with it, keeping the timeline in plan order.</summary>
     public static StudioProject MoveSegment(StudioProject project, string segmentId, int index)
     {

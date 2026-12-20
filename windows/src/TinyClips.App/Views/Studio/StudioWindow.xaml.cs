@@ -1002,6 +1002,7 @@ public sealed partial class StudioWindow : Window
         }
 
         _isClosed = true;
+        _kitLifetime?.Cancel();
         ViewModel.DetachAnnotationClipboard();
         ViewModel.CanUseWindowClipboard = null;
         Closed -= OnClosed;
