@@ -168,6 +168,28 @@ final class StudioSegmentExportTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: movie.url), Data("saved next to the GIF".utf8))
     }
 
+    func testDemoKitDoesNotApproveStaleLoopCaptionsOrLoseRetakenHighlight() throws {
+        var (project, _) = try load()
+        let step = try XCTUnwrap(StudioSegmentExport.find(project, segmentID: "step"))
+        let highlight = try StudioSegmentExport.makeHighlight(step, id: "picker", name: "Picker", range: 0.5..<2.5)
+        project.plan?.segments[1].highlights = [highlight]
+        let root = FileManager.default.temporaryDirectory
+        let paths = StudioProjectPaths(id: project.id, projectDirectory: root, projectJSONURL: root,
+                                      screenURL: root, cameraURL: nil, eventsURL: root, posterURL: root)
+        let snapshot = StudioDemoKitSnapshot(project: project, events: StudioEvents(), paths: paths)
+        let loop = try XCTUnwrap(snapshot.loops.first { $0.id.highlight == highlight.id })
+        XCTAssertTrue(StudioFinishedCaptionTrack.wouldDrawStale(loop.step.project))
+        XCTAssertEqual(loop.movie().timeline?.finishedCaptions?.overlay.enabled, false)
+
+        var saved = project
+        saved.modifiedAt = saved.modifiedAt.addingTimeInterval(1)
+        XCTAssertEqual(snapshot, StudioDemoKitSnapshot(project: saved, events: StudioEvents(), paths: paths))
+        let retaken = try StudioPlanEditing.selectTake(project, segmentID: "step", takeID: "take-step-1")
+        let updated = StudioDemoKitSnapshot(project: retaken, events: StudioEvents(), paths: paths)
+        XCTAssertNotEqual(snapshot, updated)
+        XCTAssertNotNil(updated.loops.first { $0.id.highlight == highlight.id }?.problem)
+    }
+
     func testFinishedCaptionsNeedAReviewOfTheStepMix() throws {
         let (project, _) = try load()
         let step = try StudioSegmentExport.build(project, segmentID: "step", narrationIDs: ["n2"]).project

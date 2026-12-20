@@ -8,6 +8,29 @@ namespace TinyClips.Core.Tests;
 public sealed class StudioDemoKitTests
 {
     [Fact]
+    public async Task EditWhileEncodingPreventsPublication()
+    {
+        var folder = Directory.CreateTempSubdirectory("kit-stale-");
+        var path = Path.Combine(folder.FullName, "Demo.mp4");
+        var token = TestContext.Current.CancellationToken;
+        var editChanged = false;
+        try
+        {
+            await Assert.ThrowsAsync<StudioProjectInvalidException>(() => ScreenshotExportFile.WriteNewAsync(
+                path, async (stage, cancel) =>
+                {
+                    await File.WriteAllTextAsync(stage, "old picture", cancel);
+                    editChanged = true;
+                }, token, () =>
+                {
+                    if (editChanged) throw new StudioProjectInvalidException("Needs review");
+                }));
+            Assert.Empty(folder.EnumerateFileSystemInfos());
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Fact]
     public void SubtitlesUseOnlyTheReviewedFinishedTrackAndRejectAChangedMix()
     {
         var file = Path.Combine(AppContext.BaseDirectory, "StudioFixtures", "plan", "segment-export.json");

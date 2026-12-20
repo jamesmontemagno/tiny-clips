@@ -23,13 +23,25 @@ public sealed class StudioKitSnapshot
 
     public StudioProject Project { get; }
     public double Duration { get; }
+    internal StudioProjectPaths Paths => _paths;
     internal StudioEditableState EditableState => _editableState ??= StudioEditableState.From(Project);
     private StudioEditableState? _editableState;
-    public bool CanUseDestination(string folder)
+    public string ResolveDestination(string folder, string? savedProjectFile)
     {
-        var relative = Path.GetRelativePath(_paths.ProjectDirectory, folder);
-        return Path.IsPathRooted(relative) || relative == ".." ||
-            relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+        var resolved = StudioExportTarget.ResolvePath(folder);
+        if (!Directory.Exists(resolved))
+            throw new IOException("The Demo Kit folder no longer exists.");
+        if (IsInside(_paths.ProjectDirectory) ||
+            (savedProjectFile is not null && Path.GetDirectoryName(savedProjectFile) is { } saved && IsInside(saved)))
+            throw new IOException("Choose a Demo Kit folder outside the working and saved project folders.");
+        return resolved;
+
+        bool IsInside(string projectFolder)
+        {
+            var root = StudioExportTarget.ResolvePath(projectFolder);
+            return string.Equals(resolved, root, StringComparison.OrdinalIgnoreCase) ||
+                resolved.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     public Task<byte[]> RenderStillAsync(double time, CancellationToken token)
@@ -40,18 +52,21 @@ public sealed class StudioKitSnapshot
     }
 
     public Task<string> WriteVideoAsync(string path, VideoCodec codec, StudioExportChoice choice,
-        bool omitCaptions, CancellationToken token)
+        bool omitCaptions, CancellationToken token, Action validateCommit)
     {
-        if (Project.Timeline?.FinishedCaptions is { Active: true } && StudioFinishedCaptionTrack.IsStale(Project) && !omitCaptions)
+        if (StudioFinishedCaptionTrack.WouldDrawStale(Project) && !omitCaptions)
             throw new StudioProjectInvalidException(StudioFinishedCaptionTrack.ReviewMessage);
         var movie = omitCaptions ? StudioFinishedCaptionTrack.OmitForMovie(Project) : Project;
         return ScreenshotExportFile.WriteNewAsync(path,
-            (stage, cancel) => _exporter.ExportAsync(movie, _events, _paths, stage, codec, choice, null, cancel), token);
+            (stage, cancel) => _exporter.ExportAsync(movie, _events, _paths, stage, codec, choice, null, cancel), token, validateCommit);
     }
 
-    public Task<string> WriteGifAsync(StudioProject reviewedStep, StudioHighlightRange range, GifFitLimit limit,
-        string path, CancellationToken token) =>
-        StudioDemoKitMedia.WriteGifAsync(reviewedStep, _paths, range, limit, path, token);
+    public async Task<string> WriteGifAsync(StudioProject reviewedStep, StudioHighlightRange range, GifFitLimit limit,
+        string path, CancellationToken token, Action validateCommit)
+    {
+        var gif = await StudioDemoKitMedia.FitGifAsync(reviewedStep, _paths, range, limit, token);
+        return await gif.SaveNewAsync(path, token, validateCommit);
+    }
 
     public string Subtitles(StudioCaptionFormat format)
     {
@@ -77,7 +92,8 @@ public sealed partial class StudioEditorSession
             : null;
 
     public bool IsCurrentDemoKit(StudioKitSnapshot snapshot) =>
-        CanExport && Model is { } model
+        CanExport && Model is { } model && _paths == snapshot.Paths
+        && model.Manifest.Id == snapshot.Project.Id
         && (ReferenceEquals(model.Manifest, snapshot.Project)
             || snapshot.EditableState.ContentEquals(model.EditableState));
 }

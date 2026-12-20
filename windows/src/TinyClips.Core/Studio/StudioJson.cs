@@ -403,6 +403,15 @@ public static class StudioProjectJson
             {
                 RequireString(highlight, "id", "plan.segments[].highlights[].id");
                 RequireString(highlight, "name", "plan.segments[].highlights[].name");
+                RequireString(highlight, "takeId", "plan.segments[].highlights[].takeId");
+                foreach (var boundary in new[] { "in", "out" })
+                {
+                    var path = $"plan.segments[].highlights[].{boundary}";
+                    if (!highlight.TryGetProperty(boundary, out var anchor) || anchor.ValueKind != JsonValueKind.Object)
+                        throw new StudioProjectInvalidException($"Property {path} must be an object.");
+                    RequireString(anchor, "clipId", $"{path}.clipId");
+                    RequireNonNegativeFiniteNumber(anchor, "sourceTime", $"{path}.sourceTime");
+                }
                 if (!highlightIds.Add(highlight.GetProperty("id").GetString()!))
                     throw new StudioProjectInvalidException("Highlight IDs must be unique within their step.");
             }

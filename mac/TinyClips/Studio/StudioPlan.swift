@@ -229,7 +229,9 @@ struct StudioPlanSegment: Codable, Equatable, Sendable, Identifiable {
         takes = try container.decodeCompactArray("takes", default: [])
         let active = try container.decodeIfPresent(String.self, forKey: StudioJSONKey("activeTakeId"))
         activeTakeId = active?.isEmpty == false ? active : nil
-        highlights = try container.decodeIfPresent([StudioPlanHighlight].self, forKey: StudioJSONKey("highlights")) ?? []
+        try container.requireArrayOfObjects("highlights", path: "plan.segments[].highlights")
+        highlights = try container.decodeIfPresent([StudioPlanHighlight?].self, forKey: StudioJSONKey("highlights"))?
+            .compactMap { $0 } ?? []
         extra = try StudioJSON.decodeExtra(from: container, excluding: [
             "id", "title", "notes", "script", "status", "capture", "recording", "layout", "takes", "activeTakeId", "highlights"
         ])

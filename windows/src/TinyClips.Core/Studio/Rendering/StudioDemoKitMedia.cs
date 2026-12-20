@@ -7,8 +7,8 @@ internal static class StudioDemoKitMedia
 {
     public const int MaxGifSeconds = 30;
 
-    public static async Task<string> WriteGifAsync(StudioProject project, StudioProjectPaths paths, StudioHighlightRange range,
-        GifFitLimit limit, string destination, CancellationToken token)
+    public static async Task<GifExport> FitGifAsync(StudioProject project, StudioProjectPaths paths, StudioHighlightRange range,
+        GifFitLimit limit, CancellationToken token)
     {
         var map = StudioTimelineProjection.Map(project);
         if (!(range.Start >= 0 && range.End <= map.Duration && range.Duration > 0 && range.Duration <= MaxGifSeconds))
@@ -49,7 +49,7 @@ internal static class StudioDemoKitMedia
             .ConfigureAwait(false);
         if (result.Winner is not { } gif)
             throw new StudioProjectInvalidException($"The loop could not fit under {limit.Bytes:N0} bytes. Increase the limit or review a shorter highlight.");
-        return await gif.SaveNewAsync(destination, token).ConfigureAwait(false);
+        return gif;
 
         async Task<GifFitResult> Fit()
         {

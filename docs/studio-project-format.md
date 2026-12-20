@@ -1530,7 +1530,7 @@ The excerpt uses the same composed picture and edited mix as the standalone prev
 
 The kit writes only the selected output files. It does not copy the project, sources, unused takes, scripts, notes, or capture paths, and it does not need an account or publish anything. Review what is visible in the composition and what appears in subtitle and chapter previews before exporting.
 
-Local presets remember output preferences, not project content, selections, paths or review approvals. A changed take or invalid Highlight requires reviewing the affected selection again. Review is independent of the other outputs: a failed GIF does not require exporting an already-saved MP4 again. Each output reports its own result, and retries never replace previously saved files. Kit setup and review are interactive; the Agent API's existing full-movie and standalone-step export options are unchanged.
+Local presets remember output preferences, not project content, selections, paths or review approvals. A changed take or invalid Highlight requires reviewing the affected selection again. Finished captions that were not reviewed against the step are omitted from the silent macOS GIF preview and export. An edit made during encoding invalidates the pending output before it is published. Choose a destination outside the working and linked project folders. A failed GIF does not require exporting an already-saved MP4 again. Each output reports its own result, and retries never replace previously saved files. Kit setup and review are interactive; the Agent API's existing full-movie and standalone-step export options are unchanged.
 
 ## 18. Narration and original-audio silences (v3)
 

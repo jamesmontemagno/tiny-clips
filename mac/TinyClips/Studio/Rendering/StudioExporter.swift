@@ -66,7 +66,8 @@ enum StudioExporter {
         quality: StudioExportQuality,
         onProgress: (@Sendable (Double) -> Void)? = nil,
         destination: StudioExportDestination? = nil,
-        outputRange: Range<Double>? = nil
+        outputRange: Range<Double>? = nil,
+        validateCommit: (@MainActor @Sendable () throws -> Void)? = nil
     ) async throws -> Output {
         guard !project.isPlanOnly else { throw Error.planOnly }
         guard !StudioFinishedCaptionTrack.wouldDrawStale(project) else { throw Error.staleFinishedCaptions }
@@ -138,7 +139,17 @@ enum StudioExporter {
             try await withTaskCancellationHandler {
                 try await job.run()
                 try Task.checkCancellation()
-                if let destination { try destination.commit(staged: renderURL) }
+                if let destination {
+                    if let validateCommit {
+                        try await MainActor.run {
+                            try Task.checkCancellation()
+                            try validateCommit()
+                            try destination.commit(staged: renderURL)
+                        }
+                    } else {
+                        try destination.commit(staged: renderURL)
+                    }
+                }
             } onCancel: {
                 job.cancel()
             }

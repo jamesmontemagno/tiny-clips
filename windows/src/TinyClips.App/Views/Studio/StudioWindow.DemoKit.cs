@@ -134,7 +134,14 @@ public sealed partial class StudioWindow
             var action = KitAction.Close;
             content.Children.Add(KitText("Choose the files to save. The Studio project and its source recordings stay private."));
             var stale = !ViewModel.IsCurrentDemoKit(snapshot);
-            var validDestination = draft.Folder is { } folder && Directory.Exists(folder) && snapshot.CanUseDestination(folder);
+            var validDestination = false;
+            string? destinationError = null;
+            if (draft.Folder is { } folder)
+            {
+                try { snapshot.ResolveDestination(folder, ViewModel.SavedProjectFile); validDestination = true; }
+                catch (IOException ex) { destinationError = ex.Message; }
+                catch (UnauthorizedAccessException ex) { destinationError = ex.Message; }
+            }
             var stillBusy = false;
             if (stale)
                 content.Children.Add(new InfoBar
@@ -154,17 +161,18 @@ public sealed partial class StudioWindow
                 content.Children.Add(panels[output]);
             }
 
-            if (snapshot.Project.Timeline?.FinishedCaptions is { Active: true } && StudioFinishedCaptionTrack.IsStale(snapshot.Project))
+            if (StudioFinishedCaptionTrack.WouldDrawStale(snapshot.Project))
             {
                 var without = new CheckBox { Content = "Save MP4 without captions", IsChecked = draft.OmitVideoCaptions, MinWidth = 0 };
                 without.Checked += (_, _) => draft.OmitVideoCaptions = true;
                 without.Unchecked += (_, _) => draft.OmitVideoCaptions = false;
                 panels[StudioDemoKitOutputs.Video].Children.Add(KitText(StudioFinishedCaptionTrack.ReviewMessage));
                 panels[StudioDemoKitOutputs.Video].Children.Add(without);
-                panels[StudioDemoKitOutputs.Subtitles].Children.Add(KitText("Review finished captions on the Captions tab before saving subtitles."));
             }
-            else if (snapshot.Project.Timeline?.FinishedCaptions is not { Active: true })
+            if (snapshot.Project.Timeline?.FinishedCaptions is not { Active: true })
                 panels[StudioDemoKitOutputs.Subtitles].Children.Add(KitText("Create and review captions for the finished video on the Captions tab."));
+            else if (StudioFinishedCaptionTrack.IsStale(snapshot.Project))
+                panels[StudioDemoKitOutputs.Subtitles].Children.Add(KitText("Review finished captions on the Captions tab before saving subtitles."));
             var format = new ComboBox { Header = "Subtitle format", ItemsSource = new[] { "SRT", "WebVTT" }, SelectedIndex = (int)draft.Preset.CaptionFormat };
             format.SelectionChanged += (_, _) =>
             {
@@ -316,8 +324,8 @@ public sealed partial class StudioWindow
             var chooseFolder = new Button { Content = "Choose folder…" };
             chooseFolder.Click += (_, _) => { action = KitAction.ChooseFolder; dialog.Hide(); };
             content.Children.Add(chooseFolder);
-            if (draft.Folder is not null && !validDestination)
-                content.Children.Add(KitText("Choose an available folder outside the Studio project."));
+            if (destinationError is not null)
+                content.Children.Add(KitText(destinationError));
 
             var remember = new Button { Content = "Save choices as preset" };
             var presetStatus = KitText();
@@ -376,7 +384,7 @@ public sealed partial class StudioWindow
         if (!TryBeginPlanPrompt()) return;
         try
         {
-            var folder = draft.Folder!;
+            var folder = snapshot.ResolveDestination(draft.Folder!, ViewModel.SavedProjectFile);
             var content = new StackPanel { Spacing = 8, MinWidth = 290 };
             content.Children.Add(KitText(folder));
             var dialog = KitDialog("Demo Kit results", content);
@@ -403,8 +411,18 @@ public sealed partial class StudioWindow
                 if (batch.IsRunning) return;
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(token);
                 attempt = linked;
+                ViewModel.PropertyChanged += CancelIfStale;
                 try { await batch.RunAsync(retryFailed, Refresh, linked.Token); }
-                finally { attempt = null; }
+                finally
+                {
+                    ViewModel.PropertyChanged -= CancelIfStale;
+                    attempt = null;
+                }
+
+                void CancelIfStale(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+                {
+                    if (!ViewModel.IsCurrentDemoKit(snapshot)) linked.Cancel();
+                }
             }
             cancel.Click += (_, _) => { attempt?.Cancel(); cancel.IsEnabled = false; };
             retry.Click += async (_, _) => await RunAsync(retryFailed: true);
@@ -452,15 +470,14 @@ public sealed partial class StudioWindow
             items.Add(new StudioKitItem(title, Path.Combine(folder, name + suffix), (path, token) =>
             {
                 token.ThrowIfCancellationRequested();
-                if (!ViewModel.IsCurrentDemoKit(snapshot))
-                    throw new StudioProjectInvalidException("Needs review: the project changed. Reopen Demo Kit to review the current edit.");
+                ValidateCommit();
                 return output switch
                 {
-                    StudioDemoKitOutputs.Video => snapshot.WriteVideoAsync(path, codec, choice, draft.OmitVideoCaptions, token),
+                    StudioDemoKitOutputs.Video => snapshot.WriteVideoAsync(path, codec, choice, draft.OmitVideoCaptions, token, ValidateCommit),
                     StudioDemoKitOutputs.Subtitles => WriteText(path, snapshot.Subtitles(draft.Preset.CaptionFormat), token),
-                    StudioDemoKitOutputs.Loop when draft.Loop is { } loop => snapshot.WriteGifAsync(loop.Project, loop.Range, draft.FitLimit, path, token),
+                    StudioDemoKitOutputs.Loop when draft.Loop is { } loop => snapshot.WriteGifAsync(loop.Project, loop.Range, draft.FitLimit, path, token, ValidateCommit),
                     StudioDemoKitOutputs.Still when draft.Still is { } png =>
-                        ScreenshotExportFile.WriteNewAsync(path, (stage, cancel) => File.WriteAllBytesAsync(stage, png, cancel), token),
+                        ScreenshotExportFile.WriteNewAsync(path, (stage, cancel) => File.WriteAllBytesAsync(stage, png, cancel), token, ValidateCommit),
                     StudioDemoKitOutputs.Chapters when draft.ChapterText is { } text => WriteText(path, text + "\n", token),
                     _ => throw new StudioProjectInvalidException("Needs review: return to Demo Kit and preview this selection before exporting."),
                 };
@@ -468,7 +485,15 @@ public sealed partial class StudioWindow
         }
         return new StudioDemoKitBatch(items);
 
-        static Task<string> WriteText(string path, string text, CancellationToken token) =>
-            ScreenshotExportFile.WriteNewAsync(path, (stage, cancel) => File.WriteAllTextAsync(stage, text, cancel), token);
+        Task<string> WriteText(string path, string text, CancellationToken token) =>
+            ScreenshotExportFile.WriteNewAsync(path, (stage, cancel) => File.WriteAllTextAsync(stage, text, cancel), token, ValidateCommit);
+
+        void ValidateCommit()
+        {
+            if (!ViewModel.IsCurrentDemoKit(snapshot))
+                throw new StudioProjectInvalidException("Needs review: the project changed. Reopen Demo Kit to review the current edit.");
+            if (!string.Equals(folder, snapshot.ResolveDestination(folder, ViewModel.SavedProjectFile), StringComparison.OrdinalIgnoreCase))
+                throw new IOException("The Demo Kit folder changed. Choose it again before exporting.");
+        }
     }
 }

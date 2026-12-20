@@ -55,7 +55,6 @@ private struct StudioDemoKitSheet: View {
     @State private var snapshot: StudioDemoKitSnapshot
     @State private var revision = UUID()
     @State private var duration: Double
-    @State private var needsCaptionReview: Bool
     @State private var subtitles: [StudioResolvedCaption]
     @State private var preset = StudioDemoKitPreset.load()
     @State private var folder: URL?
@@ -90,7 +89,6 @@ private struct StudioDemoKitSheet: View {
         self.viewModel = viewModel
         _snapshot = State(initialValue: snapshot)
         _duration = State(initialValue: snapshot.duration)
-        _needsCaptionReview = State(initialValue: snapshot.needsCaptionReview)
         _subtitles = State(initialValue: snapshot.subtitles)
         _chapterDraft = State(initialValue: Self.draft(snapshot))
         _loops = State(initialValue: snapshot.loops)
@@ -107,7 +105,7 @@ private struct StudioDemoKitSheet: View {
     private var frameRequest: FrameRequest { .init(revision: revision, time: stillTime) }
     private var stillPreviewRequest: StillPreviewRequest {
         .init(frame: frameRequest, attempt: stillAttempt,
-              enabled: preset.outputs.contains(.still) && !saved(.still) && available && !needsCaptionReview)
+              enabled: preset.outputs.contains(.still) && !saved(.still) && available && !snapshot.wouldDrawStaleCaptions)
     }
     private var isRunning: Bool { task != nil }
 
@@ -234,7 +232,7 @@ private struct StudioDemoKitSheet: View {
     private func outputReview(_ output: StudioDemoKitOutput) -> some View {
         switch output {
         case .movie:
-            description(needsCaptionReview
+            description(snapshot.wouldDrawStaleCaptions
                 ? "Review the finished captions in Studio before saving the video."
                 : "The finished video, using your regular Studio export settings.")
         case .subtitles:
@@ -251,7 +249,7 @@ private struct StudioDemoKitSheet: View {
     @ViewBuilder
     private var subtitleReview: some View {
         if subtitles.isEmpty {
-            description(needsCaptionReview
+            description(snapshot.needsCaptionReview
                 ? "The mix changed. Review the finished captions in Studio before exporting subtitles."
                 : "Add a finished caption track in Studio to export subtitles timed to the final video.")
         } else {
@@ -299,15 +297,13 @@ private struct StudioDemoKitSheet: View {
 
     @ViewBuilder
     private var loopReview: some View {
-        if needsCaptionReview {
-            description("Review the finished captions in Studio before previewing the loop.")
-        } else if loops.isEmpty {
+        if loops.isEmpty {
             description("Include a recorded step to choose a loop.")
         } else {
             Picker("Use for GIF", selection: $loopID) {
                 Text("Choose a step or highlight").tag(StudioDemoKitSnapshot.Loop.ID?.none)
                 ForEach(loops) { loop in
-                    Text(verbatim: loop.title).tag(Optional(loop.id))
+                    Text(verbatim: loop.range == nil ? "\(loop.title) — Needs review" : loop.title).tag(Optional(loop.id))
                 }
             }
             HStack {
@@ -325,7 +321,10 @@ private struct StudioDemoKitSheet: View {
             if let loop = chosenLoop {
                 if let problem = loop.problem {
                     description(problem)
-                } else {
+                } else if let range = loop.range {
+                    if StudioFinishedCaptionTrack.wouldDrawStale(loop.step.project) {
+                        description("Finished captions are omitted from this silent loop because they have not been reviewed for the step.")
+                    }
                     if let loopPlayback, loopReady == loopRequest {
                         StudioDemoKitPlayer(player: loopPlayback.player)
                             .aspectRatio(16 / 9, contentMode: .fit)
@@ -342,7 +341,7 @@ private struct StudioDemoKitSheet: View {
                             }
                         }
                         .disabled(loopRequest != nil && loopReady == nil && loopError == nil)
-                        Text("\((loop.range.upperBound - loop.range.lowerBound).formatted(.number.precision(.fractionLength(0...2)))) seconds, no sound")
+                        Text("\((range.upperBound - range.lowerBound).formatted(.number.precision(.fractionLength(0...2)))) seconds, no sound")
                             .foregroundStyle(.secondary)
                     }
                     if let loopError { description(loopError) }
@@ -356,7 +355,7 @@ private struct StudioDemoKitSheet: View {
 
     @ViewBuilder
     private var stillReview: some View {
-        if needsCaptionReview {
+        if snapshot.wouldDrawStaleCaptions {
             description("Review the finished captions in Studio before choosing a still.")
         } else if duration > 0 {
             if let stillImage, stillShown == frameRequest {
@@ -431,12 +430,12 @@ private struct StudioDemoKitSheet: View {
     private func ready(_ output: StudioDemoKitOutput) -> Bool {
         guard available, folder != nil, preset.outputs.contains(output), !saved(output) else { return false }
         switch output {
-        case .movie: return !needsCaptionReview
+        case .movie: return !snapshot.wouldDrawStaleCaptions
         case .subtitles: return approvedSubtitleFormat == captionFormat && !subtitles.isEmpty
         case .gif:
             guard let loop = chosenLoop else { return false }
-            return !needsCaptionReview && loopReviewed && loopReady?.id == loop.id && loop.problem == nil
-        case .still: return !needsCaptionReview && stillShown == frameRequest && stillReviewed == frameRequest && stillImage != nil
+            return loopReviewed && loopReady?.id == loop.id && loop.problem == nil
+        case .still: return !snapshot.wouldDrawStaleCaptions && stillShown == frameRequest && stillReviewed == frameRequest && stillImage != nil
         case .chapters:
             let preview = chapterPreview
             return approvedChapterText == preview.text && preview.message == nil
@@ -463,7 +462,6 @@ private struct StudioDemoKitSheet: View {
         guard let current else { return }
         snapshot = current
         duration = current.duration
-        needsCaptionReview = current.needsCaptionReview
         subtitles = current.subtitles
         chapterDraft = Self.draft(current)
         loops = current.loops
@@ -485,7 +483,7 @@ private struct StudioDemoKitSheet: View {
         guard let loop = chosenLoop, loop.id == request.id, loop.problem == nil else { return }
         loopError = nil
         do {
-            let movie = try loop.movie()
+            let movie = loop.movie()
             let size = StudioCanvasMath.exportSize(project: movie, longSideLimit: 720)
             let playback = StudioPlayback(project: movie, events: snapshot.events, paths: snapshot.paths,
                                           renderSize: CGSize(width: size.width, height: size.height))
@@ -504,10 +502,11 @@ private struct StudioDemoKitSheet: View {
     }
 
     private func play(_ playback: StudioPlayback, loop: StudioDemoKitSnapshot.Loop, request: LoopRequest) async throws {
+        guard let range = loop.range else { throw StudioEditorInputError("This highlight needs new bounds.") }
         let player = playback.player
         player.isMuted = true
-        player.currentItem?.forwardPlaybackEndTime = VideoEditorInput.time(loop.range.upperBound)
-        let positioned = await player.seek(to: VideoEditorInput.time(loop.range.lowerBound),
+        player.currentItem?.forwardPlaybackEndTime = VideoEditorInput.time(range.upperBound)
+        let positioned = await player.seek(to: VideoEditorInput.time(range.lowerBound),
                                            toleranceBefore: .zero, toleranceAfter: .zero)
         try Task.checkCancellation()
         guard loopRequest == request else { throw CancellationError() }
@@ -574,6 +573,12 @@ private struct StudioDemoKitSheet: View {
                 AccessibilityAnnouncementService.shared.announce(error.localizedDescription, priority: .high)
                 return
             }
+            let validateCommit: @MainActor @Sendable () throws -> Void = { [viewModel] in
+                guard viewModel.demoKitSnapshot == rendered else { throw CancellationError() }
+                guard try viewModel.demoKitOutputFolder(folder) == outputFolder else {
+                    throw StudioEditorInputError("The Demo Kit folder changed. Choose it again before exporting.")
+                }
+            }
             for output in outputs {
                 if Task.isCancelled || viewModel.demoKitSnapshot != rendered { break }
                 var url: URL?
@@ -583,7 +588,8 @@ private struct StudioDemoKitSheet: View {
                     results[output] = .writing(target.url)
                     if output == .movie {
                         progress = 0
-                        try await rendered.renderMovie(to: target, choice: movieChoice, codec: movieCodec, onProgress: { value in
+                        try await rendered.renderMovie(to: target, choice: movieChoice, codec: movieCodec,
+                                                       validateCommit: validateCommit, onProgress: { value in
                             Task { @MainActor in progress = value }
                         })
                     } else {
@@ -599,7 +605,7 @@ private struct StudioDemoKitSheet: View {
                         case .chapters: data = Data((chapters + "\n").utf8)
                         case .movie: continue
                         }
-                        guard viewModel.demoKitSnapshot == rendered else { throw CancellationError() }
+                        try validateCommit()
                         try StudioDemoKitFiles.write(data, to: target)
                     }
                     results[output] = .saved(target.url)

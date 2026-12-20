@@ -68,6 +68,11 @@ struct StudioDemoKitSnapshot: Equatable, Sendable {
     let events: StudioEvents
     let paths: StudioProjectPaths
 
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.paths == rhs.paths && lhs.events == rhs.events &&
+            StudioEditableState(project: lhs.project) == StudioEditableState(project: rhs.project)
+    }
+
     var duration: Double { (try? StudioTimelineMap(project: project))?.duration ?? 0 }
 
     var chapters: [StudioPlanChapter] {
@@ -77,6 +82,8 @@ struct StudioDemoKitSnapshot: Equatable, Sendable {
     var needsCaptionReview: Bool {
         project.timeline?.finishedCaptions?.active == true && StudioFinishedCaptionTrack.isStale(project)
     }
+
+    var wouldDrawStaleCaptions: Bool { StudioFinishedCaptionTrack.wouldDrawStale(project) }
 
     var subtitles: [StudioResolvedCaption] {
         // Clip captions use a clip-local clock. Only the finished track has the full movie clock.
@@ -93,16 +100,16 @@ struct StudioDemoKitSnapshot: Equatable, Sendable {
         let id: ID
         let title: String
         let step: StudioSegmentStep
-        let range: Range<Double>
+        let range: Range<Double>?
 
         var problem: String? {
-            VideoEditorInput.Selection.problem(start: range.lowerBound, end: range.upperBound, duration: step.duration)
+            guard let range else { return "Needs review. Open Export Step to mark new bounds for this highlight." }
+            return VideoEditorInput.Selection.problem(start: range.lowerBound, end: range.upperBound, duration: step.duration)
         }
 
-        func movie() throws -> StudioProject {
+        func movie() -> StudioProject {
             guard StudioFinishedCaptionTrack.wouldDrawStale(step.project) else { return step.project }
-            let mix = try StudioFinishedCaptionTrack.fingerprint(step.project)
-            return try StudioSegmentExport.markingReviewed(step.project, reviewedMix: mix)
+            return StudioFinishedCaptionTrack.omittingForMovie(step.project)
         }
     }
 
@@ -115,8 +122,8 @@ struct StudioDemoKitSnapshot: Equatable, Sendable {
             let stepName = StudioPlanChapters.publicTitle(segment.title) ?? "Step \(index + 1)"
             let whole = Loop(id: .init(segment: segment.id, highlight: nil), title: "\(stepName) — Entire step",
                              step: step, range: 0..<step.duration)
-            return [whole] + segment.highlights.compactMap { highlight in
-                guard let range = StudioSegmentExport.highlightRange(step, highlight: highlight) else { return nil }
+            return [whole] + segment.highlights.map { highlight in
+                let range = StudioSegmentExport.highlightRange(step, highlight: highlight)
                 let name = StudioPlanChapters.publicTitle(highlight.name) ?? "Highlight"
                 return Loop(id: .init(segment: segment.id, highlight: highlight.id), title: "\(stepName) — \(name)",
                             step: step, range: range)
@@ -125,16 +132,19 @@ struct StudioDemoKitSnapshot: Equatable, Sendable {
     }
 
     func renderMovie(to target: StudioExportDestination, choice: StudioExportChoice, codec: VideoCodec,
+                     validateCommit: @escaping @MainActor @Sendable () throws -> Void,
                      onProgress: @escaping @Sendable (Double) -> Void) async throws {
         let size = StudioExportPresets.size(project: project, resolution: choice.resolution)
         try await StudioExporter.export(project: project, events: events, paths: paths, outputURL: target.url,
                                         renderSize: CGSize(width: size.width, height: size.height),
-                                        codec: codec, quality: choice.quality, onProgress: onProgress, destination: target)
+                                        codec: codec, quality: choice.quality, onProgress: onProgress, destination: target,
+                                        validateCommit: validateCommit)
     }
 
     func renderLoop(_ loop: Loop, limit: GifFitLimit) async throws -> Data {
         if let problem = loop.problem { throw StudioEditorInputError(problem) }
-        let movie = try loop.movie()
+        guard let range = loop.range else { throw StudioEditorInputError("This highlight needs new bounds.") }
+        let movie = loop.movie()
         let size = StudioCanvasMath.exportSize(project: movie, longSideLimit: 720)
         let url = TinyClipsTemporaryFiles.makeURL(fileExtension: "mp4")
         let protection = TinyClipsTemporaryFiles.protectEditorFile(url)
@@ -145,14 +155,14 @@ struct StudioDemoKitSnapshot: Equatable, Sendable {
         try await StudioExporter.export(
             project: movie, events: events, paths: paths, outputURL: url,
             renderSize: CGSize(width: size.width, height: size.height), codec: .h264, quality: .high,
-            outputRange: loop.id.highlight == nil ? nil : loop.range
+            outputRange: loop.id.highlight == nil ? nil : range
         )
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         let duration = try await asset.load(.duration).seconds
         guard let video = try await asset.loadTracks(withMediaType: .video).first else { throw GifEditorError.invalidVideo }
         let rate = Double(try await video.load(.nominalFrameRate))
         let selection = try VideoEditorInput.Selection(
-            start: 0, end: min(loop.range.upperBound - loop.range.lowerBound, duration),
+            start: 0, end: min(range.upperBound - range.lowerBound, duration),
             duration: duration, framesPerSecond: rate
         )
         let identity = try StudioProjectStore.shared.videoSourceIdentity(at: url)
