@@ -4,7 +4,9 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using TinyClips.Core.Capture;
@@ -262,8 +264,9 @@ internal sealed class ScreenshotPreviewWindow : Window
         if (_closed) return;
         _status.Text = "Couldn't complete that action.";
         _status.Visibility = Visibility.Visible;
-        Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer
-            .FromElement(_status)?.RaiseAutomationEvent(Microsoft.UI.Xaml.Automation.Peers.AutomationEvents.LiveRegionChanged);
+        var peer = FrameworkElementAutomationPeer.FromElement(_status)
+            ?? FrameworkElementAutomationPeer.CreatePeerForElement(_status);
+        peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     private static nint PreviewWindowProc(nint hwnd, uint message, nuint wParam, nint lParam, nuint id, nuint data) =>
