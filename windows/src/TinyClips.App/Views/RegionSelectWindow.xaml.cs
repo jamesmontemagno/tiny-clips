@@ -353,7 +353,8 @@ public sealed partial class RegionSelectWindow : Window
         _current = _start;
         if (_precisionTool == PrecisionTool.Color)
         {
-            SelectColor(RegionSelectionGeometry.PixelAt(_start.X, _start.Y, CurrentScale, _monitor.Width, _monitor.Height));
+            var (_, pixel) = MagnifierTarget(_monitor.Width, _monitor.Height);
+            SelectColor(pixel);
             return;
         }
         _dragging = true;

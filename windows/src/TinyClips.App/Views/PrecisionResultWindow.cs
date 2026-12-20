@@ -1,9 +1,12 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using TinyClips.Core.Capture;
+using TinyClips.Core.Models;
+using TinyClips.Core.Services;
 using Windows.System;
 
 namespace TinyClips.App;
@@ -44,11 +47,11 @@ internal sealed class PrecisionResultWindow : Window
             try
             {
                 await ClipboardService.CopyPrivateTextAsync(text);
-                status.Text = "Decoded text copied.";
+                SetStatus("Decoded text copied.");
             }
             catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException)
             {
-                status.Text = "Could not copy decoded text.";
+                SetStatus("Could not copy decoded text.");
             }
         };
         var open = new Button { Content = "Open link\u2026" };
@@ -64,17 +67,18 @@ internal sealed class PrecisionResultWindow : Window
                 CloseButtonText = "Cancel",
                 DefaultButton = ContentDialogButton.Close,
                 XamlRoot = _content.XamlRoot,
+                RequestedTheme = _content.RequestedTheme,
             };
             if (await confirmation.ShowAsync() != ContentDialogResult.Primary)
                 return;
             try
             {
                 if (!await Launcher.LaunchUriAsync(uri))
-                    status.Text = "Could not open the link.";
+                    SetStatus("Could not open the link.");
             }
             catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException)
             {
-                status.Text = "Could not open the link.";
+                SetStatus("Could not open the link.");
             }
         };
 
@@ -86,6 +90,14 @@ internal sealed class PrecisionResultWindow : Window
         AddDoneButton(actions);
         choices.SelectionChanged += (_, _) => Load(choices.SelectedIndex);
         choices.SelectedIndex = 0;
+
+        void SetStatus(string message)
+        {
+            status.Text = message;
+            var peer = FrameworkElementAutomationPeer.FromElement(status)
+                ?? FrameworkElementAutomationPeer.CreatePeerForElement(status);
+            peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }
 
         void Load(int index)
         {
@@ -99,6 +111,12 @@ internal sealed class PrecisionResultWindow : Window
     private PrecisionResultWindow(string title, int height)
     {
         Title = title;
+        _content.RequestedTheme = App.Services.GetRequiredService<ICaptureSettings>().Theme switch
+        {
+            AppTheme.Light => ElementTheme.Light,
+            AppTheme.Dark => ElementTheme.Dark,
+            _ => ElementTheme.Default,
+        };
         Content = _content;
         _content.KeyboardAccelerators.Add(new KeyboardAccelerator { Key = VirtualKey.Escape });
         _content.KeyboardAccelerators[0].Invoked += (_, args) =>

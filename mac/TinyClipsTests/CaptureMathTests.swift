@@ -175,6 +175,19 @@ final class CaptureMathTests: XCTestCase {
         XCTAssertEqual(selection.previewRegion, selection.region)
     }
 
+    func testColorKeyboardAimStartsOnHighlightedPixelInsteadOfNearestRegionEdge() {
+        let geometry = RegionMagnifierGeometry(
+            screenFrame: CGRect(x: -100, y: 0, width: 100, height: 50),
+            contentRect: CGRect(x: 2, y: 3, width: 96, height: 44),
+            scale: 2
+        )
+        let pointer = CGPoint(x: 10.4, y: 39.6)
+
+        XCTAssertEqual(geometry.imagePixel(forViewPoint: pointer), CGPoint(x: 16, y: 14))
+        XCTAssertEqual(geometry.selectionPoint(forViewPoint: pointer, picksPixel: true), RegionPixelPoint(x: 20, y: 20))
+        XCTAssertEqual(geometry.selectionPoint(forViewPoint: pointer), RegionPixelPoint(x: 21, y: 21))
+    }
+
     func testMagnifierSamplesKeyboardEdgeWithoutPointerEdgeSnapping() {
         let geometry = RegionMagnifierGeometry(
             screenFrame: CGRect(x: 0, y: 0, width: 100, height: 50),

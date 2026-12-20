@@ -49,7 +49,14 @@ struct RegionMagnifierGeometry: Equatable {
         )
     }
 
-    func selectionPoint(forViewPoint point: CGPoint) -> RegionPixelPoint {
+    func selectionPoint(forViewPoint point: CGPoint, picksPixel: Bool = false) -> RegionPixelPoint {
+        if picksPixel {
+            let pixel = imagePixel(forViewPoint: point)
+            return RegionPixelPoint(
+                x: Int((contentRect.minX * scale).rounded()) + Int(pixel.x),
+                y: Int((contentRect.minY * scale).rounded()) + Int(pixel.y)
+            )
+        }
         let edge = sourceBoundary(forViewPoint: point)
         return RegionPixelPoint(x: Int((edge.x * scale).rounded()), y: Int((edge.y * scale).rounded()))
     }
@@ -1414,13 +1421,13 @@ private class RegionSelectionView: NSView {
         return geometry.imagePixel(forViewPoint: point)
     }
 
-    private func selectPixel(at point: NSPoint, keyboard: Bool = false) {
+    private func selectPixel(at point: NSPoint) {
         guard let geometry = magnifierGeometry, let screen = window?.screen,
               let displayID = CaptureRegion.fullScreen(for: screen)?.displayID else {
             SaveService.shared.showError("The selected display is unavailable.")
             return
         }
-        let pixel = keyboard ? magnifierPixel(geometry, at: point) : geometry.imagePixel(forViewPoint: point)
+        let pixel = magnifierPixel(geometry, at: point)
         onComplete?(CaptureRegion(
             sourceRect: CGRect(x: geometry.contentRect.minX + pixel.x / geometry.scale,
                                y: geometry.contentRect.minY + pixel.y / geometry.scale,
@@ -1455,7 +1462,7 @@ private class RegionSelectionView: NSView {
         keyboardGeometryUnavailable = false
         keyboardSelectionActive = true
         keyboardSelection = RegionKeyboardSelection(
-            point: geometry.selectionPoint(forViewPoint: clampedPoint(point)),
+            point: geometry.selectionPoint(forViewPoint: clampedPoint(point), picksPixel: precisionTool?.picksPixel == true),
             width: Int((geometry.screenFrame.width * geometry.scale).rounded()),
             height: Int((geometry.screenFrame.height * geometry.scale).rounded())
         )
@@ -1488,14 +1495,14 @@ private class RegionSelectionView: NSView {
         case 49:
             guard !event.isARepeat else { return true }
             if precisionTool?.picksPixel == true {
-                selectPixel(at: keyboardAimViewPoint, keyboard: true)
+                selectPixel(at: keyboardAimViewPoint)
                 return true
             }
             placeKeyboardCorner()
             return true
         case 36, 76:
             if precisionTool?.picksPixel == true {
-                selectPixel(at: keyboardAimViewPoint, keyboard: true)
+                selectPixel(at: keyboardAimViewPoint)
                 return true
             }
             guard selection.phase == .ready, let rect = selection.region,
@@ -1512,7 +1519,7 @@ private class RegionSelectionView: NSView {
               selection.phase != .ready else { return }
         let wasAiming = selection.phase == .aiming
         let immediate = selection.placeCorner(
-            at: click.map(geometry.selectionPoint(forViewPoint:)), confirm: confirmRegionSelection
+            at: click.map { geometry.selectionPoint(forViewPoint: $0) }, confirm: confirmRegionSelection
         )
         keyboardSelection = selection
         if let immediate, let region = keyboardCaptureRegion(immediate, geometry: geometry) {
@@ -2138,7 +2145,7 @@ private class RegionSelectionView: NSView {
 
     func aimKeyboardSelection(at point: NSPoint) {
         guard let keyboardGeometry, var keyboardSelection, keyboardSelection.phase != .ready else { return }
-        keyboardSelection.aim(at: keyboardGeometry.selectionPoint(forViewPoint: point))
+        keyboardSelection.aim(at: keyboardGeometry.selectionPoint(forViewPoint: point, picksPixel: precisionTool?.picksPixel == true))
         self.keyboardSelection = keyboardSelection
         updateKeyboardAccessibilityValue()
         needsDisplay = true

@@ -18,7 +18,8 @@ In [Xcode](../CONTRIBUTING.md#project-setup), run **TinyClips** (Cmd-R). Allow s
 
 1. Open **Precision Tools → Pick Color (HEX)**. Try a sharp color boundary on both a Retina and
    a non-Retina display. The outlined magnifier cell is the pixel copied. Use the arrow keys
-   and Return to copy without the mouse, or Esc to leave the clipboard alone. RGB and HSL are
+   and Return to copy without the mouse, or click without moving the pointer after using the
+   arrows to copy the same highlighted pixel. Press Esc to leave the clipboard alone. RGB and HSL are
    available in the same menu; set a global HEX shortcut in **Settings → Shortcuts**.
 2. Choose **Measure Area** and drag, or press **S** to snap to a window or nearby edge. The
    result includes width, height, area and diagonal in capture pixels and points.

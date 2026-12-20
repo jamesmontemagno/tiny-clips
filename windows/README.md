@@ -254,7 +254,8 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   auto-refresh, archive-old-clips). Metadata is stored in `clip-metadata.json` in the app's local
   data folder; the files themselves are never modified.
 - **Precision tools** — open the tray's **Precision tools** flyout. Click a highlighted pixel, or
-  use the arrow keys and Enter, to copy its color. Drag an area to measure its width, height,
+  use the arrow keys and Enter, to copy its color. After aiming with the arrows, clicking without
+  moving the pointer copies the same highlighted pixel. Drag an area to measure its width, height,
   area and diagonal in capture pixels and DIPs; use **S** to snap to an existing target.
   Scan a selected region to read QR codes and barcodes locally with ZXing.Net; exact barcode format
   support can differ from macOS, which uses Apple Vision. Review the decoded text
