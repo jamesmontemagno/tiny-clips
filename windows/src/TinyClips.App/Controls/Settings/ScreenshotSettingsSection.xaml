@@ -222,6 +222,7 @@
                     Header="Show floating preview"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE91B;}">
                     <ToggleSwitch
+                        AutomationProperties.AutomationId="ShowScreenshotPreviewToggle"
                         AutomationProperties.Name="Show floating preview"
                         IsOn="{x:Bind ViewModel.ShowScreenshotPreview, Mode=TwoWay}" />
                 </controls:SettingsCard>
@@ -231,6 +232,7 @@
                     HeaderIcon="{ui:FontIcon Glyph=&#xE121;}"
                     IsEnabled="{x:Bind ViewModel.ShowScreenshotPreview, Mode=OneWay}">
                     <NumberBox
+                        AutomationProperties.AutomationId="ScreenshotPreviewTimeoutNumberBox"
                         AutomationProperties.Name="Dismiss after (seconds)"
                         Minimum="5"
                         Maximum="60"
