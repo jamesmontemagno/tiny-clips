@@ -3010,11 +3010,12 @@ class CaptureManager: ObservableObject {
                         timeProvider: { recorder.currentTimelineTimeIfStarted() },
                         isPaused: { [weak self = self] in self?.isRecordingPaused ?? true }
                     )
-                    if recordShortcuts, automationDevices == nil, let studioCoordinator,
-                       !studioCoordinator.startShortcutCapture(time: { [weak self = self, weak recorder] in
-                           guard let self, self.isRecording, !self.isRecordingPaused else { return nil }
+                    let captureShortcuts = recordShortcuts && automationDevices == nil
+                        && (studioCoordinator?.startShortcutCapture(time: { [weak self = self, weak recorder] in
+                           guard let self, self.isRecording, !self.isRecordingPaused, !self.isStoppingRecording else { return nil }
                            return recorder?.currentTimelineTimeIfStarted()?.seconds
-                       }) {
+                       }) == true)
+                    if recordShortcuts, studioCoordinator != nil, !captureShortcuts {
                         SaveService.shared.showNotice("Shortcut capture is unavailable. The Studio recording will continue.")
                     }
                     self.recordingMicrophoneEnabled = false
@@ -3047,7 +3048,8 @@ class CaptureManager: ObservableObject {
                         recordMicrophone: microphone,
                         selectedMicrophoneID: selectedMicrophoneID,
                         requestMicrophonePermission: automationDevices == nil,
-                        showsCursor: !(studioCoordinator?.drawsPointer ?? false)
+                        showsCursor: !(studioCoordinator?.drawsPointer ?? false),
+                        keepsFinalScreenFrame: captureShortcuts
                     )
                     guard self.isRecording,
                           self.activeRecordingSessionID == sessionID,
@@ -3635,6 +3637,9 @@ class CaptureManager: ObservableObject {
         let gifWriterAtStop = gifWriter
         let studioCoordinatorAtStop = studioRecordingCoordinator
         studioCoordinatorAtStop?.stopCursorSampling()
+        studioCoordinatorAtStop?.stopShortcutCapture()
+        let shortcutScreenEnd = studioCoordinatorAtStop?.hasShortcutSamples == true
+            ? videoRecorderAtStop?.currentTimelineTimeIfStarted() : nil
 
         let capturedMouseClickData = stopMouseClickMonitoring()
         let shortVideoIndicatorBypassThreshold: TimeInterval = 120
@@ -3746,7 +3751,7 @@ class CaptureManager: ObservableObject {
                 let recordingDuration = recorder.isMicrophoneCaptureActive ? recorder.currentTimelineTime().seconds : 0
                 savedVideoURL = try await (
                     streamFailureMessage == nil
-                        ? recorder.stop()
+                        ? recorder.stop(holdingScreenThrough: shortcutScreenEnd)
                         : recorder.finishAfterStreamFailure()
                 )
                 if let savedVideoURL, let warning = await recorder.microphoneWarningAfterStop(

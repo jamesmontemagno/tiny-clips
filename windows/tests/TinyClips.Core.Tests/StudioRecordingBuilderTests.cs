@@ -9,13 +9,25 @@ public sealed class StudioRecordingBuilderTests
     [Theory]
     [InlineData(0x41u, false, false, false, false, null)]
     [InlineData(0x41u, false, false, true, false, null)]
-    [InlineData(0x45u, true, true, false, true, null)]
+    [InlineData(0x51u, true, true, false, true, null)]
+    [InlineData(0x73u, false, true, false, false, "Alt+F4")]
+    [InlineData(0x74u, false, false, false, false, "F5")]
+    [InlineData(0x08u, true, false, false, false, "Ctrl+Backspace")]
+    [InlineData(0x24u, true, false, false, false, "Ctrl+Home")]
     [InlineData(0x43u, true, false, false, false, "Ctrl+C")]
     [InlineData(0x28u, false, false, false, false, "Down")]
     [InlineData(0x09u, false, true, true, false, "Alt+Shift+Tab")]
     public void ShortcutLabels_ExcludeNormalTypingAndAltGr(
-        uint key, bool control, bool alt, bool shift, bool rightAlt, string? expected) =>
-        Assert.Equal(expected, StudioShortcutMonitor.FormatLabel(key, control, alt, shift, false, rightAlt));
+        uint key, bool control, bool alt, bool shift, bool producesText, string? expected) =>
+        Assert.Equal(expected, StudioShortcutMonitor.FormatLabel(key, control, alt, shift, false, producesText));
+
+    [Fact]
+    public void ShortcutLabels_UseLayoutPunctuationOnlyWithAShortcutModifier()
+    {
+        Assert.Equal("Ctrl+/", StudioShortcutMonitor.FormatLabel(0xBF, true, false, false, false, false, "/"));
+        Assert.Equal("Ctrl+-", StudioShortcutMonitor.FormatLabel(0xBD, true, false, false, false, false, "-"));
+        Assert.Null(StudioShortcutMonitor.FormatLabel(0xBF, false, false, true, false, false, "/"));
+    }
 
     [Fact]
     public void ShortcutAnnotations_EndAtNextShortcutTimeoutOrPlayableEnd()

@@ -29,6 +29,7 @@ final class StudioRecordingCoordinator {
     private var shortcutSource: CFRunLoopSource?
     private var shortcutSamples: [StudioShortcutSample] = []
     private var shortcutTime: (() -> Double?)?
+    var hasShortcutSamples: Bool { !shortcutSamples.isEmpty }
     private var completedProjectID: String?
     private var keepsUnfinishedFolder = false
 
@@ -158,11 +159,22 @@ final class StudioRecordingCoordinator {
         case kVK_RightArrow: key = "Right"
         case kVK_UpArrow: key = "Up"
         case kVK_DownArrow: key = "Down"
+        case kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10, kVK_F11, kVK_F12:
+            guard let name = HotKeyBinding.keyCodeToDisplayString(keyCode) else { return nil }
+            key = name
+        case kVK_F13: key = "F13"
+        case kVK_F14: key = "F14"
+        case kVK_F15: key = "F15"
+        case kVK_F16: key = "F16"
+        case kVK_F17: key = "F17"
+        case kVK_F18: key = "F18"
+        case kVK_F19: key = "F19"
+        case kVK_F20: key = "F20"
         default:
             // Shift and Option can produce ordinary text, even in combination.
             guard flags.contains(.maskCommand) || flags.contains(.maskControl),
                   let name = HotKeyBinding.keyCodeToDisplayString(keyCode),
-                  name.count == 1 || name == "Space" || name.hasPrefix("F") else { return nil }
+                  name.count == 1 || name == "Space" else { return nil }
             key = name
         }
         var parts: [String] = []

@@ -122,6 +122,7 @@ class StartRecordingPanel: NSPanel {
             segmentNotices: segment?.notices ?? [],
             gifCapacity: captureType == .gif ? gifCapacity : nil,
             gifNotice: gifNotice,
+            isSetupWindow: { [weak self] window in window === self },
             onStart: { [weak self] systemAudio, microphone, webcam, mouseClicksEnabled, shortcuts, videoTimeLimitMinutes, gifDuration in
                 guard let panel = self, let onStart = panel.onStart else { return }
                 panel.onStart = nil
@@ -203,6 +204,7 @@ private struct StartRecordingView: View {
     let gifCapacity: GifCapacity?
     /// Why the last Record was refused because the GIF no longer fit.
     let gifNotice: String?
+    let isSetupWindow: (NSWindow) -> Bool
     let onStart: (Bool, StartRecordingPanel.MicrophoneSelection, StartRecordingPanel.WebcamSelection, Bool, Bool, Int, GifTakeDuration) -> Void
     let onCancel: () -> Void
 
@@ -359,6 +361,11 @@ private struct StartRecordingView: View {
             // toggle they intended to enable once access has been granted.
             reapplyPendingPermissionsOnReturn()
             updateMicrophonePreview()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
+            if let window = notification.object as? NSWindow, isSetupWindow(window) {
+                reapplyShortcutPermissionOnReturn()
+            }
         }
         .background {
             RoundedRectangle(cornerRadius: 10)
@@ -692,10 +699,7 @@ private struct StartRecordingView: View {
     /// denied permission, now that the app is active again and the permission may
     /// have been granted in System Settings.
     private func reapplyPendingPermissionsOnReturn() {
-        if shortcutPermissionMissing, CGPreflightListenEventAccess() {
-            shortcutPermissionMissing = false
-            recordShortcuts = true
-        }
+        reapplyShortcutPermissionOnReturn()
 
         if pendingWebcamEnable,
            AVCaptureDevice.authorizationStatus(for: .video) == .authorized {
@@ -708,6 +712,13 @@ private struct StartRecordingView: View {
            AVCaptureDevice.authorizationStatus(for: .audio) == .authorized {
             pendingMicrophoneEnable = false
             microphone = true
+        }
+    }
+
+    private func reapplyShortcutPermissionOnReturn() {
+        if shortcutPermissionMissing, CGPreflightListenEventAccess() {
+            shortcutPermissionMissing = false
+            recordShortcuts = true
         }
     }
 

@@ -61,8 +61,7 @@ internal sealed class StudioShortcutMonitor(Func<double?> activeTime) : IDisposa
             var key = Marshal.PtrToStructure<KeyboardData>(data);
             // Low-level hooks run before the new key state is applied.
             if ((key.Flags & Injected) == 0 && !IsDown((int)key.VirtualKey)
-                && FormatLabel(key.VirtualKey, IsDown(0x11), IsDown(0x12), IsDown(0x10),
-                    IsDown(0x5B) || IsDown(0x5C), IsDown(0xA5)) is { } label)
+                && FormatKey(key) is { } label)
             {
                 lock (_gate)
                 {
@@ -76,10 +75,58 @@ internal sealed class StudioShortcutMonitor(Func<double?> activeTime) : IDisposa
 
     private static bool IsDown(int key) => GetAsyncKeyState(key) < 0;
 
-    internal static string? FormatLabel(uint key, bool control, bool alt, bool shift, bool windows, bool rightAlt)
+    private static string? FormatKey(KeyboardData key)
     {
-        // AltGr can produce typed text and is often reported as Ctrl+Alt.
-        if (rightAlt)
+        var control = IsDown(0x11);
+        var alt = IsDown(0x12);
+        var shift = IsDown(0x10);
+        var windows = IsDown(0x5B) || IsDown(0x5C);
+        var checkText = !windows && alt && (control || IsDown(0xA5));
+        var punctuation = key.VirtualKey is >= 0xBA and <= 0xC0 or >= 0xDB and <= 0xDF or 0xE2;
+        nint layout = 0;
+        if (checkText || (punctuation && (control || alt || windows)))
+        {
+            var foreground = GetForegroundWindow();
+            var thread = foreground == 0 ? 0 : GetWindowThreadProcessId(foreground, 0);
+            if (thread != 0)
+                layout = GetKeyboardLayout(thread);
+        }
+
+        var mapped = punctuation && layout != 0 ? MapVirtualKeyEx(key.VirtualKey, 2, layout) & 0xFFFF : 0;
+        var punctuationLabel = mapped != 0 && !char.IsControl((char)mapped) ? ((char)mapped).ToString() : null;
+        var producesText = checkText && (layout == 0 || ProducesText(key, layout, control, shift));
+        return FormatLabel(key.VirtualKey, control, alt, shift, windows, producesText, punctuationLabel);
+    }
+
+    private static unsafe bool ProducesText(KeyboardData key, nint layout, bool control, bool shift)
+    {
+        Span<byte> state = stackalloc byte[256];
+        state.Clear();
+        state[0x10] = shift ? (byte)0x80 : (byte)0;
+        state[0x11] = control ? (byte)0x80 : (byte)0;
+        state[0x12] = 0x80;
+        for (var modifier = 0xA0; modifier <= 0xA5; modifier++)
+            state[modifier] = IsDown(modifier) ? (byte)0x80 : (byte)0;
+
+        Span<char> output = stackalloc char[8];
+        fixed (byte* keys = state)
+        fixed (char* chars = output)
+        {
+            // Bit 2 prevents changing the layout's dead-key state.
+            var length = ToUnicodeEx(key.VirtualKey, key.ScanCode, keys, chars, output.Length, 4, layout);
+            if (length < 0)
+                return true;
+            foreach (var character in output[..Math.Min(length, output.Length)])
+                if (!char.IsControl(character))
+                    return true;
+            return false;
+        }
+    }
+
+    internal static string? FormatLabel(uint key, bool control, bool alt, bool shift, bool windows,
+        bool producesText, string? punctuationLabel = null)
+    {
+        if (producesText)
             return null;
 
         var label = key switch
@@ -91,11 +138,18 @@ internal sealed class StudioShortcutMonitor(Func<double?> activeTime) : IDisposa
             0x26 => "Up",
             0x27 => "Right",
             0x28 => "Down",
+            >= 0x70 and <= 0x87 => "F" + (key - 0x6F),
             _ when !(control || alt || windows) => null,
             >= 0x30 and <= 0x39 or >= 0x41 and <= 0x5A => ((char)key).ToString(),
             0x20 => "Space",
-            >= 0x70 and <= 0x87 => "F" + (key - 0x6F),
-            _ => null,
+            0x08 => "Backspace",
+            0x21 => "Page Up",
+            0x22 => "Page Down",
+            0x23 => "End",
+            0x24 => "Home",
+            0x2D => "Insert",
+            0x2E => "Delete",
+            _ => punctuationLabel,
         };
         if (label is null)
             return null;
@@ -190,6 +244,17 @@ internal sealed class StudioShortcutMonitor(Func<double?> activeTime) : IDisposa
     private static extern nint CallNextHookEx(nint hook, int code, nint message, nint data);
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint window, nint processId);
+    [DllImport("user32.dll")]
+    private static extern nint GetKeyboardLayout(uint threadId);
+    [DllImport("user32.dll", EntryPoint = "MapVirtualKeyExW")]
+    private static extern uint MapVirtualKeyEx(uint code, uint mapType, nint layout);
+    [DllImport("user32.dll")]
+    private static extern unsafe int ToUnicodeEx(uint key, uint scanCode, byte* state, char* output,
+        int capacity, uint flags, nint layout);
     [DllImport("user32.dll", SetLastError = true)]
     private static extern int GetMessage(out Message message, nint window, uint first, uint last);
     [DllImport("user32.dll")]

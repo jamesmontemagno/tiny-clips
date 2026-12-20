@@ -1,8 +1,57 @@
 import Carbon.HIToolbox
+import AVFoundation
+import CoreMedia
 import XCTest
 @testable import TinyClips
 
 final class StudioCaptureEventsTests: XCTestCase {
+    func testStaticScreenFinalFrameExtendsTheVideoTrack() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64
+        ])
+        writer.add(input)
+
+        var pixels: CVPixelBuffer?
+        XCTAssertEqual(CVPixelBufferCreate(nil, 64, 64, kCVPixelFormatType_32BGRA, nil, &pixels), kCVReturnSuccess)
+        let image = try XCTUnwrap(pixels)
+        var format: CMVideoFormatDescription?
+        XCTAssertEqual(CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: image,
+                                                                     formatDescriptionOut: &format), noErr)
+        let start = CMTime(value: 10, timescale: 1)
+        let end = CMTime(value: 15, timescale: 1)
+        let frameDuration = CMTime(value: 1, timescale: 60)
+        let description = try XCTUnwrap(format)
+        var timing = CMSampleTimingInfo(duration: frameDuration, presentationTimeStamp: start, decodeTimeStamp: .invalid)
+        var sample: CMSampleBuffer?
+        XCTAssertEqual(CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: image,
+                                                                 formatDescription: description,
+                                                                 sampleTiming: &timing,
+                                                                 sampleBufferOut: &sample), noErr)
+        let firstFrame = try XCTUnwrap(sample)
+        let hold = try XCTUnwrap(VideoRecorder.screenEndFrame(firstFrame, at: end, frameDuration: frameDuration))
+
+        guard writer.startWriting() else { return XCTFail(String(describing: writer.error)) }
+        writer.startSession(atSourceTime: start)
+        guard input.append(firstFrame), input.append(hold) else {
+            writer.cancelWriting()
+            return XCTFail("Could not append the static screen frames: \(String(describing: writer.error))")
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        XCTAssertEqual(writer.status, .completed)
+
+        let tracks = try await AVURLAsset(url: url).loadTracks(withMediaType: .video)
+        let track = try XCTUnwrap(tracks.first)
+        let playableSeconds = try await track.load(.timeRange).duration.seconds
+        XCTAssertGreaterThanOrEqual(playableSeconds, 5)
+        XCTAssertLessThanOrEqual(playableSeconds, 5 + 1.0 / 30)
+        let labels = StudioShortcutSample.annotations([.init(time: 4.75, label: "Tab")], duration: playableSeconds)
+        XCTAssertEqual(labels.map(\.text), ["Tab"])
+    }
+
     @MainActor
     func testShortcutFilterNeverTreatsShiftAndOptionTypingAsShortcuts() {
         XCTAssertNil(StudioRecordingCoordinator.shortcutLabel(keyCode: kVK_ANSI_A, flags: []))
@@ -10,6 +59,8 @@ final class StudioCaptureEventsTests: XCTestCase {
         XCTAssertEqual(StudioRecordingCoordinator.shortcutLabel(keyCode: kVK_Escape, flags: []), "Esc")
         XCTAssertEqual(StudioRecordingCoordinator.shortcutLabel(keyCode: kVK_Tab, flags: [.maskCommand]), "Command+Tab")
         XCTAssertEqual(StudioRecordingCoordinator.shortcutLabel(keyCode: kVK_LeftArrow, flags: [.maskShift]), "Shift+Left")
+        XCTAssertEqual(StudioRecordingCoordinator.shortcutLabel(keyCode: kVK_F5, flags: []), "F5")
+        XCTAssertEqual(StudioRecordingCoordinator.shortcutLabel(keyCode: kVK_F15, flags: []), "F15")
     }
 
     func testShortcutsBecomeEditableAnnotationsClippedToThePlayableScreen() throws {
