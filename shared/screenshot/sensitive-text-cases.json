@@ -39,6 +39,30 @@
     ]
   },
   {
+    "text": "Card 4111 1111 1111 1111 12/27; card 4111 1111 1111 1111 123. card 4111111111111111 123; phone 0086 1380 0138 000.",
+    "expected": [
+      { "kind": "Payment card", "text": "4111 1111 1111 1111" },
+      { "kind": "Payment card", "text": "4111 1111 1111 1111" },
+      { "kind": "Payment card", "text": "4111111111111111" },
+      { "kind": "Phone number", "text": "0086 1380 0138 000" }
+    ]
+  },
+  {
+    "text": "OPENAI_API_KEY=abcdefghijkl1234567; X-API-Key: 0123456789abcdef0123; Bearer abcdefghijkl~mnopqrstuvwxyz; client_secret=\"abcdefghijklmnop~secret\"; notapikey=abcdefghijkl1234567.",
+    "expected": [
+      { "kind": "API key or token", "text": "abcdefghijkl1234567" },
+      { "kind": "API key or token", "text": "0123456789abcdef0123" },
+      { "kind": "API key or token", "text": "abcdefghijkl~mnopqrstuvwxyz" },
+      { "kind": "API key or token", "text": "abcdefghijklmnop~secret" }
+    ]
+  },
+  {
+    "text": "Date: 2026-10-30, next \"2026-10-30\"; (30-10-2026); call 555-0123.",
+    "expected": [
+      { "kind": "Phone number", "text": "555-0123" }
+    ]
+  },
+  {
     "text": "api_key=short; ghp_0000; key=************; 2026-1-2; 999.0.2.12; 2001:::1; ::ffff:192.168.001.1",
     "expected": []
   }

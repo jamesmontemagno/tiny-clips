@@ -24,6 +24,22 @@ public sealed class SensitiveTextDetectorTests
     }
 
     [Fact]
+    public void SplitTokenPunctuationCoversTheWholeValue()
+    {
+        IReadOnlyList<SensitiveTextWord>[] lines =
+        [
+            [new("Bearer", new Rect(5, 10, 20, 10)), new("abcdefghijkl", new Rect(30, 10, 28, 10)),
+             new("-", new Rect(59, 10, 3, 10)), new("mnopqr", new Rect(63, 10, 18, 10)),
+             new("~", new Rect(82, 10, 3, 10)), new("stuvwx", new Rect(86, 10, 18, 10))],
+        ];
+        var match = Assert.Single(SensitiveTextDetector.Detect(lines, 120, 100, 120, 100,
+            TestContext.Current.CancellationToken));
+        Assert.Equal("API key or token", match.Kind);
+        Assert.Equal("abcdefghijkl-mnopqr~stuvwx", match.Text);
+        Assert.Equal(new Rect(28, 8, 78, 14), match.Bounds);
+    }
+
+    [Fact]
     public void SpaceSeparatedCardCoversEveryOcrWord()
     {
         IReadOnlyList<SensitiveTextWord>[] lines =

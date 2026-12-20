@@ -50,13 +50,15 @@ public static class SensitiveTextDetector
             var text = new StringBuilder();
             var spans = new List<(int Start, int End, Rect Bounds)>();
             string? previous = null;
-            foreach (var word in words)
+            for (var i = 0; i < words.Count; i++)
             {
+                var word = words[i];
                 // OCR sometimes splits address punctuation into separate words. Join only explicit
                 // punctuation, not arbitrary neighboring words (which creates false positives).
                 var joinsAddress = word.Text is "@" or "." or ":" || previous is "@" or "." or ":" ||
                     word.Text.StartsWith('@') || (previous?.EndsWith('@') ?? false);
-                var joinsPrevious = query is null ? joinsAddress : word.Text is "." or "," or ":" or ";" or "!" or "?";
+                var joinsToken = IsSplitTokenPunctuation(words, i) || IsSplitTokenPunctuation(words, i - 1);
+                var joinsPrevious = query is null ? joinsAddress || joinsToken : word.Text is "." or "," or ":" or ";" or "!" or "?";
                 if (text.Length > 0 && !joinsPrevious) text.Append(' ');
                 var start = text.Length;
                 text.Append(word.Text);
@@ -65,7 +67,6 @@ public static class SensitiveTextDetector
             }
             var line = text.ToString();
             var occupied = new List<(int Start, int End)>();
-            var cardCandidates = new List<(int Start, int End)>();
             var lineSuggestions = new List<(int Start, SensitiveTextSuggestion Suggestion)>();
             if (query is not null)
                 Add(query, "Name or phrase", "1");
@@ -86,14 +87,9 @@ public static class SensitiveTextDetector
                     var end = start + match.Length;
                     if (!match.Success || (query is not null && (IsWordAt(line, start - 1) || IsWordAt(line, end))))
                         continue;
-                    if (kind == PaymentCard)
-                    {
-                        cardCandidates.Add((start, end));
-                        if (!PassesLuhn(match.Value)) continue;
-                    }
+                    if (kind == PaymentCard && !PassesLuhn(match.Value)) continue;
                     if (kind == IpAddress && !IsIpAddress(match.Value)) continue;
-                    if (kind == PhoneNumber && (!IsPhone(match.Value) ||
-                        cardCandidates.Any(s => s.Start < end && s.End > start))) continue;
+                    if (kind == PhoneNumber && !IsPhone(match.Value)) continue;
                     if (occupied.Any(s => s.Start < end && s.End > start)) continue;
                     var boxes = spans.Where(s => s.Start < end && s.End > start)
                         .Select(s => s.Bounds).ToArray();
@@ -111,6 +107,16 @@ public static class SensitiveTextDetector
             }
         }
         return suggestions;
+    }
+
+    private static bool IsSplitTokenPunctuation(IReadOnlyList<SensitiveTextWord> words, int index)
+    {
+        if (index < 1 || index >= words.Count - 1 || words[index].Text is not ("-" or "~")) return false;
+        var left = words[index - 1].Text;
+        var right = words[index + 1].Text;
+        return left.Length > 0 && right.Length > 0 &&
+            char.IsAsciiLetterOrDigit(left[^1]) && char.IsAsciiLetterOrDigit(right[0]) &&
+            (left.Any(char.IsAsciiLetter) || right.Any(char.IsAsciiLetter));
     }
 
     private static bool PassesLuhn(string value)

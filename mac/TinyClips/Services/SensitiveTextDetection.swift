@@ -65,7 +65,6 @@ enum SensitiveTextDetection {
 
     static func matches(in text: String) throws -> [SensitiveTextMatch] {
         var matches: [SensitiveTextMatch] = []
-        var cardCandidates: [NSRange] = []
         let textRange = NSRange(text.startIndex..., in: text)
         for (rule, regex) in try rules.get() {
             for result in regex.matches(in: text, range: textRange) {
@@ -74,13 +73,11 @@ enum SensitiveTextDetection {
                 let value = text[bounds]
                 switch rule.kind {
                 case .paymentCard:
-                    cardCandidates.append(range)
                     guard passesLuhn(value) else { continue }
                 case .ipAddress:
                     guard isIPAddress(value) else { continue }
                 case .phone:
-                    guard isPhone(value),
-                          !cardCandidates.contains(where: { NSIntersectionRange($0, range).length > 0 }) else { continue }
+                    guard isPhone(value) else { continue }
                 default:
                     break
                 }
