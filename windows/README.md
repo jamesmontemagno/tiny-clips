@@ -66,8 +66,10 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   and each frame keeps its real timing.
 - **GIF editor** — Set In and Out below the preview, using the trim handles or `Ctrl`/`Shift` +
   left/right arrow on the trim bar. **Crop** enlarges the preview and applies to the whole loop.
-  Arrows move the crop, `Shift` + arrows resize, `Enter` applies, and `Esc` cancels. **Export frame**
-  saves the displayed frame as a PNG. **Output speed** changes playback and the saved GIF.
+  Arrows move the crop, `Shift` + arrows resize, `Enter` applies, and `Esc` cancels. **Copy frame**
+  (`Ctrl+C`) copies the displayed **Edited** or **Fitted** image without saving a file. **Export frame**
+  saves it as a PNG. Both use the applied crop at image resolution, ignoring zoom and pan.
+  **Output speed** changes playback and the saved GIF.
   **Save a copy** writes a new GIF even with every frame selected. Open **Original** (the file
   icon when space is tight) to **Keep original** and close without saving edits, or **Delete
   original…** after confirmation. For a video selection, **Save GIF** returns to the video with
@@ -79,7 +81,7 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   source frames. Check the fitted dimensions, frame count, duration and **File size** beside
   **Save fitted copy**. Hover over the size for the exact byte count. Save writes that file,
   strictly under the limit. If none fit, use **Adjust** to crop, shorten the selection, raise
-  the limit, or turn it off. Fitting is UI-only. [Timing and fitting](../docs/macos-gif-timing.md)
+  the limit, or turn it off. Fitting and frame copying are UI-only. [Timing and fitting](../docs/macos-gif-timing.md)
 - **Recording indicator** — a floating always-on-top panel shows the elapsed time and a Stop button
   (with the stop hotkey) while recording.
 - **Screenshot outputs** — independently save to disk, copy to the clipboard, or open the editor

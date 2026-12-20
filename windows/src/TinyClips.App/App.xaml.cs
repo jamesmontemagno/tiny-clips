@@ -4686,9 +4686,9 @@ public partial class App : Application
         _recordingClockOwner = null;
     }
 
-    private async Task FinalizeClipAsync(string path, CaptureType type, string? detail = null)
+    private async Task FinalizeClipAsync(string path, CaptureType type, string? detail = null, bool preserveClipboard = false)
     {
-        await CopyToClipboardAsync(path, type);
+        if (!preserveClipboard) await CopyToClipboardAsync(path, type);
         var settings = Services.GetRequiredService<ICaptureSettings>();
         if (settings.ShowInExplorer)
         {
@@ -4772,8 +4772,10 @@ public partial class App : Application
     {
         if (type == CaptureType.Gif)
         {
-            ShowGifEditor(new GifTrimmerWindow(path),
-                result => OnTrimmerCompleted(path, result, isRecentCapture),
+            var gifTrimmer = new GifTrimmerWindow(path);
+            ShowGifEditor(gifTrimmer,
+                result => OnTrimmerCompleted(path, result, isRecentCapture,
+                    preserveClipboard: result is null && gifTrimmer.HasCopiedFrame),
                 isRecentCapture ? null : () => ReopenPickerAfterCaptureIfNeeded(type, pickerInitiated));
             return;
         }
@@ -4850,7 +4852,8 @@ public partial class App : Application
     private Task OnTrimmerCompleted(
         string sourcePath,
         string? trimmedPath,
-        bool isRecentCapture)
+        bool isRecentCapture,
+        bool preserveClipboard = false)
     {
         var completion = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -4868,7 +4871,7 @@ public partial class App : Application
                     var detail = type == CaptureType.Video && !string.IsNullOrEmpty(trimmedPath)
                         ? "New copy. Original kept unchanged."
                         : null;
-                    await FinalizeClipAsync(path, type, detail);
+                    await FinalizeClipAsync(path, type, detail, preserveClipboard);
                     if (!string.IsNullOrEmpty(trimmedPath))
                     {
                         Services.GetRequiredService<IRecentCaptureService>().Record(path, type);
