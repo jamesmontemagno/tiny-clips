@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage.CIFilterBuiltins
 import CoreMedia
 import SwiftUI
 import XCTest
@@ -16,6 +17,34 @@ final class CaptureMathTests: XCTestCase {
         let region = CaptureRegion(sourceRect: CGRect(x: 10, y: 10, width: 3, height: 4), displayID: 7, scaleFactor: 2)
         XCTAssertEqual(region.precisionMeasurement,
                        "6 × 8 px · 48 px²\n3.00 × 4.00 pt · 12.00 pt²\nDiagonal: 10.00 px · 5.00 pt")
+    }
+
+    func testPrecisionBarcodeReadsQRAndLinearCodes() throws {
+        let qr = CIFilter.qrCodeGenerator()
+        qr.message = Data("https://example.com/".utf8)
+        let linear = CIFilter.code128BarcodeGenerator()
+        linear.message = Data("Tiny Clips".utf8)
+        linear.quietSpace = 12
+        let context = CIContext()
+
+        for (output, expected) in [(qr.outputImage, "https://example.com/"), (linear.outputImage, "Tiny Clips")] {
+            let code = try XCTUnwrap(output).transformed(by: CGAffineTransform(scaleX: 4, y: 4))
+            let bounds = code.extent.insetBy(dx: -16, dy: -16)
+            let background = CIImage(color: CIColor(red: 1, green: 1, blue: 1)).cropped(to: bounds)
+            let blank = try XCTUnwrap(context.createCGImage(background, from: bounds))
+            let image = try XCTUnwrap(context.createCGImage(code.composited(over: background), from: bounds))
+            XCTAssertEqual(try PrecisionBarcode.read(from: blank), [])
+            XCTAssertEqual(try PrecisionBarcode.read(from: image), [expected])
+        }
+    }
+
+    func testPrecisionBarcodeOffersOnlyCredentialFreeWebLinks() {
+        for text in ["https://example.com/path", "http://example.org/"] {
+            XCTAssertEqual(PrecisionBarcode.webLink(in: text)?.absoluteString, text)
+        }
+        for text in ["example.com", "https:///path", "https://user:password@example.com", "file:///tmp/test", "mailto:hello@example.com"] {
+            XCTAssertNil(PrecisionBarcode.webLink(in: text), text)
+        }
     }
 
     func testFrozenCropUsesOriginalRetinaPixelsAndRejectsStaleSelection() throws {

@@ -22,8 +22,12 @@ In [Xcode](../CONTRIBUTING.md#project-setup), run **TinyClips** (Cmd-R). Allow s
    available in the same menu; set a global HEX shortcut in **Settings → Shortcuts**.
 2. Choose **Measure Area** and drag, or press **S** to snap to a window or nearby edge. The
    result includes width, height, area and diagonal in capture pixels and points.
-3. Choose **Read QR or Barcode** and select a region. Review the decoded text before copying
-   or confirming a web link. None of these tools writes a clip or exposes the result to agents.
+3. Choose **Read QR or Barcode** and select a region containing a QR code and a linear barcode.
+   Use **Previous Code** and **Next Code** to revisit results and **Copy** to copy decoded text.
+   For a web link, verify that **Open Link…** shows the URL and that Cancel does not launch the
+   browser. Repeat with keyboard navigation and VoiceOver. Decoding uses Apple Vision; the exact
+   barcode formats supported can differ from Windows' ZXing.Net. None of these tools writes a clip
+   or exposes the result to agents.
 
 ## One recording, three outputs
 

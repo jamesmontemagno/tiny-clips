@@ -1563,6 +1563,10 @@ private class RegionSelectionView: NSView {
 
     private func updateKeyboardAccessibilityValue() {
         guard let selection = keyboardSelection else { return }
+        if precisionTool?.picksPixel == true {
+            setAccessibilityValue("X \(selection.point.x), Y \(selection.point.y). Press Return or Space to copy the color.")
+            return
+        }
         let dimensions = selection.previewRegion.map { "\($0.width) by \($0.height)" } ?? "0 by 0"
         let stage: String
         switch selection.phase {

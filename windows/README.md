@@ -256,7 +256,8 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
 - **Precision tools** — open the tray's **Precision tools** flyout. Click a highlighted pixel, or
   use the arrow keys and Enter, to copy its color. Drag an area to measure its width, height,
   area and diagonal in capture pixels and DIPs; use **S** to snap to an existing target.
-  Scan a selected region to read QR codes and barcodes locally. Review the decoded text
+  Scan a selected region to read QR codes and barcodes locally with ZXing.Net; exact barcode format
+  support can differ from macOS, which uses Apple Vision. Review the decoded text
   before copying it or confirming a web link. These tools do not save clips or expose results
   through Agent Control.
 - **Global hotkeys** — only Screenshot (`Ctrl+Shift+5`) is assigned by default. Record video, Studio recording,
