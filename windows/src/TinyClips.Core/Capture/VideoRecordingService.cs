@@ -2,6 +2,7 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using TinyClips.Core.Automation;
+using TinyClips.Core.Editing;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
 using TinyClips.Core.Studio;
@@ -128,16 +129,13 @@ public sealed class VideoRecordingService : IVideoRecordingService
     {
         get
         {
-            if (!IsRecording || IsPaused || _recordingTimeline is not { IsPaused: false } timeline)
-            {
-                return null;
-            }
-
             // Frames carry this timeline's time, so the saved video shows each one at that moment.
-            var firstFrameWritten = (_gpuCapture?.LastEmittedPts ?? TimeSpan.MinValue) != TimeSpan.MinValue ||
-                (_capture?.LastEmittedPts ?? TimeSpan.MinValue) != TimeSpan.MinValue;
-            var elapsed = timeline.Elapsed;
-            return firstFrameWritten && elapsed >= TimeSpan.Zero ? elapsed : null;
+            var timeline = _recordingTimeline;
+            return RecordingMoments.PlayableTime(
+                IsRecording && timeline is not null,
+                IsPaused || timeline?.IsPaused == true,
+                _encoderWrites.HasWrittenVideo,
+                timeline?.Elapsed ?? TimeSpan.Zero);
         }
     }
 
@@ -1662,6 +1660,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
                         var sample = MediaStreamSample.CreateFromBuffer(frame.Pixels, frame.Pts);
                         sample.Duration = _frameDuration;
                         args.Request.Sample = sample;
+                        _encoderWrites.VideoWritten();
                     }
                     catch (Exception ex)
                     {
@@ -1725,6 +1724,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
                         };
                         args.Request.Sample = sample;
                         handedOff = true;
+                        _encoderWrites.VideoWritten();
                     }
                     catch (Exception ex)
                     {

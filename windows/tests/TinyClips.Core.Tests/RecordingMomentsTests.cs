@@ -28,6 +28,18 @@ public sealed class RecordingMomentsTests
     }
 
     [Fact]
+    public void PlayableTime_IsUnavailableUntilAFrameIsWrittenAndWhilePaused()
+    {
+        var elapsed = TimeSpan.FromSeconds(2);
+
+        Assert.Null(RecordingMoments.PlayableTime(recording: true, paused: false, frameWritten: false, elapsed));
+        Assert.Null(RecordingMoments.PlayableTime(recording: true, paused: true, frameWritten: true, elapsed));
+        Assert.Null(RecordingMoments.PlayableTime(recording: false, paused: false, frameWritten: true, elapsed));
+        Assert.Null(RecordingMoments.PlayableTime(recording: true, paused: false, frameWritten: true, TimeSpan.FromTicks(-1)));
+        Assert.Equal(elapsed, RecordingMoments.PlayableTime(recording: true, paused: false, frameWritten: true, elapsed));
+    }
+
+    [Fact]
     public void Jumps_SkipTheMomentAtThePlayhead()
     {
         double[] moments = [2, 7, 9.5];

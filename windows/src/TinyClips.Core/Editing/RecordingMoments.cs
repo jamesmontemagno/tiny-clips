@@ -67,6 +67,13 @@ public static class RecordingMoments
         return null;
     }
 
+    /// <summary>
+    /// The recording time a mark can point at: null while not recording, while paused, or until a
+    /// frame has reached the encoder, since the clock starts before the file has anything to show.
+    /// </summary>
+    public static TimeSpan? PlayableTime(bool recording, bool paused, bool frameWritten, TimeSpan elapsed) =>
+        recording && !paused && frameWritten && elapsed >= TimeSpan.Zero ? elapsed : null;
+
     public static string Announcement(int index, int count, double seconds) =>
         $"Moment {index + 1} of {count}, {VideoTrimRange.FormatTime(seconds)}.";
 }

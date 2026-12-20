@@ -101,9 +101,13 @@
                             AutomationProperties.AutomationId="MarkMomentButton"
                             AutomationProperties.HelpText="Marks this moment so you can jump to it in the trimmer. Nothing is added to the recording."
                             AutomationProperties.Name="Mark moment"
+                            AutomationProperties.AcceleratorKey="M"
                             Click="OnMarkMomentClick"
-                            ToolTipService.ToolTip="Mark this moment to jump to it in the trimmer. Nothing is added to the recording."
+                            ToolTipService.ToolTip="Mark this moment to jump to it in the trimmer (M). Nothing is added to the recording."
                             Visibility="Collapsed">
+                            <Button.KeyboardAccelerators>
+                                <KeyboardAccelerator Key="M" Modifiers="None" />
+                            </Button.KeyboardAccelerators>
                             <StackPanel Orientation="Horizontal" Spacing="4">
                                 <FontIcon AutomationProperties.AccessibilityView="Raw" FontSize="14" Glyph="&#xE7C1;" />
                                 <TextBlock

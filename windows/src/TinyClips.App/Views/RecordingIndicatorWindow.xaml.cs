@@ -299,7 +299,7 @@ public sealed partial class RecordingIndicatorWindow : Window
         UpdateControlsEnabled();
         ToolTipService.SetToolTip(MarkMomentButton, paused
             ? "Resume to mark a moment."
-            : "Mark this moment to jump to it in the trimmer. Nothing is added to the recording.");
+            : "Mark this moment to jump to it in the trimmer (M). Nothing is added to the recording.");
     }
 
     public void UpdateStopHint(string stopHint)
