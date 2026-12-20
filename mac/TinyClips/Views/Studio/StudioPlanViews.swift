@@ -1,3 +1,4 @@
+import AVKit
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -584,6 +585,14 @@ struct StudioPlanSidebar: View {
             .onMove(perform: rowMover)
         }
         .listStyle(.sidebar)
+        .popover(isPresented: Binding(
+            get: { viewModel.segmentExportID != nil },
+            set: { if !$0 { viewModel.endSegmentExport() } }
+        )) {
+            if let id = viewModel.segmentExportID {
+                StudioSegmentExportPopover(viewModel: viewModel, segmentID: id)
+            }
+        }
         .onDeleteCommand {
             let event = NSApp.currentEvent
             guard event?.isARepeat != true, NSEvent.pressedMouseButtons == 0 else { return }
@@ -678,6 +687,10 @@ private struct StudioPlanSegmentActions: View {
                 .disabled(!viewModel.canAssemble)
             Divider()
         }
+        Button("Export Step…") { viewModel.beginSegmentExport(segment.id) }
+            .disabled(!viewModel.canExportSegment(segment.id))
+            .help("Preview and export this step as its own video")
+        Divider()
         Group {
             switch segment.status {
             case .skipped:
@@ -728,6 +741,245 @@ private struct StudioPlanSegmentActions: View {
         alert.addButton(withTitle: "Delete Take").hasDestructiveAction = true
         guard alert.runModal() == .alertSecondButtonReturn else { return }
         viewModel.deleteTakeMedia(segment.id, takeID: take.id)
+    }
+}
+
+// MARK: - Step export
+
+/// Export Step: preview one step on its own clock, choose overlapping narration, confirm captions,
+/// and write a new movie (studio-project-format.md section 17.7). Nothing here changes the project.
+private struct StudioSegmentExportPopover: View {
+    @ObservedObject var viewModel: StudioViewModel
+    let segmentID: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var narrationIDs: Set<String> = []
+    @State private var previewNarrationID: String?
+    @State private var step: StudioSegmentStep?
+    @State private var options: StudioExportOptionsModel?
+    @State private var playback: StudioPlayback?
+    @State private var reviewedMix: String?
+    @State private var previewError: String?
+    @State private var previewTask: Task<Void, Never>?
+    @State private var previewGeneration = 0
+    @State private var reviewNote: String?
+
+    private var needsCaptionReview: Bool {
+        step.map { StudioFinishedCaptionTrack.wouldDrawStale($0.project) } ?? false
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Export Step").font(.headline).accessibilityAddTraits(.isHeader)
+                if let step {
+                    content(step)
+                } else {
+                    Text("Include and record this segment to export it on its own.")
+                    HStack {
+                        Spacer()
+                        Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                    }
+                }
+            }
+            .padding(16)
+        }
+        .frame(width: 432)
+        .frame(maxHeight: 640)
+        .onAppear { rebuild() }
+        .onDisappear {
+            previewTask?.cancel()
+            playback?.player.pause()
+            viewModel.endSegmentExport()
+        }
+        .onChange(of: narrationIDs) {
+            previewNarrationID = nil
+            reviewedMix = nil
+            reviewNote = nil
+            rebuild()
+        }
+        .onChange(of: viewModel.manifest) {
+            reviewedMix = nil
+            rebuild()
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ step: StudioSegmentStep) -> some View {
+        Text("\(step.title.isEmpty ? StudioPlanTemplate.untitledSegment : step.title) · \(StudioPlanChapters.formatTime(step.duration))")
+            .foregroundStyle(.secondary)
+        Group {
+            if let playback {
+                VideoPlayer(player: playback.player)
+                    .id(ObjectIdentifier(playback))
+            } else if let previewError {
+                Text(previewError).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(height: 200)
+        .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 6))
+        .accessibilityLabel("Step preview")
+        Text("Only this step’s clips, with their own transitions. Transitions into and out of other steps are left out.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+
+        if !step.overlappingNarration.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Narration").font(.subheadline).accessibilityAddTraits(.isHeader)
+                Text("Narration that overlaps this step is left out unless you include it.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                ForEach(step.overlappingNarration) { clip in
+                    let name = clip.name.isEmpty ? "Narration" : clip.name
+                    HStack {
+                        Toggle(clip.muted ? "\(name) (muted)" : name, isOn: Binding(
+                            get: { narrationIDs.contains(clip.id) },
+                            set: { isOn in
+                                if isOn { narrationIDs.insert(clip.id) } else { narrationIDs.remove(clip.id) }
+                            }
+                        ))
+                        .toggleStyle(.checkbox)
+                        .accessibilityLabel(clip.muted ? "Include \(name), muted" : "Include \(name)")
+                        Spacer()
+                        Button("Preview", systemImage: "play.fill") { preview(clip, in: step) }
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.borderless)
+                            .help("Play this step from where \(name) starts, with it included")
+                            .accessibilityLabel("Preview \(name)")
+                    }
+                }
+            }
+        }
+
+        if needsCaptionReview {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("Review captions for this step", systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Text("The finished captions were reviewed for the full video. Watch this step with its sound, then mark them reviewed to include them, or export without captions.")
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+                Toggle("Captions reviewed for this step", isOn: Binding(
+                    get: { reviewedMix != nil },
+                    set: { isOn in markReviewed(isOn, step: step) }
+                ))
+                .toggleStyle(.checkbox)
+                if let reviewNote {
+                    Text(reviewNote).font(.caption).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(10)
+            .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+        }
+
+        if let binding = Binding($options) {
+            Picker("Resolution", selection: binding.choice.resolution) {
+                ForEach(binding.wrappedValue.resolutions, id: \.resolution) { option in
+                    Text("\(option.resolution.label) – \(Int(option.width)) × \(Int(option.height))").tag(option.resolution)
+                }
+            }
+            Picker("Quality", selection: binding.choice.quality) {
+                ForEach(StudioExportQuality.allCases, id: \.self) { quality in
+                    Text(quality.label).tag(quality)
+                }
+            }
+            Text("About \(ByteCountFormatter.string(fromByteCount: binding.wrappedValue.estimatedBytes, countStyle: .file)) · \(binding.wrappedValue.detailsText)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+
+        HStack {
+            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+            Spacer()
+            if needsCaptionReview && reviewedMix == nil {
+                Button("Export without captions…") { export(omittingCaptions: true) }
+                    .accessibilityHint("Leaves captions out of this step’s movie only")
+            } else {
+                Button("Export…") { export(omittingCaptions: false) }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .disabled(viewModel.isExporting)
+    }
+
+    private func rebuild() {
+        guard let built = viewModel.segmentStep(segmentID, narrationIDs: narrationIDs) else {
+            step = nil
+            return
+        }
+        step = built
+        if options == nil { options = viewModel.makeSegmentExportOptions(for: built) }
+        var shown = narrationIDs
+        if let previewNarrationID { shown.insert(previewNarrationID) }
+        let previewStep = viewModel.segmentStep(segmentID, narrationIDs: shown) ?? built
+        refreshPreview(previewStep, then: nil)
+    }
+
+    /// Each request builds a player of its own, and only the latest one to finish is shown.
+    private func refreshPreview(_ previewStep: StudioSegmentStep, then action: (() -> Void)?) {
+        previewTask?.cancel()
+        previewGeneration += 1
+        let generation = previewGeneration
+        playback?.player.pause()
+        previewTask = Task { @MainActor in
+            do {
+                guard let created = viewModel.makeSegmentPlayback(for: previewStep) else { return }
+                try await created.makePlayerItem()
+                guard !Task.isCancelled, generation == previewGeneration else { return }
+                playback = created
+                previewError = nil
+                action?()
+            } catch {
+                guard !Task.isCancelled, generation == previewGeneration else { return }
+                playback?.player.pause()
+                playback = nil
+                previewError = "The step can’t be previewed: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func preview(_ clip: StudioAudioClip, in step: StudioSegmentStep) {
+        previewNarrationID = narrationIDs.contains(clip.id) ? nil : clip.id
+        var shown = narrationIDs
+        shown.insert(clip.id)
+        guard let previewStep = viewModel.segmentStep(segmentID, narrationIDs: shown) else { return }
+        let start = max(0, clip.projectStart - step.origin)
+        refreshPreview(previewStep) {
+            guard let player = playback?.player else { return }
+            player.seek(to: CMTime(seconds: start, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+            player.play()
+        }
+    }
+
+    private func markReviewed(_ isOn: Bool, step: StudioSegmentStep) {
+        guard isOn else {
+            reviewedMix = nil
+            return
+        }
+        // The confirmation must describe the mix just played. After a narration-only preview,
+        // go back to the chosen mix and ask again once it has been heard.
+        if previewNarrationID != nil {
+            previewNarrationID = nil
+            reviewNote = "Play the step with the narration you chose, then mark the captions reviewed."
+            refreshPreview(step, then: nil)
+            return
+        }
+        reviewNote = nil
+        reviewedMix = try? StudioFinishedCaptionTrack.fingerprint(step.project)
+    }
+
+    private func export(omittingCaptions: Bool) {
+        guard let options else { return }
+        playback?.player.pause()
+        viewModel.exportSegment(
+            segmentID,
+            narrationIDs: narrationIDs,
+            options: options,
+            reviewedMix: omittingCaptions ? nil : reviewedMix,
+            omittingCaptions: omittingCaptions
+        )
     }
 }
 

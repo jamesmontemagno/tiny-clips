@@ -1,0 +1,167 @@
+using TinyClips.Core.Models;
+using TinyClips.Core.Studio;
+using TinyClips.Core.Studio.Editing;
+using TinyClips.Core.Studio.Preview;
+
+namespace TinyClips.App.ViewModels.Studio;
+
+/// <summary>
+/// Export Step: one planned step rendered to its own movie (studio-project-format.md section 17.7).
+/// The project, its timeline, its exports and its poster are left as they are.
+/// </summary>
+public sealed partial class StudioViewModel
+{
+    private bool _isChoosingStepExport;
+
+    /// <summary>Whether the segment is an included, recorded step that can be exported on its own just now.</summary>
+    public bool CanExportSegment(string segmentId) =>
+        IsReady && _session.CanExport && !_isChoosingStepExport && _session.Model?.Manifest is { } manifest
+        && StudioSegmentExport.CanExport(manifest, segmentId);
+
+    /// <summary>The step as the current edit has it, with the chosen narration. Null when it can no longer be exported.</summary>
+    public StudioSegmentStep? SegmentStep(string segmentId, IEnumerable<string> narrationIds)
+    {
+        if (_session.Model?.Manifest is not { } manifest) return null;
+        try
+        {
+            return StudioSegmentExport.Build(manifest, segmentId, narrationIds);
+        }
+        catch (StudioProjectInvalidException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Pauses the editor and prepares to show the step.</summary>
+    public void BeginSegmentExport()
+    {
+        CommitTypedPlanText();
+        CommitCaptionText();
+        Pause();
+    }
+
+    /// <summary>
+    /// A preview of its own for the step. The caller disposes it. Finished captions are drawn
+    /// against the step's own mix so the user sees what they are asked to review; that preview-only
+    /// copy never approves them for export.
+    /// </summary>
+    public Task<IStudioPreview?> OpenStepPreviewAsync(StudioSegmentStep step, CancellationToken cancellationToken)
+    {
+        var shown = StepNeedsCaptionReview(step)
+            ? StudioSegmentExport.MarkReviewed(step.Project, StepMix(step))
+            : step.Project;
+        return _session.OpenStepPreviewAsync(shown, cancellationToken);
+    }
+
+    public StudioExportOptionsModel SegmentExportOptions(StudioSegmentStep step) =>
+        StudioExportPresets.CreateOptions(step.Project, _settings.VideoCodec,
+            new StudioExportChoice(_settings.StudioExportResolution, _settings.StudioExportQuality));
+
+    /// <summary>The fingerprint of the step's mix, which the user marks reviewed after listening to it.</summary>
+    public static string StepMix(StudioSegmentStep step) => StudioFinishedCaptionTrack.Fingerprint(step.Project);
+
+    /// <summary>Whether drawing the step's finished captions needs a review of its own mix first.</summary>
+    public static bool StepNeedsCaptionReview(StudioSegmentStep step) => StudioFinishedCaptionTrack.WouldDrawStale(step.Project);
+
+    /// <summary>
+    /// Asks for the file and renders the step the user previewed, <paramref name="reviewed"/>.
+    /// <paramref name="reviewedMix"/> is the step mix the user marked reviewed;
+    /// <paramref name="omitCaptions"/> is an explicit "Export without captions".
+    /// </summary>
+    public async Task<StudioExportOutcome> ExportSegmentAsync(
+        StudioSegmentStep reviewed,
+        IReadOnlyCollection<string> narrationIds,
+        StudioExportOptionsModel options,
+        string? reviewedMix,
+        bool omitCaptions)
+    {
+        CommitCaptionText();
+        var segmentId = reviewed.SegmentId;
+        var step = reviewed;
+        if (!IsUnchanged(step))
+        {
+            ShowError("The step changed. Open Export step again to review it.");
+            return StudioExportOutcome.NotStarted;
+        }
+        try
+        {
+            StudioEditorSession.SegmentMovie(step.Project, omitCaptions ? null : reviewedMix, omitCaptions);
+        }
+        catch (StudioProjectInvalidException ex)
+        {
+            ShowError(ex.Message);
+            return StudioExportOutcome.NotStarted;
+        }
+
+        StudioExportTarget target;
+        _isChoosingStepExport = true;
+        try
+        {
+            Pause();
+            var saved = SavedProjectFile;
+            var folder = saved is not null ? Path.GetDirectoryName(saved)! : _storage.OutputDirectory(CaptureType.Video);
+            if (saved is not null && !Directory.Exists(folder))
+            {
+                ShowError("The project folder is unavailable. Choose another folder for this export.");
+                folder = _storage.OutputDirectory(CaptureType.Video);
+            }
+
+            if (ChooseExportFile is null)
+            {
+                throw new InvalidOperationException("The Studio export file picker is not available.");
+            }
+
+            var name = StudioPlanChapters.PublicTitle(step.Title) ?? ClipName;
+            var path = await ChooseExportFile(folder, StudioProjectFolder.FolderName(name) + ".mp4");
+            if (path is null) return StudioExportOutcome.Cancelled;
+            target = StudioExportTarget.Capture(path);
+            // A step must not replace an existing movie, such as the project's own export.
+            if (target.Length.HasValue)
+            {
+                ShowError("Choose a new filename: a step export can't replace an existing file.");
+                return StudioExportOutcome.NotStarted;
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowError($"The export destination could not be chosen: {ex.Message}");
+            return StudioExportOutcome.Failed;
+        }
+        finally
+        {
+            _isChoosingStepExport = false;
+        }
+
+        // The edit can change while the picker is up. Export what the user reviewed or nothing.
+        CommitCaptionText();
+        if (!IsUnchanged(step))
+        {
+            ShowError("The step changed. Open Export step again to review it.");
+            return StudioExportOutcome.NotStarted;
+        }
+
+        var remembered = options.ChoiceToRemember;
+        _settings.StudioExportResolution = remembered.Resolution;
+        _settings.StudioExportQuality = remembered.Quality;
+        var wasExporting = _session.IsExporting;
+        var export = _session.ExportSegmentAsync(segmentId, narrationIds, reviewedMix, omitCaptions,
+            () => target.Path, _settings.VideoCodec, target, options.Choice);
+        if (!wasExporting && _session.IsExporting)
+        {
+            Announce("Exporting step.", "StudioExportStarted", StudioAnnouncementKind.Information);
+        }
+
+        var outcome = await export;
+        if (outcome == StudioExportOutcome.Cancelled && !_session.IsClosed)
+        {
+            Announce("Export cancelled.", "StudioExportCancelled", StudioAnnouncementKind.Stopped);
+        }
+
+        return outcome;
+
+        bool IsUnchanged(StudioSegmentStep shown) =>
+            CanExportSegment(segmentId)
+            && SegmentStep(segmentId, narrationIds) is { } current
+            && StudioProjectJson.WriteProject(current.Project) == StudioProjectJson.WriteProject(shown.Project);
+    }
+}

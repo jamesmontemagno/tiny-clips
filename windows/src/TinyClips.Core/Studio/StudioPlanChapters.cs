@@ -87,7 +87,7 @@ public sealed partial class StudioPlanChapters
         return lines.Count == 0 ? ("", "Include at least one label to copy.") : (string.Join('\n', lines), null);
     }
 
-    internal static string? PublicTitle(string value)
+    public static string? PublicTitle(string value)
     {
         var title = string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         return title.Length == 0 || title.Any(char.IsControl) || FileLikeTitle().IsMatch(title) ? null : title;
@@ -98,7 +98,7 @@ public sealed partial class StudioPlanChapters
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex FileLikeTitle();
 
-    internal static string FormatTime(double seconds)
+    public static string FormatTime(double seconds)
     {
         var ms = (long)Math.Round(seconds * 1000, MidpointRounding.AwayFromZero);
         var hours = ms / 3_600_000;

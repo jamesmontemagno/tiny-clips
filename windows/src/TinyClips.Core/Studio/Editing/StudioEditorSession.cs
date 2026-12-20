@@ -2061,22 +2061,82 @@ public sealed partial class StudioEditorSession
             return Task.FromResult(StudioExportOutcome.NotStarted);
         }
 
-        var task = ExportCoreAsync(model, paths, createOutputPath, codec, selectedTarget, choice ?? StudioExportChoice.Default, omitCaptions);
+        var project = omitCaptions ? StudioFinishedCaptionTrack.OmitForMovie(model.Manifest) : model.Manifest;
+        var rendered = omitCaptions ? null : model.EditableState;
+        var task = ExportCoreAsync(model, paths, project, rendered, createOutputPath, codec, selectedTarget, choice ?? StudioExportChoice.Default);
         _exportTask = task;
         return task;
+    }
+
+    /// <summary>
+    /// Renders one planned step to a new movie (studio-project-format.md section 17.7). The project,
+    /// its timeline, its exports and its poster are left as they are, and the project is not saved.
+    /// </summary>
+    /// <param name="segmentId">An included, recorded segment.</param>
+    /// <param name="narrationIds">The overlapping narration clips the user chose to include.</param>
+    /// <param name="reviewedMix">The step mix the user marked reviewed, when finished captions would be drawn.</param>
+    /// <param name="omitCaptions">An explicit choice to leave the finished captions out of this movie.</param>
+    public Task<StudioExportOutcome> ExportSegmentAsync(
+        string segmentId, IEnumerable<string> narrationIds, string? reviewedMix, bool omitCaptions,
+        Func<string> createOutputPath, VideoCodec codec, StudioExportTarget? selectedTarget, StudioExportChoice? choice)
+    {
+        ArgumentNullException.ThrowIfNull(createOutputPath);
+        if (!CanExport || Model is not { } model || _paths is not { } paths)
+        {
+            return Task.FromResult(StudioExportOutcome.NotStarted);
+        }
+
+        Pause();
+        StudioProject movie;
+        try
+        {
+            movie = SegmentMovie(StudioSegmentExport.Build(model.Manifest, segmentId, narrationIds).Project, reviewedMix, omitCaptions);
+        }
+        catch (StudioProjectInvalidException ex)
+        {
+            ReportError(StudioEditorErrorKind.Export, ex.Message);
+            return Task.FromResult(StudioExportOutcome.NotStarted);
+        }
+
+        var task = ExportCoreAsync(model, paths, movie, null, createOutputPath, codec, selectedTarget, choice ?? StudioExportChoice.Default);
+        _exportTask = task;
+        return task;
+    }
+
+    /// <summary>Captions drawn in a step movie must have been reviewed against that step's own mix.</summary>
+    public static StudioProject SegmentMovie(StudioProject step, string? reviewedMix, bool omitCaptions)
+    {
+        if (omitCaptions) return StudioFinishedCaptionTrack.OmitForMovie(step);
+        if (!StudioFinishedCaptionTrack.WouldDrawStale(step)) return step;
+        return reviewedMix is null
+            ? throw new StudioProjectInvalidException("Review the captions for this step, or export it without captions.")
+            : StudioSegmentExport.MarkReviewed(step, reviewedMix);
+    }
+
+    /// <summary>
+    /// Opens a preview of its own for a step project, so the editor's preview and playhead stay
+    /// where they are. The caller disposes it. Null when no project is open.
+    /// </summary>
+    public async Task<IStudioPreview?> OpenStepPreviewAsync(StudioProject step, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        if (_paths is not { } paths) return null;
+        return await _previewFactory.OpenAsync(step, _events, paths, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Stops the running export. The session goes back to idle without a message.</summary>
     public void CancelExport() => _exportCancellation?.Cancel();
 
+    // A null rendered state renders a movie that is not an export of the saved edit: no poster and no export link.
     private async Task<StudioExportOutcome> ExportCoreAsync(
         StudioEditorModel model,
         StudioProjectPaths paths,
+        StudioProject project,
+        StudioEditableState? rendered,
         Func<string> createOutputPath,
         VideoCodec codec,
         StudioExportTarget? selectedTarget,
-        StudioExportChoice choice,
-        bool omitCaptions)
+        StudioExportChoice choice)
     {
         var generation = ++_exportGeneration;
         var cancellation = new CancellationTokenSource();
@@ -2085,8 +2145,6 @@ public sealed partial class StudioEditorSession
         ExportProgress = 0;
         RaiseChanged(StudioEditorChanges.All);
 
-        var project = omitCaptions ? StudioFinishedCaptionTrack.OmitForMovie(model.Manifest) : model.Manifest;
-        var rendered = omitCaptions ? null : model.EditableState;
         var events = _events;
         string? outputPath = null;
         string? stagedPath = null;
@@ -2095,7 +2153,7 @@ public sealed partial class StudioEditorSession
         try
         {
             outputPath = createOutputPath();
-            selectedTarget?.Validate(project, paths, StudioProjectDestination.Read(_store, ProjectId));
+            selectedTarget?.Validate(model.Manifest, paths, StudioProjectDestination.Read(_store, ProjectId));
 
             // The video is written under a name of its own, and gets the one that was made for
             // it only once it is complete, in FinishExport. Making it takes minutes. Whatever
@@ -2120,7 +2178,7 @@ public sealed partial class StudioEditorSession
                 : ex.Message.Replace(stagedPath, outputPath, StringComparison.OrdinalIgnoreCase);
         }
 
-        if (isWritten && !omitCaptions)
+        if (isWritten && rendered is not null)
         {
             // The Clips Library thumbnail. The video is what matters, so a failure here is ignored.
             await WritePosterQuietlyAsync(project, events, paths, cancellation.Token).ConfigureAwait(false);

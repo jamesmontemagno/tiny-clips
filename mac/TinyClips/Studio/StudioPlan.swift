@@ -67,7 +67,7 @@ struct StudioPlanChapters: Equatable {
         return lines.isEmpty ? ("", "Include at least one label to copy.") : (lines.joined(separator: "\n"), nil)
     }
 
-    fileprivate static func publicTitle(_ value: String) -> String? {
+    static func publicTitle(_ value: String) -> String? {
         let title = value.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         // A numeric suffix after a digit is usually a decimal or version, not a file extension.
         let fileLike = #"[/\\]|^[A-Za-z]:\S|(?:^|[^ .])\.(?:\p{L}[\p{L}\p{N}]{0,15}|7z|3g[2p])$|[^ .\p{N}]\.[0-9]{1,16}$"#

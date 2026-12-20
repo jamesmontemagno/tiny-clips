@@ -1,0 +1,106 @@
+{
+  "project": {
+    "schemaVersion": 4,
+    "id": "4c1f8f9a-63d2-4b8e-9a77-2f5c1e0b8d42",
+    "name": "Step export",
+    "createdAt": "2026-12-01T10:00:00Z",
+    "modifiedAt": "2026-12-01T10:30:00Z",
+    "sources": { "screen": { "file": "intro.mp4", "width": 640, "height": 360, "duration": 10 } },
+    "mediaSources": [
+      { "id": "intro-source", "kind": "flatVideo", "sources": { "screen": { "file": "intro.mp4", "width": 640, "height": 360, "duration": 10 } } },
+      { "id": "step-source", "kind": "flatVideo", "takeProjectId": "8d0c1f9e-5b3a-4e7d-9c11-6a2f4e8b0d13",
+        "sources": { "screen": { "file": "step.mp4", "width": 640, "height": 360, "duration": 10 } } },
+      { "id": "outro-source", "kind": "flatVideo", "sources": { "screen": { "file": "outro.mp4", "width": 640, "height": 360, "duration": 10 } } },
+      { "id": "old-source", "kind": "flatVideo", "sources": { "screen": { "file": "old.mp4", "width": 640, "height": 360, "duration": 10 } } }
+    ],
+    "timeline": {
+      "clips": [
+        { "id": "c1", "sourceId": "intro-source", "name": "Intro", "segmentId": "intro", "takeId": "take-intro",
+          "sourceStart": 0, "sourceEnd": 3 },
+        { "id": "c2", "sourceId": "step-source", "name": "Step", "segmentId": "step", "takeId": "take-step-2",
+          "sourceStart": 0, "sourceEnd": 2, "transitionIn": "crossDissolve", "audio": { "volume": 0.8 } },
+        { "id": "c3", "sourceId": "step-source", "name": "Step", "segmentId": "step", "takeId": "take-step-2",
+          "sourceStart": 4, "sourceEnd": 6, "transitionIn": "crossDissolve",
+          "audio": { "silences": [{ "start": 4.5, "end": 5 }] } },
+        { "id": "c4", "sourceId": "outro-source", "name": "Outro", "segmentId": "outro", "takeId": "take-outro",
+          "sourceStart": 0, "sourceEnd": 2, "transitionIn": "fadeThroughBlack" }
+      ],
+      "audioSources": [{ "id": "voice", "file": "narration-voice.wav", "duration": 10 }],
+      "audioClips": [
+        { "id": "n1", "sourceId": "voice", "name": "Bridge", "projectStart": 2, "sourceStart": 0, "sourceEnd": 1.5 },
+        { "id": "n2", "sourceId": "voice", "name": "Tip", "projectStart": 4, "sourceStart": 2, "sourceEnd": 3, "volume": 0.5 },
+        { "id": "n3", "sourceId": "voice", "name": "Sign-off", "projectStart": 7.5, "sourceStart": 5, "sourceEnd": 7, "muted": true }
+      ],
+      "finishedCaptions": {
+        "active": true,
+        "language": "en",
+        "cues": [
+          { "id": "q1", "start": 0.5, "end": 2, "text": "Welcome" },
+          { "id": "q2", "start": 2, "end": 3, "text": "Let's begin",
+            "words": [{ "start": 2, "end": 2.4, "text": "Let's" }, { "start": 2.5, "end": 3, "text": "begin" }] },
+          { "id": "q3", "start": 3, "end": 5.5, "text": "Open settings" },
+          { "id": "q4", "start": 6.5, "end": 7.5, "text": "Thanks" }
+        ],
+        "overlay": { "enabled": true },
+        "reviewedMix": "mix1:0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    "plan": {
+      "segments": [
+        { "id": "intro", "title": "Intro", "notes": "Private: mention the beta.", "status": "recorded",
+          "takes": [{ "id": "take-intro", "name": "Take 1", "createdAt": "2026-12-01T10:01:00Z", "origin": "recorded", "sourceIds": ["intro-source"] }],
+          "activeTakeId": "take-intro" },
+        { "id": "step", "title": "Open settings", "script": "Click the gear, then Settings.", "status": "recorded",
+          "takes": [
+            { "id": "take-step-1", "name": "Take 1", "createdAt": "2026-12-01T10:02:00Z", "origin": "recorded", "sourceIds": ["old-source"],
+              "clips": [{ "id": "old-clip", "sourceId": "old-source", "name": "Step", "segmentId": "step", "takeId": "take-step-1",
+                "sourceStart": 0, "sourceEnd": 4 }] },
+            { "id": "take-step-2", "name": "Take 2", "createdAt": "2026-12-01T10:03:00Z", "origin": "recorded", "sourceIds": ["step-source"] }
+          ],
+          "activeTakeId": "take-step-2" },
+        { "id": "outro", "title": "Outro", "status": "recorded",
+          "takes": [{ "id": "take-outro", "name": "Take 1", "createdAt": "2026-12-01T10:04:00Z", "origin": "imported", "sourceIds": ["outro-source"] }],
+          "activeTakeId": "take-outro" },
+        { "id": "later", "title": "Later", "status": "notRecorded", "takes": [] }
+      ]
+    },
+    "exports": [{ "path": "/Users/creator/Movies/Step export.mp4", "exportedAt": "2026-12-01T10:40:00Z", "bytes": 1024 }]
+  },
+  "ineligible": ["later", "missing"],
+  "expected": {
+    "intro": {
+      "clips": ["c1"], "transitions": ["cut"], "origin": 0, "duration": 3, "clipStarts": [0],
+      "mediaSources": ["intro-source"],
+      "overlapping": ["n1"],
+      "narration": [{ "id": "n1", "projectStart": 2, "sourceStart": 0, "sourceEnd": 1 }],
+      "cues": [
+        { "id": "q1", "start": 0.5, "end": 2, "text": "Welcome", "words": [] },
+        { "id": "q2", "start": 2, "end": 3, "text": "Let's begin",
+          "words": [{ "start": 2, "end": 2.4, "text": "Let's" }, { "start": 2.5, "end": 3, "text": "begin" }] }
+      ],
+      "mix": "mix1:f9d3d9aae6c999354b5317a6fc2045ea09a194e60fdafd7cf95760a5abcd2a4d"
+    },
+    "step": {
+      "clips": ["c2", "c3"], "transitions": ["cut", "crossDissolve"], "origin": 2.5, "duration": 3.5, "clipStarts": [0, 1.5],
+      "mediaSources": ["step-source"],
+      "overlapping": ["n1", "n2"],
+      "narration": [
+        { "id": "n1", "projectStart": 0, "sourceStart": 0.5, "sourceEnd": 1.5 },
+        { "id": "n2", "projectStart": 1.5, "sourceStart": 2, "sourceEnd": 3 }
+      ],
+      "cues": [
+        { "id": "q2", "start": 0, "end": 0.5, "text": "begin", "words": [{ "start": 0, "end": 0.5, "text": "begin" }] },
+        { "id": "q3", "start": 0.5, "end": 3, "text": "Open settings", "words": [] }
+      ],
+      "mix": "mix1:c676e8d65d32c56870b8bb13e3a4b9fa522650ce787834f64569f482da2fa733"
+    },
+    "outro": {
+      "clips": ["c4"], "transitions": ["cut"], "origin": 6, "duration": 2, "clipStarts": [0],
+      "mediaSources": ["outro-source"],
+      "overlapping": ["n3"],
+      "narration": [{ "id": "n3", "projectStart": 1.5, "sourceStart": 5, "sourceEnd": 5.5 }],
+      "cues": [{ "id": "q4", "start": 0.5, "end": 1.5, "text": "Thanks", "words": [] }],
+      "mix": "mix1:3099b4c5717f2877595023db1e823a2f42bf2fb1780ab0f55e65ce3c9bb7e30c"
+    }
+  }
+}
