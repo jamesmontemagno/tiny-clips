@@ -33,11 +33,11 @@ struct ShortcutsSettingsSection: View {
         }
 
         SettingsFormSection(
-            "Text recognition",
+            "Precision tools and text recognition",
             icon: "text.viewfinder",
-            footer: "An optional global shortcut, not assigned by default."
+            footer: "Optional global shortcuts, not assigned by default. Pick Screen Color copies HEX."
         ) {
-            shortcutRows([.copyTextFromRegion])
+            shortcutRows([.copyTextFromRegion, .pickScreenColor])
         }
 
         SettingsFormSection(

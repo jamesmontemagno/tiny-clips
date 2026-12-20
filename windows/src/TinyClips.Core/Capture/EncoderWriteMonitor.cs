@@ -7,10 +7,18 @@ internal sealed class EncoderWriteMonitor
     private int _videoFailures;
     private int _audioFailures;
     private int _failed;
+    private int _wroteVideo;
 
     public bool Failed => Volatile.Read(ref _failed) != 0;
 
-    public void VideoWritten() => Interlocked.Exchange(ref _videoFailures, 0);
+    /// <summary>Whether a video frame has reached the encoder, so the file has something to show.</summary>
+    public bool HasWrittenVideo => Volatile.Read(ref _wroteVideo) != 0;
+
+    public void VideoWritten()
+    {
+        Volatile.Write(ref _wroteVideo, 1);
+        Interlocked.Exchange(ref _videoFailures, 0);
+    }
 
     public void AudioWritten() => Interlocked.Exchange(ref _audioFailures, 0);
 

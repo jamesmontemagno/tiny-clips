@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Dispatching;
@@ -23,6 +24,7 @@ public sealed partial class RecordingIndicatorWindow : Window
     private const int HeightDip = 64;
     private const int TopOffsetDip = 24;
     private const int RegionOutsideOffsetDip = 12;
+    private const int MarkMomentWidthDip = 64;
 
     private bool _finishRequested;
     private string _stopHintText = "Stop from tray";
@@ -31,6 +33,7 @@ public sealed partial class RecordingIndicatorWindow : Window
     private bool _hasSegmentCue;
     private bool _controlsEnabled = true;
     private bool _waitingToRecord;
+    private bool _canMarkMoments;
     private readonly CameraTakeMonitor? _cameraMonitor;
     private DispatcherQueueTimer? _cameraCountdownTimer;
     private DispatcherQueueTimer? _clockTimer;
@@ -38,6 +41,8 @@ public sealed partial class RecordingIndicatorWindow : Window
     private TaskCompletionSource<bool>? _cameraCountdown;
     private int _cameraCountdownRemaining;
     private readonly FloatingWindowDragger _dragger;
+    private readonly nint _hwnd;
+    private SubclassProc? _subclassProc;
 
     public RecordingIndicatorWindow(string stopHint, CameraTakeMonitor? cameraMonitor = null)
     {
@@ -56,14 +61,25 @@ public sealed partial class RecordingIndicatorWindow : Window
 
         ConfigurePresenter();
         _dragger = new FloatingWindowDragger(AppWindow);
+        _hwnd = WindowNative.GetWindowHandle(this);
+        _subclassProc = OnWindowMessage;
+        if (!SetWindowSubclass(_hwnd, _subclassProc, SubclassId, 0))
+        {
+            _subclassProc = null;
+        }
+
         Closed += OnClosed;
     }
+
+    /// <summary>The panel's window, for leaving presses on it out of click rings.</summary>
+    public nint Handle => _hwnd;
 
     public Action? StopRequested { get; set; }
     public Action? PauseRequested { get; set; }
     public Action? ResumeRequested { get; set; }
     public Action? RestartRequested { get; set; }
     public Action? DiscardRequested { get; set; }
+    public Action? MarkMomentRequested { get; set; }
     public Action<bool>? SystemAudioMuteChanged { get; set; }
     public Action<bool>? MicrophoneMuteChanged { get; set; }
 
@@ -219,6 +235,55 @@ public sealed partial class RecordingIndicatorWindow : Window
         AutomationProperties.SetName(CameraSegmentCueText, _hasSegmentCue ? $"Recording {cue}" : string.Empty);
     }
 
+    /// <summary>
+    /// Offers Mark moment for a take that opens in the trimmer. The panel is left out of the
+    /// recording first, even when Tiny Clips is included in captures, so its count is never
+    /// recorded; when that fails, Mark moment is not offered. Returns whether it is offered.
+    /// The panel widens about its center and stays inside the work area.
+    /// </summary>
+    public bool SetMarkMomentVisible(bool visible)
+    {
+        if (visible && !OverlayWindowHelpers.ExcludeFromCapture(_hwnd))
+        {
+            CaptureFlowTrace.Mark($"recording panel: Mark moment off, capture exclusion failed ({Marshal.GetLastWin32Error()})");
+            visible = false;
+        }
+
+        if (_canMarkMoments == visible)
+        {
+            return visible;
+        }
+
+        _canMarkMoments = visible;
+        MarkMomentButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        ShowMomentCount(0);
+        UpdateControlsEnabled();
+        if (AppWindow.IsVisible && Content?.XamlRoot is { } root)
+        {
+            var delta = (int)Math.Round(MarkMomentWidthDip * root.RasterizationScale) * (visible ? 1 : -1);
+            var position = AppWindow.Position;
+            var size = AppWindow.Size;
+            var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+            AppWindow.MoveAndResize(AppWindowPlacement.ClampToWorkArea(
+                work, position.X - delta / 2, position.Y, size.Width + delta, size.Height));
+        }
+
+        return visible;
+    }
+
+    /// <summary>The panel's only visible confirmation: a count beside the flag. It never takes focus.</summary>
+    public void ShowMomentCount(int count)
+    {
+        MarkMomentCount.Text = count > 0 ? count.ToString(System.Globalization.CultureInfo.CurrentCulture) : string.Empty;
+        MarkMomentCount.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        AutomationProperties.SetItemStatus(MarkMomentButton, count switch
+        {
+            0 => string.Empty,
+            1 => "1 marked",
+            _ => $"{count} marked",
+        });
+    }
+
     /// <summary>Hides Restart for a recording that cannot start over in place. Set before it is shown.</summary>
     public void SetRestartVisible(bool visible)
     {
@@ -231,6 +296,10 @@ public sealed partial class RecordingIndicatorWindow : Window
         PauseButton.Visibility = paused ? Visibility.Collapsed : Visibility.Visible;
         ResumeButton.Visibility = paused ? Visibility.Visible : Visibility.Collapsed;
         HotKeyText.Text = _waitingToRecord ? "Get ready…" : paused ? "Paused" : _stopHintText;
+        UpdateControlsEnabled();
+        ToolTipService.SetToolTip(MarkMomentButton, paused
+            ? "Resume to mark a moment."
+            : "Mark this moment to jump to it in the trimmer (M). Nothing is added to the recording.");
     }
 
     public void UpdateStopHint(string stopHint)
@@ -272,6 +341,7 @@ public sealed partial class RecordingIndicatorWindow : Window
         ResumeRequested = null;
         RestartRequested = null;
         DiscardRequested = null;
+        MarkMomentRequested = null;
         SystemAudioMuteChanged = null;
         MicrophoneMuteChanged = null;
         Close();
@@ -285,6 +355,11 @@ public sealed partial class RecordingIndicatorWindow : Window
     private void OnResumeClick(object sender, RoutedEventArgs e)
     {
         ResumeRequested?.Invoke();
+    }
+
+    private void OnMarkMomentClick(object sender, RoutedEventArgs e)
+    {
+        MarkMomentRequested?.Invoke();
     }
 
     private void OnRestartClick(object sender, RoutedEventArgs e)
@@ -354,6 +429,7 @@ public sealed partial class RecordingIndicatorWindow : Window
         ResumeRequested = null;
         RestartRequested = null;
         DiscardRequested = null;
+        MarkMomentRequested = null;
         SystemAudioMuteChanged = null;
         MicrophoneMuteChanged = null;
         callback?.Invoke();
@@ -379,6 +455,8 @@ public sealed partial class RecordingIndicatorWindow : Window
         StopButton.IsEnabled = enabled;
         SystemAudioButton.IsEnabled = enabled;
         MicrophoneButton.IsEnabled = enabled;
+        // Paused time is not in the video, so there is nothing to mark.
+        MarkMomentButton.IsEnabled = enabled && !_paused;
     }
 
     private void UpdateAudioControlVisuals()
@@ -420,7 +498,8 @@ public sealed partial class RecordingIndicatorWindow : Window
         var target = AppWindowPlacement.PrepareForTargetMonitor(AppWindow, hwnd, monitor);
         var work = target.WorkArea;
         var cameraTake = CameraMonitorHost.Content is CameraTakeMonitor;
-        var width = AppWindowPlacement.DipToPixels(_hasSegmentCue || cameraTake ? SegmentWidthDip : WidthDip, target.Scale);
+        var width = AppWindowPlacement.DipToPixels(
+            (_hasSegmentCue || cameraTake ? SegmentWidthDip : WidthDip) + (_canMarkMoments ? MarkMomentWidthDip : 0), target.Scale);
         var height = AppWindowPlacement.DipToPixels(HeightDip + (cameraTake ? 210 + (_hasSegmentCue ? 28 : 0) : 0), target.Scale);
         var topOffset = AppWindowPlacement.DipToPixels(TopOffsetDip, target.Scale);
         var regionOutsideOffset = AppWindowPlacement.DipToPixels(RegionOutsideOffsetDip, target.Scale);
@@ -449,9 +528,76 @@ public sealed partial class RecordingIndicatorWindow : Window
         AppWindow.MoveAndResize(AppWindowPlacement.ClampToWorkArea(work, x, y, width, height));
     }
 
+    // -- Non-activating Mark moment -------------------------------------------
+
+    private const uint WmMouseActivate = 0x0021;
+    private const nint MaNoActivate = 3;
+    private const nuint SubclassId = 1;
+
+    private delegate nint SubclassProc(nint hwnd, uint message, nint wParam, nint lParam, nuint id, nuint data);
+
+    /// <summary>
+    /// A click on Mark moment leaves the app being recorded in front: the press does not
+    /// activate the panel. Keyboard users who move to the panel still reach the button.
+    /// </summary>
+    private nint OnWindowMessage(nint hwnd, uint message, nint wParam, nint lParam, nuint id, nuint data)
+    {
+        if (message == WmMouseActivate && IsPointerOverMarkMoment())
+        {
+            return MaNoActivate;
+        }
+
+        return DefSubclassProc(hwnd, message, wParam, lParam);
+    }
+
+    private bool IsPointerOverMarkMoment()
+    {
+        if (!_canMarkMoments || !MarkMomentButton.IsEnabled || Content?.XamlRoot is not { } root ||
+            !GetCursorPos(out var cursor) || !ScreenToClient(_hwnd, ref cursor))
+        {
+            return false;
+        }
+
+        var scale = root.RasterizationScale;
+        var bounds = MarkMomentButton.TransformToVisual(null)
+            .TransformBounds(new Rect(0, 0, MarkMomentButton.ActualWidth, MarkMomentButton.ActualHeight));
+        return bounds.Contains(new Point(cursor.X / scale, cursor.Y / scale));
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("comctl32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowSubclass(nint hwnd, SubclassProc proc, nuint id, nuint data);
+
+    [DllImport("comctl32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool RemoveWindowSubclass(nint hwnd, SubclassProc proc, nuint id);
+
+    [DllImport("comctl32.dll")]
+    private static extern nint DefSubclassProc(nint hwnd, uint message, nint wParam, nint lParam);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out NativePoint point);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ScreenToClient(nint hwnd, ref NativePoint point);
+
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _closed = true;
+        if (_subclassProc is { } proc)
+        {
+            RemoveWindowSubclass(_hwnd, proc, SubclassId);
+            _subclassProc = null;
+        }
         StopClock();
         if (_cameraCountdownTimer is not null)
         {
@@ -464,6 +610,7 @@ public sealed partial class RecordingIndicatorWindow : Window
         ResumeRequested = null;
         RestartRequested = null;
         DiscardRequested = null;
+        MarkMomentRequested = null;
         SystemAudioMuteChanged = null;
         MicrophoneMuteChanged = null;
     }

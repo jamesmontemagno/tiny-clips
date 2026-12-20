@@ -14,6 +14,22 @@ In [Xcode](../CONTRIBUTING.md#project-setup), run **TinyClips** (Cmd-R). Allow s
 - **Video** and **GIF:** enable **Open trimmer after recording** and **Save immediately**.
 - **Settings → Styles → Screenshot → New style:** set a gradient, a tapered orange arrow, a blue rectangle and a bold oval callout. Switch between shapes and callouts to check that each keeps its own settings. Save the style.
 
+## Precision tools
+
+1. Open **Precision Tools → Pick Color (HEX)**. Try a sharp color boundary on both a Retina and
+   a non-Retina display. The outlined magnifier cell is the pixel copied. Use the arrow keys
+   and Return to copy without the mouse, or click without moving the pointer after using the
+   arrows to copy the same highlighted pixel. Press Esc to leave the clipboard alone. RGB and HSL are
+   available in the same menu; set a global HEX shortcut in **Settings → Shortcuts**.
+2. Choose **Measure Area** and drag, or press **S** to snap to a window or nearby edge. The
+   result includes width, height, area and diagonal in capture pixels and points.
+3. Choose **Read QR or Barcode** and select a region containing a QR code and a linear barcode.
+   Use **Previous Code** and **Next Code** to revisit results and **Copy** to copy decoded text.
+   For a web link, verify that **Open Link…** shows the URL and that Cancel does not launch the
+   browser. Repeat with keyboard navigation and VoiceOver. Decoding uses Apple Vision; the exact
+   barcode formats supported can differ from Windows' ZXing.Net. None of these tools writes a clip
+   or exposes the result to agents.
+
 ## One recording, three outputs
 
 1. **Record Video → Region.** Turn on the mic, type sample text and speak for 12 seconds. Pause and resume: the clock should stop and restart. Stop recording. On the waveform, scrub to 2 s and press **I**, then 10 s and **O**. Use **Space** to play and pause inside the selection. Set **Output speed** to **2x**. Expect a muted preview but a **4 s MP4 with audio**. Don't save yet.

@@ -54,6 +54,7 @@ internal sealed class HotKeyEditOperation(
         HotKeyAction.StudioRecording => "Studio recording",
         HotKeyAction.RecordGif => "Record GIF",
         HotKeyAction.RecognizeText => "Recognize text",
+        HotKeyAction.PickScreenColor => "Pick screen color",
         HotKeyAction.ScreenshotRegion => "Screenshot region",
         HotKeyAction.ScreenshotWindow => "Screenshot window",
         HotKeyAction.ScreenshotScreen => "Screenshot screen",

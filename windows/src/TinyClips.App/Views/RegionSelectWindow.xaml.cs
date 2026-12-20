@@ -58,6 +58,7 @@ public sealed partial class RegionSelectWindow : Window
     private readonly bool _confirmRegionSelection;
     private readonly bool _showInstructions;
     private readonly bool _requireFrozenBackdrop;
+    private readonly PrecisionTool? _precisionTool;
     private readonly Task _backdropUpload;
     private bool _waitingForDisplays;
     private readonly nint _hwnd;
@@ -101,7 +102,8 @@ public sealed partial class RegionSelectWindow : Window
         bool showInstructions,
         int initialX,
         int initialY,
-        bool requireFrozenBackdrop)
+        bool requireFrozenBackdrop,
+        PrecisionTool? precisionTool = null)
     {
         _monitor = monitor;
         _backdropTask = backdropTask;
@@ -120,6 +122,7 @@ public sealed partial class RegionSelectWindow : Window
         _confirmRegionSelection = confirmRegionSelection;
         _showInstructions = showInstructions;
         _requireFrozenBackdrop = requireFrozenBackdrop;
+        _precisionTool = precisionTool;
         _waitingForDisplays = requireFrozenBackdrop;
         _interaction = new RegionSelectionInteraction(monitor.Width, monitor.Height, initialX, initialY);
         _current = new Point(initialX / monitor.ScaleFactor, initialY / monitor.ScaleFactor);
@@ -348,6 +351,12 @@ public sealed partial class RegionSelectWindow : Window
 
         _start = e.GetCurrentPoint(OverlayCanvas).Position;
         _current = _start;
+        if (_precisionTool == PrecisionTool.Color)
+        {
+            var (_, pixel) = MagnifierTarget(_monitor.Width, _monitor.Height);
+            SelectColor(pixel);
+            return;
+        }
         _dragging = true;
         RootGrid.CapturePointer(e.Pointer);
         _mouseRegion = null;
@@ -568,7 +577,9 @@ public sealed partial class RegionSelectWindow : Window
         var point = _dragging && _freeform ? ToEdge(_current) : _interaction.Aim;
         var width = region?.Width ?? 0;
         var height = region?.Height ?? 0;
-        var text = $"X {point.X} · Y {point.Y} · {width} × {height} capture px";
+        var text = _precisionTool == PrecisionTool.Measure && region is { } measurement
+            ? PrecisionCapture.Measure(measurement, CurrentScale)
+            : $"X {point.X} · Y {point.Y} · {width} × {height} capture px";
         SelectionReadout.Text = text;
         AutomationProperties.SetName(SelectionReadout, text);
     }
@@ -592,23 +603,26 @@ public sealed partial class RegionSelectWindow : Window
     private void UpdateSelectionHint()
     {
         HintPanel.Visibility = _showInstructions ? Visibility.Visible : Visibility.Collapsed;
-        var text = _snapMode
+        var verb = _precisionTool switch { PrecisionTool.Measure => "measure", PrecisionTool.Barcode => "scan", _ => "capture" };
+        var text = _precisionTool == PrecisionTool.Color
+            ? "Click or press Enter to copy color · Arrows to aim · Esc to cancel"
+            : _snapMode
             ? SnapHint
             : _interaction.State switch
             {
                 RegionSelectionState.Anchored =>
                     _confirmRegionSelection
                         ? "Move to the other corner · Space or click to finish · Enter to capture · Esc to cancel"
-                        : "Move to the other corner · Space or click to capture · Esc to cancel",
+                        : $"Move to the other corner · Space or click to {verb} · Esc to cancel",
                 RegionSelectionState.Ready =>
                     "Enter to capture · Esc to cancel",
                 _ when _dragging =>
                     _confirmRegionSelection
                         ? "Drag to select · Release to review · Enter to capture · Esc cancels"
-                        : "Drag to select · Release to capture · Esc cancels",
+                        : $"Drag to select · Release to {verb} · Esc cancels",
                 _ when _interaction.IsKeyboardOwned =>
                     "Arrows to move · Shift for 10 px · Space to start · Esc to cancel",
-                _ => DefaultHint + " · S to snap · M to magnify",
+                _ => (_precisionTool is null ? "" : $"Select an area to {verb} · ") + DefaultHint + " · S to snap · M to magnify",
             };
         if (_requireFrozenBackdrop)
         {
@@ -712,7 +726,7 @@ public sealed partial class RegionSelectWindow : Window
         var width = Math.Abs(current.X - _start.X);
         var height = Math.Abs(current.Y - _start.Y);
 
-        if (width < 2 || height < 2)
+        if (_precisionTool is null && (width < 2 || height < 2))
         {
             Complete(null);
             return;
@@ -808,6 +822,22 @@ public sealed partial class RegionSelectWindow : Window
         if (_completed || _closedByController)
         {
             return;
+        }
+
+        if (_precisionTool == PrecisionTool.Color)
+        {
+            if (e.Key is VirtualKey.M or VirtualKey.S)
+            {
+                e.Handled = true;
+                return;
+            }
+            if (e.Key is VirtualKey.Space or VirtualKey.Enter)
+            {
+                e.Handled = true;
+                var (_, pixel) = MagnifierTarget(_monitor.Width, _monitor.Height);
+                SelectColor(pixel);
+                return;
+            }
         }
 
         if (e.Key == VirtualKey.M)
@@ -1132,15 +1162,7 @@ public sealed partial class RegionSelectWindow : Window
 
         try
         {
-            var scale = CurrentScale;
-            var useStoredEdge = _interaction.IsKeyboardOwned
-                || _interaction.State is RegionSelectionState.Anchored or RegionSelectionState.Ready;
-            var edge = useStoredEdge
-                ? _interaction.Aim
-                : RegionSelectionGeometry.Boundary(_current.X, _current.Y, scale, frame.Width, frame.Height);
-            var pixel = useStoredEdge
-                ? RegionSelectionGeometry.PixelAtEdge(edge.X, edge.Y, frame.Width, frame.Height)
-                : RegionSelectionGeometry.PixelAt(_current.X, _current.Y, scale, frame.Width, frame.Height);
+            var (edge, pixel) = MagnifierTarget(frame.Width, frame.Height);
             var bounds = RegionSelectionGeometry.SampleBounds(edge.X, edge.Y, frame.Width, frame.Height, MagnifierPixels);
             var sample = frame.Crop(bounds);
             using var bitmap = CanvasBitmap.CreateFromBytes(
@@ -1201,6 +1223,19 @@ public sealed partial class RegionSelectWindow : Window
             DispatcherQueue.TryEnqueue(() => UpdateMagnifier(_current));
         }
     }
+
+    private ((int X, int Y) Edge, (int X, int Y) Pixel) MagnifierTarget(int width, int height)
+    {
+        if (_interaction.IsKeyboardOwned || _interaction.State is RegionSelectionState.Anchored or RegionSelectionState.Ready)
+        {
+            var edge = _interaction.Aim;
+            return (edge, RegionSelectionGeometry.PixelAtEdge(edge.X, edge.Y, width, height));
+        }
+        return (RegionSelectionGeometry.Boundary(_current.X, _current.Y, CurrentScale, width, height),
+            RegionSelectionGeometry.PixelAt(_current.X, _current.Y, CurrentScale, width, height));
+    }
+
+    private void SelectColor((int X, int Y) pixel) => Complete(new PixelRect(pixel.X, pixel.Y, 1, 1));
 
     private void Complete(PixelRect? region)
     {
