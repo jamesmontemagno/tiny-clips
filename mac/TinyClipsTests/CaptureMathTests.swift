@@ -514,6 +514,19 @@ final class CaptureMathTests: XCTestCase {
         return RegionSnapPixelAnalysis(image: context.makeImage()!, scale: CGFloat(scale))!
     }
 
+    func testPinNativeZoomClampsViewportWithoutResamplingOversizedImage() {
+        let work = NSRect(x: -1440, y: 24, width: 1440, height: 876)
+        let pixels = NSSize(width: 3200, height: 1400)
+        let anchor = NSPoint(x: -200, y: 780)
+        let retina = ScreenshotPinNativeLayout(pixels: pixels, scale: 2, workArea: work, anchor: anchor)
+        XCTAssertEqual(retina.imageSize, NSSize(width: 1600, height: 700))
+        XCTAssertEqual(retina.frame, NSRect(x: -1440, y: 80, width: 1440, height: 700))
+
+        let standard = ScreenshotPinNativeLayout(pixels: pixels, scale: 1, workArea: work, anchor: anchor)
+        XCTAssertEqual(standard.imageSize, pixels)
+        XCTAssertEqual(standard.frame, work)
+    }
+
     func testRegionMagnifierExcludesPickersAndScreenshotAppsWhenIncludingTinyClips() {
         let policy = RegionMagnifierFilterPolicy(
             ownIdentifier: "tinyclips",

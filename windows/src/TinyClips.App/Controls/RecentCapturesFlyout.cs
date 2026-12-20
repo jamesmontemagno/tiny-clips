@@ -19,6 +19,7 @@ internal enum RecentCaptureCardAction
 {
     Copy,
     Edit,
+    Pin,
     Reveal,
     Delete,
 }
@@ -238,6 +239,7 @@ internal sealed class RecentCaptureCard : UserControl
     private readonly Button _mainButton = new();
     private readonly Button _copyButton;
     private readonly Button _editButton;
+    private readonly Button _pinButton;
     private readonly Button _revealButton;
     private readonly Button _deleteButton;
     private readonly StackPanel _actions = new()
@@ -308,6 +310,7 @@ internal sealed class RecentCaptureCard : UserControl
         _mainButton.Content = body;
         _copyButton = CreateActionButton("\uE8C8", "Copy", RecentCaptureCardAction.Copy);
         _editButton = CreateActionButton("\uE70F", "Edit", RecentCaptureCardAction.Edit);
+        _pinButton = CreateActionButton("\uE718", "Pin to screen", RecentCaptureCardAction.Pin);
         _revealButton = CreateActionButton("\uE8B7", "Show in File Explorer", RecentCaptureCardAction.Reveal);
         _deleteButton = CreateActionButton("\uE74D", "Delete", RecentCaptureCardAction.Delete);
 
@@ -324,6 +327,7 @@ internal sealed class RecentCaptureCard : UserControl
         };
         _actions.Children.Add(_copyButton);
         _actions.Children.Add(_editButton);
+        _actions.Children.Add(_pinButton);
         _actions.Children.Add(_revealButton);
         _actions.Children.Add(_deleteButton);
         Update(entry);
@@ -349,11 +353,13 @@ internal sealed class RecentCaptureCard : UserControl
         AutomationProperties.SetHelpText(_mainButton, $"Opens {title}.");
         AutomationProperties.SetName(_copyButton, $"Copy {title}");
         AutomationProperties.SetName(_editButton, $"Edit {title}");
+        AutomationProperties.SetName(_pinButton, $"Pin {title} to screen");
         AutomationProperties.SetName(_revealButton, $"Show {title} in File Explorer");
         AutomationProperties.SetName(_deleteButton, $"Delete {title}");
         ToolTipService.SetToolTip(_title, $"{title}\n{kind} · {date}");
 
         _copyButton.Visibility = entry.Capture is null ? Visibility.Collapsed : Visibility.Visible;
+        _pinButton.Visibility = entry.Capture is { Type: CaptureType.Screenshot } ? Visibility.Visible : Visibility.Collapsed;
         if (changed)
         {
             _thumbnailRequested = false;

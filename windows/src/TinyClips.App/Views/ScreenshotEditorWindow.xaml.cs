@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -274,6 +275,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         RedoButton.IsEnabled = !_isOutputBusy && _controller.CanRedo;
         ResetButton.IsEnabled = !_isOutputBusy && _controller.CanReset;
         DeleteButton.IsEnabled = _controller.CanDeleteSelected;
+        PinButton.IsEnabled = !_isOutputBusy && _controller.CanPublish;
     }
 
     /// <summary>
@@ -1189,6 +1191,34 @@ public sealed partial class ScreenshotEditorWindow : Window
         {
             System.Diagnostics.Debug.WriteLine($"Copy failed: {ex}");
             if (!_isClosed) ShowOutputWarning("Couldn't copy the screenshot. Try Copy again, or use Save as to keep it.");
+        }
+        finally
+        {
+            _isOutputBusy = false;
+            UpdateCommandButtonStates();
+        }
+    }
+
+    private async void OnPin(object sender, RoutedEventArgs e)
+    {
+        if (!TryBeginOutput()) return;
+        CancellationToken token = default;
+        try
+        {
+            using var snapshot = _controller.CaptureRenderSnapshot(_outputScalePercent);
+            token = snapshot.DocumentCancellation;
+            using var rendered = await _controller.RenderToBitmapAsync(snapshot, token);
+            if (!_isClosed && _controller.IsCurrent(snapshot.Revision))
+                await ((App)Application.Current).PinScreenshotAsync(rendered, "Edited screenshot");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // Replacement or closure canceled the render.
+        }
+        catch (Exception ex) when (ex is COMException or IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            CrashDiagnostics.Log("Pin edited screenshot", ex, handled: true);
+            if (!_isClosed) ShowOutputWarning("Couldn't pin the edited screenshot.");
         }
         finally
         {

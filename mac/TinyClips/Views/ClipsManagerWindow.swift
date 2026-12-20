@@ -2028,6 +2028,9 @@ private struct ClipGridCell: View {
             Button("Set Collection…") { onEditCollection() }
             Button("Details…") { onOpenDetails() }
             Button(item.type == .screenshot ? "Edit Screenshot…" : "Trim Clip…") { onEditMedia() }
+            if item.type == .screenshot {
+                Button("Pin to Screen") { ScreenshotPins.shared.pin(url: item.url) }
+            }
             if let onOpenInStudio {
                 Button("Open in Studio…") { onOpenInStudio() }
             }
@@ -2279,6 +2282,9 @@ private struct ClipListRow: View {
             Button("Set Collection…") { onEditCollection() }
             Button("Details…") { onOpenDetails() }
             Button(item.type == .screenshot ? "Edit Screenshot…" : "Trim Clip…") { onEditMedia() }
+            if item.type == .screenshot {
+                Button("Pin to Screen") { ScreenshotPins.shared.pin(url: item.url) }
+            }
             if let onOpenInStudio {
                 Button("Open in Studio…") { onOpenInStudio() }
             }

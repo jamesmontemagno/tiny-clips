@@ -25,6 +25,7 @@ struct MenuBarContentView: View {
     @ObservedObject var sparkleController: SparkleController
     @ObservedObject private var settings = CaptureSettings.shared
     @ObservedObject private var recentCaptures = RecentCaptureStore.shared
+    @ObservedObject private var screenshotPins = ScreenshotPins.shared
     @ObservedObject private var studioDrafts = StudioRecentDrafts.shared
     @ObservedObject private var automation = AutomationController.shared
     @ObservedObject private var screenshotEditors = ScreenshotEditorRegistry.shared
@@ -108,6 +109,17 @@ struct MenuBarContentView: View {
                 Label("Recent Captures", systemImage: "clock.arrow.circlepath")
             }
             .accessibilityHint("Opens recent captures as a horizontally scrolling thumbnail popover.")
+        }
+
+        if !screenshotPins.panels.isEmpty {
+            Menu("Pinned Screenshots") {
+                ForEach(screenshotPins.panels, id: \.windowNumber) { panel in
+                    Menu(panel.title) {
+                        Button("Focus and Enable Interaction") { panel.restoreInteraction() }
+                        Button("Close Pin") { panel.close() }
+                    }
+                }
+            }
         }
 
         Divider()
@@ -643,6 +655,12 @@ private struct RecentCapturesPopoverView: View {
             quickAction("pencil", "Edit \(item.url.lastPathComponent)", "Edit", entryID: entry.id) {
                 dismiss()
                 open(entry)
+            }
+            if item.type == .screenshot {
+                quickAction("pin", "Pin \(item.url.lastPathComponent) to Screen", "Pin to Screen", entryID: entry.id) {
+                    dismiss()
+                    ScreenshotPins.shared.pin(url: item.url)
+                }
             }
             quickAction("folder", "Show \(item.url.lastPathComponent) in Finder", "Reveal", entryID: entry.id) {
                 dismiss()
